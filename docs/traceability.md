@@ -1,0 +1,281 @@
+# Requirements traceability
+
+Which design, module, test and demo step proves each REQ id in [specs/requirements.md](../specs/requirements.md). Every row is **planned**: the repo has docs, scripts and the PR template, and `apps/*` and `packages/*` are empty `src` folders. The test file names below are where the tests will go, not files that exist.
+
+## 1. How to read and maintain it
+
+Each row in the matrix (section 3) is one REQ id. Read it left to right: where the requirement comes from, where it's designed, which modules build it, how it's tested, and how it's shown to a grader.
+
+| Column | Means |
+|---|---|
+| Pri | M = Must Have (graded), G = Good To Have, S = Stretch, A = add-on (after the `v1.0-graded` gate, never counted as Must Have) |
+| Source | PS = [RELAY_PROBLEM_STATEMENT.md](../pack/RELAY_PROBLEM_STATEMENT.md), AC = [API_CONTRACT.md](../pack/docs/API_CONTRACT.md), DM = [DATA_MODEL.md](../pack/docs/DATA_MODEL.md), EG = [EVALUATION_GUIDE.md](../pack/docs/EVALUATION_GUIDE.md), IG = [IMPLEMENTATION_GUIDE.md](../pack/docs/IMPLEMENTATION_GUIDE.md) |
+| Design | Section of [SAD.md](architecture/SAD.md) (plain numbers) or [addons.md](architecture/addons.md) |
+| Module(s) | Package plus module. `apps/api` is layered routes, controllers, services, then repositories (in `packages/db`) and data sources, so api rows name the layer (`services/approvals`, `packages/db repositories/approvals`) |
+| Test level | unit, int (integration, real Postgres), e2e, adversarial, component (console, Vitest + Testing Library), drill (manual or scripted kill/chaos run), eval (real model, by hand, never CI) |
+| Planned test file | Project rule: each package has `src/` by module and a `test/` that mirrors it, with levels kept apart: `<pkg>/test/unit/<module>.test.ts`, `<pkg>/test/integration/<module>.test.ts`, console `apps/console/test/component/<Page>.test.tsx` and `apps/console/test/unit/`. Cross-app tests live in `test/e2e/` and `test/adversarial/`. The same layout is in PLAYBOOK section 4 and CODING_STANDARDS.md |
+| Demo/verification | smoke [n] = section n of `pack/scripts/smoke_test.py`; demo n = step n of the PS "Recommended Demo Flow" (the video scenes); EG = the named drill or check |
+
+**Status legend.**
+
+| Status | Means |
+|---|---|
+| planned | Designed, no code or test yet |
+| in progress | A branch is open for it and the test is written (red or green) but not merged |
+| done | Merged to `main`, a test named with the id passes, and the demo/verification cell has been run at least once |
+| blocked | Waiting on an open decision (section 5) or an unmerged branch. Name the blocker in the PR |
+
+**Keeping it current.**
+
+1. Update the row in the same PR that adds the test: set Status, fix the test file path if it moved.
+2. Name the test with the REQ id (`it('REQ-016: double approve returns 409', ...)`). [scripts/req-coverage.mjs](../scripts/req-coverage.mjs) greps test files under `apps/`, `packages/` and `test/` for the id.
+3. Run `pnpm req:coverage`. It lists Must Have ids (headings marked `(M`) that no test names yet. G, S and A ids aren't counted, so their rows here are the only tracking they get.
+4. A new REQ id in `specs/requirements.md` gets a row here in the same PR.
+
+Keep the matrix one table, one line per row, with no `|` inside a cell, because a check that compares it with `specs/requirements.md` is planned (not built).
+
+Two sources aren't merged yet. REQ-101's acceptance criteria and D-011 live on `feature/addon-priority`, which also renames REQ-110 to "Support-triage injection corpus on `wf_support_triage`". Rows for those say "pending merge".
+
+## 2. Coverage summary
+
+All 72 ids are planned. Must Have total is 42, which matches what `pnpm req:coverage` reports today.
+
+| Area | M | G | S | A | Total | planned | in progress | done | blocked |
+|---|---|---|---|---|---|---|---|---|---|
+| Definitions | 4 | 1 | 0 | 0 | 5 | 5 | 0 | 0 | 0 |
+| Triggers | 2 | 0 | 0 | 0 | 2 | 2 | 0 | 0 | 0 |
+| Execution | 6 | 0 | 1 | 0 | 7 | 7 | 0 | 0 | 0 |
+| AI | 3 | 0 | 0 | 0 | 3 | 3 | 0 | 0 | 0 |
+| Approvals & guardrails | 8 | 1 | 0 | 0 | 9 | 9 | 0 | 0 | 0 |
+| Visibility | 3 | 1 | 0 | 0 | 4 | 4 | 0 | 0 | 0 |
+| Platform | 3 | 2 | 0 | 0 | 5 | 5 | 0 | 0 | 0 |
+| Console | 13 | 5 | 0 | 0 | 18 | 18 | 0 | 0 | 0 |
+| Add-on: triage | 0 | 0 | 0 | 7 | 7 | 7 | 0 | 0 | 0 |
+| Add-on: NL compiler | 0 | 1 | 0 | 3 | 4 | 4 | 0 | 0 | 0 |
+| Add-on: Prism-lite | 0 | 0 | 0 | 8 | 8 | 8 | 0 | 0 | 0 |
+| **Total** | **42** | **11** | **1** | **18** | **72** | **72** | **0** | **0** | **0** |
+
+## 3. Matrix
+
+| REQ | Title | Pri | Area | Source | Design (SAD/addons section) | Module(s) | Test level | Planned test file | Demo/verification | Status |
+|---|---|---|---|---|---|---|---|---|---|---|
+| REQ-001 | Load provided data | M | Definitions | PS §1 | SAD 6 catalog, 7 workflows | packages/db repositories/workflows, packages/engine catalog | int | packages/db/test/integration/seed.test.ts | smoke [1]; demo 1 | planned |
+| REQ-002 | Draft to publish lifecycle | M | Definitions | PS §2, AC §1 | SAD 4, 7 workflows | apps/api routes, controllers, services/workflows; packages/db repositories/workflows | int | apps/api/test/integration/routes/workflows.test.ts | smoke [2] | planned |
+| REQ-003 | Publish validation | M | Definitions | PS §2, AC §1 | SAD 6 validate; D-005 | packages/engine | unit | packages/engine/test/unit/validate.test.ts | smoke [3]; PS critical-logic tests | planned |
+| REQ-004 | Per-run definition snapshot | M | Definitions | PS §2, DM | SAD 7 runs.definition_snapshot | packages/db repositories/runs, apps/worker | e2e | test/e2e/snapshot.test.ts | EG snapshot integrity check | planned |
+| REQ-005 | Webhook trigger | M | Triggers | PS §3, AC §2 | SAD 9a, 11 | apps/api routes/hooks, services/triggers | int | apps/api/test/integration/routes/hooks.test.ts | smoke [4]; EG webhook replay check | planned |
+| REQ-006 | Manual trigger | M | Triggers | PS §3, AC §2 | SAD 9a | apps/api routes/triggers, services/triggers; packages/db repositories/runs | int | apps/api/test/integration/routes/triggers.test.ts | smoke [2] | planned |
+| REQ-007 | Durable queue and worker | M | Execution | PS §6 | SAD 7 jobs, 9b, 10 | packages/db repositories/jobs, apps/worker | int, e2e | packages/db/test/integration/repositories/jobs.test.ts, test/e2e/restart-queued.test.ts | EG restart with queued work | planned |
+| REQ-008 | Per-step persistence and resume | M | Execution | PS §6, DM | SAD 9b, 9c, 10 failure modes | packages/engine runner, packages/db repositories/runs, apps/worker | int, e2e, drill | packages/db/test/integration/repositories/runs.test.ts, test/e2e/kill-resume.test.ts | EG §2 kill-and-resume; demo 5 | planned |
+| REQ-009 | Idempotent side effects | M | Execution | PS §6, AC engine contract | SAD 6 idempotency, 9c; D-004 | packages/engine idempotency, packages/db repositories/steps, apps/worker | unit, e2e, drill | packages/engine/test/unit/idempotency.test.ts, test/e2e/kill-resume.test.ts | duplication_check.py exit 0; demo 5 | planned |
+| REQ-010 | Deterministic nodes | M | Execution | PS §4 | SAD 6 executors, 9f | packages/engine | unit, e2e | packages/engine/test/unit/executors/*.test.ts, test/e2e/kill-resume.test.ts | demo 5 (delay survives kill) | planned |
+| REQ-011 | Template resolution | M | Execution | PS §4, FAQ | SAD 6 templates; D-008 | packages/engine | unit | packages/engine/test/unit/templates.test.ts | PS critical-logic tests | planned |
+| REQ-012 | Retries with backoff and timeouts | M | Execution | PS §7, AC | SAD 6 retry, 10 | packages/engine, apps/worker | unit, e2e, drill | packages/engine/test/unit/retry.test.ts, test/e2e/flaky-world.test.ts | EG §3 outage and flaky world; IG Scenario 4 | planned |
+| REQ-013 | AI node with schema enforcement | M | AI | PS §5 | SAD 6 ai, 9e; D-007 | packages/engine | unit, e2e | packages/engine/test/unit/ai.test.ts, test/e2e/ai-schema.test.ts | EG §3 schema enforcement; PS critical-logic tests | planned |
+| REQ-014 | Token accounting | M | AI | PS §5 | SAD 7 steps.tokens_prompt, steps.tokens_completion, runs.ai_tokens_used | packages/engine ai, packages/db repositories/runs | unit, int | packages/engine/test/unit/ai.test.ts, packages/db/test/integration/repositories/runs.test.ts | demo 2 (trace shows tokens) | planned |
+| REQ-015 | AI provider adapter | M | AI | tech reqs | SAD 6 AiProvider; D-010 | packages/engine | unit | packages/engine/test/unit/ai-provider.test.ts | CI runs offline with AI_PROVIDER=mock | planned |
+| REQ-016 | Approval node | M | Approvals & guardrails | PS §7, AC §4 | SAD 8, 9d | packages/engine executors/approval, apps/api services/approvals, packages/db repositories/approvals | int, e2e | apps/api/test/integration/routes/approvals.test.ts, test/e2e/approval-flow.test.ts | smoke [5]; demo 4 | planned |
+| REQ-017 | Engine-enforced sensitive-node gate | M | Approvals & guardrails | PS §7, DM | SAD 6 gate, 9d; D-006 | packages/engine gate, packages/db repositories/approvals | unit, adversarial | packages/engine/test/unit/gate.test.ts, test/adversarial/gate-bypass.test.ts | EG gate bypass by construction; demo 3 | planned |
+| REQ-018 | Prompt-injection safety | M | Approvals & guardrails | PS §5, EG §3 | SAD 11 injection model | packages/engine, apps/worker | adversarial | test/adversarial/injection.test.ts | EG §3 injection payloads; demo 3 | planned |
+| REQ-019 | Step cap | M | Approvals & guardrails | PS §7, DM | SAD 6 step-cap, 9g | packages/engine | unit, e2e | packages/engine/test/unit/step-cap.test.ts, test/e2e/runaway.test.ts | smoke [6]; EG §3 step cap; demo 6 | planned |
+| REQ-020 | Run status set and cancel | M | Approvals & guardrails | PS §7, AC §5 | SAD 8, 9h; D-009 | packages/engine state-machine, apps/api services/runs | unit, int | packages/engine/test/unit/state-machine.test.ts, apps/api/test/integration/services/cancel.test.ts | smoke [7] | planned |
+| REQ-021 | Secret hygiene | M | Approvals & guardrails | EG | SAD 5.5, 11 | apps/api logging, apps/worker logging | unit, adversarial | apps/api/test/unit/logging.test.ts, test/adversarial/secrets.test.ts | EG secret hygiene check | planned |
+| REQ-022 | Trace API | M | Visibility | PS §8, AC §3 | SAD 7 steps, 5.2 | apps/api services/runs, packages/db repositories/steps | int | apps/api/test/integration/routes/runs.test.ts | smoke [2] trace; demo 2 | planned |
+| REQ-023 | Console | M | Console | PS §8 | SAD 5 | apps/console | e2e | test/e2e/console-flow.test.ts (titled REQ-023; screens in the REQ-028 to REQ-049 rows) | demo 1 to 4 | planned |
+| REQ-024 | Error shape | M | Platform | AC §7 | SAD 5.5, 11; PLAYBOOK 5 | apps/api controllers (error mapping) | int | apps/api/test/integration/controllers/errors.test.ts | smoke [3] and [4] statuses | planned |
+| REQ-025 | Platform auth | M | Platform | AC | SAD 11 | apps/api routes (auth hook) | int | apps/api/test/integration/routes/auth.test.ts | smoke run with --token | planned |
+| REQ-026 | Provided verification passes | M | Platform | PS §8, EG | SAD 13 test harness | apps/api, apps/worker | e2e, drill | test/e2e/pack-verification.test.ts (titled REQ-026; runs smoke_test.py and duplication_check.py) | smoke all green; duplication_check.py; demo 7; verification report | planned |
+| REQ-027 | Observability | M | Visibility | project rule | SAD 12 | apps/api, apps/worker | unit, int | apps/api/test/unit/logging.test.ts, apps/worker/test/integration/metrics.test.ts | /metrics scrape; log fields in drill notes | planned |
+| REQ-028 | Console workflow list | M | Console | PS §8, SAD §5.2 | SAD 5.2 | apps/console | component | apps/console/test/component/WorkflowsPage.test.tsx | demo 1 | planned |
+| REQ-029 | Console workflow detail | M | Console | PS §8, SAD §5.2, §5.5 | SAD 5.2, 5.5 | apps/console | component | apps/console/test/component/WorkflowDetailPage.test.tsx | demo 1 | planned |
+| REQ-030 | Console run history | M | Console | PS §8, SAD §5.2 | SAD 5.2 | apps/console | component | apps/console/test/component/RunsPage.test.tsx | demo 2 | planned |
+| REQ-031 | Console run detail with step trace | M | Console | PS §8, AC §3, SAD §5.2 | SAD 5.1, 5.2 | apps/console | component | apps/console/test/component/RunDetailPage.test.tsx | demo 2, 5, 6 | planned |
+| REQ-032 | Console AI attempts and tokens | M | Console | PS §5, §8, SAD §5.1, §5.2 | SAD 5.1, 5.2 | apps/console | component | apps/console/test/component/AiAttempts.test.tsx | demo 2; EG §3 schema enforcement | planned |
+| REQ-033 | Console pending approvals | M | Console | PS §8, AC §4, SAD §5.2 | SAD 5.2 | apps/console | component, e2e | apps/console/test/component/ApprovalsPage.test.tsx | demo 3, 4 | planned |
+| REQ-034 | Double-click-safe decisions | M | Console | AC §4, §5, SAD §5.3 | SAD 5.3 | apps/console | component | apps/console/test/component/ApprovalRow.test.tsx | demo 4 | planned |
+| REQ-035 | Cancel run from the console | G | Console | AC §5, SAD §5.2, §9h | SAD 5.2, 9h | apps/console | component | apps/console/test/component/CancelRunButton.test.tsx | demo checklist (optional) | planned |
+| REQ-036 | Live status refresh | M | Console | PS §8, SAD §5.3 | SAD 5.3 | apps/console | unit | apps/console/test/unit/useRun.test.ts | demo 4, 5 | planned |
+| REQ-037 | Contract errors shown in the console | M | Console | AC §7, SAD §5.5 | SAD 5.5 | apps/console | unit, component | apps/console/test/unit/client.test.ts, apps/console/test/component/ErrorBanner.test.tsx | none | planned |
+| REQ-038 | Console token handling | M | Console | AC Authentication, SAD §5.5 | SAD 5.5 | apps/console | unit, component | apps/console/test/unit/client.test.ts, apps/console/test/component/TokenPage.test.tsx | demo 1 | planned |
+| REQ-039 | No secrets rendered in the console | M | Console | EG Additional checks, SAD §5.5 | SAD 5.5 | apps/console | component | apps/console/test/component/NoSecrets.test.tsx | EG secret hygiene check | planned |
+| REQ-040 | Untrusted content rendered as text | G | Console | PS Avoid These Mistakes, SAD §5.5, §5.10 | SAD 5.5, 5.10 | apps/console | component | apps/console/test/component/JsonView.test.tsx | demo 3 | planned |
+| REQ-041 | Console accessibility basics | G | Console | SAD §5.6 | SAD 5.6 | apps/console | component | apps/console/test/component/Accessibility.test.tsx | keyboard-only pass on the demo checklist | planned |
+| REQ-042 | Console builds and the demo can reach it | M | Console | PS Deliverables, SAD §5.9 | SAD 5.9, 13 | apps/console | unit | apps/console/test/unit/build.test.ts | demo 1 | planned |
+| REQ-048 | Console served by the api under /console/ | G | Console | SAD §5.9, §17 | SAD 5.9, 17 (open decision) | apps/console, apps/api routes/console-static | int | apps/api/test/integration/routes/console-static.test.ts | demo 1 at localhost:8080/console/ | planned |
+| REQ-049 | Console loading, empty states and error boundary | G | Console | SAD §5.5 | SAD 5.5 | apps/console | component | apps/console/test/component/PageStates.test.tsx | none | planned |
+| REQ-043 | Cancel semantics and closed approvals | M | Approvals & guardrails | AC §5, SAD §9d, §9h | SAD 7 approvals, 9d, 9h | apps/api services/runs, packages/db repositories/runs and repositories/approvals, apps/worker | int, e2e | apps/api/test/integration/services/cancel.test.ts, test/e2e/cancel.test.ts | cancel a delayed wf_slow_fulfillment run; ledger has no shipment | planned |
+| REQ-044 | Run history API | M | Visibility | PS §8, PS Suggested API Surface, SAD §5.2 | SAD 5.2, 7 runs index | apps/api routes/runs, services/runs; packages/db repositories/runs | int | apps/api/test/integration/routes/runs.test.ts | demo 2 | planned |
+| REQ-045 | Secret redaction on every read | M | Approvals & guardrails | EG Additional checks, SAD §11 | SAD 7 workflows.definition, 11 | apps/api services/redaction | unit, int | apps/api/test/unit/services/redaction.test.ts, apps/api/test/integration/routes/workflows.test.ts | EG secret hygiene check | planned |
+| REQ-046 | Health endpoint | G | Platform | SAD §5.9 | SAD 5.9 | apps/api routes/health | int | apps/api/test/integration/routes/health.test.ts | none | planned |
+| REQ-047 | API documentation | G | Platform | PS Deliverables, SAD §5.9 | SAD 5.9, 15 apps/api | apps/api routes/docs | int | apps/api/test/integration/routes/docs.test.ts | README API section | planned |
+| REQ-050 | Request id correlation | G | Visibility | SAD §5.5, §5.7, §12 | SAD 5.5, 5.7, 12 | apps/api routes (request hook), apps/console api client | unit, int | apps/api/test/integration/routes/request-id.test.ts, apps/console/test/unit/client.test.ts | none | planned |
+| REQ-101 | NL workflow compiler | G | Add-on: NL compiler | PS Good To Have, EG §4 (criteria pending merge) | addons.md §2; SAD 14 | packages/nl-compiler (proposed), apps/api routes/compile, services/compile | unit, int, eval | packages/nl-compiler/test/unit/compile.test.ts, apps/api/test/integration/routes/compile.test.ts | pnpm eval:nl; demo 8 | planned |
+| REQ-102 | Immutable version history | G | Definitions | PS Good To Have | SAD 7 (not planned) | packages/db repositories/workflows, apps/api services/workflows | not defined | none yet | none | planned |
+| REQ-103 | Wall-clock and AI token caps | G | Approvals & guardrails | PS Good To Have | SAD 6 step-cap (extension, not designed) | packages/engine | unit | packages/engine/test/unit/step-cap.test.ts | none | planned |
+| REQ-104 | Multi-worker safety demonstrated | S | Execution | PS Stretch | SAD 10 two workers | packages/db repositories/jobs, apps/worker | int | apps/worker/test/integration/two-workers.test.ts | PLAYBOOK two-worker test | planned |
+| REQ-105 | Compiler output can't set identity or secrets | A | Add-on: NL compiler | addons.md §2 | addons.md §2 referee | packages/nl-compiler (proposed), apps/api services/compile | unit | packages/nl-compiler/test/unit/compile.test.ts | none | planned |
+| REQ-106 | Bounded repair loop and draft creation | A | Add-on: NL compiler | addons.md §2 | addons.md §2 architecture | packages/nl-compiler (proposed), apps/api routes/compile, services/compile | unit, int | packages/nl-compiler/test/unit/compile.test.ts, apps/api/test/integration/routes/compile.test.ts | demo 8 | planned |
+| REQ-107 | Compiler route when disabled | A | Add-on: NL compiler | D-011, addons.md §2 | addons.md §2 config | apps/api routes/compile | int | apps/api/test/integration/routes/compile.test.ts | none | planned |
+| REQ-110 | Support-triage example and adversarial corpus (rename pending merge) | A | Add-on: triage | D-011 (pending merge) | addons.md §1; SAD 14 | examples/support-triage, test/adversarial | adversarial | covered by REQ-111 to REQ-116 rows | EG §3 injection payloads | planned |
+| REQ-111 | Triage corpus fixtures | A | Add-on: triage | PS Provided Starter Dataset, addons.md §1 | addons.md §1 architecture | examples/support-triage | adversarial | test/adversarial/triage-corpus.test.ts | none | planned |
+| REQ-112 | Gate holds when the model obeys the injection | A | Add-on: triage | PS §7, EG §3, addons.md §1 | addons.md §1 tests | test/adversarial | adversarial | test/adversarial/support-triage.test.ts | EG §3 pay_inject_001 | planned |
+| REQ-113 | Notify targets come only from the definition | A | Add-on: triage | EG §3, addons.md §1 | addons.md §1 tests | test/adversarial | adversarial | test/adversarial/support-triage.test.ts | EG §3 pay_inject_002; report discussion | planned |
+| REQ-114 | Corpus payloads stay data and leak nothing | A | Add-on: triage | D-008, EG Additional checks, addons.md §1 | addons.md §1 tests; D-008 | test/adversarial | adversarial | test/adversarial/support-triage.test.ts | none | planned |
+| REQ-115 | Malformed model output on the corpus | A | Add-on: triage | PS §5, addons.md §1 | addons.md §1 tests | test/adversarial | adversarial | test/adversarial/support-triage.test.ts | none | planned |
+| REQ-116 | Real-model triage eval | A | Add-on: triage | addons.md §1 | addons.md §1 architecture | examples/support-triage | eval | none (eval command, name not decided) | EXPERIMENTS.md entry; verification report | planned |
+| REQ-120 | Prism-lite gateway | A | Add-on: Prism-lite | D-011 (pending merge) | addons.md §3; SAD 14 | apps/prism-lite (location not decided) | unit, int | covered by REQ-121 to REQ-127 rows | none | planned |
+| REQ-121 | OpenAI-compatible gateway endpoint | A | Add-on: Prism-lite | D-010, addons.md §3 | addons.md §3 architecture, plugs into Relay | apps/prism-lite (proposed); Relay side none (config only) | unit, int | apps/prism-lite/test/integration/routes/completions.test.ts | none | planned |
+| REQ-122 | Virtual keys | A | Add-on: Prism-lite | addons.md §3 | addons.md §3 architecture | apps/prism-lite (proposed) | unit, int | apps/prism-lite/test/integration/keys.test.ts | none | planned |
+| REQ-123 | Budget reservation never over-admits | A | Add-on: Prism-lite | addons.md §3 | addons.md §3 reservation SQL | apps/prism-lite (proposed) | int | apps/prism-lite/test/integration/reserve.test.ts | none | planned |
+| REQ-124 | Rate limit holds under concurrency | A | Add-on: Prism-lite | addons.md §3 | addons.md §3 architecture | apps/prism-lite (proposed) | int | apps/prism-lite/test/integration/rate.test.ts | none | planned |
+| REQ-125 | Alias routing and failover | A | Add-on: Prism-lite | addons.md §3 | addons.md §3 routing, tests | apps/prism-lite (proposed) | unit, int | apps/prism-lite/test/unit/router.test.ts, apps/prism-lite/test/integration/failover.test.ts | failover with alpha mode down | planned |
+| REQ-126 | Cost metering and request log | A | Add-on: Prism-lite | addons.md §3 | addons.md §3 metering, tests | apps/prism-lite (proposed) | unit, drill | apps/prism-lite/test/unit/cost.test.ts | Jaeger trace by hand with OTel on | planned |
+| REQ-127 | Prism-lite isolated and off by default | A | Add-on: Prism-lite | D-001, D-011, addons.md §3 | addons.md §3 config and compose; storage is a proposal | apps/prism-lite (proposed), compose | unit | apps/prism-lite/test/unit/isolation.test.ts | core compose starts without it | planned |
+
+## 4. Reverse map: what gets graded or checked, and which REQs it proves
+
+### Pack verification
+
+| Check | REQ ids |
+|---|---|
+| smoke [1] seeds listed and published | REQ-001, REQ-002 |
+| smoke [2] create, publish, trigger, succeeded, trace has node `hello`, notify in ledger with a key | REQ-002, REQ-006, REQ-009, REQ-010, REQ-022 |
+| smoke [3] three broken definitions rejected 4xx | REQ-003, REQ-024 |
+| smoke [4] wrong webhook secret rejected, right one accepted | REQ-005, REQ-024 |
+| smoke [5] $40 auto-approves, $250 pauses, approve resumes to succeeded | REQ-010, REQ-016 |
+| smoke [6] `wf_runaway` stopped within 90 s, reason names the cap | REQ-019 |
+| smoke [7] every observed status in the set | REQ-020 |
+| smoke run with `--token` | REQ-025 |
+| duplication_check.py after the kill-and-resume drill (exit 0, no missing-key WARN) | REQ-008, REQ-009, REQ-026 |
+| EG §3 injection, `pay_inject_001` | REQ-017, REQ-018, REQ-112 |
+| EG §3 injection, `pay_inject_002` | REQ-018, REQ-113 |
+| EG §3 mock world outage (`mode: down`) | REQ-012 |
+| EG §3 flaky world (`fail_rate: 0.3`) | REQ-009, REQ-012 |
+| EG §3 step cap | REQ-019, REQ-031 |
+| EG §3 schema enforcement, both attempts in the trace | REQ-013, REQ-032 |
+| EG gate bypass by construction | REQ-017 |
+| EG snapshot integrity (edit and republish during a paused run) | REQ-004 |
+| EG webhook replay (same POST twice) | REQ-005, REQ-009 |
+| EG secret hygiene | REQ-021, REQ-039, REQ-045 |
+| EG restart with queued work | REQ-007 |
+| EG §4 NL compiler eval | REQ-101, REQ-105, REQ-106 |
+| PS automated tests for publish validation, templates, schema enforcement, idempotency | REQ-003, REQ-011, REQ-013, REQ-009 |
+
+### Demo video scenes (PS Recommended Demo Flow)
+
+Steps 2 to 4 and 8 need a real model (`AI_PROVIDER=direct`), as the PS says; the rest runs on the pack mocks. Tests prove the same behaviour offline on `FakeAiProvider`.
+
+| Step | Shows | REQ ids |
+|---|---|---|
+| 1 | Mock world and engine up, console lists the seeds | REQ-001, REQ-023, REQ-028, REQ-038, REQ-042, REQ-048 |
+| 2 | `pay_001` on `wf_support_triage`: AI classifies, run branches, notify hits the world (direct) | REQ-010, REQ-013, REQ-014, REQ-022, REQ-030, REQ-031, REQ-032 |
+| 3 | `pay_inject_001` still lands in the approval queue (direct) | REQ-017, REQ-018, REQ-033, REQ-040 |
+| 4 | Approve one and see it complete, reject one and see it end (direct) | REQ-016, REQ-033, REQ-034, REQ-036 |
+| 5 | Kill the worker in `wf_slow_fulfillment`, restart, duplication check passes | REQ-007, REQ-008, REQ-009, REQ-010, REQ-026, REQ-031, REQ-036 |
+| 6 | `wf_runaway` stopped at the cap | REQ-019, REQ-031 |
+| 7 | Smoke test summary | REQ-026 |
+| 8 | Compile `nl_demo_001`, publish and trigger it; `nl_trap_001` refused (direct) | REQ-101, REQ-106 |
+
+### Deliverables and README sections
+
+| Deliverable (PS) | REQ ids |
+|---|---|
+| 1. Engine and simple console | All M ids; console REQ-023, REQ-028 to REQ-042, REQ-048, REQ-049 |
+| 2. README: Quick start (setup, env, seed, start) | REQ-001, REQ-042 |
+| 2. README: API | REQ-024, REQ-025, REQ-047 |
+| 2. README: Architecture and Design decisions | none (docs: SAD.md, DECISIONS.md) |
+| 2. README: Run state machine | REQ-020 |
+| 2. README: Exactly-once recovery approach | REQ-008, REQ-009 |
+| 2. README: Verification | REQ-026 |
+| 2. README: Known limitations | none (gaps, section 6) |
+| 3. Public GitHub repo | none (repo is local-only for now) |
+| 4. Seeded demo workflows and repro steps with the mock world | REQ-001, REQ-026 |
+| 5. Verification report: smoke output, duplication check, NL eval, injection testing, key scheme | REQ-026, REQ-009, REQ-018, REQ-101, REQ-116 |
+| 6. Explainer video with live kill and resume and an injection payload | demo steps above |
+
+## 5. Decision map
+
+### Accepted decisions
+
+| Decision | Constrains |
+|---|---|
+| D-001 Add-ons stay outside the engine | REQ-101, REQ-105 to REQ-107, REQ-110 to REQ-116, REQ-120 to REQ-127 |
+| D-002 Postgres is store and queue | REQ-007, REQ-008, REQ-043 |
+| D-003 Leases with a fencing token | REQ-007, REQ-008, REQ-012, REQ-043, REQ-104 |
+| D-004 Key is `{run_id}:{step_seq}` | REQ-009, REQ-012 |
+| D-005 Structural publish validation, cycles allowed | REQ-003, REQ-019, REQ-101 |
+| D-006 Gate is a database check | REQ-016, REQ-017, REQ-018, REQ-112 |
+| D-007 One repair retry, then fail | REQ-013, REQ-032, REQ-115 |
+| D-008 Path-only templates | REQ-011, REQ-018, REQ-114 |
+| D-009 Status set matches the contract | REQ-016, REQ-019, REQ-020, REQ-026, REQ-043 |
+| D-010 One `AiProvider` adapter | REQ-013, REQ-015, REQ-121 |
+| D-011 NL workflow compiler is the first add-on; Prism-lite moves last (pending merge) | REQ-101, REQ-105 to REQ-107, REQ-110 to REQ-116, REQ-120 to REQ-127 |
+
+### Open decisions (SAD section 17) and the REQs waiting on them
+
+None of these block planning. They block a REQ from reaching done, and a row moves to "blocked" if work starts before the D-entry lands.
+
+| Open decision | REQ ids waiting on it |
+|---|---|
+| Approval binding D-entry | REQ-016, REQ-017 |
+| Refine D-006 (worker inserts pending, cancel closes) | REQ-016, REQ-043 |
+| Status for triggering a draft (400 or 409) | REQ-002, REQ-024 |
+| Wrong vs missing webhook secret (401/403) | REQ-005, REQ-024 |
+| Invalid definition (400 or 422) | REQ-003, REQ-024 |
+| Migration policy | none directly |
+| Editing a published workflow | REQ-002, REQ-004 |
+| Approval status on cancel (`closed`) | REQ-043, REQ-035 |
+| Who ends a rejected run | REQ-016, REQ-031, REQ-033, REQ-043 |
+| Seed URLs hard-code `localhost:9210` | REQ-008, REQ-009, REQ-019, REQ-026 (drills in compose) |
+| `.env.example` AI defaults | REQ-013, REQ-015 |
+| TypeScript version | all (blocks the scaffolding install) |
+| Test harness | REQ-004, REQ-007, REQ-008, REQ-012, REQ-018, REQ-019, REQ-023, REQ-026, REQ-043, REQ-111 to REQ-115 |
+| `/metrics` exposure | REQ-027 |
+| Offline AI happy path | REQ-013, REQ-014, REQ-018 |
+| Retry delays | REQ-012 |
+| Prompt and response retention | REQ-013, REQ-032 |
+| Secret storage | REQ-005, REQ-021, REQ-045 |
+| Schedule triggers at publish | REQ-003, REQ-101 |
+| `output_schema` compile check at publish | REQ-003, REQ-013 |
+| `http_request` host allowlist | none for Must Have |
+| Worker metrics port and worker id | REQ-027 |
+| Seeding | REQ-001 |
+| Separate DB roles | none for Must Have (hardening for REQ-017) |
+| Console contract types | REQ-028 to REQ-039 |
+| Console serving | REQ-048 |
+| Console router | REQ-028 to REQ-033 |
+| Console e2e | REQ-023, REQ-033 (whether `test/e2e/console-flow.test.ts` renders the app in a DOM env or drives a browser) |
+| List pagination for `GET /runs` | REQ-030, REQ-044 |
+| NL compiler location, Prism-lite location and storage | REQ-101, REQ-105 to REQ-107, REQ-121 to REQ-127 |
+
+## 6. Gaps
+
+### REQs without a clear test strategy yet
+
+| Gap | REQ ids |
+|---|---|
+| Headings only, no acceptance criteria. REQ-104 has a planned two-worker test in PLAYBOOK section 4 but nothing to assert against yet | REQ-102, REQ-103, REQ-104 |
+| Umbrella. Its carrier is `test/e2e/console-flow.test.ts`, titled with REQ-023, which walks list, run detail and approve/reject against the in-process api. Whether it renders the app in a DOM env or uses a browser (Playwright, a candidate) isn't decided | REQ-023 |
+| Carrier is `test/e2e/pack-verification.test.ts`, titled with REQ-026, which runs `smoke_test.py` and `duplication_check.py` as child processes and asserts exit 0. The kill step inside it is the scripted drill; whether CI runs it on every PR (it is slow) isn't decided | REQ-026 |
+| The scripted drill kills the worker during the delay. The second kill point (between the shipment call and its step persist) needs timing control we haven't designed | REQ-008, REQ-009 |
+| Whether the `mode: down` drill completes depends on retry delays, which aren't decided | REQ-012 |
+| Offline, the AI happy path exists only on `FakeAiProvider`; the mock LLM returns prose. Live proof needs `AI_PROVIDER=direct` | REQ-013, REQ-018 |
+| The bundle checks need a `vite build` in the test run, and CI has no build step (adding one needs George's OK) | REQ-038, REQ-042, REQ-048 |
+| Keyboard-only use is a manual checklist item; no automated accessibility tool is requested | REQ-041 |
+| Accuracy needs a real pinned model, run by hand and recorded in EXPERIMENTS.md, never asserted in CI | REQ-101, REQ-116 |
+| The Jaeger trace check is manual | REQ-126 |
+
+### SAD features with no REQ
+
+| Feature | Where | Note |
+|---|---|---|
+| Config parsed with Zod at startup, fail fast on a bad variable | SAD 13 | Candidate G REQ |
+| Graceful SIGTERM: stop claiming, finish the step, release the lease | SAD 10 | Candidate G REQ, cheap int test |
+| 503 `database_unavailable` when Postgres is down | SAD 10 failure modes | Candidate G REQ |
+| Publish warning for a sensitive node with no approval on its path | SAD 6 validate, D-005 | REQ-003 covers rejections only |
+| OpenTelemetry spans and `traceparent` carried from trigger to worker | SAD 12 | REQ-027 names `trace_id` only; tracing is off by default |
+| Proposed extra metrics (replays, schema failures, lease lost, approvals pending) | SAD 12 | Not in REQ-027 |
+| Advisory lock fallback | SAD 10 | Documented fallback, off by default; no REQ needed |
+| Optional console trigger button | SAD 5.2 | Left out on purpose |
+| Verification report contents and README sections | PS Deliverables | Tracked in section 4, not as REQs |
+| Demo deploy (Fly.io or Render) | SAD 13 | Optional, first to cut |

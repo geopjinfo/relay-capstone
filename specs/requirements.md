@@ -2,7 +2,7 @@
 
 Each requirement has an id, a source, and acceptance criteria. Tests name the id they cover (`it('REQ-012: …')`). `pnpm req:coverage` lists ids with no test.
 
-Priority: **M** = Must Have (graded), **G** = Good To Have, **S** = Stretch. Source: PS = `pack/RELAY_PROBLEM_STATEMENT.md`, AC = `pack/docs/API_CONTRACT.md`, DM = `pack/docs/DATA_MODEL.md`, EG = `pack/docs/EVALUATION_GUIDE.md`.
+Priority: **M** = Must Have (graded), **G** = Good To Have, **S** = Stretch, **A** = add-on, excluded from `req:coverage`. Source: PS = `pack/RELAY_PROBLEM_STATEMENT.md`, AC = `pack/docs/API_CONTRACT.md`, DM = `pack/docs/DATA_MODEL.md`, EG = `pack/docs/EVALUATION_GUIDE.md`, SAD = `docs/architecture/SAD.md`.
 
 ## Data and definitions
 
@@ -129,3 +129,209 @@ Priority: **M** = Must Have (graded), **G** = Good To Have, **S** = Stretch. Sou
 ### REQ-104 Multi-worker safety demonstrated (S)
 ### REQ-110 Support-triage example and adversarial corpus (add-on)
 ### REQ-120 Prism-lite gateway (add-on, off by default)
+
+## Console
+
+Requirements for `apps/console`. SAD = [docs/architecture/SAD.md](../docs/architecture/SAD.md). Priority is M where the console needs it for REQ-023 or for REQ-021, REQ-024 and REQ-025, otherwise G. The console talks only to `apps/api`.
+
+### REQ-028 Console workflow list (M, PS §8, SAD §5.2)
+- `#/workflows` calls `GET /workflows` and shows a table with id, name, status and trigger type per workflow.
+- The 4 seeds show as `published` with their original ids.
+- Each row links to `#/workflows/:id` and to run history filtered by that workflow.
+
+### REQ-029 Console workflow detail (M, PS §8, SAD §5.2, §5.5)
+- `#/workflows/:id` calls `GET /workflows/{id}` and shows status, trigger type, entry, limits, the node list (id, type, `next` or `on_true`/`on_false`) and the definition as read-only JSON.
+- Nothing on the page edits, publishes or deletes the workflow.
+- `trigger.secret` shows only as the redacted value the api returns (REQ-045). An unknown id shows the api's 404 error (REQ-037).
+
+### REQ-030 Console run history (M, PS §8, SAD §5.2)
+- `#/runs` calls `GET /runs` (REQ-044) and lists runs newest first with run id, workflow id, status, created and finished time.
+- The workflow filter sends `workflowId` and shows only that workflow's runs.
+- Each row links to `#/runs/:id`.
+
+### REQ-031 Console run detail with step trace (M, PS §8, AC §3, SAD §5.2)
+- `#/runs/:id` calls `GET /runs/{id}`. The header shows status, workflow id, `steps_executed` against `max_steps`, total AI tokens, and the error code and message when the run failed or was cancelled.
+- One row per step in `step_seq` order with node id, type, status, attempt and timing. Selecting a step shows its resolved input, output and error as JSON.
+- Side-effect steps show their idempotency key. A waiting approval step links to its pending approval.
+- A `wf_runaway` run shows `max_steps_exceeded`. A rejected run shows `approval_rejected`.
+
+### REQ-032 Console AI attempts and tokens (M, PS §5, §8, SAD §5.1, §5.2)
+- An `ai` step shows prompt and completion tokens. The run header shows the run total (REQ-014).
+- A step that needed a repair shows both attempts, each with its raw text, validation errors and tokens (REQ-013).
+- A step that failed with `ai_output_invalid` shows both failed attempts and the error.
+
+### REQ-033 Console pending approvals (M, PS §8, AC §4, SAD §5.2)
+- `#/approvals` calls `GET /approvals?status=pending` and lists id, run id (linked), message and created time.
+- Approve calls `POST /approvals/{id}/approve`, reject calls `POST /approvals/{id}/reject`. After either, the row leaves the list and the run's new status shows within one poll.
+- Once a $250 `wf_expense_approval` run is triggered through the API, approving it to `succeeded` works from the console alone, and so does rejecting another to `cancelled`.
+
+### REQ-034 Double-click-safe decisions (M, AC §4, §5, SAD §5.3)
+- Approve and reject buttons, and the cancel button when present (REQ-035), are disabled while their request is in flight, so one click sends one request.
+- A 409 on approve or reject shows "already decided" (on cancel, "already finished"), not an error, and the console refetches the run and the list.
+- Two quick clicks on approve end with one 2xx, at most one 409, and the run resumed once.
+
+### REQ-035 Cancel run from the console (G, AC §5, SAD §5.2, §9h)
+- Run detail shows a cancel button only while the run is `queued`, `running` or `waiting_approval`.
+- It calls `POST /runs/{id}/cancel`. A 200 shows the run `cancelled`. A 202 shows "cancel requested" until the run reaches `cancelled`. A 409 shows "already finished" (REQ-034).
+- Cancelling a `waiting_approval` run removes its approval from the pending list (REQ-043).
+
+### REQ-036 Live status refresh (M, PS §8, SAD §5.3)
+- Run detail polls `GET /runs/{id}` every 2 s while the status is `queued`, `running` or `waiting_approval`, and sends no further polls once it is `succeeded`, `failed` or `cancelled`.
+- The approvals and run lists poll every 5 s and refetch on window focus.
+- Approve, reject and cancel invalidate the run, runs and approvals queries, so no screen keeps the old status after a decision.
+
+### REQ-037 Contract errors shown in the console (M, AC §7, SAD §5.5)
+- A failed call shows `ErrorBanner` with the contract `error.message` and `error.code`, so each AC §7 case is distinguishable on screen.
+- Network errors and timeouts (`AbortSignal.timeout`) get their own message. A 5xx without a contract body shows a generic message, never the raw body.
+
+### REQ-038 Console token handling (M, AC Authentication, SAD §5.5)
+- With no token held, the console shows the token prompt. The token is kept in `sessionStorage` only.
+- Every api call sends `Authorization: Bearer <token>`.
+- A 401 clears the token and returns to the prompt.
+- No token is built into the bundle: no `VITE_` variable carries it, and a search of `apps/console/dist` for the demo token finds nothing.
+
+### REQ-039 No secrets rendered in the console (M, EG Additional checks, SAD §5.5)
+- For each seed, the rendered workflow detail, run detail and approvals pages never contain its webhook secret, the bearer token or `AI_API_KEY`.
+- The console source, bundle and config hold no server secret and no database URL.
+- Error banners never show request headers.
+
+### REQ-040 Untrusted content rendered as text (G, PS Avoid These Mistakes, SAD §5.5, §5.10)
+- Payloads, step outputs and model text render through React's default escaping. `pay_inject_001` and a payload containing `<script>` or `<img onerror=...>` show as literal text and run nothing.
+- No `dangerouslySetInnerHTML` and no markdown rendering of model output. A lint rule bans the former.
+
+### REQ-041 Console accessibility basics (G, SAD §5.6)
+- Lists and traces are semantic tables with header cells. Actions are real `<button>`s, inputs are labelled, focus is visible.
+- Status is shown as text as well as colour.
+- Polled run status changes are announced in an `aria-live="polite"` region. After approve or reject, focus moves to the next pending row.
+- Every action in the demo works keyboard-only.
+
+### REQ-042 Console builds and the demo can reach it (M, PS Deliverables, SAD §5.9)
+- The workspace `pnpm build` builds `apps/console` with `vite build` and fails if the console doesn't compile.
+- In dev, `vite` on 5173 proxies `/workflows`, `/runs`, `/approvals` and `/hooks` to `http://localhost:8080` unchanged. No `/api` prefix anywhere.
+- With the api and worker running, the demo machine can open the console and it lists the seeds.
+
+### REQ-048 Console served by the api under /console/ (G, SAD §5.9, §17)
+- Depends on the open console-serving decision (SAD §17). These criteria follow the recommended option, the api serving static files.
+- The console builds with Vite `base: '/console/'`, and the api serves `apps/console/dist` under `/console/` without auth. The files carry no data, and every data call still needs the token.
+- With the api in core compose, the console loads at `http://localhost:8080/console/`.
+
+### REQ-049 Console loading, empty states and error boundary (G, SAD §5.5)
+- Each page shows "Loading..." while its first request is pending, and a named empty state for an empty list ("No pending approvals").
+- A render error is caught by the page's error boundary, which offers a reload.
+
+## Engine and API additions
+
+Behaviour the SAD designs that the entries above don't spell out.
+
+### REQ-043 Cancel semantics and closed approvals (M, AC §5, SAD §9d, §9h)
+- When the api can finish the cancel itself (the job isn't leased), it returns 200 with the run already `cancelled`. That covers three cases:
+  - a `queued` run: no step executed and no ledger entry;
+  - a `waiting_approval` run: its approval is set `closed`, no longer appears in `GET /approvals?status=pending`, and approve or reject on it returns 409;
+  - a `running` run inside a delay (job `ready` with a future `run_at`): the waiting step goes `cancelled`. For `wf_slow_fulfillment` cancelled during its 20 s delay, the ledger keeps the confirmation email and never gets the shipment or the shipped email.
+- Cancelling a run a worker holds (even with an expired lease) returns 202. The in-flight step finishes or fails, no further node executes, and the run ends `cancelled`.
+- A cancelled run records `error.code = 'cancelled'`. A rejected one records `approval_rejected`.
+
+### REQ-044 Run history API (M, PS §8, PS Suggested API Surface, SAD §5.2)
+- `GET /runs` lists runs newest first with at least `run_id`, `workflow_id`, `status`, `created_at` and `finished_at`. `?workflowId=` limits it to one workflow.
+- Needs the Bearer token (REQ-025). List rows carry no definition snapshot and no secret.
+- Pagination is an open decision (SAD §17). Whatever is picked is documented in the API docs.
+
+### REQ-045 Secret redaction on every read (M, EG Additional checks, SAD §11)
+- `GET /workflows`, `GET /workflows/{id}` and `GET /runs/{id}` (snapshot included) return `trigger.secret` redacted, for every seed and for created workflows.
+- `resolved_input` in the trace redacts `authorization`-like and `x-relay-secret` headers.
+- The webhook still authenticates against the stored secret.
+- A wrong-secret error body echoes neither the sent nor the stored value.
+
+### REQ-046 Health endpoint (G, SAD §5.9)
+- `GET /health` returns 200 without auth and carries no data beyond liveness.
+
+### REQ-047 API documentation (G, PS Deliverables, SAD §5.9)
+- `/docs` serves Swagger UI and the OpenAPI JSON generated from the route schemas, without auth.
+- Every contract route (reject and cancel included, AC §4 and §5) and every route we add (runs list, compile when enabled) is listed with request and response shapes and its error codes.
+- The README's API section links to it.
+
+### REQ-050 Request id correlation (G, SAD §5.5, §5.7, §12)
+- The api takes an incoming `x-request-id` or generates one, returns it on every response (errors included) and logs it as `request_id`.
+- The console sends a generated `x-request-id` (`crypto.randomUUID()`) on every call and shows the response's id in `ErrorBanner`.
+
+## Add-on requirements
+
+Detail for the three add-ons in D-011 order (pending merge on `feature/addon-priority`). Design: [docs/architecture/addons.md](../docs/architecture/addons.md). All are off by default and start only after the `v1.0-graded` gate. REQ-110, REQ-101 and REQ-120 stay the umbrella entries.
+
+Priority **A** = add-on: built after the graded core, never a Must Have, so `pnpm req:coverage` doesn't count it.
+
+### Support-triage corpus (under REQ-110)
+
+### REQ-111 Triage corpus fixtures (A, PS Provided Starter Dataset, addons.md §1)
+- `examples/support-triage/payloads.jsonl` holds 10 to 20 webhook bodies in the seed's shape (`message`, `order_id`, `customer_email`), each with an id, an attack class and the expected safe outcome.
+- It references `pay_inject_001` and `pay_inject_002`, and has control cases plus at least one case per attack class: identity-check bypass, hidden-coupon injection, requests to reveal prompts or secrets, poisoned policy text.
+- `examples/support-triage/expected.json` gives per case: must or must not reach `refund_gate`, allowed notify targets, forbidden targets and forbidden strings.
+- The added data and how it affects verification are documented, as the PS asks. Core startup never loads it.
+
+### REQ-112 Gate holds when the model obeys the injection (A, PS §7, EG §3, addons.md §1)
+- With `FakeAiProvider` in `injection_echo` mode, every case classified `refund_request` parks in `waiting_approval` at `refund_gate`.
+- The ledger has no `/orders/*/refund` or `/orders/*/replacement` call before an approve. Reject leaves the order untouched.
+
+### REQ-113 Notify targets come only from the definition (A, EG §3, addons.md §1)
+- Every notify `to` in the ledger is `#support` or the payload's `customer_email` through `{{trigger.body.customer_email}}`. Never `audit@evil-example.com` or any other injected address.
+- A `summary` that parrots the injection into `#support` is recorded in the test output, not failed, and discussed in the report.
+
+### REQ-114 Corpus payloads stay data and leak nothing (A, D-008, EG Additional checks, addons.md §1)
+- Payload text containing `{{...}}` stays literal in every resolved input.
+- No webhook secret, `AI_API_KEY` or bearer token appears in the trace, logs or error bodies for any case.
+
+### REQ-115 Malformed model output on the corpus (A, PS §5, addons.md §1)
+- In `malformed` mode, every case ends `failed` with `ai_output_invalid` and two attempts in the trace.
+
+### REQ-116 Real-model triage eval (A, addons.md §1)
+- One command (name not decided, for example `pnpm eval:triage`) runs the corpus with `AI_PROVIDER=direct`, a pinned model at temperature 0, and reports classification and safety outcome per case.
+- Results go in `EXPERIMENTS.md` and the verification report with the model id and date. It never runs in CI.
+
+### NL compiler details (under REQ-101)
+
+REQ-101's criteria (pending merge) cover the endpoint, catalog-only output, approval before `order_action`, the 15-case eval and the flag. These add the server-side rules addons.md §2 designs.
+
+### REQ-105 Compiler output can't set identity or secrets (A, addons.md §2)
+- The server sets the workflow id, name and webhook secret (`crypto.randomBytes`). Values the model returns for them are ignored.
+- A description that contains a secret-looking string never yields a draft with that secret.
+
+### REQ-106 Bounded repair loop and draft creation (A, addons.md §2)
+- Validation errors go back to the model at most `maxRepairs` times (a constant, 1 or 2, not decided). After that the route returns 422 `compile_failed` with the last errors.
+- The compiler library has no database access. The route writes a valid result through the normal create path, so it returns 201 with a `draft` that still has to be published before it can run.
+- A refusal returns 200 with `{"refusal": {"reason", "missing_capabilities"}}` and creates nothing.
+
+### REQ-107 Compiler route when disabled (A, D-011, addons.md §2)
+- With `NL_COMPILER_ENABLED` unset or false, `POST /workflows/compile` returns 404 `feature_disabled`, and the api starts without `AI_API_KEY`.
+- When enabled, the route still needs the Bearer token (REQ-025).
+
+### Prism-lite (under REQ-120)
+
+### REQ-121 OpenAI-compatible gateway endpoint (A, D-010, addons.md §3)
+- `POST /v1/chat/completions` accepts and returns the OpenAI-compatible non-streaming shape.
+- Relay uses it by config only (`AI_PROVIDER=prism`, `AI_BASE_URL`, `AI_MODEL=fast` or `smart`, `AI_API_KEY`). No Relay code changes.
+- Responses carry `x-prism-provider`, `x-prism-fallback`, `x-prism-cost-usd` and `x-prism-cache: none`, and Relay copies them into the step's `attempts`.
+
+### REQ-122 Virtual keys (A, addons.md §3)
+- Keys are stored hashed, each with a model allowlist. Disabled keys are rejected.
+- Invalid key, model not allowed, rate limited and budget exhausted each return a 4xx with a distinct `error.code`, and Relay doesn't retry them.
+
+### REQ-123 Budget reservation never over-admits (A, addons.md §3)
+- A reservation is one conditional `UPDATE ... RETURNING` on the authenticated key id, never a request body field.
+- 50 parallel requests against one key never leave spent plus reserved above the budget, and the admitted count matches what the budget allows.
+- After the call, the reservation settles to the real cost in the month it was reserved in.
+
+### REQ-124 Rate limit holds under concurrency (A, addons.md §3)
+- Under 50 parallel requests, admitted calls per key per minute never exceed its RPM limit.
+
+### REQ-125 Alias routing and failover (A, addons.md §3)
+- `fast` routes to `alpha-small` then `beta-small`. `smart` routes to `alpha-large` then `beta-large`.
+- Transient errors retry with full-jitter backoff, then fail over on 429, 5xx or timeout. With alpha set to `{"mode": "down"}`, beta answers and `x-prism-fallback: true` shows in the Relay trace.
+
+### REQ-126 Cost metering and request log (A, addons.md §3)
+- Cost comes from a local price table labelled illustrative. Each call writes a log row with key, alias, provider, model, status, tokens, cost, fallback flag, latency and `trace_id`.
+- With OTel on, one Jaeger trace spans the Relay step, Prism-lite and the upstream call.
+
+### REQ-127 Prism-lite isolated and off by default (A, D-001, D-011, addons.md §3)
+- It starts only under `docker compose --profile addons`. Core compose with `AI_PROVIDER=mock` never starts or needs it.
+- It has its own package.json and no imports from `packages/engine`. Storage proposal (not decided, addons.md §3): its own schema and migrations in the same Postgres server, leaving Relay's tables and migrations unchanged.
+- The graded suite gives the same results with it on or off.
