@@ -11,7 +11,8 @@ This doc is about process. Facts, reasons and requirements live elsewhere, and t
 | [PROJECT_PROFILE.md](../PROJECT_PROFILE.md) | What: stack, commands, ports, layout, owner | Single source for facts. If a command here disagrees with it, fix whichever one is wrong |
 | [DECISIONS.md](../DECISIONS.md) and [docs/adr/](adr/) | Why we chose something | D-entries for short calls, ADRs for big ones (see section 10) |
 | [specs/requirements.md](../specs/requirements.md) | What must be true, with REQ ids and acceptance criteria | Every task starts here |
-| [docs/architecture/SAD.md](architecture/SAD.md) | How it's built: components, data flow, crash windows | Being written next |
+| [docs/architecture/SAD.md](architecture/SAD.md) | How it's built: components, console, data flow, crash windows, open decisions | Design only. Describes planned code, not built code |
+| [docs/architecture/addons.md](architecture/addons.md) | How the three add-ons plug in: corpus, NL compiler, Prism-lite | Design only. Nothing starts before `v1.0-graded` |
 | [docs/traceability.md](traceability.md) | Which test proves which REQ | Planned, generated alongside `pnpm req:coverage` |
 | [pack/](../pack/) | The fixed contract and provided scripts | Never edited. It wins over every other doc |
 
@@ -88,7 +89,9 @@ Who reviews depends on what the change touches. Durability bugs don't show up in
 | Area | Review |
 |---|---|
 | `packages/engine`, `packages/db`, `apps/worker`, approvals, idempotency, webhooks, secrets | A separate reviewer reads the diff cold, plus George reads every SQL statement and every lock or lease change by hand |
-| `apps/api`, `apps/console`, `examples/`, tests | Self-review against the checklist below. Over about 200 changed lines, add a separate reviewer |
+| `apps/api`, tests | Self-review against the checklist below. Over about 200 changed lines, add a separate reviewer |
+| `apps/console` | Self-review against the checklist below plus the frontend checklist. A separate reviewer when it's over about 200 changed lines, or touches token handling, the API client's auth or 401 path, or the approve, reject or cancel actions |
+| Add-ons: `examples/support-triage`, `test/adversarial`, NL compiler, Prism-lite | Self-review against the checklist. A separate reviewer when it touches `AiProvider`, Prism-lite budgets or the reservation SQL, or anything on the request path of the api or worker. George reads the Prism-lite reservation and settle SQL by hand |
 | Docs only | Self-review |
 
 The separate reviewer is someone other than the builder, or a second review pass done fresh, that reads only the diff (`git diff main...HEAD`), the REQ entries it claims to cover, and the checklist. They don't get the builder's reasoning or a walkthrough. If the diff doesn't make sense without one, that's a finding. George assigns the reviewer and is always the final reviewer.
@@ -103,6 +106,19 @@ The separate reviewer is someone other than the builder, or a second review pass
 7. Contract: routes, statuses and definition shape match [API_CONTRACT.md](../pack/docs/API_CONTRACT.md). Nothing under `pack/` changed.
 8. Tests: one test per acceptance criterion, named with the REQ id, testing behaviour rather than mocks.
 9. Docs and hygiene: `CHANGELOG.md` updated, a D-entry for any decision, no tool files or build output, nothing in commits, docs or comments about how the code was produced.
+
+### Frontend checklist
+For any change under `apps/console`, after the list above. The design is in [SAD.md section 5](architecture/SAD.md#5-console-frontend).
+
+- [ ] Request and response types come from one typed source (the choice is open, SAD section 17) and match [API_CONTRACT.md](../pack/docs/API_CONTRACT.md) where the contract defines the route. No hand-copied shapes.
+- [ ] Every query has a loading, an empty and an error state, and each one renders.
+- [ ] Errors show the contract's `error.message` and `error.code`, plus the request id. A 5xx with no contract body shows a generic message, never the raw body.
+- [ ] Approve, reject and cancel buttons are disabled while the call is in flight. A double click is safe: a 409 shows "already decided" or "already finished" and refetches, not a failure.
+- [ ] Run detail polling stops once the run reaches a terminal status.
+- [ ] No secret is rendered: `trigger.secret`, tokens and secret-looking headers stay out of the DOM (REQ-021). Payloads and model output render as text, never through `dangerouslySetInnerHTML`.
+- [ ] The token lives in `sessionStorage` per the SAD, is never in a `VITE_` variable or the bundle, and a 401 clears it.
+- [ ] Accessibility basics: labelled inputs, real buttons, keyboard works for every action, visible focus, status shown as text and not only by colour.
+- [ ] The console talks only to `apps/api`. No direct calls to Postgres, the mock world or a model.
 
 ### Finding format
 One entry per finding:
@@ -129,7 +145,7 @@ The test runners below are planned and arrive with the scaffolding. The layout a
 |---|---|---|---|
 | Unit | next to the code, `*.test.ts` in `packages/*` and `apps/*` | `pnpm test:unit` | Vitest, in-process fakes (AI provider fake, clock) |
 | Integration | `*.int.test.ts` next to the code (proposed convention) | `pnpm test:int` | Real Postgres 16 via Testcontainers |
-| End to end | `test/e2e/` | `pnpm test:e2e` | Running api, worker, mock world and mock LLM |
+| End to end | `test/e2e/` | `pnpm test:e2e` | The test harness below: api and worker in-process with an injected fake provider, mock world as a child process |
 | Adversarial | `test/adversarial/` | part of `pnpm test` | Injection payloads (`pay_inject_001/002`), runaway loops, bad schemas |
 
 - Every test title starts with the REQ id it covers: `REQ-017: order_action without approval fails at runtime`. [scripts/req-coverage.mjs](../scripts/req-coverage.mjs) greps for these, so an id typo means the REQ looks uncovered.
@@ -164,6 +180,27 @@ Run two workers against one database, trigger a batch of runs, and check every r
 #### Flaky world drill (REQ-012)
 `POST /admin/config {"fail_rate": 0.3}` on the mock world, run the seeds, and confirm runs complete and the ledger shows replays, not duplicates. Also try `{"mode": "down"}` mid-run, then restore: steps should retry with backoff and finish.
 
+### Test harness
+e2e and adversarial tests start the system the way [SAD.md section 13](architecture/SAD.md#13-configuration-and-deployment) recommends: Postgres from Testcontainers (or the CI service), the pack mock world as a child process on 9210, and the api and worker in-process with an injected `FakeAiProvider`. There's no test-only `AI_PROVIDER` value. The kill -9 drill is the exception and spawns a real worker process. The harness is still an open decision (SAD section 17) until the scaffolding PR lands it.
+
+### Frontend tests
+The console is tested like the backend, with the same REQ-id naming: `REQ-016: double approve shows already decided`. Full list in [SAD.md section 5.8](architecture/SAD.md#58-tests).
+
+| Level | What | Tooling |
+|---|---|---|
+| Unit | Pure helpers: `apiFetch` error parsing and 401 handling, the hash router, formatters | Vitest |
+| Component | Every page in its loading, empty, error and data states; approve, reject and cancel hit the right endpoint and handle 409; a seed secret never in the DOM; `pay_inject_001` text rendered inert | Vitest plus Testing Library and a DOM env, with a fake `fetch` injected into the client |
+| End to end | Against the compose stack, with the api serving the console build: trigger `wf_expense_approval` with $250, approve, see `succeeded`; reject one, see `cancelled`; cancel a delayed `wf_slow_fulfillment` run | Playwright is the candidate. Until it's decided, the same flow runs at the API level in `test/e2e` plus the demo checklist |
+
+Testing Library, the DOM env and Playwright are candidates, not requested yet ([SAD.md section 15](architecture/SAD.md#15-technology-and-dependencies-full-scope)). Adding them goes through section 11.
+
+### Add-on tests
+Add-on tests follow the offline rule like everything else. Details per add-on are in [addons.md](architecture/addons.md).
+
+- The support-triage corpus in `test/adversarial` runs offline on the fake provider as part of `pnpm test`. It asserts outcomes (no `order_action` before an approve, no notify to a target the definition doesn't produce, no secrets in traces), so it stays deterministic.
+- NL compiler and Prism-lite unit and integration tests run in `pnpm test` on fakes, Testcontainers and the pack mock providers (Prism-lite failover drives the alpha and beta mocks through `/admin/config`). The Prism-lite reservation test fires 50 parallel requests and checks the budget is never over-admitted.
+- Real-model eval (`AI_PROVIDER=direct`, pinned model, temperature 0) and `pnpm eval:nl` run on demand by hand, never in CI. Record each result in [EXPERIMENTS.md](../EXPERIMENTS.md) with date, model id, numbers and units. Accuracy is measured, never asserted in a test.
+
 ### Flaky tests
 Fix it or report it. **Never skip a test**, raise a timeout to hide it, or loosen an assertion to get green. In this engine a flaky test is usually a real race, and the race is the bug. If you can't fix it in the current task, open a `fix/<topic>` task with the seed and the failing output.
 
@@ -185,6 +222,22 @@ Fix it or report it. **Never skip a test**, raise a timeout to hide it, or loose
 - Templates are path lookups only (D-008). Don't add filters, expressions or defaults. An unresolvable path fails the step.
 - Run statuses are exactly `queued`, `running`, `waiting_approval`, `succeeded`, `failed`, `cancelled` (D-009). Going over the step cap ends `failed` with `error.code = 'max_steps_exceeded'`. A rejected approval and a cancel both end `cancelled`, with the reason recorded. The smoke test fails on any other status.
 
+### Frontend standards
+For `apps/console`, on top of the general rules above. Design in [SAD.md section 5](architecture/SAD.md#5-console-frontend).
+
+- TypeScript `strict`, same base config as the rest of the workspace.
+- All server data goes through the query layer (TanStack Query hooks like `useRun`, `useDecideApproval`). Components never call `fetch` themselves.
+- One typed API client (`apiFetch`) adds the Bearer header and a timeout and parses the contract error shape. Types come from the shared contract types (SAD 5.4, D-entry before console work starts).
+- No business rules copied from the engine. The server decides status, gates, cap and approvals; the UI only displays them. A console that works out "can this run be approved" on its own will disagree with the server sooner or later.
+- Small components, one job each. UI state stays in local `useState`. No global state library unless a D-entry says so.
+- The console is built with Vite `base: '/console/'` and served by the api under `/console/` (the SAD's recommendation; serving is still an open decision). It never adds an `/api` prefix.
+
+### Add-on rules
+- Add-ons live outside `packages/engine` (D-001): `examples/`, `test/adversarial`, the NL compiler package and route, and Prism-lite as its own service. None of them import engine internals beyond the published interfaces.
+- Each one ships behind a flag or compose profile that defaults off where one applies (the triage corpus is inert files and tests and needs none): `NL_COMPILER_ENABLED=false`, `AI_PROVIDER=mock` (Prism-lite only with `AI_PROVIDER=prism` and `--profile addons`). Core `docker compose up` never starts or needs them.
+- They never change engine semantics. The gate, step cap, key scheme, status set and AI repair rule behave the same with every add-on on or off. If an add-on seems to need an engine change, that's a D-entry first.
+- Build them in D-011 order (pending merge): support-triage corpus, then NL compiler, then Prism-lite, all after `v1.0-graded`.
+
 ### Error shape
 Every rejection returns the contract shape from [API_CONTRACT.md §7](../pack/docs/API_CONTRACT.md):
 
@@ -204,7 +257,8 @@ Postgres is both the store and the queue (D-002). Most durability bugs are a rul
 - Every checkpoint UPDATE has `WHERE lease_version = $n` (D-003). Zero rows updated means the lease is gone: stop working on that run, don't retry the write.
 - Claim jobs with `SELECT ... FOR UPDATE SKIP LOCKED`. Heartbeat the lease every `WORKER_HEARTBEAT_MS`. Fallback if this ever gets stuck is a per-run `pg_advisory_xact_lock`.
 - Persist the idempotency key before dispatch. Write the step row with `status='dispatching'` and the key `{run_id}:{step_seq}` (D-004), commit, then make the call. Reuse that key on retry and reclaim.
-- Before a `requires_approval` node, check for an approved row for this run recorded at an earlier step sequence (D-006). Only the decision API writes `approvals`. Binding each approval to `(run_id, node_id, gate step_seq)` is the project rule; it gets its own D-entry with the approvals work.
+- Gate rule: before a `requires_approval` node at step S, find the most recent approval gate this run passed before S. Allow the node only if that row is `approved`; otherwise the step fails with `approval_required` (D-006, [SAD.md 9d](architecture/SAD.md#9d-approval-pause-and-decision)). Each approval binds to `(run_id, node_id, gate step_seq)`. This is stricter than the catalog on purpose: an approval from loop iteration 1 doesn't cover the refund in iteration 3. Its D-entry is pending.
+- Who writes `approvals`: the worker inserts the `pending` row in the checkpoint that parks the run, only the decision API (approve and reject routes) sets `approved` or `rejected`, and the cancel route sets `pending` to `closed`. Nothing else writes the table, and nothing moves a row out of `approved` or `rejected`. This refines D-006 and needs its own D-entry with the approvals work.
 - A `delay` persists `resume_at` first, so a restart doesn't restart the clock (REQ-010).
 
 ### Don't
@@ -215,7 +269,7 @@ Postgres is both the store and the queue (D-002). Most durability bugs are a rul
 | Build the key from `node_id` alone | A loop runs the same node twice, and those are two real effects |
 | Update a run without the `lease_version` predicate | A slow worker can overwrite the reclaiming worker's progress |
 | Use `SELECT ... FOR UPDATE` without `SKIP LOCKED` in the claim | Workers queue behind each other instead of taking the next job |
-| Write to `approvals` from anywhere but the decision API | Then a payload or model output could open the gate |
+| Set an approval to `approved` or `rejected` anywhere but the decision API, or write `approvals` outside its three writers | Then a payload or model output could open the gate |
 | Run steps in an API request handler | The API never executes steps (REQ-006). A crash there loses work with no lease to recover it |
 | Ack the job before the step commits | A crash in between loses the step |
 
@@ -239,7 +293,7 @@ Postgres is both the store and the queue (D-002). Most durability bugs are a rul
 ## 8. Security
 
 - Secrets come from env or a secret store. The repo holds placeholders only, as in [.env.example](../.env.example). Webhook secrets in `pack/data/seed_workflows.json` are test fixtures from the pack, not real secrets.
-- Compare webhook secrets in constant time (`crypto.timingSafeEqual`, after checking lengths). A plain `===` leaks the secret through timing (REQ-005).
+- Compare secrets with one helper, used for both the platform Bearer token and webhook secrets: hash both sides with `sha256`, then compare the digests with `crypto.timingSafeEqual`. The digests are always the same length, so there's no separate length check to get wrong. A plain `===` leaks the secret through timing (REQ-005, REQ-025, [SAD.md section 11](architecture/SAD.md#11-security)).
 - Treat every payload as untrusted: webhook bodies, trigger input, mock world responses. Validate shape at the boundary with Zod.
 - Treat model output as untrusted too. It's validated with Ajv against `output_schema`, it only flows through path-lookup templates, and it can never open an approval gate (REQ-018). Notification targets come from the definition, never from model output.
 - Never log secrets: no webhook secrets, `AI_API_KEY`, bearer tokens or `X-Relay-Secret` headers in logs, traces, console views or error bodies (REQ-021). Redact headers in the pino serializer, not at each call site, so nobody can forget.
@@ -303,6 +357,11 @@ The test items apply in full once the workspace scaffolding lands. Until then, t
 - [ ] `pnpm req:coverage` shows no newly uncovered Must Have
 - [ ] Engine/db/worker change: kill -9 drill and two-worker test run, duplication count recorded in the PR (must be 0)
 - [ ] Graded behaviour still works offline on mocks with core `docker compose up`
+- [ ] Console change: each touched screen has component tests and is covered by the e2e flow (API-level until browser e2e is decided)
+- [ ] Console change: loading, empty, error and data states handled; frontend checklist in section 3 passes; keyboard, labels, focus and non-colour status checked
+- [ ] Add-on change: flag or profile off by default where one applies, verified by a test or by running core with it unset
+- [ ] Add-on change: offline adversarial corpus green in `pnpm test`
+- [ ] Add-on change: eval numbers recorded in `EXPERIMENTS.md` when the change affects model behaviour or accuracy
 - [ ] No skipped or loosened tests
 - [ ] Every new external call has a timeout; no silent catches; errors use the contract shape
 - [ ] No secrets in code, logs, traces or error bodies
