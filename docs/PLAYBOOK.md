@@ -11,6 +11,7 @@ This doc is about process. Facts, reasons and requirements live elsewhere, and t
 | [PROJECT_PROFILE.md](../PROJECT_PROFILE.md) | What: stack, commands, ports, layout, owner | Single source for facts. If a command here disagrees with it, fix whichever one is wrong |
 | [DECISIONS.md](../DECISIONS.md) and [docs/adr/](adr/) | Why we chose something | D-entries for short calls, ADRs for big ones (see section 10) |
 | [specs/requirements.md](../specs/requirements.md) | What must be true, with REQ ids and acceptance criteria | Every task starts here |
+| [docs/CODING_STANDARDS.md](CODING_STANDARDS.md) | How code is written: layers (routes, controllers, services, repositories, data sources), dependency rules, directory layout, errors, validation, tests per layer | The single place for code rules. Wins over the SAD on layering and code placement |
 | [docs/architecture/SAD.md](architecture/SAD.md) | How it's built: components, console, data flow, crash windows, open decisions | Design only. Describes planned code, not built code |
 | [docs/architecture/addons.md](architecture/addons.md) | How the three add-ons plug in: corpus, NL compiler, Prism-lite | Design only. Nothing starts before `v1.0-graded` |
 | [docs/traceability.md](traceability.md) | Which test proves which REQ | Planned, generated alongside `pnpm req:coverage` |
@@ -89,6 +90,7 @@ Who reviews depends on what the change touches. Durability bugs don't show up in
 | Area | Review |
 |---|---|
 | `packages/engine`, `packages/db`, `apps/worker`, approvals, idempotency, webhooks, secrets | A separate reviewer reads the diff cold, plus George reads every SQL statement and every lock or lease change by hand |
+| `packages/clients` (proposed): mock world and AI provider clients | A separate reviewer, because these carry the `Idempotency-Key` header and every outbound timeout. George reads any change to how the key or the timeout is set |
 | `apps/api`, tests | Self-review against the checklist below. Over about 200 changed lines, add a separate reviewer |
 | `apps/console` | Self-review against the checklist below plus the frontend checklist. A separate reviewer when it's over about 200 changed lines, or touches token handling, the API client's auth or 401 path, or the approve, reject or cancel actions |
 | Add-ons: `examples/support-triage`, `test/adversarial`, NL compiler, Prism-lite | Self-review against the checklist. A separate reviewer when it touches `AiProvider`, Prism-lite budgets or the reservation SQL, or anything on the request path of the api or worker. George reads the Prism-lite reservation and settle SQL by hand |
@@ -102,10 +104,11 @@ The separate reviewer is someone other than the builder, or a second review pass
 3. Gates: can any payload, template or model output reach a `requires_approval` node without an approved row written by the decision API? Does the step cap count repeats?
 4. Engine rules from section 5: publish validation stays structural (cycles accepted, distinct codes), the AI node does one repair retry and then fails, terminal statuses match D-009.
 5. Error paths: timeout on every outbound call, typed errors, no silent catches, unresolvable templates fail the step.
-6. Security: untrusted input validated at the boundary, constant-time secret compare, no secrets in logs, traces or error bodies.
-7. Contract: routes, statuses and definition shape match [API_CONTRACT.md](../pack/docs/API_CONTRACT.md). Nothing under `pack/` changed.
-8. Tests: one test per acceptance criterion, named with the REQ id, testing behaviour rather than mocks.
-9. Docs and hygiene: `CHANGELOG.md` updated, a D-entry for any decision, no tool files or build output, nothing in commits, docs or comments about how the code was produced.
+6. Layering: each file sits in the right layer and dependencies point one way (routes, controllers, services, repositories, data sources), with no SQL outside repositories and no I/O in `packages/engine` ([CODING_STANDARDS.md sections 1 and 4](CODING_STANDARDS.md#1-layers)).
+7. Security: untrusted input validated at the boundary, constant-time secret compare, no secrets in logs, traces or error bodies.
+8. Contract: routes, statuses and definition shape match [API_CONTRACT.md](../pack/docs/API_CONTRACT.md). Nothing under `pack/` changed.
+9. Tests: one test per acceptance criterion, named with the REQ id, testing behaviour rather than mocks.
+10. Docs and hygiene: `CHANGELOG.md` updated, a D-entry for any decision, no tool files or build output, nothing in commits, docs or comments about how the code was produced.
 
 ### Frontend checklist
 For any change under `apps/console`, after the list above. The design is in [SAD.md section 5](architecture/SAD.md#5-console-frontend).
@@ -138,16 +141,18 @@ Blockers and should-fixes get fixed before merge. Nits are the author's call. A 
 
 ## 4. Testing
 
-The test runners below are planned and arrive with the scaffolding. The layout and naming rules apply from the first test.
+The test runners below are planned and arrive with the scaffolding. The layout and naming rules apply from the first test. Each package has `src/` by module and `test/` mirroring it, with unit and integration kept separate. End-to-end and adversarial tests live only in the root `test/e2e/` and `test/adversarial/`, never inside a package. What to fake at each layer is in [CODING_STANDARDS.md section 13](CODING_STANDARDS.md#13-tests).
 
 ### Layout and naming
 | Kind | Where | Runs with (planned) | Uses |
 |---|---|---|---|
-| Unit | next to the code, `*.test.ts` in `packages/*` and `apps/*` | `pnpm test:unit` | Vitest, in-process fakes (AI provider fake, clock) |
-| Integration | `*.int.test.ts` next to the code (proposed convention) | `pnpm test:int` | Real Postgres 16 via Testcontainers |
+| Unit | `<pkg>/test/unit/...` mirroring `src/`, `*.test.ts` (`apps/api/test/unit/services/approval-service.test.ts`) | `pnpm test:unit` | Vitest, in-process fakes (AI provider fake, clock) |
+| Integration | `<pkg>/test/integration/...` mirroring `src/`, `*.int.test.ts` | `pnpm test:int` | Real Postgres 16 via Testcontainers |
+| Console component | `apps/console/test/component/...`, `*.test.tsx` | `pnpm test:unit` (planned) | Vitest, Testing Library, DOM env |
 | End to end | `test/e2e/` | `pnpm test:e2e` | The test harness below: api and worker in-process with an injected fake provider, mock world as a child process |
 | Adversarial | `test/adversarial/` | part of `pnpm test` | Injection payloads (`pay_inject_001/002`), runaway loops, bad schemas |
 
+- Cross-app tests live only in the root `test/e2e/` and `test/adversarial/`. Nothing under a package's `src/` is a test file.
 - Every test title starts with the REQ id it covers: `REQ-017: order_action without approval fails at runtime`. [scripts/req-coverage.mjs](../scripts/req-coverage.mjs) greps for these, so an id typo means the REQ looks uncovered.
 - `pnpm req:coverage` lists Must Have REQs with no test. Run it before every PR. `--strict` makes it fail; turning that on in CI once the core is built is a proposal for George.
 - While iterating, run only the affected tests (a single Vitest file or package, once Vitest is installed). Run the full suite once before you open the PR.
@@ -204,17 +209,9 @@ Add-on tests follow the offline rule like everything else. Details per add-on ar
 ### Flaky tests
 Fix it or report it. **Never skip a test**, raise a timeout to hide it, or loosen an assertion to get green. In this engine a flaky test is usually a real race, and the race is the bug. If you can't fix it in the current task, open a `fix/<topic>` task with the seed and the failing output.
 
-## 5. Coding standards and engine rules
+## 5. Coding rules and engine rules
 
-- TypeScript `strict` everywhere, from [tsconfig.base.json](../tsconfig.base.json). No `any` without a comment saying why.
-- Zod at every boundary: request bodies, query strings, env, job payloads read back from the database. Inside the engine, trust the types.
-- Typed errors. Throw error classes that carry a stable `code` (`invalid_node_type`, `max_steps_exceeded`), not bare strings. The API maps codes to statuses in one place.
-- No silent catch. A `catch` either handles a specific case, rethrows, or fails the step with the error recorded. An empty catch turns a crash into missing data.
-- Config validated at startup. Parse `process.env` with Zod once, fail fast with a clear message, and pass the typed config down. [.env.example](../.env.example) lists every variable.
-- Timeouts on every external call: undici with `AbortSignal.timeout(...)`, using `HTTP_TIMEOUT_MS` or `AI_TIMEOUT_MS`. A hung dependency must fail the step, never hang the worker.
-- Comments explain why, in one line. The code says what. `// lease_version guards against a reclaimed run being overwritten` is useful; `// update the row` isn't.
-- TODOs carry a reason: `// TODO(REQ-103): enforce wall-clock cap once limits land`. A bare TODO never gets done.
-- No banners, ASCII art or section-divider comments.
+How code is written (layers, dependency rules, directory layout, TypeScript, errors, validation, async and I/O, config, logging in code, frontend code, tests per layer, comments and formatting) lives in [CODING_STANDARDS.md](CODING_STANDARDS.md). This section keeps the engine rules and the error shape, because they're behaviour the reviewer checks, not style.
 
 ### Engine rules
 - Publish validation is structural only (D-005). It rejects unknown node types, missing required params and dangling `entry`/`next`/`on_true`/`on_false`, each with its own `error.code`. Cycles are accepted, because `wf_runaway` has to publish so the step cap can stop it. A sensitive node with no approval on some path gets a warning, not a rejection; the runtime gate is the real control.
@@ -222,15 +219,8 @@ Fix it or report it. **Never skip a test**, raise a timeout to hide it, or loose
 - Templates are path lookups only (D-008). Don't add filters, expressions or defaults. An unresolvable path fails the step.
 - Run statuses are exactly `queued`, `running`, `waiting_approval`, `succeeded`, `failed`, `cancelled` (D-009). Going over the step cap ends `failed` with `error.code = 'max_steps_exceeded'`. A rejected approval and a cancel both end `cancelled`, with the reason recorded. The smoke test fails on any other status.
 
-### Frontend standards
-For `apps/console`, on top of the general rules above. Design in [SAD.md section 5](architecture/SAD.md#5-console-frontend).
-
-- TypeScript `strict`, same base config as the rest of the workspace.
-- All server data goes through the query layer (TanStack Query hooks like `useRun`, `useDecideApproval`). Components never call `fetch` themselves.
-- One typed API client (`apiFetch`) adds the Bearer header and a timeout and parses the contract error shape. Types come from the shared contract types (SAD 5.4, D-entry before console work starts).
-- No business rules copied from the engine. The server decides status, gates, cap and approvals; the UI only displays them. A console that works out "can this run be approved" on its own will disagree with the server sooner or later.
-- Small components, one job each. UI state stays in local `useState`. No global state library unless a D-entry says so.
-- The console is built with Vite `base: '/console/'` and served by the api under `/console/` (the SAD's recommendation; serving is still an open decision). It never adds an `/api` prefix.
+### Frontend rules
+Console code rules are in [CODING_STANDARDS.md section 12](CODING_STANDARDS.md#12-frontend-code); the review list is the frontend checklist in section 3.
 
 ### Add-on rules
 - Add-ons live outside `packages/engine` (D-001): `examples/`, `test/adversarial`, the NL compiler package and route, and Prism-lite as its own service. None of them import engine internals beyond the published interfaces.

@@ -13,6 +13,7 @@ This is how Relay will be built: the processes, the modules inside them, the tab
 | [pack/docs/API_CONTRACT.md](../../pack/docs/API_CONTRACT.md) and the rest of [pack/](../../pack/) | The fixed contract: routes, definition shape, status set | Wins over everything, including this doc |
 | [specs/requirements.md](../../specs/requirements.md) | What must be true (REQ ids) | Over this doc |
 | [DECISIONS.md](../../DECISIONS.md) | Why we chose something (D-001..D-011) | Over this doc. If this doc and a D-entry disagree, the D-entry is right and this doc has a bug |
+| [docs/CODING_STANDARDS.md](../CODING_STANDARDS.md) | How code is written: layers, dependency rules, directory layout, patterns | Over this doc on layering and code placement |
 | This doc | How the parts fit | |
 | [PROJECT_PROFILE.md](../../PROJECT_PROFILE.md) | Stack, commands, ports, layout | Facts; this doc links instead of copying |
 | [docs/PLAYBOOK.md](../PLAYBOOK.md) | How we work: review, tests, drills, Definition of Done | Process; not repeated here |
@@ -59,6 +60,22 @@ When two goals pull against each other, the higher one wins.
 5. **Observability.** Any run can be debugged after the fact from its trace and logs (REQ-022, 027).
 6. **Simplicity.** One database, two processes, a small console. Fewer moving parts means fewer crash windows to reason about.
 
+### System design principles
+
+These are the system-level rules the rest of this doc follows. Code-level principles and patterns are in [CODING_STANDARDS.md sections 2 and 3](../CODING_STANDARDS.md#2-design-principles).
+
+| Principle | What it means here | Where it shows |
+|---|---|---|
+| Single source of truth in Postgres | Runs, steps, approvals and the queue live in one database. No process holds state that isn't committed | D-002, section 7 |
+| At-least-once delivery + idempotent receivers = effectively-once | Relay may send a side effect more than once; the persisted `{run_id}:{step_seq}` key makes the receiver apply it once | D-004, 9c |
+| Crash-only design | There's no separate recovery mode. A restarted worker claims expired leases with the same claim query it always runs, so the recovery path is the normal start path | 9b, 10 |
+| Stateless processes | api and worker keep nothing between requests or claims that the database doesn't have. Any number can start or die | 4, 10 |
+| Backpressure through polling and claim limits | Workers pull work when they have capacity; nothing pushes jobs at them. A slow worker just claims less | 9b, `WORKER_POLL_MS` |
+| Fail closed on the gate | A sensitive node runs only if the latest gate row is `approved`. Missing row, wrong status or a lookup error all mean no | D-006, 9d |
+| Contract-first API | Routes, statuses and the error shape come from the pack contract; Zod schemas follow it, not the other way round | 3, [API_CONTRACT.md](../../pack/docs/API_CONTRACT.md) |
+| Observability by default | Every log line carries the ids needed to follow a run; tracing can be off without losing correlation | 12 |
+| Off-by-default add-ons | Core behaviour is identical with every add-on off; each sits behind a flag or profile | D-001, 14 |
+
 ## 3. Constraints
 
 | Constraint | Effect on the design |
@@ -82,6 +99,7 @@ flowchart TB
     worker[apps/worker<br/>claim, lease, run loop]
     engine[[packages/engine<br/>library]]
     db[[packages/db<br/>library: SQL, migrations]]
+    clients[[packages/clients<br/>library, proposed: undici clients]]
   end
   pg[(Postgres 16<br/>store + queue)]
   world[Mock world :9210]
@@ -94,21 +112,24 @@ flowchart TB
   worker --> engine
   worker --> db
   db --> pg
-  worker -->|side effects| world
-  worker -->|ai nodes| ai
+  worker --> clients
+  api -.->|NL compiler only| clients
+  clients -->|side effects| world
+  clients -->|ai nodes| ai
   api -.-> jaeger
   worker -.-> jaeger
 ```
 
-`packages/engine` and `packages/db` are libraries, not processes. The api uses the engine only for publish validation and catalog lookups; the worker uses it to run steps.
+`packages/engine`, `packages/db` and the proposed `packages/clients` are libraries, not processes. The api uses the engine only for publish validation and catalog lookups; the worker uses it to plan steps and run executors. `packages/clients` (mock world client, `OpenAiCompatibleProvider`) is a proposal pending George (section 17); the alternative is a `src/clients/` folder per app.
 
 | Container | Responsibilities | Must never |
 |---|---|---|
 | `apps/api` | Workflow CRUD and publish, manual and webhook triggers (insert run + job, return 202), run and trace reads, cancel, approval decisions, `/metrics`, OpenAPI docs | Execute a step or call the mock world or a model for a run (REQ-006). The one model call it may make is the NL compiler add-on, behind its flag |
 | `apps/worker` | Claim jobs, hold and heartbeat leases, rebuild run state from the database, call the engine for each step, commit checkpoints, expose `/metrics` | Serve the public API. Change an approval's status. Ack a job before its step commits |
 | `apps/console` | Workflow list, run history, run detail with trace, pending approvals, cancel. Section 5 | Talk to anything but `apps/api`. Hold a database URL or any server secret |
-| `packages/engine` | Definition parsing, publish validation, run state machine, template resolver, node executors, approval gate, step cap, `AiProvider` adapter, retry policy, key builder | Run an HTTP server. Contain SQL. Read `process.env` (config is passed in) |
-| `packages/db` | Migrations (node-pg-migrate, plain SQL), Kysely types, repositories, the claim and checkpoint transactions, seed loader | Hold business rules beyond constraints. Be bypassed: it's the only place SQL lives |
+| `packages/engine` | Definition parsing, publish validation, run state machine, template resolver, node executors, approval gate, step cap, ports (`AiProvider`, `SideEffectClient`, `Clock`), retry policy, key builder | Run an HTTP server. Contain SQL. Do I/O or import a client. Read `process.env` (config is passed in) |
+| `packages/clients` (proposed) | Outbound HTTP: mock world client and `OpenAiCompatibleProvider`, each with a timeout and `AbortSignal`, implementing engine ports | Know about runs or approvals. Be called inside an open transaction |
+| `packages/db` | Migrations (node-pg-migrate, plain SQL), Kysely types, repositories (including the claim and fenced checkpoint statements), the pool and unit of work, seed loader. Transactions are opened by api and worker services through the unit of work | Hold business rules beyond constraints. Be bypassed: it's the only place SQL lives |
 | Postgres 16 | Workflows, runs with snapshots, steps, approvals, jobs | Be reached by anything except `packages/db` |
 | Mock world | Email, chat, orders, refunds, shipments; idempotency replay; ledger; failure injection | (Provided, `pack/scripts/mock_world.py`) |
 | AI provider | Chat completions | Be called without a timeout |
@@ -116,7 +137,11 @@ flowchart TB
 | Prism-lite | Optional gateway on 8090. [addons.md](addons.md) | Run in the core profile |
 | `examples/support-triage`, `test/adversarial` | Injection corpus and tests on `wf_support_triage`. [addons.md](addons.md) | Add code to the engine |
 
-The engine depends on ports (interfaces) that `packages/db` implements, and the worker wires them together. That keeps the engine free of SQL and lets unit tests run against an in-memory store.
+The engine depends on ports (interfaces) that `packages/clients` implements (planned package: the mock world client and `OpenAiCompatibleProvider`). Services in the api and worker call the engine and the repositories in `packages/db`, and each app's `src/main.ts` wires them together. That keeps the engine free of SQL and I/O and lets unit tests run on fakes.
+
+### Code layers
+
+Inside each app, code is layered **routes -> controllers -> services -> repositories -> data sources**, with `packages/engine` as the domain beside services. The worker has no routes; its `src/runner/` (poll loop, claim, heartbeat) plays the controller role. The console follows the same shape: pages in `src/routes/`, query hooks, the `apiFetch` client. Dependencies point one way. The full rules, per-module mapping and directory trees are in [CODING_STANDARDS.md section 1](../CODING_STANDARDS.md#1-layers).
 
 ## 5. Console (frontend)
 
@@ -233,22 +258,22 @@ Paths on the api, for reference (proposal where not fixed by the contract):
 
 ## 6. Engine internals
 
-All of this lives in `packages/engine` (planned).
+All of this lives in `packages/engine` (planned), except where a row says otherwise.
 
 | Module | Does |
 |---|---|
-| `catalog` | Loads `pack/data/node_catalog.json` once at startup into typed lookups: params, required flags, enums, `side_effect`, `requires_approval`. Not stored in a table |
+| `catalog` | Turns the parsed `pack/data/node_catalog.json`, which each app's `main.ts` reads once at startup and passes in, into typed lookups: params, required flags, enums, `side_effect`, `requires_approval`. Not stored in a table |
 | `definition` | Zod parse of the seed shape: `id`, `name`, `trigger`, `entry`, `limits`, `nodes[]` |
 | `validate` | Publish validation (D-005): unknown type, missing required param, bad enum value, dangling `next`/`on_true`/`on_false`, dangling `entry`, each with its own `error.code`. Cycles accepted. A path from `entry` to a `requires_approval` node with no `approval` on it is a warning in the response, not an error. Triggers: `trigger.type` must be a catalog trigger; `webhook` needs `secret`. `manual` and `webhook` are fully supported. Proposal: `schedule` is accepted at publish with its `cron` checked as five fields, but it never fires, because schedule triggers are Good To Have and not built. That's documented as a limitation, and it's what lets NL eval cases `nl_002` and `nl_012` produce publishable drafts. Reused by the NL compiler as its referee |
 | `state-machine` | Allowed run and step transitions (section 8) as a table, so illegal transitions throw and the README diagram can be generated from it |
 | `templates` | Path lookup over `{trigger: {body}, nodes: {<id>: {output}}}` (D-008). Single pass: a resolved value is never re-scanned, so a payload containing `{{...}}` stays literal text. Unresolvable path fails the step with `template_unresolved`. In a loop, `nodes.<id>.output` is the latest execution of that node |
 | `executors/*` | One `NodeExecutor` per catalog type: `http_request`, `condition`, `delay`, `notify`, `ai`, `approval`, `order_action` |
-| `gate` | Before any `requires_approval` node at step S, asks the store for the most recent approval gate this run passed before S, and allows the node only if that gate's approval is `approved` (D-006, binding in 9d). Otherwise the step fails with `approval_required` and nothing is sent |
+| `gate` | Before any `requires_approval` node at step S, takes the most recent approval gate this run passed before S (read by the worker's step service through `ApprovalRepository`), and allows the node only if that gate's approval is `approved` (D-006, binding in 9d). Otherwise the step fails with `approval_required` and nothing is sent |
 | `step-cap` | Before each new step: `steps_executed >= limits.max_steps` ends the run `failed` with `max_steps_exceeded` (D-009) |
-| `ai` | `AiProvider` adapter, prompt assembly, JSON parse, Ajv 2020-12 validation, one repair retry (D-007) |
-| `retry` | Classifies errors as transient (timeout, connection error, 5xx, 429) or not. Exponential backoff with full jitter, at most `HTTP_MAX_RETRIES` retries. Base and cap delays not decided yet |
+| `ai` | Prompt assembly over the `AiProvider` port, JSON parse, Ajv 2020-12 validation, one repair retry (D-007) |
+| `retry` | Classifies errors as transient (timeout, connection error, 5xx, 429) or not. Computes the capped exponential base delay, at most `HTTP_MAX_RETRIES` retries. Full jitter is applied by the worker's `retry-loop.ts`, so the engine stays deterministic. Base and cap delays not decided yet |
 | `idempotency` | `keyFor(runId, stepSeq) => \`${runId}:${stepSeq}\`` (D-004). The only place a key is built |
-| `runner` | Drives one run: rebuild context from persisted steps, pick the next node, cap check, gate check, execute, return a checkpoint for the store to commit |
+| `planner` | Plans one step and never does I/O: from the rebuilt context, pick the next node, cap check, gate check (given the latest gate row), resolve the input, build the key. Returns a `PlannedStep` (node, resolved input, `isSideEffect`, idempotency key, next) and, for nodes with no I/O (`condition`, `delay`, `approval`, cap or gate refusal), the finished `StepResult`. The worker's step service then commits the `dispatching` row and key for a side effect, calls the executor through the client port in `retry-loop.ts` outside any transaction, and commits the checkpoint (not to be confused with `apps/worker/src/runner/`, the poll loop) |
 
 Node executor notes:
 
@@ -300,11 +325,23 @@ export interface AiResponse {
   meta?: Record<string, string>;           // e.g. x-prism-* headers, copied to the trace
 }
 
-// Implemented by packages/db. Every write takes the lease_version it was claimed with.
-export interface RunStore {
+// packages/db (planned): per-aggregate repository interfaces, declared next to their implementations.
+// Called by apps/worker and apps/api services, never by the engine. Every leased write takes the Lease,
+// fences in its own WHERE clause, and throws LeaseLostError on zero rows.
+export interface RunRepository {
   load(runId: string): Promise<RunState>;
-  beginSideEffect(lease: Lease, step: NewStep): Promise<'ok' | 'lease_lost'>;
-  checkpoint(lease: Lease, cp: Checkpoint): Promise<'ok' | 'lease_lost'>;
+  advance(lease: Lease, planned: PlannedStep, result: StepResult): Promise<void>;
+}
+export interface StepRepository {
+  beginSideEffect(lease: Lease, planned: PlannedStep): Promise<void>;   // status 'dispatching' + key
+  complete(lease: Lease, planned: PlannedStep, result: StepResult): Promise<void>;  // upsert on (run_id, step_seq), fenced
+}
+export interface JobRepository {
+  claimNext(owner: string, leaseMs: number): Promise<Lease | null>;      // SKIP LOCKED
+  fence(lease: Lease): Promise<void>;                                     // first statement of every checkpoint
+  lockForUpdate(runId: string): Promise<LockedJob | null>;                // api: reject and cancel
+}
+export interface ApprovalRepository {
   // The most recent approvals row for this run with step_seq < beforeSeq, or null.
   // The engine allows the sensitive node only if it exists and status === 'approved'.
   latestGateBefore(runId: string, beforeSeq: number):
@@ -312,7 +349,7 @@ export interface RunStore {
 }
 ```
 
-`AiProvider` has two implementations (D-010): `FakeAiProvider`, in-process for unit, integration, e2e and adversarial tests (injected by the test harness, section 13), with modes `canned`, `malformed`, `injection_echo` and `slow`; and `OpenAiCompatibleProvider`, one undici client whose base URL, model and key come from config. `AI_PROVIDER` picks the config: `mock` points at the mock LLM on 9001, `direct` at a real pinned model at temperature 0, `prism` at Prism-lite on 8090. There's no test-only `AI_PROVIDER` value: the fake is never selectable from production config.
+`AiProvider` has two implementations (D-010): `FakeAiProvider`, in-process for unit, integration, e2e and adversarial tests (injected by the test harness, section 13), with modes `canned`, `malformed`, `injection_echo` and `slow`; and `OpenAiCompatibleProvider` in `packages/clients`, one undici client whose base URL, model and key come from config. `AI_PROVIDER` picks the config: `mock` points at the mock LLM on 9001, `direct` at a real pinned model at temperature 0, `prism` at Prism-lite on 8090. There's no test-only `AI_PROVIDER` value: the fake is never selectable from production config.
 
 ## 7. Data model
 
@@ -518,17 +555,21 @@ sequenceDiagram
   W->>DB: claim (SKIP LOCKED), lease_version = v
   W->>DB: load run + steps, rebuild scope
   loop until park, terminal or lease lost
-    W->>E: next step (cap check, gate check, execute)
-    E-->>W: StepResult
+    W->>E: planNextStep (cap check, gate check, resolve input, key); no I/O
+    E-->>W: PlannedStep (plus StepResult for condition, delay, approval)
+    opt side effect or ai node
+      W->>DB: side effect only: BEGIN, fence, INSERT step (dispatching, key), COMMIT
+      W->>W: retry-loop calls the executor through the client port, no transaction open
+    end
     W->>DB: BEGIN
     W->>DB: UPDATE jobs SET lease_expires_at=... WHERE run_id=$r AND lease_version=v
-    Note over W,DB: 0 rows: ROLLBACK, stop this run
+    Note over W,DB: 0 rows on any fenced write: LeaseLostError, ROLLBACK, stop this run
     W->>DB: INSERT/UPDATE step, UPDATE runs (current_node_id, steps_executed, tokens, status)
     W->>DB: COMMIT
   end
 ```
 
-The fenced `UPDATE jobs` goes first in every checkpoint. It locks the job row for the rest of the transaction, so the step, the run and the job commit together or not at all, and a stale worker can't sneak a write in.
+The fenced `UPDATE jobs ... WHERE lease_version = $n` goes first in every checkpoint and takes the job row lock for the rest of the transaction, so the step, the run and the job commit together or not at all, and no reclaim can bump `lease_version` until this transaction ends. Every other write in the checkpoint also checks `lease_version` in its own WHERE clause (`AND EXISTS (SELECT 1 FROM jobs WHERE run_id = $1 AND lease_version = $2)`). That check is a second guard, and it's sound because the fence holds the lock: a plain EXISTS on its own is a snapshot read, which a concurrent reclaim could make stale before commit. A zero-row result on any of them throws `LeaseLostError` and the whole transaction rolls back. Code shape in [CODING_STANDARDS.md section 15.3](../CODING_STANDARDS.md#153-a-side-effect-step-plan-persist-dispatch-checkpoint).
 
 ### 9c. Side effect, crash window, reclaim (the "Exactly-once recovery approach")
 
@@ -541,6 +582,7 @@ sequenceDiagram
   participant M as mock world
   participant W2 as worker 2 (or W1 restarted)
   W1->>DB: BEGIN, fence, INSERT step (seq=3, status=dispatching, key=run_x:3), steps_executed=3, COMMIT
+  Note over W1: step service, not the planner: retry-loop calls the executor, no transaction open
   W1->>M: POST /shipments, Idempotency-Key: run_x:3
   M-->>M: executes, stores response for run_x:3
   Note over W1: kill -9 here: effect happened, step not persisted
@@ -570,7 +612,9 @@ sequenceDiagram
   participant U as Approver
   W->>DB: BEGIN, fence, step (approval, waiting), INSERT approvals (pending, step_seq), run waiting_approval, job parked, COMMIT
   U->>A: POST /approvals/apr_1/approve
-  A->>DB: UPDATE approvals SET status='approved', decided_by, decided_at WHERE id=$1 AND status='pending' RETURNING run_id
+  A->>DB: BEGIN, SELECT run_id FROM approvals WHERE id=$1 (404 if none)
+  A->>DB: SELECT ... FROM jobs WHERE run_id=$r FOR UPDATE (lock order: jobs first)
+  A->>DB: UPDATE approvals SET status='approved', decided_by, decided_at WHERE id=$1 AND status='pending'
   alt 0 rows
     A->>DB: exists?
     A-->>U: 404 not_found, or 409 approval_already_decided
@@ -581,7 +625,7 @@ sequenceDiagram
   end
 ```
 
-Reject runs the same conditional update with `status='rejected'`, then in the same transaction sets the gate step `cancelled`, the run `cancelled` with `error.code='approval_rejected'`, and the job `done`. No worker holds a parked job, so the api can end the run directly. A second click finds no pending row and gets 409.
+Approve, reject and cancel all lock the job row first and only then touch `approvals` and `runs`, the same jobs-first order the worker's checkpoint uses, so a concurrent cancel and decide queue on one row instead of deadlocking (`40P01`). Reject runs the same lock and conditional update with `status='rejected'`, then in the same transaction sets the gate step `cancelled`, the run `cancelled` with `error.code='approval_rejected'`, and the job `done`. No worker holds a parked job, so the api can end the run directly. A second click finds no pending row and gets 409.
 
 **Who writes `approvals`.** Three writers, each with one job:
 
@@ -596,7 +640,7 @@ Nothing else writes the table, and no row is ever moved out of `approved` or `re
 **Gate binding.** Each approval is bound to `(run_id, node_id, gate step_seq)`. When the run reaches a `requires_approval` node at `step_seq` S, the gate looks only at the most recent approval gate this run passed before S:
 
 ```sql
--- packages/db, RunStore.latestGateBefore (planned)
+-- packages/db, ApprovalRepository.latestGateBefore (planned)
 SELECT id, node_id, step_seq, status
 FROM approvals
 WHERE run_id = $1 AND step_seq < $2
@@ -655,7 +699,7 @@ Before every new step: if `steps_executed >= limits.max_steps`, the run ends `fa
 | `waiting_approval` (job `parked`) | Same, plus the pending approval goes `closed` |
 | Leased by a worker (even if the lease has expired) | api sets `cancel_requested_at` and returns 202. The worker finishes or fails the in-flight step, sees the flag at the next boundary, and ends the run `cancelled` with `error.code='cancelled'` |
 
-The api takes the job row lock without `SKIP LOCKED`, so if a worker is mid-claim the api waits for it and then sees `leased`. An expired lease still takes the flag path, so the next worker can resolve any `dispatching` step before the run ends.
+The api takes the job row lock first, before touching `approvals` or `runs` (lock order jobs -> approvals -> runs, as in 9d), and without `SKIP LOCKED`, so if a worker is mid-claim the api waits for it and then sees `leased`. An expired lease still takes the flag path, so the next worker can resolve any `dispatching` step before the run ends.
 
 ## 10. Concurrency and durability
 
@@ -710,7 +754,7 @@ One gap we don't control, in the provided mock world: it checks its key cache be
 
 - **Platform auth (REQ-025).** Every contract route except `POST /hooks/{id}` needs `Authorization: Bearer <RELAY_DEMO_TOKEN>`. Missing or wrong gives 401 `unauthorized`. One token covers builder, operator and approver; role separation is Good To Have. Exempt on purpose: `/health`, `/console/` static files (the token prompt has to load, and the files carry no data) and `/docs` Swagger UI (it describes routes and carries no data). `/metrics`, proposal: not on the public port at all; both processes serve it unauthenticated on an internal metrics port that compose doesn't publish to the host, so Prometheus scrapes it inside the compose network. The alternative is `/metrics` behind the Bearer token on the main port. Open in section 17.
 - **Secret comparison.** Both the Bearer token and the webhook secret use the same helper: hash both sides with `sha256`, then compare the digests with `crypto.timingSafeEqual`. The digests always have equal length, so nothing leaks through length and there's no separate length check to get wrong.
-- **Webhook auth (REQ-005).** The secret is `definition.trigger.secret`, compared with that helper. Missing and wrong give 401 or 403 (which one is open, section 17), each with its own `error.code`.
+- **Webhook auth (REQ-005).** The secret is `definition.trigger.secret`, compared with that helper inside `TriggerService`, which loads the workflow; the route only extracts the `X-Relay-Secret` header. Missing and wrong give 401 or 403 (which one is open, section 17), each with its own `error.code`.
 - **Injection model.** Payloads, trigger input, mock world responses and model output are all untrusted. Zod checks shape at the api boundary. Templates are path lookups with no evaluation and no second pass (D-008). Model output is Ajv-validated and can only pick enum values for anything that branches. The gate is a database query, not a prompt (D-006). Notification targets and URLs come from the definition, never from model output. The seed prompt already labels the message as untrusted, but nothing relies on that.
 - **Secrets (REQ-021).** Secrets come from env. pino redacts `req.headers.authorization`, `req.headers["x-relay-secret"]`, `*.secret` and `AI_API_KEY` in one serializer. API responses redact `trigger.secret` in definitions and snapshots and any `authorization`-like header in `resolved_input`. Error bodies never echo inputs or stack traces. CI runs gitleaks (pending merge) and the hygiene check blocks key-shaped strings.
 - **Least privilege.** Only the worker gets `AI_API_KEY` (and the api only when the NL compiler is on). The console has no secrets. Containers run as non-root. A planned hardening, not yet decided: separate Postgres roles for api and worker, with the worker unable to `UPDATE approvals`.
@@ -770,15 +814,15 @@ The add-ons come after the `v1.0-graded` gate, in D-011 order, and each has its 
 | Add-on | Lives in | Plugs in through | Off by default via |
 |---|---|---|---|
 | 1. Support-triage injection corpus (REQ-110) | `examples/support-triage`, `test/adversarial` | The normal webhook on `wf_support_triage`; `FakeAiProvider` modes; real-model eval with `AI_PROVIDER=direct` | Not loaded by core; tests run in `pnpm test` on the fake |
-| 2. NL workflow compiler (REQ-101) | Proposed `packages/nl-compiler` + one api route | `AiProvider` and the publish validator as referee; the compiler is pure, and the api route writes the draft through the normal create path | `NL_COMPILER_ENABLED=false` |
+| 2. NL workflow compiler (REQ-101) | Proposed `packages/nl-compiler` + one api route | `AiProvider` and the publish validator as referee; the compiler is pure. Route -> controller -> `CompileService`, which calls the compiler and writes the draft through `WorkflowRepository`, the same method `POST /workflows` uses | `NL_COMPILER_ENABLED=false` |
 | 3. Prism-lite gateway (REQ-120) | Separate service, location not decided | `AI_PROVIDER=prism` changes only the provider's base URL and key | `--profile addons`, `AI_PROVIDER=mock` |
 
 ```mermaid
 flowchart LR
   corpus[examples/support-triage<br/>test/adversarial] -->|POST /hooks| api
   compiler[NL compiler] -->|validate| validator[[engine: validate]]
-  api -->|POST /workflows/compile, flag on| compiler
-  api -->|create draft| db[[packages/db]]
+  api -->|POST /workflows/compile, flag on: CompileService| compiler
+  api -->|CompileService: WorkflowRepository creates draft| db[[packages/db]]
   worker --> engine[[engine]]
   engine -->|AiProvider| ai{AI_PROVIDER}
   ai -->|mock| mockllm[mock LLM :9001]
@@ -816,6 +860,14 @@ Versions come from the dependency request for the workspace scaffolding (kept ou
 | kysely | 0.29.9 | Typed SQL builder | requested |
 | node-pg-migrate | 9.0.0 | Plain SQL migrations | requested |
 | @testcontainers/postgresql | 12.2.2 (dev) | Real Postgres in integration tests | requested |
+| zod | 4.6.7 | Parse JSON columns on read | requested (listed under packages/engine); add to this package.json too |
+
+### packages/clients (proposed)
+
+| Package | Version | Purpose | Status |
+|---|---|---|---|
+| undici | 8.13.1 | HTTP client, `AbortSignal.timeout`, `MockAgent` for unit tests | requested under packages/engine; moves here per [CODING_STANDARDS.md](../CODING_STANDARDS.md) |
+| zod | 4.6.7 | Parse the upstream response fields we read | requested (listed under packages/engine); add here too |
 
 ### packages/engine
 
@@ -823,7 +875,6 @@ Versions come from the dependency request for the workspace scaffolding (kept ou
 |---|---|---|---|
 | ajv | 8.20.0 | JSON Schema 2020-12 for AI output | requested |
 | ajv-formats | 3.0.1 | `email`, `date-time` | requested |
-| undici | 8.13.1 | HTTP client, `AbortSignal.timeout`, `MockAgent` for unit tests | requested |
 | zod | 4.6.7 | Definition parsing, env config | requested |
 
 ### apps/api
@@ -1004,6 +1055,7 @@ Each is a **candidate, needs decision**. The default answer is no new dependency
 | Console router | Hash router, or a library | Hash router | Console work |
 | Console e2e | Playwright, or API e2e plus demo checklist | Decide when console exists | Week 3 |
 | List pagination for `GET /runs` | limit/offset, cursor, or none | `limit` + `created_at` cursor | Runs API work |
+| Outbound client placement | `packages/clients` shared by worker and api, or a `src/clients/` folder per app | `packages/clients` ([CODING_STANDARDS.md 1.2](../CODING_STANDARDS.md#12-per-module)). PROJECT_PROFILE.md's layout table gets a row once decided | Scaffolding PR |
 | NL compiler location, Prism-lite location and storage | See [addons.md](addons.md) | | After v1.0 |
 
 ## 18. Risks and known limitations

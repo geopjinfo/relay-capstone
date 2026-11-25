@@ -1,0 +1,551 @@
+# Relay coding standards
+
+This is the one place for how code is written in Relay: which layer a file belongs to, what it may import, how errors, validation, I/O, config, logging and tests look in code. Process (review, drills, Definition of Done) is in [PLAYBOOK.md](PLAYBOOK.md). How the parts fit is in [SAD.md](architecture/SAD.md). Stack and commands are in [PROJECT_PROFILE.md](../PROJECT_PROFILE.md).
+
+**Nothing here is built yet.** `apps/*` and `packages/*` are empty `src` folders. Every tree, file name and code sample below is the planned shape, and the samples are illustrative, not copies of real files. Where SAD.md and this doc disagree on layering or code placement, this doc wins and SAD.md has a bug. The pack contract ([API_CONTRACT.md](../pack/docs/API_CONTRACT.md)) and the D-entries in [DECISIONS.md](../DECISIONS.md) still win over both.
+
+If a rule here is wrong, propose the change in a PR that edits this file. Don't work around it quietly.
+
+## 1. Layers
+
+Every app that serves requests or runs jobs is built in five layers, and dependencies point one way only:
+
+**Routes -> Controllers -> Services -> Repositories -> Data sources.**
+
+A layer may import the layer directly below it and the domain (`packages/engine`, plus `packages/nl-compiler` for the compiler). It never imports a layer above it, and it never skips a layer, with one named exception: services call outbound clients (a data source) directly, without a repository in between, but only through engine ports, because an HTTP call has no aggregate to own it. The domain sits beside services: services call it, and it imports none of the five layers.
+
+```mermaid
+flowchart TB
+  routes[Routes<br/>Fastify registration, Zod schemas, auth preHandlers]
+  controllers[Controllers<br/>HTTP in, service call, status + error shape out]
+  services[Services<br/>use cases, open transactions, call the domain]
+  repos[Repositories<br/>SQL via Kysely, rows to domain types<br/>interfaces declared in packages/db]
+  ds[Data sources<br/>pg Pool + Kysely, undici clients]
+  engine[[Domain: packages/engine<br/>pure functions + ports]]
+  routes --> controllers --> services --> repos --> ds
+  services --> engine
+  services -->|through ports| clients[clients: mock world, AiProvider<br/>packages/clients, proposed]
+  clients --> ds
+  clients -.->|implement engine ports| engine
+```
+
+| Layer | Job | Must never | Takes in | Hands back |
+|---|---|---|---|---|
+| Routes | Register the path, attach the Zod request and response schemas, attach auth preHandlers, call one controller method | Hold logic, branch on business state, touch a service or repository | Raw HTTP, parsed by Fastify + Zod | Whatever the controller returns, sent as-is |
+| Controllers | Turn a parsed request into a service command, and the service result or typed failure into a status and contract body | Contain SQL, business rules, transactions, or outbound calls | Contract input types + `RequestContext` (`requestId`, logger) | `HttpResult<T>`: `{ status, body }` |
+| Services | One use case each: publish, trigger, decide approval, cancel, execute a step. Open the transaction through the unit of work. Call domain functions. Update metrics | Build SQL, import Fastify or pg, read `process.env`, make an outbound call inside an open transaction | Commands in domain terms (`{ approvalId, decision, decidedBy }`) | `Result<DomainValue, ServiceFailure>` |
+| Repositories | One per aggregate. The only place SQL lives. Map rows to domain types. Put the `lease_version` fence in the WHERE clause of every leased write | Hold business rules, open their own transaction, call clients, log above debug, touch metrics | Domain ids and values, a `Lease` for fenced writes | Domain types or typed outcomes (`{ kind: 'not_pending' }`), never rows. A zero-row leased write throws `LeaseLostError` |
+| Data sources | Connections and transports: the pg `Pool`, the Kysely instance, the unit of work, undici clients with timeouts | Know about runs, approvals or workflows (clients know their upstream's API, not our rules) | Config | Kysely executors, typed upstream responses, `UpstreamError` |
+
+Outbound HTTP clients (mock world, AI providers) are data sources. Services reach them only through ports: interfaces declared in `packages/engine/src/ports/` and implemented in `packages/clients` (a proposal, see 1.2). That's what lets a service test swap in `FakeAiProvider` without touching a module mock. Repository interfaces are declared by `packages/db` next to their implementations; services depend on them as types (`import type`) and get the concrete ones from `main.ts`.
+
+### 1.1 Where the domain sits
+
+`packages/engine` is the domain: catalog, definition parsing, publish validation, the run and step state machine, templates, the gate check, the step cap, the idempotency key, retry classification, AI output validation, and the node executors. Rules:
+
+- Pure where it can be. Functions take values and return values or a `StepResult`. The gate check takes the latest gate row as an argument; it doesn't read it.
+- The catalog is data passed in. `main.ts` reads `pack/data/node_catalog.json` and hands the parsed JSON to `loadCatalog(json)`; the engine never opens a file.
+- The planner never does I/O. `planNextStep(state, catalog, latestGate)` returns a `PlannedStep`: the node, its resolved input, `isSideEffect`, the idempotency key (side effects only), and, for nodes that need no I/O (`condition`, `delay`, `approval`, a cap or gate refusal), the finished `StepResult`.
+- Executors that do I/O (`http_request`, `notify`, `order_action`, `ai`) call ports (`SideEffectClient`, `AiProvider`, `Clock`), which the service injects. Only the worker's step service invokes them, through `retry-loop.ts` and outside any transaction. They never import `packages/clients`, `packages/db`, undici, pg or Fastify.
+- No SQL, no `process.env`, no logger construction. A logger arrives already bound, through `RunContext`.
+- Repositories and clients import engine types (`Run`, `Step`, `AiProvider`). The engine imports neither. That's dependency inversion, and it's checked by lint (section 4).
+
+### 1.2 Per module
+
+**apps/api.** `src/routes/` registers paths with Zod schemas and the Bearer preHandler. `src/controllers/` maps to services and maps failures to the contract error shape. `src/services/` holds the use cases (workflows, triggers, runs, approvals, cancel, compile). Repositories come from `packages/db/src/repositories/`. Data sources are `packages/db/src/datasource/` and, for the NL compiler only, the `AiProvider` client from `packages/clients`. The api never executes a step (REQ-006), so its services never call an executor that dispatches. The Bearer check is a route preHandler. The webhook secret check lives in `TriggerService`, because it needs the stored workflow: `hook-routes.ts` only extracts the `X-Relay-Secret` header into the command, and the service compares it with the constant-time helper from [SAD.md section 11](architecture/SAD.md#11-security) (`src/lib/secret-compare.ts`).
+
+**apps/worker.** No routes. `src/runner/` is the entry and plays the controller role: the poll loop, claim, heartbeat timer, concurrency limit, shutdown. It calls `LeaseService` and `StepService` in `src/services/`, which wire engine + repositories + clients for one step, always in this order: load state and plan (`planNextStep`); for a side effect, commit the `dispatching` row with its key (`steps.beginSideEffect`); call the executor through the client port in `retry-loop.ts`, with no transaction open; commit the checkpoint in one transaction. Same repositories, same data sources. The `lease_version` fence lives in the repositories (jobs, runs, steps, approvals) as part of each leased write; services pass a `Lease` and never build SQL.
+
+**packages/engine.** The domain layer above. Depended on by services in api and worker, and by `packages/nl-compiler`.
+
+**packages/db.** Repositories (workflows, runs, steps, approvals, jobs), the data source (pool, Kysely, unit of work), table types, migrations, the seed loader.
+
+**packages/clients (proposal).** Recommended new workspace package, pending George's decision ([SAD.md section 17](architecture/SAD.md#17-open-decisions-each-needs-a-d-entry)). No new external dependency; it uses undici and zod. Holds the mock world client and `OpenAiCompatibleProvider`, shared because the worker and the NL compiler service both need the AI client. The alternative is a `src/clients/` folder in each app.
+
+**apps/console.** Same idea, shifted for a browser: `src/routes/` (one page per hash route) -> `src/hooks/` (TanStack Query hooks, the controller role) -> `src/api/` (typed `apiFetch` and endpoint functions, the service and data source role) -> HTTP to `apps/api`. `src/components/` is presentational only: props in, JSX out, no hooks that fetch.
+
+**Add-ons.** NL compiler: `compile-routes.ts` -> `compile-controller.ts` -> `CompileService` -> `packages/nl-compiler` (domain, pure over the `AiProvider` port and the engine validator) with the `AiProvider` client injected; `CompileService` then writes the draft through `WorkflowRepository`, the same repository method `POST /workflows` uses. Prism-lite: the same five layers inside `apps/prism-lite`, with its own repositories and clients and no imports from `packages/engine` or `packages/db`. Triage corpus: data in `examples/support-triage/` and tests in `test/adversarial/`, no layers because there's no production code.
+
+### 1.3 Directory trees (planned)
+
+Tests live in `test/` beside `src/` and mirror it. Unit, integration and component tests stay in separate folders so `pnpm test:unit` and `pnpm test:int` can select them by path.
+
+```text
+apps/api/
+  src/
+    main.ts                      composition root: config, read catalog JSON -> data sources -> UoW with repo factory -> services -> controllers -> buildApi -> listen
+    app.ts                       buildApi(config, deps): Fastify instance, plugins, error handler, route registration
+    config.ts                    Zod env schema -> ApiConfig (only file that reads process.env)
+    routes/                      workflow-routes.ts, hook-routes.ts, run-routes.ts, approval-routes.ts,
+                                 compile-routes.ts (add-on), ops-routes.ts (/health, /docs), auth-prehandler.ts
+    controllers/                 workflow-, trigger-, run-, approval-, compile-controller.ts, error-map.ts, http-result.ts
+    services/                    workflow-, trigger-, run-, approval-, compile-service.ts, result.ts
+    observability/               logger.ts, metrics.ts, tracing.ts
+    lib/                         secret-compare.ts, ids.ts (pure helpers, import no layer)
+  test/
+    unit/{routes,controllers,services,lib}/...   *.test.ts (routes: inject() with faked services)
+    integration/routes/...                       *.int.test.ts (inject() against real Postgres)
+
+apps/worker/
+  src/
+    main.ts                      composition root, SIGTERM handling
+    worker.ts                    startWorker(config, deps): runner + metrics listener, returns { stop }
+    config.ts
+    runner/                      poll-loop.ts, heartbeat.ts, concurrency.ts, shutdown.ts
+    services/                    lease-service.ts, step-service.ts, retry-loop.ts (waits with full jitter, calls executors)
+    observability/               logger.ts, metrics.ts, metrics-server.ts, tracing.ts
+  test/
+    unit/{runner,services}/...
+    integration/                 two-workers.int.test.ts, lease-loss.int.test.ts
+
+packages/engine/
+  src/
+    index.ts                     the package's public API
+    types.ts, errors.ts          domain types, DomainError and its codes
+    catalog/                     load-catalog.ts (parsed JSON in from main.ts, typed lookups out)
+    definition/  validate/  state-machine/  templates/
+    gate/  step-cap/  idempotency/  retry/  ai/
+    executors/                   http-request.ts, condition.ts, delay.ts, notify.ts, ai.ts, approval.ts,
+                                 order-action.ts, registry.ts
+    planner/                     plan-next-step.ts (pick node, cap, gate, resolve input and key; returns a PlannedStep, no I/O)
+    ports/                       ai-provider.ts, side-effect-client.ts, clock.ts
+    testing/                     fake-ai-provider.ts, fake-clock.ts (exported only at the ./testing subpath)
+  test/unit/...                  mirrors src
+
+packages/db/
+  src/
+    index.ts
+    datasource/                  pool.ts, kysely.ts, unit-of-work.ts (takes a (executor) => Repositories factory)
+    schema/                      tables.ts (hand-written Kysely table types)
+    repositories/                workflow-, run-, step-, approval-, job-repository.ts (interface + implementation each),
+                                 lease-guard.ts (leaseHeld, requireRow), repositories.ts (createRepositories(executor))
+    seed/                        load-seeds.ts
+  migrations/                    0001_init.sql, ...
+  test/integration/repositories/... *.int.test.ts (Testcontainers)
+
+packages/clients/                proposal, pending George (SAD 17)
+  src/                           index.ts, http.ts (undici + timeout + error mapping), upstream-error.ts,
+                                 mock-world-client.ts, openai-compatible-provider.ts
+  test/unit/...                  undici MockAgent
+
+packages/contract/               planned, pending its D-entry (SAD 5.4): Zod request/response schemas + error shape
+  src/                           workflows.ts, runs.ts, approvals.ts, errors.ts, index.ts
+
+packages/nl-compiler/            add-on, location pending (addons.md)
+  src/                           compile.ts, prompt.ts, referee.ts, index.ts
+  test/unit/...
+
+apps/console/
+  index.html, vite.config.ts
+  src/
+    main.tsx                     composition root: QueryClient, api client, token store, render <App>
+    app/                         app.tsx, hash-router.ts, error-boundary.tsx
+    routes/                      token-page.tsx, workflows-page.tsx, workflow-detail-page.tsx,
+                                 runs-page.tsx, run-detail-page.tsx, approvals-page.tsx
+    hooks/                       use-workflows.ts, use-runs.ts, use-run.ts, use-pending-approvals.ts,
+                                 use-decide-approval.ts, use-cancel-run.ts
+    api/                         api-fetch.ts, api-error.ts, token-store.ts, endpoints.ts
+    components/                  status-badge.tsx (+ status-badge.module.css), step-trace-table.tsx, step-detail.tsx,
+                                 ai-attempts.tsx, approval-row.tsx, cancel-run-button.tsx, error-banner.tsx, json-view.tsx
+    styles/                      global.css (reset, tokens)
+  test/
+    unit/{api,app}/...
+    component/{routes,components,hooks}/...   *.test.tsx (hooks via renderHook with a fake fetch)
+
+apps/prism-lite/                 add-on, location pending (addons.md)
+  src/                           main.ts, app.ts, config.ts, routes/, controllers/, services/, domain/ (cost, aliases),
+                                 repositories/, datasource/, clients/ (upstream-provider-client.ts)
+  migrations/  test/{unit,integration}/
+
+examples/support-triage/         payloads.jsonl, expected.json, eval script (name TBD)
+test/                            harness/ (start-system.ts), e2e/, adversarial/
+```
+
+### 1.4 Where a new file goes
+
+| If it... | It goes in |
+|---|---|
+| Declares an HTTP path, its Zod schema or its auth | `apps/<app>/src/routes/` |
+| Turns a request into a service call or a failure into a status | `apps/<app>/src/controllers/` |
+| Does one thing a user or the worker asks for, across several repositories or a client | `apps/<app>/src/services/` |
+| Decides a workflow rule with no I/O (gate, cap, template, transition, validation, planning) | `packages/engine/src/<module>/` |
+| Is an interface the engine needs implemented from outside | `packages/engine/src/ports/` |
+| Contains SQL | `packages/db/src/repositories/` (Prism-lite: its own `src/repositories/`) |
+| Changes the schema | `packages/db/migrations/` as a new numbered `.sql` file |
+| Opens connections or wraps a transport | `packages/db/src/datasource/` or `packages/clients/src/` (proposed package) |
+| Reads env | `apps/<app>/src/config.ts`, nowhere else |
+| Wires concrete classes together | `apps/<app>/src/main.ts` |
+| Fetches data for a console page | `apps/console/src/hooks/` over `src/api/` |
+| Renders UI from props | `apps/console/src/components/` |
+| Is a test double for a port | `packages/engine/src/testing/`, or the test's own folder if only one test uses it |
+| Is a pure helper used inside one app | `apps/<app>/src/lib/`. If two apps need it, it's probably domain; ask before adding a package |
+
+## 2. Design principles
+
+Applied to Relay. Each has one example and one don't.
+
+| Principle | Relay example | Don't |
+|---|---|---|
+| Single responsibility per layer | `ApprovalService.decide` owns the approve use case; `ApprovalRepository.decidePending` owns the conditional UPDATE | Put the "is it still pending" check in the controller and the UPDATE in the service |
+| Dependency inversion | `ai` executor depends on the `AiProvider` port; `OpenAiCompatibleProvider` and `FakeAiProvider` implement it | Import undici in `packages/engine` |
+| Open/closed | A new node type is a new file in `executors/` plus one line in `registry.ts` | Add a `case 'new_type'` to a switch in the planner |
+| Clean architecture | `packages/engine` imports no framework and does no I/O; it can run in a unit test with no Docker | Let the engine catch a pg error |
+| Explicit over clever | Write `keyFor(runId, stepSeq)` at the call site | Build keys in a decorator or a proxy that intercepts calls |
+| Composition over inheritance | A service is a factory taking its dependencies as an object | `class StepService extends BaseService` |
+| Fail fast at boundaries | Config fails startup naming the bad variable; a bad body is a 400 before the controller runs | Default a missing `DATABASE_URL` to localhost |
+| Idempotency by design | Every side-effect dispatch carries the persisted `{run_id}:{step_seq}` key (D-004), so re-running any step is safe | Generate a fresh key per attempt |
+| Determinism | Executors take time from the `Clock` port and the database clock; templates are path lookups (D-008); retry jitter is applied in the worker, not the engine | Call `Date.now()` or `Math.random()` inside the engine |
+| Least privilege | The console holds no secret; only the worker (and the api when the compiler is on) gets `AI_API_KEY` | Pass the whole config object to a client that needs two fields |
+| YAGNI | One worker loop, one AI client, hand-written Kysely table types, no plugin system for executors beyond the registry | Generic base repository, a DI container, an internal event bus, a repository per table "for symmetry" |
+
+What we deliberately won't abstract in a 4 to 6 week solo build: database engines (Postgres only, D-002), queue backends, HTTP frameworks, auth providers, multi-tenancy, and more than one AI wire format. If one of these becomes real, it's a D-entry first.
+
+## 3. Design patterns
+
+| Pattern | Where in Relay | Why | Anti-pattern to avoid |
+|---|---|---|---|
+| Repository | `packages/db/src/repositories/`, one per aggregate | SQL in one place, rows never leave it | Kysely calls in services |
+| Unit of Work | `unit-of-work.ts`, built in `main.ts` with a `(executor) => Repositories` factory so the data source never imports repositories; services call `uow.transaction(fn)`, one per checkpoint or request | Step output, run position and job state commit together | A repository that opens its own transaction |
+| Ports and adapters | Engine ports `AiProvider`, `SideEffectClient`, `Clock`, implemented by clients; per-aggregate repository interfaces declared in `packages/db` (the SAD's repository sketch) | Domain and services testable on fakes | Engine importing db or clients |
+| Strategy + registry | `executors/registry.ts` maps catalog type to `NodeExecutor` | New node type without touching the planner | if-chains on `node.type` |
+| State machine as a table | `state-machine/run-transitions.ts`, `step-transitions.ts` | Illegal transitions throw; README diagram can be generated | Status checks scattered across services |
+| Factory + composition root | `buildApi(config, deps)`, `startWorker(config, deps)`, `src/main.ts` | Tests build the same app with fakes | Modules that create their own pool on import |
+| Adapter | `OpenAiCompatibleProvider` for `mock`, `direct`, `prism`, differing only in config (D-010) | One client, three targets | A class per provider with copied code |
+| Persist-then-dispatch with an idempotency key | The step service commits the step row with `status='dispatching'` and the key, then calls the executor outside the transaction, re-sending with the same key on reclaim | Effectively-once with an idempotent receiver | Calling a "transactional outbox": a true outbox writes a message row and a separate relay publishes it later. We call inline after commit and rely on the mock world's key replay to absorb re-sends |
+| Lease with fencing token | `jobs.lease_version`, checked in the WHERE clause of every leased write (D-003) | A stalled worker can't overwrite a reclaimer | A lease checked once at claim and trusted after |
+| Competing consumers | Claim with `FOR UPDATE SKIP LOCKED` | Workers take different jobs without queueing | `FOR UPDATE` without `SKIP LOCKED` |
+| Retry with backoff and full jitter | `engine/retry` classifies errors and computes the capped exponential base delay; `worker/services/retry-loop.ts` applies full jitter (`Math.random() * base`) and waits. Jitter stays out of the engine so it stays deterministic, which is simpler than a `Random` port | Flaky world drill passes without a thundering herd | Retrying non-transient 4xx or AI validation failures (D-007) |
+| Timeout | `packages/clients/src/http.ts`, every call | A hung dependency fails the step, never the worker | A client method without a signal |
+| Result union | `Result<T, ServiceFailure>`, `StepResult`, `{ kind: 'not_pending' }` | Expected outcomes are types the compiler checks | Throwing for "already decided". Lease loss is the one exception: `LeaseLostError` is thrown so it aborts the transaction from any depth, and the step service turns it into an outcome |
+| DTO + mapper | Contract types at routes/controllers; `toApproval(row)` in repositories; `toApprovalResponse` in controllers | Each layer owns its shape; secrets are redacted in one mapper | Returning Kysely rows from a controller |
+| Query hooks | `apps/console/src/hooks/` | Caching, polling, invalidation in one place | `fetch` in a component |
+
+Patterns we avoid: active record (rows with `.save()`), service locator (fetching dependencies from a global registry), global singletons beyond the composition root (a module-level pool or logger that tests can't replace), an in-process event bus (hides the order of writes we reason about in crash windows), and a generic base repository (`Repository<T>` with `findAll`; our queries are specific and the fenced ones are the point).
+
+## 4. Dependency rules and enforcement
+
+| From | May import | Never |
+|---|---|---|
+| `routes/` | `controllers/`, `packages/contract`, fastify | services, repositories, `packages/db`, `packages/clients` |
+| `controllers/` | `services/` (interfaces), contract types, `packages/engine` types | fastify runtime beyond types, `packages/db`, `packages/clients` |
+| `services/` | repository interfaces from `packages/db` (`import type`), `packages/engine`, engine ports, `lib/` | fastify, pg, kysely, undici, `packages/clients` concrete classes |
+| `packages/db` repositories | kysely, zod (JSON column parsing), `packages/engine` types | services, clients, fastify |
+| `packages/clients` (proposed) | undici, zod (upstream responses), `packages/engine` ports and types | `packages/db`, services |
+| `packages/engine` | ajv, ajv-formats, zod, node built-ins without I/O | `packages/db`, `packages/clients`, fastify, pg, kysely, undici, `node:fs`, `process.env` |
+| `main.ts` | everything in its app | (it's the only file allowed to see concrete classes from every layer) |
+| `apps/console` | `packages/contract` with `import type` only | `packages/engine`, `packages/db`, `packages/clients`, any Node module |
+| Any package | another package's `index.ts` (or a declared subpath like `./testing` from tests) | deep imports into another package's `src/` |
+
+Enforcement (planned, lands with the scaffolding PR):
+
+1. ESLint flat config with `@typescript-eslint/no-restricted-imports` (from typescript-eslint, already requested), one `files` block per folder (`apps/*/src/routes/**`, `apps/*/src/services/**`, `packages/engine/src/**`, ...), each listing the forbidden paths and packages from the table. Use `allowTypeImports: true` where the table allows types only (services on `packages/db`, controllers on engine types, the console on `packages/contract`). No new dependency.
+2. Core `no-restricted-syntax` bans `process.env` outside `config.ts` and `dangerouslySetInnerHTML` in the console.
+3. `typescript-eslint` (requested) gives `no-explicit-any`, `no-floating-promises`, `consistent-type-imports` and `switch-exhaustiveness-check`; the type-aware ones need `parserOptions.projectService`.
+4. Candidates only, each needs George's OK: `eslint-plugin-boundaries` or `eslint-plugin-import-x` (`no-restricted-paths`, `no-cycle`) if the core rule gets unwieldy, `dependency-cruiser` for a graph check in CI, and `eslint-plugin-react-hooks` (already a SAD gap candidate).
+
+## 5. TypeScript
+
+- Strict, from [tsconfig.base.json](../tsconfig.base.json): `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `verbatimModuleSyntax`, `isolatedModules`, target ES2023, `NodeNext` modules. Packages extend it and don't loosen any strict flag. The console's tsconfig may override only what a browser bundle needs: `jsx: "react-jsx"`, `lib` with `DOM` and `DOM.Iterable`, `module: "ESNext"` with `moduleResolution: "Bundler"`, and `noEmit` (Vite builds it). Relative `.js` extensions don't apply there.
+- No `any`. Data from outside is `unknown` until a Zod schema parses it. If a library type forces `any`, wrap it in one function with a comment saying why.
+- No `as` casts on external data. A cast is a claim the compiler can't check; parse instead. `as const` is fine.
+- Discriminated unions for results and outcomes (`kind` or `ok` as the tag), with exhaustive `switch` ending in an `assertNever`.
+- `readonly` on domain types and arrays that cross a layer (`readonly Step[]`), so a service can't mutate what a repository returned.
+- ESM only. With `verbatimModuleSyntax`, type-only imports use `import type`. Relative imports carry the `.js` extension, as `NodeNext` requires.
+- Named exports only. No default exports, including React components, so renames are greppable.
+- Naming: files and folders kebab-case (`step-service.ts`, `use-run.ts`); types, interfaces and components PascalCase (`StepResult`, `StatusBadge`); functions and variables camelCase; constants that are true constants UPPER_SNAKE (`MAX_REPAIRS`). Interfaces have no `I` prefix. Layer suffixes in file names: `-routes`, `-controller`, `-service`, `-repository`, `-client`.
+- One module, one concern. If a file needs a section comment to be navigable, split it.
+- Barrel files: one `src/index.ts` per package, which is its public API. No `index.ts` inside folders; import the file directly. Barrels inside a package hide cycles and slow tests.
+- Workspace package names: proposed `@relay/<dir>` (`@relay/engine`), set in the scaffolding PR.
+
+## 6. Errors
+
+| Layer | Throws or returns | Example |
+|---|---|---|
+| Engine | Returns `StepResult` with `kind: 'failed'` for step outcomes. Throws `DomainError` (with a `code` from a closed union) only for broken invariants | `{ kind: 'failed', error: { code: 'template_unresolved' }, transient: false }`; `new DomainError('illegal_transition', ...)` |
+| Clients | Throw `UpstreamError` with a stable `code` (`upstream_timeout`, `upstream_network`, `upstream_http`), `transient`, `status`, and `cause` | 503 from the mock world: `code: 'upstream_http', transient: true` |
+| Repositories | Return typed outcomes for expected cases (`{ kind: 'not_pending' }`). Throw `LeaseLostError` when any leased write matches zero rows. Wrap unexpected pg errors in `RepositoryError` with `cause` | unique violation on `idempotency_key` -> `{ kind: 'duplicate' }` |
+| Services | Return `Result<T, ServiceFailure>`; failure `code` is a domain code (`not_found`, `approval_already_decided`, `run_already_terminal`). Let unexpected errors throw | |
+| Controllers | Map failure codes to status and the contract body in `error-map.ts`, and successes to status through `SUCCESS_STATUS` in `http-result.ts`. Those two files are the only places that know HTTP statuses | `approval_already_decided` -> 409; `decideApproval` -> 200 |
+| Routes / app | Fastify error handler turns anything thrown into a 500 with `internal_error`, logged once | |
+
+Rules:
+
+- Throw `Error` subclasses only, never strings or plain objects. Set `name`, a stable `code`, and pass `{ cause }` when wrapping.
+- No silent catch. A `catch` handles a specific case, rethrows with `cause`, or records the failure on the step. `catch {}` is a lint error.
+- Log once, at the boundary that decides what happens next: the api's error handler, the worker's runner. Lower layers attach context to the error instead of logging it, so one failure isn't five log lines.
+- Error bodies never carry stack traces, inputs or secrets. Contract body and status mapping: [PLAYBOOK.md section 5, error shape](PLAYBOOK.md#error-shape).
+
+## 7. Validation
+
+Zod at every boundary, and nowhere inside:
+
+| Boundary | Where | With |
+|---|---|---|
+| HTTP request and response | `routes/` schemas (from `packages/contract` once decided) | fastify-type-provider-zod |
+| Env | `config.ts` | Zod, at startup |
+| Webhook payloads | `hook-routes.ts` body schema: any JSON object; the definition decides what it reads | Zod |
+| Workflow definitions | `engine/definition` | Zod, then structural validation (D-005) |
+| JSON columns read back (`definition_snapshot`, `input`, `output`, `attempts`, `error`) | Repository mappers | Zod parse in `toRun`, `toStep` |
+| Upstream responses | `packages/clients` | Zod on the fields we read |
+| AI output | `engine/ai` | Ajv 2020-12 against `output_schema`, one repair (D-007) |
+
+Inside the domain, trust the types. Don't re-validate a value a lower layer already parsed.
+
+## 8. Async and I/O
+
+- Every outbound call takes an `AbortSignal`, combined from the per-call timeout (`AbortSignal.timeout(HTTP_TIMEOUT_MS)` or `AI_TIMEOUT_MS`) and the run's signal with `AbortSignal.any`. A client method with no signal parameter doesn't pass review.
+- The run's `AbortController` is aborted on lease loss, cancel and shutdown. Executors pass `ctx.signal` down, so a lost lease stops the in-flight call.
+- No floating promises (`no-floating-promises`). Fire-and-forget is allowed only for the heartbeat timer and the poll loop, each with a `.catch` that logs and stops the run.
+- No outbound call inside `uow.transaction`. For a step that does I/O: commit the `dispatching` row and key (side effects only), call the executor through `retry-loop.ts` with no transaction open, then commit the checkpoint in a new transaction. The planner and the transaction callbacks never call an executor.
+- Concurrency is explicit: the runner owns how many runs a worker holds at once (one by default; a `WORKER_CONCURRENCY` setting isn't defined yet). No unbounded `Promise.all` over user-sized lists.
+- Sleep with the `Clock` port or `timers/promises` `setTimeout` with a signal, never a busy loop.
+
+## 9. Database code
+
+- SQL lives in repositories only, through Kysely. Raw `sql` template tags are fine there and are still parameterized. Never build SQL by string concatenation.
+- Transactions are opened by services through the unit of work. `createUnitOfWork(db, createRepositories)` is called in `main.ts`; `uow.transaction(fn)` opens a Kysely transaction, builds the repositories on it with the injected factory, and commits when `fn` returns `ok`, rolling back when it returns a failed `Result` or throws. `datasource/` never imports `repositories/`.
+- One transaction per step. Every checkpoint UPDATE checks `lease_version` in its own WHERE clause. The shape: the fenced `UPDATE jobs ... WHERE run_id = $1 AND lease_version = $2` goes first and takes the job row lock for the rest of the transaction. Every other leased write then carries `AND EXISTS (SELECT 1 FROM jobs WHERE run_id = $1 AND lease_version = $2)`; inserts use `INSERT ... SELECT ... WHERE EXISTS (...)`. That EXISTS is a second guard, and it's only sound because the fence already holds the lock: on its own it's a snapshot read that a concurrent reclaim could change before commit. Both, not one instead of the other. Methods that write leased state require a `Lease` argument and use the shared `leaseHeld(lease)` helper.
+- A zero-row result on any leased write throws `LeaseLostError`, which rolls the whole transaction back. The step service catches it outside the transaction, aborts the run's signal, drops its state and goes back to claiming. It never retries the write. Rules and reasons: [PLAYBOOK.md section 6](PLAYBOOK.md#6-database-and-concurrency), flow in [SAD.md 9b](architecture/SAD.md#9b-claim-execute-checkpoint).
+- The api never holds a lease, so its writes to a run (approve, reject, cancel) fence differently: `JobRepository.lockForUpdate(runId): Promise<LockedJob | null>` runs `SELECT ... FROM jobs WHERE run_id = $1 FOR UPDATE` (no `SKIP LOCKED`, so it waits out a claim in progress) and the service proceeds only if `state` is `ready` or `parked`.
+- Lock order is always jobs -> approvals -> runs (and steps), in the api and the worker alike: approve, reject and cancel call `jobs.lockForUpdate(runId)` before they touch `approvals` or `runs`, and the worker's checkpoint starts with the fence. One order means a concurrent cancel and decide queue on the job row instead of deadlocking (Postgres `40P01`). The final job write bumps `lease_version + 1`, so a worker holding an older claim updates zero rows. A `leased` job takes the `cancel_requested_at` path instead, as in [SAD.md 9h](architecture/SAD.md#9h-cancel).
+- The claim (`SKIP LOCKED`) is one statement in `JobRepository.claimNext`. The idempotency key comes from `engine/idempotency`; repositories store it, never build it.
+- Migrations are plain SQL in `packages/db/migrations/`, run by node-pg-migrate, forward-only (planned).
+- Naming: tables plural snake_case (`runs`, `approvals`), columns snake_case, `id` primary keys by default (a natural or composite key is fine where it is the identity, like `jobs.run_id` or Prism-lite's `(key_id, month)`), foreign keys `<entity>_id`, timestamps `timestamptz` ending `_at`. TypeScript side is camelCase; the mapper converts.
+- Each repository file has its own `toX(row)` mappers. Rows (`Selectable<RunsTable>`) never leave the file.
+
+## 10. Config and composition
+
+- One `config.ts` per app parses `process.env` with Zod into a frozen, typed config. Startup fails with the variable's name on any bad value. [.env.example](../.env.example) lists every variable.
+- Each component gets only the slice it needs (`config.worker.leaseMs`), not the whole object.
+- File reads at startup happen in `main.ts` too: it reads `pack/data/node_catalog.json`, parses it, and passes it to `loadCatalog`. The engine and services never touch the file system.
+- `src/main.ts` is the composition root: config -> data sources (pool, Kysely, clients) -> unit of work with the repository factory -> services -> controllers -> routes. Nothing else calls `new` on a concrete dependency or creates a connection.
+- Factories make apps testable: `buildApi(config, deps)` returns a Fastify instance without listening; `startWorker(config, deps)` returns `{ stop }`. The test harness ([SAD.md section 13](architecture/SAD.md#test-harness-recommendation)) calls them with `FakeAiProvider` in `deps`. There's no test-only config value.
+
+## 11. Logging and metrics in code
+
+- One root pino logger per process, built in `observability/logger.ts` with the redaction paths from [SAD.md section 11](architecture/SAD.md#11-security). Everything else gets a child.
+- The api binds `request_id` per request. The runner binds `run_id`, `workflow_id`, `trace_id`, `lease_version` and `worker_id` per claim, and the step service adds `step_seq`, `node_id`, `node_type`, `attempt`. Field list: [PLAYBOOK.md section 7](PLAYBOOK.md#7-observability).
+- Repositories and clients log at debug at most. Services log business events at info (`run cancelled`, `lease lost`). Errors are logged once at the boundary (section 6).
+- Never log a secret, a token, a full request header set, or a raw model prompt above debug.
+- Metrics are updated in services and the runner, never in repositories or the engine. Metric objects are created in `observability/metrics.ts` and injected.
+
+## 12. Frontend code
+
+Design in [SAD.md section 5](architecture/SAD.md#5-console-frontend); review checklist in [PLAYBOOK.md section 3](PLAYBOOK.md#frontend-checklist).
+
+- React function components and named exports. Hooks only at the top level of components and custom hooks; custom hooks start with `use`.
+- All server data goes through the query hooks in `src/hooks/`. Components never call `fetch` or `apiFetch`. Hooks never render.
+- One API client, `apiFetch` in `src/api/`: Bearer header, `x-request-id`, timeout, contract error parsing into `ApiError`, 401 clears the token. Request and response types come from the shared contract types (SAD 5.4).
+- State: server state in TanStack Query only. UI state in local `useState`. No global store unless a D-entry says so. No business rules copied from the engine; the server decides status, gates and caps.
+- Components in `src/components/` are presentational: props in, JSX out, one job each. Pages in `src/routes/` compose hooks and components.
+- Accessibility: semantic tables, real `<button>`s, labelled inputs, visible focus, status as text and colour, `aria-live="polite"` for polled status.
+- Untrusted text renders through React escaping only. `dangerouslySetInnerHTML` is banned by lint.
+- Styling isn't decided. Recommendation: plain CSS Modules (`*.module.css`, built into Vite, no new dependency) plus one `global.css` for tokens. No CSS-in-JS library.
+- Test ids: query by role and label first (Testing Library's order). `data-testid` only where no accessible query exists, named kebab-case after the component (`step-trace-row`), and never used for styling.
+- Build: Vite `base: '/console/'` is the recommendation, pending the console-serving decision (SAD 5.9). Either way, no `/api` prefix on calls, because the contract fixes routes at the root.
+
+## 13. Tests
+
+Kinds, commands and the offline rule are in [PLAYBOOK.md section 4](PLAYBOOK.md#4-testing). In code:
+
+- Placement mirrors `src`: `apps/api/src/services/approval-service.ts` is tested by `apps/api/test/unit/services/approval-service.test.ts`. Integration tests end `.int.test.ts` under `test/integration/`. Cross-app tests live in the root `test/e2e` and `test/adversarial`.
+- Titles start with the REQ id: `it('REQ-016: second approve returns 409', ...)`. [scripts/req-coverage.mjs](../scripts/req-coverage.mjs) greps for them.
+
+| Layer under test | Real | Faked |
+|---|---|---|
+| Routes (unit, `test/unit/routes/`) | Fastify via `inject()`, Zod schemas, auth preHandler, controllers, error map | Services (objects implementing the service interface) |
+| Controllers (unit) | The controller, error map | Services |
+| Routes (integration, `test/integration/routes/`) | `buildApi` via `inject()`, services, repositories, Postgres via Testcontainers | `AiProvider` only |
+| Services | Engine, the service itself | Repositories (in-memory implementations of the repository interfaces), unit of work, clients via ports, clock |
+| Engine | Everything | Ports only: `FakeAiProvider`, fake `SideEffectClient`, fake clock |
+| Repositories | Postgres 16 via Testcontainers, real migrations | Nothing |
+| Clients | undici | Upstream via undici `MockAgent` |
+| Console hooks and pages (`test/component/`) | React, TanStack Query, `apiFetch` | `fetch`, injected into the client |
+| e2e, adversarial | api, worker, Postgres, mock world | `AiProvider` via `deps` |
+
+Don't mock what you own beyond ports. No `vi.mock` of our own modules; if a test needs one, the code under test is missing an injected dependency.
+
+## 14. Comments, formatting, lint
+
+- Comments say why, in one line. `// lease_version guards against a reclaimed run being overwritten` helps; `// update the row` doesn't.
+- TODOs carry a reason and a REQ or D id: `// TODO(REQ-103): enforce wall-clock cap once limits land`.
+- No banners, ASCII art or divider comments. No commented-out code.
+- TSDoc only on a package's public exports, one or two lines.
+- Formatting: Prettier (requested) over [.editorconfig](../.editorconfig): UTF-8, LF, 2-space indent, final newline. The `.prettierrc` isn't written yet; proposal: `singleQuote: true`, `printWidth: 100`, matching the samples here. No formatting rules in ESLint.
+- `pnpm lint` and `pnpm typecheck` (planned) must pass with zero warnings. Don't disable a rule inline without a comment saying why.
+
+## 15. Examples (illustrative, not real files)
+
+### 15.1 One slice: `POST /approvals/{id}/approve`
+
+```ts
+// apps/api/src/routes/approval-routes.ts
+export function registerApprovalRoutes(app: RelayFastify, deps: { controller: ApprovalController }): void {
+  app.post('/approvals/:approvalId/approve', {
+    preHandler: app.requireToken,
+    schema: { params: ApprovalParams, response: { 200: ApprovalResponse, 404: ErrorBody, 409: ErrorBody } },
+  }, async (req, reply) => {
+    const res = await deps.controller.approve(req.params.approvalId, { requestId: req.id, log: req.log });
+    return reply.code(res.status).send(res.body);
+  });
+}
+
+// apps/api/src/controllers/approval-controller.ts
+export function createApprovalController(service: ApprovalService): ApprovalController {
+  return {
+    async approve(approvalId: string, ctx: RequestContext): Promise<HttpResult<ApprovalResponse>> {
+      const result = await service.decide({ approvalId, decision: 'approved', decidedBy: DEMO_DECIDER }, ctx);
+      return result.ok
+        ? { status: SUCCESS_STATUS.decideApproval, body: toApprovalResponse(result.value) } // 200, from http-result.ts
+        : toErrorResult(result.error);                                                    // status from error-map.ts
+    },
+  };
+}
+
+// apps/api/src/services/approval-service.ts
+export function createApprovalService(deps: { uow: UnitOfWork }): ApprovalService {
+  return {
+    decide: (cmd: DecideCommand, ctx: RequestContext) => deps.uow.transaction(async (repos) => {
+      const runId = await repos.approvals.findRunId(cmd.approvalId);           // plain read, no lock
+      if (runId === null) return fail('not_found');
+      const job = await repos.jobs.lockForUpdate(runId);                        // lock order: jobs first
+      if (job === null || job.state !== 'parked') return fail('approval_already_decided');
+      const decided = await repos.approvals.decidePending(cmd.approvalId, cmd.decision, cmd.decidedBy);
+      if (decided.kind === 'not_pending') return fail(decided.exists ? 'approval_already_decided' : 'not_found');
+      await repos.jobs.markReady(decided.approval.runId);
+      ctx.log.info({ approval_id: cmd.approvalId, run_id: decided.approval.runId }, 'approval decided');
+      return ok(decided.approval);
+    }),
+  };
+}
+
+// packages/db/src/repositories/approval-repository.ts
+export function createApprovalRepository(db: Executor): ApprovalRepository {
+  return {
+    async decidePending(id, decision, decidedBy) {
+      const row = await db.updateTable('approvals')
+        .set({ status: decision, decided_by: decidedBy, decided_at: sql`now()` })
+        .where('id', '=', id).where('status', '=', 'pending')
+        .returningAll().executeTakeFirst();
+      if (row) return { kind: 'decided', approval: toApproval(row) };
+      const found = await db.selectFrom('approvals').select('id').where('id', '=', id).executeTakeFirst();
+      return { kind: 'not_pending', exists: found !== undefined };
+    },
+    // findRunId is a one-column SELECT; repos.jobs.lockForUpdate and markReady are in job-repository.ts, not shown
+  };
+}
+```
+
+Bad, all in the handler:
+
+```ts
+app.post('/approvals/:id/approve', async (req, reply) => {
+  const { rows } = await pool.query(`SELECT * FROM approvals WHERE id = '${req.params.id}'`); // injection, SQL in a route
+  if (rows[0].status !== 'pending') return reply.code(409).send('already decided');         // race, not the contract shape
+  await pool.query(`UPDATE approvals SET status = 'approved' WHERE id = $1`, [req.params.id]); // no status predicate
+  return rows[0];                                                                               // leaks a row
+});
+```
+
+### 15.2 Errors
+
+```ts
+// Good: typed, coded, cause kept
+export type UpstreamErrorCode = 'upstream_timeout' | 'upstream_network' | 'upstream_http';
+
+export class UpstreamError extends Error {
+  override readonly name = 'UpstreamError';
+  constructor(readonly code: UpstreamErrorCode, readonly transient: boolean,
+              message: string, readonly status?: number, options?: ErrorOptions) {
+    super(message, options);
+  }
+}
+try {
+  return await request(url, { signal });
+} catch (err) {
+  if (isAbortTimeout(err)) {
+    throw new UpstreamError('upstream_timeout', true, `POST ${path} timed out`, undefined, { cause: err });
+  }
+  throw err;
+}
+
+// Bad
+try { await send(); } catch (e) { console.log(e); }   // swallowed, logged in the wrong place
+throw 'refund failed';                                // a string has no code, no stack, no cause
+```
+
+### 15.3 A side-effect step: plan, persist, dispatch, checkpoint
+
+```ts
+// packages/db/src/repositories/lease-guard.ts
+export const leaseHeld = (lease: Lease) =>
+  sql<boolean>`exists (select 1 from jobs where run_id = ${lease.runId} and lease_version = ${lease.version})`;
+
+export function requireRow(updated: bigint, lease: Lease, what: string): void {
+  if (updated === 0n) throw new LeaseLostError(lease, `${what}: lease_version ${lease.version} no longer held`);
+}
+
+// packages/db/src/repositories/job-repository.ts
+async fence(lease: Lease): Promise<void> {
+  const res = await db.updateTable('jobs')
+    .set({ lease_expires_at: sql`now() + ${lease.durationMs} * interval '1 millisecond'`, updated_at: sql`now()` })
+    .where('run_id', '=', lease.runId)
+    .where('lease_version', '=', lease.version)
+    .executeTakeFirst();
+  requireRow(res.numUpdatedRows, lease, 'jobs.fence');
+}
+
+// packages/db/src/repositories/step-repository.ts
+// Upsert: side effects already have a 'dispatching' row; pure steps are written here for the first time.
+async complete(lease: Lease, planned: PlannedStep, result: StepResult): Promise<void> {
+  const r = toStepRow(lease.runId, planned, result);
+  const res = await sql`
+    insert into steps (run_id, step_seq, node_id, node_type, status, resolved_input, output, error, attempts, finished_at)
+    select ${r.runId}, ${r.stepSeq}, ${r.nodeId}, ${r.nodeType}, ${r.status},
+           ${r.resolvedInput}, ${r.output}, ${r.error}, ${r.attempts}, now()
+    where ${leaseHeld(lease)}                   -- the fence travels with every leased write
+    on conflict (run_id, step_seq) do update
+      set status = excluded.status, output = excluded.output, error = excluded.error,
+          attempts = excluded.attempts, finished_at = excluded.finished_at
+  `.execute(db);
+  requireRow(res.numAffectedRows ?? 0n, lease, 'steps.complete'); // fence false: no insert, no conflict, 0 rows
+}
+
+// apps/worker/src/services/step-service.ts
+type StepOutcome = Result<RunProgress, StepFailure>;   // StepFailure: 'lease_lost' | 'cancel_requested' | ...
+
+async function runOneStep(lease: Lease, state: RunState, ctx: RunContext): Promise<StepOutcome> {
+  try {
+    const planned = planNextStep(state, deps.catalog, await deps.approvals.latestGateBefore(lease.runId, state.nextSeq));
+    if (planned.result) return await commit(lease, planned, planned.result);   // condition, delay, approval, refusals
+
+    if (planned.isSideEffect) {
+      const persisted: Result<void, StepFailure> = await deps.uow.transaction(async (repos) => {
+        await repos.jobs.fence(lease);                                         // 1. persist the key first
+        await repos.steps.beginSideEffect(lease, planned);                     // status 'dispatching', key run_x:3
+        return ok(undefined);
+      });
+      if (!persisted.ok) return persisted;                                     // never dispatch without the row
+    }
+    const result = await retryLoop(() => executors.execute(planned, ctx), ctx); // 2. I/O, no transaction open
+    const committed = await commit(lease, planned, result);                     // 3. checkpoint
+    if (!committed.ok) return committed;
+    ctx.log.info({ status: result.kind }, 'step committed');
+    return committed;
+  } catch (err) {
+    if (err instanceof LeaseLostError) return stopRun(lease, err);             // rolled back; abort ctx.signal, returns fail('lease_lost')
+    throw err;
+  }
+}
+
+function commit(lease: Lease, planned: PlannedStep, result: StepResult): Promise<StepOutcome> {
+  return deps.uow.transaction(async (repos): Promise<StepOutcome> => {
+    await repos.jobs.fence(lease);                       // first: checks lease_version and locks the job row
+    await repos.steps.complete(lease, planned, result);  // upsert, EXISTS check again, sound under that lock
+    await repos.runs.advance(lease, planned, result);
+    return ok(toRunProgress(result));
+  });
+}
+```
+
+Bad: the planner or an executor called inside `uow.transaction`; a mock world call before the `dispatching` row commits; `UPDATE runs SET current_node_id = $2 WHERE id = $1` with no fence; a leased write that ignores a zero-row result; relying on the jobs fence alone.
