@@ -1,0 +1,340 @@
+# Relay engineering playbook
+
+How we work in this repo day to day: how a change goes from idea to `main`, what gets reviewed and by whom, how we test, and the rules that keep the engine durable. If a rule here isn't obvious, it has a one-line reason next to it. If you think a rule is wrong, propose a D-entry instead of quietly ignoring it.
+
+## 1. Where things live
+
+This doc is about process. Facts, reasons and requirements live elsewhere, and this doc links to them instead of copying them.
+
+| Doc | Answers | Notes |
+|---|---|---|
+| [PROJECT_PROFILE.md](../PROJECT_PROFILE.md) | What: stack, commands, ports, layout, owner | Single source for facts. If a command here disagrees with it, fix whichever one is wrong |
+| [DECISIONS.md](../DECISIONS.md) and [docs/adr/](adr/) | Why we chose something | D-entries for short calls, ADRs for big ones (see section 10) |
+| [specs/requirements.md](../specs/requirements.md) | What must be true, with REQ ids and acceptance criteria | Every task starts here |
+| [docs/architecture/SAD.md](architecture/SAD.md) | How it's built: components, data flow, crash windows | Being written next |
+| [docs/traceability.md](traceability.md) | Which test proves which REQ | Planned, generated alongside `pnpm req:coverage` |
+| [pack/](../pack/) | The fixed contract and provided scripts | Never edited. It wins over every other doc |
+
+**Where the repo is today.** It has docs, scripts and the PR template only. `apps/*` and `packages/*` are empty `src` folders, so anything below that describes code is how it will be built, not how it already is. A few things this doc cites live on branches that aren't merged yet: CI (`.github/workflows/ci.yml` on `feature/ci`), `compose.yaml` (on `feature/compose-core`), and D-011 plus the REQ-101 criteria (on `feature/addon-priority`). The `v1.0-graded` gate comes from the capstone plan and isn't recorded in the repo yet.
+
+### Commands that work today
+
+`package.json` only defines a few scripts so far. The rest (`pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:unit`, `pnpm test:int`, `pnpm test:e2e`, `pnpm build`, `pnpm run setup`) are planned. They land with the workspace scaffolding, which is waiting on dependency approval.
+
+| Works now | Does |
+|---|---|
+| `bash scripts/hygiene-check.sh` (or `pnpm hygiene`) | Blocks tool files, build output and likely secrets in staged files |
+| `pnpm req:coverage` | Lists Must Have REQs that no test names (all of them, for now) |
+| `pnpm verify:pack` | Checks the provided pack is intact |
+| `pnpm verify:smoke`, `pnpm verify:dup` | Provided smoke test and duplication check, once the api and worker run |
+| `pnpm mock:world`, `pnpm mock:llm` | Start the mock world (9210) and mock LLM (9001) without compose |
+
+Until the scaffolding lands, the test gate for a change is: hygiene check, `pnpm req:coverage`, `pnpm verify:pack`, and reading your diff.
+
+## 2. Task lifecycle
+
+One task = one branch = one PR. Keep it under about 400 changed lines and one concern. Big diffs get skimmed, and skimmed diffs are where lease bugs hide.
+
+```mermaid
+flowchart LR
+  P[Plan] --> B[Build, test first] --> T[Test] --> R[Review] --> M[Merge]
+  R -- findings --> B
+```
+
+| Step | Entry gate | Exit gate |
+|---|---|---|
+| Plan | A REQ id exists in `specs/requirements.md`, with acceptance criteria | Written plan: goal, scope, files, tests that prove it, risks. Any new dependency, CI change, version bump or tag has George's OK |
+| Build | Plan agreed, branch cut from `main` | Each acceptance criterion has a test that failed first and now passes |
+| Test | Build done | Once scaffolding lands: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm req:coverage` green in one full run, plus drill results for engine/db/worker changes. Until then: the commands in section 1 |
+| Review | Test green, PR description filled from [the template](../.github/pull_request_template.md) | No open blockers or should-fixes, reviewer sign-off per section 3 |
+| Merge | Review done, `CHANGELOG.md` updated, hygiene check passes | George merges into `main` |
+
+### Plan
+1. Pick the REQ ids. If the acceptance criteria are missing or vague, fix `specs/requirements.md` first, in its own small PR if it's more than a line or two.
+2. Write the plan in the PR description (or a draft of it): goal, scope, files you expect to touch, the tests that prove it, risks.
+3. If it needs a new dependency, a CI change, a version bump or a tag, stop and ask George. These are hard to undo and affect everyone.
+4. Branch from `main`: `git switch -c feature/<topic>` or `fix/<topic>`. Use a short kebab-case topic, like `feature/lease-heartbeat`.
+
+### Build
+1. Write the failing test first, named with the REQ id: `it('REQ-009: reuses the key on reclaim', ...)`. A test you never saw fail might not test anything.
+2. Make the smallest change that turns it green.
+3. Commit each green chunk. Stage files by name (`git add packages/engine/src/lease.ts`), never `git add -A` or `git add .`, because that's how local files and build output sneak in.
+
+### Commit messages
+- Subject line in the imperative, under about 72 characters: what changed. `Persist idempotency key before dispatch`.
+- Body when it isn't obvious: why, and what it affects. Mention the REQ id if it helps.
+- No trailers or footers. [scripts/commit-msg-check.sh](../scripts/commit-msg-check.sh) rejects co-author trailers, "generated with" footers, bot sign-offs and session links, because history should read as plain engineering notes.
+
+### Before you push or ask for review
+Look at exactly what you're about to ship. Every time.
+
+```bash
+git status --short --untracked-files=all   # anything unexpected lying around?
+git diff --cached --name-only              # only the files you meant to stage?
+git diff --cached                          # read the actual lines
+bash scripts/hygiene-check.sh              # also runs as the pre-commit hook
+```
+
+If you see a file you didn't mean to touch, unstage it with `git restore --staged <path>`.
+
+### Merge and the repo
+- The repo is local-only for now. There's no remote to push to, so a "PR" is the branch plus a description filled from the PR template, and review runs on `git diff main...HEAD`. When a remote exists, the same flow moves to GitHub PRs.
+- George merges into `main`. Nobody else merges or tags. One person owning `main` keeps the graded history clean.
+
+## 3. Review
+
+Who reviews depends on what the change touches. Durability bugs don't show up in a happy-path test, so the risky areas get two sets of eyes.
+
+| Area | Review |
+|---|---|
+| `packages/engine`, `packages/db`, `apps/worker`, approvals, idempotency, webhooks, secrets | A separate reviewer reads the diff cold, plus George reads every SQL statement and every lock or lease change by hand |
+| `apps/api`, `apps/console`, `examples/`, tests | Self-review against the checklist below. Over about 200 changed lines, add a separate reviewer |
+| Docs only | Self-review |
+
+The separate reviewer is someone other than the builder, or a second review pass done fresh, that reads only the diff (`git diff main...HEAD`), the REQ entries it claims to cover, and the checklist. They don't get the builder's reasoning or a walkthrough. If the diff doesn't make sense without one, that's a finding. George assigns the reviewer and is always the final reviewer.
+
+### Reviewer checklist, in this order
+1. Correctness: does it meet each acceptance criterion? Trace one real input through it, for example a `pack/data/sample_payloads.jsonl` entry.
+2. Durability: is every state change one transaction with a `lease_version` predicate? Is the idempotency key `{run_id}:{step_seq}`, persisted before the HTTP call, reused on retry and resume, and free of the attempt number?
+3. Gates: can any payload, template or model output reach a `requires_approval` node without an approved row written by the decision API? Does the step cap count repeats?
+4. Engine rules from section 5: publish validation stays structural (cycles accepted, distinct codes), the AI node does one repair retry and then fails, terminal statuses match D-009.
+5. Error paths: timeout on every outbound call, typed errors, no silent catches, unresolvable templates fail the step.
+6. Security: untrusted input validated at the boundary, constant-time secret compare, no secrets in logs, traces or error bodies.
+7. Contract: routes, statuses and definition shape match [API_CONTRACT.md](../pack/docs/API_CONTRACT.md). Nothing under `pack/` changed.
+8. Tests: one test per acceptance criterion, named with the REQ id, testing behaviour rather than mocks.
+9. Docs and hygiene: `CHANGELOG.md` updated, a D-entry for any decision, no tool files or build output, nothing in commits, docs or comments about how the code was produced.
+
+### Finding format
+One entry per finding:
+
+- Severity: blocker, should-fix or nit
+- Where: `path:line`
+- What breaks: one sentence
+- Failure scenario: the concrete inputs or timing that give the wrong result
+
+End with one line: `blockers: N, should-fix: N, nits: N`. If there's nothing, say so. Don't pad the report.
+
+Blockers and should-fixes get fixed before merge. Nits are the author's call. A finding without a failure scenario is an opinion, so the author can push back on it.
+
+### Rounds
+1. Author fixes the blockers and should-fixes and sends the reviewer only those findings to re-check.
+2. If blockers are still open after two rounds, stop. Take it to George with the evidence: the findings, the diff, the test output. A third round usually means the design is the problem, not the code.
+
+## 4. Testing
+
+The test runners below are planned and arrive with the scaffolding. The layout and naming rules apply from the first test.
+
+### Layout and naming
+| Kind | Where | Runs with (planned) | Uses |
+|---|---|---|---|
+| Unit | next to the code, `*.test.ts` in `packages/*` and `apps/*` | `pnpm test:unit` | Vitest, in-process fakes (AI provider fake, clock) |
+| Integration | `*.int.test.ts` next to the code (proposed convention) | `pnpm test:int` | Real Postgres 16 via Testcontainers |
+| End to end | `test/e2e/` | `pnpm test:e2e` | Running api, worker, mock world and mock LLM |
+| Adversarial | `test/adversarial/` | part of `pnpm test` | Injection payloads (`pay_inject_001/002`), runaway loops, bad schemas |
+
+- Every test title starts with the REQ id it covers: `REQ-017: order_action without approval fails at runtime`. [scripts/req-coverage.mjs](../scripts/req-coverage.mjs) greps for these, so an id typo means the REQ looks uncovered.
+- `pnpm req:coverage` lists Must Have REQs with no test. Run it before every PR. `--strict` makes it fail; turning that on in CI once the core is built is a proposal for George.
+- While iterating, run only the affected tests (a single Vitest file or package, once Vitest is installed). Run the full suite once before you open the PR.
+
+### Offline rule
+**Graded tests use mocks only:** the in-process fake, `pack/scripts/mock_provider.py` and `pack/scripts/mock_world.py`. No graded test touches the network or a real model. Every graded behaviour must reproduce on a fresh clone with core `docker compose up` and `AI_PROVIDER=mock`, because that's how it gets checked.
+
+### Durability harnesses
+Any change to `packages/engine`, `packages/db` or `apps/worker` also runs these and records the results in the PR description.
+
+#### Kill -9 drill (REQ-008, REQ-009, REQ-026)
+Procedure is in [EVALUATION_GUIDE.md §2](../pack/docs/EVALUATION_GUIDE.md).
+1. Reset the mock world: `curl -X POST http://localhost:9210/admin/reset`.
+2. Trigger `wf_slow_fulfillment` with the `pay_201` input:
+   ```bash
+   curl -X POST http://localhost:8080/workflows/wf_slow_fulfillment/trigger \
+     -H "Authorization: Bearer $RELAY_DEMO_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"input": {"order_id": "ord_2003", "customer_email": "lena@example.com"}}'
+   ```
+3. Once the confirmation email shows in the ledger, `kill -9` the worker during the 20 s delay. Not a graceful stop, because graceful shutdown skips the crash window we care about.
+4. Restart the worker and let the run finish.
+5. Run `pnpm verify:dup` (wraps `duplication_check.py`). Record the exit code, the duplication count (must be 0), replays absorbed, and where you killed it.
+
+If you can time it, kill a second time between the shipment call and its step persist. That's the window the key scheme exists for.
+
+#### Two-worker test (REQ-007, REQ-104)
+Run two workers against one database, trigger a batch of runs, and check every run finishes once with no duplicate side effects in the ledger. Planned as an integration test once the worker exists.
+
+#### Flaky world drill (REQ-012)
+`POST /admin/config {"fail_rate": 0.3}` on the mock world, run the seeds, and confirm runs complete and the ledger shows replays, not duplicates. Also try `{"mode": "down"}` mid-run, then restore: steps should retry with backoff and finish.
+
+### Flaky tests
+Fix it or report it. **Never skip a test**, raise a timeout to hide it, or loosen an assertion to get green. In this engine a flaky test is usually a real race, and the race is the bug. If you can't fix it in the current task, open a `fix/<topic>` task with the seed and the failing output.
+
+## 5. Coding standards and engine rules
+
+- TypeScript `strict` everywhere, from [tsconfig.base.json](../tsconfig.base.json). No `any` without a comment saying why.
+- Zod at every boundary: request bodies, query strings, env, job payloads read back from the database. Inside the engine, trust the types.
+- Typed errors. Throw error classes that carry a stable `code` (`invalid_node_type`, `max_steps_exceeded`), not bare strings. The API maps codes to statuses in one place.
+- No silent catch. A `catch` either handles a specific case, rethrows, or fails the step with the error recorded. An empty catch turns a crash into missing data.
+- Config validated at startup. Parse `process.env` with Zod once, fail fast with a clear message, and pass the typed config down. [.env.example](../.env.example) lists every variable.
+- Timeouts on every external call: undici with `AbortSignal.timeout(...)`, using `HTTP_TIMEOUT_MS` or `AI_TIMEOUT_MS`. A hung dependency must fail the step, never hang the worker.
+- Comments explain why, in one line. The code says what. `// lease_version guards against a reclaimed run being overwritten` is useful; `// update the row` isn't.
+- TODOs carry a reason: `// TODO(REQ-103): enforce wall-clock cap once limits land`. A bare TODO never gets done.
+- No banners, ASCII art or section-divider comments.
+
+### Engine rules
+- Publish validation is structural only (D-005). It rejects unknown node types, missing required params and dangling `entry`/`next`/`on_true`/`on_false`, each with its own `error.code`. Cycles are accepted, because `wf_runaway` has to publish so the step cap can stop it. A sensitive node with no approval on some path gets a warning, not a rejection; the runtime gate is the real control.
+- The AI node validates output against `output_schema` with Ajv (2020-12). On failure it retries once with the validation errors appended. If that's still invalid, the step fails: not transient, no backoff retries (D-007). The trace shows both attempts.
+- Templates are path lookups only (D-008). Don't add filters, expressions or defaults. An unresolvable path fails the step.
+- Run statuses are exactly `queued`, `running`, `waiting_approval`, `succeeded`, `failed`, `cancelled` (D-009). Going over the step cap ends `failed` with `error.code = 'max_steps_exceeded'`. A rejected approval and a cancel both end `cancelled`, with the reason recorded. The smoke test fails on any other status.
+
+### Error shape
+Every rejection returns the contract shape from [API_CONTRACT.md §7](../pack/docs/API_CONTRACT.md):
+
+```json
+{"error": {"message": "Node 'n1' has unknown type 'teleport'", "code": "invalid_node_type"}}
+```
+
+Statuses follow the contract's mapping: 401 for a bad token, 401 or 403 for a bad webhook secret, 404 for an unknown id, 400 or 422 for an invalid definition, 400 or 409 for triggering a draft, 409 for an already-decided approval or cancelling a terminal run. Where the contract allows two codes, the one we pick gets a D-entry. Each case must be distinguishable from the body alone (REQ-024). Messages never echo secrets or raw stack traces.
+
+## 6. Database and concurrency
+
+Postgres is both the store and the queue (D-002). Most durability bugs are a rule from this section being broken.
+
+- Migrations are plain SQL run by node-pg-migrate, in `packages/db`. Plain SQL means you can read exactly what runs.
+- Forward-only (planned). Fix a bad migration with a new one. Editing a migration that already ran leaves databases out of step.
+- One transaction per step. The step's output, the run's position, the step count and the job state commit together, or not at all.
+- Every checkpoint UPDATE has `WHERE lease_version = $n` (D-003). Zero rows updated means the lease is gone: stop working on that run, don't retry the write.
+- Claim jobs with `SELECT ... FOR UPDATE SKIP LOCKED`. Heartbeat the lease every `WORKER_HEARTBEAT_MS`. Fallback if this ever gets stuck is a per-run `pg_advisory_xact_lock`.
+- Persist the idempotency key before dispatch. Write the step row with `status='dispatching'` and the key `{run_id}:{step_seq}` (D-004), commit, then make the call. Reuse that key on retry and reclaim.
+- Before a `requires_approval` node, check for an approved row for this run recorded at an earlier step sequence (D-006). Only the decision API writes `approvals`. Binding each approval to `(run_id, node_id, gate step_seq)` is the project rule; it gets its own D-entry with the approvals work.
+- A `delay` persists `resume_at` first, so a restart doesn't restart the clock (REQ-010).
+
+### Don't
+| Don't | Why |
+|---|---|
+| Call an external service inside an open transaction | Holds locks for the length of a network call and blocks other workers |
+| Put the attempt number in the idempotency key | A retry would look like a new effect and the mock world can't dedupe it |
+| Build the key from `node_id` alone | A loop runs the same node twice, and those are two real effects |
+| Update a run without the `lease_version` predicate | A slow worker can overwrite the reclaiming worker's progress |
+| Use `SELECT ... FOR UPDATE` without `SKIP LOCKED` in the claim | Workers queue behind each other instead of taking the next job |
+| Write to `approvals` from anywhere but the decision API | Then a payload or model output could open the gate |
+| Run steps in an API request handler | The API never executes steps (REQ-006). A crash there loses work with no lease to recover it |
+| Ack the job before the step commits | A crash in between loses the step |
+
+## 7. Observability
+
+- Logs: pino JSON to stdout. Always include these fields where they apply: `request_id`, `run_id`, `step_seq`, `trace_id` (REQ-027). Also `workflow_id`, `node_id`, `node_type` and `attempt` on step logs (proposed). Use `LOG_LEVEL` from env; `info` by default.
+- Metrics: prom-client on `/metrics`. Proposed names, planned and not built yet:
+
+| Metric | Type | Labels |
+|---|---|---|
+| `relay_queue_depth` | gauge | |
+| `relay_lease_reclaims_total` | counter | |
+| `relay_step_duration_seconds` | histogram | `node_type`, `status` |
+| `relay_step_retries_total` | counter | `node_type` |
+| `relay_runs_total` | counter | `status` |
+| `relay_ai_tokens_total` | counter | `kind` (prompt, completion) |
+
+  Keep labels low-cardinality. Never use `run_id` as a label, because each run would create a new series.
+- Tracing: OpenTelemetry, off by default (`OTEL_ENABLED=false`). Turn it on locally with the Jaeger service in `docker compose --profile addons up` (compose is pending merge) and open the UI on port 16686. Graded behaviour must never depend on tracing being on.
+
+## 8. Security
+
+- Secrets come from env or a secret store. The repo holds placeholders only, as in [.env.example](../.env.example). Webhook secrets in `pack/data/seed_workflows.json` are test fixtures from the pack, not real secrets.
+- Compare webhook secrets in constant time (`crypto.timingSafeEqual`, after checking lengths). A plain `===` leaks the secret through timing (REQ-005).
+- Treat every payload as untrusted: webhook bodies, trigger input, mock world responses. Validate shape at the boundary with Zod.
+- Treat model output as untrusted too. It's validated with Ajv against `output_schema`, it only flows through path-lookup templates, and it can never open an approval gate (REQ-018). Notification targets come from the definition, never from model output.
+- Never log secrets: no webhook secrets, `AI_API_KEY`, bearer tokens or `X-Relay-Secret` headers in logs, traces, console views or error bodies (REQ-021). Redact headers in the pino serializer, not at each call site, so nobody can forget.
+- [scripts/hygiene-check.sh](../scripts/hygiene-check.sh) blocks staged files that look like keys, and CI adds a gitleaks scan (pending merge of `feature/ci`). Neither replaces looking at your diff.
+
+## 9. Feature flags and experiments
+
+- Risky or optional features ship off by default behind an env flag, for example `NL_COMPILER_ENABLED` (D-011, pending merge) and `AI_PROVIDER=prism`. The graded core must behave the same with every add-on off.
+- Add-ons stay outside the engine (D-001): `examples/`, `test/adversarial`, and separate services under `--profile addons`.
+- Before turning anything on by default, measure it and record it in [EXPERIMENTS.md](../EXPERIMENTS.md): question, setup, result with units, decision. Then add a D-entry if the default changes. "It felt faster" isn't a result.
+
+## 10. Decisions
+
+| Use | When | Format |
+|---|---|---|
+| D-entry in `DECISIONS.md` | A choice someone could reasonably make differently: a key scheme, a status mapping, an add-on order | Date, decision, why. A few lines |
+| ADR in `docs/adr/` | A choice with real alternatives and lasting cost: datastore, locking strategy, a new service | Copy [0000-template.md](adr/0000-template.md), add a one-line D-entry pointing to it |
+
+- Write the D-entry in the same PR as the change it explains, so the reason lands with the code.
+- An accepted entry is never edited. To change course, add a new entry that says "Supersedes D-00N" and why. The old reasoning stays readable, which is the point of keeping a log.
+- Number D-entries and ADRs in order. If two branches pick the same number, the later merge renumbers.
+
+## 11. Dependencies, CI, versions and tags
+
+**Ask George first** before you:
+- add, remove or upgrade a dependency (versions are pinned on first install; see [PROJECT_PROFILE.md](../PROJECT_PROFILE.md)),
+- change CI,
+- bump a version or create a tag,
+- rewrite history (rebase of a shared branch, force push, amend of something already reviewed).
+
+These change things for everyone and are hard to undo.
+
+### Releases
+- Releases come from git tags only. No "release" exists without a tag.
+- `v1.0-graded` (planned, not yet in the repo) is the grade gate: smoke test green, duplication check passing, verification report written. After it, nothing changes engine semantics without the full suite and drills.
+- Never tag on red CI. A tag on a broken build is a release nobody can trust.
+- Versions follow [SemVer](https://semver.org/).
+
+### Changelog
+Every PR adds a line to `CHANGELOG.md` under `[Unreleased]`, in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) sections (`Added`, `Changed`, `Fixed`, `Removed`, `Security`). Write it for someone reading the release, not the commit log. At tag time, George moves `[Unreleased]` under the new version.
+
+## 12. Hygiene: what never gets committed
+
+[scripts/hygiene-check.sh](../scripts/hygiene-check.sh) runs on staged files as the pre-commit hook, and with `--all` in CI. It blocks:
+
+- build and test output: `node_modules/`, `dist/`, `build/`, `coverage/`,
+- env files and local data: `.env` (but not `.env.example`), `*.log`, `*.sqlite`, `*.db`, archives,
+- likely secrets: API keys, cloud keys, tokens, private key blocks,
+- known editor and local tool config files.
+
+The [.gitignore](../.gitignore) is generic: Node, build output, env, editors and OS files. Personal editor and local tool files stay out of git through `.git/info/exclude` or your global gitignore, not the shared `.gitignore`, because the shared file shouldn't list everyone's personal setup. If the hygiene check blocks a file you need, ask before changing the script.
+
+Also never commit: anything edited under `pack/` (re-copy on upgrade instead), real secrets, generated files that can be rebuilt.
+
+## 13. Definition of Done
+
+The test items apply in full once the workspace scaffolding lands. Until then, the hygiene check, `pnpm req:coverage` and `pnpm verify:pack` stand in for them.
+
+- [ ] Every acceptance criterion of the claimed REQ ids has a test named with the id, and it failed before the change
+- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` green in one full run
+- [ ] `pnpm req:coverage` shows no newly uncovered Must Have
+- [ ] Engine/db/worker change: kill -9 drill and two-worker test run, duplication count recorded in the PR (must be 0)
+- [ ] Graded behaviour still works offline on mocks with core `docker compose up`
+- [ ] No skipped or loosened tests
+- [ ] Every new external call has a timeout; no silent catches; errors use the contract shape
+- [ ] No secrets in code, logs, traces or error bodies
+- [ ] `CHANGELOG.md` `[Unreleased]` updated
+- [ ] D-entry or ADR for any decision
+- [ ] Docs touched by the change updated (README, SAD, traceability)
+- [ ] PR description filled from the template: what and why, REQ ids, how it was tested, decisions
+- [ ] Review done per section 3, no open blockers or should-fixes
+- [ ] `git status --short --untracked-files=all` and `git diff --cached` checked; `scripts/hygiene-check.sh` passes
+- [ ] Under about 400 changed lines, one concern
+
+## 14. Local setup after a fresh clone
+
+Goal: a clone that commits with the right identity and runs the same checks as CI.
+
+1. Set your author identity for this repo:
+   ```bash
+   git config user.name "<your name>"
+   git config user.email "<your email>"
+   ```
+2. Install the hooks:
+   ```bash
+   ln -sf ../../scripts/commit-msg-check.sh .git/hooks/commit-msg
+   printf '#!/usr/bin/env bash\nexec bash scripts/hygiene-check.sh\n' > .git/hooks/pre-commit
+   chmod +x .git/hooks/pre-commit
+   ```
+3. Add your editor and local tool files to `.git/info/exclude` (or your global gitignore).
+4. Copy the env template: `cp .env.example .env`. Leave `AI_PROVIDER=mock`.
+5. Check the pack is intact: `pnpm verify:pack`.
+6. Install and start (planned): `pnpm install`, then `docker compose up -d` once `compose.yaml` is merged. Migrate and seed commands are planned with `packages/db`; there's nothing to run yet. `pnpm run setup` (planned) will do all of this in one step. Write `pnpm run setup`, not `pnpm setup`, because `pnpm setup` is a built-in pnpm command. PROJECT_PROFILE.md and the README still say `pnpm setup` and need the same fix.
+
+Edge cases:
+- If a commit is rejected by the commit-msg hook, then remove the trailer or footer it names, because history stays free of them.
+- If the pre-commit hook blocks a file, then unstage it (`git restore --staged <path>`) and add it to `.git/info/exclude` if it's a local file.
+- If port 5432 is taken, then stop the local Postgres first, because compose and CI both expect the default port.
