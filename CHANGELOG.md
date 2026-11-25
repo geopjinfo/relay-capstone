@@ -5,4 +5,5 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Compose file for the core services (Postgres 16, mock world, mock LLM) and Jaeger behind the `addons` profile.
 - Repository skeleton: profile, specs, decision log, changelog, CI and hygiene check.

@@ -1,0 +1,40 @@
+# Core services run by default. Add-ons need `--profile addons`.
+# The api and worker services are added with the workspace scaffolding.
+name: relay
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: relay
+      POSTGRES_PASSWORD: relay
+      POSTGRES_DB: relay
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U relay"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mock-world:
+    image: python:3.12-slim
+    command: ["python3", "/pack/scripts/mock_world.py", "--port", "9210"]
+    volumes: ["./pack:/pack:ro"]
+    ports: ["9210:9210"]
+
+  mock-llm:
+    image: python:3.12-slim
+    command: ["python3", "/pack/scripts/mock_provider.py", "--port", "9001", "--name", "alpha"]
+    volumes: ["./pack:/pack:ro"]
+    ports: ["9001:9001"]
+
+  jaeger:
+    image: jaegertracing/all-in-one:1
+    profiles: ["addons"]
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports: ["16686:16686", "4318:4318"]
+
+volumes:
+  pgdata:
