@@ -5,4 +5,5 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
-- Repository skeleton: profile, specs, decision log, changelog, CI and hygiene check.
+- Repository skeleton: profile, specs, decision log, changelog and hygiene check.
+- CI on pull requests and main: lint, typecheck, test, REQ coverage, hygiene check and a gitleaks secret scan. Lint, typecheck and test start passing once the workspace scaffolding lands.
