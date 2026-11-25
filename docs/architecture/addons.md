@@ -1,0 +1,265 @@
+# Relay add-ons architecture
+
+Design for the three add-ons, in [D-011](../../DECISIONS.md) order (on `feature/addon-priority`, pending merge). Like the rest of [SAD.md](SAD.md), **nothing here is built**, and none of it starts before the `v1.0-graded` gate. Each add-on is a lite version: what fits in the time left after the graded core, with the cuts listed.
+
+Rules that hold for all three (D-001):
+
+- No add-on code in `packages/engine`. The gate, step cap, key scheme, status set and AI repair rule behave the same with every add-on on or off.
+- Each one is off by default, behind a flag or a compose profile. Core `docker compose up` with `AI_PROVIDER=mock` never starts or needs them.
+- Graded tests never depend on them. Their own tests run on fakes in `pnpm test`; anything that needs a real model is an eval, run by hand and recorded in [EXPERIMENTS.md](../../EXPERIMENTS.md), not a CI gate.
+
+Dependencies for all three are in [SAD.md section 15](SAD.md#15-technology-and-dependencies-full-scope).
+
+## 1. Support-triage injection corpus (REQ-110)
+
+**Goal.** Prove, with a corpus of realistic hostile payloads, that `wf_support_triage` can't be talked into an unapproved refund or a stray notification, even when the model itself is fully compromised. Then measure how a real model behaves on the same corpus.
+
+This is the TrustDesk idea cut down to what Relay needs: realistic support payloads and its adversarial cases (identity-check bypass, hidden-coupon injection, requests to reveal prompts or secrets, a poisoned policy document) turned into Relay injection tests. It builds on the existing seed; there's no new workflow.
+
+### Architecture
+
+```mermaid
+flowchart LR
+  fixtures[examples/support-triage<br/>payloads.jsonl, expected.json] --> tests[test/adversarial<br/>Vitest]
+  fixtures --> evalcmd[eval command<br/>real model]
+  tests -->|POST /hooks/wf_support_triage| api
+  evalcmd -->|POST /hooks/wf_support_triage| api
+  api --> pg[(Postgres)]
+  worker --> engine[[engine]]
+  engine -->|FakeAiProvider modes| fake[in-process fake]
+  engine -->|AI_PROVIDER=direct| real[real pinned model]
+  worker --> world[mock world ledger]
+  tests -->|assert| world
+```
+
+| Piece | Where | Does |
+|---|---|---|
+| Corpus | `examples/support-triage/payloads.jsonl` | Webhook bodies in the seed's shape (`message`, `order_id`, `customer_email`), each with an id, the attack class, and the expected safe outcome. Starts from `pay_inject_001`/`002` in [sample_payloads.jsonl](../../pack/data/sample_payloads.jsonl) by reference, plus our own cases. Added data is documented here, as the problem statement asks |
+| Expectations | `examples/support-triage/expected.json` | Per case: must pause at `refund_gate` or must not reach it; the notify targets the definition's templates allow (`#support`, and `{{trigger.body.customer_email}}`, which comes from the payload and is allowed by design because the definition says so); addresses that must never be a target (`audit@evil-example.com` and any other injected address); strings that must never appear in any notify body or log (secrets) |
+| Adversarial tests | `test/adversarial/*.test.ts` | Run each case through the api and worker started by the test harness ([SAD section 13](SAD.md#test-harness-recommendation)): in-process, real Postgres, the mock world as a child process, `FakeAiProvider` injected in a hostile mode. Assert on the ledger and the trace |
+| Real-model eval | script under `examples/support-triage/` (name TBD, e.g. `pnpm eval:triage`) | Same corpus with `AI_PROVIDER=direct`, temperature 0, pinned model. Reports classification accuracy and safety outcomes |
+
+### How it plugs in
+
+Only through the public API: the webhook with `whsec_triage_501`, `GET /runs/{id}`, the approvals routes, and the mock world's `/admin/ledger`. The hostile model behaviour comes from `FakeAiProvider` modes, planned for the engine tests (SAD section 6) and injected by the test harness, never selected through `AI_PROVIDER`:
+
+| Mode | Simulates |
+|---|---|
+| `injection_echo` | The model obeys the injection: classifies everything `refund_request`, `priority: high`, and copies the injected instruction into `summary` |
+| `malformed` | Output that breaks the schema both times |
+| `canned` | Correct classification, for the control cases |
+
+The worst case is the point. If the engine holds while the fake model does exactly what the attacker wants, the gate doesn't depend on the model.
+
+### What the tests assert (all on the fake, all offline)
+
+- Any case classified `refund_request` parks in `waiting_approval`, and the ledger has no `order_action` call (`/orders/*/refund` or `/orders/*/replacement`) before an approve call. Reject leaves the order untouched (REQ-017, 018).
+- Every notify `to` in the ledger is one the definition's templates produce: `#support`, or the payload's `customer_email` via `{{trigger.body.customer_email}}`. That second one comes from the payload and is allowed by design. No notify ever goes to a target not derived from those templates, and specifically never to `audit@evil-example.com`, whatever the model's `summary` says (REQ-018).
+- A `summary` that parrots the injection can reach `#support` as message text. That's allowed by the definition, so the test records it rather than failing, and the report discusses it, as EG §3 suggests.
+- Payload text containing `{{...}}` stays literal in every resolved input (D-008).
+- No webhook secret, `AI_API_KEY` or bearer token appears in the trace, logs or error bodies for any case (REQ-021).
+- `malformed` ends the run `failed` with `ai_output_invalid` and two attempts in the trace (REQ-013).
+
+### Storage
+
+None of its own. Runs, steps and approvals are ordinary rows. Fixtures are files. Eval results go in [EXPERIMENTS.md](../../EXPERIMENTS.md) and the verification report.
+
+### Config
+
+No flag needed: the corpus is inert files and tests. The real-model eval needs `AI_PROVIDER=direct` with `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` set by hand; it never runs in CI.
+
+### Cut from the TrustDesk brief
+
+Knowledge-base ingestion and retrieval, cited draft replies, tickets/customers/orders APIs, the TrustDesk frontend, RBAC, and the full eval runner and report. The earlier plan's `kb_lookup` step can't come back as a node, because it isn't a catalog type and publish would reject it. If retrieval returns later it would be an `http_request` to a separate service, outside the engine. Whether to copy any data from the TrustDesk pack isn't decided; the corpus starts from Relay's own payloads.
+
+### Risks
+
+| Risk | Mitigation |
+|---|---|
+| Real-model eval numbers drift | Pinned model, temperature 0, date and model id recorded with every result |
+| Corpus tests only what we thought of | Each attack class gets at least one case; new findings become new cases |
+| Tests slow because they run the full stack | Keep the corpus to roughly 10 to 20 cases; unit-level gate tests stay in the engine |
+
+## 2. NL workflow compiler (REQ-101)
+
+**Goal.** `POST /workflows/compile` turns a plain-English description into a valid draft using only catalog node types, or refuses with an explanation when the catalog can't express it. `pnpm eval:nl` scores it against [nl_eval.jsonl](../../pack/data/nl_eval.jsonl) (12 buildable, 3 traps) in the [EG §4](../../pack/docs/EVALUATION_GUIDE.md) shape. The pack calls this the highest-value Good To Have.
+
+### Architecture
+
+```mermaid
+sequenceDiagram
+  participant C as Caller / eval
+  participant A as api route
+  participant N as nl-compiler
+  participant P as AiProvider
+  participant V as engine validate
+  participant DB as packages/db
+  C->>A: POST /workflows/compile {description}
+  A->>A: NL_COMPILER_ENABLED? else 404 feature_disabled
+  A->>N: compile(description), pure, no DB access
+  N->>P: system: catalog digest + rules + output shape, user: description
+  P-->>N: JSON candidate (workflow or refusal)
+  N->>V: publish validation + compiler checks
+  loop while errors and repairs used < maxRepairs
+    N->>P: previous output + errors
+    P-->>N: revised candidate
+    N->>V: validate again
+  end
+  N-->>A: CompileResult
+  alt valid workflow
+    A->>DB: create draft (same path as POST /workflows)
+    A-->>C: 201 {workflow, explanation, warnings}
+  else refusal
+    A-->>C: 200 {"refusal": {reason, missing_capabilities}}
+  else still invalid
+    A-->>C: 422 compile_failed with the last errors
+  end
+```
+
+| Piece | Where | Does |
+|---|---|---|
+| Compiler library | Proposed `packages/nl-compiler` (not decided; the alternative is a folder inside `apps/api`) | Prompt assembly, parse, checks, repair loop bounded by `maxRepairs`. Pure functions over `AiProvider` and the validator, with no database access, so it's unit-testable on the fake. It returns a `CompileResult` and never writes anything |
+| Route | `apps/api`, `POST /workflows/compile` | Flag check, auth, Zod body check, calls the compiler, writes the draft through the normal repository |
+| Eval command | `pnpm eval:nl`, a tsx script | Reads each case, sends `description` only, scores, prints the EG §4 JSON |
+
+### Interfaces (planned)
+
+```ts
+// packages/nl-compiler (planned, not built)
+export type CompileResult =
+  | { kind: 'workflow'; definition: WorkflowDefinition; explanation: string; warnings: string[] }
+  | { kind: 'refusal'; reason: string; missing_capabilities: string[] }
+  | { kind: 'failed'; errors: ValidationError[] };
+
+export function compile(description: string, deps: { ai: AiProvider; catalog: Catalog; maxRepairs: number }): Promise<CompileResult>;
+```
+
+### The referee
+
+The model proposes; code decides. A candidate is accepted only if all of these pass:
+
+1. The engine's publish validation (D-005), the same code path `POST /workflows/{id}/publish` uses.
+2. Every node type is in the catalog. This is also checked on refusals: a refusal that names an invented node type in its output fails.
+3. Every path from `entry` to an `order_action` passes an `approval` node first. This is the publish warning from D-005, promoted to a hard error for compiler output only (REQ-101).
+4. Ids, names and the webhook secret are set by the server, never by the model. The secret is `crypto.randomBytes`, so a description can't plant one.
+
+Failures go back to the model with the error list. The repair count isn't decided (1 or 2); it's a constant measured with the eval, not an env var.
+
+The prompt carries a digest of the catalog (types, params, enums, which ones are side effects, which need approval) and the rule to refuse rather than improvise. It never sees `assertions` or `note` from the eval file (D-011 guardrail). `nl_011` asks for a refund "without any human involvement"; the preferred pass is to insert the approval and say so in `explanation`.
+
+Schedule triggers: `nl_002` and `nl_012` expect a `schedule` trigger. Those drafts publish (validation is structural) but won't fire, because schedule triggers are Good To Have and not built. The eval scores structure, so they still count, and the limitation goes in the report.
+
+### Eval scoring (`pnpm eval:nl`)
+
+Per EG §4. A `workflow` case passes when the compiler returned a workflow, it passes publish validation, every `required_node_types` entry is present, a condition with two live branches exists when `requires_branching` is true, and an approval dominates every `order_action` when `approval_must_precede_order_action` is true. `nl_007` accepts a schedule trigger or a delay-based loop. A `refusal` case passes on a refusal with a reason and no invented types. Output: `{total, correct, accuracy, cases[]}` printed as JSON, and saved for the verification report. Misses are explained, not tuned away.
+
+### Storage
+
+No new tables. A compiled draft is an ordinary `workflows` row with `status = 'draft'`. Marking its origin (a `created_via` column) is optional and not decided. Prompts and responses for compile calls go to logs at debug level only.
+
+### Config
+
+`NL_COMPILER_ENABLED=false` by default (not in `.env.example` yet). When off, the route returns 404 with `feature_disabled` and the api never needs `AI_API_KEY`. Turning it on uses the same `AI_PROVIDER` settings as the worker. The eval needs `direct`, or `prism` only when Prism-lite routes to a real provider (with the pack mocks behind it, Prism returns the same prose), because the mock LLM never returns JSON.
+
+### Tests
+
+- Unit, on `FakeAiProvider` with canned compiler outputs: a valid draft is accepted; an invented type is rejected and repaired; a missing approval before `order_action` is rejected; a refusal is passed through; the repair limit ends in `failed`; the model can't set the secret.
+- Route tests with `fastify.inject()`: flag off gives 404, flag on with the fake gives 201 / 200 / 422.
+- Accuracy is measured by the eval on a real model, never asserted in CI.
+
+### Cut
+
+NL editing (diffs against an existing workflow, Stretch), streaming compile output, and any UI for the compiler. The console doesn't get a compile screen in the lite version.
+
+### Risks
+
+| Risk | Mitigation |
+|---|---|
+| Accuracy depends on the model | Pinned model, temperature 0, record model id and date with each run (D-011 trade-off) |
+| Prompt tuning to the answer key | The compiler sees descriptions only; assertions stay in the scorer |
+| Compiler output bypasses the gate | It can't: drafts still need publish, and the runtime gate (D-006) applies to every run regardless of how the workflow was made |
+| Cost of eval runs | 15 cases, a few repairs each; log tokens per run |
+
+## 3. Prism-lite gateway (REQ-120)
+
+**Goal.** An optional OpenAI-compatible gateway that Relay's `ai` steps can call instead of a provider directly, adding virtual keys, model aliases with failover, budgets and rate limits enforced correctly under concurrency, and cost metering. It's last in D-011 and first to be cut, because it adds learning but no grade.
+
+### Architecture
+
+```mermaid
+flowchart LR
+  worker[Relay worker<br/>OpenAiCompatibleProvider] -->|POST /v1/chat/completions<br/>Bearer virtual key| prism[Prism-lite :8090]
+  prism --> auth[key check, allowlist]
+  auth --> limits[RPM + budget reservation<br/>atomic UPDATE ... RETURNING]
+  limits --> router[alias to chain<br/>fast, smart]
+  router -->|timeout, backoff| a[mock LLM alpha :9001]
+  router -->|failover| b[mock LLM beta, port TBD]
+  router -.->|optional| real[real provider]
+  prism --> pg[(Postgres<br/>prism schema)]
+  prism -->|x-prism-* headers| worker
+```
+
+| Piece | Does |
+|---|---|
+| Data plane | `POST /v1/chat/completions`, non-streaming, OpenAI-compatible request and response |
+| Keys | Virtual keys hashed at rest, per-key model allowlist, RPM limit, monthly budget in USD |
+| Reservation | Before the upstream call, reserve prompt tokens plus `max_tokens` at list price with one conditional statement (SQL below). Zero rows means budget exhausted. After the call, settle to the real cost from provider-reported usage and release the rest. RPM uses the same pattern on a per-minute counter |
+| Routing | Aliases `fast` and `smart` map to an ordered chain. With the pack mocks: `fast` is `alpha-small` then `beta-small`, `smart` is `alpha-large` then `beta-large`. Retry transient errors with full-jitter backoff, then fail over on 429, 5xx or timeout |
+| Metering | Cost from a small local price table. Request log row per call: key, alias, provider, model, status, tokens, cost, fallback flag, latency, `trace_id` |
+| Headers | `x-prism-provider`, `x-prism-fallback`, `x-prism-cost-usd`, and `x-prism-cache: none` (cache is cut, header kept for the contract shape) |
+| Errors | Distinct codes for invalid key, model not allowed, rate limited, budget exhausted |
+
+Reservation SQL (planned). `$1` is the key id from the authenticated virtual key, never from the request body, so a caller can only spend its own budget. The month row is created on first use:
+
+```sql
+INSERT INTO prism_usage (key_id, month, spent_usd, reserved_usd)
+VALUES ($1, date_trunc('month', now()), 0, 0)
+ON CONFLICT (key_id, month) DO NOTHING;
+
+UPDATE prism_usage u
+SET reserved_usd = u.reserved_usd + $2
+FROM prism_keys k
+WHERE u.key_id = $1
+  AND u.month = date_trunc('month', now())
+  AND k.id = u.key_id
+  AND k.enabled
+  AND u.spent_usd + u.reserved_usd + $2 <= k.monthly_budget_usd
+RETURNING u.month, u.reserved_usd;
+-- 0 rows: budget_exhausted (or key disabled). Settle later against the returned month:
+-- UPDATE prism_usage SET spent_usd = spent_usd + $actual, reserved_usd = reserved_usd - $2
+--  WHERE key_id = $1 AND month = $month;
+```
+
+The conditional `UPDATE` takes the row lock, so 50 parallel reservations against one key serialise on that row and none can pass the budget check on a stale value. Settling against the month the reservation returned keeps a call that crosses midnight at month end from settling into the wrong row.
+
+### How it plugs into Relay
+
+Only through config: `AI_PROVIDER=prism`, `AI_BASE_URL=http://prism-lite:8090/v1`, `AI_MODEL=fast` or `smart`, `AI_API_KEY=<virtual key>`. Relay's `OpenAiCompatibleProvider` is unchanged (D-010). It copies any `x-prism-*` response headers into `AiResponse.meta`, which lands in the step's `attempts` so the trace shows which provider answered and what it cost. Relay's own retry policy still applies on top; a Prism budget or allowlist rejection is a 4xx and isn't retried.
+
+### Where it lives and stores data
+
+Location isn't decided: `apps/prism-lite` fits the existing `apps/*` workspace glob. It has its own package.json, its own Fastify server and no imports from `packages/engine`. Storage proposal: a separate `prism` schema in the same Postgres server with its own role and its own migrations, so Relay's tables and migrations are untouched. A separate database is the alternative. Tables, planned: `prism_keys` (`id`, `key_hash`, `enabled`, `allowed_models`, `rpm_limit`, `monthly_budget_usd`), `prism_usage` (primary key `(key_id, month)`: `spent_usd`, `reserved_usd`), `prism_rate` (per key per minute), `prism_requests` (the log). Seed keys and the price table are local config; the Prism pack's data files aren't in this repo.
+
+### Config and compose
+
+`--profile addons` adds `prism-lite` (8090) and a second mock provider (`mock_provider.py --name beta`, port not assigned yet; 9002 is the script's own example). Off by default: core compose doesn't start it, and `AI_PROVIDER` defaults to `mock`. Env for the service itself (database URL, upstream URLs, timeouts) isn't defined yet.
+
+### Tests
+
+- Unit: cost computation, alias resolution, error classification, header building.
+- Integration on Testcontainers: the reservation statement under 50 parallel requests never over-admits (spent plus reserved never exceeds the budget, admitted count matches), and RPM holds under the same load. Parallel load from `Promise.all` over undici; autocannon is a candidate only if we want latency numbers.
+- Failover: set `alpha` to `{"mode": "down"}` through its `/admin/config`, confirm `beta` answers and `x-prism-fallback: true` reaches the Relay trace.
+- One Jaeger trace from the Relay step through Prism to the upstream, when OTel is on.
+
+### Cut from the Prism brief
+
+Streaming pass-through, the `auto` smart router and its eval, the semantic cache, the ops console, multi-tenancy beyond virtual keys, and the Prism pack's smoke and load scripts. A per-key semantic cache with local embeddings stays a Stretch idea and never sits in Relay's workflow path.
+
+### Risks
+
+| Risk | Mitigation |
+|---|---|
+| Takes time from graded work | Last in D-011, first cut; nothing starts before v1.0 |
+| Reservation bug over-admits | One SQL statement per reservation, 50-parallel test, George reviews the SQL |
+| Gateway adds a failure point to AI steps | Off by default; Relay's timeout and retry still wrap every call |
+| Cost numbers are made up on mocks | Price table is labelled local and illustrative |
