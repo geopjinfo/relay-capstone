@@ -51,3 +51,10 @@ Short entries, newest last. Larger choices get an ADR in `docs/adr/` and a one-l
 - **Date:** 2026-11-25
 - **Decision:** an `AiProvider` interface with an in-process fake for unit tests and one OpenAI-compatible HTTP provider that can point at `pack/scripts/mock_provider.py`, a real model, or Prism-lite.
 - **Why:** one HTTP client covers three targets. The real-model and gateway paths only change config.
+
+## D-011 NL workflow compiler is the first add-on; Prism-lite moves last
+- **Date:** 2026-11-25
+- **Decision:** after the `v1.0-graded` gate, add-ons go in this order: (1) support-triage injection corpus built on the `wf_support_triage` seed, (2) NL workflow compiler with the one-command eval over `pack/data/nl_eval.jsonl`, (3) Prism-lite. The cut order changes to match: Prism-lite is cut before the compiler.
+- **Why:** the problem statement calls the compiler "the highest-value addition by far" and the pack ships its eval set and scoring rules. It reuses the publish validator as the referee, so most of its correctness comes from code we already need. It exercises structured LLM output and refusal against a closed catalog, which is the AI learning the earlier plan wanted from TrustDesk. Prism-lite isn't mentioned in Relay's assessment at all, so it adds learning but no grade.
+- **Trade-off:** we lose some gateway and concurrency learning (atomic budget reservation, failover) if time runs out. The compiler's eval needs a real model, so its numbers are only as stable as the pinned model at temperature 0.
+- **Guardrails:** the compiler sees `description` only, never `assertions` or `note`. Its output must pass publish validation and must never contain a type outside the catalog. Off by default behind `NL_COMPILER_ENABLED`.
