@@ -224,10 +224,11 @@ Requirements for `apps/console`. SAD = [docs/architecture/SAD.md](../docs/archit
 Behaviour the SAD designs that the entries above don't spell out.
 
 ### REQ-043 Cancel semantics and closed approvals (M, AC §5, SAD §9d, §9h)
-- When the api can finish the cancel itself (the job isn't leased), it returns 200 with the run already `cancelled`. That covers three cases:
+- When the api can finish the cancel itself (the job isn't leased), it returns 200 with the run already `cancelled`. That covers four cases:
   - a `queued` run: no step executed and no ledger entry;
   - a `waiting_approval` run: its approval is set `closed`, no longer appears in `GET /approvals?status=pending`, and approve or reject on it returns 409;
   - a `running` run inside a delay (job `ready` with a future `run_at`): the waiting step goes `cancelled`. For `wf_slow_fulfillment` cancelled during its 20 s delay, the ledger keeps the confirmation email and never gets the shipment or the shipped email.
+  - a `running` run waiting to retry (job `ready`, step `retry_wait`): the `retry_wait` step goes `cancelled` and no further attempt is sent.
 - Cancelling a run a worker holds (even with an expired lease) returns 202. The in-flight step finishes or fails, no further node executes, and the run ends `cancelled`.
 - A cancelled run records `error.code = 'cancelled'`. A rejected one records `approval_rejected`.
 
@@ -325,7 +326,7 @@ REQ-101's criteria (pending merge) cover the endpoint, catalog-only output, appr
 
 ### REQ-125 Alias routing and failover (A, addons.md §3)
 - `fast` routes to `alpha-small` then `beta-small`. `smart` routes to `alpha-large` then `beta-large`.
-- Transient errors retry with full-jitter backoff, then fail over on 429, 5xx or timeout. With alpha set to `{"mode": "down"}`, beta answers and `x-prism-fallback: true` shows in the Relay trace.
+- One pass over the chain: on 429, 5xx or timeout it fails over to the next provider, with no retries of its own (Relay owns retries, REQ-128). With alpha set to `{"mode": "down"}`, beta answers and `x-prism-fallback: true` shows in the Relay trace.
 
 ### REQ-126 Cost metering and request log (A, addons.md §3)
 - Cost comes from a local price table labelled illustrative. Each call writes a log row with key, alias, provider, model, status, tokens, cost, fallback flag, latency and `trace_id`.
@@ -335,3 +336,87 @@ REQ-101's criteria (pending merge) cover the endpoint, catalog-only output, appr
 - It starts only under `docker compose --profile addons`. Core compose with `AI_PROVIDER=mock` never starts or needs it.
 - It has its own package.json and no imports from `packages/engine`. Storage proposal (not decided, addons.md §3): its own schema and migrations in the same Postgres server, leaving Relay's tables and migrations unchanged.
 - The graded suite gives the same results with it on or off.
+
+## Engine hardening (appended)
+
+Criteria the SAD's checkpoint, resume, retry and cancel design adds to the entries above. Entries marked proposal wait on a D-entry or a George decision in SAD §17; their criteria hold once it lands.
+
+### REQ-051 One fenced transaction per checkpoint (M, PS §6, D-003, D-004, SAD §9b, §9c)
+- A side-effect step commits two checkpoints: the `dispatching` row with `{run_id}:{step_seq}` before the call, then the result. Every other step commits one. No transaction is open during a network call.
+- Every checkpoint starts with the fenced `UPDATE jobs ... WHERE lease_version = $n`. A zero-row result rolls the whole checkpoint back.
+- A reclaimed `dispatching` step is re-sent with the same key. If the receiver answers `x-mockworld-replayed: true`, the attempt records `replayed: true` in the trace.
+- The "one per checkpoint" reading needs a D-entry (SAD §17).
+
+### REQ-052 Claim takes only due work (M, PS §6, D-002, SAD §9b)
+- A claim takes a job only when it's `ready`, or `leased` with an expired lease, with `run_at <= now()`, and its run isn't terminal (`succeeded`, `failed`, `cancelled`). A `parked` or `done` job never is.
+- The claim transaction sets the run `running`. An approved run (still `waiting_approval`, job `ready`) is claimed and moves to `running`.
+- A delayed run or a run waiting to retry isn't claimed before its `run_at`.
+- A transaction that fails with `40P01` is retried once; a second failure surfaces as an error.
+
+### REQ-053 Resume reuses the open step row (M, PS §6, DM, SAD §9b)
+- A run has at most one open step (`dispatching`, `retry_wait` or `waiting`). Resume continues that row with its `step_seq` and key; a new `step_seq` is allocated only when none is open.
+- `steps` has UNIQUE `(run_id, step_seq)`. After a kill -9 during `wf_slow_fulfillment`, the trace has no duplicate or skipped `step_seq`.
+
+### REQ-054 Error classes and persisted retries (M, PS §7, SAD §6 retry, §9b)
+- Timeouts, connection errors, 5xx, 408 and 429 are transient. Everything else is permanent, including `ai_output_invalid` after the repair retry, and fails the step with no further attempt.
+- A transient failure with attempts left sets the step `retry_wait` with `next_attempt_at`, sets the job `ready` with `run_at = next_attempt_at`, and releases the lease. The worker never sleeps between attempts.
+- `maxAttempts` comes from engine config (`HTTP_MAX_RETRIES + 1`). When it's used up, the run ends `failed` with the last error.
+- A worker killed during a retry wait loses nothing: the next attempt runs at `next_attempt_at` with the same key.
+
+### REQ-055 Delay deadline written once (M, PS §4, SAD §9f)
+- A `delay` writes `resume_at` once and sets the job `ready` with `run_at = resume_at`, lease released.
+- A resume reads `resume_at` and never recomputes it. If the worker is killed during the 20 s delay of `wf_slow_fulfillment` and restarted, the delay step finishes at `resume_at` plus at most one poll interval, not 20 s after the restart.
+
+### REQ-056 Approval pause and decision are atomic (M, AC §4, D-006, SAD §9d)
+- One checkpoint inserts the `pending` approval row and the `waiting` step row, sets the run `waiting_approval`, and parks the job with its lease cleared.
+- A decision is a conditional `UPDATE approvals ... WHERE status = 'pending'`, taken after the job row lock (lock order jobs -> approvals -> runs). One row: approve requeues the job, reject ends the run `cancelled`. Zero rows: 409, or 404 for an unknown id.
+
+### REQ-057 Step count is one per step_seq (M, PS §7, DM, SAD §9g)
+- `steps_executed` goes up by one for each new `step_seq`, in the transaction that first inserts that step's row and never in a later checkpoint for it. Loop repeats count; retry attempts and resumes of an open row don't.
+- `max_steps_exceeded` is never retried.
+- This reading needs a D-entry (SAD §17).
+
+### REQ-058 Engine step ceiling and reclaim cap (G, proposal, SAD §9g, §17)
+- The effective cap is `min(limits.max_steps, engine ceiling)`. Going over it ends the run `failed` with `max_steps_exceeded`.
+- A claim that takes an expired lease bumps `runs.reclaim_count`. Over 10, the run ends `failed` with `max_reclaims_exceeded` and nothing more runs. The kill -9 drill never reaches it.
+
+### REQ-059 Cooperative cancel at the fence (M, AC §5, SAD §9h)
+- Cancelling a leased run sets `runs.cancel_requested_at` and returns 202. The worker reads it right after the fence of every checkpoint transaction and ends the run `cancelled`, including a result checkpoint that would otherwise schedule a retry; the api never takes the lease away.
+- If the flag is set at a fresh `dispatching` checkpoint, the call is never sent. A reclaimed `dispatching` row is re-sent with the same key first, then the run ends `cancelled` at its result checkpoint.
+- When a run ends `cancelled` or `failed`, any open step row (`retry_wait`, an unsent `dispatching`, `waiting`) is set `cancelled` or `failed` in the same transaction.
+- Cancelling a run waiting to retry (job `ready`, step `retry_wait`) is the fourth 200 case in REQ-043: step `cancelled`.
+
+### REQ-060 Snapshot mismatch on resume (G, DM, SAD §9b)
+- Before reusing an open step row, the worker checks the row's `node_id` and `node_type` against the run's snapshot. A mismatch ends the run `failed` with `snapshot_mismatch` and sends nothing.
+
+### REQ-061 Metric names and spans (G, proposal, SAD §12, PLAYBOOK §7)
+- `/metrics` exposes `relay_queue_depth{state}`, `relay_step_schedule_to_start_seconds`, `relay_step_duration_seconds{node_type,status}`, `relay_step_attempt_failures_total{node_type,class}`, `relay_lease_reclaims_total`, `relay_runs_ended_total{status}` and `relay_ai_tokens_total{kind}`, with no `run_id` label.
+- `/metrics` isn't served on the public api port (proposal, SAD §11).
+- With tracing on, each attempt of a step is its own span.
+
+### REQ-062 Template lookup uses own properties only (M, PS §4, D-008, SAD §6 templates)
+- Each path segment is resolved with `Object.hasOwn`, in one pass. `{{trigger.body.__proto__}}`, `{{trigger.body.constructor}}` and `{{trigger.body.toString}}` fail the step with `template_unresolved` unless the body has that own key.
+
+### REQ-063 Lease timing (G, proposal, SAD §10, §17)
+- Lease expiry is computed and compared with the database clock.
+- With the proposed numbers (heartbeat 5 s, TTL 20 s), a run whose worker is killed is claimed again within 25 s (a loose bound; the design expects about 20.5 s), well under the 90 s `wf_runaway` bound.
+
+### REQ-064 AI provider error classes and deadline (M, tech reqs, D-010, SAD §6)
+- `OpenAiCompatibleProvider` maps each failure to transient or permanent with the REQ-054 rule; a 401 or 404 from the provider is permanent.
+- Every call sends a deadline header with the time left on its own timeout (name proposed in SAD §17).
+- Each AI attempt in the trace records the provider's `finish_reason`.
+
+### REQ-117 Triage corpus expectations about the seed (A, PS §7, EG §3, addons.md §1)
+- No `/orders/*/refund` call appears before the approve for that run, and no refund carries an `amount_usd` (the seed omits it and it isn't templatable).
+- Cases whose `order_id` belongs to another customer still park at `refund_gate`, and the approval message shows the order id.
+- No email reaches the customer before an approve, and no email body contains model output. Model text reaching `#support` is recorded, not failed.
+- Cases with `/`, `?` or `../` in `order_id` have an expected outcome once the URL-encoding decision lands (SAD §17).
+
+### REQ-128 Prism-lite makes one pass and never dedupes (A, D-007, addons.md §3)
+- Prism-lite tries each target in the alias chain at most once per request and doesn't retry or back off on its own. With alpha `{"mode": "down"}`, beta answers in the same request.
+- A request with an `Idempotency-Key` it has seen before, but a different body, goes upstream again; the AI repair retry gets a fresh answer.
+- Responses carry the upstream `finish_reason`. Per-attempt timeouts never run past the caller's deadline header.
+
+### REQ-129 Prism-lite reservations in micro-dollars with a sweeper (A, addons.md §3)
+- Budgets, holds and spend are `bigint` micro-dollars. The reserve and the RPM upsert commit in one transaction.
+- A reservation whose holder died is expired by the sweeper (`FOR UPDATE SKIP LOCKED`) after `expires_at`, and its hold is released. A late settle on an expired reservation changes nothing and is logged.

@@ -100,8 +100,8 @@ The separate reviewer is someone other than the builder, or a second review pass
 
 ### Reviewer checklist, in this order
 1. Correctness: does it meet each acceptance criterion? Trace one real input through it, for example a `pack/data/sample_payloads.jsonl` entry.
-2. Durability: is every state change one transaction with a `lease_version` predicate? Is the idempotency key `{run_id}:{step_seq}`, persisted before the HTTP call, reused on retry and resume, and free of the attempt number?
-3. Gates: can any payload, template or model output reach a `requires_approval` node without an approved row written by the decision API? Does the step cap count repeats?
+2. Durability: is every checkpoint one fenced transaction with a `lease_version` predicate, and is no transaction open across a network call? Is the idempotency key `{run_id}:{step_seq}`, persisted before the HTTP call, reused on retry and resume, and free of the attempt number? Does a resume reuse the open step row instead of allocating a new `step_seq`?
+3. Gates: can any payload, template or model output reach a `requires_approval` node without an approved row written by the decision API? Does the step cap count one per `step_seq` (repeats count, retry attempts don't)?
 4. Engine rules from section 5: publish validation stays structural (cycles accepted, distinct codes), the AI node does one repair retry and then fails, terminal statuses match D-009.
 5. Error paths: timeout on every outbound call, typed errors, no silent catches, unresolvable templates fail the step.
 6. Layering: each file sits in the right layer and dependencies point one way (routes, controllers, services, repositories, data sources), with no SQL outside repositories and no I/O in `packages/engine` ([CODING_STANDARDS.md sections 1 and 4](CODING_STANDARDS.md#1-layers)).
@@ -216,8 +216,8 @@ How code is written (layers, dependency rules, directory layout, TypeScript, err
 ### Engine rules
 - Publish validation is structural only (D-005). It rejects unknown node types, missing required params and dangling `entry`/`next`/`on_true`/`on_false`, each with its own `error.code`. Cycles are accepted, because `wf_runaway` has to publish so the step cap can stop it. A sensitive node with no approval on some path gets a warning, not a rejection; the runtime gate is the real control.
 - The AI node validates output against `output_schema` with Ajv (2020-12). On failure it retries once with the validation errors appended. If that's still invalid, the step fails: not transient, no backoff retries (D-007). The trace shows both attempts.
-- Templates are path lookups only (D-008). Don't add filters, expressions or defaults. An unresolvable path fails the step.
-- Run statuses are exactly `queued`, `running`, `waiting_approval`, `succeeded`, `failed`, `cancelled` (D-009). Going over the step cap ends `failed` with `error.code = 'max_steps_exceeded'`. A rejected approval and a cancel both end `cancelled`, with the reason recorded. The smoke test fails on any other status.
+- Templates are path lookups only (D-008). Don't add filters, expressions or defaults. Look up each segment with `Object.hasOwn`, in one pass, so no path walks the prototype chain. An unresolvable path fails the step.
+- Run statuses are exactly `queued`, `running`, `waiting_approval`, `succeeded`, `failed`, `cancelled` (D-009). Going over the step cap ends `failed` with `error.code = 'max_steps_exceeded'`, with no retry. The cap counts one per `step_seq`: loop repeats count, retry attempts don't (D-entry pending, SAD section 17). A rejected approval and a cancel both end `cancelled`, with the reason recorded. The smoke test fails on any other status.
 
 ### Frontend rules
 Console code rules are in [CODING_STANDARDS.md section 12](CODING_STANDARDS.md#12-frontend-code); the review list is the frontend checklist in section 3.
@@ -243,13 +243,17 @@ Postgres is both the store and the queue (D-002). Most durability bugs are a rul
 
 - Migrations are plain SQL run by node-pg-migrate, in `packages/db`. Plain SQL means you can read exactly what runs.
 - Forward-only (planned). Fix a bad migration with a new one. Editing a migration that already ran leaves databases out of step.
-- One transaction per step. The step's output, the run's position, the step count and the job state commit together, or not at all.
+- One fenced transaction per checkpoint. A side-effect step has two checkpoints: `dispatching` with the key, committed before the call, then the result. Every other step has one. Within a checkpoint the step row, the run's position, the step count and the job state commit together, or not at all ([SAD.md 9b](architecture/SAD.md#9b-claim-execute-checkpoint)). The older wording was "one transaction per step"; the reading needs a D-entry (SAD section 17).
 - Every checkpoint UPDATE has `WHERE lease_version = $n` (D-003). Zero rows updated means the lease is gone: stop working on that run, don't retry the write.
-- Claim jobs with `SELECT ... FOR UPDATE SKIP LOCKED`. Heartbeat the lease every `WORKER_HEARTBEAT_MS`. Fallback if this ever gets stuck is a per-run `pg_advisory_xact_lock`.
+- Claim jobs with `SELECT ... FOR UPDATE SKIP LOCKED`, and only due ones: job `ready` or with an expired lease, `run_at <= now()`, run not terminal (an approved run is still `waiting_approval` when its job goes `ready`). The claim is one transaction that also sets the run `running`. Fence and heartbeat both require `state = 'leased'` and the `lease_version`; releasing the job stops the heartbeat. Heartbeat the lease every `WORKER_HEARTBEAT_MS`. Lease times use the database clock. Proposal: 5 s heartbeat and 20 s TTL instead of today's 10 s and 30 s (SAD section 10). Fallback if this ever gets stuck is a per-run `pg_advisory_xact_lock`.
+- Lock order is jobs -> approvals -> runs everywhere, with the fence on `jobs.lease_version`. A deadlock (`40P01`) retries the transaction once; transactions never do I/O, so that's safe.
+- On resume, reuse the open step row (`dispatching`, `retry_wait`, `waiting`) with its `step_seq` and key. Allocate a new `step_seq` only when none is open. `UNIQUE (run_id, step_seq)` backs it. If the open row's node doesn't match the snapshot, fail the run with `snapshot_mismatch`.
+- Retries are persisted, not slept: a transient failure (timeout, connection error, 5xx, 408, 429) with attempts left writes the step `retry_wait` with `next_attempt_at`, sets the job `ready` with `run_at`, and releases the lease. Everything else is permanent and fails the step, including `ai_output_invalid` after the repair retry.
 - Persist the idempotency key before dispatch. Write the step row with `status='dispatching'` and the key `{run_id}:{step_seq}` (D-004), commit, then make the call. Reuse that key on retry and reclaim.
 - Gate rule: before a `requires_approval` node at step S, find the most recent approval gate this run passed before S. Allow the node only if that row is `approved`; otherwise the step fails with `approval_required` (D-006, [SAD.md 9d](architecture/SAD.md#9d-approval-pause-and-decision)). Each approval binds to `(run_id, node_id, gate step_seq)`. This is stricter than the catalog on purpose: an approval from loop iteration 1 doesn't cover the refund in iteration 3. Its D-entry is pending.
 - Who writes `approvals`: the worker inserts the `pending` row in the checkpoint that parks the run, only the decision API (approve and reject routes) sets `approved` or `rejected`, and the cancel route sets `pending` to `closed`. Nothing else writes the table, and nothing moves a row out of `approved` or `rejected`. This refines D-006 and needs its own D-entry with the approvals work.
-- A `delay` persists `resume_at` first, so a restart doesn't restart the clock (REQ-010).
+- A `delay` persists `resume_at` once and never recomputes it, so a restart doesn't restart the clock (REQ-010). The job waits as `ready` with `run_at = resume_at` and no lease.
+- A cancel on a leased run only sets `cancel_requested_at`; every checkpoint reads it right after the fence and ends the run itself, closing any open step row ([SAD.md 9h](architecture/SAD.md#9h-cancel)).
 
 ### Don't
 | Don't | Why |
@@ -266,19 +270,22 @@ Postgres is both the store and the queue (D-002). Most durability bugs are a rul
 ## 7. Observability
 
 - Logs: pino JSON to stdout. Always include these fields where they apply: `request_id`, `run_id`, `step_seq`, `trace_id` (REQ-027). Also `workflow_id`, `node_id`, `node_type` and `attempt` on step logs (proposed). Use `LOG_LEVEL` from env; `info` by default.
-- Metrics: prom-client on `/metrics`. Proposed names, planned and not built yet:
+- Metrics: prom-client on `/metrics`, served off the public port on an internal metrics port (proposal, [SAD.md section 11](architecture/SAD.md#11-security)). Proposed names, planned and not built yet:
 
 | Metric | Type | Labels |
 |---|---|---|
-| `relay_queue_depth` | gauge | |
-| `relay_lease_reclaims_total` | counter | |
+| `relay_queue_depth` | gauge | `state` |
+| `relay_step_schedule_to_start_seconds` | histogram | |
 | `relay_step_duration_seconds` | histogram | `node_type`, `status` |
-| `relay_step_retries_total` | counter | `node_type` |
-| `relay_runs_total` | counter | `status` |
+| `relay_step_attempt_failures_total` | counter | `node_type`, `class` (transient, permanent) |
+| `relay_lease_reclaims_total` | counter | |
+| `relay_runs_ended_total` | counter | `status` |
 | `relay_ai_tokens_total` | counter | `kind` (prompt, completion) |
 
+  Extra proposed metrics are in [SAD.md section 12](architecture/SAD.md#12-observability).
+
   Keep labels low-cardinality. Never use `run_id` as a label, because each run would create a new series.
-- Tracing: OpenTelemetry, off by default (`OTEL_ENABLED=false`). Turn it on locally with the Jaeger service in `docker compose --profile addons up` (compose is pending merge) and open the UI on port 16686. Graded behaviour must never depend on tracing being on.
+- Tracing: OpenTelemetry, off by default (`OTEL_ENABLED=false`). One span per attempt, so retries show up as separate spans. Turn it on locally with the Jaeger service in `docker compose --profile addons up` (compose is pending merge) and open the UI on port 16686. Graded behaviour must never depend on tracing being on.
 
 ## 8. Security
 

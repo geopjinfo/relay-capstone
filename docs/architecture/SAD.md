@@ -266,14 +266,14 @@ All of this lives in `packages/engine` (planned), except where a row says otherw
 | `definition` | Zod parse of the seed shape: `id`, `name`, `trigger`, `entry`, `limits`, `nodes[]` |
 | `validate` | Publish validation (D-005): unknown type, missing required param, bad enum value, dangling `next`/`on_true`/`on_false`, dangling `entry`, each with its own `error.code`. Cycles accepted. A path from `entry` to a `requires_approval` node with no `approval` on it is a warning in the response, not an error. Triggers: `trigger.type` must be a catalog trigger; `webhook` needs `secret`. `manual` and `webhook` are fully supported. Proposal: `schedule` is accepted at publish with its `cron` checked as five fields, but it never fires, because schedule triggers are Good To Have and not built. That's documented as a limitation, and it's what lets NL eval cases `nl_002` and `nl_012` produce publishable drafts. Reused by the NL compiler as its referee |
 | `state-machine` | Allowed run and step transitions (section 8) as a table, so illegal transitions throw and the README diagram can be generated from it |
-| `templates` | Path lookup over `{trigger: {body}, nodes: {<id>: {output}}}` (D-008). Single pass: a resolved value is never re-scanned, so a payload containing `{{...}}` stays literal text. Unresolvable path fails the step with `template_unresolved`. In a loop, `nodes.<id>.output` is the latest execution of that node |
+| `templates` | Path lookup over `{trigger: {body}, nodes: {<id>: {output}}}` (D-008). Each path segment is looked up with `Object.hasOwn` on the current value, so `__proto__`, `constructor` or `toString` never walk the prototype chain; an inherited or missing key is unresolvable. Single pass: a resolved value is never re-scanned, so a payload containing `{{...}}` stays literal text. Unresolvable path fails the step with `template_unresolved`. In a loop, `nodes.<id>.output` is the latest execution of that node. The resolver doesn't URL-encode; whether URL segments get encoded is open (section 17) |
 | `executors/*` | One `NodeExecutor` per catalog type: `http_request`, `condition`, `delay`, `notify`, `ai`, `approval`, `order_action` |
 | `gate` | Before any `requires_approval` node at step S, takes the most recent approval gate this run passed before S (read by the worker's step service through `ApprovalRepository`), and allows the node only if that gate's approval is `approved` (D-006, binding in 9d). Otherwise the step fails with `approval_required` and nothing is sent |
-| `step-cap` | Before each new step: `steps_executed >= limits.max_steps` ends the run `failed` with `max_steps_exceeded` (D-009) |
-| `ai` | Prompt assembly over the `AiProvider` port, JSON parse, Ajv 2020-12 validation, one repair retry (D-007) |
-| `retry` | Classifies errors as transient (timeout, connection error, 5xx, 429) or not. Computes the capped exponential base delay, at most `HTTP_MAX_RETRIES` retries. Full jitter is applied by the worker's `retry-loop.ts`, so the engine stays deterministic. Base and cap delays not decided yet |
+| `step-cap` | Before each new `step_seq` is allocated: `steps_executed >= min(limits.max_steps, engine ceiling)` ends the run `failed` with `max_steps_exceeded`, no retry (D-009). Counts one per `step_seq`: loop repeats count, retry attempts and resumes of an open row don't (9g). The engine-wide ceiling is a proposal (section 17) |
+| `ai` | Prompt assembly over the `AiProvider` port, JSON parse, Ajv 2020-12 validation, one repair retry (D-007). Records the provider's `finish_reason` per attempt, so a reply cut off at `length` is visible in the trace |
+| `retry` | Classifies every error as `transient` (timeouts, connection errors, 5xx, 408, 429) or `permanent` (everything else, including any other 4xx, `template_unresolved`, `approval_required` and `ai_output_invalid` after the repair retry). `AiProvider` errors map the same way. Computes the capped exponential base delay; `maxAttempts` comes from engine config (`HTTP_MAX_RETRIES + 1`, so 4 today). Full jitter is applied by the worker's `attempt-runner.ts` when it computes `next_attempt_at`, so the engine stays deterministic. A retry is persisted, never slept in-process (9b). Exhausted attempts end the run `failed`. Base and cap delays not decided yet |
 | `idempotency` | `keyFor(runId, stepSeq) => \`${runId}:${stepSeq}\`` (D-004). The only place a key is built |
-| `planner` | Plans one step and never does I/O: from the rebuilt context, pick the next node, cap check, gate check (given the latest gate row), resolve the input, build the key. Returns a `PlannedStep` (node, resolved input, `isSideEffect`, idempotency key, next) and, for nodes with no I/O (`condition`, `delay`, `approval`, cap or gate refusal), the finished `StepResult`. The worker's step service then commits the `dispatching` row and key for a side effect, calls the executor through the client port in `retry-loop.ts` outside any transaction, and commits the checkpoint (not to be confused with `apps/worker/src/runner/`, the poll loop) |
+| `planner` | Plans one step and never does I/O. If the run has an open step row (`dispatching`, `retry_wait` or `waiting`), it resumes that row with its `step_seq` and key instead of allocating a new one, after checking that the row's `node_id` and `node_type` still match the snapshot node (a mismatch fails the run with `snapshot_mismatch`). Otherwise: pick the next node, cap check, gate check (given the latest gate row), resolve the input, allocate `step_seq = steps_executed + 1`, build the key. Returns a `PlannedStep` (node, resolved input, `isSideEffect`, idempotency key, next) and, for nodes with no I/O (`condition`, `delay`, `approval`, cap or gate refusal), the finished `StepResult`. The worker's step service then commits the `dispatching` row and key for a side effect, runs one attempt through the client port in `attempt-runner.ts` outside any transaction, and commits the result checkpoint (not to be confused with `apps/worker/src/runner/`, the poll loop) |
 
 Node executor notes:
 
@@ -281,7 +281,7 @@ Node executor notes:
 - `condition`: `greater_than`/`less_than` compare numerically when both sides parse as numbers, otherwise the step fails. Output `{result}` picks `on_true` or `on_false`.
 - `delay`: returns `wait_until(now + seconds)` and never sleeps in-process (section 9f).
 - `notify`: `email` to `{MOCK_WORLD_URL}/email/send`, `chat` to `/chat/message`. Targets come from the resolved definition params, never from anywhere else.
-- `order_action`: `refund` or `replacement` on `/orders/{order_id}/...`. Gate first, then dispatch.
+- `order_action`: `refund` or `replacement` on `/orders/{order_id}/...`. Gate first, then dispatch. `order_id` is templatable and lands in a URL path segment; `amount_usd` isn't templatable in the catalog, so it's a literal or omitted (full refund). Encoding of the templated segment is open (section 17).
 - `approval`: returns `wait_approval(message)`. On resume it reads the decision and outputs `{decision, decided_by}`.
 
 ### Planned interfaces (sketches)
@@ -289,11 +289,12 @@ Node executor notes:
 ```ts
 // packages/engine (planned, not built)
 export type RunStatus = 'queued' | 'running' | 'waiting_approval' | 'succeeded' | 'failed' | 'cancelled';
-export type StepStatus = 'dispatching' | 'waiting' | 'succeeded' | 'failed' | 'cancelled';
+export type StepStatus = 'dispatching' | 'retry_wait' | 'waiting' | 'succeeded' | 'failed' | 'cancelled';
+export type ErrorClass = 'transient' | 'permanent';
 
 export interface RunContext {
   runId: string;
-  stepSeq: number;              // steps_executed + 1 when this step started
+  stepSeq: number;              // the open row's step_seq on resume, else steps_executed + 1
   node: NodeDef;                // from the run's definition snapshot
   scope: TemplateScope;         // { trigger: { body }, nodes: { [id]: { output } } }
   idempotencyKey: string;       // keyFor(runId, stepSeq); never includes the attempt
@@ -306,7 +307,8 @@ export type StepResult =
   | { kind: 'succeeded'; output: unknown; next: string | null; tokens?: TokenUsage; attempts?: AttemptRecord[] }
   | { kind: 'wait_until'; resumeAt: Date }
   | { kind: 'wait_approval'; message: string }
-  | { kind: 'failed'; error: StepError; transient: boolean; attempts?: AttemptRecord[] };
+  | { kind: 'failed'; error: StepError; class: ErrorClass; attempts?: AttemptRecord[] };
+// The step service turns a transient failure with attempts left into a retry_wait checkpoint (9b).
 
 export interface NodeExecutor<P = unknown> {
   type: NodeType;
@@ -317,13 +319,15 @@ export interface NodeExecutor<P = unknown> {
 export interface AiProvider {
   complete(req: AiRequest, signal: AbortSignal): Promise<AiResponse>;
 }
-export interface AiRequest { model: string; messages: ChatMessage[]; temperature: number }
+export interface AiRequest { model: string; messages: ChatMessage[]; temperature: number; deadlineMs: number }
 export interface AiResponse {
   text: string;
   usage: { prompt: number; completion: number };
   model: string;
+  finishReason: string;                    // 'stop', 'length', ... copied to attempts
   meta?: Record<string, string>;           // e.g. x-prism-* headers, copied to the trace
 }
+// complete() throws UpstreamError with a stable code and class (transient or permanent), same rule as retry.
 
 // packages/db (planned): per-aggregate repository interfaces, declared next to their implementations.
 // Called by apps/worker and apps/api services, never by the engine. Every leased write takes the Lease,
@@ -333,12 +337,16 @@ export interface RunRepository {
   advance(lease: Lease, planned: PlannedStep, result: StepResult): Promise<void>;
 }
 export interface StepRepository {
-  beginSideEffect(lease: Lease, planned: PlannedStep): Promise<void>;   // status 'dispatching' + key
+  findOpen(runId: string): Promise<OpenStep | null>;                    // dispatching, retry_wait or waiting
+  beginSideEffect(lease: Lease, planned: PlannedStep): Promise<void>;   // status 'dispatching' + key; reuses an open row
   complete(lease: Lease, planned: PlannedStep, result: StepResult): Promise<void>;  // upsert on (run_id, step_seq), fenced
 }
 export interface JobRepository {
-  claimNext(owner: string, leaseMs: number): Promise<Lease | null>;      // SKIP LOCKED
-  fence(lease: Lease): Promise<void>;                                     // first statement of every checkpoint
+  // One transaction: SKIP LOCKED claim, run set 'running', reclaim_count bump and reclaim cap (jobs, then runs).
+  claimNext(owner: string, leaseMs: number): Promise<Lease | null>;      // Lease.reclaimed when it took an expired lease
+  release(lease: Lease, runAt: Date): Promise<void>;                      // retry, delay, SIGTERM: state 'ready', run_at, lease cleared; caller stops the heartbeat
+  fence(lease: Lease): Promise<void>;                                     // first statement of every checkpoint; WHERE state = 'leased' AND lease_version = v
+  heartbeat(lease: Lease): Promise<void>;                                 // same WHERE as fence; 0 rows: LeaseLostError
   lockForUpdate(runId: string): Promise<LockedJob | null>;                // api: reject and cancel
 }
 export interface ApprovalRepository {
@@ -350,6 +358,8 @@ export interface ApprovalRepository {
 ```
 
 `AiProvider` has two implementations (D-010): `FakeAiProvider`, in-process for unit, integration, e2e and adversarial tests (injected by the test harness, section 13), with modes `canned`, `malformed`, `injection_echo` and `slow`; and `OpenAiCompatibleProvider` in `packages/clients`, one undici client whose base URL, model and key come from config. `AI_PROVIDER` picks the config: `mock` points at the mock LLM on 9001, `direct` at a real pinned model at temperature 0, `prism` at Prism-lite on 8090. There's no test-only `AI_PROVIDER` value: the fake is never selectable from production config.
+
+`OpenAiCompatibleProvider` maps every failure to a class with the `retry` rule: timeouts, connection errors, 5xx, 408 and 429 are transient; any other 4xx (bad key, unknown model, a Prism budget or allowlist rejection) is permanent. On every call it sends the time left on its own `AbortSignal.timeout(AI_TIMEOUT_MS)` as a deadline header (proposal: `x-prism-timeout-ms`, remaining minus a small margin), which the mock LLM and a direct provider ignore and Prism-lite uses to bound its own attempts. It returns the provider's `finish_reason`. Only Relay retries a model call; a gateway behind it makes one pass and doesn't retry ([addons.md section 3](addons.md#3-prism-lite-gateway-req-120)).
 
 ## 7. Data model
 
@@ -416,10 +426,11 @@ erDiagram
 | `status` | text | CHECK in the six statuses. Index on `status` |
 | `trigger_type`, `input` | text, jsonb | `input` becomes `{{trigger.body}}` |
 | `current_node_id` | text null | The node to run next, or the one in flight |
-| `steps_executed` | int default 0 | Every node execution, repeats included (REQ-019). Also the source of the next `step_seq` |
+| `steps_executed` | int default 0 | One per `step_seq`: every node execution, loop repeats included. Bumped exactly once, in the transaction that first inserts that `step_seq`'s row (the `dispatching` checkpoint for a side effect, the `retry_wait` checkpoint for an `ai` step whose first attempt failed, otherwise the step's single checkpoint), never in a later checkpoint for the same `step_seq`. Retry attempts and resumes of an open row don't bump it (REQ-019, 9g). Also the source of the next `step_seq` |
 | `ai_tokens_used` | int default 0 | Run total (REQ-014) |
 | `error` | jsonb null | `{code, message, node_id?}` |
-| `cancel_requested_at` | timestamptz null | **Added**: cooperative cancel of a run a worker is holding (AC §5) |
+| `cancel_requested_at` | timestamptz null | **Added**: cooperative cancel of a run a worker is holding (AC §5). The worker reads it at the next fence (9h) |
+| `reclaim_count` | int default 0 | **Added** (proposal, section 17): claims that took an expired lease. Over 10 ends the run `failed` with `max_reclaims_exceeded` (9g) |
 | `trace_id`, `trace_parent` | text null | **Added**: lets the worker continue the trace the trigger started (section 12) |
 | `created_at`, `started_at`, `finished_at` | timestamptz | `created_at` **added** for ordering run history and for queued runs that haven't started; the other two are the pack's |
 
@@ -428,17 +439,18 @@ erDiagram
 | Column | Type | Notes |
 |---|---|---|
 | `id` | bigint identity PK | **Added**: surrogate key |
-| `run_id` | text FK | UNIQUE `(run_id, step_seq)`; that index also serves trace reads in order |
+| `run_id` | text FK | UNIQUE `(run_id, step_seq)`: a resume reuses the open row, so a `step_seq` is never written twice. That index also serves trace reads in order |
 | `step_seq` | int | **Renamed** from the pack's `sequence` (a reserved-sounding name in SQL, and it matches D-004). Execution order, 1-based |
 | `node_id`, `node_type` | text | |
-| `status` | text | CHECK in (`dispatching`, `waiting`, `succeeded`, `failed`, `cancelled`) |
-| `attempt` | int | Final attempt number. Not part of the key |
+| `status` | text | CHECK in (`dispatching`, `retry_wait`, `waiting`, `succeeded`, `failed`, `cancelled`) |
+| `attempt` | int | Current or final attempt number. Not part of the key |
+| `next_attempt_at` | timestamptz null | **Added**: when a `retry_wait` step may run its next attempt. Written once per failed attempt and copied to `jobs.run_at` |
 | `resolved_input` | jsonb | Params after templates, secrets redacted |
 | `output`, `error` | jsonb null | `output` is the pack's; `error` **added** so a failed step records its code and message |
 | `attempts` | jsonb null | **Added**: per-attempt detail (AI: raw text, validation errors, tokens; HTTP: status, replayed flag, duration) so the trace shows both AI attempts (REQ-013) |
 | `tokens_prompt`, `tokens_completion` | int null | `ai` steps |
 | `idempotency_key` | text null UNIQUE | Side-effect steps only. Postgres allows many nulls under a unique index |
-| `resume_at` | timestamptz null | **Added**: `delay` deadline, so a restart doesn't restart the clock (REQ-010) |
+| `resume_at` | timestamptz null | **Added**: `delay` deadline, written once and never recomputed, so a restart doesn't restart the clock (REQ-010) |
 | `started_at`, `finished_at`, `duration_ms` | | `finished_at` **added**; the other two are the pack's |
 
 **approvals**
@@ -462,7 +474,7 @@ erDiagram
 | `lease_owner` | text null | Worker id (`hostname:pid:random`) |
 | `lease_expires_at` | timestamptz null | Always computed with the database clock |
 | `lease_version` | bigint default 0 | Fencing token (D-003). +1 on every claim |
-| `claims` | int default 0 | How often it was claimed, which feeds `relay_lease_reclaims_total` |
+| `claims` | int default 0 | How often it was claimed, for debugging. Reclaims (claims of an expired lease) are counted separately in `runs.reclaim_count` and `relay_lease_reclaims_total` |
 | `updated_at` | timestamptz | |
 
 Index for the claim: `(run_at) WHERE state = 'ready'` and `(lease_expires_at) WHERE state = 'leased'`.
@@ -481,7 +493,7 @@ stateDiagram-v2
   waiting_approval --> running: approve (api enqueues, worker resumes)
   waiting_approval --> cancelled: reject or cancel (api)
   running --> succeeded: last node done
-  running --> failed: step failed, retries out, gate refused, cap hit
+  running --> failed: step failed, retries out, gate refused, cap hit, reclaim cap, snapshot mismatch
   running --> cancelled: cancel seen between steps (worker)
   succeeded --> [*]
   failed --> [*]
@@ -491,18 +503,18 @@ stateDiagram-v2
 | Transition | Trigger | Written by |
 |---|---|---|
 | (none) to `queued` | `POST /workflows/{id}/trigger` or `POST /hooks/{id}` | api, same transaction as the job row |
-| `queued` to `running` | First claim | worker |
+| `queued` to `running` | First claim; the claim transaction sets the run `running` | worker |
 | `queued` to `cancelled` | Cancel while the job isn't leased | api |
 | `running` to `waiting_approval` | `approval` node | worker; job goes `parked` |
-| `waiting_approval` to `running` | Approve sets job `ready`; worker claims | api writes the approval and job, worker writes the run |
+| `waiting_approval` to `running` | Approve sets job `ready`; worker claims, and the claim transaction sets the run `running` | api writes the approval and job, worker writes the run |
 | `waiting_approval` to `cancelled` | Reject, or cancel | api, one transaction: approval, gate step, run, job |
 | `running` to `succeeded` | `next` is null after a committed step | worker |
-| `running` to `failed` | Non-transient error, retries exhausted, `ai_output_invalid`, `approval_required`, `max_steps_exceeded`, `template_unresolved` | worker |
-| `running` to `cancelled` | `cancel_requested_at` seen at a step boundary | worker |
+| `running` to `failed` | Permanent error, retries exhausted, `ai_output_invalid`, `approval_required`, `max_steps_exceeded`, `template_unresolved`, `snapshot_mismatch`, `max_reclaims_exceeded` | worker |
+| `running` to `cancelled` | `cancel_requested_at` read at the fence of the next checkpoint | worker |
 
-During a `delay` the run stays `running`; the job is `ready` with a future `run_at`. There's no extra status, because the set is fixed (D-009).
+During a `delay` or a retry wait the run stays `running`; the job is `ready` with a future `run_at` and no lease. There's no extra status, because the set is fixed (D-009).
 
-**Step statuses.** `dispatching` (key persisted, call may be in flight), `waiting` (delay or approval), `succeeded`, `failed`, `cancelled` (a waiting step on a run that got cancelled). Pure steps (`condition`, `ai`) are written once, in their checkpoint, so they never sit in an in-between state. The contract's trace example shows approval steps as `waiting`, which matches.
+**Step statuses.** `dispatching` (key persisted, call may be in flight), `retry_wait` (an attempt failed with a transient error and `next_attempt_at` is set), `waiting` (delay or approval), `succeeded`, `failed`, `cancelled` (a waiting step on a run that got cancelled). `dispatching`, `retry_wait` and `waiting` are the open statuses: a run has at most one open row, and resume reuses it. `condition` is written once, in its checkpoint. An `ai` step is written once too, unless a transport error puts it in `retry_wait`. The contract's trace example shows approval steps as `waiting`, which matches; the pack's step status list is open-ended (DM), so `dispatching` and `retry_wait` are ours.
 
 ## 9. Key flows
 
@@ -533,19 +545,27 @@ Nothing runs in the handler (REQ-006). The same POST twice makes two runs; that'
 ```sql
 -- claim (packages/db, planned)
 WITH next AS (
-  SELECT run_id FROM jobs
-  WHERE (state = 'ready'  AND run_at <= now())
-     OR (state = 'leased' AND lease_expires_at < now())
-  ORDER BY run_at
-  FOR UPDATE SKIP LOCKED
+  SELECT j.run_id, (j.state = 'leased') AS reclaimed
+  FROM jobs j JOIN runs r ON r.id = j.run_id
+  WHERE j.run_at <= now()                                   -- only due jobs
+    AND r.status NOT IN ('succeeded', 'failed', 'cancelled')
+    AND (j.state = 'ready' OR (j.state = 'leased' AND j.lease_expires_at < now()))
+  ORDER BY j.run_at
+  FOR UPDATE OF j SKIP LOCKED                               -- locks the job row only: jobs first
   LIMIT 1
 )
 UPDATE jobs j
-SET state = 'leased', lease_owner = $1, lease_expires_at = now() + $2::interval,
+SET state = 'leased', lease_owner = $1, lease_expires_at = now() + $2 * interval '1 millisecond',
     lease_version = j.lease_version + 1, claims = j.claims + 1, updated_at = now()
 FROM next WHERE j.run_id = next.run_id
-RETURNING j.run_id, j.lease_version;
+RETURNING j.run_id, j.lease_version, next.reclaimed;
+-- same transaction, after the job row is locked (jobs, then runs):
+-- UPDATE runs SET status = 'running', started_at = coalesce(started_at, now()),
+--        reclaim_count = reclaim_count + (CASE WHEN $reclaimed THEN 1 ELSE 0 END)
+--  WHERE id = $run_id RETURNING reclaim_count;
 ```
+
+`claimNext` is one transaction in `JobRepository`. The claim takes only due jobs (`run_at <= now()`) whose run isn't terminal, and an expired lease counts as claimable, so recovery is the normal claim (crash-only design). The run filter is `NOT IN` the terminal statuses rather than `IN ('queued', 'running')`, because an approved run is still `waiting_approval` when its job goes `ready`; the claim is what moves it to `running`. The job state and due time do the real filtering: a `parked` or `done` job is never claimed. The `SELECT` locks only the job row; the `runs` join is a plain read. The same transaction then updates the run: status `running`, and, when `reclaimed` is true, `reclaim_count + 1` with the reclaim cap applied (9g). Lock order stays jobs, then runs. All times come from the database clock (`now()`), never the worker's.
 
 ```mermaid
 sequenceDiagram
@@ -558,18 +578,38 @@ sequenceDiagram
     W->>E: planNextStep (cap check, gate check, resolve input, key); no I/O
     E-->>W: PlannedStep (plus StepResult for condition, delay, approval)
     opt side effect or ai node
-      W->>DB: side effect only: BEGIN, fence, INSERT step (dispatching, key), COMMIT
-      W->>W: retry-loop calls the executor through the client port, no transaction open
+      W->>DB: side effect only, checkpoint 1: BEGIN, fence, read cancel flag, INSERT step (dispatching, key) + steps_executed+1, or reuse the open row, COMMIT
+      W->>W: attempt-runner makes one attempt through the client port, no transaction open
     end
-    W->>DB: BEGIN
-    W->>DB: UPDATE jobs SET lease_expires_at=... WHERE run_id=$r AND lease_version=v
+    W->>DB: BEGIN (result checkpoint)
+    W->>DB: UPDATE jobs SET lease_expires_at=... WHERE run_id=$r AND state='leased' AND lease_version=v
     Note over W,DB: 0 rows on any fenced write: LeaseLostError, ROLLBACK, stop this run
-    W->>DB: INSERT/UPDATE step, UPDATE runs (current_node_id, steps_executed, tokens, status)
+    W->>DB: read runs.cancel_requested_at
+    W->>DB: INSERT/UPDATE step, UPDATE runs (current_node_id, tokens, status; steps_executed+1 only if this checkpoint inserts the row)
     W->>DB: COMMIT
   end
 ```
 
-The fenced `UPDATE jobs ... WHERE lease_version = $n` goes first in every checkpoint and takes the job row lock for the rest of the transaction, so the step, the run and the job commit together or not at all, and no reclaim can bump `lease_version` until this transaction ends. Every other write in the checkpoint also checks `lease_version` in its own WHERE clause (`AND EXISTS (SELECT 1 FROM jobs WHERE run_id = $1 AND lease_version = $2)`). That check is a second guard, and it's sound because the fence holds the lock: a plain EXISTS on its own is a snapshot read, which a concurrent reclaim could make stale before commit. A zero-row result on any of them throws `LeaseLostError` and the whole transaction rolls back. Code shape in [CODING_STANDARDS.md section 15.3](../CODING_STANDARDS.md#153-a-side-effect-step-plan-persist-dispatch-checkpoint).
+**One fenced transaction per checkpoint.** A checkpoint is one commit that moves a run forward. A pure step (`condition`, `delay`, `approval`, a cap or gate refusal) has one checkpoint. A side-effect step has two: `dispatching` with the key, committed before the call, then the result. An `ai` step has one, after the call (its repair retry happens inside the same attempt). No transaction is ever open across a network call. This replaces the older wording "one transaction per step", which a side-effect step can't meet; the reading needs a D-entry (section 17).
+
+The fenced `UPDATE jobs ... WHERE state = 'leased' AND lease_version = $n` goes first in every checkpoint and takes the job row lock for the rest of the transaction, so the step, the run and the job commit together or not at all, and no reclaim can bump `lease_version` until this transaction ends. Every other write in the checkpoint also checks `lease_version` in its own WHERE clause (`AND EXISTS (SELECT 1 FROM jobs WHERE run_id = $1 AND lease_version = $2)`). That check is a second guard, and it's sound because the fence holds the lock: a plain EXISTS on its own is a snapshot read, which a concurrent reclaim could make stale before commit. A zero-row result on any of them throws `LeaseLostError` and the whole transaction rolls back. Code shape in [CODING_STANDARDS.md section 15.3](../CODING_STANDARDS.md#153-a-side-effect-step-plan-persist-dispatch-checkpoint).
+
+Right after the fence, every checkpoint transaction reads `runs.cancel_requested_at`. One rule, no exceptions: if it's set, the checkpoint ends the run `cancelled` instead of moving on (9h). A result checkpoint still records the attempt it has, and the retry branch doesn't schedule a retry. A fresh `dispatching` checkpoint writes no row and nothing is sent. Whenever a run ends `cancelled` or `failed`, the same transaction sets any open step row (`retry_wait`, an unsent `dispatching`, `waiting`) to `cancelled` or `failed`, so a terminal run never has an open step.
+
+If a checkpoint, claim or api decision fails with a deadlock (`40P01`), `uow.transaction` retries the whole callback once. That's safe because a callback never does I/O, so the retry repeats only SQL. A second `40P01` surfaces as an error. With one lock order everywhere a deadlock shouldn't happen; the retry covers one we didn't foresee, and the log line says which.
+
+**Resume.** After a claim the worker loads the run and its steps. If there's an open step row, it resumes that row with its `step_seq` and key, never allocating a new one:
+
+| Open row | Resume does |
+|---|---|
+| `dispatching` | Re-send with the stored key first, even if a cancel is pending (the effect may already have happened, so finish it), then the result checkpoint, which honours the cancel flag. If the receiver answers `x-mockworld-replayed: true`, the attempt records `replayed: true` (9c) |
+| `retry_wait` | Next attempt with the same key: a fresh `dispatching` checkpoint for a side effect (cancel flag checked there), then the call. An `ai` step reruns the whole attempt, first call plus repair |
+| `waiting` (delay) | `resume_at` has passed (the job wasn't due before): step `succeeded` with output `{}` |
+| `waiting` (approval) | Read the decided approval row: step `succeeded` with `{decision, decided_by}` |
+
+Only when no row is open does the planner allocate `step_seq = steps_executed + 1`. Before reusing a row, the planner checks the row's `node_id` and `node_type` against the snapshot node; a mismatch fails the run with `snapshot_mismatch` (REQ-004, REQ-060). The snapshot can't change, so this only fires on a bug, but it's cheap and it stops a resume from running the wrong node under an old key.
+
+**Retries are persisted, not slept.** When an attempt fails with a transient error and attempts are left, the result checkpoint sets the step `retry_wait` with `attempt` and `next_attempt_at` (capped exponential backoff with full jitter), sets the job `ready` with `run_at = next_attempt_at`, and clears the lease (the worker stops its heartbeat). The run stays `running`. Any worker can take the next attempt once it's due, with the same key. A permanent error, or a transient one with no attempts left, ends the step and the run `failed` with the error.
 
 ### 9c. Side effect, crash window, reclaim (the "Exactly-once recovery approach")
 
@@ -582,22 +622,22 @@ sequenceDiagram
   participant M as mock world
   participant W2 as worker 2 (or W1 restarted)
   W1->>DB: BEGIN, fence, INSERT step (seq=3, status=dispatching, key=run_x:3), steps_executed=3, COMMIT
-  Note over W1: step service, not the planner: retry-loop calls the executor, no transaction open
+  Note over W1: step service, not the planner: attempt-runner calls the executor, no transaction open
   W1->>M: POST /shipments, Idempotency-Key: run_x:3
   M-->>M: executes, stores response for run_x:3
   Note over W1: kill -9 here: effect happened, step not persisted
-  Note over DB: lease_expires_at passes (30 s)
+  Note over DB: lease_expires_at passes (lease TTL: 30 s today, 20 s proposed)
   W2->>DB: claim, lease_version v+1
   W2->>DB: load: step 3 is dispatching with key run_x:3
   W2->>M: POST /shipments, Idempotency-Key: run_x:3 (same key)
   M-->>W2: original response, x-mockworld-replayed: true
-  W2->>DB: BEGIN, fence v+1, step 3 succeeded (replayed=true in attempts), COMMIT
+  W2->>DB: BEGIN, fence v+1, step 3 succeeded (replayed=true in attempts), steps_executed unchanged, COMMIT
 ```
 
 The rules that make it hold:
 
 1. The key is `{run_id}:{step_seq}` (D-004). The contract suggests `{run_id}:{node_id}`; its own FAQ adds the sequence for loops. One rule covers both: a loop iteration is a new effect, a retry or resume of the same iteration isn't.
-2. The `dispatching` row and its key are committed **before** the call. On reclaim, a `dispatching` step is always re-sent with its stored key, never a fresh one.
+2. The `dispatching` row and its key are committed **before** the call, in its own checkpoint. On reclaim, a `dispatching` step is always re-sent with its stored key, never a fresh one, and the attempt records `replayed: true` when the receiver says so (`x-mockworld-replayed: true`). That flag is what lets the trace and the duplication check tell a re-send from a new effect.
 3. The attempt number is never in the key.
 4. If the first call never arrived, the re-send executes normally. If it arrived, the receiver replays. Either way the ledger shows one effect.
 5. The mock world caches only 2xx responses. A 4xx (refund over the order total) isn't cached, isn't transient, and fails the step, so it's never re-sent.
@@ -610,7 +650,7 @@ sequenceDiagram
   participant DB as Postgres
   participant A as api
   participant U as Approver
-  W->>DB: BEGIN, fence, step (approval, waiting), INSERT approvals (pending, step_seq), run waiting_approval, job parked, COMMIT
+  W->>DB: BEGIN, fence, INSERT step (approval, waiting), INSERT approvals (pending, step_seq), run waiting_approval, job parked + lease cleared, COMMIT
   U->>A: POST /approvals/apr_1/approve
   A->>DB: BEGIN, SELECT run_id FROM approvals WHERE id=$1 (404 if none)
   A->>DB: SELECT ... FROM jobs WHERE run_id=$r FOR UPDATE (lock order: jobs first)
@@ -621,9 +661,11 @@ sequenceDiagram
   else 1 row
     A->>DB: UPDATE jobs SET state='ready', run_at=now() WHERE run_id=$r AND state='parked', COMMIT
     A-->>U: 200
-    W->>DB: claim, gate step succeeded {decision, decided_by}, run running, continue
+    W->>DB: claim (run waiting_approval -> running in the claim transaction), gate step succeeded {decision, decided_by}, continue
   end
 ```
+
+The pause is one checkpoint: the `pending` approval row, the `waiting` step row, the run's `waiting_approval` and the parked job with its lease cleared commit together, so there's never a pending approval for a run that's still leased, or a parked run with no approval. The decision is a conditional `UPDATE approvals ... WHERE status = 'pending'`: one row means this click decided it, then approve requeues the job (the run stays `waiting_approval` until a worker claims it, and the claim sets it `running`, 9b) and reject cancels the run; zero rows means 409 (or 404 if the id doesn't exist).
 
 Approve, reject and cancel all lock the job row first and only then touch `approvals` and `runs`, the same jobs-first order the worker's checkpoint uses, so a concurrent cancel and decide queue on one row instead of deadlocking (`40P01`). Reject runs the same lock and conditional update with `status='rejected'`, then in the same transaction sets the gate step `cancelled`, the run `cancelled` with `error.code='approval_rejected'`, and the job `done`. No worker holds a parked job, so the api can end the run directly. A second click finds no pending row and gets 409.
 
@@ -674,7 +716,7 @@ sequenceDiagram
   end
 ```
 
-A transport error (timeout, 5xx, 429) goes through the normal retry policy; a validation failure never does (D-007). Ajv compiles each `output_schema` once per snapshot and caches it. `ajv-formats` covers `email` and `date-time`. Enum fields in the schema are what makes branching safe: a condition on `category` can only ever see one of the declared values.
+A transport error (timeout, connection error, 5xx, 408, 429) is transient and goes through the normal persisted retry (9b); a validation failure never does, and `ai_output_invalid` after the repair is permanent (D-007). Each attempt records `finish_reason`. Ajv compiles each `output_schema` once per snapshot and caches it. `ajv-formats` covers `email` and `date-time`. Enum fields in the schema are what makes branching safe: a condition on `category` can only ever see one of the declared values.
 
 Offline note, about the pack's mock LLM on 9001 (`AI_PROVIDER=mock`):
 
@@ -684,22 +726,27 @@ Offline note, about the pack's mock LLM on 9001 (`AI_PROVIDER=mock`):
 
 ### 9f. Delay that survives a restart
 
-The `delay` executor returns `wait_until(now + seconds)` using the database clock. The checkpoint writes the step `waiting` with `resume_at`, keeps the run `running`, and sets the job `ready` with `run_at = resume_at`, lease cleared. No worker holds the run during the wait, so a `kill -9` during `wf_slow_fulfillment`'s 20 s delay loses nothing, and a restarted worker claims it once `run_at` passes. The resumed step goes `succeeded` with output `{}` and doesn't count again toward the cap.
+The `delay` executor returns `wait_until(now + seconds)` using the database clock. The checkpoint writes the step `waiting` with `resume_at`, keeps the run `running`, and sets the job `ready` with `run_at = resume_at`, lease cleared. `resume_at` is written once and never recomputed: a resume reads it, it doesn't add `seconds` again. No worker holds the run during the wait, so a `kill -9` during `wf_slow_fulfillment`'s 20 s delay loses nothing, and a restarted worker claims it once `run_at` passes. The resumed step goes `succeeded` with output `{}` and doesn't count again toward the cap.
 
 ### 9g. Step cap
 
-Before every new step: if `steps_executed >= limits.max_steps`, the run ends `failed` with `{"code": "max_steps_exceeded", "message": "Run exceeded limits.max_steps (12)"}`. `wf_runaway` (cap 12) loops `check_order`, `is_shipped`, `hold` and is stopped after its 12th execution, in a few seconds (well inside the smoke test's 90 s). Retries and resumes of the same step don't count; every new step, repeats included, does.
+Before every new `step_seq`: if `steps_executed >= limits.max_steps`, the run ends `failed` with `{"code": "max_steps_exceeded", "message": "Run exceeded limits.max_steps (12)"}`, and that failure is never retried. `wf_runaway` (cap 12) loops `check_order`, `is_shipped`, `hold` and is stopped after its 12th execution, in a few seconds (well inside the smoke test's 90 s). The count is one per `step_seq`: every new step, loop repeats included, counts; retry attempts and resumes of an open row reuse their `step_seq` and don't. That reading needs a D-entry (section 17).
+
+Two more caps, both proposals (section 17):
+
+- **Engine-wide ceiling.** The effective cap is `min(limits.max_steps, ceiling)`, so a definition with a huge `max_steps` can't run unbounded. Same error code. The value isn't decided; it has to sit far above every seed's cap (the largest is 50).
+- **Reclaim cap.** A claim that takes an expired lease bumps `runs.reclaim_count` in the claim transaction. Over 10, that transaction ends the run `failed` with `max_reclaims_exceeded` (open step row `failed`, job `done`) instead of running it, so a run that crashes its worker every time stops crashing workers. The kill -9 drill reclaims once or twice, far below 10.
 
 ### 9h. Cancel
 
 | Run state when cancel arrives | What happens |
 |---|---|
 | Terminal | 409 `run_already_terminal` |
-| `queued` or delayed (job `ready`, not leased) | api, under `SELECT ... FOR UPDATE` on the job row: run `cancelled`, any waiting step `cancelled`, job `done`, `lease_version + 1` |
+| `queued`, delayed or waiting to retry (job `ready`, not leased) | api, under `SELECT ... FOR UPDATE` on the job row: returns 200, run `cancelled`, any open step (`waiting` or `retry_wait`) `cancelled`, job `done`, `lease_version + 1` |
 | `waiting_approval` (job `parked`) | Same, plus the pending approval goes `closed` |
-| Leased by a worker (even if the lease has expired) | api sets `cancel_requested_at` and returns 202. The worker finishes or fails the in-flight step, sees the flag at the next boundary, and ends the run `cancelled` with `error.code='cancelled'` |
+| Leased by a worker (even if the lease has expired) | api sets `cancel_requested_at` and returns 202. The worker reads the flag right after the fence of its next checkpoint. If the in-flight step already has a result, that checkpoint records it and ends the run `cancelled` with `error.code='cancelled'`; if the flag is there at a fresh `dispatching` checkpoint, nothing is sent and any open row goes `cancelled`. A reclaimed `dispatching` row is re-sent first and then cancelled at its result checkpoint. No further node runs either way |
 
-The api takes the job row lock first, before touching `approvals` or `runs` (lock order jobs -> approvals -> runs, as in 9d), and without `SKIP LOCKED`, so if a worker is mid-claim the api waits for it and then sees `leased`. An expired lease still takes the flag path, so the next worker can resolve any `dispatching` step before the run ends.
+The api takes the job row lock first, before touching `approvals` or `runs` (lock order jobs -> approvals -> runs, as in 9d), and without `SKIP LOCKED`, so if a worker is mid-claim the api waits for it and then sees `leased`. An expired lease still takes the flag path, so the next worker re-sends any `dispatching` step with the same key before the result checkpoint ends the run. Cancel never takes the lease away from a worker; the worker ends the run itself at a fence, which keeps the `202` case in REQ-043 true.
 
 ## 10. Concurrency and durability
 
@@ -707,22 +754,26 @@ The api takes the job row lock first, before touching `approvals` or `runs` (loc
 
 | Setting | Value | Meaning |
 |---|---|---|
-| `WORKER_LEASE_MS` | 30000 | A claimed run is held for 30 s unless renewed |
-| `WORKER_HEARTBEAT_MS` | 10000 | Renew every 10 s, so two heartbeats can fail before the lease lapses |
+| `WORKER_LEASE_MS` | 30000 (proposal: 20000) | A claimed run is held for this long unless renewed |
+| `WORKER_HEARTBEAT_MS` | 10000 (proposal: 5000) | Renew interval. Today two heartbeats can fail before the lease lapses; with the proposal, three |
 | `WORKER_POLL_MS` | 500 | Idle poll interval for the claim query |
 | `HTTP_TIMEOUT_MS` | 5000 | Per call to the mock world |
 | `AI_TIMEOUT_MS` | 15000 | Per model call |
 | `HTTP_MAX_RETRIES` | 3 | Retries after the first attempt, for transient errors |
 
-The heartbeat is `UPDATE jobs SET lease_expires_at = now() + lease WHERE run_id = $1 AND lease_version = $2`. Zero rows means the lease is gone: the worker aborts the run's `AbortController` (cancelling any in-flight HTTP call), drops its in-memory state and goes back to claiming. It never retries the write. Backoff waits between retries are short enough to happen in-process under the heartbeat; the worst case for one step (4 attempts at 5 s plus backoff) stays under the lease as long as the heartbeat runs. A request in flight when the lease is lost may still land; the new owner re-sends with the same key and the receiver replays it.
+**Lease numbers, proposal (section 17).** Heartbeat 5 s, TTL 20 s, both on the database clock (`lease_expires_at = now() + lease`, compared with `now()`), so worker clock skew doesn't matter. Liveness is separate from attempt length: the lease says the worker is alive, and each call has its own timeout (`HTTP_TIMEOUT_MS`, `AI_TIMEOUT_MS`), so a slow call never needs a longer lease. With 20 s, a killed worker's run is reclaimed within about 20.5 s (TTL plus one poll), well under the 90 s `wf_runaway` bound and the smoke test's waits. `.env.example` still has 30000 and 10000; changing it is part of the proposal.
 
-On SIGTERM the worker stops claiming, finishes the current step, and releases its lease (`lease_expires_at = now()`), so a graceful restart resumes at once. After `kill -9` the run waits up to 30 s for the lease to lapse, unless it was in a delay or waiting for approval, where no lease is held.
+The heartbeat is `UPDATE jobs SET lease_expires_at = now() + lease WHERE run_id = $1 AND state = 'leased' AND lease_version = $2`, the same WHERE as the fence, so a released job (retry, delay, approval, SIGTERM) can't be renewed by a stale timer. Releasing the job also stops the heartbeat. Zero rows means the lease is gone: the worker aborts the run's `AbortController` (cancelling any in-flight HTTP call), drops its in-memory state and goes back to claiming. It never retries the write. Retries don't wait in-process: a failed attempt releases the lease and parks the wait in `jobs.run_at` (9b), so the lease only ever covers one attempt: at most `HTTP_TIMEOUT_MS` (5 s), or for an `ai` step with the repair two calls of up to `AI_TIMEOUT_MS` each (30 s). Repair state isn't persisted, so a transient failure on either call retries the whole attempt, first call plus repair. A request in flight when the lease is lost may still land; the new owner re-sends with the same key and the receiver replays it.
+
+On SIGTERM the worker stops claiming, finishes the current step, and releases its lease (`JobRepository.release`: job `ready`, `run_at = now()`, lease cleared), so a graceful restart resumes at once and doesn't count as a reclaim. After `kill -9` the run waits up to one lease TTL (30 s today, 20 s proposed) for the lease to lapse, unless it was in a delay, a retry wait or waiting for approval, where no lease is held.
 
 **Two workers.** `SKIP LOCKED` hands different jobs to different workers. One job row per run means a run can't be claimed twice while its lease is live. If worker A stalls past its lease (GC pause, laptop sleep), B reclaims with `lease_version + 1`; when A wakes, its next heartbeat or checkpoint updates zero rows and it stops. This is planned as an integration test (REQ-007, REQ-104).
 
 **Advisory lock fallback (D-003).** If fencing ever proves leaky, each checkpoint transaction also takes `pg_advisory_xact_lock(hashtext(run_id))`. It isn't on by default; it's the documented fallback.
 
 **Optional wake-up.** `LISTEN/NOTIFY` on trigger and decision could cut the 500 ms poll delay. Not planned for Must Have; the `pg` driver supports it without new packages.
+
+**Prior art.** None of this is new. Temporal, DBOS and Inngest all document the window where a call succeeds but its result isn't recorded, and close it the same way: persist intent, re-send with a stable key, let the receiver dedupe. DBOS's per-workflow owner check is the same fence as `lease_version`, and Temporal's split between a liveness heartbeat and per-attempt timeouts is where the lease proposal comes from. Recording each re-send as `replayed` in the trace is our own addition.
 
 ### Failure modes
 
@@ -735,11 +786,15 @@ On SIGTERM the worker stops claiming, finishes the current step, and releases it
 | Dies after the call landed, before the checkpoint | Reclaim re-sends the same key | Receiver replays; ledger shows one effect plus one replay |
 | Dies after the checkpoint | Resume at the next node | The commit is the ack |
 | Dies during a delay | Claimed again at `resume_at` | Deadline persisted; no lease held |
+| Dies during a retry wait | Claimed again at `next_attempt_at`, same `step_seq` and key | Wait persisted; no lease held |
+| A run that kills its worker every time | `reclaim_count` passes 10, run ends `failed` with `max_reclaims_exceeded` | Reclaim cap (9g, proposal) |
+| Deadlock (`40P01`) in a transaction | Rolled back, retried once | No I/O inside a transaction, so the retry repeats only SQL |
+| Open step row doesn't match the snapshot | Run ends `failed` with `snapshot_mismatch` | Checked before any resume (9b) |
 | Dies while waiting for approval | Nothing to recover | Job parked; the decision enqueues it |
 | Stalled worker wakes after reclaim | Its writes update zero rows; it stops | Fencing token (D-003) |
 | Heartbeat can't reach the database | Lease lapses, worker stops on the next failed write | Same as a stall |
-| Mock world down or flaky | Retries with backoff; exhausted retries fail the run with the error | Same key on every retry |
-| Model times out | Retry policy for transport errors; then failed | Timeout on every call |
+| Mock world down or flaky | Persisted retries with backoff; exhausted retries fail the run with the error | Same key on every retry |
+| Model times out | Transient: persisted retry; then failed | Timeout on every call |
 | Postgres down | Claims fail, worker backs off and retries; api returns 503 `database_unavailable` | No in-memory state to lose |
 | Two approve clicks at once | One conditional update wins, the other gets 409 | `WHERE status = 'pending'` |
 
@@ -758,16 +813,28 @@ One gap we don't control, in the provided mock world: it checks its key cache be
 - **Injection model.** Payloads, trigger input, mock world responses and model output are all untrusted. Zod checks shape at the api boundary. Templates are path lookups with no evaluation and no second pass (D-008). Model output is Ajv-validated and can only pick enum values for anything that branches. The gate is a database query, not a prompt (D-006). Notification targets and URLs come from the definition, never from model output. The seed prompt already labels the message as untrusted, but nothing relies on that.
 - **Secrets (REQ-021).** Secrets come from env. pino redacts `req.headers.authorization`, `req.headers["x-relay-secret"]`, `*.secret` and `AI_API_KEY` in one serializer. API responses redact `trigger.secret` in definitions and snapshots and any `authorization`-like header in `resolved_input`. Error bodies never echo inputs or stack traces. CI runs gitleaks (pending merge) and the hygiene check blocks key-shaped strings.
 - **Least privilege.** Only the worker gets `AI_API_KEY` (and the api only when the NL compiler is on). The console has no secrets. Containers run as non-root. A planned hardening, not yet decided: separate Postgres roles for api and worker, with the worker unable to `UPDATE approvals`.
-- **Outbound requests.** `http_request` can call any URL in a published definition, which is a server-side request forgery surface if definitions come from untrusted authors. For now authors are trusted (one demo token). A host allowlist is a candidate (section 17).
+- **Outbound requests.** `http_request` can call any URL in a published definition, which is a server-side request forgery surface if definitions come from untrusted authors. For now authors are trusted (one demo token). A host allowlist is a candidate (section 17). A related gap: the path-only resolver substitutes raw strings, so a templated value with `/`, `?` or `&` in it (an `order_id` from a webhook body, say) can reshape the URL of an `http_request` or `order_action`. Whether the executor encodes, rejects or passes such values through is open (section 17).
 - **Body limits.** Fastify's default body limit (1 MiB) stays unless we decide otherwise.
 
 ## 12. Observability
 
 **Logs.** pino JSON to stdout, level from `LOG_LEVEL`. Fields wherever they apply: `request_id`, `run_id`, `step_seq`, `trace_id` (REQ-027), plus `workflow_id`, `node_id`, `node_type`, `attempt`, `lease_version` and `worker_id` on worker logs. The console's `x-request-id` becomes `request_id`.
 
-**Metrics.** prom-client on `/metrics` in both processes, on an internal metrics port (proposal, section 11). The worker has no other HTTP server, so it starts a small `node:http` listener just for metrics; ports aren't assigned yet (section 17). The names in [PLAYBOOK.md section 7](../PLAYBOOK.md) are the base list: `relay_queue_depth`, `relay_lease_reclaims_total`, `relay_step_duration_seconds`, `relay_step_retries_total`, `relay_runs_total`, `relay_ai_tokens_total`. Proposed additions: `relay_idempotent_replays_total` (count of `x-mockworld-replayed: true`), `relay_ai_schema_failures_total{attempt}`, `relay_lease_lost_total`, `relay_approvals_pending`. No `run_id` labels.
+**Metrics.** prom-client on `/metrics` in both processes, off the public port: an internal metrics port that compose doesn't publish (proposal, section 11). The worker has no other HTTP server, so it starts a small `node:http` listener just for metrics; ports aren't assigned yet (section 17). The base list is the one in [PLAYBOOK.md section 7](../PLAYBOOK.md#7-observability), proposed and not built:
 
-**Tracing.** OpenTelemetry, off unless `OTEL_ENABLED=true`, exporting OTLP to Jaeger (addons profile). Spans: the api request, `run.trigger`, `worker.claim`, `step.execute` (attributes `node_type`, `step_seq`, `attempt`), `ai.complete`, plus undici and pg auto-instrumentation. The trigger stores `traceparent` on the run so worker spans join the same trace even though they run later in another process. When tracing is off, `trace_id` is still generated at trigger time and logged, so logs correlate either way. Nothing graded depends on tracing.
+| Metric | Type | Labels | Answers |
+|---|---|---|---|
+| `relay_queue_depth` | gauge | `state` (`ready`, `leased`, `parked`) | How much work is waiting, and where |
+| `relay_step_schedule_to_start_seconds` | histogram | | Time from a job being due (`run_at`) to a worker claiming it; the first sign that workers are short |
+| `relay_step_duration_seconds` | histogram | `node_type`, `status` | Step latency |
+| `relay_step_attempt_failures_total` | counter | `node_type`, `class` (`transient`, `permanent`) | Failed attempts: transient ones are retried while attempts last, permanent ones aren't |
+| `relay_lease_reclaims_total` | counter | | Claims that took an expired lease |
+| `relay_runs_ended_total` | counter | `status` (terminal statuses) | Runs finished |
+| `relay_ai_tokens_total` | counter | `kind` (`prompt`, `completion`) | Token spend |
+
+Proposed additions: `relay_idempotent_replays_total` (count of `x-mockworld-replayed: true`), `relay_ai_schema_failures_total{attempt}`, `relay_lease_lost_total`, `relay_approvals_pending`. No `run_id` labels. REQ-027 and REQ-061 cover the list.
+
+**Tracing.** OpenTelemetry, off unless `OTEL_ENABLED=true`, exporting OTLP to Jaeger (addons profile). Spans: the api request, `run.trigger`, `worker.claim`, one `step.attempt` span per attempt (attributes `node_type`, `step_seq`, `attempt`, `error.class`, `replayed`), so a retried step shows each try and the wait between them, `ai.complete`, plus undici and pg auto-instrumentation. The trigger stores `traceparent` on the run so worker spans join the same trace even though they run later in another process. When tracing is off, `trace_id` is still generated at trigger time and logged, so logs correlate either way. Nothing graded depends on tracing.
 
 ## 13. Configuration and deployment
 
@@ -782,11 +849,11 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `MOCK_WORLD_URL` | url, `http://localhost:9210` | worker |
 | `AI_PROVIDER` | `mock` \| `direct` \| `prism` | worker (api with compiler) |
 | `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY`, `AI_TIMEOUT_MS` | url, string, secret, int | same |
-| `WORKER_LEASE_MS`, `WORKER_HEARTBEAT_MS`, `WORKER_POLL_MS` | int; heartbeat must be below lease / 2 | worker |
-| `HTTP_TIMEOUT_MS`, `HTTP_MAX_RETRIES` | int | worker |
+| `WORKER_LEASE_MS`, `WORKER_HEARTBEAT_MS`, `WORKER_POLL_MS` | int; heartbeat must be below lease / 2. Proposal: 20000 and 5000 (section 10) | worker |
+| `HTTP_TIMEOUT_MS`, `HTTP_MAX_RETRIES` | int; engine config gets `maxAttempts = HTTP_MAX_RETRIES + 1` | worker |
 | `OTEL_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT` | bool, url | api, worker |
 | `NL_COMPILER_ENABLED` | bool, false. Not in `.env.example` yet | api |
-| Worker metrics port, worker id, retry base/cap delay | not defined yet | worker |
+| Worker metrics port, worker id, retry base/cap delay, engine step ceiling, reclaim cap | not defined yet (section 17) | worker |
 
 **Compose** (`compose.yaml` on `feature/compose-core`, pending merge). Core: `postgres` (16-alpine, 5432), `mock-world` (9210) and `mock-llm` (9001), both `python:3.12-slim` running the pack scripts read-only. The api and worker services come with the workspace scaffolding. `--profile addons` adds `jaeger` (16686, 4318) now and Prism-lite (8090) later. Ports are in [PROJECT_PROFILE.md](../../PROJECT_PROFILE.md).
 
@@ -830,7 +897,7 @@ flowchart LR
   ai -->|prism| prism[Prism-lite :8090]
 ```
 
-None of them change engine semantics: the gate, cap, key scheme, status set and AI retry rule are the same with every add-on on or off.
+None of them change engine semantics: the gate, cap, key scheme, status set and AI retry rule are the same with every add-on on or off. Retries stay Relay's: Prism-lite makes one pass over its fallback chain and never retries on its own, so one Relay attempt is a bounded number of upstream calls.
 
 ## 15. Technology and dependencies (full scope)
 
@@ -1057,18 +1124,30 @@ Each is a **candidate, needs decision**. The default answer is no new dependency
 | List pagination for `GET /runs` | limit/offset, cursor, or none | `limit` + `created_at` cursor | Runs API work |
 | Outbound client placement | `packages/clients` shared by worker and api, or a `src/clients/` folder per app | `packages/clients` ([CODING_STANDARDS.md 1.2](../CODING_STANDARDS.md#12-per-module)). PROJECT_PROFILE.md's layout table gets a row once decided | Scaffolding PR |
 | NL compiler location, Prism-lite location and storage | See [addons.md](addons.md) | | After v1.0 |
+| Transaction rule wording | "One transaction per step" (can't hold for a side effect, which must commit `dispatching` before the call), or one fenced transaction per checkpoint | One per checkpoint: two for a side-effect step, one for everything else (9b) | Worker loop work (week 1) |
+| Step-cap counting | One per `step_seq` (loop repeats count, retry attempts and resumes don't), or count every attempt | One per `step_seq` (9g) | Step cap work |
+| Lease numbers | Keep 30 s TTL / 10 s heartbeat from `.env.example`, or 20 s TTL / 5 s heartbeat on the database clock | Proposal: 20 s / 5 s, and change `.env.example` to `WORKER_LEASE_MS=20000`, `WORKER_HEARTBEAT_MS=5000` in the same PR (section 10) | Worker work |
+| Engine-wide step ceiling | None, or a config ceiling applied as `min(limits.max_steps, ceiling)` | Proposal: add it; value not decided, far above the seeds' largest cap (50) | Step cap work |
+| Reclaim cap | None, or `runs.reclaim_count` over 10 ends the run `failed` with `max_reclaims_exceeded` | Proposal: 10, far above what the kill -9 drill needs (9g) | Worker work |
+| Metric names | The older PLAYBOOK list (`relay_runs_total`, unlabelled queue depth, `relay_step_retries_total` by `node_type`), or the list in section 12 | Section 12 list; PLAYBOOK section 7 now matches it | Worker and api scaffolding |
+| AI deadline header | `x-prism-timeout-ms`, or a Relay-named header Prism-lite also reads | Proposal: `x-prism-timeout-ms`, sent on every call and ignored by targets that don't know it (section 6) | AI node work |
+| Templated values in URL segments | A path-only resolver doesn't URL-encode, so a value with `/`, `?` or `&` reshapes an `http_request` or `order_action` URL. Encode, reject, or pass through | Encode: `order_action` always encodes `order_id` with `encodeURIComponent`, `http_request` encodes a value that lands in the URL path; document it in the README | `http_request` and `order_action` executor work |
+| Prism-lite expired reservations | Release the hold to 0, or charge the input cost on the guess that the call reached the provider | Not decided ([addons.md section 3](addons.md#3-prism-lite-gateway-req-120)) | Prism-lite work |
+
+Considered and not taken: a runs-first lock order with the fence on `runs`, and the catalog's "an approval covers the rest of the run" scope. We keep jobs -> approvals -> runs with the fence on `jobs.lease_version`, because every doc and code sketch is already consistent on it, and we keep the most-recent-gate binding, because it's stricter and still passes every seed (9d).
 
 ## 18. Risks and known limitations
 
 | Risk or limitation | Impact | Mitigation |
 |---|---|---|
-| Lease or fencing bug | Duplicate or lost steps; the graded 25% | Kill -9 and two-worker tests first; one transaction per step with the fence first; George reviews every SQL statement; advisory lock fallback |
-| Kill -9 recovery waits for the lease | Up to 30 s before a run resumes | Expected; graceful shutdown releases at once; drill notes say so |
+| Lease or fencing bug | Duplicate or lost steps; the graded 25% | Kill -9 and two-worker tests first; one fenced transaction per checkpoint with the fence first; George reviews every SQL statement; advisory lock fallback |
+| Kill -9 recovery waits for the lease | Up to one lease TTL (30 s today, 20 s proposed) before a run resumes | Expected; graceful shutdown releases at once; drill notes say so |
 | Mock world checks its key cache before execute and stores after | A timeout retry can resend the same key while the first request is still in flight, and both execute | Backoff longer than typical mock latency, abort on timeout and lease loss, documented as a limitation of the provided mock, measured by the duplication check (section 10) |
 | Seed `localhost:9210` URLs inside containers | Drill fails in compose | Decide the networking option before compose gets api and worker |
 | Mock LLM can't produce JSON | No offline AI happy path on HTTP | `FakeAiProvider` for those tests; real model for the demo |
 | AI step re-run after a crash | Tokens counted twice for that step | Documented; cost is small at demo scale |
-| Retry budget shorter than an outage | `mode: down` drill ends `failed` instead of completing | Tune base/cap delays and measure |
+| Retry budget shorter than an outage | `mode: down` drill ends `failed` instead of completing | Tune base/cap delays and measure. Waits are persisted, so a longer budget costs no lease time |
+| Two retry layers multiply upstream calls | One AI step could fan out to dozens of model calls if Prism-lite also retried | Only Relay retries; Prism-lite makes one pass (addons.md section 3) |
 | Approval reused across loop iterations | A later sensitive node rides on an old approval | Most-recent-gate binding (9d), adversarial test with a looping gate. A loop that re-enters a sensitive node without passing any gate again still uses the latest gate's approval; the adversarial corpus includes that shape |
 | Secrets inside definitions | Leak through `GET /workflows/{id}` or traces | Redact on every read; test for each seed secret |
 | Single api process, polling console | No push updates | Fine for the demo; SSE is Good To Have |

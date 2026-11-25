@@ -46,7 +46,7 @@ Outbound HTTP clients (mock world, AI providers) are data sources. Services reac
 - Pure where it can be. Functions take values and return values or a `StepResult`. The gate check takes the latest gate row as an argument; it doesn't read it.
 - The catalog is data passed in. `main.ts` reads `pack/data/node_catalog.json` and hands the parsed JSON to `loadCatalog(json)`; the engine never opens a file.
 - The planner never does I/O. `planNextStep(state, catalog, latestGate)` returns a `PlannedStep`: the node, its resolved input, `isSideEffect`, the idempotency key (side effects only), and, for nodes that need no I/O (`condition`, `delay`, `approval`, a cap or gate refusal), the finished `StepResult`.
-- Executors that do I/O (`http_request`, `notify`, `order_action`, `ai`) call ports (`SideEffectClient`, `AiProvider`, `Clock`), which the service injects. Only the worker's step service invokes them, through `retry-loop.ts` and outside any transaction. They never import `packages/clients`, `packages/db`, undici, pg or Fastify.
+- Executors that do I/O (`http_request`, `notify`, `order_action`, `ai`) call ports (`SideEffectClient`, `AiProvider`, `Clock`), which the service injects. Only the worker's step service invokes them, through `attempt-runner.ts` and outside any transaction. They never import `packages/clients`, `packages/db`, undici, pg or Fastify.
 - No SQL, no `process.env`, no logger construction. A logger arrives already bound, through `RunContext`.
 - Repositories and clients import engine types (`Run`, `Step`, `AiProvider`). The engine imports neither. That's dependency inversion, and it's checked by lint (section 4).
 
@@ -54,7 +54,7 @@ Outbound HTTP clients (mock world, AI providers) are data sources. Services reac
 
 **apps/api.** `src/routes/` registers paths with Zod schemas and the Bearer preHandler. `src/controllers/` maps to services and maps failures to the contract error shape. `src/services/` holds the use cases (workflows, triggers, runs, approvals, cancel, compile). Repositories come from `packages/db/src/repositories/`. Data sources are `packages/db/src/datasource/` and, for the NL compiler only, the `AiProvider` client from `packages/clients`. The api never executes a step (REQ-006), so its services never call an executor that dispatches. The Bearer check is a route preHandler. The webhook secret check lives in `TriggerService`, because it needs the stored workflow: `hook-routes.ts` only extracts the `X-Relay-Secret` header into the command, and the service compares it with the constant-time helper from [SAD.md section 11](architecture/SAD.md#11-security) (`src/lib/secret-compare.ts`).
 
-**apps/worker.** No routes. `src/runner/` is the entry and plays the controller role: the poll loop, claim, heartbeat timer, concurrency limit, shutdown. It calls `LeaseService` and `StepService` in `src/services/`, which wire engine + repositories + clients for one step, always in this order: load state and plan (`planNextStep`); for a side effect, commit the `dispatching` row with its key (`steps.beginSideEffect`); call the executor through the client port in `retry-loop.ts`, with no transaction open; commit the checkpoint in one transaction. Same repositories, same data sources. The `lease_version` fence lives in the repositories (jobs, runs, steps, approvals) as part of each leased write; services pass a `Lease` and never build SQL.
+**apps/worker.** No routes. `src/runner/` is the entry and plays the controller role: the poll loop, claim, heartbeat timer, concurrency limit, shutdown. It calls `LeaseService` and `StepService` in `src/services/`, which wire engine + repositories + clients for one step, always in this order: load state and plan (`planNextStep`); for a side effect, commit the `dispatching` row with its key (`steps.beginSideEffect`); run one attempt through the client port in `attempt-runner.ts`, with no transaction open; commit the result checkpoint in one transaction (a finished step, or `retry_wait` with `next_attempt_at` and the lease released). One fenced transaction per checkpoint. Same repositories, same data sources. The `lease_version` fence lives in the repositories (jobs, runs, steps, approvals) as part of each leased write; services pass a `Lease` and never build SQL.
 
 **packages/engine.** The domain layer above. Depended on by services in api and worker, and by `packages/nl-compiler`.
 
@@ -92,7 +92,7 @@ apps/worker/
     worker.ts                    startWorker(config, deps): runner + metrics listener, returns { stop }
     config.ts
     runner/                      poll-loop.ts, heartbeat.ts, concurrency.ts, shutdown.ts
-    services/                    lease-service.ts, step-service.ts, retry-loop.ts (waits with full jitter, calls executors)
+    services/                    lease-service.ts, step-service.ts, attempt-runner.ts (one attempt per claim, classifies the error, computes next_attempt_at with full jitter)
     observability/               logger.ts, metrics.ts, metrics-server.ts, tracing.ts
   test/
     unit/{runner,services}/...
@@ -214,7 +214,7 @@ What we deliberately won't abstract in a 4 to 6 week solo build: database engine
 | Persist-then-dispatch with an idempotency key | The step service commits the step row with `status='dispatching'` and the key, then calls the executor outside the transaction, re-sending with the same key on reclaim | Effectively-once with an idempotent receiver | Calling a "transactional outbox": a true outbox writes a message row and a separate relay publishes it later. We call inline after commit and rely on the mock world's key replay to absorb re-sends |
 | Lease with fencing token | `jobs.lease_version`, checked in the WHERE clause of every leased write (D-003) | A stalled worker can't overwrite a reclaimer | A lease checked once at claim and trusted after |
 | Competing consumers | Claim with `FOR UPDATE SKIP LOCKED` | Workers take different jobs without queueing | `FOR UPDATE` without `SKIP LOCKED` |
-| Retry with backoff and full jitter | `engine/retry` classifies errors and computes the capped exponential base delay; `worker/services/retry-loop.ts` applies full jitter (`Math.random() * base`) and waits. Jitter stays out of the engine so it stays deterministic, which is simpler than a `Random` port | Flaky world drill passes without a thundering herd | Retrying non-transient 4xx or AI validation failures (D-007) |
+| Retry with backoff and full jitter, persisted | `engine/retry` classifies errors as transient or permanent and computes the capped exponential base delay; `worker/services/attempt-runner.ts` applies full jitter (`Math.random() * base`) to get `next_attempt_at`, and the checkpoint writes it to the step and to `jobs.run_at` and releases the lease. Jitter stays out of the engine so it stays deterministic, which is simpler than a `Random` port | Flaky world drill passes without a thundering herd, and a wait survives a crash | Retrying permanent errors (other 4xx, `ai_output_invalid` after the repair, D-007); sleeping between attempts while holding the lease |
 | Timeout | `packages/clients/src/http.ts`, every call | A hung dependency fails the step, never the worker | A client method without a signal |
 | Result union | `Result<T, ServiceFailure>`, `StepResult`, `{ kind: 'not_pending' }` | Expected outcomes are types the compiler checks | Throwing for "already decided". Lease loss is the one exception: `LeaseLostError` is thrown so it aborts the transaction from any depth, and the step service turns it into an outcome |
 | DTO + mapper | Contract types at routes/controllers; `toApproval(row)` in repositories; `toApprovalResponse` in controllers | Each layer owns its shape; secrets are redacted in one mapper | Returning Kysely rows from a controller |
@@ -261,8 +261,8 @@ Enforcement (planned, lands with the scaffolding PR):
 
 | Layer | Throws or returns | Example |
 |---|---|---|
-| Engine | Returns `StepResult` with `kind: 'failed'` for step outcomes. Throws `DomainError` (with a `code` from a closed union) only for broken invariants | `{ kind: 'failed', error: { code: 'template_unresolved' }, transient: false }`; `new DomainError('illegal_transition', ...)` |
-| Clients | Throw `UpstreamError` with a stable `code` (`upstream_timeout`, `upstream_network`, `upstream_http`), `transient`, `status`, and `cause` | 503 from the mock world: `code: 'upstream_http', transient: true` |
+| Engine | Returns `StepResult` with `kind: 'failed'` for step outcomes. Throws `DomainError` (with a `code` from a closed union) only for broken invariants | `{ kind: 'failed', error: { code: 'template_unresolved' }, class: 'permanent' }`; `new DomainError('illegal_transition', ...)` |
+| Clients | Throw `UpstreamError` with a stable `code` (`upstream_timeout`, `upstream_network`, `upstream_http`), `class: 'transient' | 'permanent'` (transient for timeouts, connection errors, 5xx, 408, 429), `status`, and `cause`. `OpenAiCompatibleProvider` uses the same classes | 503 from the mock world: `code: 'upstream_http', class: 'transient'`; 404 unknown model: `class: 'permanent'` |
 | Repositories | Return typed outcomes for expected cases (`{ kind: 'not_pending' }`). Throw `LeaseLostError` when any leased write matches zero rows. Wrap unexpected pg errors in `RepositoryError` with `cause` | unique violation on `idempotency_key` -> `{ kind: 'duplicate' }` |
 | Services | Return `Result<T, ServiceFailure>`; failure `code` is a domain code (`not_found`, `approval_already_decided`, `run_already_terminal`). Let unexpected errors throw | |
 | Controllers | Map failure codes to status and the contract body in `error-map.ts`, and successes to status through `SUCCESS_STATUS` in `http-result.ts`. Those two files are the only places that know HTTP statuses | `approval_already_decided` -> 409; `decideApproval` -> 200 |
@@ -296,7 +296,7 @@ Inside the domain, trust the types. Don't re-validate a value a lower layer alre
 - Every outbound call takes an `AbortSignal`, combined from the per-call timeout (`AbortSignal.timeout(HTTP_TIMEOUT_MS)` or `AI_TIMEOUT_MS`) and the run's signal with `AbortSignal.any`. A client method with no signal parameter doesn't pass review.
 - The run's `AbortController` is aborted on lease loss, cancel and shutdown. Executors pass `ctx.signal` down, so a lost lease stops the in-flight call.
 - No floating promises (`no-floating-promises`). Fire-and-forget is allowed only for the heartbeat timer and the poll loop, each with a `.catch` that logs and stops the run.
-- No outbound call inside `uow.transaction`. For a step that does I/O: commit the `dispatching` row and key (side effects only), call the executor through `retry-loop.ts` with no transaction open, then commit the checkpoint in a new transaction. The planner and the transaction callbacks never call an executor.
+- No outbound call inside `uow.transaction`. For a step that does I/O: commit the `dispatching` row and key (side effects only), run one attempt through `attempt-runner.ts` with no transaction open, then commit the result checkpoint in a new transaction. Never wait for a retry in-process; the wait goes in `jobs.run_at`. The planner and the transaction callbacks never call an executor.
 - Concurrency is explicit: the runner owns how many runs a worker holds at once (one by default; a `WORKER_CONCURRENCY` setting isn't defined yet). No unbounded `Promise.all` over user-sized lists.
 - Sleep with the `Clock` port or `timers/promises` `setTimeout` with a signal, never a busy loop.
 
@@ -304,11 +304,14 @@ Inside the domain, trust the types. Don't re-validate a value a lower layer alre
 
 - SQL lives in repositories only, through Kysely. Raw `sql` template tags are fine there and are still parameterized. Never build SQL by string concatenation.
 - Transactions are opened by services through the unit of work. `createUnitOfWork(db, createRepositories)` is called in `main.ts`; `uow.transaction(fn)` opens a Kysely transaction, builds the repositories on it with the injected factory, and commits when `fn` returns `ok`, rolling back when it returns a failed `Result` or throws. `datasource/` never imports `repositories/`.
-- One transaction per step. Every checkpoint UPDATE checks `lease_version` in its own WHERE clause. The shape: the fenced `UPDATE jobs ... WHERE run_id = $1 AND lease_version = $2` goes first and takes the job row lock for the rest of the transaction. Every other leased write then carries `AND EXISTS (SELECT 1 FROM jobs WHERE run_id = $1 AND lease_version = $2)`; inserts use `INSERT ... SELECT ... WHERE EXISTS (...)`. That EXISTS is a second guard, and it's only sound because the fence already holds the lock: on its own it's a snapshot read that a concurrent reclaim could change before commit. Both, not one instead of the other. Methods that write leased state require a `Lease` argument and use the shared `leaseHeld(lease)` helper.
+- One fenced transaction per checkpoint (a side-effect step has two: `dispatching`, then the result). Every checkpoint UPDATE checks `lease_version` in its own WHERE clause. The shape: the fenced `UPDATE jobs ... WHERE run_id = $1 AND state = 'leased' AND lease_version = $2` goes first and takes the job row lock for the rest of the transaction. Every other leased write then carries `AND EXISTS (SELECT 1 FROM jobs WHERE run_id = $1 AND lease_version = $2)`; inserts use `INSERT ... SELECT ... WHERE EXISTS (...)`. That EXISTS is a second guard, and it's only sound because the fence already holds the lock: on its own it's a snapshot read that a concurrent reclaim could change before commit. Both, not one instead of the other. Methods that write leased state require a `Lease` argument and use the shared `leaseHeld(lease)` helper.
+- The heartbeat uses the same WHERE as the fence (`state = 'leased'` and `lease_version`). `JobRepository.release` (retry, delay, SIGTERM) sets the job `ready` and clears the lease, and the caller stops the heartbeat timer at the same time.
+- Right after the fence, every checkpoint reads `runs.cancel_requested_at` and, if set, ends the run `cancelled` instead of moving on or scheduling a retry. A run that ends `cancelled` or `failed` closes its open step row in the same transaction.
+- `runs.steps_executed` goes up exactly once per `step_seq`, in the transaction that first inserts that step's row, never in a later checkpoint for the same `step_seq`.
 - A zero-row result on any leased write throws `LeaseLostError`, which rolls the whole transaction back. The step service catches it outside the transaction, aborts the run's signal, drops its state and goes back to claiming. It never retries the write. Rules and reasons: [PLAYBOOK.md section 6](PLAYBOOK.md#6-database-and-concurrency), flow in [SAD.md 9b](architecture/SAD.md#9b-claim-execute-checkpoint).
 - The api never holds a lease, so its writes to a run (approve, reject, cancel) fence differently: `JobRepository.lockForUpdate(runId): Promise<LockedJob | null>` runs `SELECT ... FROM jobs WHERE run_id = $1 FOR UPDATE` (no `SKIP LOCKED`, so it waits out a claim in progress) and the service proceeds only if `state` is `ready` or `parked`.
-- Lock order is always jobs -> approvals -> runs (and steps), in the api and the worker alike: approve, reject and cancel call `jobs.lockForUpdate(runId)` before they touch `approvals` or `runs`, and the worker's checkpoint starts with the fence. One order means a concurrent cancel and decide queue on the job row instead of deadlocking (Postgres `40P01`). The final job write bumps `lease_version + 1`, so a worker holding an older claim updates zero rows. A `leased` job takes the `cancel_requested_at` path instead, as in [SAD.md 9h](architecture/SAD.md#9h-cancel).
-- The claim (`SKIP LOCKED`) is one statement in `JobRepository.claimNext`. The idempotency key comes from `engine/idempotency`; repositories store it, never build it.
+- Lock order is always jobs -> approvals -> runs (and steps), in the api and the worker alike: approve, reject and cancel call `jobs.lockForUpdate(runId)` before they touch `approvals` or `runs`, and the worker's checkpoint starts with the fence. One order means a concurrent cancel and decide queue on the job row instead of deadlocking (Postgres `40P01`). If a `40P01` still happens, `uow.transaction` retries the callback once and then throws; callbacks never do I/O, so the retry is safe. The final job write bumps `lease_version + 1`, so a worker holding an older claim updates zero rows. A `leased` job takes the `cancel_requested_at` path instead, as in [SAD.md 9h](architecture/SAD.md#9h-cancel).
+- The claim is one transaction in `JobRepository.claimNext`: the `SKIP LOCKED` claim on `jobs`, then on `runs` the status set to `running`, the `reclaim_count` bump and the reclaim cap, in that order (jobs, then runs). The idempotency key comes from `engine/idempotency`; repositories store it, never build it.
 - Migrations are plain SQL in `packages/db/migrations/`, run by node-pg-migrate, forward-only (planned).
 - Naming: tables plural snake_case (`runs`, `approvals`), columns snake_case, `id` primary keys by default (a natural or composite key is fine where it is the identity, like `jobs.run_id` or Prism-lite's `(key_id, month)`), foreign keys `<entity>_id`, timestamps `timestamptz` ending `_at`. TypeScript side is camelCase; the mapper converts.
 - Each repository file has its own `toX(row)` mappers. Rows (`Selectable<RunsTable>`) never leave the file.
@@ -452,19 +455,22 @@ app.post('/approvals/:id/approve', async (req, reply) => {
 ```ts
 // Good: typed, coded, cause kept
 export type UpstreamErrorCode = 'upstream_timeout' | 'upstream_network' | 'upstream_http';
+export type ErrorClass = 'transient' | 'permanent';                 // the engine's type, same values everywhere
 
 export class UpstreamError extends Error {
   override readonly name = 'UpstreamError';
-  constructor(readonly code: UpstreamErrorCode, readonly transient: boolean,
+  readonly class: ErrorClass;                     // a property may be named class; a parameter may not
+  constructor(readonly code: UpstreamErrorCode, errorClass: ErrorClass,
               message: string, readonly status?: number, options?: ErrorOptions) {
     super(message, options);
+    this.class = errorClass;
   }
 }
 try {
   return await request(url, { signal });
 } catch (err) {
   if (isAbortTimeout(err)) {
-    throw new UpstreamError('upstream_timeout', true, `POST ${path} timed out`, undefined, { cause: err });
+    throw new UpstreamError('upstream_timeout', 'transient', `POST ${path} timed out`, undefined, { cause: err });
   }
   throw err;
 }
@@ -490,10 +496,12 @@ async fence(lease: Lease): Promise<void> {
   const res = await db.updateTable('jobs')
     .set({ lease_expires_at: sql`now() + ${lease.durationMs} * interval '1 millisecond'`, updated_at: sql`now()` })
     .where('run_id', '=', lease.runId)
+    .where('state', '=', 'leased')                 // a released job can't be fenced or heartbeated
     .where('lease_version', '=', lease.version)
     .executeTakeFirst();
   requireRow(res.numUpdatedRows, lease, 'jobs.fence');
 }
+// heartbeat(lease) runs the same UPDATE with the same WHERE.
 
 // packages/db/src/repositories/step-repository.ts
 // Upsert: side effects already have a 'dispatching' row; pure steps are written here for the first time.
@@ -519,16 +527,21 @@ async function runOneStep(lease: Lease, state: RunState, ctx: RunContext): Promi
     const planned = planNextStep(state, deps.catalog, await deps.approvals.latestGateBefore(lease.runId, state.nextSeq));
     if (planned.result) return await commit(lease, planned, planned.result);   // condition, delay, approval, refusals
 
-    if (planned.isSideEffect) {
+    // A reclaimed 'dispatching' row skips this: it's re-sent first, and the result checkpoint honours a cancel.
+    if (planned.isSideEffect && planned.openStatus !== 'dispatching') {
       const persisted: Result<void, StepFailure> = await deps.uow.transaction(async (repos) => {
         await repos.jobs.fence(lease);                                         // 1. persist the key first
-        await repos.steps.beginSideEffect(lease, planned);                     // status 'dispatching', key run_x:3
+        if (await repos.runs.cancelRequested(lease)) {                         // flag read right after every fence
+          await repos.runs.endCancelled(lease);                                // closes any open row; nothing is sent
+          return fail('cancel_requested');
+        }
+        await repos.steps.beginSideEffect(lease, planned);                     // 'dispatching', key run_x:3; new row also bumps steps_executed
         return ok(undefined);
       });
       if (!persisted.ok) return persisted;                                     // never dispatch without the row
     }
-    const result = await retryLoop(() => executors.execute(planned, ctx), ctx); // 2. I/O, no transaction open
-    const committed = await commit(lease, planned, result);                     // 3. checkpoint
+    const result = await runAttempt(() => executors.execute(planned, ctx), ctx); // 2. one attempt, no transaction open
+    const committed = await commit(lease, planned, result);                      // 3. result checkpoint: done, or retry_wait
     if (!committed.ok) return committed;
     ctx.log.info({ status: result.kind }, 'step committed');
     return committed;
@@ -540,12 +553,21 @@ async function runOneStep(lease: Lease, state: RunState, ctx: RunContext): Promi
 
 function commit(lease: Lease, planned: PlannedStep, result: StepResult): Promise<StepOutcome> {
   return deps.uow.transaction(async (repos): Promise<StepOutcome> => {
-    await repos.jobs.fence(lease);                       // first: checks lease_version and locks the job row
-    await repos.steps.complete(lease, planned, result);  // upsert, EXISTS check again, sound under that lock
-    await repos.runs.advance(lease, planned, result);
+    await repos.jobs.fence(lease);                       // first: checks state, lease_version and locks the job row
+    const cancel = await repos.runs.cancelRequested(lease);              // read right after the fence, every time
+    const retryAt = cancel ? null : nextAttemptAt(result, planned.attempt, deps.config.maxAttempts); // null unless transient with attempts left
+    if (!planned.rowExists) await repos.runs.countStep(lease);           // steps_executed + 1, only where the row is first inserted
+    if (retryAt) {
+      await repos.steps.scheduleRetry(lease, planned, result, retryAt);  // status 'retry_wait', same step_seq and key
+      await repos.jobs.release(lease, retryAt);                          // state 'ready', run_at = retryAt, lease cleared
+      return ok({ kind: 'released' });                                   // caller stops the heartbeat
+    }
+    await repos.steps.complete(lease, planned, result);  // records the attempt; upsert, EXISTS check again, sound under that lock
+    if (cancel) { await repos.runs.endCancelled(lease); return fail('cancel_requested'); }
+    await repos.runs.advance(lease, planned, result);    // on 'failed' also closes the open row
     return ok(toRunProgress(result));
   });
 }
 ```
 
-Bad: the planner or an executor called inside `uow.transaction`; a mock world call before the `dispatching` row commits; `UPDATE runs SET current_node_id = $2 WHERE id = $1` with no fence; a leased write that ignores a zero-row result; relying on the jobs fence alone.
+Bad: the planner or an executor called inside `uow.transaction`; a mock world call before the `dispatching` row commits; a `sleep` between attempts while the lease is held; a resume that allocates a new `step_seq` while a row is open; bumping `steps_executed` in a second checkpoint of the same `step_seq`; `UPDATE runs SET current_node_id = $2 WHERE id = $1` with no fence; a leased write that ignores a zero-row result; relying on the jobs fence alone.

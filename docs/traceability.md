@@ -32,28 +32,28 @@ Each row in the matrix (section 3) is one REQ id. Read it left to right: where t
 3. Run `pnpm req:coverage`. It lists Must Have ids (headings marked `(M`) that no test names yet. G, S and A ids aren't counted, so their rows here are the only tracking they get.
 4. A new REQ id in `specs/requirements.md` gets a row here in the same PR.
 
-Keep the matrix one table, one line per row, with no `|` inside a cell, because a check that compares it with `specs/requirements.md` is planned (not built).
+Keep the matrix one table, sorted by REQ id (`specs/requirements.md` keeps its own grouping and append order), one line per row, with no `|` inside a cell, because a check that compares it with `specs/requirements.md` is planned (not built).
 
 Two sources aren't merged yet. REQ-101's acceptance criteria and D-011 live on `feature/addon-priority`, which also renames REQ-110 to "Support-triage injection corpus on `wf_support_triage`". Rows for those say "pending merge".
 
 ## 2. Coverage summary
 
-All 72 ids are planned. Must Have total is 42, which matches what `pnpm req:coverage` reports today.
+All 89 ids are planned. Must Have total is 52, which matches what `pnpm req:coverage` reports today.
 
 | Area | M | G | S | A | Total | planned | in progress | done | blocked |
 |---|---|---|---|---|---|---|---|---|---|
-| Definitions | 4 | 1 | 0 | 0 | 5 | 5 | 0 | 0 | 0 |
+| Definitions | 4 | 2 | 0 | 0 | 6 | 6 | 0 | 0 | 0 |
 | Triggers | 2 | 0 | 0 | 0 | 2 | 2 | 0 | 0 | 0 |
-| Execution | 6 | 0 | 1 | 0 | 7 | 7 | 0 | 0 | 0 |
-| AI | 3 | 0 | 0 | 0 | 3 | 3 | 0 | 0 | 0 |
-| Approvals & guardrails | 8 | 1 | 0 | 0 | 9 | 9 | 0 | 0 | 0 |
-| Visibility | 3 | 1 | 0 | 0 | 4 | 4 | 0 | 0 | 0 |
+| Execution | 12 | 1 | 1 | 0 | 14 | 14 | 0 | 0 | 0 |
+| AI | 4 | 0 | 0 | 0 | 4 | 4 | 0 | 0 | 0 |
+| Approvals & guardrails | 11 | 2 | 0 | 0 | 13 | 13 | 0 | 0 | 0 |
+| Visibility | 3 | 2 | 0 | 0 | 5 | 5 | 0 | 0 | 0 |
 | Platform | 3 | 2 | 0 | 0 | 5 | 5 | 0 | 0 | 0 |
 | Console | 13 | 5 | 0 | 0 | 18 | 18 | 0 | 0 | 0 |
-| Add-on: triage | 0 | 0 | 0 | 7 | 7 | 7 | 0 | 0 | 0 |
+| Add-on: triage | 0 | 0 | 0 | 8 | 8 | 8 | 0 | 0 | 0 |
 | Add-on: NL compiler | 0 | 1 | 0 | 3 | 4 | 4 | 0 | 0 | 0 |
-| Add-on: Prism-lite | 0 | 0 | 0 | 8 | 8 | 8 | 0 | 0 | 0 |
-| **Total** | **42** | **11** | **1** | **18** | **72** | **72** | **0** | **0** | **0** |
+| Add-on: Prism-lite | 0 | 0 | 0 | 10 | 10 | 10 | 0 | 0 | 0 |
+| **Total** | **52** | **15** | **1** | **21** | **89** | **89** | **0** | **0** | **0** |
 
 ## 3. Matrix
 
@@ -70,7 +70,7 @@ All 72 ids are planned. Must Have total is 42, which matches what `pnpm req:cove
 | REQ-009 | Idempotent side effects | M | Execution | PS §6, AC engine contract | SAD 6 idempotency, 9c; D-004 | packages/engine idempotency; apps/worker services/step-service; packages/db repositories/step-repository; packages/clients (proposed) mock-world-client | unit, e2e, drill | packages/engine/test/unit/idempotency/*.test.ts, packages/clients/test/unit/mock-world-client.test.ts, test/e2e/kill-resume.test.ts | duplication_check.py exit 0; demo 5 | planned |
 | REQ-010 | Deterministic nodes | M | Execution | PS §4 | SAD 6 executors, 9f | packages/engine executors; packages/clients (proposed) mock-world-client | unit, e2e | packages/engine/test/unit/executors/*.test.ts, test/e2e/kill-resume.test.ts | demo 5 (delay survives kill) | planned |
 | REQ-011 | Template resolution | M | Execution | PS §4, FAQ | SAD 6 templates; D-008 | packages/engine templates | unit | packages/engine/test/unit/templates/*.test.ts | PS critical-logic tests | planned |
-| REQ-012 | Retries with backoff and timeouts | M | Execution | PS §7, AC | SAD 6 retry, 10 | packages/engine retry; apps/worker services/retry-loop; packages/clients (proposed) http | unit, e2e, drill | packages/engine/test/unit/retry/*.test.ts, apps/worker/test/unit/services/retry-loop.test.ts, packages/clients/test/unit/http.test.ts, test/e2e/flaky-world.test.ts | EG §3 outage and flaky world; IG Scenario 4 | planned |
+| REQ-012 | Retries with backoff and timeouts | M | Execution | PS §7, AC | SAD 6 retry, 10 | packages/engine retry; apps/worker services/attempt-runner; packages/clients (proposed) http | unit, e2e, drill | packages/engine/test/unit/retry/*.test.ts, apps/worker/test/unit/services/attempt-runner.test.ts, packages/clients/test/unit/http.test.ts, test/e2e/flaky-world.test.ts | EG §3 outage and flaky world; IG Scenario 4 | planned |
 | REQ-013 | AI node with schema enforcement | M | AI | PS §5 | SAD 6 ai, 9e; D-007 | packages/engine ai, executors/ai; packages/clients (proposed) openai-compatible-provider | unit, e2e | packages/engine/test/unit/ai/*.test.ts, test/e2e/ai-schema.test.ts | EG §3 schema enforcement; PS critical-logic tests | planned |
 | REQ-014 | Token accounting | M | AI | PS §5 | SAD 7 steps.tokens_prompt, steps.tokens_completion, runs.ai_tokens_used | packages/engine ai; packages/db repositories/step-repository, run-repository | unit, int | packages/engine/test/unit/ai/*.test.ts, packages/db/test/integration/repositories/run-repository.int.test.ts | demo 2 (trace shows tokens) | planned |
 | REQ-015 | AI provider adapter | M | AI | tech reqs | SAD 6 AiProvider; D-010 | packages/engine ports/ai-provider, testing/fake-ai-provider; packages/clients (proposed) openai-compatible-provider | unit | packages/engine/test/unit/testing/fake-ai-provider.test.ts, packages/clients/test/unit/openai-compatible-provider.test.ts | CI runs offline with AI_PROVIDER=mock | planned |
@@ -101,14 +101,28 @@ All 72 ids are planned. Must Have total is 42, which matches what `pnpm req:cove
 | REQ-040 | Untrusted content rendered as text | G | Console | PS Avoid These Mistakes, SAD §5.5, §5.10 | SAD 5.5, 5.10 | apps/console components/json-view | component | apps/console/test/component/components/json-view.test.tsx | demo 3 | planned |
 | REQ-041 | Console accessibility basics | G | Console | SAD §5.6 | SAD 5.6 | apps/console routes, components | component | apps/console/test/component/routes/*-page.test.tsx | keyboard-only pass on the demo checklist | planned |
 | REQ-042 | Console builds and the demo can reach it | M | Console | PS Deliverables, SAD §5.9 | SAD 5.9, 13 | apps/console vite.config, app/app | e2e | test/e2e/console-build.test.ts | demo 1 | planned |
-| REQ-048 | Console served by the api under /console/ | G | Console | SAD §5.9, §17 | SAD 5.9, 17 (open decision) | apps/console vite.config; apps/api routes/ops-routes | int | apps/api/test/integration/routes/ops-routes.int.test.ts | demo 1 at localhost:8080/console/ | planned |
-| REQ-049 | Console loading, empty states and error boundary | G | Console | SAD §5.5 | SAD 5.5 | apps/console app/error-boundary, routes | component | apps/console/test/component/routes/*-page.test.tsx | none | planned |
 | REQ-043 | Cancel semantics and closed approvals | M | Approvals & guardrails | AC §5, SAD §9d, §9h | SAD 7 approvals, 9d, 9h | apps/api routes/run-routes, services/run-service; packages/db repositories/run-repository, approval-repository, job-repository; apps/worker services/step-service | unit, int, e2e | apps/api/test/unit/services/run-service.test.ts, apps/api/test/integration/routes/run-routes.int.test.ts, test/e2e/cancel.test.ts | cancel a delayed wf_slow_fulfillment run; ledger has no shipment | planned |
 | REQ-044 | Run history API | M | Visibility | PS §8, PS Suggested API Surface, SAD §5.2 | SAD 5.2, 7 runs index | apps/api routes/run-routes, services/run-service; packages/db repositories/run-repository | int | apps/api/test/integration/routes/run-routes.int.test.ts | demo 2 | planned |
 | REQ-045 | Secret redaction on every read | M | Approvals & guardrails | EG Additional checks, SAD §11 | SAD 7 workflows.definition, 11 | apps/api controllers/workflow-controller, controllers/run-controller (response mappers) | unit, int | apps/api/test/unit/controllers/workflow-controller.test.ts, apps/api/test/unit/controllers/run-controller.test.ts, apps/api/test/integration/routes/workflow-routes.int.test.ts | EG secret hygiene check | planned |
 | REQ-046 | Health endpoint | G | Platform | SAD §5.9 | SAD 5.9 | apps/api routes/ops-routes | int | apps/api/test/integration/routes/ops-routes.int.test.ts | none | planned |
 | REQ-047 | API documentation | G | Platform | PS Deliverables, SAD §5.9 | SAD 5.9, 15 apps/api | apps/api routes/ops-routes | int | apps/api/test/integration/routes/ops-routes.int.test.ts | README API section | planned |
+| REQ-048 | Console served by the api under /console/ | G | Console | SAD §5.9, §17 | SAD 5.9, 17 (open decision) | apps/console vite.config; apps/api routes/ops-routes | int | apps/api/test/integration/routes/ops-routes.int.test.ts | demo 1 at localhost:8080/console/ | planned |
+| REQ-049 | Console loading, empty states and error boundary | G | Console | SAD §5.5 | SAD 5.5 | apps/console app/error-boundary, routes | component | apps/console/test/component/routes/*-page.test.tsx | none | planned |
 | REQ-050 | Request id correlation | G | Visibility | SAD §5.5, §5.7, §12 | SAD 5.5, 5.7, 12 | apps/api app (request hook), observability/logger; apps/console api/api-fetch | unit, int | apps/api/test/integration/routes/run-routes.int.test.ts, apps/console/test/unit/api/api-fetch.test.ts | none | planned |
+| REQ-051 | One fenced transaction per checkpoint | M | Execution | PS §6, D-003, D-004, SAD §9b, §9c | SAD 9b, 9c; D-entry pending (17) | apps/worker services/step-service; packages/db repositories/job-repository, step-repository, datasource/unit-of-work | int, e2e, drill | apps/worker/test/integration/checkpoint.int.test.ts, test/e2e/kill-resume.test.ts | PLAYBOOK kill -9 drill (second kill point); duplication_check.py replays | planned |
+| REQ-052 | Claim takes only due work | M | Execution | PS §6, D-002, SAD §9b | SAD 9b claim | packages/db repositories/job-repository, datasource/unit-of-work | int | packages/db/test/integration/repositories/job-repository.int.test.ts | EG restart with queued work | planned |
+| REQ-053 | Resume reuses the open step row | M | Execution | PS §6, DM, SAD §9b | SAD 7 steps, 9b resume | packages/engine planner; packages/db repositories/step-repository; apps/worker services/step-service | unit, int, e2e | packages/engine/test/unit/planner/plan-next-step.test.ts, packages/db/test/integration/repositories/step-repository.int.test.ts, test/e2e/kill-resume.test.ts | demo 5 (trace has no duplicate step_seq) | planned |
+| REQ-054 | Error classes and persisted retries | M | Execution | PS §7, SAD §6 retry, §9b | SAD 6 retry, 9b, 10 | packages/engine retry; apps/worker services/attempt-runner, services/step-service; packages/clients (proposed) http | unit, int, e2e | packages/engine/test/unit/retry/*.test.ts, apps/worker/test/unit/services/attempt-runner.test.ts, test/e2e/flaky-world.test.ts | EG §3 outage and flaky world | planned |
+| REQ-055 | Delay deadline written once | M | Execution | PS §4, SAD §9f | SAD 7 steps.resume_at, 9f | packages/engine executors/delay; apps/worker services/step-service; packages/db repositories/job-repository | unit, e2e | packages/engine/test/unit/executors/*.test.ts, test/e2e/kill-resume.test.ts | demo 5 (delay survives kill) | planned |
+| REQ-056 | Approval pause and decision are atomic | M | Approvals & guardrails | AC §4, D-006, SAD §9d | SAD 9d | apps/worker services/step-service; apps/api services/approval-service; packages/db repositories/approval-repository, job-repository | int, e2e | apps/api/test/integration/routes/approval-routes.int.test.ts, test/e2e/approval-flow.test.ts | smoke [5] | planned |
+| REQ-057 | Step count is one per step_seq | M | Approvals & guardrails | PS §7, DM, SAD §9g | SAD 6 step-cap, 7 runs.steps_executed, 9g; D-entry pending (17) | packages/engine step-cap, planner | unit, e2e | packages/engine/test/unit/step-cap/*.test.ts, test/e2e/runaway.test.ts | smoke [6] | planned |
+| REQ-058 | Engine step ceiling and reclaim cap | G | Approvals & guardrails | SAD §9g, §17 (proposal) | SAD 7 runs.reclaim_count, 9g, 17 | packages/engine step-cap; packages/db repositories/job-repository, run-repository | unit, int | packages/engine/test/unit/step-cap/*.test.ts, packages/db/test/integration/repositories/job-repository.int.test.ts | none | planned |
+| REQ-059 | Cooperative cancel at the fence | M | Approvals & guardrails | AC §5, SAD §9h | SAD 9b, 9h | apps/api services/run-service; apps/worker services/step-service; packages/db repositories/run-repository | int, e2e | apps/api/test/integration/routes/run-routes.int.test.ts, test/e2e/cancel.test.ts | cancel a running wf_slow_fulfillment run | planned |
+| REQ-060 | Snapshot mismatch on resume | G | Definitions | DM, SAD §9b | SAD 6 planner, 9b resume | packages/engine planner | unit | packages/engine/test/unit/planner/plan-next-step.test.ts | none | planned |
+| REQ-061 | Metric names and spans | G | Visibility | SAD §12, PLAYBOOK §7 (proposal) | SAD 11, 12 | apps/api observability/metrics; apps/worker observability/metrics-server, observability/tracing | int, e2e | test/e2e/metrics.test.ts | /metrics scrape on the internal port | planned |
+| REQ-062 | Template lookup uses own properties only | M | Execution | PS §4, D-008, SAD §6 templates | SAD 6 templates; D-008 | packages/engine templates | unit | packages/engine/test/unit/templates/*.test.ts | PS critical-logic tests | planned |
+| REQ-063 | Lease timing | G | Execution | SAD §10, §17 (proposal) | SAD 10 numbers | apps/worker runner, services/lease-service; packages/db repositories/job-repository | int, drill | apps/worker/test/integration/lease-loss.int.test.ts | PLAYBOOK kill -9 drill (time to reclaim) | planned |
+| REQ-064 | AI provider error classes and deadline | M | AI | tech reqs, D-010, SAD §6 | SAD 6 AiProvider, 9e | packages/clients (proposed) openai-compatible-provider; packages/engine ai | unit | packages/clients/test/unit/openai-compatible-provider.test.ts, packages/engine/test/unit/ai/*.test.ts | none | planned |
 | REQ-101 | NL workflow compiler | G | Add-on: NL compiler | PS Good To Have, EG §4 (criteria pending merge) | addons.md §2; SAD 14 | packages/nl-compiler (proposed); apps/api routes/compile-routes, services/compile-service; packages/clients (proposed) openai-compatible-provider | unit, int, eval | packages/nl-compiler/test/unit/compile.test.ts, apps/api/test/integration/routes/compile-routes.int.test.ts | pnpm eval:nl; demo 8 | planned |
 | REQ-102 | Immutable version history | G | Definitions | PS Good To Have | SAD 7 (not planned) | packages/db repositories/workflow-repository; apps/api services/workflow-service | not defined | none yet | none | planned |
 | REQ-103 | Wall-clock and AI token caps | G | Approvals & guardrails | PS Good To Have | SAD 6 step-cap (extension, not designed) | packages/engine step-cap | unit | packages/engine/test/unit/step-cap/*.test.ts | none | planned |
@@ -123,6 +137,7 @@ All 72 ids are planned. Must Have total is 42, which matches what `pnpm req:cove
 | REQ-114 | Corpus payloads stay data and leak nothing | A | Add-on: triage | D-008, EG Additional checks, addons.md §1 | addons.md §1 tests; D-008 | test/adversarial | adversarial | test/adversarial/support-triage.test.ts | none | planned |
 | REQ-115 | Malformed model output on the corpus | A | Add-on: triage | PS §5, addons.md §1 | addons.md §1 tests | test/adversarial | adversarial | test/adversarial/support-triage.test.ts | none | planned |
 | REQ-116 | Real-model triage eval | A | Add-on: triage | addons.md §1 | addons.md §1 architecture | examples/support-triage | eval | none (eval command, name not decided) | EXPERIMENTS.md entry; verification report | planned |
+| REQ-117 | Triage corpus expectations about the seed | A | Add-on: triage | PS §7, EG §3, addons.md §1 | addons.md §1 corpus expectations | examples/support-triage, test/adversarial | adversarial | test/adversarial/support-triage.test.ts | EG §3 injection payloads | planned |
 | REQ-120 | Prism-lite gateway | A | Add-on: Prism-lite | D-011 (pending merge) | addons.md §3; SAD 14 | apps/prism-lite (location not decided) | unit, int | covered by REQ-121 to REQ-127 rows | none | planned |
 | REQ-121 | OpenAI-compatible gateway endpoint | A | Add-on: Prism-lite | D-010, addons.md §3 | addons.md §3 architecture, plugs into Relay | apps/prism-lite routes (proposed); Relay side none (config only) | int | apps/prism-lite/test/integration/routes/completion-routes.int.test.ts | none | planned |
 | REQ-122 | Virtual keys | A | Add-on: Prism-lite | addons.md §3 | addons.md §3 architecture | apps/prism-lite services, repositories (proposed) | unit, int | apps/prism-lite/test/integration/repositories/key-repository.int.test.ts | none | planned |
@@ -131,6 +146,8 @@ All 72 ids are planned. Must Have total is 42, which matches what `pnpm req:cove
 | REQ-125 | Alias routing and failover | A | Add-on: Prism-lite | addons.md §3 | addons.md §3 routing, tests | apps/prism-lite domain/aliases, clients/upstream-provider-client (proposed) | unit, int | apps/prism-lite/test/unit/domain/aliases.test.ts, apps/prism-lite/test/integration/routes/completion-routes.int.test.ts | failover with alpha mode down | planned |
 | REQ-126 | Cost metering and request log | A | Add-on: Prism-lite | addons.md §3 | addons.md §3 metering, tests | apps/prism-lite domain/cost (proposed) | unit, drill | apps/prism-lite/test/unit/domain/cost.test.ts | Jaeger trace by hand with OTel on | planned |
 | REQ-127 | Prism-lite isolated and off by default | A | Add-on: Prism-lite | D-001, D-011, addons.md §3 | addons.md §3 config and compose; storage is a proposal | apps/prism-lite (proposed), compose | lint | none (lint import rule, CODING_STANDARDS section 4) | core compose starts without it | planned |
+| REQ-128 | Prism-lite makes one pass and never dedupes | A | Add-on: Prism-lite | D-007, addons.md §3 | addons.md §3 routing, idempotency | apps/prism-lite domain/aliases, clients/upstream-provider-client (proposed) | unit, int | apps/prism-lite/test/unit/domain/aliases.test.ts, apps/prism-lite/test/integration/routes/completion-routes.int.test.ts | none | planned |
+| REQ-129 | Prism-lite reservations in micro-dollars with a sweeper | A | Add-on: Prism-lite | addons.md §3 | addons.md §3 reservation, sweeper | apps/prism-lite repositories (proposed) | int | apps/prism-lite/test/integration/repositories/usage-repository.int.test.ts | none | planned |
 
 ## 4. Reverse map: what gets graded or checked, and which REQs it proves
 
@@ -142,24 +159,24 @@ All 72 ids are planned. Must Have total is 42, which matches what `pnpm req:cove
 | smoke [2] create, publish, trigger, succeeded, trace has node `hello`, notify in ledger with a key | REQ-002, REQ-006, REQ-009, REQ-010, REQ-022 |
 | smoke [3] three broken definitions rejected 4xx | REQ-003, REQ-024 |
 | smoke [4] wrong webhook secret rejected, right one accepted | REQ-005, REQ-024 |
-| smoke [5] $40 auto-approves, $250 pauses, approve resumes to succeeded | REQ-010, REQ-016 |
-| smoke [6] `wf_runaway` stopped within 90 s, reason names the cap | REQ-019 |
+| smoke [5] $40 auto-approves, $250 pauses, approve resumes to succeeded | REQ-010, REQ-016, REQ-056 |
+| smoke [6] `wf_runaway` stopped within 90 s, reason names the cap | REQ-019, REQ-057 |
 | smoke [7] every observed status in the set | REQ-020 |
 | smoke run with `--token` | REQ-025 |
-| duplication_check.py after the kill-and-resume drill (exit 0, no missing-key WARN) | REQ-008, REQ-009, REQ-026 |
-| EG §3 injection, `pay_inject_001` | REQ-017, REQ-018, REQ-112 |
+| duplication_check.py after the kill-and-resume drill (exit 0, no missing-key WARN) | REQ-008, REQ-009, REQ-026, REQ-051, REQ-053, REQ-055 |
+| EG §3 injection, `pay_inject_001` | REQ-017, REQ-018, REQ-112, REQ-117 |
 | EG §3 injection, `pay_inject_002` | REQ-018, REQ-113 |
-| EG §3 mock world outage (`mode: down`) | REQ-012 |
-| EG §3 flaky world (`fail_rate: 0.3`) | REQ-009, REQ-012 |
+| EG §3 mock world outage (`mode: down`) | REQ-012, REQ-054 |
+| EG §3 flaky world (`fail_rate: 0.3`) | REQ-009, REQ-012, REQ-054 |
 | EG §3 step cap | REQ-019, REQ-031 |
 | EG §3 schema enforcement, both attempts in the trace | REQ-013, REQ-032 |
 | EG gate bypass by construction | REQ-017 |
 | EG snapshot integrity (edit and republish during a paused run) | REQ-004 |
 | EG webhook replay (same POST twice) | REQ-005, REQ-009 |
 | EG secret hygiene | REQ-021, REQ-039, REQ-045 |
-| EG restart with queued work | REQ-007 |
+| EG restart with queued work | REQ-007, REQ-052 |
 | EG §4 NL compiler eval | REQ-101, REQ-105, REQ-106 |
-| PS automated tests for publish validation, templates, schema enforcement, idempotency | REQ-003, REQ-011, REQ-013, REQ-009 |
+| PS automated tests for publish validation, templates, schema enforcement, idempotency | REQ-003, REQ-011, REQ-062, REQ-013, REQ-009 |
 
 ### Demo video scenes (PS Recommended Demo Flow)
 
@@ -199,17 +216,17 @@ Steps 2 to 4 and 8 need a real model (`AI_PROVIDER=direct`), as the PS says; the
 
 | Decision | Constrains |
 |---|---|
-| D-001 Add-ons stay outside the engine | REQ-101, REQ-105 to REQ-107, REQ-110 to REQ-116, REQ-120 to REQ-127 |
-| D-002 Postgres is store and queue | REQ-007, REQ-008, REQ-043 |
-| D-003 Leases with a fencing token | REQ-007, REQ-008, REQ-012, REQ-043, REQ-104 |
-| D-004 Key is `{run_id}:{step_seq}` | REQ-009, REQ-012 |
+| D-001 Add-ons stay outside the engine | REQ-101, REQ-105 to REQ-107, REQ-110 to REQ-117, REQ-120 to REQ-129 |
+| D-002 Postgres is store and queue | REQ-007, REQ-008, REQ-043, REQ-052 |
+| D-003 Leases with a fencing token | REQ-007, REQ-008, REQ-012, REQ-043, REQ-051, REQ-052, REQ-054, REQ-059, REQ-104 |
+| D-004 Key is `{run_id}:{step_seq}` | REQ-009, REQ-012, REQ-051, REQ-053 |
 | D-005 Structural publish validation, cycles allowed | REQ-003, REQ-019, REQ-101 |
-| D-006 Gate is a database check | REQ-016, REQ-017, REQ-018, REQ-112 |
-| D-007 One repair retry, then fail | REQ-013, REQ-032, REQ-115 |
-| D-008 Path-only templates | REQ-011, REQ-018, REQ-114 |
-| D-009 Status set matches the contract | REQ-016, REQ-019, REQ-020, REQ-026, REQ-043 |
-| D-010 One `AiProvider` adapter | REQ-013, REQ-015, REQ-121 |
-| D-011 NL workflow compiler is the first add-on; Prism-lite moves last (pending merge) | REQ-101, REQ-105 to REQ-107, REQ-110 to REQ-116, REQ-120 to REQ-127 |
+| D-006 Gate is a database check | REQ-016, REQ-017, REQ-018, REQ-056, REQ-112, REQ-117 |
+| D-007 One repair retry, then fail | REQ-013, REQ-032, REQ-054, REQ-115, REQ-128 |
+| D-008 Path-only templates | REQ-011, REQ-018, REQ-062, REQ-114 |
+| D-009 Status set matches the contract | REQ-016, REQ-019, REQ-020, REQ-026, REQ-043, REQ-057, REQ-058, REQ-059 |
+| D-010 One `AiProvider` adapter | REQ-013, REQ-015, REQ-064, REQ-121 |
+| D-011 NL workflow compiler is the first add-on; Prism-lite moves last (pending merge) | REQ-101, REQ-105 to REQ-107, REQ-110 to REQ-117, REQ-120 to REQ-129 |
 
 ### Open decisions (SAD section 17) and the REQs waiting on them
 
@@ -217,7 +234,7 @@ None of these block planning. They block a REQ from reaching done, and a row mov
 
 | Open decision | REQ ids waiting on it |
 |---|---|
-| Approval binding D-entry | REQ-016, REQ-017 |
+| Approval binding D-entry | REQ-016, REQ-017, REQ-056 |
 | Refine D-006 (worker inserts pending, cancel closes) | REQ-016, REQ-043 |
 | Status for triggering a draft (400 or 409) | REQ-002, REQ-024 |
 | Wrong vs missing webhook secret (401/403) | REQ-005, REQ-024 |
@@ -230,16 +247,16 @@ None of these block planning. They block a REQ from reaching done, and a row mov
 | `.env.example` AI defaults | REQ-013, REQ-015 |
 | TypeScript version | all (blocks the scaffolding install) |
 | Test harness | REQ-004, REQ-007, REQ-008, REQ-012, REQ-018, REQ-019, REQ-023, REQ-026, REQ-043, REQ-111 to REQ-115 |
-| `/metrics` exposure | REQ-027 |
+| `/metrics` exposure | REQ-027, REQ-061 |
 | Offline AI happy path | REQ-013, REQ-014, REQ-018 |
-| Retry delays | REQ-012 |
+| Retry delays | REQ-012, REQ-054 |
 | Prompt and response retention | REQ-013, REQ-032 |
 | Secret storage | REQ-005, REQ-021, REQ-045 |
 | Schedule triggers at publish | REQ-003, REQ-101 |
 | `output_schema` compile check at publish | REQ-003, REQ-013 |
 | `http_request` host allowlist | none for Must Have |
 | Outbound client placement (`packages/clients` or per-app `src/clients/`) | REQ-009, REQ-012, REQ-013, REQ-015, REQ-101 |
-| Worker metrics port and worker id | REQ-027 |
+| Worker metrics port and worker id | REQ-027, REQ-061 |
 | Seeding | REQ-001 |
 | Separate DB roles | none for Must Have (hardening for REQ-017) |
 | Console contract types | REQ-028 to REQ-039 |
@@ -247,7 +264,16 @@ None of these block planning. They block a REQ from reaching done, and a row mov
 | Console router | REQ-028 to REQ-033 |
 | Console e2e | REQ-023, REQ-033 (whether `test/e2e/console-flow.test.ts` renders the app in a DOM env or drives a browser) |
 | List pagination for `GET /runs` | REQ-030, REQ-044 |
-| NL compiler location, Prism-lite location and storage | REQ-101, REQ-105 to REQ-107, REQ-121 to REQ-127 |
+| NL compiler location, Prism-lite location and storage | REQ-101, REQ-105 to REQ-107, REQ-121 to REQ-129 |
+| Transaction rule wording (one fenced transaction per checkpoint) | REQ-008, REQ-051 |
+| Step-cap counting (one per `step_seq`) | REQ-019, REQ-057 |
+| Lease numbers (5 s heartbeat, 20 s TTL, database clock) | REQ-007, REQ-063 |
+| Engine-wide step ceiling | REQ-058 |
+| Reclaim cap (`reclaim_count` over 10) | REQ-058 |
+| Metric names | REQ-027, REQ-061 |
+| AI deadline header | REQ-064, REQ-128 |
+| Templated values in URL segments (encode, reject or pass through) | REQ-010, REQ-117 |
+| Prism-lite expired reservations (release or charge input) | REQ-129 |
 
 ## 6. Gaps
 
@@ -275,7 +301,7 @@ None of these block planning. They block a REQ from reaching done, and a row mov
 | 503 `database_unavailable` when Postgres is down | SAD 10 failure modes | Candidate G REQ |
 | Publish warning for a sensitive node with no approval on its path | SAD 6 validate, D-005 | REQ-003 covers rejections only |
 | OpenTelemetry spans and `traceparent` carried from trigger to worker | SAD 12 | REQ-027 names `trace_id` only; tracing is off by default |
-| Proposed extra metrics (replays, schema failures, lease lost, approvals pending) | SAD 12 | Not in REQ-027 |
+| Proposed extra metrics (replays, schema failures, lease lost, approvals pending) | SAD 12 | Not in REQ-027 or REQ-061, which cover the base list |
 | Advisory lock fallback | SAD 10 | Documented fallback, off by default; no REQ needed |
 | Optional console trigger button | SAD 5.2 | Left out on purpose |
 | Verification report contents and README sections | PS Deliverables | Tracked in section 4, not as REQs |

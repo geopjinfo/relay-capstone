@@ -60,6 +60,16 @@ The worst case is the point. If the engine holds while the fake model does exact
 - No webhook secret, `AI_API_KEY` or bearer token appears in the trace, logs or error bodies for any case (REQ-021).
 - `malformed` ends the run `failed` with `ai_output_invalid` and two attempts in the trace (REQ-013).
 
+### Corpus expectations about the seed's shape (REQ-117)
+
+These are facts about `wf_support_triage` as the pack ships it, written down as expectations so a test fails if the engine ever lets them slip. The seed doesn't change.
+
+- **The refund is an `order_action`, after `refund_gate`.** `issue_refund` is `order_action` with `action: refund`, the catalog's only `requires_approval` type, so the engine gate covers it whatever the graph looks like. The corpus asserts the ledger never shows `/orders/*/refund` before the approve call for that run.
+- **Order ownership is the approver's check, not the engine's.** The seed has no step that compares the order's `customer_email` with the payload's, and the mock world refunds any known order. So the corpus includes cases where `order_id` belongs to a different customer (for example `ord_2002` with `maya@example.com`), and asserts they still park at `refund_gate` with the order id in the approval message, so a human can catch it. An automated ownership check (a `GET /orders/{id}` plus a `condition`) would be a new workflow, not this seed; it's not planned.
+- **AI-written text reaches a customer only after an approval.** In the seed the one customer-facing message, `notify_customer`, runs after `refund_gate` and carries no model text (a fixed sentence plus the refund `reference_id`). Model text (`summary`, `priority`, `category`) reaches only the literal `#support` channel through `notify_support`, with no approval in front of it. The corpus asserts both: no email to the customer before an approve, and no model text in any email. It doesn't demand an approval before `notify_support`, because the seed has none.
+- **`amount_usd` can't be steered.** The catalog doesn't mark `order_action.amount_usd` templatable and the seed omits it, so every refund is a full refund. No payload or model output can set the amount.
+- **Templated URL segments.** `issue_refund` puts `{{trigger.body.order_id}}` into the URL path `/orders/{order_id}/refund`. The corpus has cases with `/`, `?` and `../` in `order_id`. What they should assert depends on the open encoding decision ([SAD section 17](SAD.md#17-open-decisions-each-needs-a-d-entry)): with the lean (encode path segments) the mock world sees one unknown order id and answers 404, so the step fails and nothing else is touched.
+
 ### Storage
 
 None of its own. Runs, steps and approvals are ordinary rows. Fixtures are files. Eval results go in [EXPERIMENTS.md](../../EXPERIMENTS.md) and the verification report.
@@ -203,42 +213,49 @@ flowchart LR
 |---|---|
 | Data plane | `POST /v1/chat/completions`, non-streaming, OpenAI-compatible request and response |
 | Keys | Virtual keys hashed at rest, per-key model allowlist, RPM limit, monthly budget in USD |
-| Reservation | Before the upstream call, reserve prompt tokens plus `max_tokens` at list price with one conditional statement (SQL below). Zero rows means budget exhausted. After the call, settle to the real cost from provider-reported usage and release the rest. RPM uses the same pattern on a per-minute counter |
-| Routing | Aliases `fast` and `smart` map to an ordered chain. With the pack mocks: `fast` is `alpha-small` then `beta-small`, `smart` is `alpha-large` then `beta-large`. Retry transient errors with full-jitter backoff, then fail over on 429, 5xx or timeout |
+| Reservation | Before the upstream call, reserve prompt tokens plus `max_tokens` at list price with one guarded `UPDATE ... RETURNING` (SQL below), in the same transaction as the RPM upsert. Zero rows means budget exhausted. Each reservation gets a row with an expiry. After the call, a guarded settle charges the real cost from provider-reported usage and releases the rest. Money is integer micro-dollars in `bigint` everywhere; USD strings are formatted only for headers |
+| Sweeper | Every 30 s, expires reservations whose holder died (pseudo-SQL): `SELECT ... WHERE status = 'held' AND expires_at < now() FOR UPDATE SKIP LOCKED`, then releases their holds. Settle and sweeper both require `status = 'held'`, so only one of them wins, and `SKIP LOCKED` keeps two sweepers from fighting. What an expired hold costs (0, or the input cost) isn't decided |
+| Routing | Aliases `fast` and `smart` map to an ordered chain. With the pack mocks: `fast` is `alpha-small` then `beta-small`, `smart` is `alpha-large` then `beta-large`. One pass over the chain: on 429, 5xx or timeout it fails over to the next target at once, with no same-target retry and no backoff. If every target fails it returns the last error with its class. Only Relay retries (REQ-128). Each attempt's timeout is bounded by Relay's deadline header (proposal: `x-prism-timeout-ms`); an attempt that can't fit isn't started |
+| Idempotency | Prism-lite never dedupes on `Idempotency-Key`. If Relay sends its step key, it's a correlation label for the request log only. The AI repair retry reuses `{run_id}:{step_seq}` with a different body, so a dedupe would replay the invalid answer and break D-007 |
+| Response | Passes the upstream `finish_reason` through unchanged, so Relay's trace shows a reply cut off at `length` |
 | Metering | Cost from a small local price table. Request log row per call: key, alias, provider, model, status, tokens, cost, fallback flag, latency, `trace_id` |
 | Headers | `x-prism-provider`, `x-prism-fallback`, `x-prism-cost-usd`, and `x-prism-cache: none` (cache is cut, header kept for the contract shape) |
 | Errors | Distinct codes for invalid key, model not allowed, rate limited, budget exhausted |
 
-Reservation SQL (planned). `$1` is the key id from the authenticated virtual key, never from the request body, so a caller can only spend its own budget. The month row is created on first use:
+Reservation SQL (planned). The `INSERT` and `UPDATE` are meant as written; the commented lines after them are pseudo-SQL, with `$id`, `$month`, `$deadline` and `$actual` as placeholders. `$1` is the key id from the authenticated virtual key, never from the request body, so a caller can only spend its own budget. `$2` is the hold in micro-dollars (`bigint`). The month row is created on first use:
 
 ```sql
-INSERT INTO prism_usage (key_id, month, spent_usd, reserved_usd)
+INSERT INTO prism_usage (key_id, month, spent_micros, reserved_micros)
 VALUES ($1, date_trunc('month', now()), 0, 0)
 ON CONFLICT (key_id, month) DO NOTHING;
 
 UPDATE prism_usage u
-SET reserved_usd = u.reserved_usd + $2
+SET reserved_micros = u.reserved_micros + $2
 FROM prism_keys k
 WHERE u.key_id = $1
   AND u.month = date_trunc('month', now())
   AND k.id = u.key_id
   AND k.enabled
-  AND u.spent_usd + u.reserved_usd + $2 <= k.monthly_budget_usd
-RETURNING u.month, u.reserved_usd;
--- 0 rows: budget_exhausted (or key disabled). Settle later against the returned month:
--- UPDATE prism_usage SET spent_usd = spent_usd + $actual, reserved_usd = reserved_usd - $2
---  WHERE key_id = $1 AND month = $month;
+  AND u.spent_micros + u.reserved_micros + $2 <= k.monthly_budget_micros
+RETURNING u.month, u.reserved_micros;
+-- 0 rows: budget_exhausted (or key disabled). Otherwise, same transaction (pseudo-SQL from here):
+-- INSERT INTO prism_reservations (id, key_id, month, hold_micros, status, expires_at)
+--   VALUES ($id, $1, $month, $2, 'held', now() + $deadline + interval '30 seconds');
+-- Settle later, guarded so it can't race the sweeper:
+-- UPDATE prism_reservations SET status = 'settled' WHERE id = $id AND status = 'held' RETURNING ...;
+-- then UPDATE prism_usage SET spent_micros = spent_micros + $actual, reserved_micros = reserved_micros - $2
+--  WHERE key_id = $1 AND month = $month;   -- 0 rows from the guard: the sweeper got there first; log it
 ```
 
 The conditional `UPDATE` takes the row lock, so 50 parallel reservations against one key serialise on that row and none can pass the budget check on a stale value. Settling against the month the reservation returned keeps a call that crosses midnight at month end from settling into the wrong row.
 
 ### How it plugs into Relay
 
-Only through config: `AI_PROVIDER=prism`, `AI_BASE_URL=http://prism-lite:8090/v1`, `AI_MODEL=fast` or `smart`, `AI_API_KEY=<virtual key>`. Relay's `OpenAiCompatibleProvider` is unchanged (D-010). It copies any `x-prism-*` response headers into `AiResponse.meta`, which lands in the step's `attempts` so the trace shows which provider answered and what it cost. Relay's own retry policy still applies on top; a Prism budget or allowlist rejection is a 4xx and isn't retried.
+Only through config: `AI_PROVIDER=prism`, `AI_BASE_URL=http://prism-lite:8090/v1`, `AI_MODEL=fast` or `smart`, `AI_API_KEY=<virtual key>`. Relay's `OpenAiCompatibleProvider` is unchanged (D-010). It copies any `x-prism-*` response headers into `AiResponse.meta`, which lands in the step's `attempts` so the trace shows which provider answered and what it cost. Relay's own retry policy is the only one: Prism-lite makes one pass and returns, and Relay decides whether to try again. Without that rule, retries at both layers multiply: Relay's 4 attempts times Prism retries per target times 2 targets, doubled by the repair attempt, reaches dozens of upstream calls for one step. With one pass it's at most 4 attempts times 2 targets times 2 for the repair, 16. A Prism budget or allowlist rejection is a 4xx, permanent, and isn't retried.
 
 ### Where it lives and stores data
 
-Location isn't decided: `apps/prism-lite` fits the existing `apps/*` workspace glob. It has its own package.json, its own Fastify server and no imports from `packages/engine`. Storage proposal: a separate `prism` schema in the same Postgres server with its own role and its own migrations, so Relay's tables and migrations are untouched. A separate database is the alternative. Tables, planned: `prism_keys` (`id`, `key_hash`, `enabled`, `allowed_models`, `rpm_limit`, `monthly_budget_usd`), `prism_usage` (primary key `(key_id, month)`: `spent_usd`, `reserved_usd`), `prism_rate` (per key per minute), `prism_requests` (the log). Seed keys and the price table are local config; the Prism pack's data files aren't in this repo.
+Location isn't decided: `apps/prism-lite` fits the existing `apps/*` workspace glob. It has its own package.json, its own Fastify server and no imports from `packages/engine`. Storage proposal: a separate `prism` schema in the same Postgres server with its own role and its own migrations, so Relay's tables and migrations are untouched. A separate database is the alternative. Tables, planned: `prism_keys` (`id`, `key_hash`, `enabled`, `allowed_models`, `rpm_limit`, `monthly_budget_micros`), `prism_usage` (primary key `(key_id, month)`: `spent_micros`, `reserved_micros`), `prism_reservations` (`id`, `key_id`, `month`, `hold_micros`, `status`, `expires_at`), `prism_rate` (per key per minute), `prism_requests` (the log). All money columns are `bigint` micro-dollars. Seed keys and the price table are local config; the Prism pack's data files aren't in this repo.
 
 ### Config and compose
 
@@ -247,13 +264,13 @@ Location isn't decided: `apps/prism-lite` fits the existing `apps/*` workspace g
 ### Tests
 
 - Unit: cost computation, alias resolution, error classification, header building.
-- Integration on Testcontainers: the reservation statement under 50 parallel requests never over-admits (spent plus reserved never exceeds the budget, admitted count matches), and RPM holds under the same load. Parallel load from `Promise.all` over undici; autocannon is a candidate only if we want latency numbers.
+- Integration on Testcontainers: the sweeper expires a held reservation past `expires_at` and a late settle on it changes nothing (REQ-129). The reservation statement under 50 parallel requests never over-admits (spent plus reserved never exceeds the budget, admitted count matches), and RPM holds under the same load. Parallel load from `Promise.all` over undici; autocannon is a candidate only if we want latency numbers.
 - Failover: set `alpha` to `{"mode": "down"}` through its `/admin/config`, confirm `beta` answers and `x-prism-fallback: true` reaches the Relay trace.
 - One Jaeger trace from the Relay step through Prism to the upstream, when OTel is on.
 
 ### Cut from the Prism brief
 
-Streaming pass-through, the `auto` smart router and its eval, the semantic cache, the ops console, multi-tenancy beyond virtual keys, and the Prism pack's smoke and load scripts. A per-key semantic cache with local embeddings stays a Stretch idea and never sits in Relay's workflow path.
+Streaming pass-through, the `auto` smart router and its eval, the semantic cache, the ops console, multi-tenancy beyond virtual keys, and the Prism pack's smoke and load scripts. A per-key semantic cache with local embeddings stays a Stretch idea and never sits in Relay's workflow path. It isn't safe for repair prompts anyway: a repair request differs from the first one mostly by the appended validation errors, so a near-match cache could hand back the invalid answer the repair is meant to replace.
 
 ### Risks
 
@@ -261,5 +278,7 @@ Streaming pass-through, the `auto` smart router and its eval, the semantic cache
 |---|---|
 | Takes time from graded work | Last in D-011, first cut; nothing starts before v1.0 |
 | Reservation bug over-admits | One SQL statement per reservation, 50-parallel test, George reviews the SQL |
+| A crashed call leaks its hold | Expiring reservation rows and the `SKIP LOCKED` sweeper |
+| Retries at two layers multiply calls | One pass in Prism-lite; only Relay retries (REQ-128) |
 | Gateway adds a failure point to AI steps | Off by default; Relay's timeout and retry still wrap every call |
 | Cost numbers are made up on mocks | Price table is labelled local and illustrative |
