@@ -14,6 +14,8 @@
 - [ ] Tests cite REQ ids, one per acceptance criterion
 - [ ] Docs and `CHANGELOG.md` [Unreleased] updated
 - [ ] Hygiene: `scripts/hygiene-check.sh` passes
+- [ ] Docs: each new or changed doc was reviewed (PLAYBOOK "Docs: draft to repo"), carries the vetted header with the review date, and is on `scripts/commit-allowlist.txt`
+- [ ] `pnpm ci:local` output pasted below and green (D-041)
 
 ## Decisions
 <!-- D-numbers added or "none" -->

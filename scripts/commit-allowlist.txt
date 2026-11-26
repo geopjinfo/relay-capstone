@@ -1,0 +1,57 @@
+# Paths that may be committed. One bash glob per line; `*` also matches `/`.
+# Code and config use globs. Docs are listed one by one, so a new doc needs
+# an edit here, which shows up in review.
+
+# Workspace and tooling
+.editorconfig
+.env.example
+.gitignore
+.github/pull_request_template.md
+.github/workflows/*.yml
+package.json
+pnpm-lock.yaml
+pnpm-workspace.yaml
+tsconfig.base.json
+tsconfig.json
+eslint.config.*
+prettier.config.*
+.prettierignore
+vitest.config.*
+vitest.workspace.*
+playwright.config.*
+.dependency-cruiser.*
+docker-compose.yml
+compose.yaml
+Dockerfile
+*.Dockerfile
+.dockerignore
+.nvmrc
+.node-version
+
+# Product code, tests, migrations, seeds
+apps/*
+packages/*
+examples/*
+test/*
+scripts/*
+
+# Starter pack (added once, never edited; the check below rejects edits)
+pack/*
+
+# Vetted docs
+README.md
+PROJECT_PROFILE.md
+DECISIONS.md
+CHANGELOG.md
+EXPERIMENTS.md
+specs/requirements.md
+docs/adr/[0-9][0-9][0-9][0-9]-*.md
+docs/architecture/SAD.md
+docs/architecture/addons.md
+docs/CODING_STANDARDS.md
+docs/PLAYBOOK.md
+docs/RUNBOOK.md
+docs/DEMO.md
+docs/traceability.md
+docs/verification-report.md
+docs/inventory.md
