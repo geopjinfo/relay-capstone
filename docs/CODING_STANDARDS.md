@@ -60,7 +60,7 @@ Outbound HTTP clients (mock world, AI providers) are data sources. Services reac
 
 **packages/db.** Repositories (workflows, runs, steps, approvals, jobs), the data source (pool, Kysely, unit of work), table types, migrations, the seed loader.
 
-**packages/clients (proposal).** Recommended new workspace package, pending George's decision ([SAD.md section 17](architecture/SAD.md#17-open-decisions-each-needs-a-d-entry)). No new external dependency; it uses undici and zod. Holds the mock world client and `OpenAiCompatibleProvider`, shared because the worker and the NL compiler service both need the AI client. The alternative is a `src/clients/` folder in each app.
+**packages/clients.** Workspace package for outbound HTTP, decided in [ADR-0001](adr/0001-scaffolding-conventions.md) ([SAD.md section 17](architecture/SAD.md#17-open-decisions-each-needs-a-d-entry)). No new external dependency; it uses undici and zod. Holds the mock world client and `OpenAiCompatibleProvider`, shared because the worker and the NL compiler service both need the AI client. The alternative is a `src/clients/` folder in each app.
 
 **apps/console.** Same idea, shifted for a browser: `src/routes/` (one page per hash route) -> `src/hooks/` (TanStack Query hooks, the controller role) -> `src/api/` (typed `apiFetch` and endpoint functions, the service and data source role) -> HTTP to `apps/api`. `src/components/` is presentational only: props in, JSX out, no hooks that fetch.
 
@@ -128,7 +128,7 @@ packages/clients/                proposal, pending George (SAD 17)
                                  mock-world-client.ts, openai-compatible-provider.ts
   test/unit/...                  undici MockAgent
 
-packages/contract/               planned, pending its D-entry (SAD 5.4): Zod request/response schemas + error shape
+packages/contract/               ADR-0001 (SAD 5.4 option A): Zod request/response schemas + error shape
   src/                           workflows.ts, runs.ts, approvals.ts, errors.ts, index.ts
 
 packages/nl-compiler/            add-on, location pending (addons.md)
@@ -230,7 +230,7 @@ Patterns we avoid: active record (rows with `.save()`), service locator (fetchin
 | `controllers/` | `services/` (interfaces), contract types, `packages/engine` types | fastify runtime beyond types, `packages/db`, `packages/clients` |
 | `services/` | repository interfaces from `packages/db` (`import type`), `packages/engine`, engine ports, `lib/` | fastify, pg, kysely, undici, `packages/clients` concrete classes |
 | `packages/db` repositories | kysely, zod (JSON column parsing), `packages/engine` types | services, clients, fastify |
-| `packages/clients` (proposed) | undici, zod (upstream responses), `packages/engine` ports and types | `packages/db`, services |
+| `packages/clients` | undici, zod (upstream responses), `packages/engine` ports and types | `packages/db`, services |
 | `packages/engine` | ajv, ajv-formats, zod, node built-ins without I/O | `packages/db`, `packages/clients`, `packages/nl-compiler`, `apps/*`, `examples/**`, `test/**`, fastify, pg, kysely, undici, `node:fs`, `process.env` |
 | `apps/worker` (any layer) | as the rows above | `packages/nl-compiler` (the compiler is an api route only) |
 | `packages/nl-compiler` (add-on, location proposed) | `packages/engine` through its `index.ts` (validator, catalog, `AiProvider` port), zod | `packages/db`, `packages/clients`, fastify, any `apps/*` |
@@ -300,7 +300,7 @@ Rules for third-party packages, as opposed to imports between our own layers. Th
 - Naming: files and folders kebab-case (`step-service.ts`, `use-run.ts`); types, interfaces and components PascalCase (`StepResult`, `StatusBadge`); functions and variables camelCase; constants that are true constants UPPER_SNAKE (`MAX_REPAIRS`). Interfaces have no `I` prefix. Layer suffixes in file names: `-routes`, `-controller`, `-service`, `-repository`, `-client`.
 - One module, one concern. If a file needs a section comment to be navigable, split it.
 - Barrel files: one `src/index.ts` per package, which is its public API. No `index.ts` inside folders; import the file directly. Barrels inside a package hide cycles and slow tests.
-- Workspace package names: proposed `@relay/<dir>` (`@relay/engine`), set in the scaffolding PR.
+- Workspace package names: `@relay/<dir>` (`@relay/engine`), per [ADR-0001](adr/0001-scaffolding-conventions.md).
 
 ## 6. Errors
 

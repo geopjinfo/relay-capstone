@@ -10,8 +10,9 @@ Priority: **M** = Must Have (graded), **G** = Good To Have, **S** = Stretch, **A
 - Catalog, seed workflows and sample payloads load at startup, unchanged.
 - The 4 seeds are listed by `GET /workflows` as `published`, with their original ids.
 
-### REQ-002 Draft → publish lifecycle (M, PS §2, AC §1)
-- `POST /workflows` creates a draft. Drafts can be updated, published ones can't.
+### REQ-002 Draft → publish lifecycle (M, PS §2, AC §1, D-024)
+- `POST /workflows` creates a draft. `PUT /workflows/{id}` updates a draft. A published workflow is never changed in place: a `PUT` on it replaces the definition and moves it back to `draft`, and `publish` freezes it again (D-024).
+- Runs started before the edit keep their snapshot and finish on the definition they started with (REQ-004).
 - `POST /workflows/{id}/publish` freezes it. Triggering a draft returns 400/409.
 - Publish with `Content-Type: application/json` and an empty body succeeds, as the smoke test sends it (`pack/scripts/smoke_test.py:139`).
 

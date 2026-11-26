@@ -58,3 +58,106 @@ Short entries, newest last. Larger choices get an ADR in `docs/adr/` and a one-l
 - **Why:** the problem statement calls the compiler "the highest-value addition by far" and the pack ships its eval set and scoring rules. It reuses the publish validator as the referee, so most of its correctness comes from code we already need. It exercises structured LLM output and refusal against a closed catalog, which is the AI learning the earlier plan wanted from TrustDesk. Prism-lite isn't mentioned in Relay's assessment at all, so it adds learning but no grade.
 - **Trade-off:** we lose some gateway and concurrency learning (atomic budget reservation, failover) if time runs out. The compiler's eval needs a real model, so its numbers are only as stable as the pinned model at temperature 0.
 - **Guardrails:** the compiler sees `description` only, never `assertions` or `note`. Its output must pass publish validation and must never contain a type outside the catalog. Off by default behind `NL_COMPILER_ENABLED`.
+
+D-013 to D-015, D-019 and D-025 to D-036 are drafts still waiting on a decision. Their numbers stay reserved, so the accepted entries below keep the numbers they were drafted under.
+
+## D-012 Retry delays sized to outlast the demo outage
+- **Date:** 2026-11-26
+- **Decision:** persisted retries use capped exponential backoff with equal jitter (half the delay fixed, half random), base 2 s, cap 30 s, and `HTTP_MAX_RETRIES=5` (6 attempts). The expected total wait before the last attempt is about 45 s, with a floor of about 30 s. The `mode: down` drill uses an outage of at most 20 s.
+- **Why:** EG §3 expects a run to complete once the world is restored. Full jitter has no floor, so bad luck can spend every attempt inside a short outage. Waits sit in `jobs.run_at`, so a longer budget costs no lease time and no worker slot.
+- **Trade-off:** a broken upstream takes about a minute to fail a run instead of a few seconds.
+- **Guardrails:** EXPERIMENTS.md E-002 must show the outage drill completing with these numbers. If it doesn't, a new entry changes them. Backoff stays longer than the mock world's typical latency (SAD §10).
+
+## D-016 Seeds that hard-code localhost:9210 inside compose: a loopback forwarder
+- **Date:** 2026-11-26
+- **Decision:** in compose only, the worker's entrypoint starts a small TCP forwarder on `127.0.0.1:9210` that pipes to `mock-world:9210`, written on Node's built-in `net` with no new dependency, then `exec`s the worker. With `init: true`, the container stops when the worker exits, and it exits if the forwarder exits. Outside compose the forwarder isn't started, because the mock world really is on localhost.
+- **Why:** `pack/` stays unchanged and no URL a definition chose gets rewritten. Each worker keeps its own network namespace, so two workers don't collide on the metrics port, and recreating `mock-world` looks like a short outage that retries absorb.
+- **Rejected:** a shared network namespace with `mock-world` (two workers collide on ports, and recreating `mock-world` cuts the workers off from Postgres), host networking (platform dependent), and rewriting `localhost:9210` in the client (cuts against "URLs come from the definition").
+- **Guardrails:** the kill drill, the two-worker run and the smoke test must pass in compose with the forwarder. If they fail on the demo machine, a new entry switches to the documented rewrite.
+
+## D-017 `.env.example` AI defaults that work with the mock LLM
+- **Date:** 2026-11-26
+- **Decision:** `.env.example` sets `AI_MODEL=alpha-small` and `AI_API_KEY=mock-key`. The key is a placeholder the hygiene check doesn't flag.
+- **Why:** the mock serves only `alpha-small` and `alpha-large` and rejects an empty key, so the old values failed every `ai` step before any schema check. With these values the mock answers in prose, which fails validation twice and proves schema enforcement offline (SAD §9e).
+- **Guardrails:** the placeholder is never a real key. `AI_PROVIDER=direct` needs a real key and a dated model id (REQ-079).
+
+## D-018 Test harness: in-process api and worker with an injected fake provider
+- **Date:** 2026-11-26
+- **Decision:** e2e and adversarial tests start Postgres from Testcontainers (the service container in CI) and the pack's mock world as a child process on 9210. They start the api and worker in-process through `buildApi(config, deps)` and `startWorker(config, deps)`, with `FakeAiProvider` injected. The kill -9 drill and the crash-after-call drill spawn the worker as a real process. Before the api exists (M1), the drill creates its run through `RunRepository.createWithSnapshot` and `JobRepository.enqueue`. There's no test-only `AI_PROVIDER` value.
+- **Why:** every graded test stays offline and deterministic. The fake exists only as an injected dependency, so production config can't select it. Creating the run through the repositories lets the M1 durability tests run and merge green before the M2 api lands.
+- **Trade-off:** files that use the mock world run serially on 9210, because two seeds hard-code that port.
+
+## D-020 Who writes `approvals` (supersedes the last sentence of D-006)
+- **Date:** 2026-11-26
+- **Decision:** three writers, each with one job. The worker inserts a `pending` row in the checkpoint that parks the run. The decision API (approve and reject) moves `pending` to `approved` or `rejected`. The cancel route moves `pending` to `closed`. Nothing else writes the table, and no row ever leaves `approved` or `rejected`.
+- **Why:** the worker has to create the pending row and cancel has to close it, but only a human decision can produce the `approved` that opens a gate. D-006's intent is unchanged: no payload, template or model output can open a gate.
+
+## D-021 Approval binding: the most recent gate before the sensitive step
+- **Date:** 2026-11-26
+- **Decision:** each approval binds to `(run_id, node_id, gate step_seq)`. A `requires_approval` node at step S runs only if the most recent approval row with `step_seq < S` is `approved`.
+- **Why:** it states the binding as one check against one row, which is easy to test and to read in a trace. Under the run state machine the looser reading ("any approved row earlier in the run") gives the same answer on every reachable state: a `pending` row parks the run and a `rejected` or `closed` row ends it, so a running run only ever has `approved` rows. Neither rule stops a loop from reusing one approval for a later refund in the same run. Requiring a fresh approval per loop iteration would be a different rule, and no seed needs it.
+
+## D-022 One fenced transaction per checkpoint
+- **Date:** 2026-11-26
+- **Decision:** a checkpoint is one commit that moves a run forward. It starts with the fenced `UPDATE jobs ... WHERE state = 'leased' AND lease_version = $n`.
+  - A side-effect step has two checkpoints: `dispatching`, with its key, before the call, and then the result.
+  - A parking step (`delay`, `approval`) has the checkpoint that parks it and a resume checkpoint.
+  - Each transient failure with attempts left adds a `retry_wait` checkpoint.
+  - A `condition`, an `ai` attempt and a cap or gate refusal have one each.
+  - No transaction stays open across a network call.
+- **Why:** "one transaction per step" can't hold for a side effect, which must commit its key before the call. This is the reading SAD §9b, PLAYBOOK §6 and CODING_STANDARDS §9 already use. The project rule that said "one transaction per step" is reworded to match.
+
+## D-023 The step cap counts one per `step_seq`
+- **Date:** 2026-11-26
+- **Decision:** `steps_executed` goes up once per new `step_seq`, in the transaction that first inserts that step's row. Loop repeats count; retry attempts and resumes of an open row don't. `max_steps_exceeded` is never retried.
+- **Why:** the cap bounds loops (smoke [6] on `wf_runaway`), not flaky upstreams. Counting attempts would let a few retries end a healthy run.
+
+## D-024 Editing a published workflow moves it back to draft
+- **Date:** 2026-11-26
+- **Decision:** `PUT /workflows/{id}` on a published workflow replaces the definition and sets the status back to `draft`. `publish` freezes it again. Runs already started keep their snapshot (REQ-004), so a paused run finishes on the definition it started with.
+- **Why:** the problem statement asks for an update API, and EG's snapshot-integrity check says "edit and republish the workflow while it is paused at an approval", which only this option supports literally. The snapshot protects in-flight runs, not the frozen row. It also makes webhook secret rotation possible on the same id and URL (SAD 13.1.7).
+- **Trade-off:** REQ-002's criterion changes from "published ones can't be updated" to "a published workflow is never changed in place while published: an edit makes it a draft". Triggering it while it's a draft is refused until it's published again.
+
+## D-037 READ COMMITTED with explicit locks
+- **Date:** 2026-11-26
+- **Decision:** every transaction runs at READ COMMITTED, set explicitly in `uow.transaction`. Correctness comes from row locks (the claim's `FOR UPDATE SKIP LOCKED`, the fence as the first statement of every checkpoint, and the api's `lockForUpdate` before approve, reject and cancel), from guarded `UPDATE ... WHERE` predicates, and from unique constraints. Lock order is jobs → approvals → runs → steps.
+- **Why:** each race has a named lock or predicate that closes it, and two-connection tests prove each one (REQ-065). SERIALIZABLE would add `40001` retries to every path, including the fenced checkpoint, which must never retry its write. The lease lives on `jobs`, so locking that row first makes it the per-run mutex. Taking runs first would need the lease moved to `runs`, and mixing the two orders deadlocks.
+
+## D-038 TypeScript 6.0.3 and one exact Node version
+- **Date:** 2026-11-26
+- **Decision:** TypeScript is pinned at 6.0.3 for every workspace. Node is pinned to one exact 22.x LTS version, recorded in `.node-version` and PROJECT_PROFILE, with `engines` matching.
+- **Why:** 6.0.3 is inside typescript-eslint's supported range (`<6.1.0`), which the 7.x line isn't. One exact Node version means local, CI and the image run the same runtime; Vitest needs 22.12 or later.
+
+## D-039 Scaffolding conventions
+- **Date:** 2026-11-26
+- **Decision:** [ADR-0001](docs/adr/0001-scaffolding-conventions.md). In short:
+  - every package is ESM, named `@relay/<dir>`
+  - libraries export source to dev tools through a `@relay/source` condition and built `dist` to everything else
+  - `tsc -b` with project references builds and typechecks; Vite builds the console
+  - one root Vitest config with a project per workspace
+  - `packages/contract` and `packages/clients` join the layout
+- **Why:** whoever starts the scaffolding task would otherwise have to guess each of these, and the answers decide every later import.
+
+## D-040 Dependencies approved as pinned
+- **Date:** 2026-11-26
+- **Decision:** the dependency list in SAD §15 is approved at the exact versions shown there. Each package goes only into the workspace that uses it. Adding, upgrading or removing one still needs a new approval.
+- **Why:** the scaffolding task can install from one approved list instead of asking per package.
+
+## D-041 `pnpm ci:local` is the merge gate until the repo has a remote
+- **Date:** 2026-11-26
+- **Decision:** `scripts/ci-local.sh` (`pnpm ci:local`) runs the steps of `.github/workflows/ci.yml` on a clean checkout of the branch: frozen install, lint, typecheck, test, `req:coverage`, `hygiene-check.sh --all`, `verify:pack`, and the commit-message check over every commit since `main`. A PR is mergeable only with its output pasted in and green.
+  - Before scaffolding defines `lint`, `typecheck` and `test`, the script reports each one as "not defined yet" and still runs the rest.
+  - Once a script is defined, it's required.
+- **Why:** with no remote, `ci.yml` never runs, so "CI green" can't be checked. A local script with the same steps keeps the gate real. It's retired when the repo is pushed and GitHub Actions takes over.
+- **Trade-off:** there's no gitleaks scan locally until its binary is approved; the hygiene check's secret patterns cover the common key shapes.
+
+## D-042 Only vetted docs reach the repo
+- **Date:** 2026-11-26
+- **Decision:** `scripts/hygiene-check.sh` enforces three things on every commit (staged content, read from the index) and on every tracked file in CI:
+  - a path allowlist in `scripts/commit-allowlist.txt`, where docs are listed one by one
+  - a `<!-- doc: vetted YYYY-MM-DD -->` header in the first five lines of every committed Markdown file outside `pack/` and `.github/`
+  - a content scan for secrets, tool traces and shared-folder paths
+
+  `pack/` is read-only to the check. The commit-message hook also rejects tool trailers and footers. A doc reaches the repo through the four stages in PLAYBOOK "Docs: draft to repo".
+- **Why:** research, drafts, plan pages, review notes and bundles passed the earlier denylist. With the allowlist, adding a doc is an explicit edit in the diff, and the header shows the doc was reviewed.
+- **Trade-off:** the content scan matches patterns, so the review stays the gate for process notes written in prose.

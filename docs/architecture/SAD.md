@@ -1970,32 +1970,32 @@ Each is a **candidate, needs decision**. The default answer is no new dependency
 
 ### Needs a D-entry
 
-Decided in the design; only the D-entry is missing.
+Decided in the design. All five now have their D-entries (2026-11-26).
 
 | Decision | Options | Lean | Decide by | Status | Graded |
 |---|---|---|---|---|---|
-| Approval binding | Decided in 9d: bound to `(run_id, node_id, gate step_seq)`, most recent gate before the sensitive step. Only the D-entry is pending | Write the D-entry | With the approvals work | needs D-entry | yes |
-| Refine D-006 (who writes approvals) | D-006 says only the decision API writes `approvals`; in the design the worker inserts `pending` and cancel sets `closed` (9d) | New D-entry that supersedes the wording of D-006 | With the approvals work | needs D-entry | yes |
-| Transaction rule wording | "One transaction per step" (can't hold for a side effect, which must commit `dispatching` before the call), or one fenced transaction per checkpoint | One fenced transaction per checkpoint: a side-effect step has a `dispatching` and a result checkpoint, a parking step (`delay`, `approval`) adds a resume checkpoint, each retry adds a `retry_wait` checkpoint, everything else has one (9b, draft D-022) | Worker loop work | needs D-entry | yes |
-| Step-cap counting | One per `step_seq` (loop repeats count, retry attempts and resumes don't), or count every attempt | One per `step_seq` (9g) | Step cap work | needs D-entry | yes |
-| Transaction isolation | READ COMMITTED (the default, set explicitly in `uow.transaction`), or REPEATABLE READ / SERIALIZABLE | READ COMMITTED, with row locks, guarded UPDATEs and unique constraints doing the work (13.1.2); tested by REQ-065 | `packages/db` | needs D-entry | - |
+| Approval binding | Decided in 9d: bound to `(run_id, node_id, gate step_seq)`, most recent gate before the sensitive step. Only the D-entry is pending | Write the D-entry | With the approvals work | decided ([D-021](../../DECISIONS.md)) | yes |
+| Refine D-006 (who writes approvals) | D-006 says only the decision API writes `approvals`; in the design the worker inserts `pending` and cancel sets `closed` (9d) | New D-entry that supersedes the wording of D-006 | With the approvals work | decided ([D-020](../../DECISIONS.md)) | yes |
+| Transaction rule wording | "One transaction per step" (can't hold for a side effect, which must commit `dispatching` before the call), or one fenced transaction per checkpoint | One fenced transaction per checkpoint: a side-effect step has a `dispatching` and a result checkpoint, a parking step (`delay`, `approval`) adds a resume checkpoint, each retry adds a `retry_wait` checkpoint, everything else has one (9b, draft D-022) | Worker loop work | decided ([D-022](../../DECISIONS.md)) | yes |
+| Step-cap counting | One per `step_seq` (loop repeats count, retry attempts and resumes don't), or count every attempt | One per `step_seq` (9g) | Step cap work | decided ([D-023](../../DECISIONS.md)) | yes |
+| Transaction isolation | READ COMMITTED (the default, set explicitly in `uow.transaction`), or REPEATABLE READ / SERIALIZABLE | READ COMMITTED, with row locks, guarded UPDATEs and unique constraints doing the work (13.1.2); tested by REQ-065 | `packages/db` | decided ([D-037](../../DECISIONS.md)) | - |
 
 ### Graded, proposed
 
-Rows a grader's run depends on. Most have a lean and a design; three are still `open` (editing a published workflow, the seed URLs inside compose, and retry delays) and have drafted options.
+Rows a grader's run depends on. Most have a lean and a design. Editing a published workflow, the seed URLs inside compose, retry delays, the `.env.example` AI defaults and the test harness are decided (2026-11-26).
 
 | Decision | Options | Lean | Decide by | Status | Graded |
 |---|---|---|---|---|---|
 | Status for triggering a draft | 400 or 409 | 409 `workflow_not_published` | Trigger work | proposed | yes |
 | Wrong vs missing webhook secret | 401 for both, or 401 missing / 403 wrong | 401 missing, 403 wrong, distinct codes | Webhook work | proposed | yes |
 | Invalid definition | 400 or 422 | 422 with the validator's code | Publish work | proposed | yes |
-| Editing a published workflow | REQ-002 says published can't be updated, but the EG snapshot check edits and republishes during a paused run | `PUT` on a published workflow either 409s or moves it back to draft; pick one and test REQ-004 with it. Drafted as D-024, leaning to moving it back to draft, which also makes webhook secret rotation possible (13.1.7) | Publish work | open | yes |
+| Editing a published workflow | REQ-002 says published can't be updated, but the EG snapshot check edits and republishes during a paused run | `PUT` on a published workflow either 409s or moves it back to draft; pick one and test REQ-004 with it. Drafted as D-024, leaning to moving it back to draft, which also makes webhook secret rotation possible (13.1.7) | Publish work | decided ([D-024](../../DECISIONS.md)) | yes |
 | Who ends a rejected run | api directly (section 9d) or worker on next claim | api directly | Approvals work | proposed | yes |
-| Seed URLs hard-code `localhost:9210` | Loopback forwarder in the worker container, shared network namespace, host networking, worker on host, or a documented rewrite to `MOCK_WORLD_URL` | Not decided. Lean: the loopback forwarder (13 deployment view) | Before api/worker go in compose | open | yes |
-| `.env.example` AI defaults | `AI_MODEL=mock-model` gets a 404 (the mock serves only `alpha-small` / `alpha-large`), and the empty `AI_API_KEY` gets a 401 | `AI_MODEL=alpha-small` and a non-empty placeholder key (`mock-key`) | Scaffolding PR | proposed | yes |
-| Test harness | How e2e and adversarial tests start the system (section 13) | In-process api and worker with an injected fake provider | Scaffolding PR | proposed | yes |
+| Seed URLs hard-code `localhost:9210` | Loopback forwarder in the worker container, shared network namespace, host networking, worker on host, or a documented rewrite to `MOCK_WORLD_URL` | Not decided. Lean: the loopback forwarder (13 deployment view) | Before api/worker go in compose | decided ([D-016](../../DECISIONS.md)) | yes |
+| `.env.example` AI defaults | `AI_MODEL=mock-model` gets a 404 (the mock serves only `alpha-small` / `alpha-large`), and the empty `AI_API_KEY` gets a 401 | `AI_MODEL=alpha-small` and a non-empty placeholder key (`mock-key`) | Scaffolding PR | decided ([D-017](../../DECISIONS.md)) | yes |
+| Test harness | How e2e and adversarial tests start the system (section 13) | In-process api and worker with an injected fake provider | Scaffolding PR | decided ([D-018](../../DECISIONS.md)) | yes |
 | Offline AI happy path | Mock LLM returns prose, so `ai` steps always fail on it | Accept: fake for happy-path tests, mock LLM proves failure path; demo uses `direct` | AI node work | proposed | yes |
-| Retry delays | Base and cap for backoff; full or equal jitter; `HTTP_MAX_RETRIES`; retry budget vs the `mode: down` outage we demo | Not decided. Size with the rule in section 10 (expected total wait longer than the demo outage), consider equal jitter for a floor, measure in EXPERIMENTS.md E-002 before the D-entry | Retry work | open | yes |
+| Retry delays | Base and cap for backoff; full or equal jitter; `HTTP_MAX_RETRIES`; retry budget vs the `mode: down` outage we demo | Not decided. Size with the rule in section 10 (expected total wait longer than the demo outage), consider equal jitter for a floor, measure in EXPERIMENTS.md E-002 before the D-entry | Retry work | decided ([D-012](../../DECISIONS.md)) | yes |
 | Prompt and response retention | Keep full text in `attempts`, truncate, or store tokens only | Keep and document; privacy and retention rule in section 7, Data governance | AI node work | proposed | yes |
 | Secret storage | Keep `trigger.secret` in the definition and redact on read, or move it to its own column | Keep and redact (contract shape stays verbatim) | Webhook work | proposed | yes |
 | Seeding | `pnpm db:seed` only, or also at api startup | Lean: the one-shot `migrate` step runs an insert-if-absent seed loader, so a second run changes nothing and never reverts an API edit (13.1.3, draft D-026) | `packages/db` | proposed | yes |
@@ -2017,18 +2017,18 @@ Not graded. Each has a lean or is waiting on George.
 |---|---|---|---|---|---|
 | Migration policy | Forward-only, or allow down migrations | Forward-only (PLAYBOOK section 6) | With `packages/db` | proposed | - |
 | Approval status on cancel | Add `closed`, or reuse `rejected` | `closed` | Cancel work | proposed | - |
-| TypeScript version | PROJECT_PROFILE.md says 5.x; the dependency request pins 6.0.3 | George to settle; then fix whichever doc is wrong | Before first install | open | - |
+| TypeScript version | PROJECT_PROFILE.md says 5.x; the dependency request pins 6.0.3 | George to settle; then fix whichever doc is wrong | Before first install | decided ([D-038](../../DECISIONS.md)) | - |
 | `/metrics` exposure | Unauthenticated on an internal port, or behind the Bearer token | Proposal: internal port (section 11) | Worker and api scaffolding | proposed | - |
 | Schedule triggers at publish | Reject, or accept with a five-field cron check and never fire | Accept, document as a limitation (section 6, `validate`); lets `nl_002`/`nl_012` drafts publish | Publish work | proposed | - |
 | `output_schema` compile check at publish | Add a distinct error code, or leave it to runtime | Add `invalid_output_schema` | Publish work | proposed | - |
 | `http_request` host allowlist | None, or an env allowlist | None for Must Have. Address-range design written and deferred; it must allow `localhost:9210` and the `MOCK_WORLD_URL` host (section 11). Build before any hosted deploy | Before deploy | proposed | - |
 | Worker metrics port and worker id | New env vars | Add to `.env.example` | Worker work | proposed | - |
 | Separate DB roles | One role, or api and worker roles with limited grants | Not decided | `packages/db` | open | - |
-| Console contract types | `packages/contract`, generated OpenAPI types, hand-written | `packages/contract` (5.4) | Before console work | proposed | - |
+| Console contract types | `packages/contract`, generated OpenAPI types, hand-written | `packages/contract` (5.4) | Before console work | decided ([D-039](../../DECISIONS.md)) | - |
 | Console response validation | Trust the contract type (the console imports `packages/contract` with `import type` only, CODING_STANDARDS section 4), or allow a runtime import and parse every response with its Zod schema, as the project's "Zod at boundaries" rule reads | Not decided. Today's docs say `import type` only, so the console casts once in `api-fetch.ts` and relies on the api's contract tests (REQ-085) | Before console work | open | - |
 | Console router | Hash router, or a library | Hash router | Console work | proposed | - |
 | Console e2e | Playwright, or API e2e plus demo checklist | Decide when console exists | Console work | open | - |
-| Outbound client placement | `packages/clients` shared by worker and api, or a `src/clients/` folder per app | `packages/clients` ([CODING_STANDARDS.md 1.2](../CODING_STANDARDS.md#12-per-module)). PROJECT_PROFILE.md's layout table gets a row once decided | Scaffolding PR | proposed | - |
+| Outbound client placement | `packages/clients` shared by worker and api, or a `src/clients/` folder per app | `packages/clients` ([CODING_STANDARDS.md 1.2](../CODING_STANDARDS.md#12-per-module)). PROJECT_PROFILE.md's layout table gets a row once decided | Scaffolding PR | decided ([D-039](../../DECISIONS.md)) | - |
 | NL compiler location, Prism-lite location and storage | See [addons.md](addons.md) | | After v1.0 | open | - |
 | Engine-wide step ceiling | None, or a config ceiling applied as `min(limits.max_steps, ceiling)` | Proposal: add it; value not decided, far above the seeds' largest cap (50) | Step cap work | proposed | - |
 | Reclaim cap | None, or `runs.reclaim_count` over 10 ends the run `failed` with `max_reclaims_exceeded` | Proposal: 10, far above what the kill -9 drill needs (9g) | Worker work | proposed | - |

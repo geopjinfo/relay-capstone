@@ -31,6 +31,8 @@ Single source for stack, commands, paths and owners. Other docs link here instea
 | `apps/console` | Workflows, runs, trace view, approvals |
 | `packages/engine` | State machine, templates, schema check, approval gate, step cap, node executors |
 | `packages/db` | Migrations, Kysely types, repositories |
+| `packages/contract` | Zod request and response schemas shared by the api and the console (ADR-0001) |
+| `packages/clients` | Outbound HTTP: mock world client and OpenAI-compatible provider, behind engine ports (ADR-0001) |
 | `pack/` | Provided starter data and scripts, copied verbatim (see below) |
 | `examples/` | Add-on workflows (outside the engine) |
 | `specs/` | Requirements with REQ ids |

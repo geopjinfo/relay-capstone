@@ -35,7 +35,7 @@ The full command list, ports and stack are in [PROJECT_PROFILE.md](PROJECT_PROFI
 
 ## API
 
-The fixed routes come from the provided contract, [API_CONTRACT.md](pack/docs/API_CONTRACT.md), and sit at the root, unversioned: `GET /workflows`, `POST /workflows`, `POST /workflows/{id}/publish`, `POST /workflows/{id}/trigger`, `POST /hooks/{workflowId}`, `GET /runs/{runId}`, `GET /approvals?status=pending`, `POST /approvals/{id}/approve`. Planned additions (reject, cancel, run history, `/health`, `/ready`, `/metrics`) are in [SAD.md section 5.9](docs/architecture/SAD.md#59-build-and-serve).
+The fixed routes come from the provided contract, [API_CONTRACT.md](pack/docs/API_CONTRACT.md), and sit at the root, unversioned: `GET /workflows`, `POST /workflows`, `POST /workflows/{id}/publish`, `POST /workflows/{id}/trigger`, `POST /hooks/{workflowId}`, `GET /runs/{runId}`, `GET /approvals?status=pending`, `POST /approvals/{id}/approve`. Planned additions (`PUT /workflows/{id}` per D-024, reject, cancel, run history, `/health`, `/ready`, `/metrics`) are in [SAD.md section 5.9](docs/architecture/SAD.md#59-build-and-serve).
 
 - Auth: `Authorization: Bearer <demo-token>` on every route except the webhook. Webhooks use `X-Relay-Secret`.
 - Errors: always `{"error": {"message", "code"}}`. The code catalogue is in [SAD.md 13.1.8](docs/architecture/SAD.md#1318-api-conventions-and-compatibility).
