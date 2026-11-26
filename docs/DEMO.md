@@ -128,7 +128,7 @@ Expected: every run ends `succeeded`; some steps show more than one attempt; `du
 
 ### 12. Schema enforcement
 
-Shown on the mock LLM, which answers in prose and so fails the schema on both calls. That is EG's "fail one deliberately". Set `AI_PROVIDER=mock` in `.env` (with the defaults the D-entry drafts propose, `AI_MODEL=alpha-small` and a placeholder key), `docker compose up -d worker`, then send `pay_001` as in scene 2.
+Shown on the mock LLM, which answers in prose and so fails the schema on both calls. That is EG's "fail one deliberately". Set `AI_PROVIDER=mock` in `.env` (with the D-017 defaults, `AI_MODEL=alpha-small` and a placeholder key), `docker compose up -d worker`, then send `pay_001` as in scene 2.
 
 Expected: the run ends `failed` with `ai_output_invalid`; the `classify` step's `attempts` holds the first call and the repair call, each with the raw reply and its Ajv errors. If the real model repairs a bad first reply during scenes 2 to 4, show that trace instead, because it is the "repaired on retry" case. Switch back to `AI_PROVIDER=direct` afterwards. TODO(REQ-013): paste the step's two attempts.
 

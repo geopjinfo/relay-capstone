@@ -106,7 +106,7 @@ D-013 to D-015, D-019 and D-025 to D-036 are drafts still waiting on a decision.
   - Each transient failure with attempts left adds a `retry_wait` checkpoint.
   - A `condition`, an `ai` attempt and a cap or gate refusal have one each.
   - No transaction stays open across a network call.
-- **Why:** "one transaction per step" can't hold for a side effect, which must commit its key before the call. This is the reading SAD §9b, PLAYBOOK §6 and CODING_STANDARDS §9 already use. The project rule that said "one transaction per step" is reworded to match.
+- **Why:** "one transaction per step" can't hold for a side effect, which must commit its key before the call. This is the reading SAD §9b, PLAYBOOK §6 and CODING_STANDARDS §9 already use.
 
 ## D-023 The step cap counts one per `step_seq`
 - **Date:** 2026-11-26

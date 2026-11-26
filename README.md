@@ -3,7 +3,7 @@
 
 Relay is a durable workflow engine with AI decision nodes. You define a workflow as typed nodes, start it from a webhook or the API, and a worker runs it step by step. Every step is saved, so a killed worker resumes without repeating side effects. AI steps must return schema-valid JSON, and sensitive actions wait for a human approval that the engine enforces.
 
-**Status: designed, not built.** The repo has the design docs, the provided pack, helper scripts and a PR template. `apps/*` and `packages/*` are empty `src` folders, and the workspace scaffolding is waiting on dependency approval. Everything below that describes the running system is the plan, and each command is marked if it doesn't work yet.
+**Status: designed, not built.** The repo has the design docs, the provided pack, helper scripts and a PR template. `apps/*` and `packages/*` are empty `src` folders, and the dependency list is approved (D-040), so the workspace scaffolding is next. Everything below that describes the running system is the plan, and each command is marked if it doesn't work yet.
 
 ## Quick start
 

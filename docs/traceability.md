@@ -110,13 +110,13 @@ All 116 ids are planned. Must Have total is 53, which matches what `pnpm req:cov
 | REQ-048 | Console served by the api under /console/ | G | Console | SAD §5.9, §17 | SAD 5.9, 17 (open decision) | apps/console vite.config; apps/api routes/ops-routes | int | apps/api/test/integration/routes/ops-routes.int.test.ts | demo 1 at localhost:8080/console/ | planned |
 | REQ-049 | Console loading, empty states and error boundary | G | Console | SAD §5.5 | SAD 5.5 | apps/console app/error-boundary, routes | component | apps/console/test/component/routes/*-page.test.tsx | none | planned |
 | REQ-050 | Request id correlation | G | Visibility | SAD §5.5, §5.7, §12 | SAD 5.5, 5.7, 12 | apps/api app (request hook), observability/logger; apps/console api/api-fetch | unit, int | apps/api/test/integration/routes/run-routes.int.test.ts, apps/console/test/unit/api/api-fetch.test.ts | none | planned |
-| REQ-051 | One fenced transaction per checkpoint | M | Execution | PS §6, D-003, D-004, SAD §9b, §9c | SAD 9b, 9c; D-entry pending (17) | apps/worker services/step-service; packages/db repositories/job-repository, step-repository, datasource/unit-of-work | int, e2e, drill | apps/worker/test/integration/checkpoint.int.test.ts, test/e2e/kill-resume.test.ts | PLAYBOOK kill -9 drill (second kill point); duplication_check.py replays | planned |
+| REQ-051 | One fenced transaction per checkpoint | M | Execution | PS §6, D-003, D-004, SAD §9b, §9c | SAD 9b, 9c; D-022 | apps/worker services/step-service; packages/db repositories/job-repository, step-repository, datasource/unit-of-work | int, e2e, drill | apps/worker/test/integration/checkpoint.int.test.ts, test/e2e/kill-resume.test.ts | PLAYBOOK kill -9 drill (second kill point); duplication_check.py replays | planned |
 | REQ-052 | Claim takes only due work | M | Execution | PS §6, D-002, SAD §9b | SAD 9b claim | packages/db repositories/job-repository, datasource/unit-of-work | int | packages/db/test/integration/repositories/job-repository.int.test.ts | EG restart with queued work | planned |
 | REQ-053 | Resume reuses the open step row | M | Execution | PS §6, DM, SAD §9b | SAD 7 steps, 9b resume | packages/engine planner; packages/db repositories/step-repository; apps/worker services/step-service | unit, int, e2e | packages/engine/test/unit/planner/plan-next-step.test.ts, packages/db/test/integration/repositories/step-repository.int.test.ts, test/e2e/kill-resume.test.ts | demo 5 (trace has no duplicate step_seq) | planned |
 | REQ-054 | Error classes and persisted retries | M | Execution | PS §7, SAD §6 retry, §9b | SAD 6 retry, 9b, 10 | packages/engine retry; apps/worker services/attempt-runner, services/step-service; packages/clients http | unit, int, e2e | packages/engine/test/unit/retry/*.test.ts, apps/worker/test/unit/services/attempt-runner.test.ts, test/e2e/flaky-world.test.ts | EG §3 outage and flaky world | planned |
 | REQ-055 | Delay deadline written once | M | Execution | PS §4, SAD §9f | SAD 7 steps.resume_at, 9f | packages/engine executors/delay; apps/worker services/step-service; packages/db repositories/job-repository | unit, e2e | packages/engine/test/unit/executors/*.test.ts, test/e2e/kill-resume.test.ts | demo 5 (delay survives kill) | planned |
 | REQ-056 | Approval pause and decision are atomic | M | Approvals & guardrails | AC §4, D-006, SAD §9d | SAD 9d | apps/worker services/step-service; apps/api services/approval-service; packages/db repositories/approval-repository, job-repository | int, e2e | apps/api/test/integration/routes/approval-routes.int.test.ts, test/e2e/approval-flow.test.ts | smoke [5] | planned |
-| REQ-057 | Step count is one per step_seq | M | Approvals & guardrails | PS §7, DM, SAD §9g | SAD 6 step-cap, 7 runs.steps_executed, 9g; D-entry pending (17) | packages/engine step-cap, planner | unit, e2e | packages/engine/test/unit/step-cap/*.test.ts, test/e2e/runaway.test.ts | smoke [6] | planned |
+| REQ-057 | Step count is one per step_seq | M | Approvals & guardrails | PS §7, DM, SAD §9g | SAD 6 step-cap, 7 runs.steps_executed, 9g; D-023 | packages/engine step-cap, planner | unit, e2e | packages/engine/test/unit/step-cap/*.test.ts, test/e2e/runaway.test.ts | smoke [6] | planned |
 | REQ-058 | Engine step ceiling and reclaim cap | G | Approvals & guardrails | SAD §9g, §17 (proposal) | SAD 7 runs.reclaim_count, 9g, 17 | packages/engine step-cap; packages/db repositories/job-repository, run-repository | unit, int | packages/engine/test/unit/step-cap/*.test.ts, packages/db/test/integration/repositories/job-repository.int.test.ts | none | planned |
 | REQ-059 | Cooperative cancel at the fence | M | Approvals & guardrails | AC §5, SAD §9h | SAD 9b, 9h | apps/api services/run-service; apps/worker services/step-service; packages/db repositories/run-repository | int, e2e | apps/api/test/integration/routes/run-routes.int.test.ts, test/e2e/cancel.test.ts | cancel a running wf_slow_fulfillment run | planned |
 | REQ-060 | Snapshot mismatch on resume | G | Definitions | DM, SAD §9b | SAD 6 planner, 9b resume | packages/engine planner | unit | packages/engine/test/unit/planner/plan-next-step.test.ts | none | planned |
@@ -124,7 +124,7 @@ All 116 ids are planned. Must Have total is 53, which matches what `pnpm req:cov
 | REQ-062 | Template lookup uses own properties only | M | Execution | PS §4, D-008, SAD §6 templates | SAD 6 templates; D-008 | packages/engine templates | unit | packages/engine/test/unit/templates/*.test.ts | PS critical-logic tests | planned |
 | REQ-063 | Lease timing | G | Execution | SAD §10, §17 (proposal) | SAD 10 numbers | apps/worker runner, services/lease-service; packages/db repositories/job-repository | int, drill | apps/worker/test/integration/lease-loss.int.test.ts | PLAYBOOK kill -9 drill (time to reclaim) | planned |
 | REQ-064 | AI provider error classes and deadline | M | AI | tech reqs, D-010, SAD §6 | SAD 6 AiProvider, 9e | packages/clients openai-compatible-provider; packages/engine ai | unit | packages/clients/test/unit/openai-compatible-provider.test.ts, packages/engine/test/unit/ai/*.test.ts | none | planned |
-| REQ-065 | Read committed with guarded writes | M | Execution | PS §6, D-003, SAD §13.1.2 | SAD 9b, 13.1.2; D-entry pending (17) | packages/db datasource/unit-of-work, repositories/job-repository, lease-guard | int | packages/db/test/integration/repositories/job-repository.int.test.ts | PLAYBOOK two-worker test | planned |
+| REQ-065 | Read committed with guarded writes | M | Execution | PS §6, D-003, SAD §13.1.2 | SAD 9b, 13.1.2; D-037 | packages/db datasource/unit-of-work, repositories/job-repository, lease-guard | int | packages/db/test/integration/repositories/job-repository.int.test.ts | PLAYBOOK two-worker test | planned |
 | REQ-066 | Graceful worker drain | G | Execution | SAD §10, §13.1.4 | SAD 10, 13.1.4 | apps/worker runner/shutdown, runner/poll-loop, runner/heartbeat; packages/db repositories/job-repository | int | apps/worker/test/integration/shutdown.int.test.ts | none | planned |
 | REQ-067 | Migrations run before api and worker start | G | Platform | SAD §13.1.6, §17 (proposal) | SAD 13.1.6, 17 | packages/db migrations; compose | int, drill | packages/db/test/integration/migrations.int.test.ts | fresh clone with core docker compose up | planned |
 | REQ-068 | Type-safety lint rules enforced | G | Platform | SAD §13.1.7, CODING_STANDARDS §4 | SAD 13.1.7; CODING_STANDARDS 4, 5 | root ESLint config | lint | none (lint config, CODING_STANDARDS section 4) | CI `pnpm lint` | planned |
@@ -260,6 +260,18 @@ Steps 2 to 4 and 8 need a real model (`AI_PROVIDER=direct`), as the PS says; the
 | D-009 Status set matches the contract | REQ-016, REQ-019, REQ-020, REQ-026, REQ-043, REQ-057, REQ-058, REQ-059 |
 | D-010 One `AiProvider` adapter | REQ-013, REQ-015, REQ-064, REQ-121 |
 | D-011 NL workflow compiler is the first add-on; Prism-lite moves last | REQ-101, REQ-105 to REQ-107, REQ-110 to REQ-117, REQ-120 to REQ-129 |
+| D-012 Retry delays: equal jitter, base 2 s, cap 30 s, five retries | REQ-012, REQ-054, REQ-087 |
+| D-016 Loopback forwarder for seed URLs in compose | REQ-008, REQ-009, REQ-019, REQ-026 (drills in compose) |
+| D-017 `.env.example` AI defaults work with the mock LLM | REQ-013, REQ-015 |
+| D-018 In-process test harness with an injected fake provider | REQ-004, REQ-007, REQ-008, REQ-012, REQ-018, REQ-019, REQ-023, REQ-026, REQ-043, REQ-111 to REQ-115 |
+| D-020 Worker inserts `pending`, decision API decides, cancel closes | REQ-016, REQ-043 |
+| D-021 Approval binds to the most recent gate before the sensitive step | REQ-016, REQ-017, REQ-056 |
+| D-022 One fenced transaction per checkpoint | REQ-008, REQ-009, REQ-026 |
+| D-023 Step cap counts one per `step_seq` | REQ-019 |
+| D-024 `PUT` on a published workflow moves it back to draft | REQ-002, REQ-004 |
+| D-037 READ COMMITTED with explicit locks | REQ-065 |
+| D-038 TypeScript 6.0.3, one exact Node version | all (the scaffolding install) |
+| D-039 Scaffolding conventions (ADR-0001): `packages/contract`, `packages/clients` | REQ-028 to REQ-039, REQ-009, REQ-012, REQ-013, REQ-015, REQ-101 |
 
 ### Open decisions (SAD section 17) and the REQs waiting on them
 
@@ -267,32 +279,22 @@ None of these block planning. They block a REQ from reaching done, and a row mov
 
 | Open decision | REQ ids waiting on it |
 |---|---|
-| Approval binding D-entry | REQ-016, REQ-017, REQ-056 |
-| Refine D-006 (worker inserts pending, cancel closes) | REQ-016, REQ-043 |
 | Status for triggering a draft (400 or 409) | REQ-002, REQ-024 |
 | Wrong vs missing webhook secret (401/403) | REQ-005, REQ-024 |
 | Invalid definition (400 or 422) | REQ-003, REQ-024 |
 | Migration policy | none directly |
-| Editing a published workflow | REQ-002, REQ-004 |
 | Approval status on cancel (`closed`) | REQ-043, REQ-035 |
 | Who ends a rejected run | REQ-016, REQ-031, REQ-033, REQ-043 |
-| Seed URLs hard-code `localhost:9210` | REQ-008, REQ-009, REQ-019, REQ-026 (drills in compose) |
-| `.env.example` AI defaults | REQ-013, REQ-015 |
-| TypeScript version | all (blocks the scaffolding install) |
-| Test harness | REQ-004, REQ-007, REQ-008, REQ-012, REQ-018, REQ-019, REQ-023, REQ-026, REQ-043, REQ-111 to REQ-115 |
 | `/metrics` exposure | REQ-027, REQ-061 |
 | Offline AI happy path | REQ-013, REQ-014, REQ-018 |
-| Retry delays | REQ-012, REQ-054, REQ-087 |
 | Prompt and response retention | REQ-013, REQ-032, REQ-080 |
 | Secret storage | REQ-005, REQ-021, REQ-045 |
 | Schedule triggers at publish | REQ-003, REQ-101 |
 | `output_schema` compile check at publish | REQ-003, REQ-013 |
 | `http_request` host allowlist | none for Must Have |
-| Outbound client placement (`packages/clients` or per-app `src/clients/`) | REQ-009, REQ-012, REQ-013, REQ-015, REQ-101 |
 | Worker metrics port and worker id | REQ-027, REQ-061 |
 | Seeding | REQ-001 |
 | Separate DB roles | none for Must Have (hardening for REQ-017) |
-| Console contract types | REQ-028 to REQ-039 |
 | Console serving | REQ-048 |
 | Console router | REQ-028 to REQ-033 |
 | Console e2e | REQ-023, REQ-033 (whether `test/e2e/console-flow.test.ts` renders the app in a DOM env or drives a browser) |

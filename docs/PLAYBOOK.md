@@ -280,7 +280,7 @@ How code is written (layers, dependency rules, directory layout, TypeScript, err
 - Publish validation is structural only (D-005). It rejects unknown node types, missing required params and dangling `entry`/`next`/`on_true`/`on_false`, each with its own `error.code`. Cycles are accepted, because `wf_runaway` has to publish so the step cap can stop it. A sensitive node with no approval on some path gets a warning, not a rejection; the runtime gate is the real control.
 - The AI node validates output against `output_schema` with Ajv (2020-12). On failure it retries once with the validation errors appended. If that's still invalid, the step fails: not transient, no backoff retries (D-007). The trace shows both attempts.
 - Templates are path lookups only (D-008). Don't add filters, expressions or defaults. Look up each segment with `Object.hasOwn`, in one pass, so no path walks the prototype chain. An unresolvable path fails the step.
-- Run statuses are exactly `queued`, `running`, `waiting_approval`, `succeeded`, `failed`, `cancelled` (D-009). Going over the step cap ends `failed` with `error.code = 'max_steps_exceeded'`, with no retry. The cap counts one per `step_seq`: loop repeats count, retry attempts don't (D-entry pending, SAD section 17). A rejected approval and a cancel both end `cancelled`, with the reason recorded. The smoke test fails on any other status.
+- Run statuses are exactly `queued`, `running`, `waiting_approval`, `succeeded`, `failed`, `cancelled` (D-009). Going over the step cap ends `failed` with `error.code = 'max_steps_exceeded'`, with no retry. The cap counts one per `step_seq`: loop repeats count, retry attempts don't (D-023). A rejected approval and a cancel both end `cancelled`, with the reason recorded. The smoke test fails on any other status.
 
 ### Frontend rules
 Console code rules are in [CODING_STANDARDS.md section 12](CODING_STANDARDS.md#12-frontend-code); the review list is the frontend checklist in section 3.
@@ -509,10 +509,11 @@ Goal: a clone that commits with the right identity and runs the same checks as C
 3. Add your editor and local tool files to `.git/info/exclude` (or your global gitignore).
 4. Copy the env template: `cp .env.example .env`. Leave `AI_PROVIDER=mock`.
 5. Check the pack is intact: `pnpm verify:pack`.
-6. Install and start (planned): `pnpm install`, then `docker compose up -d` once `compose.yaml` is merged. Migrate and seed commands are planned with `packages/db`; there's nothing to run yet. `pnpm run setup` (planned) will do all of this in one step. Write `pnpm run setup`, not `pnpm setup`, because `pnpm setup` is a built-in pnpm command.
+6. Install and start (planned): `pnpm install`, then `docker compose up -d`. Migrate and seed commands are planned with `packages/db`; there's nothing to run yet. `pnpm run setup` (planned) will do all of this in one step. Write `pnpm run setup`, not `pnpm setup`, because `pnpm setup` is a built-in pnpm command.
 
-Planned, each needing George's OK because it adds a file or changes setup:
-- A `.node-version` file and `corepack enable`, so everyone gets the same Node 22 and pnpm 9 from `packageManager`.
+`.node-version` pins Node 22.23.5 (D-038); run `corepack enable` so pnpm comes from `packageManager`.
+
+Planned, needing George's OK because it adds a file or changes setup:
 - `scripts/doctor.sh`: checks Node 22, pnpm, Docker, Python 3.9+, and that ports 5432, 8080, 9001 and 9210 are free.
 - `pnpm run setup` also runs `git config core.hooksPath scripts/hooks`, so nobody forgets step 2.
 

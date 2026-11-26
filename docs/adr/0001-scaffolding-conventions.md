@@ -10,7 +10,7 @@ The workspace scaffolding (M0) sets choices that every later import, build and t
 ## Decision
 1. **Modules.** Every `package.json` has `"type": "module"`. Code is ESM only, compiled with `module` and `moduleResolution` set to `NodeNext` (`tsconfig.base.json`). Relative imports carry the `.js` extension.
 2. **Names.** Each workspace is `@relay/<dir>`: `@relay/api`, `@relay/worker`, `@relay/console`, `@relay/engine`, `@relay/db`, `@relay/contract` and `@relay/clients`. Workspace dependencies use `workspace:*`. Apps are `private`.
-3. **New packages.** `packages/contract` holds the Zod schemas for every request and response body Relay owns, plus the error shape. The api validates with them and generates OpenAPI from them. The console imports their types only (SAD 5.4, option A). `packages/clients` holds outbound HTTP: the mock world client and `OpenAiCompatibleProvider`, on undici with `AbortSignal.timeout`, implementing engine ports. `packages/engine` stays free of I/O.
+3. **New packages.** `packages/contract` holds the Zod schemas for every request and response body Relay owns, plus the error shape. The api validates with them and generates OpenAPI from them. The console imports their types (SAD 5.4); whether it also parses responses at runtime is still open (SAD section 17, console response validation). `packages/clients` holds outbound HTTP: the mock world client and `OpenAiCompatibleProvider`, on undici with `AbortSignal.timeout`, implementing engine ports. `packages/engine` stays free of I/O.
 4. **How packages consume each other.** Each library's `exports` has two conditions:
    - `"@relay/source"` points at `./src/index.ts`. Vitest (`resolve.conditions`), tsx (`--conditions=@relay/source`) and TypeScript (`customConditions`) use it, so dev, tests and typecheck read source with no build step.
    - `"default"` points at `./dist/index.js`, with `types` at `./dist/index.d.ts`. Plain `node` uses it in the image.
@@ -26,7 +26,7 @@ The workspace scaffolding (M0) sets choices that every later import, build and t
 7. **Lint and format.** `eslint.config.js` at the root (flat config: `@eslint/js`, `typescript-eslint` strict type-checked, the import-boundary rules from CODING_STANDARDS §4, and `react-hooks` for the console). `.prettierrc.json` follows `.editorconfig`.
 8. **Runtime.** Node is the exact version in `.node-version` and PROJECT_PROFILE (D-038). pnpm comes from `packageManager` through `corepack enable`.
 9. **Root scripts.** One command each:
-   - `pnpm bootstrap` installs and builds (not `setup`, which is a built-in pnpm command)
+   - `pnpm run setup` installs, starts compose, migrates and seeds (always with `run`: `pnpm setup` is a built-in pnpm command)
    - `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build` do what they say
    - `pnpm ci:local` is the merge gate (D-041)
 

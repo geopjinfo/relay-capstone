@@ -17,5 +17,8 @@
 - [ ] Docs: each new or changed doc was reviewed (PLAYBOOK "Docs: draft to repo"), carries the vetted header with the review date, and is on `scripts/commit-allowlist.txt`
 - [ ] `pnpm ci:local` output pasted below and green (D-041)
 
+## ci:local output
+<!-- Paste the results table from `pnpm ci:local`. -->
+
 ## Decisions
 <!-- D-numbers added or "none" -->
