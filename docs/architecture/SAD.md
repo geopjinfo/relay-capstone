@@ -190,7 +190,7 @@ These are the system-level rules the rest of this doc follows. Code-level princi
 | Constraint | Effect on the design |
 |---|---|
 | Pack contract is fixed | Routes, definition shape, `X-Relay-Secret`, the six run statuses and the error shape come from [API_CONTRACT.md](../../pack/docs/API_CONTRACT.md). `pack/` is never edited |
-| Solo, 4 to 6 weeks part-time | Few services, no framework we'd have to learn mid-build, cut order from the capstone plan |
+| Solo, fixed scope | Few services, no framework we'd have to learn mid-build, cut order from the capstone plan |
 | Node 22 + TypeScript strict, pnpm workspaces | See [PROJECT_PROFILE.md](../../PROJECT_PROFILE.md). Built-ins (`node:crypto`, `node:http`, `--env-file`, `AbortSignal.timeout`) preferred over packages |
 | Postgres 16 only, no broker (D-002) | The queue is a table claimed with `SKIP LOCKED`. Step commit and job state change in one transaction |
 | Offline on mocks | Graded tests never touch the network or a real model. The mock world and mock LLM come from `pack/scripts` |
@@ -413,7 +413,7 @@ Vite's production build emits no inline script, which is what makes `default-src
 | Injection payload text renders as HTML (XSS) | React escaping only, lint ban on `dangerouslySetInnerHTML`, component test with `pay_inject_001` |
 | Token in `sessionStorage` is readable by any script on the page | No third-party scripts, no inline HTML rendering. It's a demo token; real auth is out of scope |
 | Console and api drift on response shapes | Shared contract types (5.4) |
-| UI work eats durability time | Console starts in week 3 per the plan; console polish is one of the first things cut if time runs short |
+| UI work eats durability time | Console starts after the worker loop, in milestone M2 of the PLAYBOOK milestones; console polish is one of the first things cut if scope must shrink |
 | Stale status after a decision | Invalidate on mutation, poll until terminal |
 | The CSP blocks the console's own assets | Check against the built `index.html` before enabling; `/docs` has its own policy |
 | A password manager can't fill the token field | Plain labelled password input, paste allowed (WCAG 3.3.8, 5.6) |
@@ -1235,7 +1235,7 @@ flowchart TB
 
 The dotted line from the worker to `localhost:9210` is the open networking decision below: inside a container, `localhost` is the container itself.
 
-**Demo deploy** (optional, from the plan: Fly.io or Render). Needs the mock world reachable from the worker and `AI_PROVIDER=direct` or `prism`. Not designed yet, and one of the first things cut if time runs short. Deferred; trigger: the real-model demo needs a public URL. Before it ships: the SSRF allowlist (section 11), the `/hooks` rate limit, loopback-only ports replaced by the platform's private network, and the token-strength rule.
+**Demo deploy** (optional, from the plan: Fly.io or Render). Needs the mock world reachable from the worker and `AI_PROVIDER=direct` or `prism`. Not designed yet, and one of the first things cut if scope must shrink. Deferred; trigger: the real-model demo needs a public URL. Before it ships: the SSRF allowlist (section 11), the `/hooks` rate limit, loopback-only ports replaced by the platform's private network, and the token-strength rule.
 
 One thing to settle before api and worker go into compose: `wf_slow_fulfillment` and `wf_runaway` hard-code `http://localhost:9210` in their `http_request` URLs, and `pack/` can't change. Inside a container, `localhost` is the container itself. Options: a loopback forwarder inside each worker container (`127.0.0.1:9210` to `mock-world:9210`, Node's built-in `net`, compose only), sharing the mock world's network namespace, host networking, running the worker on the host, or a documented rewrite of `localhost:9210` to `MOCK_WORLD_URL`. The drafts lean to the forwarder: a shared namespace makes two workers collide on the metrics port and cuts the worker's networking, Postgres included, whenever `mock-world` is recreated. Open, section 17.
 
@@ -1787,7 +1787,7 @@ Versions come from the dependency request for the workspace scaffolding (kept ou
 
 | Package | Version | Purpose | Status |
 |---|---|---|---|
-| react, react-dom | 19.3.1 | UI | requested (week 3) |
+| react, react-dom | 19.3.1 | UI | requested (first used in M2, console) |
 | @types/react | 19.3.3 | Types | requested |
 | @types/react-dom | 19.3.0 | Types | requested |
 | vite | 8.3.8 | Dev server, proxy, build | requested |
@@ -1931,9 +1931,9 @@ Decided in the design; only the D-entry is missing.
 
 | Decision | Options | Lean | Decide by | Status | Graded |
 |---|---|---|---|---|---|
-| Approval binding | Decided in 9d: bound to `(run_id, node_id, gate step_seq)`, most recent gate before the sensitive step. Only the D-entry is pending | Write the D-entry | With the approvals work (week 2) | needs D-entry | yes |
+| Approval binding | Decided in 9d: bound to `(run_id, node_id, gate step_seq)`, most recent gate before the sensitive step. Only the D-entry is pending | Write the D-entry | With the approvals work | needs D-entry | yes |
 | Refine D-006 (who writes approvals) | D-006 says only the decision API writes `approvals`; in the design the worker inserts `pending` and cancel sets `closed` (9d) | New D-entry that supersedes the wording of D-006 | With the approvals work | needs D-entry | yes |
-| Transaction rule wording | "One transaction per step" (can't hold for a side effect, which must commit `dispatching` before the call), or one fenced transaction per checkpoint | One fenced transaction per checkpoint: a side-effect step has a `dispatching` and a result checkpoint, a parking step (`delay`, `approval`) adds a resume checkpoint, each retry adds a `retry_wait` checkpoint, everything else has one (9b, draft D-022) | Worker loop work (week 1) | needs D-entry | yes |
+| Transaction rule wording | "One transaction per step" (can't hold for a side effect, which must commit `dispatching` before the call), or one fenced transaction per checkpoint | One fenced transaction per checkpoint: a side-effect step has a `dispatching` and a result checkpoint, a parking step (`delay`, `approval`) adds a resume checkpoint, each retry adds a `retry_wait` checkpoint, everything else has one (9b, draft D-022) | Worker loop work | needs D-entry | yes |
 | Step-cap counting | One per `step_seq` (loop repeats count, retry attempts and resumes don't), or count every attempt | One per `step_seq` (9g) | Step cap work | needs D-entry | yes |
 | Transaction isolation | READ COMMITTED (the default, set explicitly in `uow.transaction`), or REPEATABLE READ / SERIALIZABLE | READ COMMITTED, with row locks, guarded UPDATEs and unique constraints doing the work (13.1.2); tested by REQ-065 | `packages/db` | needs D-entry | - |
 
@@ -1946,7 +1946,7 @@ Rows a grader's run depends on. Most have a lean and a design; three are still `
 | Status for triggering a draft | 400 or 409 | 409 `workflow_not_published` | Trigger work | proposed | yes |
 | Wrong vs missing webhook secret | 401 for both, or 401 missing / 403 wrong | 401 missing, 403 wrong, distinct codes | Webhook work | proposed | yes |
 | Invalid definition | 400 or 422 | 422 with the validator's code | Publish work | proposed | yes |
-| Editing a published workflow | REQ-002 says published can't be updated, but the EG snapshot check edits and republishes during a paused run | `PUT` on a published workflow either 409s or moves it back to draft; pick one and test REQ-004 with it. Drafted as D-024, leaning to moving it back to draft, which also makes webhook secret rotation possible (13.1.7) | Week 1 | open | yes |
+| Editing a published workflow | REQ-002 says published can't be updated, but the EG snapshot check edits and republishes during a paused run | `PUT` on a published workflow either 409s or moves it back to draft; pick one and test REQ-004 with it. Drafted as D-024, leaning to moving it back to draft, which also makes webhook secret rotation possible (13.1.7) | Publish work | open | yes |
 | Who ends a rejected run | api directly (section 9d) or worker on next claim | api directly | Approvals work | proposed | yes |
 | Seed URLs hard-code `localhost:9210` | Loopback forwarder in the worker container, shared network namespace, host networking, worker on host, or a documented rewrite to `MOCK_WORLD_URL` | Not decided. Lean: the loopback forwarder (13 deployment view) | Before api/worker go in compose | open | yes |
 | `.env.example` AI defaults | `AI_MODEL=mock-model` gets a 404 (the mock serves only `alpha-small` / `alpha-large`), and the empty `AI_API_KEY` gets a 401 | `AI_MODEL=alpha-small` and a non-empty placeholder key (`mock-key`) | Scaffolding PR | proposed | yes |
@@ -1983,7 +1983,7 @@ Not graded. Each has a lean or is waiting on George.
 | Separate DB roles | One role, or api and worker roles with limited grants | Not decided | `packages/db` | open | - |
 | Console contract types | `packages/contract`, generated OpenAPI types, hand-written | `packages/contract` (5.4) | Before console work | proposed | - |
 | Console router | Hash router, or a library | Hash router | Console work | proposed | - |
-| Console e2e | Playwright, or API e2e plus demo checklist | Decide when console exists | Week 3 | open | - |
+| Console e2e | Playwright, or API e2e plus demo checklist | Decide when console exists | Console work | open | - |
 | Outbound client placement | `packages/clients` shared by worker and api, or a `src/clients/` folder per app | `packages/clients` ([CODING_STANDARDS.md 1.2](../CODING_STANDARDS.md#12-per-module)). PROJECT_PROFILE.md's layout table gets a row once decided | Scaffolding PR | proposed | - |
 | NL compiler location, Prism-lite location and storage | See [addons.md](addons.md) | | After v1.0 | open | - |
 | Engine-wide step ceiling | None, or a config ceiling applied as `min(limits.max_steps, ceiling)` | Proposal: add it; value not decided, far above the seeds' largest cap (50) | Step cap work | proposed | - |
@@ -2028,7 +2028,7 @@ Not graded. Each has a lean or is waiting on George.
 | Webhook secret rotation | Edit and republish on the same id (needs D-024 B), a new workflow with a new URL, or a separate secret column | Follows D-024: under B, edit plus republish on the same id, URL unchanged. A new workflow changes the URL, so it isn't rotation. A column would need its own D-entry (13.1.7) | After v1.0 | open | - |
 | Role model | One token, or the role matrix in 13.1.7 | One token for v1.0; matrix designed for the Good To Have split | After v1.0 | proposed | - |
 | Compose baseline | Today's compose, or loopback ports, pinned images, Jaeger v2, mock healthchecks and json-file log rotation | Adopt (section 13, REQ-091) | Before api and worker go in compose | proposed | - |
-| Second crash-window drill | Manual timing, or a test-only entrypoint that kills after the Nth call | Test-only entrypoint under `test/harness/` (section 13, REQ-086) | Worker work (week 2) | proposed | - |
+| Second crash-window drill | Manual timing, or a test-only entrypoint that kills after the Nth call | Test-only entrypoint under `test/harness/` (section 13, REQ-086) | Worker work | proposed | - |
 | Test database strategy | Migrate per file, or one template database cloned per file | Template clone (section 13, test strategy) | `packages/db` | proposed | - |
 | Property-based tests | Table cases, or `fast-check` | `fast-check`, needs approval (section 13) | Engine work | proposed | - |
 | Coverage floor | None, global, or engine only | `packages/engine` only, 90% lines and branches (section 13) | Engine work | proposed | - |
@@ -2052,7 +2052,7 @@ This is the risk register. Owner is George for every row (solo project). Likelih
 | Mock world checks its key cache before execute and stores after | Low | Medium: a timeout retry can resend the same key while the first request is still in flight, and both execute | Backoff longer than typical mock latency, abort on timeout and lease loss, documented as a limitation of the provided mock, measured by the duplication check (section 10) | A non-replayed duplicate in the flaky-world drill | accepted |
 | Seed `localhost:9210` URLs inside containers | High | High: the drill fails in compose | Decide the networking option before compose gets api and worker (section 17) | api and worker added to compose | open |
 | Mock LLM can't produce JSON | Certain | Medium: no offline AI happy path over HTTP | `FakeAiProvider` for those tests; real model for the demo | - | accepted |
-| No access to a real model on demo day | Medium | High: demo scenes 2 to 4 and 8 can't run live | Pre-recorded take plus the offline test output ([docs/DEMO.md](../DEMO.md)); a second provider configured as a spare | Real-model key not working a week before the video | open |
+| No access to a real model on demo day | Medium | High: demo scenes 2 to 4 and 8 can't run live | Pre-recorded take plus the offline test output ([docs/DEMO.md](../DEMO.md)); a second provider configured as a spare | Real-model key not working at the M3 dry-run video | open |
 | AI step re-run after a crash | Medium | Low: tokens counted twice for that step | Documented; cost is small at demo scale | - | accepted |
 | Retry budget shorter than an outage | High with today's numbers | High: the `mode: down` drill ends `failed` instead of completing | Size delays with the rule in section 10, consider equal jitter for a floor, measure in EXPERIMENTS.md. Waits are persisted, so a longer budget costs no lease time | The outage drill fails once | open |
 | Two retry layers multiply upstream calls | Low | Medium: one AI step could fan out to dozens of model calls if Prism-lite also retried | Only Relay retries; Prism-lite makes one pass (addons.md section 3) | - | watching |
@@ -2069,8 +2069,8 @@ This is the risk register. Owner is George for every row (solo project). Likelih
 | Jaeger v1 image is out of support | Certain | Low: tracing is optional and local, but the image gets no security fixes | Jaeger v2 image proposal (section 13) | Approval of the compose baseline | open |
 | Compose ports open on every interface | Certain today | Medium: Postgres with password `relay` reachable from the local network | Bind to `127.0.0.1` (section 13) | Approval of the compose baseline | open |
 | Add-ons eat graded time | Medium | High: missed Must Haves | v1.0 gate first, D-011 cut order, flags and profiles | Gate date slips | watching |
-| Console work eats durability time | Medium | High | Console after the worker loop (PLAYBOOK schedule); console polish is cut first (5.10) | Durability drills not green by the end of week 2 | watching |
-| Dependencies not approved yet | High | High: scaffolding blocked | Section 15 is the full list for George to approve in one pass | Still unapproved when week 1 starts | open |
+| Console work eats durability time | Medium | High | Console after the worker loop (PLAYBOOK milestones: console is M2, after M1); console polish is cut first (5.10) | Console work starting before the M1 kill -9 and two-worker drills are green | watching |
+| Dependencies not approved yet | High | High: scaffolding blocked | Section 15 is the full list for George to approve in one pass | Still unapproved when the M0 decisions are written and scaffolding is next | open |
 | TypeScript 5 vs 6 not settled | High | Medium: the install can't start | George settles it; then fix whichever doc is wrong (section 17) | First install | open |
 
 ### Deferred designs and their triggers

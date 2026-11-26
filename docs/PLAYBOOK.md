@@ -20,22 +20,24 @@ This doc is about process. Facts, reasons and requirements live elsewhere, and t
 | [SAD.md section 18](architecture/SAD.md#18-risks-and-known-limitations) | The risk register: likelihood, impact, mitigation, trigger, status. Also what's deferred and what we deliberately don't build | This doc doesn't keep its own risk list. Add a risk there in the PR that finds it |
 | [pack/](../pack/) | The fixed contract and provided scripts | Never edited. It wins over every other doc |
 
-**Where the repo is today.** It has docs, scripts and the PR template only. `apps/*` and `packages/*` are empty `src` folders, so anything below that describes code is how it will be built, not how it already is. A few things this doc cites live on branches that aren't merged yet: CI (`.github/workflows/ci.yml` on `feature/ci`), `compose.yaml` (on `feature/compose-core`), and D-011 plus the REQ-101 criteria (on `feature/addon-priority`). The `v1.0-graded` gate comes from the capstone plan; its checklist is in section 11 and the schedule is below.
+**Where the repo is today.** It has docs, scripts and the PR template only. `apps/*` and `packages/*` are empty `src` folders, so anything below that describes code is how it will be built, not how it already is. A few things this doc cites live on branches that aren't merged yet: CI (`.github/workflows/ci.yml` on `feature/ci`), `compose.yaml` (on `feature/compose-core`), and D-011 plus the REQ-101 criteria (on `feature/addon-priority`). The `v1.0-graded` gate comes from the capstone plan; its checklist is in section 11 and the milestones are below.
 
-### Schedule and cut order
+### Milestones and cut order
 
-The week plan, carried over from the capstone plan and brought in line with D-007, D-011 and the SAD. Dates aren't set in the repo; George writes the gate date here when he fixes it. Sizes are S (hours), M (about a day), L (several days).
+The plan is a sequence of milestones, carried over from the capstone plan and brought in line with D-007, D-011 and the SAD. Each milestone is a gate defined by scope, not by a date: it closes when its "Done when" holds, and the next one builds on it. Nothing is bound to a calendar. Sizes are relative effort (S smaller than M smaller than L), not time.
 
-| Week | Work | Size | Done when |
+| Milestone | Work | Size | Done when |
 |---|---|---|---|
-| 1 | Definitions, draft to publish, structural validation, per-run snapshots, webhook and manual triggers, template resolver, worker loop skeleton | L | A published seed run is created with its snapshot |
-| 2 (riskiest) | `SKIP LOCKED` queue, leases and fencing, checkpoints, `http_request`/`condition`/`delay`/`notify`, idempotency by `step_seq`, approval and gate, step cap, kill -9 and second crash-window drills, two-worker test | L | `wf_runaway` stops at its cap; kill-and-resume shows 0 duplicates |
-| 3 | `ai` node with Ajv and one repair (D-007), fake provider modes, token accounting, injection tests, approval edge cases, console, logs, metrics, tracing | L | Every graded behaviour can be demoed |
-| 4, first half | **Gate: tag `v1.0-graded`** once the section 11 readiness checklist passes: smoke run, verification report with a live duplication check, README, dry-run video | M | Nothing changes engine semantics after this without the full suite and drills |
-| 4, second half and 5 | Add-ons in D-011 order: support-triage corpus, NL compiler with its eval, Prism-lite | L | Each add-on's own Done when in [addons.md](architecture/addons.md) |
-| 6 | Graded deliverables only: README, verification report, video in the brief's order ([docs/DEMO.md](DEMO.md)) | M | Fresh-clone setup works in under 15 minutes |
+| M0 Foundations | Dependency list approved, the D-entries that gate scaffolding written, workspace scaffolding, CI, core compose | M | The workspace is scaffolded on approved, pinned dependencies and CI runs on it |
+| M1 Durable core (riskiest) | `packages/db`, `packages/engine` and the worker loop: definitions, structural validation, per-run snapshots, template resolver, `SKIP LOCKED` claim, leases and fencing, checkpoints, `http_request`/`condition`/`delay`/`notify`, persisted retries, idempotency by `step_seq`, approval and gate, step cap, cooperative cancel, `ai` node with Ajv and one repair (D-007), fake provider modes, token accounting, injection tests, kill -9 harness and two-worker test | L | `wf_runaway` stops at its cap; kill-and-resume shows 0 duplicates |
+| M2 API and console | Contract routes, auth, draft to publish, webhook and manual triggers, approval decisions and edge cases, cancel, run history, api and worker in compose, console, logs, metrics, tracing | L | Every graded behaviour can be demoed |
+| M3 **Gate: tag `v1.0-graded`** | The section 11 readiness checklist: every Must Have has a test, smoke run, kill -9 and second crash-window drills, verification report with a live duplication check, README, DEMO.md, dry-run video. George creates the tag | M | Nothing changes engine semantics after this without the full suite and drills |
+| M4 Add-ons in D-011 order | Support-triage corpus, then the NL compiler with its eval, then Prism-lite | L | Each add-on's own Done when in [addons.md](architecture/addons.md) |
+| M5 Graded deliverables | Graded deliverables only: video in the brief's order ([docs/DEMO.md](DEMO.md)), final verification report and README | M | Fresh-clone setup works in under 15 minutes |
 
-Cut order if time runs short, first cut first: Prism-lite, then the NL compiler (D-011), then console polish ([SAD.md 5.10](architecture/SAD.md#510-console-risks)), then the demo deploy. Durability work and the graded deliverables are never cut. With only 4 weeks, the gate moves to the end of week 3, deliverables take week 4, and the only add-on is the triage corpus on the mock.
+Order is by dependency. M1 needs M0's scaffolding; M2's routes and console sit on M1's repositories and engine; M3 grades what M1 and M2 built. M4 and M5 both start from the M3 tag. M5 doesn't wait on M4, because add-ons can be cut; record the final video once M4 has landed or been cut.
+
+Cut order if scope must shrink, first cut first: Prism-lite, then the NL compiler (D-011), then console polish ([SAD.md 5.10](architecture/SAD.md#510-console-risks)), then the demo deploy. Durability work and the graded deliverables are never cut. If scope must shrink further, M4 keeps only the triage corpus on the mock.
 
 ### Commands that work today
 
@@ -123,7 +125,7 @@ Who reviews depends on what the change touches. Durability bugs don't show up in
 | Add-ons: `examples/support-triage`, `test/adversarial`, NL compiler, Prism-lite | Self-review against the checklist. A separate reviewer when it touches `AiProvider`, Prism-lite budgets or the reservation SQL, or anything on the request path of the api or worker. George reads the Prism-lite reservation and settle SQL by hand |
 | Docs only | Self-review |
 
-The separate reviewer is someone other than the builder, or a second review pass done fresh, that reads only the diff (`git diff main...HEAD`), the REQ entries it claims to cover, and the checklist. "Fresh" means at least the next day, from the diff alone, without the branch's notes or the plan open. They don't get the builder's reasoning or a walkthrough. If the diff doesn't make sense without one, that's a finding. George assigns the reviewer and is always the final reviewer.
+The separate reviewer is someone other than the builder, or a second review pass done fresh, that reads only the diff (`git diff main...HEAD`), the REQ entries it claims to cover, and the checklist. "Fresh" means a separate pass started after the build is finished, from the diff alone, without the branch's notes or the plan open. They don't get the builder's reasoning or a walkthrough. If the diff doesn't make sense without one, that's a finding. George assigns the reviewer and is always the final reviewer.
 
 ### Reviewer checklist, in this order
 1. Correctness: does it meet each acceptance criterion? Trace one real input through it, for example a `pack/data/sample_payloads.jsonl` entry.

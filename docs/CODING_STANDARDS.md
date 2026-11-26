@@ -198,7 +198,7 @@ Applied to Relay. Each has one example and one don't.
 | Least privilege | The console holds no secret; only the worker (and the api when the compiler is on) gets `AI_API_KEY` | Pass the whole config object to a client that needs two fields |
 | YAGNI | One worker loop, one AI client, hand-written Kysely table types, no plugin system for executors beyond the registry | Generic base repository, a DI container, an internal event bus, a repository per table "for symmetry" |
 
-What we deliberately won't abstract in a 4 to 6 week solo build: database engines (Postgres only, D-002), queue backends, HTTP frameworks, auth providers, multi-tenancy, and more than one AI wire format. If one of these becomes real, it's a D-entry first.
+What we deliberately won't abstract in a solo build with a fixed scope: database engines (Postgres only, D-002), queue backends, HTTP frameworks, auth providers, multi-tenancy, and more than one AI wire format. If one of these becomes real, it's a D-entry first.
 
 ## 3. Design patterns
 
