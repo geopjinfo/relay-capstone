@@ -119,7 +119,7 @@ Who reviews depends on what the change touches. Durability bugs don't show up in
 | Area | Review |
 |---|---|
 | `packages/engine`, `packages/db`, `apps/worker`, approvals, idempotency, webhooks, secrets | A separate reviewer reads the diff cold, plus George reads every SQL statement and every lock or lease change by hand |
-| `packages/clients` (proposed): mock world and AI provider clients | A separate reviewer, because these carry the `Idempotency-Key` header and every outbound timeout. George reads any change to how the key or the timeout is set |
+| `packages/clients`: mock world and AI provider clients | A separate reviewer, because these carry the `Idempotency-Key` header and every outbound timeout. George reads any change to how the key or the timeout is set |
 | `apps/api`, tests | Self-review against the checklist below. Over about 200 changed lines, add a separate reviewer |
 | `apps/console` | Self-review against the checklist below plus the frontend checklist. A separate reviewer when it's over about 200 changed lines, or touches token handling, the API client's auth or 401 path, or the approve, reject or cancel actions |
 | Add-ons: `examples/support-triage`, `test/adversarial`, NL compiler, Prism-lite | Self-review against the checklist. A separate reviewer when it touches `AiProvider`, Prism-lite budgets or the reservation SQL, or anything on the request path of the api or worker. George reads the Prism-lite reservation and settle SQL by hand |
@@ -253,7 +253,7 @@ The console is tested like the backend, with the same REQ-id naming: `REQ-016: d
 | Component | Every page in its loading, empty, error and data states; approve, reject and cancel hit the right endpoint and handle 409; a seed secret never in the DOM; `pay_inject_001` text rendered inert | Vitest plus Testing Library and a DOM env, with a fake `fetch` injected into the client |
 | End to end | Against the compose stack, with the api serving the console build: trigger `wf_expense_approval` with $250, approve, see `succeeded`; reject one, see `cancelled`; cancel a delayed `wf_slow_fulfillment` run | Playwright is the candidate. Until it's decided, the same flow runs at the API level in `test/e2e` plus the demo checklist |
 
-Testing Library, the DOM env and Playwright are candidates, not requested yet ([SAD.md section 15](architecture/SAD.md#15-technology-and-dependencies-full-scope)). Adding them goes through section 11.
+Testing Library, jsdom and axe-core are approved ([SAD.md section 15](architecture/SAD.md#15-technology-and-dependencies-full-scope), D-040). Playwright isn't requested; adding it goes through section 11.
 
 ### Add-on tests
 Add-on tests follow the offline rule like everything else. Details per add-on are in [addons.md](architecture/addons.md).

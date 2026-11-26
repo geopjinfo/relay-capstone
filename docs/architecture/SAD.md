@@ -208,7 +208,7 @@ flowchart TB
     worker[apps/worker<br/>claim, lease, run loop]
     engine[[packages/engine<br/>library]]
     db[[packages/db<br/>library: SQL, migrations]]
-    clients[[packages/clients<br/>library, proposed: undici clients]]
+    clients[[packages/clients<br/>library: undici clients]]
   end
   pg[(Postgres 16<br/>store + queue)]
   world[Mock world :9210]
@@ -229,7 +229,7 @@ flowchart TB
   worker -.-> jaeger
 ```
 
-This diagram is the C4 container view (level 2). `packages/engine`, `packages/db` and the proposed `packages/clients` are libraries, not processes. The api uses the engine only for publish validation and catalog lookups; the worker uses it to plan steps and run executors. `packages/clients` (mock world client, `OpenAiCompatibleProvider`) is a proposal pending George (section 17); the alternative is a `src/clients/` folder per app.
+This diagram is the C4 container view (level 2). `packages/engine`, `packages/db` and `packages/clients` are libraries, not processes. The api uses the engine only for publish validation and catalog lookups; the worker uses it to plan steps and run executors. `packages/clients` (mock world client, `OpenAiCompatibleProvider`) is a proposal pending George (section 17); the alternative is a `src/clients/` folder per app.
 
 | Container | Responsibilities | Must never |
 |---|---|---|
@@ -237,7 +237,7 @@ This diagram is the C4 container view (level 2). `packages/engine`, `packages/db
 | `apps/worker` | Claim jobs, hold and heartbeat leases, rebuild run state from the database, call the engine for each step, commit checkpoints, expose `/metrics` | Serve the public API. Change an approval's status. Ack a job before its step commits |
 | `apps/console` | Workflow list, run history, run detail with trace, pending approvals, cancel. Section 5 | Talk to anything but `apps/api`. Hold a database URL or any server secret |
 | `packages/engine` | Definition parsing, publish validation, run state machine, template resolver, node executors, approval gate, step cap, ports (`AiProvider`, `SideEffectClient`, `Clock`), retry policy, key builder | Run an HTTP server. Contain SQL. Do I/O or import a client. Read `process.env` (config is passed in) |
-| `packages/clients` (proposed) | Outbound HTTP: mock world client and `OpenAiCompatibleProvider`, each with a timeout and `AbortSignal`, implementing engine ports | Know about runs or approvals. Be called inside an open transaction |
+| `packages/clients` | Outbound HTTP: mock world client and `OpenAiCompatibleProvider`, each with a timeout and `AbortSignal`, implementing engine ports | Know about runs or approvals. Be called inside an open transaction |
 | `packages/db` | Migrations (node-pg-migrate, plain SQL), Kysely types, repositories (including the claim and fenced checkpoint statements), the pool and unit of work, seed loader. Transactions are opened by api and worker services through the unit of work | Hold business rules beyond constraints. Be bypassed: it's the only place SQL lives |
 | Postgres 16 | Workflows, runs with snapshots, steps, approvals, jobs | Be reached by anything except `packages/db` |
 | Mock world | Email, chat, orders, refunds, shipments; idempotency replay; ledger; failure injection | (Provided, `pack/scripts/mock_world.py`) |
@@ -367,7 +367,7 @@ Kept minimal. The error boundary and a `window` `unhandledrejection` handler log
 
 | Level | What | Tooling |
 |---|---|---|
-| Unit | `apiFetch` error parsing and 401 handling, the hash router, formatting helpers | Vitest (requested) |
+| Unit | `apiFetch` error parsing and 401 handling, the hash router, formatting helpers | Vitest |
 | Component | Each page renders loading, empty, error and data states; approve/reject/cancel call the right endpoint and handle 409; secret never rendered; injection text rendered inert | Vitest + Testing Library + a DOM env (gaps, section 15). API faked by injecting a fake `fetch` into the client; MSW is a candidate but not needed |
 | E2E | Against the compose stack: trigger `wf_expense_approval` with $250, see it pending, approve, see `succeeded`; reject one and see `cancelled`; cancel a delayed `wf_slow_fulfillment` run | Playwright is the candidate (gap). Without it, the same flow is covered at the API level in `test/e2e` and by the demo checklist |
 
