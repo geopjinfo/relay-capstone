@@ -6,8 +6,12 @@
 .editorconfig
 .env.example
 .gitignore
+.gitattributes
+.npmrc
+LICENSE
 .github/pull_request_template.md
 .github/workflows/*.yml
+.github/dependabot.yml
 package.json
 pnpm-lock.yaml
 pnpm-workspace.yaml
@@ -15,6 +19,7 @@ tsconfig.base.json
 tsconfig.json
 eslint.config.*
 prettier.config.*
+.prettierrc*
 .prettierignore
 vitest.config.*
 vitest.workspace.*
