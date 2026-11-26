@@ -444,7 +444,7 @@ Only product files and reviewed docs go in the repo. A doc takes four stages:
 |---|---|---|
 | 1. Draft | The project's shared folder (drafts or research), never the repo | It has a goal and sources |
 | 2. Review copy | The project's shared folder, as a review copy | Process notes stripped: nothing on how it was written, no shared-folder paths |
-| 3. Review | Same copy; the review notes stay in the shared folder | Per the section 3 table: self-review by default, against the reviewer checklist with item 10 (docs and hygiene) as the core. A separate cold reviewer when the doc changes engine, db, worker, approval, idempotency, webhook or secrets behaviour, or the change is over about 200 lines. No open blockers |
+| 3. Review | Same copy; the review notes stay in the shared folder | Per the section 3 table: self-review against the reviewer checklist, with item 10 (docs and hygiene) as the core. Proposal, pending George: a separate cold reviewer when the doc changes engine, db, worker, approval, idempotency, webhook or secrets behaviour, or the change is over about 200 lines. No open blockers |
 | 4. Promote | A `feature/docs-<topic>` PR adds it at its path with a CHANGELOG line | Hygiene check passes; George merges |
 
 Review notes never move into the repo. Only the doc's decisions and their reasons do.
