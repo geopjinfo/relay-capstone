@@ -262,7 +262,7 @@ Add-on tests follow the offline rule like everything else. Details per add-on ar
 - NL compiler and Prism-lite unit and integration tests run in `pnpm test` on fakes, Testcontainers and the pack mock providers (Prism-lite failover drives the alpha and beta mocks through `/admin/config`). The Prism-lite reservation test fires 50 parallel requests and checks the budget is never over-admitted.
 - Real-model eval (`AI_PROVIDER=direct`, pinned model, temperature 0) and `pnpm eval:nl` run on demand by hand, never in CI. Record each result in [EXPERIMENTS.md](../EXPERIMENTS.md) with date, model id, numbers and units. Accuracy is measured, never asserted in a test.
 - **"CI with add-ons absent"** means no add-on service is started (no `--profile addons`) and `NL_COMPILER_ENABLED` and `AI_PROVIDER` keep their defaults. Add-on tests on fakes still run in `pnpm test`; they need no add-on service.
-- **The graded suite** is every test except the add-on ones: files under `packages/nl-compiler/`, `apps/prism-lite/` and `examples/`, `test/adversarial/support-triage.test.ts`, `test/adversarial/triage-corpus.test.ts`, and the api's `compile-*` tests ([traceability.md](traceability.md) rows REQ-101 to REQ-129). The exclude list lives in one place, the root Vitest config, and a planned `pnpm test:graded` runs the suite with it; adding the script lands with scaffolding. The graded gate and injection tests (`gate-bypass.test.ts`, `injection.test.ts`) stay in it. REQ-127's "same results with it on or off" is checked by running `pnpm test:graded` once with `NL_COMPILER_ENABLED=true` and `--profile addons` up; that check is manual until George approves it as a CI job.
+- **The graded suite** is every test except the add-on ones: the tests that carry an add-on REQ: REQ-101 (the NL compiler), REQ-105 to REQ-107, REQ-110 to REQ-117 and REQ-120 to REQ-129 (priority A). In [traceability.md](traceability.md) those are the files under `packages/nl-compiler/`, `apps/prism-lite/` and `examples/`, `test/adversarial/support-triage.test.ts`, `test/adversarial/triage-corpus.test.ts`, and the api's `compile-*` tests. REQ-102, REQ-103 and REQ-104 aren't add-ons: their tests (step cap, two workers, lease loss) stay in the graded suite. The exclude list lives in one place, the root Vitest config, and a planned `pnpm test:graded` runs the suite with it; adding the script lands with scaffolding. The graded gate and injection tests (`gate-bypass.test.ts`, `injection.test.ts`) stay in it. REQ-127's "same results with it on or off" is checked by running `pnpm test:graded` once with `NL_COMPILER_ENABLED=true` and `--profile addons` up; that check is manual until George approves it as a CI job.
 
 ### Flaky tests
 Fix it or report it. **Never skip a test**, raise a timeout to hide it, or loosen an assertion to get green. In this engine a flaky test is usually a real race, and the race is the bug. If you can't fix it in the current task, open a `fix/<topic>` task with the seed and the failing output.
@@ -444,7 +444,7 @@ Only product files and reviewed docs go in the repo. A doc takes four stages:
 |---|---|---|
 | 1. Draft | The project's shared folder (drafts or research), never the repo | It has a goal and sources |
 | 2. Review copy | The project's shared folder, as a review copy | Process notes stripped: nothing on how it was written, no shared-folder paths |
-| 3. Cold review | Same copy; the review notes stay in the shared folder | A reviewer read it cold against the section 3 checklist; no open blockers |
+| 3. Review | Same copy; the review notes stay in the shared folder | Per the section 3 table: self-review by default, against the reviewer checklist with item 10 (docs and hygiene) as the core. A separate cold reviewer when the doc changes engine, db, worker, approval, idempotency, webhook or secrets behaviour, or the change is over about 200 lines. No open blockers |
 | 4. Promote | A `feature/docs-<topic>` PR adds it at its path with a CHANGELOG line | Hygiene check passes; George merges |
 
 Review notes never move into the repo. Only the doc's decisions and their reasons do.
@@ -479,7 +479,7 @@ The test items apply in full once the workspace scaffolding lands. Until then, t
 - [ ] Review done per section 3, no open blockers or should-fixes
 - [ ] `git status --short --untracked-files=all` and `git diff --cached` checked; `scripts/hygiene-check.sh` passes
 - [ ] `.gitignore` still generic: no personal or local tool entries (section 12)
-- [ ] Every secret in the diff is a placeholder (`change-me` or an empty value, as in `.env.example`), never a real one
+- [ ] Every secret in the diff is a placeholder (`change-me` or an empty value, as in `.env.example`) or a fixed fixture value from `pack/` (the seed webhook secrets), never a real one
 - [ ] No user file, tracked or untracked, deleted or moved to make a check pass
 - [ ] Under about 400 changed lines, one concern
 

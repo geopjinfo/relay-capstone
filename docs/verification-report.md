@@ -64,7 +64,7 @@ TODO(REQ-009): link the drill output that shows a replay for each side effect.
 | Drill | Result | Recorded in |
 |---|---|---|
 | Mock world `mode: down` mid-run, then restore | TODO(REQ-012): outage length, whether runs completed | EXPERIMENTS.md |
-| Mock world `fail_rate: 0.3` | TODO(REQ-012): completion ratio, duplicates (must be 0). Replays may be 0, because injected failures come before the mock's key cache; EG §3's "the ledger shows replays, not duplicates" is met by the kill drills above | EXPERIMENTS.md |
+| Mock world `fail_rate: 0.3` | TODO(REQ-012): completion ratio, duplicates (must be 0). Replays may be 0, because injected failures come before the mock's key cache; EG §3's "the ledger shows replays, not duplicates" is met by the second crash-window rows above (REQ-086); the delay kill expects 0 replays | EXPERIMENTS.md |
 | Two-worker test | TODO(REQ-104): runs, terminal count, duplicate step rows, `duplication_check.py` exit code, fence rejections | here |
 | Step cap on `wf_runaway` | TODO(REQ-019): time to `failed`, error message | here |
 | Schema enforcement, both attempts in the trace | TODO(REQ-013): the step's two attempts | here |
