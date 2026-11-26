@@ -1,3 +1,4 @@
+<!-- doc: vetted 2026-11-26 -->
 # Relay software architecture
 
 This is how Relay will be built: the processes, the modules inside them, the tables, the crash windows and why each one is safe. **Nothing here is built yet.** The repo has docs, scripts, a PR template and empty `src` folders under `apps/*` and `packages/*`. Read every "does" below as "will do". Code sketches are planned interfaces, not copies of real files.

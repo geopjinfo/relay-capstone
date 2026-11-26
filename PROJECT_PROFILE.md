@@ -1,3 +1,4 @@
+<!-- doc: vetted 2026-11-26 -->
 # Project profile
 
 Single source for stack, commands, paths and owners. Other docs link here instead of repeating these.

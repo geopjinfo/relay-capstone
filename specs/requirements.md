@@ -1,3 +1,4 @@
+<!-- doc: vetted 2026-11-26 -->
 # Requirements
 
 Each requirement has an id, a source, and acceptance criteria. Tests name the id they cover (`it('REQ-012: …')`). `pnpm req:coverage` lists ids with no test.

@@ -1,3 +1,4 @@
+<!-- doc: vetted 2026-11-26 -->
 # ADR-0001: Scaffolding conventions
 
 - **Status:** Accepted

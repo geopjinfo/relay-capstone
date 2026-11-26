@@ -1,3 +1,4 @@
+<!-- doc: vetted 2026-11-26 -->
 # ADR-NNNN: Title
 
 - **Status:** Proposed | Accepted | Superseded by ADR-NNNN

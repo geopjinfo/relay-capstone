@@ -1,3 +1,4 @@
+<!-- doc: vetted 2026-11-26 -->
 # Relay coding standards
 
 This is the one place for how code is written in Relay: which layer a file belongs to, what it may import, how errors, validation, I/O, config, logging and tests look in code. Process (review, drills, Definition of Done) is in [PLAYBOOK.md](PLAYBOOK.md). How the parts fit is in [SAD.md](architecture/SAD.md). Stack and commands are in [PROJECT_PROFILE.md](../PROJECT_PROFILE.md).

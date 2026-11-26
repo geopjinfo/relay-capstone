@@ -1,3 +1,4 @@
+<!-- doc: vetted 2026-11-26 -->
 # Changelog
 
 All notable changes are listed here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [SemVer](https://semver.org/).
@@ -19,6 +20,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI on pull requests and main: lint, typecheck, test, REQ coverage, hygiene check and a gitleaks secret scan. Lint, typecheck and test start passing once the workspace scaffolding lands.
 
 ### Changed
+- The hygiene check now enforces a commit path allowlist (`scripts/commit-allowlist.txt`), a vetted header on every committed doc, a content scan of staged files read from the index, and a read-only `pack/` (D-042). The commit-message check catches more trailer and footer forms. `pnpm ci:local` runs the CI steps on a clean checkout (D-041).
 - SAD section 13 is now the one env schema: every variable with its Zod type, default, where it's required, which process reads it and its compose value. `.env.example` is for host runs and lists every variable, with D-012 retries (`HTTP_MAX_RETRIES=5`, new `RETRY_BASE_MS` and `RETRY_CAP_MS`) and D-017 AI defaults. Retry counts and jitter wording follow D-012, and the seed URLs follow D-016.
 - Dependency list approved and pinned to exact versions in SAD section 15: TypeScript 6.0.3 and Node 22.23.5, undici moved from `packages/engine` to `packages/clients`, new `packages/contract` and `apps/worker` rows, and the coverage, property-test, console test, lint and static-serving packages; PROJECT_PROFILE.md stack versions to match.
 

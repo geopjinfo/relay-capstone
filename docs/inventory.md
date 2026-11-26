@@ -1,3 +1,4 @@
+<!-- doc: vetted 2026-11-26 -->
 # Starter pack inventory
 
 Read from `airtribe-projects/relay-capstone` at `fe30f4a` (2026-07-04).

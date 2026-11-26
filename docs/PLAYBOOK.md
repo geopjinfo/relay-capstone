@@ -1,3 +1,4 @@
+<!-- doc: vetted 2026-11-26 -->
 # Relay engineering playbook
 
 How we work in this repo day to day: how a change goes from idea to `main`, what gets reviewed and by whom, how we test, and the rules that keep the engine durable. If a rule here isn't obvious, it has a one-line reason next to it. If you think a rule is wrong, propose a D-entry instead of quietly ignoring it.
@@ -445,13 +446,20 @@ Only product files and reviewed docs go in the repo. A doc takes four stages:
 | 1. Draft | The project's shared folder (drafts or research), never the repo | It has a goal and sources |
 | 2. Review copy | The project's shared folder, as a review copy | Process notes stripped: nothing on how it was written, no shared-folder paths |
 | 3. Review | Same copy; the review notes stay in the shared folder | Per the section 3 table: self-review against the reviewer checklist, with item 10 (docs and hygiene) as the core. Proposal, pending George: a separate cold reviewer when the doc changes engine, db, worker, approval, idempotency, webhook or secrets behaviour, or the change is over about 200 lines. No open blockers |
-| 4. Promote | A `feature/docs-<topic>` PR adds it at its path with a CHANGELOG line | Hygiene check passes; George merges |
+| 4. Promote | A `feature/docs-<topic>` PR adds it at its path with a CHANGELOG line | Path on the allowlist, vetted header with the review date, hygiene check passes; George merges |
 
 Review notes never move into the repo. Only the doc's decisions and their reasons do.
 
 Never commit, whatever the path: research and case studies, drafts, plan pages, review notes, scratch files, logs, run output, local databases, bundles, coverage and build output.
 
-Enforcement today is the hygiene check above plus this rule. A stricter check is proposed, not installed: a path allowlist, a review-date marker in each committed doc, a scan of staged text for secrets and process notes, and a block on any change under `pack/`. It changes the commit hooks, so it needs George's OK first.
+Enforcement (D-042): `scripts/hygiene-check.sh` runs as the pre-commit hook and, with `--all`, in CI and `pnpm ci:local`. It checks four things:
+
+- **Path allowlist.** Every committed path must match a line in `scripts/commit-allowlist.txt`. Code and config match by glob. Docs are listed one by one, so a new doc means an allowlist edit in the same PR.
+- **Vetted header.** Every committed Markdown file outside `pack/` and `.github/` starts with `<!-- doc: vetted YYYY-MM-DD -->` in its first five lines. The date is the day its review passed. Update the date when a reviewed change lands.
+- **Content scan.** Staged content is read from the index, not the working copy, and checked for secrets, co-author trailers, "generated with" footers, session links and shared-folder paths.
+- **Read-only pack.** Any edit, delete or rename under `pack/` is rejected.
+
+`scripts/commit-msg-check.sh` (the commit-msg hook) rejects co-author and assisted-by trailers, generated footers and session links. The scan matches patterns, so the review is still what catches process notes written in prose.
 
 ## 13. Definition of Done
 

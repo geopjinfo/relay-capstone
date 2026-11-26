@@ -1,3 +1,4 @@
+<!-- doc: vetted 2026-11-26 -->
 # Relay verification report
 
 Results of the pack's verification for the `v1.0-graded` tag, in the order [EVALUATION_GUIDE.md](../pack/docs/EVALUATION_GUIDE.md) "What to Include in Your Verification Report" lists them. The REQs each part proves are in [traceability.md section 4](traceability.md#4-reverse-map-what-gets-graded-or-checked-and-which-reqs-it-proves).

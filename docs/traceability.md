@@ -1,3 +1,4 @@
+<!-- doc: vetted 2026-11-26 -->
 # Requirements traceability
 
 Which design, module, test and demo step proves each REQ id in [specs/requirements.md](../specs/requirements.md). Every row is **planned**: the repo has docs, scripts and the PR template, and `apps/*` and `packages/*` are empty `src` folders. The test file names below are where the tests will go, not files that exist.

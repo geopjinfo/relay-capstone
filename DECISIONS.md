@@ -1,3 +1,4 @@
+<!-- doc: vetted 2026-11-26 -->
 # Decisions
 
 Short entries, newest last. Larger choices get an ADR in `docs/adr/` and a one-line entry here. An entry is never edited after it's accepted. Supersede it with a new one.
