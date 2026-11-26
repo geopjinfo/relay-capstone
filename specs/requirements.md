@@ -420,3 +420,43 @@ Criteria the SAD's checkpoint, resume, retry and cancel design adds to the entri
 ### REQ-129 Prism-lite reservations in micro-dollars with a sweeper (A, addons.md §3)
 - Budgets, holds and spend are `bigint` micro-dollars. The reserve and the RPM upsert commit in one transaction.
 - A reservation whose holder died is expired by the sweeper (`FOR UPDATE SKIP LOCKED`) after `expires_at`, and its hold is released. A late settle on an expired reservation changes nothing and is logged.
+
+## Cross-cutting (appended)
+
+Criteria from SAD §13.1 (cross-cutting concerns). Entries marked proposal wait on a D-entry or a George decision in SAD §17; their criteria hold once it lands.
+
+### REQ-065 Read committed with guarded writes (M, PS §6, D-003, SAD §13.1.2)
+- Every transaction `uow.transaction` opens runs at READ COMMITTED; inside one, `SHOW transaction_isolation` returns `read committed`.
+- A checkpoint whose fence waited on a concurrent transaction that released the job, or that claimed it with `lease_version + 1`, matches 0 rows, throws `LeaseLostError` and writes nothing.
+- No transaction is open during an outbound call. A `40P01` is retried once; a `40001` surfaces with no retry.
+- The isolation reading needs a D-entry (SAD §17).
+
+### REQ-066 Graceful worker drain (G, SAD §10, §13.1.4)
+- On SIGTERM the worker stops claiming. An attempt that finishes before the drain deadline commits its result checkpoint.
+- At the deadline the in-flight attempt is aborted and nothing is committed for it. Every lease still held is released (job `ready`, `run_at = now()`), and the process exits 0.
+- A run released this way is claimed again with no lease wait, and the claim isn't counted in `reclaim_count`. A side-effect step aborted by the drain is re-sent with the same key.
+- The drain deadline setting is a proposal (SAD §17).
+
+### REQ-067 Migrations run before api and worker start (G, proposal, SAD §13.1.6, §17)
+- In compose, a one-shot `migrate` service applies migrations, and `api` and `worker` start only after it exits successfully. If it fails, neither starts.
+- Running it again on a migrated database applies nothing.
+- Every migration only expands the schema: the previous release's integration tests pass against the new schema.
+
+### REQ-068 Type-safety lint rules enforced (G, SAD §13.1.7, CODING_STANDARDS §4)
+- The ESLint config turns on typescript-eslint `strict-type-checked` plus the rules in CODING_STANDARDS §4 item 4 as errors, and bans `sql.raw` under `src/`.
+- `pnpm lint` fails on an explicit `any`, a non-null `!`, a `@ts-ignore`, an `as` cast other than `as const` without a disable comment, a floating promise and a non-exhaustive switch. CI runs `pnpm lint` on every PR.
+
+### REQ-069 Readiness endpoint (G, proposal, SAD §13.1.6, §17)
+- `GET /ready` returns 200 without auth when Postgres answers `SELECT 1` within a short timeout, and 503 `database_unavailable` in the contract error shape when it doesn't. It carries no other data.
+- `GET /health` stays liveness only and doesn't touch the database (REQ-046).
+- With Postgres stopped, any route that needs the database returns 503 `database_unavailable`, not a 500.
+
+### REQ-070 Config fails fast at startup (G, SAD §13, §13.1.6)
+- The api and the worker parse env with Zod once at startup. A missing or invalid variable stops the process with a non-zero exit and a message naming the variable, before any port opens or any job is claimed.
+- `RELAY_DEMO_TOKEN=change-me` is refused when `NODE_ENV` isn't `development`.
+
+### REQ-071 Strict request bodies and body limit (G, AC §2, SAD §11, §13.1.7, CODING_STANDARDS §7)
+- An unknown key in a request object whose shape we own (the trigger envelope, the definition's top level, `trigger`, `limits` and each node) is rejected with a 4xx in the contract error shape.
+- `POST /hooks/{workflowId}` accepts any JSON object as its body, and `input` in the manual trigger accepts any JSON object. Unknown keys there aren't rejected.
+- A body over the limit (1 MiB unless decided otherwise) gets 413 in the contract error shape, and no run is created.
+- A definition with an unknown node type still gets `invalid_node_type` from publish validation, not a generic schema error (REQ-003).

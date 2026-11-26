@@ -241,14 +241,54 @@ Enforcement (planned, lands with the scaffolding PR):
 1. ESLint flat config with `@typescript-eslint/no-restricted-imports` (from typescript-eslint, already requested), one `files` block per folder (`apps/*/src/routes/**`, `apps/*/src/services/**`, `packages/engine/src/**`, ...), each listing the forbidden paths and packages from the table. Use `allowTypeImports: true` where the table allows types only (services on `packages/db`, controllers on engine types, the console on `packages/contract`). No new dependency.
 2. Core `no-restricted-syntax` bans `process.env` outside `config.ts` and `dangerouslySetInnerHTML` in the console.
 3. `typescript-eslint` (requested) gives `no-explicit-any`, `no-floating-promises`, `consistent-type-imports` and `switch-exhaustiveness-check`; the type-aware ones need `parserOptions.projectService`.
-4. Candidates only, each needs George's OK: `eslint-plugin-boundaries` or `eslint-plugin-import-x` (`no-restricted-paths`, `no-cycle`) if the core rule gets unwieldy, `dependency-cruiser` for a graph check in CI, and `eslint-plugin-react-hooks` (already a SAD gap candidate).
+4. Type-safety rules, planned in the same lint config, from typescript-eslint, so no new dependency. Start from the `strict-type-checked` config, which turns on most of these, and make sure each one is on as an error:
+   - `no-explicit-any` and the `no-unsafe-*` family (`no-unsafe-assignment`, `no-unsafe-member-access`, `no-unsafe-call`, `no-unsafe-return`, `no-unsafe-argument`), so an `any` from a library can't spread.
+   - `no-non-null-assertion` (no `!`).
+   - `consistent-type-assertions` with `assertionStyle: 'never'`, which still allows `as const`; the one narrowing helper per need disables it on its line with a reason (section 5).
+   - `ban-ts-comment`: `@ts-ignore` and `@ts-nocheck` banned, `@ts-expect-error` allowed only with a description.
+   - `no-floating-promises`, `no-misused-promises` (no async callback where a sync one is expected, like an `EventEmitter` listener or `setInterval`), `only-throw-error`.
+   - `switch-exhaustiveness-check`.
+   - `explicit-module-boundary-types` on each package's public API (the files its `src/index.ts` exports from), so a public export's types never come from inference.
+   - `prefer-readonly` (optional; turn it on if it stays quiet).
+   - Core `no-restricted-syntax` also bans `sql.raw(...)` everywhere under `src/` (section 9) and `eval` / `new Function`.
+5. Candidates only, each needs George's OK: `eslint-plugin-boundaries` or `eslint-plugin-import-x` (`no-restricted-paths`, `no-cycle`) if the core rule gets unwieldy, `dependency-cruiser` for a graph check in CI, and `eslint-plugin-react-hooks` (already a SAD gap candidate).
+
+CI already runs `pnpm lint` (on `feature/ci`, pending merge), so once the config lands these rules fail the build with no CI change (REQ-068).
+
+### 4.1 Package dependencies
+
+Rules for third-party packages, as opposed to imports between our own layers. The process (ask George first) is in [PLAYBOOK.md section 11](PLAYBOOK.md#11-dependencies-ci-versions-and-tags); the planned policy is in [SAD.md 13.1.7](architecture/SAD.md#1317-security-practices).
+
+- Exact versions only, no `^` or `~`, in the package.json of the workspace that uses the package. Proposal: `save-exact=true` in an `.npmrc` so `pnpm add` does this by default.
+- A new dependency needs George's OK before it's installed, because every package is code that runs with the api's or the worker's access to the database and secrets, and it's hard to take out once code depends on it. Ask with: what it's for, why Node 22 or an existing package doesn't cover it, its size and maintenance, and whether it runs an install script.
+- `pnpm-lock.yaml` is committed and installs use `--frozen-lockfile` in CI. A PR that changes the lockfile without a package.json change is a finding.
+- Dev-only tools go in `devDependencies`, so `pnpm deploy --prod` leaves them out of images.
+- Reach for a built-in first: `node:crypto`, `AbortSignal.timeout`, `node:async_hooks`, `--env-file`. The SAD's "Left out on purpose" list in section 15 shows the packages we already said no to.
 
 ## 5. TypeScript
 
 - Strict, from [tsconfig.base.json](../tsconfig.base.json): `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `verbatimModuleSyntax`, `isolatedModules`, target ES2023, `NodeNext` modules. Packages extend it and don't loosen any strict flag. The console's tsconfig may override only what a browser bundle needs: `jsx: "react-jsx"`, `lib` with `DOM` and `DOM.Iterable`, `module: "ESNext"` with `moduleResolution: "Bundler"`, and `noEmit` (Vite builds it). Relative `.js` extensions don't apply there.
-- No `any`. Data from outside is `unknown` until a Zod schema parses it. If a library type forces `any`, wrap it in one function with a comment saying why.
-- No `as` casts on external data. A cast is a claim the compiler can't check; parse instead. `as const` is fine.
-- Discriminated unions for results and outcomes (`kind` or `ok` as the tag), with exhaustive `switch` ending in an `assertNever`.
+- No `any`, explicit or implicit. `strict` already turns on `noImplicitAny`; lint catches the explicit kind and the `any` that leaks out of a library (section 4). Every boundary takes `unknown`: a request body, a JSON column, an upstream response, a model reply, `JSON.parse` output. It stays `unknown` until a Zod schema (or Ajv, for AI output) parses it. If a library type forces `any`, wrap it in one function that returns `unknown` or a parsed type, with a comment saying why.
+- No `as` casts, except `as const` and a narrowing helper that's documented where it's defined. A cast is a claim the compiler can't check; parse or narrow instead. The helpers are few and named: the branded-id constructors below, and the `apiFetch` response typing in the console (its body is parsed by the caller's schema or trusted as the contract type, said once in that file). Each one has a one-line comment on why the cast is sound.
+- No non-null assertion (`!`). Handle the `undefined` that `noUncheckedIndexedAccess` gives you: check it, or throw a `DomainError` with a code if it's a broken invariant.
+- `@ts-expect-error` only with a reason on the same line (`// @ts-expect-error: kysely 0.29 types miss ...`), so it fails once the cause is fixed. Never `@ts-ignore` or `@ts-nocheck`.
+- `satisfies` for config and lookup objects, so the literal keeps its narrow type and still gets checked: `export const SUCCESS_STATUS = { decideApproval: 200, cancelAccepted: 202 } as const satisfies Record<string, 200 | 201 | 202>;`. Same for the executor registry, the error map and the metric definitions.
+- Discriminated unions for results and outcomes (`kind` or `ok` as the tag). Every `switch` on a tag is exhaustive and ends in a `never` check, so adding a variant is a compile error until each switch handles it:
+
+  ```ts
+  export function assertNever(x: never): never {
+    throw new DomainError('unreachable', `unhandled variant: ${JSON.stringify(x)}`);
+  }
+  switch (result.kind) {
+    case 'succeeded': return toSucceeded(result);
+    case 'wait_until': return toWaiting(result);
+    case 'wait_approval': return toParked(result);
+    case 'failed': return toFailed(result);
+    default: return assertNever(result);
+  }
+  ```
+
+- Branded ids, proposal (SAD section 17): `RunId`, `WorkflowId`, `ApprovalId` as `string & { readonly __brand: 'RunId' }`, made only by one constructor per id (`toRunId`), which is a documented narrowing helper. Brands are type-only, so the JSON on the wire is the same string and the contract shape doesn't change; with `packages/contract`, Zod's `.brand<'RunId'>()` gives the same type at the api boundary. They stop a `workflowId` going where a `runId` belongs, which plain strings can't.
 - `readonly` on domain types and arrays that cross a layer (`readonly Step[]`), so a service can't mutate what a repository returned.
 - ESM only. With `verbatimModuleSyntax`, type-only imports use `import type`. Relative imports carry the `.js` extension, as `NodeNext` requires.
 - Named exports only. No default exports, including React components, so renames are greppable.
@@ -270,7 +310,8 @@ Enforcement (planned, lands with the scaffolding PR):
 
 Rules:
 
-- Throw `Error` subclasses only, never strings or plain objects. Set `name`, a stable `code`, and pass `{ cause }` when wrapping.
+- Throw `Error` subclasses only, never strings or plain objects (`only-throw-error`). Set `name` and a stable `code`.
+- Every wrap carries the original as `cause`: `new RepositoryError('insert_failed', msg, { cause: err })`. Never copy `err.message` into a new error and drop the original; the stack and the pg error code live on the cause, and the error handler logs the chain once.
 - No silent catch. A `catch` handles a specific case, rethrows with `cause`, or records the failure on the step. `catch {}` is a lint error.
 - Log once, at the boundary that decides what happens next: the api's error handler, the worker's runner. Lower layers attach context to the error instead of logging it, so one failure isn't five log lines.
 - Error bodies never carry stack traces, inputs or secrets. Contract body and status mapping: [PLAYBOOK.md section 5, error shape](PLAYBOOK.md#error-shape).
@@ -281,9 +322,9 @@ Zod at every boundary, and nowhere inside:
 
 | Boundary | Where | With |
 |---|---|---|
-| HTTP request and response | `routes/` schemas (from `packages/contract` once decided) | fastify-type-provider-zod |
+| HTTP request and response | `routes/` schemas (from `packages/contract` once decided). Request objects we own are `.strict()` (below) | fastify-type-provider-zod |
 | Env | `config.ts` | Zod, at startup |
-| Webhook payloads | `hook-routes.ts` body schema: any JSON object; the definition decides what it reads | Zod |
+| Webhook payloads | `hook-routes.ts` body schema: any JSON object; the definition decides what it reads. Not strict, by contract | Zod |
 | Workflow definitions | `engine/definition` | Zod, then structural validation (D-005) |
 | JSON columns read back (`definition_snapshot`, `input`, `output`, `attempts`, `error`) | Repository mappers | Zod parse in `toRun`, `toStep` |
 | Upstream responses | `packages/clients` | Zod on the fields we read |
@@ -291,18 +332,46 @@ Zod at every boundary, and nowhere inside:
 
 Inside the domain, trust the types. Don't re-validate a value a lower layer already parsed.
 
+**Strict objects at the api boundary.** Every request object whose shape we own is a `.strict()` Zod object (Zod 4 also has `z.strictObject`), so an unknown key is a 400 instead of being dropped or, worse, written. That's the mass-assignment control ([SAD.md 13.1.7](architecture/SAD.md#1317-security-practices)). Where the contract needs arbitrary JSON, the schema says so on purpose and the value is only ever data (D-008):
+
+| Body | Strict? |
+|---|---|
+| `POST /workflows/{id}/trigger` | The envelope is strict: `{ input }` only. `input` is any JSON object, as the contract's `{"input": {...}}` allows |
+| `POST /hooks/{workflowId}` | Not strict: the whole body is the payload (`{{trigger.body}}`), any JSON object |
+| `POST /workflows` and updates | The definition's top level (`id`, `name`, `description`, `trigger`, `entry`, `limits`, `nodes`), `trigger`, `limits` and each node (`id`, `type`, `params`, `next`, `on_true`, `on_false`) are strict, matching the seed shape. `params` is checked against the catalog by `engine/validate`; whether an unknown param key is rejected is open (SAD section 17) |
+| Approve, reject, cancel | No body expected; an empty or absent body only |
+| `POST /workflows/compile` (add-on) | Strict: `{ description }` |
+
+Strict parsing must not swallow the distinct publish codes REQ-003 needs. The Zod schema checks shape (types, required keys, unknown keys); `validate` produces `invalid_node_type`, the missing-param code and the dangling-reference codes. A node with `"type": "teleport"` passes Zod (it's a string) and fails in `validate` with its own code.
+
+Ajv for AI output follows the definition's `output_schema` as written; we never turn on `removeAdditional` or type coercion, because that would change the model's output before the trace records it.
+
+### 7.1 Security in code
+
+Design and threat model: [SAD.md section 11](architecture/SAD.md#11-security) and [13.1.7](architecture/SAD.md#1317-security-practices). In code:
+
+- Compare secrets only with the shared helper (`src/lib/secret-compare.ts`: sha256 both sides, `crypto.timingSafeEqual`). No `===` on a token or a webhook secret anywhere.
+- Ids and secrets come from `node:crypto` (`randomUUID`, `randomBytes`), never `Math.random`.
+- No `eval`, `new Function`, `vm` or dynamic `import()` of a computed path. Templates are path lookups (D-008).
+- Outbound URLs and notify targets come from the resolved definition only, never from model output or an upstream response. A value from a template that lands in a URL path is handled per the open encoding decision (SAD section 17), not concatenated ad hoc.
+- Secrets never go into an error message, a span attribute or a metric label. Redaction is in the logger and the response mappers, not at call sites (section 11).
+- The console never renders untrusted text as HTML (section 12).
+
 ## 8. Async and I/O
 
 - Every outbound call takes an `AbortSignal`, combined from the per-call timeout (`AbortSignal.timeout(HTTP_TIMEOUT_MS)` or `AI_TIMEOUT_MS`) and the run's signal with `AbortSignal.any`. A client method with no signal parameter doesn't pass review.
 - The run's `AbortController` is aborted on lease loss, cancel and shutdown. Executors pass `ctx.signal` down, so a lost lease stops the in-flight call.
-- No floating promises (`no-floating-promises`). Fire-and-forget is allowed only for the heartbeat timer and the poll loop, each with a `.catch` that logs and stops the run.
+- No floating promises (`no-floating-promises`, `no-misused-promises`). Fire-and-forget is allowed only for the heartbeat timer and the poll loop, each with a `.catch` that logs and stops the run.
+- Every timer and interval is owned by something that clears it on shutdown: the runner keeps the poll timer and each run's heartbeat handle, and `stop()` clears them all before the pool ends ([SAD.md 13.1.4](architecture/SAD.md#1314-resilience)). A test that starts a worker calls `stop()` and fails if the process has open handles. No `setInterval` without a stored handle.
 - No outbound call inside `uow.transaction`. For a step that does I/O: commit the `dispatching` row and key (side effects only), run one attempt through `attempt-runner.ts` with no transaction open, then commit the result checkpoint in a new transaction. Never wait for a retry in-process; the wait goes in `jobs.run_at`. The planner and the transaction callbacks never call an executor.
 - Concurrency is explicit: the runner owns how many runs a worker holds at once (one by default; a `WORKER_CONCURRENCY` setting isn't defined yet). No unbounded `Promise.all` over user-sized lists.
 - Sleep with the `Clock` port or `timers/promises` `setTimeout` with a signal, never a busy loop.
 
 ## 9. Database code
 
-- SQL lives in repositories only, through Kysely. Raw `sql` template tags are fine there and are still parameterized. Never build SQL by string concatenation.
+- SQL lives in repositories only, through Kysely. Raw `sql` template tags are fine there and are still parameterized: every `${value}` becomes a bind parameter. Never build SQL by string concatenation or template-literal interpolation outside the `sql` tag.
+- `sql.raw(...)` is banned by lint (section 4) everywhere under `src/`, because it splices a string into the statement unescaped. Migrations are plain `.sql` files run by node-pg-migrate, so they don't need it either. An identifier that really must be dynamic uses `sql.ref` or `sql.table` from a fixed allowlist.
+- Transactions run at READ COMMITTED, set explicitly by `uow.transaction`. Correctness comes from row locks, guarded UPDATEs and unique constraints, never from a stricter level. Why, and what that means for reads inside a transaction: [SAD.md 13.1.2](architecture/SAD.md#1312-transactions-acid-and-isolation).
 - Transactions are opened by services through the unit of work. `createUnitOfWork(db, createRepositories)` is called in `main.ts`; `uow.transaction(fn)` opens a Kysely transaction, builds the repositories on it with the injected factory, and commits when `fn` returns `ok`, rolling back when it returns a failed `Result` or throws. `datasource/` never imports `repositories/`.
 - One fenced transaction per checkpoint (a side-effect step has two: `dispatching`, then the result). Every checkpoint UPDATE checks `lease_version` in its own WHERE clause. The shape: the fenced `UPDATE jobs ... WHERE run_id = $1 AND state = 'leased' AND lease_version = $2` goes first and takes the job row lock for the rest of the transaction. Every other leased write then carries `AND EXISTS (SELECT 1 FROM jobs WHERE run_id = $1 AND lease_version = $2)`; inserts use `INSERT ... SELECT ... WHERE EXISTS (...)`. That EXISTS is a second guard, and it's only sound because the fence already holds the lock: on its own it's a snapshot read that a concurrent reclaim could change before commit. Both, not one instead of the other. Methods that write leased state require a `Lease` argument and use the shared `leaseHeld(lease)` helper.
 - The heartbeat uses the same WHERE as the fence (`state = 'leased'` and `lease_version`). `JobRepository.release` (retry, delay, SIGTERM) sets the job `ready` and clears the lease, and the caller stops the heartbeat timer at the same time.
@@ -312,7 +381,9 @@ Inside the domain, trust the types. Don't re-validate a value a lower layer alre
 - The api never holds a lease, so its writes to a run (approve, reject, cancel) fence differently: `JobRepository.lockForUpdate(runId): Promise<LockedJob | null>` runs `SELECT ... FROM jobs WHERE run_id = $1 FOR UPDATE` (no `SKIP LOCKED`, so it waits out a claim in progress) and the service proceeds only if `state` is `ready` or `parked`.
 - Lock order is always jobs -> approvals -> runs (and steps), in the api and the worker alike: approve, reject and cancel call `jobs.lockForUpdate(runId)` before they touch `approvals` or `runs`, and the worker's checkpoint starts with the fence. One order means a concurrent cancel and decide queue on the job row instead of deadlocking (Postgres `40P01`). If a `40P01` still happens, `uow.transaction` retries the callback once and then throws; callbacks never do I/O, so the retry is safe. The final job write bumps `lease_version + 1`, so a worker holding an older claim updates zero rows. A `leased` job takes the `cancel_requested_at` path instead, as in [SAD.md 9h](architecture/SAD.md#9h-cancel).
 - The claim is one transaction in `JobRepository.claimNext`: the `SKIP LOCKED` claim on `jobs`, then on `runs` the status set to `running`, the `reclaim_count` bump and the reclaim cap, in that order (jobs, then runs). The idempotency key comes from `engine/idempotency`; repositories store it, never build it.
-- Migrations are plain SQL in `packages/db/migrations/`, run by node-pg-migrate, forward-only (planned).
+- Migrations are plain SQL in `packages/db/migrations/`, run by node-pg-migrate, forward-only (planned). Each one is expand/contract safe: it only adds, so the previous release still runs on the new schema; a drop or rename ships one release after the code stops using the old shape ([SAD.md 13.1.6](architecture/SAD.md#1316-deployment-and-release)).
+- Times are `timestamptz`, stored and compared in UTC. Anything lease- or schedule-related (`lease_expires_at`, `run_at`, `resume_at`, `next_attempt_at`, `decided_at`) is computed in SQL from the database clock, `now()`, never from `Date.now()` on a worker, so worker clock skew doesn't matter. The worker computes only a delay in milliseconds (the jitter) and the SQL adds it to `now()`. Times leave the API as ISO 8601 strings with a `Z`.
+- Money is integer micro-dollars in `bigint` columns and `bigint` in TypeScript (Prism-lite budgets, holds, spend and costs). Never a float, never `numeric` read into a JS `number`. USD strings are formatted only at the edge, for headers ([addons.md section 3](architecture/addons.md#3-prism-lite-gateway-req-120)).
 - Naming: tables plural snake_case (`runs`, `approvals`), columns snake_case, `id` primary keys by default (a natural or composite key is fine where it is the identity, like `jobs.run_id` or Prism-lite's `(key_id, month)`), foreign keys `<entity>_id`, timestamps `timestamptz` ending `_at`. TypeScript side is camelCase; the mapper converts.
 - Each repository file has its own `toX(row)` mappers. Rows (`Selectable<RunsTable>`) never leave the file.
 
@@ -330,6 +401,7 @@ Inside the domain, trust the types. Don't re-validate a value a lower layer alre
 - The api binds `request_id` per request. The runner binds `run_id`, `workflow_id`, `trace_id`, `lease_version` and `worker_id` per claim, and the step service adds `step_seq`, `node_id`, `node_type`, `attempt`. Field list: [PLAYBOOK.md section 7](PLAYBOOK.md#7-observability).
 - Repositories and clients log at debug at most. Services log business events at info (`run cancelled`, `lease lost`). Errors are logged once at the boundary (section 6).
 - Never log a secret, a token, a full request header set, or a raw model prompt above debug.
+- Never log a full request body, at any level. Webhook bodies and trigger input are untrusted and can carry personal data; log the route, `request_id`, `run_id` and the body size. The body is already stored on the run, behind the token. Fastify's request logging stays at its default, which doesn't include bodies.
 - Metrics are updated in services and the runner, never in repositories or the engine. Metric objects are created in `observability/metrics.ts` and injected.
 
 ## 12. Frontend code

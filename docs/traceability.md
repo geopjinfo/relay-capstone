@@ -38,22 +38,22 @@ Two sources aren't merged yet. REQ-101's acceptance criteria and D-011 live on `
 
 ## 2. Coverage summary
 
-All 89 ids are planned. Must Have total is 52, which matches what `pnpm req:coverage` reports today.
+All 96 ids are planned. Must Have total is 53, which matches what `pnpm req:coverage` reports today.
 
 | Area | M | G | S | A | Total | planned | in progress | done | blocked |
 |---|---|---|---|---|---|---|---|---|---|
 | Definitions | 4 | 2 | 0 | 0 | 6 | 6 | 0 | 0 | 0 |
 | Triggers | 2 | 0 | 0 | 0 | 2 | 2 | 0 | 0 | 0 |
-| Execution | 12 | 1 | 1 | 0 | 14 | 14 | 0 | 0 | 0 |
+| Execution | 13 | 2 | 1 | 0 | 16 | 16 | 0 | 0 | 0 |
 | AI | 4 | 0 | 0 | 0 | 4 | 4 | 0 | 0 | 0 |
 | Approvals & guardrails | 11 | 2 | 0 | 0 | 13 | 13 | 0 | 0 | 0 |
 | Visibility | 3 | 2 | 0 | 0 | 5 | 5 | 0 | 0 | 0 |
-| Platform | 3 | 2 | 0 | 0 | 5 | 5 | 0 | 0 | 0 |
+| Platform | 3 | 7 | 0 | 0 | 10 | 10 | 0 | 0 | 0 |
 | Console | 13 | 5 | 0 | 0 | 18 | 18 | 0 | 0 | 0 |
 | Add-on: triage | 0 | 0 | 0 | 8 | 8 | 8 | 0 | 0 | 0 |
 | Add-on: NL compiler | 0 | 1 | 0 | 3 | 4 | 4 | 0 | 0 | 0 |
 | Add-on: Prism-lite | 0 | 0 | 0 | 10 | 10 | 10 | 0 | 0 | 0 |
-| **Total** | **52** | **15** | **1** | **21** | **89** | **89** | **0** | **0** | **0** |
+| **Total** | **53** | **21** | **1** | **21** | **96** | **96** | **0** | **0** | **0** |
 
 ## 3. Matrix
 
@@ -123,6 +123,13 @@ All 89 ids are planned. Must Have total is 52, which matches what `pnpm req:cove
 | REQ-062 | Template lookup uses own properties only | M | Execution | PS §4, D-008, SAD §6 templates | SAD 6 templates; D-008 | packages/engine templates | unit | packages/engine/test/unit/templates/*.test.ts | PS critical-logic tests | planned |
 | REQ-063 | Lease timing | G | Execution | SAD §10, §17 (proposal) | SAD 10 numbers | apps/worker runner, services/lease-service; packages/db repositories/job-repository | int, drill | apps/worker/test/integration/lease-loss.int.test.ts | PLAYBOOK kill -9 drill (time to reclaim) | planned |
 | REQ-064 | AI provider error classes and deadline | M | AI | tech reqs, D-010, SAD §6 | SAD 6 AiProvider, 9e | packages/clients (proposed) openai-compatible-provider; packages/engine ai | unit | packages/clients/test/unit/openai-compatible-provider.test.ts, packages/engine/test/unit/ai/*.test.ts | none | planned |
+| REQ-065 | Read committed with guarded writes | M | Execution | PS §6, D-003, SAD §13.1.2 | SAD 9b, 13.1.2; D-entry pending (17) | packages/db datasource/unit-of-work, repositories/job-repository, lease-guard | int | packages/db/test/integration/repositories/job-repository.int.test.ts | PLAYBOOK two-worker test | planned |
+| REQ-066 | Graceful worker drain | G | Execution | SAD §10, §13.1.4 | SAD 10, 13.1.4 | apps/worker runner/shutdown, runner/poll-loop, runner/heartbeat; packages/db repositories/job-repository | int | apps/worker/test/integration/shutdown.int.test.ts | none | planned |
+| REQ-067 | Migrations run before api and worker start | G | Platform | SAD §13.1.6, §17 (proposal) | SAD 13.1.6, 17 | packages/db migrations; compose | int, drill | packages/db/test/integration/migrations.int.test.ts | fresh clone with core docker compose up | planned |
+| REQ-068 | Type-safety lint rules enforced | G | Platform | SAD §13.1.7, CODING_STANDARDS §4 | SAD 13.1.7; CODING_STANDARDS 4, 5 | root ESLint config | lint | none (lint config, CODING_STANDARDS section 4) | CI `pnpm lint` | planned |
+| REQ-069 | Readiness endpoint | G | Platform | SAD §13.1.6, §17 (proposal) | SAD 10 failure modes, 13.1.6, 17 | apps/api routes/ops-routes, controllers/error-map | int | apps/api/test/integration/routes/ops-routes.int.test.ts | none | planned |
+| REQ-070 | Config fails fast at startup | G | Platform | SAD §13, §13.1.6 | SAD 13 | apps/api config; apps/worker config | unit | apps/api/test/unit/config.test.ts, apps/worker/test/unit/config.test.ts | none | planned |
+| REQ-071 | Strict request bodies and body limit | G | Platform | AC §2, SAD §11, §13.1.7, CODING_STANDARDS §7 | SAD 11, 13.1.7; CODING_STANDARDS 7 | apps/api routes/workflow-routes, routes/hook-routes, app; packages/engine definition | unit, int | apps/api/test/unit/routes/workflow-routes.test.ts, apps/api/test/integration/routes/hook-routes.int.test.ts | smoke [3] | planned |
 | REQ-101 | NL workflow compiler | G | Add-on: NL compiler | PS Good To Have, EG §4 (criteria pending merge) | addons.md §2; SAD 14 | packages/nl-compiler (proposed); apps/api routes/compile-routes, services/compile-service; packages/clients (proposed) openai-compatible-provider | unit, int, eval | packages/nl-compiler/test/unit/compile.test.ts, apps/api/test/integration/routes/compile-routes.int.test.ts | pnpm eval:nl; demo 8 | planned |
 | REQ-102 | Immutable version history | G | Definitions | PS Good To Have | SAD 7 (not planned) | packages/db repositories/workflow-repository; apps/api services/workflow-service | not defined | none yet | none | planned |
 | REQ-103 | Wall-clock and AI token caps | G | Approvals & guardrails | PS Good To Have | SAD 6 step-cap (extension, not designed) | packages/engine step-cap | unit | packages/engine/test/unit/step-cap/*.test.ts | none | planned |
@@ -274,6 +281,26 @@ None of these block planning. They block a REQ from reaching done, and a row mov
 | AI deadline header | REQ-064, REQ-128 |
 | Templated values in URL segments (encode, reject or pass through) | REQ-010, REQ-117 |
 | Prism-lite expired reservations (release or charge input) | REQ-129 |
+| Transaction isolation (READ COMMITTED) | REQ-051, REQ-065 |
+| Server and database timeouts | REQ-065, REQ-069 |
+| Heartbeat during a checkpoint | REQ-065, REQ-063 |
+| Ambient log context (ALS mixin) | REQ-027, REQ-050 |
+| Inbound idempotency (opt-in header) | none (REQ-005 keeps two runs per two POSTs) |
+| Repeat cancel on a leased run | REQ-043, REQ-059 |
+| Worker concurrency and pool size | REQ-104 |
+| Drain deadline | REQ-066 |
+| LISTEN/NOTIFY wake-up | none for Must Have |
+| Run and step retention | none for Must Have |
+| List bounds | REQ-044 |
+| Index for unfiltered run history | REQ-030, REQ-044 |
+| Readiness endpoint | REQ-069 |
+| How migrations run in deploy | REQ-067 |
+| Node base image | REQ-042, REQ-067 (compose) |
+| Security headers | REQ-048 (CSP for `/console/`) |
+| Rate limiting | REQ-005 |
+| Dependency policy | none directly |
+| Unknown keys in node `params` | REQ-003, REQ-071 |
+| Branded ids | REQ-068 |
 
 ## 6. Gaps
 
@@ -296,12 +323,10 @@ None of these block planning. They block a REQ from reaching done, and a row mov
 
 | Feature | Where | Note |
 |---|---|---|
-| Config parsed with Zod at startup, fail fast on a bad variable | SAD 13 | Candidate G REQ |
-| Graceful SIGTERM: stop claiming, finish the step, release the lease | SAD 10 | Candidate G REQ, cheap int test |
-| 503 `database_unavailable` when Postgres is down | SAD 10 failure modes | Candidate G REQ |
 | Publish warning for a sensitive node with no approval on its path | SAD 6 validate, D-005 | REQ-003 covers rejections only |
 | OpenTelemetry spans and `traceparent` carried from trigger to worker | SAD 12 | REQ-027 names `trace_id` only; tracing is off by default |
-| Proposed extra metrics (replays, schema failures, lease lost, approvals pending) | SAD 12 | Not in REQ-027 or REQ-061, which cover the base list |
+| Proposed extra metrics (replays, schema failures, lease lost, approvals pending, pool connections) | SAD 12, 13.1.5 | Not in REQ-027 or REQ-061, which cover the base list |
+| Cross-cutting proposals with no REQ: ALS log mixin, LISTEN/NOTIFY wake-up, retention purge, security headers, rate limit on `/hooks`, dependency policy, Dockerfile standard | SAD 13.1 | Each waits on its section 17 row; a REQ comes with the decision |
 | Advisory lock fallback | SAD 10 | Documented fallback, off by default; no REQ needed |
 | Optional console trigger button | SAD 5.2 | Left out on purpose |
 | Verification report contents and README sections | PS Deliverables | Tracked in section 4, not as REQs |

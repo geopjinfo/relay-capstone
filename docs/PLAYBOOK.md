@@ -105,7 +105,7 @@ The separate reviewer is someone other than the builder, or a second review pass
 4. Engine rules from section 5: publish validation stays structural (cycles accepted, distinct codes), the AI node does one repair retry and then fails, terminal statuses match D-009.
 5. Error paths: timeout on every outbound call, typed errors, no silent catches, unresolvable templates fail the step.
 6. Layering: each file sits in the right layer and dependencies point one way (routes, controllers, services, repositories, data sources), with no SQL outside repositories and no I/O in `packages/engine` ([CODING_STANDARDS.md sections 1 and 4](CODING_STANDARDS.md#1-layers)).
-7. Security: untrusted input validated at the boundary, constant-time secret compare, no secrets in logs, traces or error bodies.
+7. Security and type safety: untrusted input validated at the boundary with strict objects where we own the shape, constant-time secret compare, no secrets or full request bodies in logs, traces or error bodies, SQL only through Kysely parameters with no `sql.raw`, no `any`, no unchecked `as` or `!`, no `@ts-ignore`, exhaustive switches, `cause` on every wrapped error, every timer cleared on shutdown, no new dependency without George's OK ([CODING_STANDARDS.md sections 4.1, 5, 6, 7, 7.1, 8, 9 and 11](CODING_STANDARDS.md#5-typescript)). Transactions stay at READ COMMITTED with the guard in the WHERE clause ([SAD.md 13.1.2](architecture/SAD.md#1312-transactions-acid-and-isolation)).
 8. Contract: routes, statuses and definition shape match [API_CONTRACT.md](../pack/docs/API_CONTRACT.md). Nothing under `pack/` changed.
 9. Tests: one test per acceptance criterion, named with the REQ id, testing behaviour rather than mocks.
 10. Docs and hygiene: `CHANGELOG.md` updated, a D-entry for any decision, no tool files or build output, nothing in commits, docs or comments about how the code was produced.
@@ -362,6 +362,8 @@ The test items apply in full once the workspace scaffolding lands. Until then, t
 - [ ] No skipped or loosened tests
 - [ ] Every new external call has a timeout; no silent catches; errors use the contract shape
 - [ ] No secrets in code, logs, traces or error bodies
+- [ ] Security and type-safety rules hold: no `any`, no unchecked `as` or `!`, strict request objects, SQL through Kysely only, no full request bodies in logs, no new dependency without George's OK (checklist item 7, [CODING_STANDARDS.md](CODING_STANDARDS.md#5-typescript))
+- [ ] Schema change: the migration only expands, so the previous release still runs on it ([SAD.md 13.1.6](architecture/SAD.md#1316-deployment-and-release))
 - [ ] `CHANGELOG.md` `[Unreleased]` updated
 - [ ] D-entry or ADR for any decision
 - [ ] Docs touched by the change updated (README, SAD, traceability)
