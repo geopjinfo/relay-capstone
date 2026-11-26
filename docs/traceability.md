@@ -368,7 +368,7 @@ None of these block planning. They block a REQ from reaching done, and a row mov
 |---|---|
 | Headings only, no acceptance criteria | REQ-102, REQ-103 |
 | Umbrella. Its carrier is `test/e2e/console-flow.test.ts`, titled with REQ-023, which walks list, run detail and approve/reject against the in-process api. Whether it renders the app in a DOM env or uses a browser (Playwright, a candidate) isn't decided | REQ-023 |
-| Carrier is `test/e2e/pack-verification.test.ts`, titled with REQ-026, which runs `smoke_test.py` and `duplication_check.py` as child processes and asserts exit 0. The kill step inside it is the scripted drill; whether CI runs it on every PR (it is slow) isn't decided | REQ-026 |
+| Carrier is `test/e2e/pack-verification.test.ts`, titled with REQ-026, which runs `smoke_test.py` and `duplication_check.py` as child processes and asserts exit 0, with `POST /admin/reset` between the smoke run and the drill, because the smoke test's fixed email bodies would repeat. The kill step inside it is the scripted drill; whether CI runs it on every PR (it is slow) isn't decided | REQ-026 |
 | The scripted drill kills the worker during the delay. The second kill point (between the shipment call and its step persist) is now designed as a test-only crash-after-call worker (SAD 13 test strategy); it stays a gap until the harness exists | REQ-008, REQ-009, REQ-086 |
 | Whether the `mode: down` drill completes depends on retry delays, which aren't decided. The sizing rule is in SAD 10 and the measurement is planned as EXPERIMENTS.md E-002 | REQ-012 |
 | Offline, the AI happy path exists only on `FakeAiProvider`; the mock LLM returns prose. Live proof needs `AI_PROVIDER=direct` | REQ-013, REQ-018 |

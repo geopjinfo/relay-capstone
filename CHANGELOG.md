@@ -4,9 +4,6 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
-### Fixed
-- Engine and contract gaps in the design docs: the api's `running` to `cancelled` edge, a step status table with the `attempt` rule, cap and gate refusal rows, cancel with an open `dispatching` row, checkpoint database errors, a single `steps_executed` bump in the coding standards sketch, mock world wire bodies, template rendering, `http_request` body parsing, empty-body publish, fresh payloads for the duplication check, mock world restart caveats, and REQ-104 criteria.
-
 ### Added
 - Production-readiness design: measurable quality scenarios, SLOs, performance budgets and a load-test plan; data governance with classification, personal-data locations, retention and provider egress; consumption bounds, session guards, poison-run handling, api shutdown and readiness; API conventions with an error catalogue; supply-chain, container and console hardening; a test strategy for the second crash window, contract and property tests; status and graded markers on the open decisions, a risk register, deferred designs and a deliberately-not-built list (SAD); `docs/RUNBOOK.md`, `docs/DEMO.md` and `docs/verification-report.md` skeletons; a reviewer-facing README; readiness, release, incident and test-data rules in `docs/PLAYBOOK.md`; REQ-072 to REQ-091.
 - Cross-cutting concerns in the design docs (SAD section 13.1): explicit context propagation with trace links across the queue, READ COMMITTED with guarded writes, idempotency end to end, graceful worker drain, scaling and connection budget, Dockerfile and migrate-before-start standards, rollback steps and an OWASP API threat model; type-safety, strict-body, SQL, logging, time, money and dependency rules in `docs/CODING_STANDARDS.md`; matching review and Definition of Done items in `docs/PLAYBOOK.md`; REQ-065 to REQ-071, with the new open proposals in SAD section 17.
@@ -16,3 +13,6 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Software architecture document (`docs/architecture/SAD.md`, add-ons in `docs/architecture/addons.md`): planned containers, console, engine modules, data model, run state machine, crash-window flows, failure modes, security, observability and the full dependency list with gaps.
 - Engineering playbook (`docs/PLAYBOOK.md`): task lifecycle, review rules, testing and durability drills, engine and database rules, Definition of Done.
 - Repository skeleton: profile, specs, decision log, changelog, CI and hygiene check.
+
+### Fixed
+- Engine and contract gaps in the design docs: the api's `running` to `cancelled` edge, a step status table with the `attempt` rule, cap and gate refusal rows, cancel with an open `dispatching` row, checkpoint database errors, a single `steps_executed` bump in the coding standards sketch, mock world wire bodies, template rendering, `http_request` body parsing, empty-body publish, fresh payloads for the duplication check, mock world restart caveats, and REQ-104 criteria.

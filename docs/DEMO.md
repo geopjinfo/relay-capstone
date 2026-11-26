@@ -78,7 +78,7 @@ docker compose up -d worker
 pnpm verify:dup
 ```
 
-Expected: the run resumes and ends `succeeded`; `duplication_check.py` exits 0, each effect once, replays absorbed shown. TODO(REQ-009): paste the output and say where the worker was killed.
+Expected: the run resumes and ends `succeeded`; `duplication_check.py` exits 0, each effect once. Replays absorbed is 0: the kill lands during the delay, after the confirmation email's checkpoint, so nothing is re-sent. TODO(REQ-009): paste the output and say where the worker was killed.
 
 ### 6. Runaway stopped
 
@@ -123,7 +123,7 @@ curl -X POST localhost:9210/admin/config -H 'Content-Type: application/json' -d 
 
 Trigger `wf_slow_fulfillment` (`pay_201`) once and `wf_expense_approval` (`pay_102`) once, wait for them to end, then reset the config to `{"mode": "ok", "fail_rate": 0, "latency_ms": 0}` and run `pnpm verify:dup`. One run per payload, because `duplication_check.py` groups by action and payload, so two runs of the same body are flagged as a duplicate by design (`pack/scripts/duplication_check.py:20-22`). For more `wf_expense_approval` runs, give each one a fresh `employee_email`. `wf_slow_fulfillment` runs once per reset: its shipment body is only `{order_id}`.
 
-Expected: every run ends `succeeded`; some steps show more than one attempt; `duplication_check.py` exits 0 with no duplicates. Replays absorbed may be 0: the mock sends an injected 500 before it executes or caches anything (`pack/scripts/mock_world.py:103-115`), so the retry executes fresh. Replays are shown by the kill drill in scene 5. Say this on screen, since EG §3 words it as "the ledger shows replays, not duplicates". TODO(REQ-012, REQ-009): paste the duplication check output and the completion count.
+Expected: every run ends `succeeded`; some steps show more than one attempt; `duplication_check.py` exits 0 with no duplicates. Replays absorbed may be 0: the mock sends an injected 500 before it executes or caches anything (`pack/scripts/mock_world.py:103-115`), so the retry executes fresh. Replays come from a call that landed before a crash (the crash-after-call drill, REQ-086) or from a timeout retry, not from this scene or scene 5. Say this on screen, since EG §3 words it as "the ledger shows replays, not duplicates". TODO(REQ-012, REQ-009): paste the duplication check output and the completion count.
 
 ### 12. Schema enforcement
 

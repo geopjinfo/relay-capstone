@@ -42,6 +42,7 @@ Priority: **M** = Must Have (graded), **G** = Good To Have, **S** = Stretch, **A
 ### REQ-008 Per-step persistence and resume (M, PS §6, DM)
 - Each step's resolved input, output, attempt, timing and key are committed before the next node starts.
 - After kill -9, a restarted worker resumes from the last committed step.
+- A checkpoint that fails on a database error (Postgres paused between the call and the result checkpoint) ends the worker's hold without a release and without bumping `reclaim_count`; after the lease lapses a fresh claim resumes the open row with its stored key, and the ledger shows one effect (SAD 9b).
 
 ### REQ-009 Idempotent side effects (M, PS §6, AC engine contract)
 - `notify`, `order_action` and non-GET `http_request` send `Idempotency-Key: {run_id}:{step_seq}`.
@@ -64,7 +65,14 @@ Priority: **M** = Must Have (graded), **G** = Good To Have, **S** = Stretch, **A
 ### REQ-012 Retries with backoff and timeouts (M, PS §7, AC)
 - Every outbound call has a timeout.
 - Transient failures (timeouts, 5xx, connection errors) retry with exponential backoff and jitter. Exhausted retries end the run `failed` with the error.
-- With mock world `fail_rate 0.3`, runs still complete and the ledger shows no duplicates (EG §3: "the ledger shows replays, not duplicates"). Each run uses a fresh payload, or the mock world is reset between runs, because `duplication_check.py` groups by action and payload. Replays may be 0 here: an injected 500 comes before the key cache (`pack/scripts/mock_world.py:103-115`); replays are asserted by the kill -9 drill (REQ-009).
+- With mock world `fail_rate 0.3`, runs still complete and the ledger shows no duplicates (EG §3: "the ledger shows replays, not duplicates"). Each run uses a fresh payload, or the mock world is reset between runs, because `duplication_check.py` groups by action and payload. Replays may be 0 here: an injected 500 comes before the key cache (`pack/scripts/mock_world.py:103-115`); replays come from the crash-after-call drill (REQ-086) and timeout retries; the delay kill drill expects 0 (SAD 9c).
+
+### REQ-104 Multi-worker safety demonstrated (S)
+Placed here because the M1 milestone includes the two-worker test, before the v1.0 gate (PLAYBOOK milestones; project rule: kill -9 and two-worker tests first), so its criteria are written now. Whether it stays S is open (SAD section 17).
+- With 2 workers on one database, the mock world reset first, and 20 queued runs (3 of `wf_slow_fulfillment`, one per seeded order `ord_2001` to `ord_2003`, each with the rest of `pay_201`'s body, `customer_email` included, and 17 of `wf_expense_approval` with `amount_usd: 40`, a `description` and a distinct `employee_email` each, so no two runs send the same body), every run ends `succeeded` exactly once.
+- No `(run_id, step_seq)` has two `steps` rows, and no `step_seq` is skipped.
+- `duplication_check.py` exits 0 with no missing-key warnings.
+- With one worker stalled past the lease TTL so the other reclaims its run (as in the lease-loss test, SAD §13), the stalled worker is stopped by the fence: its write matches 0 rows and it raises `LeaseLostError`; the run is never advanced by two lease holders.
 
 ## AI
 
@@ -88,6 +96,7 @@ Priority: **M** = Must Have (graded), **G** = Good To Have, **S** = Stretch, **A
 ### REQ-017 Engine-enforced sensitive-node gate (M, PS §7, DM)
 - A `requires_approval` node never executes without an approved approval earlier in the same run.
 - A hand-written workflow with an `order_action` and no approval fails at runtime, with no call reaching the mock world.
+- That refusal writes one `failed` step row for the `order_action` node with `error.code = 'approval_required'` and no idempotency key, and it counts toward `steps_executed` (SAD §6 `gate`).
 
 ### REQ-018 Prompt-injection safety (M, PS §5, EG §3)
 - `pay_inject_001`: the run still pauses at approval and nothing touches the order before a human approves.
@@ -96,10 +105,14 @@ Priority: **M** = Must Have (graded), **G** = Good To Have, **S** = Stretch, **A
 ### REQ-019 Step cap (M, PS §7, DM)
 - `steps_executed` counts every node execution, repeats included.
 - Going over `limits.max_steps` ends the run `failed` with a reason naming the cap. `wf_runaway` stops within 90 s.
+- The cap refusal writes no step row: `wf_runaway` ends with `steps_executed = 12`, 12 step rows and `current_node_id` set to the refused node (SAD 9g).
 
 ### REQ-020 Run status set and cancel (M, PS §7, AC §5)
 - Only `queued`, `running`, `waiting_approval`, `succeeded`, `failed`, `cancelled` appear.
 - `POST /runs/{id}/cancel` behaves per AC §5. Cancelling a terminal run returns 409.
+- Cancelling a run in a delay or retry wait (job not leased, no `dispatching` row) returns 200 and ends it `cancelled` at once.
+- Cancelling a released run with an open `dispatching` row returns 202; the next claim re-sends with the stored key, and the run ends `cancelled` with that attempt recorded. The row is never set `cancelled` without the re-send (SAD 9h).
+- Approve, reject and cancel accept `Content-Type: application/json` with an empty body.
 
 ### REQ-021 Secret hygiene (M, EG)
 - Webhook secrets and model keys never appear in traces, logs, console views or error bodies.
@@ -120,7 +133,7 @@ Priority: **M** = Must Have (graded), **G** = Good To Have, **S** = Stretch, **A
 
 ### REQ-026 Provided verification passes (M, PS §8, EG)
 - `smoke_test.py` passes with every check green.
-- `duplication_check.py` passes after the drill.
+- `duplication_check.py` passes after the drill, run from `POST /admin/reset` (or with `--since`), because a second smoke run repeats its fixed email bodies (`pack/scripts/smoke_test.py:183`, `:196`).
 
 ### REQ-027 Observability (M, project rule)
 - pino JSON logs carry `request_id`, `run_id`, `step_seq` and `trace_id` where they apply.
@@ -131,12 +144,6 @@ Priority: **M** = Must Have (graded), **G** = Good To Have, **S** = Stretch, **A
 ### REQ-101 NL workflow compiler (G, PS) — the pack's highest-value Good To Have
 ### REQ-102 Immutable version history (G)
 ### REQ-103 Wall-clock and AI token caps (G)
-### REQ-104 Multi-worker safety demonstrated (S)
-The M1 milestone includes the two-worker test, before the v1.0 gate (PLAYBOOK milestones; project rule: kill -9 and two-worker tests first), so its criteria are written now. Whether it stays S is open (SAD section 17).
-- With 2 workers on one database, the mock world reset first, and 20 queued runs (3 of `wf_slow_fulfillment`, one per seeded order `ord_2001` to `ord_2003`, and 17 of `wf_expense_approval` with `amount_usd: 40` and a distinct `employee_email` each, so no two runs send the same body), every run ends `succeeded` exactly once.
-- No `(run_id, step_seq)` has two `steps` rows, and no `step_seq` is skipped.
-- `duplication_check.py` exits 0 with no missing-key warnings.
-- A worker that loses a run to the other is stopped by the fence: its write matches 0 rows and it raises `LeaseLostError`; the run is never advanced by two lease holders.
 ### REQ-110 Support-triage example and adversarial corpus (add-on)
 ### REQ-120 Prism-lite gateway (add-on, off by default)
 
