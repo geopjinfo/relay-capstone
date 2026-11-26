@@ -14,7 +14,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Engineering playbook (`docs/PLAYBOOK.md`): task lifecycle, review rules, testing and durability drills, engine and database rules, Definition of Done.
 - D-011: add-on order is triage injection corpus, NL compiler, then Prism-lite. REQ-101 gets acceptance criteria.
 - Compose file for the core services (Postgres 16, mock world, mock LLM) and Jaeger behind the `addons` profile.
-- Repository skeleton: profile, specs, decision log, changelog, CI and hygiene check.
+- Repository skeleton: profile, specs, decision log, changelog and hygiene check.
+- CI on pull requests and main: lint, typecheck, test, REQ coverage, hygiene check and a gitleaks secret scan. Lint, typecheck and test start passing once the workspace scaffolding lands.
 
 ### Fixed
 - Engine and contract gaps in the design docs: the api's `running` to `cancelled` edge, a step status table with the `attempt` rule, cap and gate refusal rows, cancel with an open `dispatching` row, checkpoint database errors, a single `steps_executed` bump in the coding standards sketch, mock world wire bodies, template rendering, `http_request` body parsing, empty-body publish, fresh payloads for the duplication check, mock world restart caveats, and REQ-104 criteria.
