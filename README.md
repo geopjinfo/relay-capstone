@@ -2,7 +2,7 @@
 
 Relay is a durable workflow engine with AI decision nodes. You define a workflow as typed nodes, start it from a webhook or the API, and a worker runs it step by step. Every step is saved, so a killed worker resumes without repeating side effects. AI steps must return schema-valid JSON, and sensitive actions wait for a human approval that the engine enforces.
 
-**Status: designed, not built.** The repo has the design docs, the provided pack, helper scripts and a PR template. `apps/*` and `packages/*` are empty `src` folders, and the workspace scaffolding is waiting on dependency approval. `compose.yaml` and the CI workflow are on unmerged branches. Everything below that describes the running system is the plan, and each command is marked if it doesn't work yet.
+**Status: designed, not built.** The repo has the design docs, the provided pack, helper scripts and a PR template. `apps/*` and `packages/*` are empty `src` folders, and the workspace scaffolding is waiting on dependency approval. Everything below that describes the running system is the plan, and each command is marked if it doesn't work yet.
 
 ## Quick start
 
@@ -15,7 +15,7 @@ set -a; . ./.env; set +a          # export RELAY_DEMO_TOKEN for the next command
 pnpm verify:smoke                 # the pack's smoke test against the api on 8080
 ```
 
-Until setup exists, `docker compose up -d` (on the unmerged `feature/compose-core` branch) starts Postgres, the mock world and the mock LLM only. The api and worker services come with the scaffolding.
+Until setup exists, `docker compose up -d` starts Postgres, the mock world and the mock LLM only. The api and worker services come with the scaffolding.
 
 Then open the console at `http://localhost:8080/console/` (planned; the serving option is still open).
 

@@ -71,7 +71,7 @@ This is how Relay will be built: the processes, the modules inside them, the tab
   - [Deferred designs and their triggers](#deferred-designs-and-their-triggers)
   - [Deliberately not built](#deliberately-not-built)
 
-Some cited files live on branches that aren't merged yet: `.github/workflows/ci.yml` on `feature/ci`, `compose.yaml` on `feature/compose-core`, and D-011 plus the REQ-101 criteria on `feature/addon-priority`. They're marked "pending merge" where they come up.
+`.github/workflows/ci.yml`, `compose.yaml`, D-011 and the REQ-101 criteria are all on `main`.
 
 ## 2. Context
 
@@ -378,7 +378,7 @@ Test titles carry the REQ id like everywhere else (`REQ-016: double approve show
 The api's routes sit at the root, as the contract fixes them (`/workflows`, `/runs`, `/approvals`, `/hooks`). The console doesn't add an `/api` prefix anywhere.
 
 - **Dev:** `vite` on 5173. Its dev proxy forwards `/workflows`, `/runs`, `/approvals` and `/hooks` to `http://localhost:8080` unchanged, so the browser sees one origin and there's no CORS setup. The app's own routes are hash routes, so they never collide with the proxied paths.
-- **CI:** `pnpm lint`, `pnpm typecheck` and `pnpm test` cover the console like any workspace. The CI workflow on `feature/ci` has no build step today, so a broken bundle wouldn't fail CI. Adding `pnpm build` (which runs `vite build`) is a CI change and needs George's OK. Browser e2e would be a separate optional job; not decided.
+- **CI:** `pnpm lint`, `pnpm typecheck` and `pnpm test` cover the console like any workspace. The CI workflow has no build step today, so a broken bundle wouldn't fail CI. Adding `pnpm build` (which runs `vite build`) is a CI change and needs George's OK. Browser e2e would be a separate optional job; not decided.
 - **Compose:** open decision. Option 1: the console is built with Vite `base: '/console/'` and the api serves `apps/console/dist` under `/console/` with `@fastify/static`. One origin, one container. Option 2: a separate static container (nginx or caddy image). Option 3: no console container; run `vite` locally. Recommendation: option 1, because it keeps the demo to one URL and avoids CORS. Under option 1 (proposal): the api Dockerfile builds the console in its build stage (`pnpm build` covers it, REQ-042) and copies `apps/console/dist` into the runtime image at a fixed path the api reads as a constant, since `pnpm deploy --filter api` doesn't carry another app's output. At boot the api registers `/console/` only if that directory exists; if it doesn't (dev, unit tests), it logs one `warn` line and `/console/` returns 404, and nothing else changes. `/console` without the slash redirects 301 to `/console/`.
 
 Paths on the api, for reference (proposal where not fixed by the contract):
@@ -1137,7 +1137,7 @@ One gap we don't control, in the provided mock world: it checks its key cache be
 - **Secret comparison.** Both the Bearer token and the webhook secret use the same helper: hash both sides with `sha256`, then compare the digests with `crypto.timingSafeEqual`. The digests always have equal length, so nothing leaks through length and there's no separate length check to get wrong.
 - **Webhook auth (REQ-005).** The secret is `definition.trigger.secret`, compared with that helper inside `TriggerService`, which loads the workflow; the route only extracts the `X-Relay-Secret` header. Missing and wrong give 401 or 403 (which one is open, section 17), each with its own `error.code`.
 - **Injection model.** Payloads, trigger input, mock world responses and model output are all untrusted. Zod checks shape at the api boundary. Templates are path lookups with no evaluation and no second pass (D-008). Model output is Ajv-validated and can only pick enum values for anything that branches. The gate is a database query, not a prompt (D-006). Notification targets and URLs come from the definition, never from model output. The seed prompt already labels the message as untrusted, but nothing relies on that.
-- **Secrets (REQ-021).** Secrets come from env. pino's `redact` option (separate from its serializers) covers these paths: `req.headers.authorization`, `req.headers["x-relay-secret"]`, `headers.authorization`, `headers["x-relay-secret"]`, `trigger.secret`, `*.trigger.secret` (so `definition.trigger.secret` and `snapshot.trigger.secret`), `*.*.trigger.secret`, `aiApiKey`, `*.aiApiKey`, `relayDemoToken` and `*.relayDemoToken`. A pino `*` matches exactly one level, which is why the nested paths are listed. `aiApiKey` and `relayDemoToken` are the typed config's field names for `AI_API_KEY` and `RELAY_DEMO_TOKEN` (camelCase, CODING_STANDARDS section 5); they keep those names in whichever config slice holds them, at most one level down, so the paths match. On top of the paths, a whole definition, snapshot or config object is never passed to the logger. Proposal (section 17): the placeholder is `"[Redacted]"` (pino's default `censor`) in logs and in API responses alike, so the round-trip contract test has one expected value. API responses redact `trigger.secret` in definitions and snapshots and any `authorization`-like header in `resolved_input`. Error bodies never echo inputs or stack traces. CI runs gitleaks (pending merge) and the hygiene check blocks key-shaped strings.
+- **Secrets (REQ-021).** Secrets come from env. pino's `redact` option (separate from its serializers) covers these paths: `req.headers.authorization`, `req.headers["x-relay-secret"]`, `headers.authorization`, `headers["x-relay-secret"]`, `trigger.secret`, `*.trigger.secret` (so `definition.trigger.secret` and `snapshot.trigger.secret`), `*.*.trigger.secret`, `aiApiKey`, `*.aiApiKey`, `relayDemoToken` and `*.relayDemoToken`. A pino `*` matches exactly one level, which is why the nested paths are listed. `aiApiKey` and `relayDemoToken` are the typed config's field names for `AI_API_KEY` and `RELAY_DEMO_TOKEN` (camelCase, CODING_STANDARDS section 5); they keep those names in whichever config slice holds them, at most one level down, so the paths match. On top of the paths, a whole definition, snapshot or config object is never passed to the logger. Proposal (section 17): the placeholder is `"[Redacted]"` (pino's default `censor`) in logs and in API responses alike, so the round-trip contract test has one expected value. API responses redact `trigger.secret` in definitions and snapshots and any `authorization`-like header in `resolved_input`. Error bodies never echo inputs or stack traces. CI runs gitleaks and the hygiene check blocks key-shaped strings.
 - **Least privilege.** Only the worker gets `AI_API_KEY` (and the api only when the NL compiler is on). The console has no secrets. Containers run as non-root. A planned hardening, not yet decided: separate Postgres roles for api and worker, with the worker unable to `UPDATE approvals`.
 - **Outbound requests.** `http_request` can call any URL in a published definition, which is a server-side request forgery surface if definitions come from untrusted authors. For now authors are trusted (one demo token). A host allowlist is a candidate (section 17). Its design, deferred: resolve the host before the call and refuse link-local addresses (169.254.0.0/16, which includes cloud metadata) and private ranges unless the host is on the allowlist; the allowlist always contains the `MOCK_WORLD_URL` host and `localhost:9210`, because two seeds hard-code `http://localhost:9210` and `pack/` can't change; and never follow redirects (undici's `request` doesn't by default, and we keep it that way). Deferred because authors are trusted while there's one token. Trigger: any hosted deploy, or a second workflow author. A related gap: the path-only resolver substitutes raw strings, so a templated value with `/`, `?` or `&` in it (an `order_id` from a webhook body, say) can reshape the URL of an `http_request` or `order_action`. Whether the executor encodes, rejects or passes such values through is open (section 17).
 - **Body limits.** Fastify's default body limit (1 MiB) stays unless we decide otherwise.
@@ -1223,7 +1223,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `API_DRAIN_MS` | int, proposal 8000, under Docker's 10 s stop grace period (13.1.4) | api |
 | Worker metrics port, worker id, retry base/cap delay, engine step ceiling, reclaim cap, `WORKER_CONCURRENCY`, `WORKER_DRAIN_MS`, `DATABASE_POOL_MAX` | not defined yet (section 17, 13.1) | worker (pool size: api too) |
 
-**Compose** (`compose.yaml` on `feature/compose-core`, pending merge). Core: `postgres` (16-alpine, 5432), `mock-world` (9210) and `mock-llm` (9001), both `python:3.12-slim` running the pack scripts read-only. The api and worker services come with the workspace scaffolding. `--profile addons` adds `jaeger` (16686, 4318) now and Prism-lite (8090) later. Ports are in [PROJECT_PROFILE.md](../../PROJECT_PROFILE.md).
+**Compose** (`compose.yaml`). Core: `postgres` (16-alpine, 5432), `mock-world` (9210) and `mock-llm` (9001), both `python:3.12-slim` running the pack scripts read-only. The api and worker services come with the workspace scaffolding. `--profile addons` adds `jaeger` (16686, 4318) now and Prism-lite (8090) later. Ports are in [PROJECT_PROFILE.md](../../PROJECT_PROFILE.md).
 
 Compose baseline (proposal, REQ-091, a compose change for George):
 
@@ -1282,7 +1282,7 @@ The dotted line from the worker to `localhost:9210` is the open networking decis
 
 One thing to settle before api and worker go into compose: `wf_slow_fulfillment` and `wf_runaway` hard-code `http://localhost:9210` in their `http_request` URLs, and `pack/` can't change. Inside a container, `localhost` is the container itself. Options: a loopback forwarder inside each worker container (`127.0.0.1:9210` to `mock-world:9210`, Node's built-in `net`, compose only), sharing the mock world's network namespace, host networking, running the worker on the host, or a documented rewrite of `localhost:9210` to `MOCK_WORLD_URL`. The drafts lean to the forwarder: a shared namespace makes two workers collide on the metrics port and cuts the worker's networking, Postgres included, whenever `mock-world` is recreated. Open, section 17.
 
-**CI** (`.github/workflows/ci.yml` on `feature/ci`, pending merge). Job `check`: Postgres 16 service, `AI_PROVIDER=mock`, then `pnpm install --frozen-lockfile`, `lint`, `typecheck`, `test`, `req:coverage`, `hygiene-check.sh --all`. Job `secret-scan`: gitleaks. Add-ons absent. Integration tests use Testcontainers locally; in CI they can use the service container or Testcontainers (Docker is available on the runner), not decided. CI has no build step today; adding one is a CI change for George.
+**CI** (`.github/workflows/ci.yml`). Job `check`: Postgres 16 service, `AI_PROVIDER=mock`, then `pnpm install --frozen-lockfile`, `lint`, `typecheck`, `test`, `req:coverage`, `hygiene-check.sh --all`. Job `secret-scan`: gitleaks. Add-ons absent. Integration tests use Testcontainers locally; in CI they can use the service container or Testcontainers (Docker is available on the runner), not decided. CI has no build step today; adding one is a CI change for George.
 
 **CI gates (proposal, needs George's OK, REQ-089).** These guard deliverables the grade depends on. None of them is in `ci.yml`; each lands as its own CI-change PR that George approves.
 
@@ -1661,7 +1661,7 @@ With roles, `decided_by` becomes the approver's identity and per-object checks c
 
 **Supply chain (proposal, needs George's OK).** Mapped to NIST SSDF PS.3 and PW.4 and the OpenSSF Scorecard checks Pinned-Dependencies, Dependency-Update-Tool and Token-Permissions (CI already has `contents: read`).
 
-- `pnpm-lock.yaml` is committed with the scaffolding PR. CI already installs with `pnpm install --frozen-lockfile` (pending merge).
+- `pnpm-lock.yaml` is committed with the scaffolding PR. CI already installs with `pnpm install --frozen-lockfile`.
 - Exact pins, as the dependency request already does, plus `save-exact=true` in an `.npmrc` so `pnpm add` keeps it that way.
 - `pnpm audit --prod --audit-level high` as a CI step (built in, no new tool). It's a CI change.
 - Dependabot for npm and GitHub Actions once the repo has a GitHub remote; it's local-only today (PLAYBOOK section 2). Renovate is the alternative. Every bump is still a PR George approves. Without it: a monthly `pnpm outdated` by hand.
@@ -1873,15 +1873,15 @@ Versions come from the dependency request for the workspace scaffolding (kept ou
 | Prism-lite | autocannon | TBD | Load test from the plan | not yet requested |
 | Prism-lite | second mock provider (`mock_provider.py --name beta`) | provided | Failover target | provided script |
 
-### CI actions (feature/ci)
+### CI actions (`.github/workflows/ci.yml`)
 
 | Action | Version | Purpose | Status |
 |---|---|---|---|
-| actions/checkout | v4 | Checkout | pending merge |
-| pnpm/action-setup | v4 | pnpm from `packageManager` | pending merge |
-| actions/setup-node | v4 | Node 22, pnpm cache | pending merge |
-| gitleaks/gitleaks-action | v2 | Secret scan | pending merge |
-| Service image postgres | 16 | DB for tests | pending merge; proposal: exact `16.x` tag |
+| actions/checkout | v4 | Checkout | in use |
+| pnpm/action-setup | v4 | pnpm from `packageManager` | in use |
+| actions/setup-node | v4 | Node 22, pnpm cache | in use |
+| gitleaks/gitleaks-action | v2 | Secret scan | in use |
+| Service image postgres | 16 | DB for tests | in use; proposal: exact `16.x` tag |
 
 Proposal: pin each action to its full commit SHA with the tag in a comment (section 13, CI gates). That's a CI change for George.
 
@@ -1889,9 +1889,9 @@ Proposal: pin each action to its full commit SHA with the tag in a comment (sect
 
 | Service | Image | Status |
 |---|---|---|
-| postgres | postgres:16-alpine; proposal: pinned by digest (section 13) | pending merge |
-| mock-world, mock-llm | python:3.12-slim + `pack/scripts` | pending merge |
-| jaeger (addons) | jaegertracing/all-in-one:1 today. Jaeger v1 reached end of support on 2025-12-31. Proposal: the Jaeger v2 image, exact tag pinned on approval (section 13) | pending merge; the replacement needs George's OK |
+| postgres | postgres:16-alpine; proposal: pinned by digest (section 13) | in use |
+| mock-world, mock-llm | python:3.12-slim + `pack/scripts` | in use |
+| jaeger (addons) | jaegertracing/all-in-one:1 today. Jaeger v1 reached end of support on 2025-12-31. Proposal: the Jaeger v2 image, exact tag pinned on approval (section 13) | in use; the replacement needs George's OK |
 | api, worker | node:22 base, variant TBD | not yet written |
 | console static (if separate) | TBD | open decision (5.9) |
 | prism-lite, mock-llm-beta (addons) | TBD | not yet written |
@@ -1962,7 +1962,7 @@ Each is a **candidate, needs decision**. The default answer is no new dependency
 | D-008 Path-only templates | 6 (`templates`), 11 |
 | D-009 Status set matches the contract | 8, 9g, 9h |
 | D-010 One `AiProvider` adapter | 6, 9e, 14 |
-| D-011 Add-on order: corpus, compiler, Prism-lite (pending merge) | 14, [addons.md](addons.md) |
+| D-011 Add-on order: corpus, compiler, Prism-lite | 14, [addons.md](addons.md) |
 
 ## 17. Open decisions (each needs a D-entry)
 

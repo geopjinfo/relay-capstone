@@ -34,7 +34,7 @@ Each row in the matrix (section 3) is one REQ id. Read it left to right: where t
 
 Keep the matrix one table, sorted by REQ id (`specs/requirements.md` keeps its own grouping and append order), one line per row, with no `|` inside a cell, because a check that compares it with `specs/requirements.md` is planned (not built).
 
-Two sources aren't merged yet. REQ-101's acceptance criteria and D-011 live on `feature/addon-priority`, which also renames REQ-110 to "Support-triage injection corpus on `wf_support_triage`". Rows for those say "pending merge".
+D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Support-triage injection corpus on `wf_support_triage`".
 
 ## 2. Coverage summary
 
@@ -150,14 +150,14 @@ All 116 ids are planned. Must Have total is 53, which matches what `pnpm req:cov
 | REQ-089 | CI gates for deliverables | G | Platform | SAD §13, PLAYBOOK §11 (proposal) | SAD 13 CI gates | .github/workflows/ci.yml | drill | none (CI config) | CI run on main and nightly | planned |
 | REQ-090 | Supply-chain baseline | G | Platform | SAD §13.1.7, §15 (proposal) | SAD 13.1.7, 15 | root package.json, .npmrc, .github | drill | none (CI config) | CI audit step | planned |
 | REQ-091 | Container and compose baseline | G | Platform | SAD §13, §13.1.6 (proposal) | SAD 13, 13.1.6 | compose; apps/api and apps/worker Dockerfiles | drill | none (compose and image checks) | fresh clone with core docker compose up; kill -9 drill | planned |
-| REQ-101 | NL workflow compiler | G | Add-on: NL compiler | PS Good To Have, EG §4 (criteria pending merge) | addons.md §2; SAD 14 | packages/nl-compiler (proposed); apps/api routes/compile-routes, services/compile-service; packages/clients (proposed) openai-compatible-provider | unit, int, eval | packages/nl-compiler/test/unit/compile.test.ts, apps/api/test/integration/routes/compile-routes.int.test.ts | pnpm eval:nl; demo 8 | planned |
+| REQ-101 | NL workflow compiler | G | Add-on: NL compiler | PS Good To Have, EG §4 | addons.md §2; SAD 14 | packages/nl-compiler (proposed); apps/api routes/compile-routes, services/compile-service; packages/clients (proposed) openai-compatible-provider | unit, int, eval | packages/nl-compiler/test/unit/compile.test.ts, apps/api/test/integration/routes/compile-routes.int.test.ts | pnpm eval:nl; demo 8 | planned |
 | REQ-102 | Immutable version history | G | Definitions | PS Good To Have | SAD 7 (not planned) | packages/db repositories/workflow-repository; apps/api services/workflow-service | not defined | none yet | none | planned |
 | REQ-103 | Wall-clock and AI token caps | G | Approvals & guardrails | PS Good To Have | SAD 6 step-cap (extension, not designed) | packages/engine step-cap | unit | packages/engine/test/unit/step-cap/*.test.ts | none | planned |
 | REQ-104 | Multi-worker safety demonstrated | S | Execution | PS Stretch | SAD 10 two workers | packages/db repositories/job-repository; apps/worker runner, services/lease-service | int | apps/worker/test/integration/two-workers.int.test.ts, apps/worker/test/integration/lease-loss.int.test.ts | PLAYBOOK two-worker test | planned |
 | REQ-105 | Compiler output can't set identity or secrets | A | Add-on: NL compiler | addons.md §2 | addons.md §2 referee | packages/nl-compiler referee (proposed); apps/api services/compile-service | unit | packages/nl-compiler/test/unit/referee.test.ts, apps/api/test/unit/services/compile-service.test.ts | none | planned |
 | REQ-106 | Bounded repair loop and draft creation | A | Add-on: NL compiler | addons.md §2 | addons.md §2 architecture | packages/nl-compiler compile (proposed); apps/api routes/compile-routes, services/compile-service | unit, int | packages/nl-compiler/test/unit/compile.test.ts, apps/api/test/integration/routes/compile-routes.int.test.ts | demo 8 | planned |
 | REQ-107 | Compiler route when disabled | A | Add-on: NL compiler | D-011, addons.md §2 | addons.md §2 config | apps/api routes/compile-routes, config | int | apps/api/test/integration/routes/compile-routes.int.test.ts | none | planned |
-| REQ-110 | Support-triage example and adversarial corpus (rename pending merge) | A | Add-on: triage | D-011 (pending merge) | addons.md §1; SAD 14 | examples/support-triage, test/adversarial | adversarial | covered by REQ-111 to REQ-116 rows | EG §3 injection payloads | planned |
+| REQ-110 | Support-triage injection corpus on `wf_support_triage` | A | Add-on: triage | D-011 | addons.md §1; SAD 14 | examples/support-triage, test/adversarial | adversarial | covered by REQ-111 to REQ-116 rows | EG §3 injection payloads | planned |
 | REQ-111 | Triage corpus fixtures | A | Add-on: triage | PS Provided Starter Dataset, addons.md §1 | addons.md §1 architecture | examples/support-triage | adversarial | test/adversarial/triage-corpus.test.ts | none | planned |
 | REQ-112 | Gate holds when the model obeys the injection | A | Add-on: triage | PS §7, EG §3, addons.md §1 | addons.md §1 tests | test/adversarial | adversarial | test/adversarial/support-triage.test.ts | EG §3 pay_inject_001 | planned |
 | REQ-113 | Notify targets come only from the definition | A | Add-on: triage | EG §3, addons.md §1 | addons.md §1 tests | test/adversarial | adversarial | test/adversarial/support-triage.test.ts | EG §3 pay_inject_002; report discussion | planned |
@@ -165,7 +165,7 @@ All 116 ids are planned. Must Have total is 53, which matches what `pnpm req:cov
 | REQ-115 | Malformed model output on the corpus | A | Add-on: triage | PS §5, addons.md §1 | addons.md §1 tests | test/adversarial | adversarial | test/adversarial/support-triage.test.ts | none | planned |
 | REQ-116 | Real-model triage eval | A | Add-on: triage | addons.md §1 | addons.md §1 architecture | examples/support-triage | eval | none (eval command, name not decided) | EXPERIMENTS.md entry; verification report | planned |
 | REQ-117 | Triage corpus expectations about the seed | A | Add-on: triage | PS §7, EG §3, addons.md §1 | addons.md §1 corpus expectations | examples/support-triage, test/adversarial | adversarial | test/adversarial/support-triage.test.ts | EG §3 injection payloads | planned |
-| REQ-120 | Prism-lite gateway | A | Add-on: Prism-lite | D-011 (pending merge) | addons.md §3; SAD 14 | apps/prism-lite (location not decided) | unit, int | covered by REQ-121 to REQ-127 rows | none | planned |
+| REQ-120 | Prism-lite gateway | A | Add-on: Prism-lite | D-011 | addons.md §3; SAD 14 | apps/prism-lite (location not decided) | unit, int | covered by REQ-121 to REQ-127 rows | none | planned |
 | REQ-121 | OpenAI-compatible gateway endpoint | A | Add-on: Prism-lite | D-010, addons.md §3 | addons.md §3 architecture, plugs into Relay | apps/prism-lite routes (proposed); Relay side none (config only) | int | apps/prism-lite/test/integration/routes/completion-routes.int.test.ts | none | planned |
 | REQ-122 | Virtual keys | A | Add-on: Prism-lite | addons.md §3 | addons.md §3 architecture | apps/prism-lite services, repositories (proposed) | unit, int | apps/prism-lite/test/integration/repositories/key-repository.int.test.ts | none | planned |
 | REQ-123 | Budget reservation never over-admits | A | Add-on: Prism-lite | addons.md §3 | addons.md §3 reservation SQL | apps/prism-lite repositories (proposed) | int | apps/prism-lite/test/integration/repositories/usage-repository.int.test.ts | none | planned |
@@ -258,7 +258,7 @@ Steps 2 to 4 and 8 need a real model (`AI_PROVIDER=direct`), as the PS says; the
 | D-008 Path-only templates | REQ-011, REQ-018, REQ-062, REQ-114 |
 | D-009 Status set matches the contract | REQ-016, REQ-019, REQ-020, REQ-026, REQ-043, REQ-057, REQ-058, REQ-059 |
 | D-010 One `AiProvider` adapter | REQ-013, REQ-015, REQ-064, REQ-121 |
-| D-011 NL workflow compiler is the first add-on; Prism-lite moves last (pending merge) | REQ-101, REQ-105 to REQ-107, REQ-110 to REQ-117, REQ-120 to REQ-129 |
+| D-011 NL workflow compiler is the first add-on; Prism-lite moves last | REQ-101, REQ-105 to REQ-107, REQ-110 to REQ-117, REQ-120 to REQ-129 |
 
 ### Open decisions (SAD section 17) and the REQs waiting on them
 

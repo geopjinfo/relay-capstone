@@ -283,7 +283,7 @@ Behaviour the SAD designs that the entries above don't spell out.
 
 ## Add-on requirements
 
-Detail for the three add-ons in D-011 order (pending merge on `feature/addon-priority`). Design: [docs/architecture/addons.md](../docs/architecture/addons.md). All are off by default and start only after the `v1.0-graded` gate. REQ-110, REQ-101 and REQ-120 stay the umbrella entries.
+Detail for the three add-ons in D-011 order. Design: [docs/architecture/addons.md](../docs/architecture/addons.md). All are off by default and start only after the `v1.0-graded` gate. REQ-110, REQ-101 and REQ-120 stay the umbrella entries.
 
 Priority **A** = add-on: built after the graded core, never a Must Have, so `pnpm req:coverage` doesn't count it.
 
@@ -316,7 +316,7 @@ Priority **A** = add-on: built after the graded core, never a Must Have, so `pnp
 
 ### NL compiler details (under REQ-101)
 
-REQ-101's criteria (pending merge) cover the endpoint, catalog-only output, approval before `order_action`, the 15-case eval and the flag. These add the server-side rules addons.md §2 designs.
+REQ-101's criteria cover the endpoint, catalog-only output, approval before `order_action`, the 15-case eval and the flag. These add the server-side rules addons.md §2 designs.
 
 ### REQ-105 Compiler output can't set identity or secrets (A, addons.md §2)
 - The server sets the workflow id, name and webhook secret (`crypto.randomBytes`). Values the model returns for them are ignored.

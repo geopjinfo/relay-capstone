@@ -20,7 +20,7 @@ This doc is about process. Facts, reasons and requirements live elsewhere, and t
 | [SAD.md section 18](architecture/SAD.md#18-risks-and-known-limitations) | The risk register: likelihood, impact, mitigation, trigger, status. Also what's deferred and what we deliberately don't build | This doc doesn't keep its own risk list. Add a risk there in the PR that finds it |
 | [pack/](../pack/) | The fixed contract and provided scripts | Never edited. It wins over every other doc |
 
-**Where the repo is today.** It has docs, scripts and the PR template only. `apps/*` and `packages/*` are empty `src` folders, so anything below that describes code is how it will be built, not how it already is. A few things this doc cites live on branches that aren't merged yet: CI (`.github/workflows/ci.yml` on `feature/ci`), `compose.yaml` (on `feature/compose-core`), and D-011 plus the REQ-101 criteria (on `feature/addon-priority`). The `v1.0-graded` gate comes from the capstone plan; its checklist is in section 11 and the milestones are below.
+**Where the repo is today.** It has docs, scripts and the PR template only. `apps/*` and `packages/*` are empty `src` folders, so anything below that describes code is how it will be built, not how it already is. The `v1.0-graded` gate comes from the capstone plan; its checklist is in section 11 and the milestones are below.
 
 ### Milestones and cut order
 
@@ -288,7 +288,7 @@ Console code rules are in [CODING_STANDARDS.md section 12](CODING_STANDARDS.md#1
 - Add-ons live outside `packages/engine` (D-001): `examples/`, `test/adversarial`, the NL compiler package and route, and Prism-lite as its own service. None of them import engine internals beyond the published interfaces.
 - Each one ships behind a flag or compose profile that defaults off where one applies (the triage corpus is inert files and tests and needs none): `NL_COMPILER_ENABLED=false`, `AI_PROVIDER=mock` (Prism-lite only with `AI_PROVIDER=prism` and `--profile addons`). Core `docker compose up` never starts or needs them.
 - They never change engine semantics. The gate, step cap, key scheme, status set and AI repair rule behave the same with every add-on on or off. If an add-on seems to need an engine change, that's a D-entry first.
-- Build them in D-011 order (pending merge): support-triage corpus, then NL compiler, then Prism-lite, all after `v1.0-graded`.
+- Build them in D-011 order: support-triage corpus, then NL compiler, then Prism-lite, all after `v1.0-graded`.
 
 ### Error shape
 Every rejection returns the contract shape from [API_CONTRACT.md §7](../pack/docs/API_CONTRACT.md):
@@ -349,7 +349,7 @@ Postgres is both the store and the queue (D-002). Most durability bugs are a rul
   Extra proposed metrics, the api and resource metrics, and the log level table are in [SAD.md section 12](architecture/SAD.md#12-observability). What to check when a metric looks wrong is in [docs/RUNBOOK.md](RUNBOOK.md).
 
   Keep labels low-cardinality. Never use `run_id` as a label, because each run would create a new series.
-- Tracing: OpenTelemetry, off by default (`OTEL_ENABLED=false`). One span per attempt, so retries show up as separate spans. Turn it on locally with the Jaeger service in `docker compose --profile addons up` (compose is pending merge) and open the UI on port 16686. Graded behaviour must never depend on tracing being on.
+- Tracing: OpenTelemetry, off by default (`OTEL_ENABLED=false`). One span per attempt, so retries show up as separate spans. Turn it on locally with the Jaeger service in `docker compose --profile addons up` and open the UI on port 16686. Graded behaviour must never depend on tracing being on.
 
 ## 8. Security
 
@@ -358,11 +358,11 @@ Postgres is both the store and the queue (D-002). Most durability bugs are a rul
 - Treat every payload as untrusted: webhook bodies, trigger input, mock world responses. Validate shape at the boundary with Zod.
 - Treat model output as untrusted too. It's validated with Ajv against `output_schema`, it only flows through path-lookup templates, and it can never open an approval gate (REQ-018). Notification targets come from the definition, never from model output.
 - Never log secrets: no webhook secrets, `AI_API_KEY`, bearer tokens or `X-Relay-Secret` headers in logs, traces, console views or error bodies (REQ-021). Redact headers in the pino serializer, not at each call site, so nobody can forget.
-- [scripts/hygiene-check.sh](../scripts/hygiene-check.sh) blocks staged files that look like keys, and CI adds a gitleaks scan (pending merge of `feature/ci`). Neither replaces looking at your diff.
+- [scripts/hygiene-check.sh](../scripts/hygiene-check.sh) blocks staged files that look like keys, and CI adds a gitleaks scan. Neither replaces looking at your diff.
 
 ## 9. Feature flags and experiments
 
-- Risky or optional features ship off by default behind an env flag, for example `NL_COMPILER_ENABLED` (D-011, pending merge) and `AI_PROVIDER=prism`. The graded core must behave the same with every add-on off.
+- Risky or optional features ship off by default behind an env flag, for example `NL_COMPILER_ENABLED` (D-011) and `AI_PROVIDER=prism`. The graded core must behave the same with every add-on off.
 - Add-ons stay outside the engine (D-001): `examples/`, `test/adversarial`, and separate services under `--profile addons`.
 - Before turning anything on by default, measure it and record it in [EXPERIMENTS.md](../EXPERIMENTS.md): question, setup, result with units, decision. Then add a D-entry if the default changes. "It felt faster" isn't a result.
 

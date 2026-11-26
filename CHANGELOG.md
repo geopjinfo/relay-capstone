@@ -18,5 +18,6 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI on pull requests and main: lint, typecheck, test, REQ coverage, hygiene check and a gitleaks secret scan. Lint, typecheck and test start passing once the workspace scaffolding lands.
 
 ### Fixed
+- Docs no longer call CI, compose, D-011 or the REQ-101 criteria "pending merge" now that those branches are on `main`.
 - Engine and contract gaps in the design docs: the api's `running` to `cancelled` edge, a step status table with the `attempt` rule, cap and gate refusal rows, cancel with an open `dispatching` row, checkpoint database errors, a single `steps_executed` bump in the coding standards sketch, mock world wire bodies, template rendering, `http_request` body parsing, empty-body publish, fresh payloads for the duplication check, mock world restart caveats, and REQ-104 criteria.
 - Ops and process gaps in the docs: retries and fallbacks metrics named in REQ-027, nested redaction paths and one placeholder, a runnable runbook metrics command and demo token export, console attempt detail, fetch defaults and serving rules, add-on import rows, the graded-suite definition, `x-prism-cache: miss`, the `nl_011` refusal pass, recorded TrustDesk cuts, three Definition of Done items, drill settings in the verification report, and a draft-to-repo path for docs.

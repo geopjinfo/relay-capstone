@@ -1,6 +1,6 @@
 # Relay add-ons architecture
 
-Design for the three add-ons, in [D-011](../../DECISIONS.md) order (on `feature/addon-priority`, pending merge). Like the rest of [SAD.md](SAD.md), **nothing here is built**, and none of it starts before the `v1.0-graded` gate. Each add-on is a lite version: what fits in the time left after the graded core, with the cuts listed.
+Design for the three add-ons, in [D-011](../../DECISIONS.md) order. Like the rest of [SAD.md](SAD.md), **nothing here is built**, and none of it starts before the `v1.0-graded` gate. Each add-on is a lite version: what fits in the time left after the graded core, with the cuts listed.
 
 Rules that hold for all three (D-001):
 

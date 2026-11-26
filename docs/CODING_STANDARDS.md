@@ -258,7 +258,7 @@ Enforcement (planned, lands with the scaffolding PR):
    - Core `no-restricted-syntax` also bans `sql.raw(...)` everywhere under `src/` (section 9) and `eval` / `new Function`.
 5. Candidates only, each needs George's OK: `eslint-plugin-boundaries` or `eslint-plugin-import-x` (`no-restricted-paths`, `no-cycle`) if the core rule gets unwieldy, `dependency-cruiser` for a graph check in CI, and `eslint-plugin-react-hooks` (already a SAD gap candidate).
 
-CI already runs `pnpm lint` (on `feature/ci`, pending merge), so once the config lands these rules fail the build with no CI change (REQ-068).
+CI already runs `pnpm lint`, so once the config lands these rules fail the build with no CI change (REQ-068).
 
 ### 4.1 Package dependencies
 
