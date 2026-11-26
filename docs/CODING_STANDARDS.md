@@ -620,7 +620,8 @@ type StepOutcome = Result<RunProgress, StepFailure>;   // StepFailure: 'lease_lo
 async function runOneStep(lease: Lease, state: RunState, ctx: RunContext): Promise<StepOutcome> {
   try {
     const planned = planNextStep(state, deps.catalog, await deps.approvals.latestGateBefore(lease.runId, state.nextSeq));
-    if (planned.result) return await commit(lease, planned, planned.result);   // condition, delay, approval, refusals
+    if (planned.capExceeded) return await failRun(lease, planned.capExceeded); // cap refusal: no step row, no bump (SAD 9g)
+    if (planned.result) return await commit(lease, planned, planned.result);   // condition, delay, approval, gate refusal (one failed row)
 
     // A reclaimed 'dispatching' row skips this: it's re-sent first, and the result checkpoint honours a cancel.
     if (planned.isSideEffect && planned.openStatus !== 'dispatching') {
@@ -636,7 +637,8 @@ async function runOneStep(lease: Lease, state: RunState, ctx: RunContext): Promi
       if (!persisted.ok) return persisted;                                     // never dispatch without the row
     }
     const result = await runAttempt(() => executors.execute(planned, ctx), ctx); // 2. one attempt, no transaction open
-    const committed = await commit(lease, planned, result);                      // 3. result checkpoint: done, or retry_wait
+    const afterDispatch = planned.isSideEffect ? { ...planned, rowExists: true } : planned; // the 'dispatching' checkpoint already inserted and counted the row
+    const committed = await commit(lease, afterDispatch, result);                // 3. result checkpoint: done, or retry_wait
     if (!committed.ok) return committed;
     ctx.log.info({ status: result.kind }, 'step committed');
     return committed;
