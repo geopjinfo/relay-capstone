@@ -8,9 +8,9 @@ Single source for stack, commands, paths and owners. Other docs link here instea
 ## Stack
 | Layer | Choice | Version (pin on first install) |
 |---|---|---|
-| Runtime | Node.js | 22.x LTS |
-| Language | TypeScript, `strict` | 5.x |
-| Package manager | pnpm workspaces | 9.x |
+| Runtime | Node.js | 22.23.5 (22 LTS) |
+| Language | TypeScript, `strict` | 6.0.3 |
+| Package manager | pnpm workspaces | 9.15.0 |
 | API | Fastify + Zod + @fastify/swagger | |
 | DB | PostgreSQL (store and queue) | 16 |
 | DB access | pg + Kysely, node-pg-migrate | |

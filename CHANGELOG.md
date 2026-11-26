@@ -20,6 +20,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Changed
 - SAD section 13 is now the one env schema: every variable with its Zod type, default, where it's required, which process reads it and its compose value. `.env.example` is for host runs and lists every variable, with D-012 retries (`HTTP_MAX_RETRIES=5`, new `RETRY_BASE_MS` and `RETRY_CAP_MS`) and D-017 AI defaults. Retry counts and jitter wording follow D-012, and the seed URLs follow D-016.
+- Dependency list approved and pinned to exact versions in SAD section 15: TypeScript 6.0.3 and Node 22.23.5, undici moved from `packages/engine` to `packages/clients`, new `packages/contract` and `apps/worker` rows, and the coverage, property-test, console test, lint and static-serving packages; PROJECT_PROFILE.md stack versions to match.
 
 ### Fixed
 - Docs no longer call CI, compose, D-011 or the REQ-101 criteria "pending merge" now that those branches are on `main`.

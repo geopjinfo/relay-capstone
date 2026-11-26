@@ -1793,116 +1793,139 @@ None of them change engine semantics: the gate, cap, key scheme, status set and 
 
 ## 15. Technology and dependencies (full scope)
 
-Versions come from the dependency request for the workspace scaffolding (kept outside the repo, pending George's approval), pinned exactly on first install. "TBD" means not chosen. Status: **requested** (in the request, not approved yet), **not yet requested**, **provided** (in the repo or pack), **pending merge** (on an unmerged branch), **built-in** (no package).
+Versions come from the dependency request for the workspace scaffolding (kept outside the repo, in the project's shared folder), approved by George on 2026-11-26 and pinned exactly on first install. "TBD" means not chosen. Status: **approved** (in the approved request), **conditional** (approved and pinned, installed only when its trigger is met), **add-on** (after the `v1.0-graded` gate, not installed at M0), **not requested**, **provided** (in the repo or pack), **pending merge** (on an unmerged branch), **built-in** (no package).
 
 ### Root dev tooling
 
 | Package or tool | Version | Purpose | Status |
 |---|---|---|---|
-| Node.js | 22.x LTS | Runtime | provided (`engines` in package.json) |
+| Node.js | 22.23.5 (22 LTS) | Runtime | approved (`engines` in package.json allows 22.x) |
 | pnpm | 9.15.0 | Workspaces | provided (`packageManager`) |
-| typescript | 6.0.3 | Compiler | requested; conflicts with PROJECT_PROFILE.md (5.x), George to settle |
-| @types/node | 22.20.7 | Node types | requested |
-| tsx | 4.23.15 | Run TS in dev and scripts, watch mode | requested |
-| vitest | 5.1.2 | Test runner, all workspaces | requested |
-| eslint | 10.15.0 | Lint | requested |
-| @eslint/js | 10.0.1 | Base rules | requested |
-| typescript-eslint | 8.74.0 | TS rules | requested |
-| prettier | 3.10.1 | Format | requested |
+| typescript | 6.0.3 | Compiler | approved |
+| @types/node | 22.20.7 | Node types | approved |
+| tsx | 4.23.15 | Run TS in dev and scripts, watch mode | approved |
+| vitest | 5.1.2 | Test runner, all workspaces | approved |
+| @vitest/coverage-v8 | 5.1.2 | Coverage; must equal the vitest version | approved |
+| vite | 8.3.8 | Required peer of vitest; same pin as the console | approved |
+| eslint | 10.15.0 | Lint | approved |
+| @eslint/js | 10.0.1 | Base rules | approved |
+| typescript-eslint | 8.74.0 | TS rules | approved |
+| eslint-plugin-react-hooks | 7.1.1 | Hooks rules for console files | approved |
+| globals | 17.14.0 | Browser and Node globals in the flat config | approved |
+| prettier | 3.10.1 | Format | approved |
 
 ### packages/db
 
 | Package | Version | Purpose | Status |
 |---|---|---|---|
-| pg | 8.23.1 | Driver, also `LISTEN/NOTIFY` if used | requested |
-| @types/pg | 8.23.1 | Types | requested |
-| kysely | 0.29.9 | Typed SQL builder | requested |
-| node-pg-migrate | 9.0.0 | Plain SQL migrations | requested |
-| @testcontainers/postgresql | 12.2.2 (dev) | Real Postgres in integration tests | requested |
-| zod | 4.6.7 | Parse JSON columns on read | requested (listed under packages/engine); add to this package.json too |
+| pg | 8.23.1 | Driver, also `LISTEN/NOTIFY` if used | approved |
+| @types/pg | 8.23.1 | Types | approved |
+| kysely | 0.29.9 | Typed SQL builder | approved |
+| node-pg-migrate | 9.0.0 | Plain SQL migrations | approved |
+| @testcontainers/postgresql | 12.2.2 (dev) | Real Postgres in integration tests | approved |
+| zod | 4.6.7 | Parse JSON columns on read | approved |
 
-### packages/clients (proposed)
+### packages/clients
 
 | Package | Version | Purpose | Status |
 |---|---|---|---|
-| undici | 8.13.1 | HTTP client, `AbortSignal.timeout`, `MockAgent` for unit tests | requested under packages/engine; moves here per [CODING_STANDARDS.md](../CODING_STANDARDS.md) |
-| zod | 4.6.7 | Parse the upstream response fields we read | requested (listed under packages/engine); add here too |
+| undici | 8.13.1 | HTTP client, `AbortSignal.timeout`, `MockAgent` for unit tests | approved (here, not in packages/engine, per [CODING_STANDARDS.md](../CODING_STANDARDS.md)) |
+| zod | 4.6.7 | Parse the upstream response fields we read | approved |
+
+### packages/contract
+
+| Package | Version | Purpose | Status |
+|---|---|---|---|
+| zod | 4.6.7 | Request and response schemas, error shape (5.4) | approved |
 
 ### packages/engine
 
 | Package | Version | Purpose | Status |
 |---|---|---|---|
-| ajv | 8.20.0 | JSON Schema 2020-12 for AI output | requested |
-| ajv-formats | 3.0.1 | `email`, `date-time` | requested |
-| zod | 4.6.7 | Definition parsing, env config | requested |
+| ajv | 8.20.0 | JSON Schema 2020-12 for AI output | approved |
+| ajv-formats | 3.0.1 | `email`, `date-time` | approved |
+| zod | 4.6.7 | Definition parsing | approved |
+| fast-check | 4.11.0 (dev) | Property tests (section 13, test strategy) | approved |
 
 ### apps/api
 
 | Package | Version | Purpose | Status |
 |---|---|---|---|
-| fastify | 5.12.8 | HTTP server, `inject()` for route tests | requested |
-| fastify-type-provider-zod | 7.0.0 | Zod route schemas and OpenAPI | requested |
-| @fastify/swagger | 9.9.5 | OpenAPI document | requested |
-| @fastify/swagger-ui | 6.1.5 | Browsable docs | requested |
-| pino | 10.4.0 | Logs | requested |
-| prom-client | 15.1.3 | `/metrics` | requested |
-| pino-pretty | 13.2.0 (dev) | Readable local logs | requested |
+| fastify | 5.12.8 | HTTP server, `inject()` for route tests | approved |
+| fastify-type-provider-zod | 7.0.0 | Zod route schemas and OpenAPI | approved |
+| openapi-types | 12.1.3 | Required peer of fastify-type-provider-zod | approved |
+| zod | 4.6.7 | `config.ts` env schema, route schemas | approved |
+| @fastify/swagger | 9.9.5 | OpenAPI document | approved |
+| @fastify/swagger-ui | 6.1.5 | Browsable docs | approved |
+| @fastify/static | 10.1.12 | Serve the console build under `/console/` (5.9, option 1). 10.x because @fastify/swagger-ui depends on `^10.1.0`; set `dotfiles: 'ignore'` | approved |
+| @fastify/rate-limit | 11.3.0 | Per-IP limit on `POST /hooks/{id}` (section 11) | conditional: installed only if the limit is adopted (section 17) |
+| pino | 10.4.0 | Logs | approved |
+| prom-client | 15.1.3 | `/metrics` | approved |
+| pino-pretty | 13.2.0 (dev) | Readable local logs | approved |
 
 ### apps/worker
 
 | Package | Version | Purpose | Status |
 |---|---|---|---|
-| pino | 10.4.0 | Logs | requested (listed under apps/api, marked "also used by the worker"); goes in the worker's package.json too |
-| prom-client | 15.1.3 | `/metrics` | same |
-| pino-pretty | 13.2.0 (dev) | Local logs | requested under apps/api; add to the worker's dev dependencies too |
+| pino | 10.4.0 | Logs | approved |
+| prom-client | 15.1.3 | `/metrics` | approved |
+| zod | 4.6.7 | `config.ts` env schema | approved |
+| pino-pretty | 13.2.0 (dev) | Local logs | approved |
 | `node:http` | built-in | Metrics listener | built-in |
-| engine, db | workspace | Execution | workspace |
+| engine, db, clients | workspace | Execution, mock world and AI clients | workspace |
 
 ### apps/console
 
 | Package | Version | Purpose | Status |
 |---|---|---|---|
-| react, react-dom | 19.3.1 | UI | requested (first used in M2, console) |
-| @types/react | 19.3.3 | Types | requested |
-| @types/react-dom | 19.3.0 | Types | requested |
-| vite | 8.3.8 | Dev server, proxy, build | requested |
-| @vitejs/plugin-react | 6.3.0 | JSX, fast refresh | requested |
-| @tanstack/react-query | 5.108.4 | Server state, polling, mutations | requested |
+| react, react-dom | 19.3.1 | UI | approved (first used in M2, console) |
+| @types/react | 19.3.3 | Types | approved |
+| @types/react-dom | 19.3.0 | Types | approved |
+| vite | 8.3.8 | Dev server, proxy, build | approved |
+| @vitejs/plugin-react | 6.3.0 | JSX, fast refresh | approved |
+| @tanstack/react-query | 5.108.4 | Server state, polling, mutations | approved |
 | Router | none (hash router, 5.3) | Routing | candidate gap below |
-| @testing-library/react, @testing-library/user-event, jsdom or happy-dom | TBD | Component tests | not yet requested |
-| @playwright/test | TBD | Browser e2e | not yet requested |
+| @testing-library/react | 16.3.3 (dev) | Component tests | approved |
+| @testing-library/dom | 10.4.2 (dev) | Required peer of Testing Library | approved |
+| @testing-library/user-event | 14.6.13 (dev) | Interactions | approved |
+| @testing-library/jest-dom | 8.0.0 (dev) | DOM matchers (`vitest` entry) | approved |
+| jsdom | 31.0.1 (dev) | Vitest DOM environment | approved |
+| axe-core | 4.14.1 (dev) | Axe check per page (5.6), called directly without an adapter; contrast stays manual under jsdom | approved |
+| @playwright/test | TBD | Browser e2e | not requested |
 
 ### Observability (api and worker)
 
 | Package | Version | Purpose | Status |
 |---|---|---|---|
-| @opentelemetry/api | 1.10.0 | Span API | requested |
-| @opentelemetry/sdk-node | 0.301.2 | SDK | requested |
-| @opentelemetry/exporter-trace-otlp-http | 0.301.2 | OTLP to Jaeger | requested |
-| @opentelemetry/auto-instrumentations-node | 0.83.1 | http, undici, pg, pino instrumentation | requested |
+| @opentelemetry/api | 1.10.0 | Span API | approved |
+| @opentelemetry/sdk-node | 0.301.2 | SDK | approved |
+| @opentelemetry/exporter-trace-otlp-http | 0.301.2 | OTLP to Jaeger | approved |
+| @opentelemetry/auto-instrumentations-node | 0.83.1 | http, undici, pg, pino instrumentation | approved |
+| @opentelemetry/core | 3.1.1 | Required peer of auto-instrumentations-node | approved |
 
 ### Test tooling
 
 | Package or tool | Version | Purpose | Status |
 |---|---|---|---|
-| vitest | 5.1.2 | Unit, integration, e2e, adversarial runner | requested |
-| @testcontainers/postgresql | 12.2.2 | Integration: SKIP LOCKED, leases, two workers | requested |
-| testcontainers (core) | TBD | Only if a test starts a non-Postgres container (mock world in a Python image) | comes in transitively; not yet requested as a direct dependency |
+| vitest | 5.1.2 | Unit, integration, e2e, adversarial runner | approved |
+| @testcontainers/postgresql | 12.2.2 | Integration: SKIP LOCKED, leases, two workers | approved |
+| testcontainers (core) | TBD | Only if a test starts a non-Postgres container (mock world in a Python image) | comes in transitively; not requested as a direct dependency |
 | undici `MockAgent` | (undici) | HTTP fakes in unit tests | built-in to undici |
 | fastify `inject()` | (fastify) | Route tests without a socket | built-in to fastify |
 | `node:child_process` | built-in | Kill -9 harness: spawn and `SIGKILL` the worker | built-in |
 | Python 3.9+ | provided | `smoke_test.py`, `duplication_check.py`, mocks | provided |
-| @vitest/coverage-v8 | TBD | Coverage reports | not yet requested |
+| @vitest/coverage-v8 | 5.1.2 | Coverage reports | approved |
+| fast-check | 4.11.0 | Property tests | approved |
 
 ### Add-ons
 
 | Area | Package or tool | Version | Purpose | Status |
 |---|---|---|---|---|
 | examples/support-triage | none (JSON fixtures, pack payloads) | | Corpus runs through the normal API | provided pieces |
-| NL compiler | none beyond engine (ajv, zod) and `AiProvider` | | Zod 4 `z.toJSONSchema` covers schema export | requested pieces |
+| NL compiler | none beyond engine (ajv, zod) and `AiProvider` | same pins as above | Zod 4 `z.toJSONSchema` covers schema export | add-on |
 | NL compiler eval | real pinned model | TBD | `pnpm eval:nl` accuracy | not chosen |
-| Prism-lite | fastify, pg, undici, zod, pino, prom-client | same pins as above | Gateway service | requested pieces, needs its own package.json |
-| Prism-lite | autocannon | TBD | Load test from the plan | not yet requested |
+| Prism-lite | fastify, pg, undici, zod, pino, prom-client | same pins as above | Gateway service | add-on, needs its own package.json |
+| Prism-lite | autocannon | TBD | Load test from the plan | not requested |
 | Prism-lite | second mock provider (`mock_provider.py --name beta`) | provided | Failover target | provided script |
 
 ### CI actions (`.github/workflows/ci.yml`)
@@ -1932,39 +1955,39 @@ Proposal: pin each action to its full commit SHA with the tag in a comment (sect
 
 Python 3.9+ standard library only, no install: `mock_world.py`, `mock_provider.py`, `smoke_test.py`, `duplication_check.py`, `validate_pack.py`, plus the data files. Status: provided, never edited.
 
-### Gaps: needed by the scope, not in dependency-request.md
+### Gaps: needed by the scope, not in the first dependency request
 
-Each is a **candidate, needs decision**. The default answer is no new dependency where Node 22 or an existing package covers it.
+Each was a **candidate, needs decision**. Rows whose lean starts with **Approved** are in the approved request and pinned in the tables above; the rest still need a decision. The default answer is no new dependency where Node 22 or an existing package covers it.
 
 | Candidate | Needed for | Lean | Why |
 |---|---|---|---|
-| pino-pretty in apps/worker (dev) | Readable worker logs | Yes | pino and prom-client are already requested for the worker; this is only a placement note for the worker's package.json |
-| @testing-library/react + user-event + jsdom (or happy-dom) | Console component tests | Yes, when console work starts | No built-in way to render React in Vitest |
+| pino-pretty in apps/worker (dev) | Readable worker logs | **Approved** | pino and prom-client are approved for the worker; this is only a placement note for the worker's package.json |
+| @testing-library/react + user-event + jsdom (or happy-dom) | Console component tests | **Approved** (with jest-dom; jsdom chosen) | No built-in way to render React in Vitest |
 | @playwright/test | Browser e2e for the console demo flow | Maybe | UI isn't graded; API-level e2e covers behaviour. Worth it if the demo flow keeps breaking |
 | Router (TanStack Router or React Router) | Console routing | No | Five routes; a hash router is ~40 lines |
 | msw | API fakes in component tests | No | Injecting a fake `fetch` into the client does the job |
 | openapi-typescript | Generated console types | No, if `packages/contract` (5.4) is chosen | Only needed for option B |
-| @fastify/static | api serves the console build | Yes if compose option 1 (5.9) | Otherwise a separate static image |
+| @fastify/static | api serves the console build | **Approved** for compose option 1 (5.9) | Otherwise a separate static image |
 | @fastify/cors | Cross-origin console | No | Vite dev proxy and same-origin serving avoid CORS |
 | nock | HTTP mocking | No | Doesn't intercept undici; `MockAgent` does |
 | testcontainers (core, direct) | Mock world container in integration tests | Maybe | Only if we don't run the mock world as a plain child process |
-| @vitest/coverage-v8 | Coverage numbers and the engine floor (section 13, test strategy) | Yes; needs George's approval | Without it there's no coverage number at all |
-| fast-check | Property tests for the resolver, state machine, validator, backoff and step count (section 13, test strategy) | Yes; needs George's approval | Hand-written table cases are the fallback |
+| @vitest/coverage-v8 | Coverage numbers and the engine floor (section 13, test strategy) | **Approved** | Without it there's no coverage number at all |
+| fast-check | Property tests for the resolver, state machine, validator, backoff and step count (section 13, test strategy) | **Approved** | Hand-written table cases are the fallback |
 | concurrently | Run api, worker, console together in dev | No | `pnpm -r --parallel dev` and `tsx watch` cover it |
 | ulid | Sortable ids | No | `crypto.randomUUID()`; ordering comes from `created_at` and `step_seq` |
 | kysely-codegen | Generate DB types from the schema | No | Hand-written table types; migrations are small |
 | autocannon | Prism-lite load test | Maybe | 50 parallel requests with `Promise.all` and undici is enough for the over-admission test |
-| eslint-plugin-react-hooks, globals | Console lint | Yes, with console | Hooks rules catch real bugs; flat config needs `globals` for browser |
+| eslint-plugin-react-hooks, globals | Console lint | **Approved** | Hooks rules catch real bugs; flat config needs `globals` for browser |
 | eslint-config-prettier | Lint/format overlap | Probably no | typescript-eslint's recommended set has no formatting rules |
 | gitleaks CLI (local) | Run the CI secret scan locally | Maybe | Hygiene check covers the common patterns; also gitleaks-action needs a license key on organization accounts, so check before the repo moves to an org |
 | Redocly or similar OpenAPI lint | API docs quality | No | Swagger UI is enough for the deliverable |
 | cron parser | Schedule triggers | No, not planned | Good To Have only; the NL compiler may emit schedule triggers that publish but don't fire |
 | Real model provider SDK | Direct provider | No | OpenAI-compatible HTTP over undici covers it (D-010) |
 | @fastify/helmet | Security headers and the `/console/` CSP (11, 13.1.7) | Maybe; needs George's approval | Hand-set headers in an `onSend` hook cover the short list with no dependency |
-| @fastify/rate-limit | Per-IP limit on `POST /hooks/{id}` (11, 13.1.7) | Yes if a limit is adopted; needs George's approval | In-memory store is enough for one api process; no Redis |
+| @fastify/rate-limit | Per-IP limit on `POST /hooks/{id}` (11, 13.1.7) | **Approved** as conditional: installed only if a limit is adopted | In-memory store is enough for one api process; no Redis |
 | Renovate or Dependabot | Dependency update PRs (13.1.7) | Yes once a GitHub remote exists; needs George's approval | Config file only, no package. Every bump still goes through review |
 | `pnpm audit` in CI | Known-vulnerability check (13.1.7) | Yes; needs George's approval as a CI change | Built into pnpm, no package |
-| vitest-axe or axe-core (or @axe-core/playwright if Playwright is chosen) | Automated accessibility check in component tests (5.6) | Yes, when console work starts; needs George's approval | Manual keyboard and contrast pass without it |
+| vitest-axe or axe-core (or @axe-core/playwright if Playwright is chosen) | Automated accessibility check in component tests (5.6) | **Approved**: axe-core, called directly | Manual keyboard and contrast pass without it |
 | autocannon (core) | Latency histograms in the load test (section 2) | No by default | The undici script covers the four scenarios |
 | @stryker-mutator/core and its Vitest runner | One recorded mutation run (section 13) | Deferred | Never a CI gate |
 | CycloneDX generator (`@cyclonedx/cyclonedx-npm`) or syft | SBOM at tag time (13.1.7) | Deferred | Until tags carry artifacts |
