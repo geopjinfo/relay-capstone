@@ -183,7 +183,7 @@ All 123 ids are planned. Must Have total is 53, which matches what `pnpm req:cov
 | REQ-133 | `get_run` returns no payload or model text | A | Add-on: MCP server | PS §7, D-043, addons.md §4 | addons.md §4 untrusted data | apps/mcp-server tools | int | apps/mcp-server/test/integration/tools.int.test.ts | none | planned |
 | REQ-134 | MCP server isolated and off by default | A | Add-on: MCP server | D-001, D-043, D-045, addons.md §4 | addons.md §4 architecture, config | apps/mcp-server config; lint import rule | unit, lint | apps/mcp-server/test/unit/config.test.ts; lint; `pnpm test:graded` with and without the app | none | planned |
 | REQ-135 | `start_run` is at-least-once | A | Add-on: MCP server | D-044, addons.md §4 | addons.md §4 retries | apps/mcp-server tools | int | apps/mcp-server/test/integration/tools.int.test.ts | none | planned |
-| REQ-136 | Run-scoped API token | A | Add-on: MCP server | D-043, REQ-025, addons.md §4 | addons.md §4 approvals stay human; SAD 11 | apps/api auth plugin, config | int | apps/api/test/integration/routes/run-token.int.test.ts | none | planned |
+| REQ-136 | Run-scoped API token | A | Add-on: MCP server | D-043, D-046, REQ-025, addons.md §4 | addons.md §4 approvals stay human; SAD 11 | apps/api auth plugin, config | int | apps/api/test/integration/routes/run-token.int.test.ts | none | planned |
 
 ## 4. Reverse map: what gets graded or checked, and which REQs it proves
 
@@ -283,6 +283,7 @@ Steps 2 to 4 and 8 need a real model (`AI_PROVIDER=direct`), as the PS says; the
 | D-043 Relay MCP server is the fourth add-on; no MCP from the engine | REQ-130 to REQ-136 |
 | D-044 `start_run` over MCP is at-least-once | REQ-135 |
 | D-045 MCP SDK packages approved | REQ-134 |
+| D-046 Run-scoped token for the MCP server | REQ-132, REQ-136 |
 
 ### Open decisions (SAD section 17) and the REQs waiting on them
 

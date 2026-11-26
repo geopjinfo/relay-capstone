@@ -383,7 +383,7 @@ Fourth add-on, built last and cut first (D-043). Design: [addons.md §4](../docs
 - A `wf_support_triage` run started with `start_run` on the refund branch parks in `waiting_approval` and is still there after `list_workflows`, `get_run` and a second `start_run` have been called.
 
 ### REQ-133 `get_run` returns no payload or model text (A, PS §7, D-043, addons.md §4)
-- The result holds run status, `error.code`, and each step's `node_id`, type and status, plus the console path `#/runs/:id` when the run is `waiting_approval`.
+- The result holds run status, `error.code`, and each step's `node_id`, type and status, plus the link `<RELAY_CONSOLE_URL>#/runs/:id` when the run is `waiting_approval` and `RELAY_CONSOLE_URL` is set.
 - A marker string planted in the trigger payload never appears in any tool result.
 
 ### REQ-134 MCP server isolated and off by default (A, D-001, D-043, D-045, addons.md §4)
@@ -395,7 +395,7 @@ Fourth add-on, built last and cut first (D-043). Design: [addons.md §4](../docs
 - The tool description says a re-sent call can start a second run.
 - Two `start_run` calls with the same input create two runs, matching REQ-006; no dedupe is added to the manual trigger (the deferred `Idempotency-Key` in SAD 13.1.3 stays deferred).
 
-### REQ-136 Run-scoped API token (A, D-043, REQ-025, addons.md §4)
+### REQ-136 Run-scoped API token (A, D-043, D-046, REQ-025, addons.md §4)
 - When `RELAY_RUN_TOKEN` is set, the api also accepts it as the Bearer token on `GET /workflows`, `POST /workflows/{id}/trigger`, `GET /runs/{id}` and `POST /runs/{id}/cancel`, and answers 403 with `error.code` `forbidden_route` on every other platform route, including approve and reject.
 - It's compared with the same constant-time helper as the demo token, must differ from it (config refuses to start otherwise), and is redacted like it.
 - Unset, auth behaves exactly as REQ-025 says.

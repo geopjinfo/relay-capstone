@@ -167,8 +167,8 @@ D-013 to D-015, D-019 and D-025 to D-036 are drafts still waiting on a decision.
 - **Date:** 2026-11-26
 - **Decision:** after the three D-011 add-ons, a fourth one, `apps/mcp-server`, lets an MCP client list published workflows, start a run, read a run's status and cancel a run, over stdio, through the public API only. It's built last and cut first, before Prism-lite. Relay never calls out over MCP: there is no `mcp_tool` node and no MCP client inside `ai` steps.
 - **Why:** starting and watching runs from an MCP client is useful and needs no engine change. Calling MCP from the engine would need a node type outside the fixed catalog, and MCP (spec 2026-07-28) has no idempotency key a server must honour, so the `{run_id}:{step_seq}` guarantee (D-004) couldn't reach the target. Tool calls inside an `ai` step would skip checkpoints, the step cap and the approval gate, and every repair retry or crash recovery would repeat them.
-- **Guardrails:** no tool approves or rejects (D-006): a model must not decide its own gate. The server never holds the demo token: it holds `RELAY_RUN_TOKEN`, which the api accepts on the four routes only (REQ-136), so even a client whose model can read the server's env can't approve with it. Inside the server, ids are validated and encoded and the resolved path is checked against the four routes. `get_run` returns statuses, never payloads or model text. Off by default and not in compose.
-- **Trade-off:** one more app to keep, and a second platform token in the api's auth, unset by default so REQ-025 behaves as before.
+- **Guardrails:** no tool approves or rejects (D-006): a model must not decide its own gate. The server's HTTP client allows four routes and nothing else. `get_run` returns statuses, never payloads or model text. The token comes from env. Off by default and not in compose.
+- **Trade-off:** one more app to keep. Until tokens are split by role, the demo token it holds can approve, so the route allowlist is the control that keeps approvals off MCP. D-046 replaces that control with a token that can't approve.
 
 ## D-044 `start_run` over MCP is at-least-once
 - **Date:** 2026-11-26
@@ -180,3 +180,9 @@ D-013 to D-015, D-019 and D-025 to D-036 are drafts still waiting on a decision.
 - **Date:** 2026-11-26
 - **Decision:** George approved `@modelcontextprotocol/server` 2.4.0 (runtime, `apps/mcp-server`) and `@modelcontextprotocol/client` 2.4.0 (dev, its tests only) on 2026-11-26, pinned exactly, and installed only when the add-on starts. Both need Node 20 or later and depend on `zod ^4.2.0`, which the pinned zod 4.6.7 satisfies.
 - **Why:** v2 is the SDK line that implements the 2026-07-28 spec; v1 (`@modelcontextprotocol/sdk`) is legacy. The client package supplies the in-memory transport the offline tests use.
+
+## D-046 The MCP server gets a run-scoped token (completes D-043)
+- **Date:** 2026-11-26
+- **Decision:** the api takes an optional second Bearer token, `RELAY_RUN_TOKEN`. It's accepted on `GET /workflows`, `POST /workflows/{id}/trigger`, `GET /runs/{id}` and `POST /runs/{id}/cancel` only, and gets 403 `forbidden_route` on every other platform route (REQ-136). The MCP server holds this token and never the demo token. Unset, auth is exactly REQ-025. This replaces D-043's trade-off line that the route allowlist alone keeps approvals off MCP.
+- **Why:** an IDE client's model can often read the MCP server's env or config. With the demo token it could call the approve route directly, around every check inside the server. A token the api itself refuses on approval routes keeps D-006 true for any client.
+- **Trade-off:** a second token in the api's auth path, next to a Must Have. It limits routes, not content: someone holding it can still read a run's full detail through `GET /runs/{id}` and trigger any workflow. Narrowing that is per-client tokens, which stay cut.

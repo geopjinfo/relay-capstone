@@ -326,7 +326,7 @@ An API error comes back as a tool result with `isError: true` and the API's `err
 
 No tool approves or rejects, and the Tasks extension's `input_required` is not used for gates. A model that could answer its own gate would defeat D-006. Three layers keep it that way:
 
-1. **A token that can't approve.** The server holds `RELAY_RUN_TOKEN`, never `RELAY_DEMO_TOKEN`. The api accepts the run token on the four routes above only and answers 403 `forbidden_route` on every other platform route (REQ-136). An IDE client whose model can read the server's env or config still can't approve with what it finds.
+1. **A token that can't approve (D-046).** The server holds `RELAY_RUN_TOKEN`, never `RELAY_DEMO_TOKEN`. The api accepts the run token on the four routes above only and answers 403 `forbidden_route` on every other platform route (REQ-136). An IDE client whose model can read the server's env or config still can't approve with what it finds. The token limits routes, not content: used directly, `GET /runs/{id}` returns the full run, and the workflow allowlist isn't applied by the api. The content and allowlist rules below hold for calls through the server.
 2. **No path walking.** Ids must match `^[A-Za-z0-9_-]{1,64}$` (Zod), are passed through `encodeURIComponent`, and the HTTP client checks the method and the resolved `URL.pathname` against the four route templates before sending. An id like `../approvals/apr_1/approve?` fails the schema, and would fail the path check anyway.
 3. **No approval tool.** A test lists the tools and asserts none of them reaches the approval routes.
 
@@ -347,7 +347,7 @@ Trigger payloads and `ai` outputs are attacker-controlled (the triage corpus sho
 | `RELAY_API_URL` | URL | `http://localhost:8080` | Base URL of `apps/api` |
 | `RELAY_RUN_TOKEN` | string | required | The run-scoped token (REQ-136), never the demo token. Same strength rule as `RELAY_DEMO_TOKEN` outside `development`. `relayRunToken` joins the pino redact paths in SAD section 11 |
 | `RELAY_CONSOLE_URL` | URL | unset | Base of the console link `get_run` returns for a run waiting on approval |
-| `MCP_WORKFLOW_ALLOWLIST` | comma-separated ids | empty (all published) | Narrows `list_workflows` and `start_run` |
+| `MCP_WORKFLOW_ALLOWLIST` | comma-separated ids | empty (all published) | Narrows every tool (see Tools) |
 | `MCP_HTTP_TIMEOUT_MS` | integer | `5000` | `AbortSignal.timeout` on every API call |
 
 Parsed with Zod at start; a bad value exits non-zero with the variable's name. Logs go to stderr as pino JSON, because stdout carries the protocol. These join the env schema in SAD section 13 when the add-on is built, together with the api's own optional `RELAY_RUN_TOKEN` (unset means the api accepts only the demo token, as today).
