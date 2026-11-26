@@ -168,7 +168,7 @@ D-013 to D-015, D-019 and D-025 to D-036 are drafts still waiting on a decision.
 - **Decision:** after the three D-011 add-ons, a fourth one, `apps/mcp-server`, lets an MCP client list published workflows, start a run, read a run's status and cancel a run, over stdio, through the public API only. It's built last and cut first, before Prism-lite. Relay never calls out over MCP: there is no `mcp_tool` node and no MCP client inside `ai` steps.
 - **Why:** starting and watching runs from an MCP client is useful and needs no engine change. Calling MCP from the engine would need a node type outside the fixed catalog, and MCP (spec 2026-07-28) has no idempotency key a server must honour, so the `{run_id}:{step_seq}` guarantee (D-004) couldn't reach the target. Tool calls inside an `ai` step would skip checkpoints, the step cap and the approval gate, and every repair retry or crash recovery would repeat them.
 - **Guardrails:** no tool approves or rejects (D-006): a model must not decide its own gate. The server's HTTP client allows four routes and nothing else. `get_run` returns statuses, never payloads or model text. The token comes from env. Off by default and not in compose.
-- **Trade-off:** one more app to keep. Until tokens are split by role, the demo token it holds can approve, so the route allowlist is the control that keeps approvals off MCP. D-046 replaces that control with a token that can't approve.
+- **Trade-off:** one more app to keep. Until tokens are split by role, the demo token it holds can approve, so the route allowlist is the control that keeps approvals off MCP.
 
 ## D-044 `start_run` over MCP is at-least-once
 - **Date:** 2026-11-26
