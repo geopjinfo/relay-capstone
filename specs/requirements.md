@@ -142,10 +142,15 @@ Placed here because the M1 milestone includes the two-worker test, before the v1
 
 ## Good To Have and add-ons (only after the v1.0 gate)
 
-### REQ-101 NL workflow compiler (G, PS) — the pack's highest-value Good To Have
+### REQ-101 NL workflow compiler (G, PS, EG §4)
+- `POST /workflows/compile` with `{description}` returns a draft that passes publish validation, or a refusal with `reason` and `missing_capabilities`.
+- Output never contains a node type outside the catalog, refusals included.
+- An `order_action` always has an `approval` before it on every path.
+- `pnpm eval:nl` runs all 15 cases from the description only and prints per-case results and accuracy in the EG §4 shape.
+- Off by default behind `NL_COMPILER_ENABLED`.
 ### REQ-102 Immutable version history (G)
 ### REQ-103 Wall-clock and AI token caps (G)
-### REQ-110 Support-triage example and adversarial corpus (add-on)
+### REQ-110 Support-triage injection corpus on `wf_support_triage` (add-on)
 ### REQ-120 Prism-lite gateway (add-on, off by default)
 
 ## Console
