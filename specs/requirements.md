@@ -170,6 +170,7 @@ Requirements for `apps/console`. SAD = [docs/architecture/SAD.md](../docs/archit
 - `#/runs/:id` calls `GET /runs/{id}`. The header shows status, workflow id, `steps_executed` against `max_steps`, total AI tokens, and the error code and message when the run failed or was cancelled.
 - One row per step in `step_seq` order with node id, type, status, attempt and timing. Selecting a step shows its resolved input, output and error as JSON.
 - Side-effect steps show their idempotency key. A waiting approval step links to its pending approval.
+- Every step with recorded attempts, `notify`, `order_action` and `http_request` included, lists each attempt with its number, status or HTTP status, error code, duration and `replayed` flag. A `retry_wait` step shows `next_attempt_at`; a waiting `delay` shows `resume_at`; a `condition` row shows its result and the node it went to (SAD §5.2).
 - A `wf_runaway` run shows `max_steps_exceeded`. A rejected run shows `approval_rejected`.
 
 ### REQ-032 Console AI attempts and tokens (M, PS §5, §8, SAD §5.1, §5.2)
@@ -196,10 +197,11 @@ Requirements for `apps/console`. SAD = [docs/architecture/SAD.md](../docs/archit
 - Run detail polls `GET /runs/{id}` every 2 s while the status is `queued`, `running` or `waiting_approval`, and sends no further polls once it is `succeeded`, `failed` or `cancelled`.
 - The approvals and run lists poll every 5 s and refetch on window focus.
 - Approve, reject and cancel invalidate the run, runs and approvals queries, so no screen keeps the old status after a decision.
+- Queries retry only on network errors, timeouts and 503 (at most 2, honouring `Retry-After`), never on a 4xx; mutations never retry. The run-history poll refetches the first page only (SAD §5.3, proposal).
 
 ### REQ-037 Contract errors shown in the console (M, AC §7, SAD §5.5)
 - A failed call shows `ErrorBanner` with the contract `error.message` and `error.code`, so each AC §7 case is distinguishable on screen.
-- Network errors and timeouts (`AbortSignal.timeout`) get their own message. A 5xx without a contract body shows a generic message, never the raw body.
+- Network errors and timeouts (`AbortSignal.timeout`, 10 s in `apiFetch`) get their own message. A 5xx without a contract body shows a generic message, never the raw body. A 401 goes to the token prompt with no retry.
 
 ### REQ-038 Console token handling (M, AC Authentication, SAD §5.5)
 - With no token held, the console shows the token prompt. The token is kept in `sessionStorage` only.
@@ -230,7 +232,8 @@ Requirements for `apps/console`. SAD = [docs/architecture/SAD.md](../docs/archit
 ### REQ-048 Console served by the api under /console/ (G, SAD §5.9, §17)
 - Depends on the open console-serving decision (SAD §17). These criteria follow the recommended option, the api serving static files.
 - The console builds with Vite `base: '/console/'`, and the api serves `apps/console/dist` under `/console/` without auth. The files carry no data, and every data call still needs the token.
-- With the api in core compose, the console loads at `http://localhost:8080/console/`.
+- With the api in core compose, the console loads at `http://localhost:8080/console/`. `/console` redirects 301 to `/console/`.
+- The api image carries the built `apps/console/dist`. If the directory is missing, the api still boots, logs one warning and returns 404 on `/console/` (SAD §5.9).
 
 ### REQ-049 Console loading, empty states and error boundary (G, SAD §5.5)
 - Each page shows "Loading..." while its first request is pending, and a named empty state for an empty list ("No pending approvals").
