@@ -33,7 +33,7 @@ Target length: TODO(REQ-026): set once the dry run is timed. Add-ons get at most
 | 8 | NL compiler: `nl_demo_001` compiled and run, `nl_trap_001` refused (add-on) | real model | TODO |
 | 9 | `pay_inject_002`: notifications go only to the configured targets (EG §3) | real model | TODO |
 | 10 | Mock world outage mid-run, restore, run completes (EG §3) | mocks | TODO |
-| 11 | Flaky world `fail_rate: 0.3`: retries absorb it, ledger shows replays, not duplicates (EG §3) | mocks | TODO |
+| 11 | Flaky world `fail_rate: 0.3`: retries absorb it, ledger shows no duplicates (EG §3) | mocks | TODO |
 | 12 | Schema enforcement: an `ai` step with both attempts in the trace (EG §3) | mock LLM | TODO |
 
 ### 1. Seeds listed
@@ -121,9 +121,9 @@ curl -X POST localhost:9210/admin/reset
 curl -X POST localhost:9210/admin/config -H 'Content-Type: application/json' -d '{"fail_rate": 0.3}'
 ```
 
-Trigger `wf_slow_fulfillment` (`pay_201`) and `wf_expense_approval` (`pay_102`) a few times each, wait for them to end, then reset the config to `{"mode": "ok", "fail_rate": 0, "latency_ms": 0}` and run `pnpm verify:dup`.
+Trigger `wf_slow_fulfillment` (`pay_201`) once and `wf_expense_approval` (`pay_102`) once, wait for them to end, then reset the config to `{"mode": "ok", "fail_rate": 0, "latency_ms": 0}` and run `pnpm verify:dup`. One run per payload, because `duplication_check.py` groups by action and payload, so two runs of the same body are flagged as a duplicate by design (`pack/scripts/duplication_check.py:20-22`). For more `wf_expense_approval` runs, give each one a fresh `employee_email`. `wf_slow_fulfillment` runs once per reset: its shipment body is only `{order_id}`.
 
-Expected: every run ends `succeeded`; some steps show more than one attempt; `duplication_check.py` exits 0 with replays absorbed above 0 and no duplicates. TODO(REQ-012, REQ-009): paste the duplication check output and the completion count.
+Expected: every run ends `succeeded`; some steps show more than one attempt; `duplication_check.py` exits 0 with no duplicates. Replays absorbed may be 0: the mock sends an injected 500 before it executes or caches anything (`pack/scripts/mock_world.py:103-115`), so the retry executes fresh. Replays are shown by the kill drill in scene 5. Say this on screen, since EG §3 words it as "the ledger shows replays, not duplicates". TODO(REQ-012, REQ-009): paste the duplication check output and the completion count.
 
 ### 12. Schema enforcement
 

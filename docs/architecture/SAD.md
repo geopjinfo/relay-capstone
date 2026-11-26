@@ -146,7 +146,7 @@ Targets are measured by the drills and the load test below, not by alerting. The
 | Trigger acceptance latency (`POST /workflows/{id}/trigger` to 202) | p99 under 150 ms at 20 requests a second | Load scenario 1 |
 | Schedule-to-start (`relay_step_schedule_to_start_seconds`) with an idle worker | p95 under 2 s | Load scenarios 1 and 2 |
 | Recovery after `kill -9` of the worker | Under 25 s from kill to the next claim (REQ-063) | Kill -9 drill |
-| Duplicate side effects | 0 per drill (REQ-009) | `duplication_check.py` after the kill drill, the second crash-window drill and the flaky-world drill |
+| Duplicate side effects | 0 per drill (REQ-009) | `duplication_check.py` after the kill drill, the second crash-window drill and the flaky-world drill, each from `/admin/reset` with a fresh payload per run (the check groups by action and payload, 9c) |
 | Completion ratio of the deterministic seeds under `fail_rate: 0.3` | 100%, with the retry numbers in the retry-delay D-entry (section 17). A miss means the retry budget is too small, not that the test is flaky | Flaky-world drill, load scenario 3 |
 | Trace read (`GET /runs/{id}` for a 50-step run) | p95 under 100 ms | Load scenario 4 |
 
@@ -164,7 +164,7 @@ Targets are measured by the drills and the load test below, not by alerting. The
 
 1. 20 requests a second of manual triggers of `wf_expense_approval` with `amount_usd: 40` for 2 minutes, with one worker and then two.
 2. Enqueue 500 runs with the worker stopped, then start it. Measure drain time and schedule-to-start.
-3. Scenario 1 with the mock world at `fail_rate: 0.3`. Assert zero duplicates with `duplication_check.py`.
+3. Scenario 1 with the mock world at `fail_rate: 0.3`, after `/admin/reset`, with a distinct `employee_email` per trigger so every run's email body differs. Assert zero duplicates with `duplication_check.py`. Identical bodies would be flagged by design (`pack/scripts/duplication_check.py:20-22`). Expect replays near 0: injected failures come before the key cache (9c).
 4. `GET /runs/{id}` on a finished 50-step run while scenario 1 runs.
 
 With 10,000 runs in the database, run `EXPLAIN (ANALYZE, BUFFERS)` on the claim, the trace read and the pending-approvals list, and check the partial indexes in section 7 are used. Every result goes in [EXPERIMENTS.md](../../EXPERIMENTS.md) using the load-test template there: commit, env, scenario, numbers with units.

@@ -64,7 +64,7 @@ Priority: **M** = Must Have (graded), **G** = Good To Have, **S** = Stretch, **A
 ### REQ-012 Retries with backoff and timeouts (M, PS §7, AC)
 - Every outbound call has a timeout.
 - Transient failures (timeouts, 5xx, connection errors) retry with exponential backoff and jitter. Exhausted retries end the run `failed` with the error.
-- With mock world `fail_rate 0.3`, runs still complete and the ledger shows replays, not duplicates.
+- With mock world `fail_rate 0.3`, runs still complete and the ledger shows no duplicates (EG §3: "the ledger shows replays, not duplicates"). Each run uses a fresh payload, or the mock world is reset between runs, because `duplication_check.py` groups by action and payload. Replays may be 0 here: an injected 500 comes before the key cache (`pack/scripts/mock_world.py:103-115`); replays are asserted by the kill -9 drill (REQ-009).
 
 ## AI
 
@@ -555,7 +555,7 @@ Criteria from the production-readiness additions to the SAD: quality targets, da
 
 ### REQ-089 CI gates for deliverables (G, proposal, needs George's OK, SAD §13, PLAYBOOK §11)
 - CI runs `pnpm build`, migrates an empty database twice with no change on the second run, and diffs the OpenAPI snapshot, on every PR.
-- A `pack-verification` job runs `smoke_test.py` against a started stack on push to `main` and nightly; a nightly job runs the kill -9, second crash-window and flaky-world drills and keeps the `duplication_check.py` output.
+- A `pack-verification` job runs `smoke_test.py` against a started stack on push to `main` and nightly; a nightly job runs the kill -9, second crash-window and flaky-world drills and keeps the `duplication_check.py` output. Each drill starts from `POST /admin/reset` and uses a fresh payload per run, since the check groups by action and payload.
 - Every job has `timeout-minutes`, the workflow has a `concurrency` group that cancels superseded runs, and every action is pinned to a commit SHA.
 
 ### REQ-090 Supply-chain baseline (G, proposal, needs George's OK, SAD §13.1.7, §15)
