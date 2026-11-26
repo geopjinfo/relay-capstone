@@ -231,7 +231,12 @@ Patterns we avoid: active record (rows with `.save()`), service locator (fetchin
 | `services/` | repository interfaces from `packages/db` (`import type`), `packages/engine`, engine ports, `lib/` | fastify, pg, kysely, undici, `packages/clients` concrete classes |
 | `packages/db` repositories | kysely, zod (JSON column parsing), `packages/engine` types | services, clients, fastify |
 | `packages/clients` (proposed) | undici, zod (upstream responses), `packages/engine` ports and types | `packages/db`, services |
-| `packages/engine` | ajv, ajv-formats, zod, node built-ins without I/O | `packages/db`, `packages/clients`, fastify, pg, kysely, undici, `node:fs`, `process.env` |
+| `packages/engine` | ajv, ajv-formats, zod, node built-ins without I/O | `packages/db`, `packages/clients`, `packages/nl-compiler`, `apps/*`, `examples/**`, `test/**`, fastify, pg, kysely, undici, `node:fs`, `process.env` |
+| `apps/worker` (any layer) | as the rows above | `packages/nl-compiler` (the compiler is an api route only) |
+| `packages/nl-compiler` (add-on, location proposed) | `packages/engine` through its `index.ts` (validator, catalog, `AiProvider` port), zod | `packages/db`, `packages/clients`, fastify, any `apps/*` |
+| Who imports `packages/nl-compiler` | only `apps/api` `compile-*` files and `main.ts` | every other file |
+| `apps/prism-lite` (add-on, location open) | its own layers, as above | `packages/engine`, `packages/db`, `packages/clients` (addons.md section 3) |
+| `examples/`, `test/adversarial` (not workspaces) | test files may read their fixtures | no `src/**` file in any workspace imports from them |
 | `main.ts` | everything in its app | (it's the only file allowed to see concrete classes from every layer) |
 | `apps/console` | `packages/contract` with `import type` only | `packages/engine`, `packages/db`, `packages/clients`, any Node module |
 | Any package | another package's `index.ts` (or a declared subpath like `./testing` from tests) | deep imports into another package's `src/` |

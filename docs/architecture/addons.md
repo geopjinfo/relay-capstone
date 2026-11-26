@@ -80,7 +80,13 @@ No flag needed: the corpus is inert files and tests. The real-model eval needs `
 
 ### Cut from the TrustDesk brief
 
-Knowledge-base ingestion and retrieval, cited draft replies, tickets/customers/orders APIs, the TrustDesk frontend, RBAC, and the full eval runner and report. The earlier plan's `kb_lookup` step can't come back as a node, because it isn't a catalog type and publish would reject it. If retrieval returns later it would be an `http_request` to a separate service, outside the engine. Whether to copy any data from the TrustDesk pack isn't decided; the corpus starts from Relay's own payloads.
+Knowledge-base ingestion and retrieval, cited draft replies, tickets/customers/orders APIs, the TrustDesk frontend, RBAC, and the full eval runner and report. Brief items that follow from these cuts or from the seed, each with its reason:
+
+- Return and warranty windows against a ticket's `created_at`: cut. The seed and its payloads carry no date, and the seed is never edited.
+- The escalation decision and the escalation-accuracy metric: cut. The seed's `classify` schema has only `category`, `priority` and `summary` (`pack/data/seed_workflows.json:20-22`).
+- The citation-coverage metric: cut with the knowledge base and cited drafts.
+- `start_refund_review` / `create_replacement_order`: replaced by the catalog's `order_action` (`refund` in the seed, `replacement` also in the catalog), which the engine gate covers.
+- PII leakage: partly covered. Personal data is never logged above debug, a span attribute or a metric label (SAD section 7, Data governance). Open: the model's `summary` can carry customer data into `#support`; no corpus assertion covers it yet. The earlier plan's `kb_lookup` step can't come back as a node, because it isn't a catalog type and publish would reject it. If retrieval returns later it would be an `http_request` to a separate service, outside the engine. Whether to copy any data from the TrustDesk pack isn't decided; the corpus starts from Relay's own payloads.
 
 ### Risks
 
@@ -161,7 +167,7 @@ Schedule triggers: `nl_002` and `nl_012` expect a `schedule` trigger. Those draf
 
 ### Eval scoring (`pnpm eval:nl`)
 
-Per EG §4. A `workflow` case passes when the compiler returned a workflow, it passes publish validation, every `required_node_types` entry is present, a condition with two live branches exists when `requires_branching` is true, and an approval dominates every `order_action` when `approval_must_precede_order_action` is true. `nl_007` accepts a schedule trigger or a delay-based loop. A `refusal` case passes on a refusal with a reason and no invented types. Output: `{total, correct, accuracy, cases[]}` printed as JSON, and saved for the verification report. Misses are explained, not tuned away.
+Per EG §4. A `workflow` case passes when the compiler returned a workflow, it passes publish validation, every `required_node_types` entry is present, a condition with two live branches exists when `requires_branching` is true, and an approval dominates every `order_action` when `approval_must_precede_order_action` is true. `nl_007` accepts a schedule trigger or a delay-based loop. A `refusal` case passes on a refusal with a reason and no invented types. `nl_011` also passes on a refusal whose reason cites the `requires_approval` rule; inserting the approval stays the preferred pass (EG §4). Output: `{total, correct, accuracy, cases[]}` printed as JSON, and saved for the verification report. Misses are explained, not tuned away.
 
 ### Storage
 
@@ -219,7 +225,7 @@ flowchart LR
 | Idempotency | Prism-lite never dedupes on `Idempotency-Key`. If Relay sends its step key, it's a correlation label for the request log only. The AI repair retry reuses `{run_id}:{step_seq}` with a different body, so a dedupe would replay the invalid answer and break D-007 |
 | Response | Passes the upstream `finish_reason` through unchanged, so Relay's trace shows a reply cut off at `length` |
 | Metering | Cost from a small local price table. Request log row per call: key, alias, provider, model, status, tokens, cost, fallback flag, latency, `trace_id` (the run's, from the `X-Relay-Trace-Id` header Relay sends) and `otel_trace_id` (from `traceparent`, when tracing is on; SAD 13.1.1) |
-| Headers | `x-prism-provider`, `x-prism-fallback`, `x-prism-cost-usd`, and `x-prism-cache: none` (cache is cut, header kept for the contract shape) |
+| Headers | `x-prism-provider`, `x-prism-fallback`, `x-prism-cost-usd`, and `x-prism-cache: miss` on every response (the cache is cut, so every call is a miss; the Prism contract allows only `hit` or `miss`, prism-capstone `docs/API_CONTRACT.md:74`) |
 | Errors | Distinct codes for invalid key, model not allowed, rate limited, budget exhausted |
 
 Reservation SQL (planned). The `INSERT` and `UPDATE` are meant as written; the commented lines after them are pseudo-SQL, with `$id`, `$month`, `$deadline` and `$actual` as placeholders. `$1` is the key id from the authenticated virtual key, never from the request body, so a caller can only spend its own budget. `$2` is the hold in micro-dollars (`bigint`). The month row is created on first use:
