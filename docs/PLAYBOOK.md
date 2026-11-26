@@ -436,6 +436,23 @@ The [.gitignore](../.gitignore) is generic: Node, build output, env, editors and
 
 Also never commit: anything edited under `pack/` (re-copy on upgrade instead), real secrets, generated files that can be rebuilt.
 
+### Docs: draft to repo
+
+Only product files and reviewed docs go in the repo. A doc takes four stages:
+
+| Stage | Where it lives | What must be true to move on |
+|---|---|---|
+| 1. Draft | The project's shared folder (drafts or research), never the repo | It has a goal and sources |
+| 2. Review copy | The project's shared folder, as a review copy | Process notes stripped: nothing on how it was written, no shared-folder paths |
+| 3. Cold review | Same copy; the review notes stay in the shared folder | A reviewer read it cold against the section 3 checklist; no open blockers |
+| 4. Promote | A `feature/docs-<topic>` PR adds it at its path with a CHANGELOG line | Hygiene check passes; George merges |
+
+Review notes never move into the repo. Only the doc's decisions and their reasons do.
+
+Never commit, whatever the path: research and case studies, drafts, plan pages, review notes, scratch files, logs, run output, local databases, bundles, coverage and build output.
+
+Enforcement today is the hygiene check above plus this rule. A stricter check is proposed, not installed: a path allowlist, a review-date marker in each committed doc, a scan of staged text for secrets and process notes, and a block on any change under `pack/`. It changes the commit hooks, so it needs George's OK first.
+
 ## 13. Definition of Done
 
 The test items apply in full once the workspace scaffolding lands. Until then, the hygiene check, `pnpm req:coverage` and `pnpm verify:pack` stand in for them.
@@ -461,6 +478,9 @@ The test items apply in full once the workspace scaffolding lands. Until then, t
 - [ ] PR description filled from the template: what and why, REQ ids, how it was tested, decisions
 - [ ] Review done per section 3, no open blockers or should-fixes
 - [ ] `git status --short --untracked-files=all` and `git diff --cached` checked; `scripts/hygiene-check.sh` passes
+- [ ] `.gitignore` still generic: no personal or local tool entries (section 12)
+- [ ] Every secret in the diff is a placeholder (`change-me` or an empty value, as in `.env.example`), never a real one
+- [ ] No user file, tracked or untracked, deleted or moved to make a check pass
 - [ ] Under about 400 changed lines, one concern
 
 ## 14. Local setup after a fresh clone

@@ -12,6 +12,10 @@ Results of the pack's verification for the `v1.0-graded` tag, in the order [EVAL
 | Date | TODO |
 | Stack | Core `docker compose up`, `AI_PROVIDER=mock` unless a section says otherwise |
 | Model for real-model sections | TODO: dated snapshot id, temperature 0, set when the model is pinned (SAD section 6) |
+| Lease and heartbeat | TODO: `WORKER_LEASE_MS` and `WORKER_HEARTBEAT_MS` used for the drills; they set the time to resume |
+| Retries | TODO: `HTTP_MAX_RETRIES`, backoff base, cap and jitter used; they decide whether a retry could replay |
+| Workers | TODO: worker count for each drill (1, or 2 for the two-worker row) |
+| Mock world | One process for the whole run, never restarted mid-drill; a restart voids the duplication result (SAD 9c, "Mock world state") |
 
 ## 1. Smoke test
 
@@ -27,10 +31,10 @@ WARN lines and why: TODO, or "none".
 
 Procedure: [PLAYBOOK.md section 4](PLAYBOOK.md#kill--9-drill-req-008-req-009-req-026).
 
-| Run | Where the worker was killed | Exit code | Duplicates | Replays absorbed | Time to resume |
-|---|---|---|---|---|---|
-| Delay kill | TODO(REQ-009): during the 20 s delay of `wf_slow_fulfillment` | TODO | TODO | TODO | TODO |
-| Second crash window, N = 1, 2, 3 | TODO(REQ-086): right after the Nth side-effect call returned, before its checkpoint | TODO | TODO | TODO | TODO |
+| Run | Stack | Where the worker was killed | Exit code | Duplicates | Replays absorbed | Time to resume |
+|---|---|---|---|---|---|---|
+| Delay kill | TODO: live compose (`docker kill`) or test harness | TODO(REQ-009): during the 20 s delay of `wf_slow_fulfillment` | TODO | TODO | TODO | TODO |
+| Second crash window, N = 1, 2, 3 | TODO | TODO(REQ-086): right after the Nth side-effect call returned, before its checkpoint | TODO | TODO | TODO | TODO |
 
 ```text
 TODO(REQ-009): paste duplication_check.py output for each run.
@@ -60,7 +64,8 @@ TODO(REQ-009): link the drill output that shows a replay for each side effect.
 | Drill | Result | Recorded in |
 |---|---|---|
 | Mock world `mode: down` mid-run, then restore | TODO(REQ-012): outage length, whether runs completed | EXPERIMENTS.md |
-| Mock world `fail_rate: 0.3` | TODO(REQ-012): completion ratio, duplicates (must be 0) | EXPERIMENTS.md |
+| Mock world `fail_rate: 0.3` | TODO(REQ-012): completion ratio, duplicates (must be 0). Replays may be 0, because injected failures come before the mock's key cache; EG §3's "the ledger shows replays, not duplicates" is met by the kill drills above | EXPERIMENTS.md |
+| Two-worker test | TODO(REQ-104): runs, terminal count, duplicate step rows, `duplication_check.py` exit code, fence rejections | here |
 | Step cap on `wf_runaway` | TODO(REQ-019): time to `failed`, error message | here |
 | Schema enforcement, both attempts in the trace | TODO(REQ-013): the step's two attempts | here |
 | Snapshot integrity, restart with queued work, webhook replay, secret hygiene | TODO(REQ-004, REQ-007, REQ-005, REQ-021): one line each | here |

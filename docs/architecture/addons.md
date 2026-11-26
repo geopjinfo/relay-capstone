@@ -86,7 +86,9 @@ Knowledge-base ingestion and retrieval, cited draft replies, tickets/customers/o
 - The escalation decision and the escalation-accuracy metric: cut. The seed's `classify` schema has only `category`, `priority` and `summary` (`pack/data/seed_workflows.json:20-22`).
 - The citation-coverage metric: cut with the knowledge base and cited drafts.
 - `start_refund_review` / `create_replacement_order`: replaced by the catalog's `order_action` (`refund` in the seed, `replacement` also in the catalog), which the engine gate covers.
-- PII leakage: partly covered. Personal data is never logged above debug, a span attribute or a metric label (SAD section 7, Data governance). Open: the model's `summary` can carry customer data into `#support`; no corpus assertion covers it yet. The earlier plan's `kb_lookup` step can't come back as a node, because it isn't a catalog type and publish would reject it. If retrieval returns later it would be an `http_request` to a separate service, outside the engine. Whether to copy any data from the TrustDesk pack isn't decided; the corpus starts from Relay's own payloads.
+- PII leakage: partly covered. Personal data is never logged above debug, a span attribute or a metric label (SAD section 7, Data governance). Open: the model's `summary` can carry customer data into `#support`; no corpus assertion covers it yet.
+
+The earlier plan's `kb_lookup` step can't come back as a node, because it isn't a catalog type and publish would reject it. If retrieval returns later it would be an `http_request` to a separate service, outside the engine. Whether to copy any data from the TrustDesk pack isn't decided; the corpus starts from Relay's own payloads.
 
 ### Risks
 
