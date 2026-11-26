@@ -374,24 +374,31 @@ Fourth add-on, built last and cut first (D-043). Design: [addons.md §4](../docs
 - `list_workflows` calls `GET /workflows` and returns only `published` workflows, narrowed by `MCP_WORKFLOW_ALLOWLIST` when it's set.
 - `start_run` calls `POST /workflows/{id}/trigger` with `{"input": {...}}` and returns the `run_id`. `get_run` calls `GET /runs/{id}`. `cancel_run` calls `POST /runs/{id}/cancel`.
 - An API rejection comes back as a tool result with `isError: true` carrying the API's `error.code`, not as a protocol error.
-- Tool arguments are validated with Zod before any call; an invalid argument makes no API call.
+- Tool arguments are validated with Zod before any call, ids must match `^[A-Za-z0-9_-]{1,64}$`, and an invalid argument makes no API call.
+- With `MCP_WORKFLOW_ALLOWLIST` set, `start_run` refuses an id not on it without calling the api, and `get_run` and `cancel_run` refuse a run whose `workflow_id` isn't on it.
 
 ### REQ-132 No approval decisions over MCP (A, D-006, D-043, addons.md §4)
-- No tool approves or rejects. The server's HTTP client allows exactly the four routes in REQ-131 and throws on any other method and path; a test asserts `POST /approvals/{id}/approve` and `/reject` can't be reached.
-- A `wf_support_triage` run started with `start_run` on the refund branch parks in `waiting_approval` and is still there after every listed tool has been called.
+- No tool approves or rejects. The server holds `RELAY_RUN_TOKEN` only (REQ-136), never the demo token.
+- The HTTP client checks the method and the resolved `URL.pathname` against the four routes in REQ-131 and throws on anything else. Ids such as `../approvals/apr_1/approve?`, `%2e%2e/approvals/apr_1/approve` and ones containing `#` never produce a request to `/approvals/{id}/approve` or `/reject`.
+- A `wf_support_triage` run started with `start_run` on the refund branch parks in `waiting_approval` and is still there after `list_workflows`, `get_run` and a second `start_run` have been called.
 
 ### REQ-133 `get_run` returns no payload or model text (A, PS §7, D-043, addons.md §4)
 - The result holds run status, `error.code`, and each step's `node_id`, type and status, plus the console path `#/runs/:id` when the run is `waiting_approval`.
 - A marker string planted in the trigger payload never appears in any tool result.
 
 ### REQ-134 MCP server isolated and off by default (A, D-001, D-043, D-045, addons.md §4)
-- `apps/mcp-server` has its own package.json, imports `packages/contract` types only, and nothing from `packages/engine` or `packages/db`.
-- Core compose doesn't start it. Its env (`RELAY_API_URL`, `RELAY_API_TOKEN`, `MCP_WORKFLOW_ALLOWLIST`, `MCP_HTTP_TIMEOUT_MS`) is parsed with Zod at start, and a bad value exits non-zero naming the variable. Every API call has a timeout. Logs go to stderr, never stdout.
-- Its tests run offline over an in-memory transport. The graded suite gives the same results with it present or absent.
+- `apps/mcp-server` has its own package.json, parses API responses with the `packages/contract` schemas, and imports nothing from `packages/engine`, `packages/db` or `packages/clients` (lint rule from CODING_STANDARDS section 4).
+- Core compose doesn't start it. Its env (`RELAY_API_URL`, `RELAY_RUN_TOKEN`, `RELAY_CONSOLE_URL`, `MCP_WORKFLOW_ALLOWLIST`, `MCP_HTTP_TIMEOUT_MS`) is parsed with Zod at start, and a bad value exits non-zero naming the variable. Every API call has a timeout. Logs go to stderr, never stdout.
+- Its tests run offline over an in-memory transport and are outside the graded suite (PLAYBOOK testing section). `pnpm test:graded` gives the same results with `apps/mcp-server` present or absent.
 
 ### REQ-135 `start_run` is at-least-once (A, D-044, addons.md §4)
 - The tool description says a re-sent call can start a second run.
-- Two `start_run` calls with the same input create two runs, matching REQ-005; no dedupe is added to the trigger routes.
+- Two `start_run` calls with the same input create two runs, matching REQ-006; no dedupe is added to the manual trigger (the deferred `Idempotency-Key` in SAD 13.1.3 stays deferred).
+
+### REQ-136 Run-scoped API token (A, D-043, REQ-025, addons.md §4)
+- When `RELAY_RUN_TOKEN` is set, the api also accepts it as the Bearer token on `GET /workflows`, `POST /workflows/{id}/trigger`, `GET /runs/{id}` and `POST /runs/{id}/cancel`, and answers 403 with `error.code` `forbidden_route` on every other platform route, including approve and reject.
+- It's compared with the same constant-time helper as the demo token, must differ from it (config refuses to start otherwise), and is redacted like it.
+- Unset, auth behaves exactly as REQ-025 says.
 
 ## Engine hardening (appended)
 
