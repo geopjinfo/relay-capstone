@@ -8,7 +8,7 @@ The scripted run of the problem statement's "Recommended Demo Flow", one scene p
 
 Scenes 2 to 4 and 8 need a real model (`AI_PROVIDER=direct`), as the problem statement says. The rest runs on the pack mocks alone.
 
-1. Fresh clone, `cp .env.example .env`, set `AI_PROVIDER=direct` with the pinned model id and key, and a strong `RELAY_DEMO_TOKEN`.
+1. Fresh clone, `cp .env.example .env`, set `AI_PROVIDER=direct` with the pinned model id and key, and a strong `RELAY_DEMO_TOKEN`. Then export it into the recording shell: `set -a; . ./.env; set +a`. Scene 1's `curl` and scene 7's `pnpm verify:smoke` read `$RELAY_DEMO_TOKEN`; unset, `verify:smoke` passes `--token` with no value and `smoke_test.py` exits with an argument error.
 2. `docker compose up -d`, then the migrate and seed commands. TODO(REQ-001): exact commands; they land with `packages/db`.
 3. `curl -X POST localhost:9210/admin/reset` so the ledger starts empty.
 4. Open the console at `http://localhost:8080/console/`. TODO(REQ-048): the URL depends on the console-serving decision (SAD section 17).

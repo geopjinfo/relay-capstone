@@ -8,9 +8,10 @@ What to check and what to do when Relay misbehaves. One entry per symptom: what 
 
 | Need | Command |
 |---|---|
+| `RELAY_DEMO_TOKEN` and the rest of `.env` in this shell | `set -a; . ./.env; set +a` (as in the README quick start). The token commands below need it |
 | A SQL prompt | `docker compose exec postgres psql -U relay relay` |
 | Is the api up, and can it reach Postgres? | `curl -s localhost:8080/health` (liveness), `curl -s localhost:8080/ready` (readiness) |
-| Worker and api metrics | `curl -s <metrics port>/metrics` on each process; the internal ports aren't assigned yet (SAD section 17) |
+| Worker and api metrics | `docker compose exec worker node -e "fetch('http://127.0.0.1:<metrics port>/metrics').then(r => r.text()).then(console.log)"`, and the same with `api`. The metrics port isn't published to the host and slim images may have no `curl` (SAD section 11 and 13.1.6), so this runs Node's own `fetch` inside the container. The port numbers aren't assigned yet (SAD section 17); fill them in here when they are |
 | Logs for one run | `docker compose logs api worker \| grep '"trace_id":"<trace_id>"'`. Get the `trace_id` from `SELECT trace_id FROM runs WHERE id = '<run_id>'` |
 | A run's trace | `curl -s -H "Authorization: Bearer $RELAY_DEMO_TOKEN" localhost:8080/runs/<run_id>` |
 | The mock world ledger | `curl -s localhost:9210/admin/ledger` |
