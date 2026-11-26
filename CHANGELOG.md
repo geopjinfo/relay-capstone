@@ -13,6 +13,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Software architecture document (`docs/architecture/SAD.md`, add-ons in `docs/architecture/addons.md`): planned containers, console, engine modules, data model, run state machine, crash-window flows, failure modes, security, observability and the full dependency list with gaps.
 - Engineering playbook (`docs/PLAYBOOK.md`): task lifecycle, review rules, testing and durability drills, engine and database rules, Definition of Done.
 - D-011: add-on order is triage injection corpus, NL compiler, then Prism-lite. REQ-101 gets acceptance criteria.
+- Compose file for the core services (Postgres 16, mock world, mock LLM) and Jaeger behind the `addons` profile.
 - Repository skeleton: profile, specs, decision log, changelog, CI and hygiene check.
 
 ### Fixed
