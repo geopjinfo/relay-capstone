@@ -13,6 +13,7 @@ Priority: **M** = Must Have (graded), **G** = Good To Have, **S** = Stretch, **A
 ### REQ-002 Draft → publish lifecycle (M, PS §2, AC §1)
 - `POST /workflows` creates a draft. Drafts can be updated, published ones can't.
 - `POST /workflows/{id}/publish` freezes it. Triggering a draft returns 400/409.
+- Publish with `Content-Type: application/json` and an empty body succeeds, as the smoke test sends it (`pack/scripts/smoke_test.py:139`).
 
 ### REQ-003 Publish validation (M, PS §2, AC §1)
 - Rejects with 4xx and a distinct `error.code` for: unknown node type, missing required param, dangling `next`/`on_true`/`on_false`, dangling `entry`.
@@ -51,10 +52,14 @@ Priority: **M** = Must Have (graded), **G** = Good To Have, **S** = Stretch, **A
 - `http_request`, `condition`, `delay`, `notify` behave as the catalog describes.
 - `condition` compares numerically when both sides parse as numbers, otherwise numeric ops fail the step.
 - A `delay` survives a worker restart (persist `resume_at` first).
+- A chat `notify` sends `{channel: <resolved to>, message}` to `/chat/message`; the smoke workflow's ledger entry has `payload.channel == '#smoke'`. Email sends `{to, subject?, message}`. `order_action` sends `{amount_usd}` only when set (SAD section 6, wire bodies).
+- `http_request` parses a JSON response body into `output.body`, so `wf_slow_fulfillment` resolves `{{nodes.create_shipment.output.body.shipment_id}}`; a non-JSON body stays a string.
 
 ### REQ-011 Template resolution (M, PS §4, FAQ)
 - Path lookups into `trigger.body` and `nodes.<id>.output`. No expressions.
 - An unresolvable path fails the step with a clear error.
+- Only catalog `templatable` params are resolved; `amount_usd` stays literal. Strings inside `http_request` `body` and `headers` are resolved at any depth.
+- Numbers and booleans render through `String()`: `wf_expense_approval` with `amount_usd: 250` resolves `left` to `"250"` and the approval message to `Expense of $250 ...` (SAD section 6, template rendering).
 
 ### REQ-012 Retries with backoff and timeouts (M, PS §7, AC)
 - Every outbound call has a timeout.
@@ -532,7 +537,7 @@ Criteria from the production-readiness additions to the SAD: quality targets, da
 - Every response from a fixed route parses with the shared contract schemas.
 - The committed `openapi.json` matches the generated document, and it lists every fixed route from the contract. A route change without a snapshot update fails the test.
 - Every code in the service failure union has a status in `error-map.ts` and a row in the error catalogue.
-- Approve, reject and cancel with `Content-Type: application/json` and an empty body return 2xx, not 400.
+- Publish, approve, reject and cancel with `Content-Type: application/json` and an empty body return 2xx, not 400.
 
 ### REQ-086 Second crash-window drill (G, EG §2 extra check, SAD §13 test strategy, PLAYBOOK §4)
 - For each side effect of `wf_slow_fulfillment`, a worker killed with `SIGKILL` right after that call returns and before its checkpoint is replaced by a new worker, and the run ends `succeeded`.

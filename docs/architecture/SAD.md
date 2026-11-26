@@ -428,7 +428,7 @@ All of this lives in `packages/engine` (planned), except where a row says otherw
 | `definition` | Zod parse of the seed shape: `id`, `name`, `trigger`, `entry`, `limits`, `nodes[]` |
 | `validate` | Publish validation (D-005): unknown type, missing required param, bad enum value, dangling `next`/`on_true`/`on_false`, dangling `entry`, each with its own `error.code`. Cycles accepted. A path from `entry` to a `requires_approval` node with no `approval` on it is a warning in the response, not an error. Triggers: `trigger.type` must be a catalog trigger; `webhook` needs `secret`. `manual` and `webhook` are fully supported. Proposal: `schedule` is accepted at publish with its `cron` checked as five fields, but it never fires, because schedule triggers are Good To Have and not built. That's documented as a limitation, and it's what lets NL eval cases `nl_002` and `nl_012` produce publishable drafts. Reused by the NL compiler as its referee |
 | `state-machine` | Allowed run and step transitions (section 8) as a table, so illegal transitions throw and the README diagram can be generated from it |
-| `templates` | Path lookup over `{trigger: {body}, nodes: {<id>: {output}}}` (D-008). Each path segment is looked up with `Object.hasOwn` on the current value, so `__proto__`, `constructor` or `toString` never walk the prototype chain; an inherited or missing key is unresolvable. Single pass: a resolved value is never re-scanned, so a payload containing `{{...}}` stays literal text. Unresolvable path fails the step with `template_unresolved`. In a loop, `nodes.<id>.output` is the latest execution of that node. The resolver doesn't URL-encode; whether URL segments get encoded is open (section 17) |
+| `templates` | Path lookup over `{trigger: {body}, nodes: {<id>: {output}}}` (D-008). Each path segment is looked up with `Object.hasOwn` on the current value, so `__proto__`, `constructor` or `toString` never walk the prototype chain; an inherited or missing key is unresolvable. Single pass: a resolved value is never re-scanned, so a payload containing `{{...}}` stays literal text. Unresolvable path fails the step with `template_unresolved`. In a loop, `nodes.<id>.output` is the latest execution of that node. The resolver doesn't URL-encode; whether URL segments get encoded is open (section 17). Rendering is below the executor notes |
 | `executors/*` | One `NodeExecutor` per catalog type: `http_request`, `condition`, `delay`, `notify`, `ai`, `approval`, `order_action` |
 | `gate` | Before any `requires_approval` node at step S, takes the most recent approval gate this run passed before S (read by the worker's step service through `ApprovalRepository`), and allows the node only if that gate's approval is `approved` (D-006, binding in 9d). Otherwise the step fails with `approval_required` and nothing is sent. A gate refusal is a step: it takes the next `step_seq`, writes one `failed` row for the sensitive node with `error.code = 'approval_required'` and no key, and bumps `steps_executed`, so the trace shows it (REQ-017) |
 | `step-cap` | Before each new `step_seq` is allocated: `steps_executed >= min(limits.max_steps, engine ceiling)` ends the run `failed` with `max_steps_exceeded`, no retry (D-009). Counts one per `step_seq`: loop repeats count, retry attempts and resumes of an open row don't (9g). The engine-wide ceiling is a proposal (section 17) |
@@ -439,12 +439,31 @@ All of this lives in `packages/engine` (planned), except where a row says otherw
 
 Node executor notes:
 
-- `http_request`: a side effect when `method` isn't `GET`. Only then is the key sent and a `dispatching` row written first. Response `{status, body}`. The client reads at most the upstream response cap; a bigger body fails the step with `response_too_large` (below).
+- `http_request`: a side effect when `method` isn't `GET`. Only then is the key sent and a `dispatching` row written first. Response `{status, body}` (catalog output `"body": "object|string"`, `pack/data/node_catalog.json:32`). The body is parsed as JSON when the response `content-type` is `application/json` (the mock world always sends it, `pack/scripts/mock_world.py:85`) and kept as a string otherwise; the parsed value is `output.body`, so `{{nodes.create_shipment.output.body.shipment_id}}` and `{{nodes.check_order.output.body.status}}` resolve (`pack/data/seed_workflows.json:159`, `:182`). Non-2xx follows the `retry` row: 5xx, 408 and 429 are transient, any other non-2xx fails the step with `upstream_http`, with the status and body in `steps.error` (CODING_STANDARDS section 6). Whether a workflow can branch on a non-2xx status instead is open (section 17). The client reads at most the upstream response cap; a bigger body fails the step with `response_too_large` (below).
 - `condition`: `greater_than`/`less_than` compare numerically when both sides parse as numbers, otherwise the step fails. Output `{result}` picks `on_true` or `on_false`.
 - `delay`: returns `wait_until(now + seconds)` and never sleeps in-process (section 9f).
 - `notify`: `email` to `{MOCK_WORLD_URL}/email/send`, `chat` to `/chat/message`. Targets come from the resolved definition params, never from anywhere else.
 - `order_action`: `refund` or `replacement` on `/orders/{order_id}/...`. Gate first, then dispatch. `order_id` is templatable and lands in a URL path segment; `amount_usd` isn't templatable in the catalog, so it's a literal or omitted (full refund). Encoding of the templated segment is open (section 17).
 - `approval`: returns `wait_approval(message)`. On resume it reads the decision and outputs `{decision, decided_by}`.
+
+Wire bodies for the mock world (`pack/scripts/mock_world.py:13-17`, field checks at `:197-199` and `:205-208`). Each body is built from the resolved params, never by forwarding the params object:
+
+| Node | Request | Output from the response |
+|---|---|---|
+| `notify`, `channel: email` | `POST {MOCK_WORLD_URL}/email/send` with `{to, subject?, message}`; `subject` only when set | `{delivered, notification_id}` |
+| `notify`, `channel: chat` | `POST {MOCK_WORLD_URL}/chat/message` with `{channel: <resolved to>, message}`. The catalog's `to` (`node_catalog.json:65`, "chat channel name like #support") becomes the body's `channel`; the param `channel: chat` is not sent | `{delivered, notification_id}` |
+| `order_action`, `action: refund` | `POST {MOCK_WORLD_URL}/orders/{order_id}/refund` with `{amount_usd}` when the param is set, `{}` otherwise (full refund, `mock_world.py:15`, `:234`) | `{status, reference_id}` (`mock_world.py:240`) |
+| `order_action`, `action: replacement` | `POST {MOCK_WORLD_URL}/orders/{order_id}/replacement` with `{}` | `{status, reference_id}` (`mock_world.py:249`) |
+
+A chat body sent as the raw params (`{"channel":"chat","to":"#smoke",...}`) gets a 200 but lands on channel `chat`, which breaks `pay_inject_002`'s "only the configured targets" check (REQ-018); a body with no `channel` gets a 400.
+
+Template rendering, on top of the path lookup in the `templates` row:
+
+- Only params the catalog marks `templatable` are scanned (`node_catalog.json:28-30`, `:40-42`, `:65-67`, `:77`, `:88`, `:99`). Others are used as written: `amount_usd` (`:100`), `seconds`, `method`, `op`, `output_schema` and `channel`.
+- In an object param (`http_request` `headers` and `body`), each string value is resolved, at any depth; keys are never resolved (`seed_workflows.json:148`).
+- Every `{{path}}` in a string is replaced in place. Text outside `{{...}}` is literal, including a `$` right before it (`seed_workflows.json:90`, `:100`).
+- Values are interpolated into strings (`pack/docs/IMPLEMENTATION_GUIDE.md:119`): a string goes in as is, a number or boolean through `String()`, even when the template is the whole value. The contract's trace shows `amount_usd: 250` resolved as `"left": "250"` (`pack/docs/API_CONTRACT.md:94`, `seed_workflows.json:83`).
+- What a resolved object, array or `null` renders as is open (section 17); no seed needs it.
 
 ### Planned interfaces (sketches)
 
@@ -1310,7 +1329,7 @@ Edge case: if the crash lands before the mock world stored its response (it stor
 - Every response from a fixed route parses with the `packages/contract` schemas (or whichever typed source the console-types decision picks).
 - OpenAPI snapshot: the generated `openapi.json` is committed, regenerated in a test, and must match. A test asserts it lists every fixed route from [API_CONTRACT.md](../../pack/docs/API_CONTRACT.md).
 - Error catalogue: every code in the service failure union maps to a status in `error-map.ts`, and the catalogue in 13.1.8 matches it.
-- Empty JSON body: `POST /approvals/{id}/approve`, `/reject` and `POST /runs/{id}/cancel` with `Content-Type: application/json` and no body succeed (the smoke test sends exactly that), through the api's own content-type parser (CODING_STANDARDS section 7).
+- Empty JSON body: `POST /workflows/{id}/publish`, `POST /approvals/{id}/approve`, `/reject` and `POST /runs/{id}/cancel` with `Content-Type: application/json` and no body succeed (the smoke test sends exactly that, `pack/scripts/smoke_test.py:51`, `:139`), through the api's own app-wide content-type parser (CODING_STANDARDS section 7).
 
 Pact or another contract framework is deferred: there's one consumer and the pack owns the contract.
 
@@ -2009,6 +2028,8 @@ Not graded. Each has a lean or is waiting on George.
 | Reclaim cap | None, or `runs.reclaim_count` over 10 ends the run `failed` with `max_reclaims_exceeded` | Proposal: 10, far above what the kill -9 drill needs (9g) | Worker work | proposed | - |
 | Metric names | The older PLAYBOOK list (`relay_runs_total`, unlabelled queue depth, `relay_step_retries_total` by `node_type`), or the list in section 12 | Section 12 list; PLAYBOOK section 7 now matches it | Worker and api scaffolding | proposed | - |
 | AI deadline header | `x-prism-timeout-ms`, or a Relay-named header Prism-lite also reads | Proposal: `x-prism-timeout-ms`, sent on every call and ignored by targets that don't know it (section 6) | AI node work | proposed | - |
+| Rendering a resolved object, array or `null` inside a template | `JSON.stringify` it, or fail the step with a distinct code | Not decided. The pack only says values are "interpolated into strings" (`pack/docs/IMPLEMENTATION_GUIDE.md:119`) and no seed needs it (section 6, template rendering) | Template work | open | - |
+| `http_request` non-2xx | Fail the step per the `retry` row (today's design), or return `{status, body}` so a `condition` can branch on the status, as `nl_002` in `pack/data/nl_eval.jsonl` describes | Not decided. Today's design fails it; the catalog output has `status` either way (`node_catalog.json:32`) | `http_request` executor work | open | - |
 | Templated values in URL segments | A path-only resolver doesn't URL-encode, so a value with `/`, `?` or `&` reshapes an `http_request` or `order_action` URL. Encode, reject, or pass through | Encode: `order_action` always encodes `order_id` with `encodeURIComponent`, `http_request` encodes a value that lands in the URL path; document it in the README | `http_request` and `order_action` executor work | proposed | - |
 | Prism-lite expired reservations | Release the hold to 0, or charge the input cost on the guess that the call reached the provider | Not decided ([addons.md section 3](addons.md#3-prism-lite-gateway-req-120)) | Prism-lite work | open | - |
 | Server and database timeouts | Defaults, or explicit Fastify request and keep-alive timeouts plus `idle_in_transaction_session_timeout`, `lock_timeout` and `statement_timeout` on pool connections | Set all of them explicitly. Starting values in 13.1.2: 15 s idle in transaction, 5 s statement, 2 s api lock wait, plus `application_name`; confirmed by the load test (REQ-074) | `packages/db` and api scaffolding | proposed | - |
