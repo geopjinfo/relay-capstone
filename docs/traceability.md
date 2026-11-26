@@ -38,22 +38,22 @@ Two sources aren't merged yet. REQ-101's acceptance criteria and D-011 live on `
 
 ## 2. Coverage summary
 
-All 96 ids are planned. Must Have total is 53, which matches what `pnpm req:coverage` reports today.
+All 116 ids are planned. Must Have total is 53, which matches what `pnpm req:coverage` reports today.
 
 | Area | M | G | S | A | Total | planned | in progress | done | blocked |
 |---|---|---|---|---|---|---|---|---|---|
 | Definitions | 4 | 2 | 0 | 0 | 6 | 6 | 0 | 0 | 0 |
 | Triggers | 2 | 0 | 0 | 0 | 2 | 2 | 0 | 0 | 0 |
-| Execution | 13 | 2 | 1 | 0 | 16 | 16 | 0 | 0 | 0 |
-| AI | 4 | 0 | 0 | 0 | 4 | 4 | 0 | 0 | 0 |
-| Approvals & guardrails | 11 | 2 | 0 | 0 | 13 | 13 | 0 | 0 | 0 |
-| Visibility | 3 | 2 | 0 | 0 | 5 | 5 | 0 | 0 | 0 |
-| Platform | 3 | 7 | 0 | 0 | 10 | 10 | 0 | 0 | 0 |
-| Console | 13 | 5 | 0 | 0 | 18 | 18 | 0 | 0 | 0 |
+| Execution | 13 | 5 | 1 | 0 | 19 | 19 | 0 | 0 | 0 |
+| AI | 4 | 2 | 0 | 0 | 6 | 6 | 0 | 0 | 0 |
+| Approvals & guardrails | 11 | 3 | 0 | 0 | 14 | 14 | 0 | 0 | 0 |
+| Visibility | 3 | 5 | 0 | 0 | 8 | 8 | 0 | 0 | 0 |
+| Platform | 3 | 16 | 0 | 0 | 19 | 19 | 0 | 0 | 0 |
+| Console | 13 | 7 | 0 | 0 | 20 | 20 | 0 | 0 | 0 |
 | Add-on: triage | 0 | 0 | 0 | 8 | 8 | 8 | 0 | 0 | 0 |
 | Add-on: NL compiler | 0 | 1 | 0 | 3 | 4 | 4 | 0 | 0 | 0 |
 | Add-on: Prism-lite | 0 | 0 | 0 | 10 | 10 | 10 | 0 | 0 | 0 |
-| **Total** | **53** | **21** | **1** | **21** | **96** | **96** | **0** | **0** | **0** |
+| **Total** | **53** | **41** | **1** | **21** | **116** | **116** | **0** | **0** | **0** |
 
 ## 3. Matrix
 
@@ -130,6 +130,26 @@ All 96 ids are planned. Must Have total is 53, which matches what `pnpm req:cove
 | REQ-069 | Readiness endpoint | G | Platform | SAD §13.1.6, §17 (proposal) | SAD 10 failure modes, 13.1.6, 17 | apps/api routes/ops-routes, controllers/error-map | int | apps/api/test/integration/routes/ops-routes.int.test.ts | none | planned |
 | REQ-070 | Config fails fast at startup | G | Platform | SAD §13, §13.1.6 | SAD 13 | apps/api config; apps/worker config | unit | apps/api/test/unit/config.test.ts, apps/worker/test/unit/config.test.ts | none | planned |
 | REQ-071 | Strict request bodies and body limit | G | Platform | AC §2, SAD §11, §13.1.7, CODING_STANDARDS §7 | SAD 11, 13.1.7; CODING_STANDARDS 7 | apps/api routes/workflow-routes, routes/hook-routes, app; packages/engine definition | unit, int | apps/api/test/unit/routes/workflow-routes.test.ts, apps/api/test/integration/routes/hook-routes.int.test.ts | smoke [3] | planned |
+| REQ-072 | Poison run ends through the reclaim cap | G | Execution | SAD §9g, §10, §17 (proposal) | SAD 7 jobs.last_error, 9g, 10 failure modes | apps/worker runner/poll-loop; packages/db repositories/job-repository | int | apps/worker/test/integration/poison-run.int.test.ts | none | planned |
+| REQ-073 | Api graceful shutdown | G | Platform | SAD §13.1.4, §13.1.6 (proposal) | SAD 13.1.4, 13.1.6 | apps/api main, app, routes/ops-routes | int | apps/api/test/integration/routes/ops-routes.int.test.ts | none | planned |
+| REQ-074 | Database session guards and pool budget | G | Platform | SAD §13.1.2, §13.1.5 (proposal) | SAD 10 failure modes, 13.1.2, 13.1.5 | packages/db datasource/pool, repositories/job-repository | int | packages/db/test/integration/datasource/pool.int.test.ts, packages/db/test/integration/repositories/job-repository.int.test.ts | none | planned |
+| REQ-075 | Bounded AI calls | G | AI | SAD §6, §13.1.7, §13.1.9 (proposal) | SAD 6 AiProvider, 13.1.7 LLM table, 13.1.9 | packages/engine ai; packages/clients (proposed) openai-compatible-provider | unit | packages/engine/test/unit/ai/*.test.ts, packages/clients/test/unit/openai-compatible-provider.test.ts | none | planned |
+| REQ-076 | Upstream response size cap | G | Execution | SAD §6, §10, §13.1.9 (proposal) | SAD 6, 10 failure modes | packages/clients (proposed) http, upstream-error | unit | packages/clients/test/unit/http.test.ts | none | planned |
+| REQ-077 | Page-size cap and keyset pagination | G | Visibility | SAD §13.1.5, §13.1.8 (proposal) | SAD 13.1.5, 13.1.8, 17 | apps/api routes/run-routes, services/run-service; packages/db repositories/run-repository | unit, int | apps/api/test/unit/routes/run-routes.test.ts, apps/api/test/integration/routes/run-routes.int.test.ts | none | planned |
+| REQ-078 | Prompt version and model recorded per attempt | G | AI | SAD §6 (proposal) | SAD 6 ai, 7 steps.attempts | packages/engine ai | unit | packages/engine/test/unit/ai/*.test.ts | EXPERIMENTS.md eval entries | planned |
+| REQ-079 | Config rejects weak tokens and model aliases | G | Platform | SAD §6, §11, CODING_STANDARDS §10 (proposal) | SAD 6, 11; CODING_STANDARDS 10 | apps/api config; apps/worker config | unit | apps/api/test/unit/config.test.ts, apps/worker/test/unit/config.test.ts | none | planned |
+| REQ-080 | Data classification and personal data handling | G | Approvals & guardrails | DM Storage Expectations, SAD §7 (proposal) | SAD 7 Data governance, 11, 12 | apps/api observability/logger; apps/worker observability/logger, observability/tracing | e2e | test/e2e/log-hygiene.test.ts | EG secret hygiene; README known limitations | planned |
+| REQ-081 | Time and duration formats on the wire | G | Visibility | SAD §13.1.8, CODING_STANDARDS §9 (proposal) | SAD 13.1.8 | apps/api controllers/run-controller; packages/contract (planned); apps/console components/step-detail | unit, component | apps/api/test/unit/controllers/run-controller.test.ts, apps/console/test/component/components/step-detail.test.tsx | none | planned |
+| REQ-082 | API and resource metrics | G | Visibility | SAD §12 (proposal) | SAD 12 | apps/api observability/metrics, app; apps/worker observability/metrics, observability/metrics-server; packages/db datasource/pool | unit, int | apps/api/test/integration/routes/ops-routes.int.test.ts, apps/worker/test/unit/runner/*.test.ts | curl of each /metrics | planned |
+| REQ-083 | Console security headers and CSP | G | Console | SAD §5.9, §11, CODING_STANDARDS §12 (proposal) | SAD 5.9, 11 | apps/api app (onSend hook), routes/ops-routes | int, drill | apps/api/test/integration/routes/ops-routes.int.test.ts | built console loads with no CSP violation | planned |
+| REQ-084 | Console WCAG 2.2 AA additions | G | Console | SAD §5.6, CODING_STANDARDS §12 (proposal) | SAD 5.6 | apps/console routes/token-page, components | component, drill | apps/console/test/component/routes/*.test.tsx | DEMO.md keyboard pass | planned |
+| REQ-085 | Contract tests, OpenAPI snapshot and error catalogue | G | Platform | AC, SAD §13, §13.1.8 (proposal) | SAD 13 test strategy, 13.1.8 | packages/contract (planned); apps/api controllers/error-map, app | unit, e2e | apps/api/test/unit/controllers/error-map.test.ts, test/e2e/contract.test.ts | smoke [1] to [7] | planned |
+| REQ-086 | Second crash-window drill | G | Execution | EG §2, SAD §13 | SAD 9c, 10, 13 test strategy | test/harness crash-after-call-worker | e2e, drill | test/e2e/crash-after-call.test.ts | duplication_check.py exit 0 per side effect; EG §2 second kill point | planned |
+| REQ-087 | Quality targets measured | G | Platform | SAD §2 (proposal) | SAD 2 quality targets | none (measurement) | drill | none (EXPERIMENTS.md entries) | EXPERIMENTS.md E-002, E-003; verification report | planned |
+| REQ-088 | Performance budgets and load test | G | Platform | SAD §2, §5.9 (proposal) | SAD 2, 5.9, 13.1.5 | scripts/load.mjs (planned) | drill | none (load script, EXPERIMENTS.md) | EXPERIMENTS.md E-003, E-004 | planned |
+| REQ-089 | CI gates for deliverables | G | Platform | SAD §13, PLAYBOOK §11 (proposal) | SAD 13 CI gates | .github/workflows/ci.yml | drill | none (CI config) | CI run on main and nightly | planned |
+| REQ-090 | Supply-chain baseline | G | Platform | SAD §13.1.7, §15 (proposal) | SAD 13.1.7, 15 | root package.json, .npmrc, .github | drill | none (CI config) | CI audit step | planned |
+| REQ-091 | Container and compose baseline | G | Platform | SAD §13, §13.1.6 (proposal) | SAD 13, 13.1.6 | compose; apps/api and apps/worker Dockerfiles | drill | none (compose and image checks) | fresh clone with core docker compose up; kill -9 drill | planned |
 | REQ-101 | NL workflow compiler | G | Add-on: NL compiler | PS Good To Have, EG §4 (criteria pending merge) | addons.md §2; SAD 14 | packages/nl-compiler (proposed); apps/api routes/compile-routes, services/compile-service; packages/clients (proposed) openai-compatible-provider | unit, int, eval | packages/nl-compiler/test/unit/compile.test.ts, apps/api/test/integration/routes/compile-routes.int.test.ts | pnpm eval:nl; demo 8 | planned |
 | REQ-102 | Immutable version history | G | Definitions | PS Good To Have | SAD 7 (not planned) | packages/db repositories/workflow-repository; apps/api services/workflow-service | not defined | none yet | none | planned |
 | REQ-103 | Wall-clock and AI token caps | G | Approvals & guardrails | PS Good To Have | SAD 6 step-cap (extension, not designed) | packages/engine step-cap | unit | packages/engine/test/unit/step-cap/*.test.ts | none | planned |
@@ -182,6 +202,7 @@ All 96 ids are planned. Must Have total is 53, which matches what `pnpm req:cove
 | EG webhook replay (same POST twice) | REQ-005, REQ-009 |
 | EG secret hygiene | REQ-021, REQ-039, REQ-045 |
 | EG restart with queued work | REQ-007, REQ-052 |
+| EG §2 second kill point (between the shipment call and its step persist) | REQ-086 |
 | EG §4 NL compiler eval | REQ-101, REQ-105, REQ-106 |
 | PS automated tests for publish validation, templates, schema enforcement, idempotency | REQ-003, REQ-011, REQ-062, REQ-013, REQ-009 |
 
@@ -214,8 +235,8 @@ Steps 2 to 4 and 8 need a real model (`AI_PROVIDER=direct`), as the PS says; the
 | 2. README: Known limitations | none (gaps, section 6) |
 | 3. Public GitHub repo | none (repo is local-only for now) |
 | 4. Seeded demo workflows and repro steps with the mock world | REQ-001, REQ-026 |
-| 5. Verification report: smoke output, duplication check, NL eval, injection testing, key scheme | REQ-026, REQ-009, REQ-018, REQ-101, REQ-116 |
-| 6. Explainer video with live kill and resume and an injection payload | demo steps above |
+| 5. Verification report ([skeleton](verification-report.md)): smoke output, duplication check, NL eval, injection testing, key scheme | REQ-026, REQ-009, REQ-018, REQ-086, REQ-101, REQ-116 |
+| 6. Explainer video with live kill and resume and an injection payload ([script](DEMO.md)) | demo steps above |
 
 ## 5. Decision map
 
@@ -256,8 +277,8 @@ None of these block planning. They block a REQ from reaching done, and a row mov
 | Test harness | REQ-004, REQ-007, REQ-008, REQ-012, REQ-018, REQ-019, REQ-023, REQ-026, REQ-043, REQ-111 to REQ-115 |
 | `/metrics` exposure | REQ-027, REQ-061 |
 | Offline AI happy path | REQ-013, REQ-014, REQ-018 |
-| Retry delays | REQ-012, REQ-054 |
-| Prompt and response retention | REQ-013, REQ-032 |
+| Retry delays | REQ-012, REQ-054, REQ-087 |
+| Prompt and response retention | REQ-013, REQ-032, REQ-080 |
 | Secret storage | REQ-005, REQ-021, REQ-045 |
 | Schedule triggers at publish | REQ-003, REQ-101 |
 | `output_schema` compile check at publish | REQ-003, REQ-013 |
@@ -270,7 +291,7 @@ None of these block planning. They block a REQ from reaching done, and a row mov
 | Console serving | REQ-048 |
 | Console router | REQ-028 to REQ-033 |
 | Console e2e | REQ-023, REQ-033 (whether `test/e2e/console-flow.test.ts` renders the app in a DOM env or drives a browser) |
-| List pagination for `GET /runs` | REQ-030, REQ-044 |
+| List pagination for `GET /runs` | REQ-030, REQ-044, REQ-077 |
 | NL compiler location, Prism-lite location and storage | REQ-101, REQ-105 to REQ-107, REQ-121 to REQ-129 |
 | Transaction rule wording (one fenced transaction per checkpoint) | REQ-008, REQ-051 |
 | Step-cap counting (one per `step_seq`) | REQ-019, REQ-057 |
@@ -282,7 +303,7 @@ None of these block planning. They block a REQ from reaching done, and a row mov
 | Templated values in URL segments (encode, reject or pass through) | REQ-010, REQ-117 |
 | Prism-lite expired reservations (release or charge input) | REQ-129 |
 | Transaction isolation (READ COMMITTED) | REQ-051, REQ-065 |
-| Server and database timeouts | REQ-065, REQ-069 |
+| Server and database timeouts | REQ-065, REQ-069, REQ-074 |
 | Heartbeat during a checkpoint | REQ-065, REQ-063 |
 | Ambient log context (ALS mixin) | REQ-027, REQ-050 |
 | Inbound idempotency (opt-in header) | none (REQ-005 keeps two runs per two POSTs) |
@@ -290,17 +311,49 @@ None of these block planning. They block a REQ from reaching done, and a row mov
 | Worker concurrency and pool size | REQ-104 |
 | Drain deadline | REQ-066 |
 | LISTEN/NOTIFY wake-up | none for Must Have |
-| Run and step retention | none for Must Have |
-| List bounds | REQ-044 |
+| Run and step retention | REQ-080 |
+| List bounds | REQ-044, REQ-077 |
 | Index for unfiltered run history | REQ-030, REQ-044 |
-| Readiness endpoint | REQ-069 |
+| Readiness endpoint | REQ-069, REQ-073 |
 | How migrations run in deploy | REQ-067 |
-| Node base image | REQ-042, REQ-067 (compose) |
-| Security headers | REQ-048 (CSP for `/console/`) |
+| Node base image | REQ-042, REQ-067 (compose), REQ-091 |
+| Security headers | REQ-048, REQ-083 |
 | Rate limiting | REQ-005 |
-| Dependency policy | none directly |
+| Dependency policy | REQ-090 |
 | Unknown keys in node `params` | REQ-003, REQ-071 |
 | Branded ids | REQ-068 |
+| Quality targets | REQ-087, REQ-088 |
+| Poison-run handling | REQ-058, REQ-072 |
+| Api graceful shutdown | REQ-073 |
+| Tokens per model call | REQ-075 |
+| Upstream response cap | REQ-076 |
+| Prompt version and model record | REQ-078 |
+| Model id pinning | REQ-079 |
+| Demo token strength | REQ-025, REQ-079 |
+| Data classification and personal data | REQ-021, REQ-045, REQ-080 |
+| Time and duration formats | REQ-081 |
+| Publish error detail | REQ-003 |
+| Error-code names | REQ-003, REQ-005, REQ-024, REQ-085 |
+| API compatibility and deprecation | REQ-085 |
+| API and resource metrics | REQ-082 |
+| Log level semantics | REQ-027, REQ-080 |
+| Alert rules and dashboards | none for Must Have |
+| Trace sampling | none for Must Have |
+| Webhook secret rotation | REQ-005, REQ-021 |
+| Role model | none for Must Have (REQ-025 stays one token) |
+| CI gates | REQ-026, REQ-042, REQ-089 |
+| Compose baseline | REQ-091 |
+| Second crash-window drill | REQ-008, REQ-009, REQ-086 |
+| Test database strategy | none directly (every integration test) |
+| Property-based tests | REQ-003, REQ-009, REQ-011, REQ-019, REQ-020, REQ-054, REQ-057, REQ-062 |
+| Coverage floor | none directly |
+| Console accessibility target | REQ-041, REQ-084 |
+| Load-test tooling | REQ-088 |
+| Backups and restore | none for Must Have |
+| Queue admission control | none (REQ-005 and the smoke test must still pass) |
+| Idle poll backoff | none for Must Have |
+| `jobs` fillfactor | none for Must Have |
+| Demo fallback when the real model fails | REQ-026 (demo steps 2 to 4 and 8) |
 
 ## 6. Gaps
 
@@ -311,11 +364,11 @@ None of these block planning. They block a REQ from reaching done, and a row mov
 | Headings only, no acceptance criteria. REQ-104 has a planned two-worker test in PLAYBOOK section 4 but nothing to assert against yet | REQ-102, REQ-103, REQ-104 |
 | Umbrella. Its carrier is `test/e2e/console-flow.test.ts`, titled with REQ-023, which walks list, run detail and approve/reject against the in-process api. Whether it renders the app in a DOM env or uses a browser (Playwright, a candidate) isn't decided | REQ-023 |
 | Carrier is `test/e2e/pack-verification.test.ts`, titled with REQ-026, which runs `smoke_test.py` and `duplication_check.py` as child processes and asserts exit 0. The kill step inside it is the scripted drill; whether CI runs it on every PR (it is slow) isn't decided | REQ-026 |
-| The scripted drill kills the worker during the delay. The second kill point (between the shipment call and its step persist) needs timing control we haven't designed | REQ-008, REQ-009 |
-| Whether the `mode: down` drill completes depends on retry delays, which aren't decided | REQ-012 |
+| The scripted drill kills the worker during the delay. The second kill point (between the shipment call and its step persist) is now designed as a test-only crash-after-call worker (SAD 13 test strategy); it stays a gap until the harness exists | REQ-008, REQ-009, REQ-086 |
+| Whether the `mode: down` drill completes depends on retry delays, which aren't decided. The sizing rule is in SAD 10 and the measurement is planned as EXPERIMENTS.md E-002 | REQ-012 |
 | Offline, the AI happy path exists only on `FakeAiProvider`; the mock LLM returns prose. Live proof needs `AI_PROVIDER=direct` | REQ-013, REQ-018 |
-| The bundle checks need a `vite build` in the test run, and CI has no build step (adding one needs George's OK) | REQ-038, REQ-042, REQ-048 |
-| Keyboard-only use is a manual checklist item; no automated accessibility tool is requested | REQ-041 |
+| The bundle checks need a `vite build` in the test run, and CI has no build step (proposed as a CI gate, REQ-089, needs George's OK) | REQ-038, REQ-042, REQ-048, REQ-088 |
+| Keyboard-only use is a manual checklist item. An automated axe check is proposed but its package isn't requested yet | REQ-041, REQ-084 |
 | Accuracy needs a real pinned model, run by hand and recorded in EXPERIMENTS.md, never asserted in CI | REQ-101, REQ-116 |
 | The Jaeger trace check is manual | REQ-126 |
 
@@ -325,8 +378,9 @@ None of these block planning. They block a REQ from reaching done, and a row mov
 |---|---|---|
 | Publish warning for a sensitive node with no approval on its path | SAD 6 validate, D-005 | REQ-003 covers rejections only |
 | OpenTelemetry spans and `traceparent` carried from trigger to worker | SAD 12 | REQ-027 names `trace_id` only; tracing is off by default |
-| Proposed extra metrics (replays, schema failures, lease lost, approvals pending, pool connections) | SAD 12, 13.1.5 | Not in REQ-027 or REQ-061, which cover the base list |
-| Cross-cutting proposals with no REQ: ALS log mixin, LISTEN/NOTIFY wake-up, retention purge, security headers, rate limit on `/hooks`, dependency policy, Dockerfile standard | SAD 13.1 | Each waits on its section 17 row; a REQ comes with the decision |
+| Proposed extra metrics (replays, schema failures, lease lost, approvals pending) | SAD 12 | Not in REQ-027 or REQ-061, which cover the base list. Pool connections, api RED metrics and runner errors are REQ-082 |
+| Cross-cutting proposals with no REQ: ALS log mixin, LISTEN/NOTIFY wake-up, retention purge, rate limit on `/hooks` | SAD 13.1 | Each waits on its section 17 row; a REQ comes with the decision. Security headers, the dependency policy and the Dockerfile standard are now REQ-083, REQ-090 and REQ-091 |
+| Deferred designs: alert rules, dashboards, queue admission, idle poll backoff, SSRF address rules, role matrix, secret rotation, SBOM, provenance, backup scripts, mutation run | SAD 18, deferred designs | Each waits on its trigger; a REQ comes with it |
 | Advisory lock fallback | SAD 10 | Documented fallback, off by default; no REQ needed |
 | Optional console trigger button | SAD 5.2 | Left out on purpose |
 | Verification report contents and README sections | PS Deliverables | Tracked in section 4, not as REQs |

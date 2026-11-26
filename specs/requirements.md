@@ -460,3 +460,104 @@ Criteria from SAD §13.1 (cross-cutting concerns). Entries marked proposal wait 
 - `POST /hooks/{workflowId}` accepts any JSON object as its body, and `input` in the manual trigger accepts any JSON object. Unknown keys there aren't rejected.
 - A body over the limit (1 MiB unless decided otherwise) gets 413 in the contract error shape, and no run is created.
 - A definition with an unknown node type still gets `invalid_node_type` from publish validation, not a generic schema error (REQ-003).
+
+## Production readiness (appended)
+
+Criteria from the production-readiness additions to the SAD: quality targets, data governance, consumption bounds, operations, supply chain and the console baseline. All are proposals that wait on a D-entry or a George decision in SAD §17; their criteria hold once it lands. Entries that need a new dependency or a CI change say so.
+
+### REQ-072 Poison run ends through the reclaim cap (G, proposal, SAD §9g, §10, §17)
+- An error from the step service other than `LeaseLostError` is caught by the runner, logged once at `error` with `run_id`, `step_seq` and `lease_version`, and never crashes the worker.
+- In one fenced transaction the job is released with `run_at = now() + backoff`, `runs.reclaim_count` goes up by one, and `jobs.last_error` holds the message. A successful checkpoint clears `jobs.last_error`.
+- A run that hits the error every time ends `failed` with `max_reclaims_exceeded` once the cap is passed, and `error.message` ends with the last error. An open `dispatching` row is re-sent with the same key on the next claim.
+
+### REQ-073 Api graceful shutdown (G, proposal, SAD §13.1.4, §13.1.6)
+- On SIGTERM the api stops accepting connections and lets in-flight requests finish, up to `API_DRAIN_MS`; then it closes the pool and the OTel SDK and exits 0.
+- From the start of the drain, `GET /ready` returns 503 `database_unavailable`; `GET /health` keeps returning 200 until the process exits.
+- A second SIGTERM during the drain exits at once with a non-zero code.
+
+### REQ-074 Database session guards and pool budget (G, proposal, SAD §13.1.2, §13.1.5)
+- Every pool connection has `statement_timeout`, `idle_in_transaction_session_timeout` and `application_name` set from config (`relay-api`, `relay-worker:<id>`), and the api pool also has `lock_timeout`. `SHOW` inside a test transaction returns the configured values.
+- A transaction left idle past the timeout is ended by Postgres; the job row lock it held is free again and the next fenced write by another lease holder succeeds.
+- `lockForUpdate` that waits past `lock_timeout` returns 503 `database_busy` with `Retry-After`, not a 500 and not a hang.
+- Each pool's `max` comes from `DATABASE_POOL_MAX`; a caller that can't get a connection within the acquire timeout gets 503 `database_unavailable` (api) or backs off (worker).
+
+### REQ-075 Bounded AI calls (G, proposal, SAD §6, §13.1.7, §13.1.9)
+- Every model call sends `max_tokens` from `AI_MAX_TOKENS`. A request built without it doesn't type-check.
+- A reply cut off at the limit shows `finish_reason: length` in that attempt in the trace, and follows the normal D-007 path (one repair, then `ai_output_invalid`).
+- No prompt contains a secret, an env value or an internal URL: a test renders every seed's `ai` prompt with the engine wrapper and checks none of the configured secrets or URLs appear in it.
+
+### REQ-076 Upstream response size cap (G, proposal, SAD §6, §10, §13.1.9)
+- `packages/clients` stops reading any mock world or model response at `UPSTREAM_MAX_RESPONSE_BYTES` and throws `UpstreamError` with code `response_too_large`, class permanent.
+- The step fails with `response_too_large` and no retry, and nothing truncated is ever stored in `steps.output`.
+
+### REQ-077 Page-size cap and keyset pagination (G, proposal, SAD §13.1.5, §13.1.8)
+- `GET /runs` takes `limit` (default 50, maximum 200) and an opaque `cursor`, orders by `(created_at, id)` descending, and returns `next_cursor`, null on the last page.
+- A `limit` above 200 or below 1 is a 400 in the contract error shape. A run inserted while a client pages through is neither skipped nor repeated on later pages.
+
+### REQ-078 Prompt version and model recorded per attempt (G, proposal, SAD §6)
+- Every `ai` attempt in `steps.attempts` records `prompt_version` (the engine wrapper's `PROMPT_VERSION`), `model_requested` and `model_returned`.
+- Every eval result (triage and NL compiler) records the same three values, so a result can be matched to the model and wrapper that produced it.
+
+### REQ-079 Config rejects weak tokens and model aliases (G, proposal, SAD §11, §6, CODING_STANDARDS §10)
+- Outside `development`, a `RELAY_DEMO_TOKEN` shorter than 43 characters, or equal to `change-me`, stops startup with a message naming the variable.
+- With `AI_PROVIDER=direct`, an `AI_MODEL` ending in `-latest` stops startup with a message naming the variable.
+
+### REQ-080 Data classification and personal data handling (G, proposal, DM Storage Expectations, SAD §7 Data governance)
+- No log line at `info` or above contains a webhook body, a trigger `input`, a resolved prompt, a model reply, or an email address from a payload; a test runs the seeds with log capture and checks.
+- No span attribute and no metric label carries a payload value or a secret.
+- The README's known limitations state that payload text goes to the model provider when `AI_PROVIDER` is `direct` or `prism`, and stays local with `mock`.
+
+### REQ-081 Time and duration formats on the wire (G, proposal, SAD §13.1.8, CODING_STANDARDS §9)
+- Every timestamp in an API response is RFC 3339 in UTC with a `Z`. Every duration is an integer number of milliseconds in a field ending `_ms`.
+- The console shows local time, with the UTC value available on hover.
+
+### REQ-082 API and resource metrics (G, proposal, SAD §12)
+- The api exposes `http_server_request_duration_seconds{route,method,status_code}`, where `route` is the route template, never a raw path with an id in it.
+- Both processes expose prom-client's default process metrics and `relay_db_pool_connections{state}` with `total`, `idle` and `waiting`.
+- The worker exposes `relay_runner_errors_total`, incremented by each poison-run catch (REQ-072).
+
+### REQ-083 Console security headers and CSP (G, proposal, SAD §5.9, §11, CODING_STANDARDS §12)
+- Every api response carries `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
+- `/console/` responses carry `Content-Security-Policy: default-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'`, and the built console loads and works under it with no CSP violation in the browser console.
+- `/docs` has its own policy, and Swagger UI works under it.
+
+### REQ-084 Console WCAG 2.2 AA additions (G, proposal, SAD §5.6, CODING_STANDARDS §12)
+- Text contrast is at least 4.5:1, buttons and links are at least 24 by 24 CSS px, and a focused control is never hidden under a sticky header or banner.
+- The token field is a labelled password input that accepts paste and a password manager fill.
+- If the axe package is approved, each page's component test runs an axe check with no violations; otherwise the manual pass in docs/DEMO.md is recorded.
+
+### REQ-085 Contract tests, OpenAPI snapshot and error catalogue (G, proposal, AC, SAD §13 test strategy, §13.1.8)
+- Each seed definition POSTed and read back matches field for field, with `trigger.secret` redacted.
+- Every response from a fixed route parses with the shared contract schemas.
+- The committed `openapi.json` matches the generated document, and it lists every fixed route from the contract. A route change without a snapshot update fails the test.
+- Every code in the service failure union has a status in `error-map.ts` and a row in the error catalogue.
+
+### REQ-086 Second crash-window drill (G, EG §2 extra check, SAD §13 test strategy, PLAYBOOK §4)
+- For each side effect of `wf_slow_fulfillment`, a worker killed with `SIGKILL` right after that call returns and before its checkpoint is replaced by a new worker, and the run ends `succeeded`.
+- After each run, `duplication_check.py` exits 0 with no missing-key warning and replays absorbed greater than 0.
+- The crash entrypoint lives under `test/` and no config value or env var selects it.
+
+### REQ-087 Quality targets measured (G, proposal, SAD §2)
+- Each SLO in SAD §2 has a recorded measurement in EXPERIMENTS.md, with commit, setup and numbers, before the `v1.0-graded` tag.
+- A missed target is either fixed or changed by a D-entry with the measurement attached; it's never left unrecorded.
+
+### REQ-088 Performance budgets and load test (G, proposal, SAD §2, §5.9)
+- The load script runs the four scenarios in SAD §2 against core compose with no new dependency, and its output is recorded with the EXPERIMENTS.md load-test template.
+- With 10,000 runs in the database, `EXPLAIN (ANALYZE, BUFFERS)` shows the claim, the trace read and the pending-approvals list using their indexes, and the claim takes under 10 ms.
+- The console's initial JavaScript after `vite build` is under 200 KB gzipped.
+
+### REQ-089 CI gates for deliverables (G, proposal, needs George's OK, SAD §13, PLAYBOOK §11)
+- CI runs `pnpm build`, migrates an empty database twice with no change on the second run, and diffs the OpenAPI snapshot, on every PR.
+- A `pack-verification` job runs `smoke_test.py` against a started stack on push to `main` and nightly; a nightly job runs the kill -9, second crash-window and flaky-world drills and keeps the `duplication_check.py` output.
+- Every job has `timeout-minutes`, the workflow has a `concurrency` group that cancels superseded runs, and every action is pinned to a commit SHA.
+
+### REQ-090 Supply-chain baseline (G, proposal, needs George's OK, SAD §13.1.7, §15)
+- `pnpm-lock.yaml` is committed, installs are `--frozen-lockfile`, and `.npmrc` has `save-exact=true`.
+- CI runs `pnpm audit --prod --audit-level high` and fails on a finding at that level.
+- Only the packages listed in `pnpm.onlyBuiltDependencies` run install scripts.
+- Once a GitHub remote exists, Dependabot opens update PRs for npm and GitHub Actions, and each is reviewed like any other PR.
+
+### REQ-091 Container and compose baseline (G, proposal, needs George's OK, SAD §13, §13.1.6)
+- Every port compose publishes is bound to `127.0.0.1`, and every image is pinned to an exact tag or digest. Jaeger runs the v2 image.
+- The api and worker images are multi-stage, run as `node`, contain no dev dependencies, sources or `.env`, and start with `node dist/main.js` in exec form.
+- In compose, api and worker run with `read_only: true`, `cap_drop: [ALL]` and `init: true`; `docker compose stop worker` still triggers the drain, and `docker kill --signal=KILL relay-worker-1` still works for the drill.

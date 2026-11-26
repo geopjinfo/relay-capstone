@@ -158,7 +158,7 @@ apps/prism-lite/                 add-on, location pending (addons.md)
   migrations/  test/{unit,integration}/
 
 examples/support-triage/         payloads.jsonl, expected.json, eval script (name TBD)
-test/                            harness/ (start-system.ts), e2e/, adversarial/
+test/                            harness/ (start-system.ts, crash-after-call-worker.ts, builders.ts, test-db.ts), e2e/, adversarial/
 ```
 
 ### 1.4 Where a new file goes
@@ -302,7 +302,7 @@ Rules for third-party packages, as opposed to imports between our own layers. Th
 | Layer | Throws or returns | Example |
 |---|---|---|
 | Engine | Returns `StepResult` with `kind: 'failed'` for step outcomes. Throws `DomainError` (with a `code` from a closed union) only for broken invariants | `{ kind: 'failed', error: { code: 'template_unresolved' }, class: 'permanent' }`; `new DomainError('illegal_transition', ...)` |
-| Clients | Throw `UpstreamError` with a stable `code` (`upstream_timeout`, `upstream_network`, `upstream_http`), `class: 'transient' | 'permanent'` (transient for timeouts, connection errors, 5xx, 408, 429), `status`, and `cause`. `OpenAiCompatibleProvider` uses the same classes | 503 from the mock world: `code: 'upstream_http', class: 'transient'`; 404 unknown model: `class: 'permanent'` |
+| Clients | Throw `UpstreamError` with a stable `code` (`upstream_timeout`, `upstream_network`, `upstream_http`, and `response_too_large`, always permanent), `class: 'transient' | 'permanent'` (transient for timeouts, connection errors, 5xx, 408, 429), `status`, and `cause`. `OpenAiCompatibleProvider` uses the same classes | 503 from the mock world: `code: 'upstream_http', class: 'transient'`; 404 unknown model: `class: 'permanent'` |
 | Repositories | Return typed outcomes for expected cases (`{ kind: 'not_pending' }`). Throw `LeaseLostError` when any leased write matches zero rows. Wrap unexpected pg errors in `RepositoryError` with `cause` | unique violation on `idempotency_key` -> `{ kind: 'duplicate' }` |
 | Services | Return `Result<T, ServiceFailure>`; failure `code` is a domain code (`not_found`, `approval_already_decided`, `run_already_terminal`). Let unexpected errors throw | |
 | Controllers | Map failure codes to status and the contract body in `error-map.ts`, and successes to status through `SUCCESS_STATUS` in `http-result.ts`. Those two files are the only places that know HTTP statuses | `approval_already_decided` -> 409; `decideApproval` -> 200 |
@@ -315,6 +315,9 @@ Rules:
 - No silent catch. A `catch` handles a specific case, rethrows with `cause`, or records the failure on the step. `catch {}` is a lint error.
 - Log once, at the boundary that decides what happens next: the api's error handler, the worker's runner. Lower layers attach context to the error instead of logging it, so one failure isn't five log lines.
 - Error bodies never carry stack traces, inputs or secrets. Contract body and status mapping: [PLAYBOOK.md section 5, error shape](PLAYBOOK.md#error-shape).
+- `error-map.ts` is the one source of the error catalogue ([SAD.md 13.1.8](architecture/SAD.md#1318-api-conventions-and-compatibility)). A unit test checks that every code in the service failure union has a status there, and the OpenAPI description is generated from it. New code, new row, same PR.
+- Publish validation may return every problem in an optional `error.details` array; `error.code` is always the first problem's code, so a client that reads only `code` still sees a distinct one (REQ-003).
+- The worker's runner is the boundary for unexpected errors. `runner/poll-loop.ts` catches anything that isn't `LeaseLostError`, logs it once at `error`, and hands the run to the poison-run path: release with backoff, bump `reclaim_count`, write `jobs.last_error` ([SAD.md 9g](architecture/SAD.md#9g-step-cap)). It never swallows the error and never retries the step in-process.
 
 ## 7. Validation
 
@@ -366,6 +369,9 @@ Design and threat model: [SAD.md section 11](architecture/SAD.md#11-security) an
 - No outbound call inside `uow.transaction`. For a step that does I/O: commit the `dispatching` row and key (side effects only), run one attempt through `attempt-runner.ts` with no transaction open, then commit the result checkpoint in a new transaction. Never wait for a retry in-process; the wait goes in `jobs.run_at`. The planner and the transaction callbacks never call an executor.
 - Concurrency is explicit: the runner owns how many runs a worker holds at once (one by default; a `WORKER_CONCURRENCY` setting isn't defined yet). No unbounded `Promise.all` over user-sized lists.
 - Sleep with the `Clock` port or `timers/promises` `setTimeout` with a signal, never a busy loop.
+- Read upstream bodies through the client's capped reader, which stops at `UPSTREAM_MAX_RESPONSE_BYTES` and throws `UpstreamError('response_too_large', 'permanent', ...)`. Never `await body.json()` or `body.text()` on an upstream response directly, and never truncate to fit ([SAD.md section 6](architecture/SAD.md#6-engine-internals)).
+- Every model call sets `max_tokens` from config. `AiRequest.maxTokens` is required, so a call without it doesn't compile.
+- The api's `main.ts` owns shutdown the way the worker's does: SIGTERM calls `fastify.close()` under `API_DRAIN_MS`, then ends the pool and the OTel SDK ([SAD.md 13.1.4](architecture/SAD.md#1314-resilience)). Nothing opens a listener, pool or timer without a close path.
 
 ## 9. Database code
 
@@ -384,6 +390,8 @@ Design and threat model: [SAD.md section 11](architecture/SAD.md#11-security) an
 - Migrations are plain SQL in `packages/db/migrations/`, run by node-pg-migrate, forward-only (planned). Each one is expand/contract safe: it only adds, so the previous release still runs on the new schema; a drop or rename ships one release after the code stops using the old shape ([SAD.md 13.1.6](architecture/SAD.md#1316-deployment-and-release)).
 - Times are `timestamptz`, stored and compared in UTC. Anything lease- or schedule-related (`lease_expires_at`, `run_at`, `resume_at`, `next_attempt_at`, `decided_at`) is computed in SQL from the database clock, `now()`, never from `Date.now()` on a worker, so worker clock skew doesn't matter. The worker computes only a delay in milliseconds (the jitter) and the SQL adds it to `now()`. Times leave the API as ISO 8601 strings with a `Z`.
 - Money is integer micro-dollars in `bigint` columns and `bigint` in TypeScript (Prism-lite budgets, holds, spend and costs). Never a float, never `numeric` read into a JS `number`. USD strings are formatted only at the edge, for headers ([addons.md section 3](architecture/addons.md#3-prism-lite-gateway-req-120)).
+- The pool is built in `datasource/pool.ts` from config, never with driver defaults: `max` from `DATABASE_POOL_MAX`, a connection-acquire timeout, and the session guards `statement_timeout`, `idle_in_transaction_session_timeout` and `application_name` on every connection, plus `lock_timeout` on the api's pool ([SAD.md 13.1.2](architecture/SAD.md#1312-transactions-acid-and-isolation)). A `lock_timeout` error (`55P03`) from `lockForUpdate` becomes the typed outcome `{ kind: 'busy' }`, which the api maps to 503 `database_busy`.
+- Each migration file starts with `SET lock_timeout = '5s';`. node-pg-migrate runs with its advisory lock on; never pass `--no-lock`. Migrations never run at app boot.
 - Naming: tables plural snake_case (`runs`, `approvals`), columns snake_case, `id` primary keys by default (a natural or composite key is fine where it is the identity, like `jobs.run_id` or Prism-lite's `(key_id, month)`), foreign keys `<entity>_id`, timestamps `timestamptz` ending `_at`. TypeScript side is camelCase; the mapper converts.
 - Each repository file has its own `toX(row)` mappers. Rows (`Selectable<RunsTable>`) never leave the file.
 
@@ -393,6 +401,7 @@ Design and threat model: [SAD.md section 11](architecture/SAD.md#11-security) an
 - Each component gets only the slice it needs (`config.worker.leaseMs`), not the whole object.
 - File reads at startup happen in `main.ts` too: it reads `pack/data/node_catalog.json`, parses it, and passes it to `loadCatalog`. The engine and services never touch the file system.
 - `src/main.ts` is the composition root: config -> data sources (pool, Kysely, clients) -> unit of work with the repository factory -> services -> controllers -> routes. Nothing else calls `new` on a concrete dependency or creates a connection.
+- Config checks values, not only types. Outside `development`, `RELAY_DEMO_TOKEN` must be at least 43 characters (32 random bytes encoded) and not `change-me`. With `AI_PROVIDER=direct`, `AI_MODEL` must not end in `-latest`, so the model is a dated snapshot (REQ-079).
 - Factories make apps testable: `buildApi(config, deps)` returns a Fastify instance without listening; `startWorker(config, deps)` returns `{ stop }`. The test harness ([SAD.md section 13](architecture/SAD.md#test-harness-recommendation)) calls them with `FakeAiProvider` in `deps`. There's no test-only config value.
 
 ## 11. Logging and metrics in code
@@ -401,6 +410,8 @@ Design and threat model: [SAD.md section 11](architecture/SAD.md#11-security) an
 - The api binds `request_id` per request. The runner binds `run_id`, `workflow_id`, `trace_id`, `lease_version` and `worker_id` per claim, and the step service adds `step_seq`, `node_id`, `node_type`, `attempt`. Field list: [PLAYBOOK.md section 7](PLAYBOOK.md#7-observability).
 - Repositories and clients log at debug at most. Services log business events at info (`run cancelled`, `lease lost`). Errors are logged once at the boundary (section 6).
 - Never log a secret, a token, a full request header set, or a raw model prompt above debug.
+- Level semantics (`error`, `warn`, `info`, `debug`) are the table in [SAD.md section 12](architecture/SAD.md#12-observability): one `info` line per lifecycle event, payloads only at `debug`.
+- Personal data (emails, message text) is handled like a body: never above `debug`, never in a span attribute, metric label or error message ([SAD.md section 7, Data governance](architecture/SAD.md#data-governance)).
 - Never log a full request body, at any level. Webhook bodies and trigger input are untrusted and can carry personal data; log the route, `request_id`, `run_id` and the body size. The body is already stored on the run, behind the token. Fastify's request logging stays at its default, which doesn't include bodies.
 - Metrics are updated in services and the runner, never in repositories or the engine. Metric objects are created in `observability/metrics.ts` and injected.
 
@@ -415,6 +426,9 @@ Design in [SAD.md section 5](architecture/SAD.md#5-console-frontend); review che
 - Components in `src/components/` are presentational: props in, JSX out, one job each. Pages in `src/routes/` compose hooks and components.
 - Accessibility: semantic tables, real `<button>`s, labelled inputs, visible focus, status as text and colour, `aria-live="polite"` for polled status.
 - Untrusted text renders through React escaping only. `dangerouslySetInnerHTML` is banned by lint.
+- CSP-safe by construction, so `/console/` can run under `default-src 'self'` ([SAD.md 5.9](architecture/SAD.md#59-build-and-serve)): no inline `<script>`, no injected `<style>` tags, no `eval`-style code, no third-party scripts or fonts from other origins. Styles come from CSS Modules files.
+- Accessibility target is WCAG 2.2 AA ([SAD.md 5.6](architecture/SAD.md#56-accessibility-basics)): text contrast at least 4.5:1, buttons and links at least 24 by 24 CSS px, focus never hidden under a sticky header or banner. The token field is a labelled `<input type="password" autoComplete="current-password">` with no `onPaste` handler that blocks paste, so password managers work.
+- Bundle budget: initial JavaScript under 200 KB gzipped. Lazy-load anything big that only one page needs. Browser targets are Vite's defaults (current and previous majors of Chrome, Edge, Firefox, Safari), with no polyfills.
 - Styling isn't decided. Recommendation: plain CSS Modules (`*.module.css`, built into Vite, no new dependency) plus one `global.css` for tokens. No CSS-in-JS library.
 - Test ids: query by role and label first (Testing Library's order). `data-testid` only where no accessible query exists, named kebab-case after the component (`step-trace-row`), and never used for styling.
 - Build: Vite `base: '/console/'` is the recommendation, pending the console-serving decision (SAD 5.9). Either way, no `/api` prefix on calls, because the contract fixes routes at the root.
@@ -439,6 +453,15 @@ Kinds, commands and the offline rule are in [PLAYBOOK.md section 4](PLAYBOOK.md#
 | e2e, adversarial | api, worker, Postgres, mock world | `AiProvider` via `deps` |
 
 Don't mock what you own beyond ports. No `vi.mock` of our own modules; if a test needs one, the code under test is missing an injected dependency.
+
+Beyond the table (design in [SAD.md section 13, test strategy](architecture/SAD.md#test-strategy)):
+
+- **Test data.** Integration files get their own clone of a migrated template database from `test/harness/test-db.ts`. Build rows with `test/harness/builders.ts` and state only the fields the test cares about. Every `run_` id is a fresh UUID. Unit tests use the fake `Clock`; integration tests assert order, never wall time.
+- **Crash harness.** `test/harness/crash-after-call-worker.ts` is the only code that kills a worker mid-step. It lives under `test/`, isn't built into any image, and nothing in config selects it.
+- **Contract tests.** Responses of the fixed routes parse with the contract schemas; the committed `openapi.json` must match the generated one.
+- **Property tests** (if `fast-check` is approved). One `fc.assert` per property, titled with its REQ id. Keep the generator next to the test, and record a failing seed in the test file when one is found.
+- **Coverage** (if `@vitest/coverage-v8` is approved). A threshold on `packages/engine` only; other packages report and don't gate.
+- **Accessibility** (if the axe package is approved). Each page's component test runs one axe check on its data state.
 
 ## 14. Comments, formatting, lint
 
@@ -526,7 +549,7 @@ app.post('/approvals/:id/approve', async (req, reply) => {
 
 ```ts
 // Good: typed, coded, cause kept
-export type UpstreamErrorCode = 'upstream_timeout' | 'upstream_network' | 'upstream_http';
+export type UpstreamErrorCode = 'upstream_timeout' | 'upstream_network' | 'upstream_http' | 'response_too_large';
 export type ErrorClass = 'transient' | 'permanent';                 // the engine's type, same values everywhere
 
 export class UpstreamError extends Error {

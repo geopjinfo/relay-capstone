@@ -15,9 +15,27 @@ This doc is about process. Facts, reasons and requirements live elsewhere, and t
 | [docs/architecture/SAD.md](architecture/SAD.md) | How it's built: components, console, data flow, crash windows, open decisions | Design only. Describes planned code, not built code |
 | [docs/architecture/addons.md](architecture/addons.md) | How the three add-ons plug in: corpus, NL compiler, Prism-lite | Design only. Nothing starts before `v1.0-graded` |
 | [docs/traceability.md](traceability.md) | Which test proves which REQ | Planned, generated alongside `pnpm req:coverage` |
+| [docs/RUNBOOK.md](RUNBOOK.md) | What to check and do when something looks wrong | Symptoms, checks, actions. Commands are planned until the code exists |
+| [docs/DEMO.md](DEMO.md) and [docs/verification-report.md](verification-report.md) | The scripted demo, and where each verification result lands | Skeletons with TODOs until the `v1.0-graded` gate |
+| [SAD.md section 18](architecture/SAD.md#18-risks-and-known-limitations) | The risk register: likelihood, impact, mitigation, trigger, status. Also what's deferred and what we deliberately don't build | This doc doesn't keep its own risk list. Add a risk there in the PR that finds it |
 | [pack/](../pack/) | The fixed contract and provided scripts | Never edited. It wins over every other doc |
 
-**Where the repo is today.** It has docs, scripts and the PR template only. `apps/*` and `packages/*` are empty `src` folders, so anything below that describes code is how it will be built, not how it already is. A few things this doc cites live on branches that aren't merged yet: CI (`.github/workflows/ci.yml` on `feature/ci`), `compose.yaml` (on `feature/compose-core`), and D-011 plus the REQ-101 criteria (on `feature/addon-priority`). The `v1.0-graded` gate comes from the capstone plan and isn't recorded in the repo yet.
+**Where the repo is today.** It has docs, scripts and the PR template only. `apps/*` and `packages/*` are empty `src` folders, so anything below that describes code is how it will be built, not how it already is. A few things this doc cites live on branches that aren't merged yet: CI (`.github/workflows/ci.yml` on `feature/ci`), `compose.yaml` (on `feature/compose-core`), and D-011 plus the REQ-101 criteria (on `feature/addon-priority`). The `v1.0-graded` gate comes from the capstone plan; its checklist is in section 11 and the schedule is below.
+
+### Schedule and cut order
+
+The week plan, carried over from the capstone plan and brought in line with D-007, D-011 and the SAD. Dates aren't set in the repo; George writes the gate date here when he fixes it. Sizes are S (hours), M (about a day), L (several days).
+
+| Week | Work | Size | Done when |
+|---|---|---|---|
+| 1 | Definitions, draft to publish, structural validation, per-run snapshots, webhook and manual triggers, template resolver, worker loop skeleton | L | A published seed run is created with its snapshot |
+| 2 (riskiest) | `SKIP LOCKED` queue, leases and fencing, checkpoints, `http_request`/`condition`/`delay`/`notify`, idempotency by `step_seq`, approval and gate, step cap, kill -9 and second crash-window drills, two-worker test | L | `wf_runaway` stops at its cap; kill-and-resume shows 0 duplicates |
+| 3 | `ai` node with Ajv and one repair (D-007), fake provider modes, token accounting, injection tests, approval edge cases, console, logs, metrics, tracing | L | Every graded behaviour can be demoed |
+| 4, first half | **Gate: tag `v1.0-graded`** once the section 11 readiness checklist passes: smoke run, verification report with a live duplication check, README, dry-run video | M | Nothing changes engine semantics after this without the full suite and drills |
+| 4, second half and 5 | Add-ons in D-011 order: support-triage corpus, NL compiler with its eval, Prism-lite | L | Each add-on's own Done when in [addons.md](architecture/addons.md) |
+| 6 | Graded deliverables only: README, verification report, video in the brief's order ([docs/DEMO.md](DEMO.md)) | M | Fresh-clone setup works in under 15 minutes |
+
+Cut order if time runs short, first cut first: Prism-lite, then the NL compiler (D-011), then console polish ([SAD.md 5.10](architecture/SAD.md#510-console-risks)), then the demo deploy. Durability work and the graded deliverables are never cut. With only 4 weeks, the gate moves to the end of week 3, deliverables take week 4, and the only add-on is the triage corpus on the mock.
 
 ### Commands that work today
 
@@ -45,11 +63,20 @@ flowchart LR
 
 | Step | Entry gate | Exit gate |
 |---|---|---|
-| Plan | A REQ id exists in `specs/requirements.md`, with acceptance criteria | Written plan: goal, scope, files, tests that prove it, risks. Any new dependency, CI change, version bump or tag has George's OK |
+| Plan | Definition of Ready (below) | Written plan: goal, scope, files, tests that prove it, risks. Any new dependency, CI change, version bump or tag has George's OK |
 | Build | Plan agreed, branch cut from `main` | Each acceptance criterion has a test that failed first and now passes |
 | Test | Build done | Once scaffolding lands: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm req:coverage` green in one full run, plus drill results for engine/db/worker changes. Until then: the commands in section 1 |
 | Review | Test green, PR description filled from [the template](../.github/pull_request_template.md) | No open blockers or should-fixes, reviewer sign-off per section 3 |
 | Merge | Review done, `CHANGELOG.md` updated, hygiene check passes | George merges into `main` |
+
+### Definition of Ready
+A task can start when every box is ticked. If one can't be, the first task is to make it true.
+
+- [ ] It has REQ ids in `specs/requirements.md` with acceptance criteria a test can check.
+- [ ] Every dependency, CI change or version bump it needs is approved.
+- [ ] The open decisions it touches ([SAD.md section 17](architecture/SAD.md#17-open-decisions-each-needs-a-d-entry)) are decided, or the plan says which option it builds and that the D-entry lands in the same PR.
+- [ ] The test approach is named: which levels, which harness, which drill.
+- [ ] It fits in one PR under about 400 changed lines, or it's split.
 
 ### Plan
 1. Pick the REQ ids. If the acceptance criteria are missing or vague, fix `specs/requirements.md` first, in its own small PR if it's more than a line or two.
@@ -96,7 +123,7 @@ Who reviews depends on what the change touches. Durability bugs don't show up in
 | Add-ons: `examples/support-triage`, `test/adversarial`, NL compiler, Prism-lite | Self-review against the checklist. A separate reviewer when it touches `AiProvider`, Prism-lite budgets or the reservation SQL, or anything on the request path of the api or worker. George reads the Prism-lite reservation and settle SQL by hand |
 | Docs only | Self-review |
 
-The separate reviewer is someone other than the builder, or a second review pass done fresh, that reads only the diff (`git diff main...HEAD`), the REQ entries it claims to cover, and the checklist. They don't get the builder's reasoning or a walkthrough. If the diff doesn't make sense without one, that's a finding. George assigns the reviewer and is always the final reviewer.
+The separate reviewer is someone other than the builder, or a second review pass done fresh, that reads only the diff (`git diff main...HEAD`), the REQ entries it claims to cover, and the checklist. "Fresh" means at least the next day, from the diff alone, without the branch's notes or the plan open. They don't get the builder's reasoning or a walkthrough. If the diff doesn't make sense without one, that's a finding. George assigns the reviewer and is always the final reviewer.
 
 ### Reviewer checklist, in this order
 1. Correctness: does it meet each acceptance criterion? Trace one real input through it, for example a `pack/data/sample_payloads.jsonl` entry.
@@ -177,16 +204,43 @@ Procedure is in [EVALUATION_GUIDE.md §2](../pack/docs/EVALUATION_GUIDE.md).
 4. Restart the worker and let the run finish.
 5. Run `pnpm verify:dup` (wraps `duplication_check.py`). Record the exit code, the duplication count (must be 0), replays absorbed, and where you killed it.
 
-If you can time it, kill a second time between the shipment call and its step persist. That's the window the key scheme exists for.
+#### Second crash-window drill (REQ-086, planned)
+The window the key scheme exists for: the call landed, its checkpoint didn't. Timing it by hand is luck, so a harness does it. Design in [SAD.md section 13, test strategy](architecture/SAD.md#test-strategy).
+1. Reset the mock world.
+2. Start the test-only worker `test/harness/crash-after-call-worker.ts` with N = 1, 2 or 3 (confirmation email, shipment, shipped email). It kills itself with `SIGKILL` right after the Nth side-effect call returns, before the checkpoint.
+3. Trigger `wf_slow_fulfillment` with the `pay_201` input, as above.
+4. Start a normal worker and let the run finish.
+5. Run `pnpm verify:dup`. Expect exit 0, no missing-key warnings, and replays absorbed greater than 0. Record N, the exit code and the counts.
+
+`test/e2e/crash-after-call.test.ts` runs all three N in a loop once the harness exists.
 
 #### Two-worker test (REQ-007, REQ-104)
 Run two workers against one database, trigger a batch of runs, and check every run finishes once with no duplicate side effects in the ledger. Planned as an integration test once the worker exists.
 
 #### Flaky world drill (REQ-012)
-`POST /admin/config {"fail_rate": 0.3}` on the mock world, run the seeds, and confirm runs complete and the ledger shows replays, not duplicates. Also try `{"mode": "down"}` mid-run, then restore: steps should retry with backoff and finish.
+`POST /admin/config {"fail_rate": 0.3}` on the mock world, run the seeds, and confirm runs complete and the ledger shows replays, not duplicates. Also try `{"mode": "down"}` mid-run, then restore: steps should retry with backoff and finish. Record how long the outage lasted; whether the run finishes depends on the retry delays ([SAD.md section 10](architecture/SAD.md#10-concurrency-and-durability)).
+
+#### Postgres outage drill (planned)
+Mid-run, `docker compose stop postgres`, wait 10 s, `docker compose start postgres`. Then the same with `docker compose pause postgres` and `unpause`. Expect 503 `database_unavailable` from the api while it's down, no lost or duplicated step, and every run resuming. Record time to recover.
+
+Record time-to-restore for every drill. It's the one delivery metric worth keeping on a solo project.
 
 ### Test harness
 e2e and adversarial tests start the system the way [SAD.md section 13](architecture/SAD.md#13-configuration-and-deployment) recommends: Postgres from Testcontainers (or the CI service), the pack mock world as a child process on 9210, and the api and worker in-process with an injected `FakeAiProvider`. There's no test-only `AI_PROVIDER` value. The kill -9 drill is the exception and spawns a real worker process. The harness is still an open decision (SAD section 17) until the scaffolding PR lands it.
+
+### Contract tests
+Planned, REQ-085. Seed definitions round-trip field for field (secret redacted). Every fixed-route response parses with the contract schemas. The committed `openapi.json` matches the generated one and lists every fixed route. The error catalogue matches `error-map.ts`. A contract change shows up as a snapshot diff in the PR, which is where the reviewer looks for it.
+
+### Property-based tests
+Planned, if `fast-check` is approved; hand-written table cases otherwise. The properties and their REQs are listed in [SAD.md section 13, test strategy](architecture/SAD.md#test-strategy): the template resolver, the run state machine, publish validation over random graphs, `keyFor`, backoff bounds and step counting. A failing seed found by a property test gets pasted into the test as a fixed case, so it's checked forever.
+
+### Test data rules
+- One migrated template database per test run; each integration file works on its own clone of it.
+- Build rows with the builders in `test/harness/builders.ts`. Don't hand-write SQL inserts in tests.
+- Every `run_` id is fresh. The mock world caches keys until `/admin/reset`, so reusing an id replays instead of executing.
+- Reset the mock world before each test file that uses it; those files run serially on 9210.
+- Unit tests use the fake `Clock`. Integration tests assert order, never wall-clock time.
+- Seeds and sample payloads come from `pack/`, never copied and edited. Extra payloads live in `examples/` or the test file, with `example.com` addresses only.
 
 ### Frontend tests
 The console is tested like the backend, with the same REQ-id naming: `REQ-016: double approve shows already decided`. Full list in [SAD.md section 5.8](architecture/SAD.md#58-tests).
@@ -208,6 +262,10 @@ Add-on tests follow the offline rule like everything else. Details per add-on ar
 
 ### Flaky tests
 Fix it or report it. **Never skip a test**, raise a timeout to hide it, or loosen an assertion to get green. In this engine a flaky test is usually a real race, and the race is the bug. If you can't fix it in the current task, open a `fix/<topic>` task with the seed and the failing output.
+
+- Before merging any change to the lease, claim, fence or checkpoint code, run its integration tests 20 times in a row (Vitest's `--repeat 20` on that file). One failure in 20 is a race.
+- There's no quarantine list. A known-flaky test stays in the suite and red until its `fix/` task lands.
+- A test that depends on time waits on a condition (a row, a status) with a deadline, never on a fixed sleep.
 
 ## 5. Coding rules and engine rules
 
@@ -282,7 +340,7 @@ Postgres is both the store and the queue (D-002). Most durability bugs are a rul
 | `relay_runs_ended_total` | counter | `status` |
 | `relay_ai_tokens_total` | counter | `kind` (prompt, completion) |
 
-  Extra proposed metrics are in [SAD.md section 12](architecture/SAD.md#12-observability).
+  Extra proposed metrics, the api and resource metrics, and the log level table are in [SAD.md section 12](architecture/SAD.md#12-observability). What to check when a metric looks wrong is in [docs/RUNBOOK.md](RUNBOOK.md).
 
   Keep labels low-cardinality. Never use `run_id` as a label, because each run would create a new series.
 - Tracing: OpenTelemetry, off by default (`OTEL_ENABLED=false`). One span per attempt, so retries show up as separate spans. Turn it on locally with the Jaeger service in `docker compose --profile addons up` (compose is pending merge) and open the UI on port 16686. Graded behaviour must never depend on tracing being on.
@@ -323,11 +381,38 @@ Postgres is both the store and the queue (D-002). Most durability bugs are a rul
 
 These change things for everyone and are hard to undo.
 
+### CI gates (proposal)
+The gates CI is missing are listed in [SAD.md section 13, CI gates](architecture/SAD.md#13-configuration-and-deployment): build, migrate twice, OpenAPI snapshot, bundle budget, `pnpm audit`, the pack-verification job, a nightly drill job, job timeouts and concurrency, SHA-pinned actions and `req:coverage --strict` once the core lands. Each is a CI change, so each is its own PR with George's OK. Until a gate exists, run its check by hand before a tag.
+
 ### Releases
 - Releases come from git tags only. No "release" exists without a tag.
-- `v1.0-graded` (planned, not yet in the repo) is the grade gate: smoke test green, duplication check passing, verification report written. After it, nothing changes engine semantics without the full suite and drills.
+- `v1.0-graded` (planned, not yet in the repo) is the grade gate: the readiness checklist below. After it, nothing changes engine semantics without the full suite and drills.
 - Never tag on red CI. A tag on a broken build is a release nobody can trust.
 - Versions follow [SemVer](https://semver.org/).
+
+Release checklist, for every tag:
+- [ ] CI green on the exact commit being tagged.
+- [ ] The drills the change touches were run and recorded (section 4).
+- [ ] `CHANGELOG.md` `[Unreleased]` moved under the new version.
+- [ ] Annotated tag (`git tag -a`), created by George.
+- [ ] The previous tag is the rollback target, and its steps still work ([SAD.md 13.1.6](architecture/SAD.md#1316-deployment-and-release)).
+
+### v1.0 readiness checklist
+The `v1.0-graded` gate, adapted from a production readiness review. Every box needs evidence: a link, a file or a recorded number. If one can't be ticked, the gate waits, or George records the exception in the verification report.
+
+- [ ] Architecture reviewed: SAD sections 2 to 13 match what was built; every graded row in SAD section 17 has its D-entry.
+- [ ] Smoke test: all PASS on a fresh clone with core `docker compose up` and `AI_PROVIDER=mock`; output pasted into [docs/verification-report.md](verification-report.md).
+- [ ] Kill -9 drill and second crash-window drill: `duplication_check.py` exit 0, kill points and counts recorded.
+- [ ] Flaky-world and outage drills run and recorded, including the outage length.
+- [ ] Injection payloads run and their traces described in the report.
+- [ ] Quality targets in [SAD.md section 2](architecture/SAD.md#2-context) measured and recorded in [EXPERIMENTS.md](../EXPERIMENTS.md); any miss explained or the target changed by a D-entry.
+- [ ] [docs/RUNBOOK.md](RUNBOOK.md) checked against the built system: every command in it runs.
+- [ ] Secrets checked: gitleaks and the hygiene check clean; no seed secret in any response, log or console view (REQ-021).
+- [ ] One backup and restore drill done, time to green recorded.
+- [ ] README complete: quick start timed under 15 minutes, known limitations written.
+- [ ] [docs/DEMO.md](DEMO.md) rehearsed end to end, fallback take recorded.
+- [ ] Rollback tested: the previous tag runs on the current schema.
+- [ ] ASVS Level 1 self-assessment table done ([SAD.md 13.1.7](architecture/SAD.md#1317-security-practices)).
 
 ### Changelog
 Every PR adds a line to `CHANGELOG.md` under `[Unreleased]`, in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) sections (`Added`, `Changed`, `Fixed`, `Removed`, `Security`). Write it for someone reading the release, not the commit log. At tag time, George moves `[Unreleased]` under the new version.
@@ -390,9 +475,48 @@ Goal: a clone that commits with the right identity and runs the same checks as C
 3. Add your editor and local tool files to `.git/info/exclude` (or your global gitignore).
 4. Copy the env template: `cp .env.example .env`. Leave `AI_PROVIDER=mock`.
 5. Check the pack is intact: `pnpm verify:pack`.
-6. Install and start (planned): `pnpm install`, then `docker compose up -d` once `compose.yaml` is merged. Migrate and seed commands are planned with `packages/db`; there's nothing to run yet. `pnpm run setup` (planned) will do all of this in one step. Write `pnpm run setup`, not `pnpm setup`, because `pnpm setup` is a built-in pnpm command. PROJECT_PROFILE.md and the README still say `pnpm setup` and need the same fix.
+6. Install and start (planned): `pnpm install`, then `docker compose up -d` once `compose.yaml` is merged. Migrate and seed commands are planned with `packages/db`; there's nothing to run yet. `pnpm run setup` (planned) will do all of this in one step. Write `pnpm run setup`, not `pnpm setup`, because `pnpm setup` is a built-in pnpm command.
+
+Planned, each needing George's OK because it adds a file or changes setup:
+- A `.node-version` file and `corepack enable`, so everyone gets the same Node 22 and pnpm 9 from `packageManager`.
+- `scripts/doctor.sh`: checks Node 22, pnpm, Docker, Python 3.9+, and that ports 5432, 8080, 9001 and 9210 are free.
+- `pnpm run setup` also runs `git config core.hooksPath scripts/hooks`, so nobody forgets step 2.
+
+Target: a fresh clone to a green smoke test in under 15 minutes on a laptop with Docker. It's timed once at v1.0 and the number goes in the README.
 
 Edge cases:
 - If a commit is rejected by the commit-msg hook, then remove the trailer or footer it names, because history stays free of them.
 - If the pre-commit hook blocks a file, then unstage it (`git restore --staged <path>`) and add it to `.git/info/exclude` if it's a local file.
 - If port 5432 is taken, then stop the local Postgres first, because compose and CI both expect the default port.
+
+## 15. Incidents and postmortems
+
+Lightweight, because there's one owner and no production users. On-call doesn't apply: nobody relies on a running Relay. Trigger to revisit: a hosted demo other people use; then the lite version is checking `/ready` once a day.
+
+**Severity.**
+
+| Severity | Means | Example |
+|---|---|---|
+| S1 | A graded behaviour is broken | Duplicate in the ledger, gate bypassed, smoke test red on `main` |
+| S2 | Degraded but graded checks pass | A drill takes twice its recovery target, the console can't load a trace |
+| S3 | Cosmetic | A wrong label, a noisy log line |
+
+**What to do.** George owns every incident.
+1. Capture first: the `run_id`s, the api and worker logs for their `trace_id`, `GET /runs/{id}` for each, the mock world ledger (`GET /admin/ledger` on 9210), and the commit.
+2. Follow [docs/RUNBOOK.md](RUNBOOK.md) for the symptom.
+3. Fix forward on a `fix/<topic>` branch with a failing test first. Roll back to the previous tag only if `main` is unusable ([SAD.md 13.1.6](architecture/SAD.md#1316-deployment-and-release)).
+4. For S1 and S2, write a postmortem.
+
+**Postmortem template.** Blameless, about ten lines, kept in the `fix/` PR description and linked from the verification report if it happened after v1.0.
+
+```text
+What happened:
+Impact (runs, effects, graded checks):
+Timeline (detected, cause found, fixed):
+Root cause:
+What made it worse or slower to find:
+What went well:
+Actions (each with an owner and a REQ or task):
+```
+
+Any drill that fails after `v1.0-graded` gets one.

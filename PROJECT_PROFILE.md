@@ -42,18 +42,33 @@ Single source for stack, commands, paths and owners. Other docs link here instea
 - Copied unchanged into `pack/data` and `pack/scripts`. Never edit; re-copy on upgrade.
 
 ## Commands
-| Purpose | Command |
-|---|---|
-| Setup | `pnpm setup` (install, compose up, migrate, seed) |
-| Dev | `pnpm dev` |
-| Test (all) | `pnpm test` |
-| Unit / integration / e2e | `pnpm test:unit`, `pnpm test:int`, `pnpm test:e2e` |
-| Lint, typecheck | `pnpm lint`, `pnpm typecheck` |
-| Build | `pnpm build` |
-| Hygiene gate | `scripts/hygiene-check.sh` |
-| REQ coverage | `pnpm req:coverage` |
-| Smoke test | `python3 pack/scripts/smoke_test.py --url http://localhost:8080 --token $RELAY_DEMO_TOKEN` |
-| Duplication check | `python3 pack/scripts/duplication_check.py --url http://localhost:9210` |
+`package.json` defines only the scripts marked "yes" today. The rest land with the workspace scaffolding.
+
+| Purpose | Command | Works today |
+|---|---|---|
+| Setup | `pnpm run setup` (install, compose up, migrate, seed). Not `pnpm setup`, which is a built-in pnpm command | planned |
+| Dev | `pnpm dev` | planned |
+| Test (all) | `pnpm test` | planned |
+| Unit / integration / e2e | `pnpm test:unit`, `pnpm test:int`, `pnpm test:e2e` | planned |
+| Lint, typecheck | `pnpm lint`, `pnpm typecheck` | planned |
+| Build | `pnpm build` | planned |
+| Hygiene gate | `scripts/hygiene-check.sh` (`pnpm hygiene`) | yes |
+| REQ coverage | `pnpm req:coverage` | yes |
+| Pack check | `pnpm verify:pack` | yes |
+| Smoke test | `pnpm verify:smoke` (`python3 pack/scripts/smoke_test.py --url http://localhost:8080 --token $RELAY_DEMO_TOKEN`) | yes, once the api and worker run |
+| Duplication check | `pnpm verify:dup` (`python3 pack/scripts/duplication_check.py --url http://localhost:9210`) | yes, after a drill |
+| Mock world, mock LLM | `pnpm mock:world`, `pnpm mock:llm` | yes |
+| Migrate, seed, backup, restore, purge, load test | `pnpm db:migrate`, `pnpm db:seed`, `pnpm db:backup`, `pnpm db:restore`, `pnpm db:purge`, `node scripts/load.mjs` (names proposed, SAD sections 2, 7 and 13.1) | planned |
+
+## Feature flags
+Every flag is an env var, off by default (PLAYBOOK section 9). Remove a flag once its feature is on by default or cut.
+
+| Flag | Default | Owner | Removal trigger |
+|---|---|---|---|
+| `NL_COMPILER_ENABLED` | `false` | George | The compiler becomes core, or is cut (D-011) |
+| `AI_PROVIDER=prism` | `mock` | George | Prism-lite cut, or adopted as the default gateway after an EXPERIMENTS.md entry |
+| `OTEL_ENABLED` | `false` | George | Tracing on by default after measuring its cost |
+| `--profile addons` (compose) | off | George | Never; it's how add-ons stay out of the core stack |
 
 ## Environments
 | Name | Where | AI provider |
