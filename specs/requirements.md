@@ -132,6 +132,11 @@ Priority: **M** = Must Have (graded), **G** = Good To Have, **S** = Stretch, **A
 ### REQ-102 Immutable version history (G)
 ### REQ-103 Wall-clock and AI token caps (G)
 ### REQ-104 Multi-worker safety demonstrated (S)
+The M1 milestone includes the two-worker test, before the v1.0 gate (PLAYBOOK milestones; project rule: kill -9 and two-worker tests first), so its criteria are written now. Whether it stays S is open (SAD section 17).
+- With 2 workers on one database, the mock world reset first, and 20 queued runs (3 of `wf_slow_fulfillment`, one per seeded order `ord_2001` to `ord_2003`, and 17 of `wf_expense_approval` with `amount_usd: 40` and a distinct `employee_email` each, so no two runs send the same body), every run ends `succeeded` exactly once.
+- No `(run_id, step_seq)` has two `steps` rows, and no `step_seq` is skipped.
+- `duplication_check.py` exits 0 with no missing-key warnings.
+- A worker that loses a run to the other is stopped by the fence: its write matches 0 rows and it raises `LeaseLostError`; the run is never advanced by two lease holders.
 ### REQ-110 Support-triage example and adversarial corpus (add-on)
 ### REQ-120 Prism-lite gateway (add-on, off by default)
 
