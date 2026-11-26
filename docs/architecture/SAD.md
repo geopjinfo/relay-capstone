@@ -147,7 +147,7 @@ Targets are measured by the drills and the load test below, not by alerting. The
 | Schedule-to-start (`relay_step_schedule_to_start_seconds`) with an idle worker | p95 under 2 s | Load scenarios 1 and 2 |
 | Recovery after `kill -9` of the worker | Under 25 s from kill to the next claim (REQ-063) | Kill -9 drill |
 | Duplicate side effects | 0 per drill (REQ-009) | `duplication_check.py` after the kill drill, the second crash-window drill and the flaky-world drill, each from `/admin/reset` with a fresh payload per run (the check groups by action and payload, 9c) |
-| Completion ratio of the deterministic seeds under `fail_rate: 0.3` | 100%, with the retry numbers in the retry-delay D-entry (section 17). A miss means the retry budget is too small, not that the test is flaky | Flaky-world drill, load scenario 3 |
+| Completion ratio of the deterministic seeds under `fail_rate: 0.3` | 100%, with the retry numbers in D-012 (section 10). A miss means the retry budget is too small, not that the test is flaky | Flaky-world drill, load scenario 3 |
 | Trace read (`GET /runs/{id}` for a 50-step run) | p95 under 100 ms | Load scenario 4 |
 
 **Performance budgets.** The trigger and trace-read latencies are SLOs above and aren't repeated here.
@@ -434,7 +434,7 @@ All of this lives in `packages/engine` (planned), except where a row says otherw
 | `gate` | Before any `requires_approval` node at step S, takes the most recent approval gate this run passed before S (read by the worker's step service through `ApprovalRepository`), and allows the node only if that gate's approval is `approved` (D-006, binding in 9d). Otherwise the step fails with `approval_required` and nothing is sent. A gate refusal is a step: it takes the next `step_seq`, writes one `failed` row for the sensitive node with `error.code = 'approval_required'` and no key, and bumps `steps_executed`, so the trace shows it (REQ-017) |
 | `step-cap` | Before each new `step_seq` is allocated: `steps_executed >= min(limits.max_steps, engine ceiling)` ends the run `failed` with `max_steps_exceeded`, no retry (D-009). Counts one per `step_seq`: loop repeats count, retry attempts and resumes of an open row don't (9g). The engine-wide ceiling is a proposal (section 17) |
 | `ai` | Prompt assembly over the `AiProvider` port, JSON parse, Ajv 2020-12 validation, one repair retry (D-007). Records the provider's `finish_reason` per attempt, so a reply cut off at `length` is visible in the trace. Proposal (REQ-075, REQ-078): every call sends `maxTokens` from config, and each attempt records the engine's `PROMPT_VERSION` plus the requested and returned model |
-| `retry` | Classifies every error as `transient` (timeouts, connection errors, 5xx, 408, 429) or `permanent` (everything else, including any other 4xx, `template_unresolved`, `approval_required`, `response_too_large` and `ai_output_invalid` after the repair retry). `AiProvider` errors map the same way. Computes the capped exponential base delay; `maxAttempts` comes from engine config (`HTTP_MAX_RETRIES + 1`, so 4 with today's `HTTP_MAX_RETRIES=3`; 6 if D-012 is accepted). Jitter is applied by the worker's `attempt-runner.ts` when it computes `next_attempt_at`, so the engine stays deterministic. Which jitter (full or equal), and the base and cap, are open (D-012, section 10 "Retry delays"). A retry is persisted, never slept in-process (9b). Exhausted attempts end the run `failed`. Base and cap delays not decided yet |
+| `retry` | Classifies every error as `transient` (timeouts, connection errors, 5xx, 408, 429) or `permanent` (everything else, including any other 4xx, `template_unresolved`, `approval_required`, `response_too_large` and `ai_output_invalid` after the repair retry). `AiProvider` errors map the same way. Computes the capped exponential base delay; `maxAttempts` comes from engine config (`HTTP_MAX_RETRIES + 1`, so 6 with `HTTP_MAX_RETRIES=5`, D-012). Base `RETRY_BASE_MS` (2 s) and cap `RETRY_CAP_MS` (30 s) come from config too. Equal jitter (D-012) is applied by the worker's `attempt-runner.ts` when it computes `next_attempt_at`, so the engine stays deterministic. A retry is persisted, never slept in-process (9b). Exhausted attempts end the run `failed` |
 | `idempotency` | `keyFor(runId, stepSeq) => \`${runId}:${stepSeq}\`` (D-004). The only place a key is built |
 | `planner` | Plans one step and never does I/O. If the run has an open step row (`dispatching`, `retry_wait` or `waiting`), it resumes that row with its `step_seq` and key instead of allocating a new one, after checking that the row's `node_id` and `node_type` still match the snapshot node (a mismatch fails the run with `snapshot_mismatch`). Otherwise: pick the next node, cap check, gate check (given the latest gate row), resolve the input, allocate `step_seq = steps_executed + 1`, build the key. A cap refusal stops before allocation; a gate refusal still allocates its `step_seq` for its `failed` row (9g, `gate` above). Returns a `PlannedStep` (node, resolved input, `isSideEffect`, idempotency key, next) and, for nodes with no I/O (`condition`, `delay`, `approval`, gate refusal), the finished `StepResult`. A cap refusal returns `capExceeded` with no `StepResult`: the step service ends the run without `commit`, so no row is written and nothing is counted (9g). The worker's step service then commits the `dispatching` row and key for a side effect, runs one attempt through the client port in `attempt-runner.ts` outside any transaction, and commits the result checkpoint (not to be confused with `apps/worker/src/runner/`, the poll loop) |
 
@@ -552,7 +552,7 @@ export interface ApprovalRepository {
 - **No secrets in prompts** (OWASP LLM07). The wrapper holds the schema and the instruction to reply with JSON only. No secret, internal URL or env value ever goes into a prompt. The wrapper is public by design, so leaking it costs nothing.
 - **Upstream response cap.** `packages/clients` reads at most `UPSTREAM_MAX_RESPONSE_BYTES` (proposal: 1 MiB, the same as the inbound body limit) of any mock world or model response, and stops reading at the cap. A bigger body throws `UpstreamError` with code `response_too_large`, class permanent, and the step fails. It never truncates: the output is persisted (REQ-008) and later templates read it, so a cut-off body would become wrong data downstream.
 
-Retries are already bounded: at most `maxAttempts` attempts per step, each with at most two model calls (the repair), so at most 8 model calls per `ai` step with today's `HTTP_MAX_RETRIES=3`, or 12 if D-012 raises it to 5. Prism-lite makes one pass over its chain on each, which keeps the upstream count bounded too (addons.md section 3). Every bound in one place: 13.1.9.
+Retries are already bounded: at most `maxAttempts` attempts per step, each with at most two model calls (the repair), so at most 12 model calls per `ai` step with `HTTP_MAX_RETRIES=5` (D-012). Prism-lite makes one pass over its chain on each, which keeps the upstream count bounded too (addons.md section 3). Every bound in one place: 13.1.9.
 
 ## 7. Data model
 
@@ -862,7 +862,7 @@ If a checkpoint, claim or api decision fails with a deadlock (`40P01`), `uow.tra
 
 Only when no row is open does the planner allocate `step_seq = steps_executed + 1`. Before reusing a row, the planner checks the row's `node_id` and `node_type` against the snapshot node; a mismatch fails the run with `snapshot_mismatch` (REQ-004, REQ-060). The snapshot can't change, so this only fires on a bug, but it's cheap and it stops a resume from running the wrong node under an old key.
 
-**Retries are persisted, not slept.** When an attempt fails with a transient error and attempts are left, the result checkpoint sets the step `retry_wait` with `attempt` and `next_attempt_at` (capped exponential backoff with jitter; the jitter kind, base and cap are open, D-012), sets the job `ready` with `run_at = next_attempt_at`, and clears the lease (the worker stops its heartbeat). The run stays `running`. Any worker can take the next attempt once it's due, with the same key. A permanent error, or a transient one with no attempts left, ends the step and the run `failed` with the error.
+**Retries are persisted, not slept.** When an attempt fails with a transient error and attempts are left, the result checkpoint sets the step `retry_wait` with `attempt` and `next_attempt_at` (capped exponential backoff with equal jitter (D-012), base `RETRY_BASE_MS`, cap `RETRY_CAP_MS`), sets the job `ready` with `run_at = next_attempt_at`, and clears the lease (the worker stops its heartbeat). The run stays `running`. Any worker can take the next attempt once it's due, with the same key. A permanent error, or a transient one with no attempts left, ends the step and the run `failed` with the error.
 
 ### 9c. Side effect, crash window, reclaim (the "Exactly-once recovery approach")
 
@@ -977,8 +977,8 @@ A transport error (timeout, connection error, 5xx, 408, 429) is transient and go
 
 Offline note, about the pack's mock LLM on 9001 (`AI_PROVIDER=mock`):
 
-- As `.env.example` is configured today, `ai` steps fail before any schema check. `AI_API_KEY=` is empty, and `mock_provider.py` rejects a missing or empty bearer token with 401. Even with a key, `AI_MODEL=mock-model` gets a 404, because the mock serves only `alpha-small` and `alpha-large`. Both are 4xx, not transient, so the step fails at once with the provider's error.
-- With those two fixed (`AI_MODEL=alpha-small` and a non-empty placeholder key such as `mock-key`; open item in section 17), the mock answers every prompt with a fixed prose sentence, not JSON. Every `ai` step then fails validation twice and the run ends `failed`. That's a deterministic, offline proof of schema enforcement.
+- `.env.example` sets `AI_MODEL=alpha-small` and `AI_API_KEY=mock-key` (D-017). The mock serves only `alpha-small` and `alpha-large` (another model gets a 404) and rejects a missing or empty bearer token with 401. Both are 4xx, not transient, so a wrong value fails the step at once with the provider's error.
+- With those values, the mock answers every prompt with a fixed prose sentence, not JSON. Every `ai` step then fails validation twice and the run ends `failed`. That's a deterministic, offline proof of schema enforcement.
 - The successful AI path offline is tested with `FakeAiProvider` (quality goal 4).
 
 ### 9f. Delay that survives a restart
@@ -1048,16 +1048,12 @@ The api takes the job row lock first, before touching `approvals` or `runs` (loc
 | `WORKER_POLL_MS` | 500 | Idle poll interval for the claim query |
 | `HTTP_TIMEOUT_MS` | 5000 | Per call to the mock world |
 | `AI_TIMEOUT_MS` | 15000 | Per model call |
-| `HTTP_MAX_RETRIES` | 3 | Retries after the first attempt, for transient errors |
+| `HTTP_MAX_RETRIES` | 5 | Retries after the first attempt, for transient errors (D-012) |
+| `RETRY_BASE_MS`, `RETRY_CAP_MS` | 2000, 30000 | Base and cap of the backoff delay (D-012) |
 
-**Retry delays (open, graded).** EG §3 says that after a `mode: down` outage is restored, the run completes. So the retry budget has to outlast the outage we demo. Sizing rule: the expected total wait across all retries must be longer than the planned outage plus a margin. Two catches, both for the D-entry (section 17, "Retry delays"):
+**Retry delays ([D-012](../../DECISIONS.md)).** EG §3 says that after a `mode: down` outage is restored, the run completes. So the retry budget has to outlast the outage we demo: the expected total wait across all retries must be longer than the planned outage plus a margin. D-012 sets capped exponential backoff with equal jitter (half the delay fixed, half random), base 2 s, cap 30 s and `HTTP_MAX_RETRIES=5`, so 6 attempts. The expected total wait before the last attempt is about 45 s, with a floor of about 30 s, and the drill's outage is at most 20 s. Full jitter was not taken: it has no floor, so a run could, by bad luck, use all its attempts inside a short outage. [EXPERIMENTS.md](../../EXPERIMENTS.md) E-002 must show the outage drill completing with these numbers.
 
-- With full jitter, each delay is random in `[0, capped base × 2^n]`, so the expected total is half the sum of the caps and there's no floor. A run can, by bad luck, use all its attempts inside a short outage. Equal jitter (half fixed, half random) gives a floor and still spreads the retries.
-- With today's `HTTP_MAX_RETRIES=3` there are only three waits, so even a large base makes a short budget. The proposal drafts raise it.
-
-Measure the outage-and-restore drill with the chosen numbers and record it in [EXPERIMENTS.md](../../EXPERIMENTS.md) before the D-entry is accepted. A drafted option set is in the D-entry drafts George reviews.
-
-**Lease numbers, proposal (section 17).** Heartbeat 5 s, TTL 20 s, both on the database clock (`lease_expires_at = now() + lease`, compared with `now()`), so worker clock skew doesn't matter. Liveness is separate from attempt length: the lease says the worker is alive, and each call has its own timeout (`HTTP_TIMEOUT_MS`, `AI_TIMEOUT_MS`), so a slow call never needs a longer lease. With 20 s, a killed worker's run is reclaimed within about 20.5 s (TTL plus one poll), well under the 90 s `wf_runaway` bound and the smoke test's waits. `.env.example` still has 30000 and 10000; changing it is part of the proposal.
+**Lease numbers, proposal (section 17, draft D-025, pending).** Heartbeat 5 s, TTL 20 s, both on the database clock (`lease_expires_at = now() + lease`, compared with `now()`), so worker clock skew doesn't matter. Liveness is separate from attempt length: the lease says the worker is alive, and each call has its own timeout (`HTTP_TIMEOUT_MS`, `AI_TIMEOUT_MS`), so a slow call never needs a longer lease. With 20 s, a killed worker's run is reclaimed within about 20.5 s (TTL plus one poll), well under the 90 s `wf_runaway` bound and the smoke test's waits. `.env.example` still has 30000 and 10000; changing it is part of the proposal.
 
 The heartbeat is `UPDATE jobs SET lease_expires_at = now() + lease WHERE run_id = $1 AND state = 'leased' AND lease_version = $2`, the same WHERE as the fence, so a released job (retry, delay, approval, SIGTERM) can't be renewed by a stale timer. Releasing the job also stops the heartbeat. Zero rows means the lease is gone: the worker aborts the run's `AbortController` (cancelling any in-flight HTTP call), drops its in-memory state and goes back to claiming. It never retries the write. Retries don't wait in-process: a failed attempt releases the lease and parks the wait in `jobs.run_at` (9b), so the lease only ever covers one attempt: at most `HTTP_TIMEOUT_MS` (5 s), or for an `ai` step with the repair two calls of up to `AI_TIMEOUT_MS` each (30 s). Repair state isn't persisted, so a transient failure on either call retries the whole attempt, first call plus repair. A request in flight when the lease is lost may still land; the new owner re-sends with the same key and the receiver replays it.
 
@@ -1149,7 +1145,7 @@ One gap we don't control, in the provided mock world: it checks its key cache be
 
 **Logs.** pino JSON to stdout, level from `LOG_LEVEL`. Fields wherever they apply: `request_id`, `run_id`, `step_seq`, `trace_id` (REQ-027), plus `workflow_id`, `node_id`, `node_type`, `attempt`, `lease_version` and `worker_id` on worker logs. The console's `x-request-id` becomes `request_id`.
 
-**Metrics.** prom-client on `/metrics` in both processes, off the public port: an internal metrics port that compose doesn't publish (proposal, section 11). The worker has no other HTTP server, so it starts a small `node:http` listener just for metrics; ports aren't assigned yet (section 17). The base list is the one in [PLAYBOOK.md section 7](../PLAYBOOK.md#7-observability), proposed and not built:
+**Metrics.** prom-client on `/metrics` in both processes, off the public port: an internal metrics port that compose doesn't publish (proposal, section 11). The worker has no other HTTP server, so it starts a small `node:http` listener just for metrics. Ports: `WORKER_METRICS_PORT` 9464 and `API_METRICS_PORT` 9465, proposal (section 13). The base list is the one in [PLAYBOOK.md section 7](../PLAYBOOK.md#7-observability), proposed and not built:
 
 | Metric | Type | Labels | Answers |
 |---|---|---|---|
@@ -1204,24 +1200,60 @@ Proposed additions: `relay_idempotent_replays_total` (count of `x-mockworld-repl
 
 Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-file` locally, no dotenv). A bad or missing value stops the process with a message naming the variable. The typed config is passed down; the engine never reads env.
 
-| Variable | Type, default | Used by |
-|---|---|---|
-| `NODE_ENV`, `LOG_LEVEL` | enum, `development` / `info` | all |
-| `DATABASE_URL` | url | api, worker |
-| `RELAY_API_PORT` | int, 8080 | api |
-| `RELAY_DEMO_TOKEN` | string, min length; refuse `change-me` outside development | api |
-| `MOCK_WORLD_URL` | url, `http://localhost:9210` | worker |
-| `AI_PROVIDER` | `mock` \| `direct` \| `prism` | worker (api with compiler) |
-| `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY`, `AI_TIMEOUT_MS` | url, string, secret, int | same |
-| `WORKER_LEASE_MS`, `WORKER_HEARTBEAT_MS`, `WORKER_POLL_MS` | int; heartbeat must be below lease / 2. Proposal: 20000 and 5000 (section 10) | worker |
-| `HTTP_TIMEOUT_MS`, `HTTP_MAX_RETRIES` | int; engine config gets `maxAttempts = HTTP_MAX_RETRIES + 1` | worker |
-| `OTEL_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT` | bool, url | api, worker |
-| `NL_COMPILER_ENABLED` | bool, false. Not in `.env.example` yet | api |
-| `AI_MAX_TOKENS` | int, proposal; value sized from the largest seed `output_schema` (section 6) | worker (api with compiler) |
-| `UPSTREAM_MAX_RESPONSE_BYTES` | int, proposal 1048576 (section 6) | worker (api with compiler) |
-| `DATABASE_STATEMENT_TIMEOUT_MS`, `DATABASE_IDLE_TX_TIMEOUT_MS`, `DATABASE_LOCK_TIMEOUT_MS` | int, proposal 5000, 15000, and 2000 on the api pool only (13.1.2) | api, worker |
-| `API_DRAIN_MS` | int, proposal 8000, under Docker's 10 s stop grace period (13.1.4) | api |
-| Worker metrics port, worker id, retry base/cap delay, engine step ceiling, reclaim cap, `WORKER_CONCURRENCY`, `WORKER_DRAIN_MS`, `DATABASE_POOL_MAX` | not defined yet (section 17, 13.1) | worker (pool size: api too) |
+**Env schema (normative).** This table is the one list of variables. Each app's `config.ts` builds its Zod schema from the rows it reads, and nothing reads a variable that isn't here. Integers use `z.coerce.number().int()`, booleans accept only `true` or `false`, and URLs use `z.string().url()`. "Required" means the process won't start without it. "Proposal" means the value is the lean of the named section 17 row and isn't decided yet; it's still the default until a D-entry changes it.
+
+| Variable | Zod type and constraint | Default | Required | Read by | Compose value |
+|---|---|---|---|---|---|
+| `NODE_ENV` | enum `development`, `test`, `production` | `development` | no | api, worker | `production` (the image sets it, 13.1.6) |
+| `LOG_LEVEL` | enum `fatal`, `error`, `warn`, `info`, `debug`, `trace` | `info` | no | api, worker | `info` |
+| `DATABASE_URL` | url, scheme `postgres:` or `postgresql:`. Never defaulted (CODING_STANDARDS section 2) | none | yes | api, worker, migrate | `postgres://relay:relay@postgres:5432/relay` |
+| `DATABASE_POOL_MAX` | int, 1 to 50. The worker refuses a value below `WORKER_CONCURRENCY + 1` (13.1.5) | 10, proposal (§17 "Worker concurrency and pool size") | no | api, worker | api 10, worker 2 |
+| `DATABASE_STATEMENT_TIMEOUT_MS` | int, positive | 5000, proposal (§17 "Server and database timeouts") | no | api, worker | default |
+| `DATABASE_IDLE_TX_TIMEOUT_MS` | int, positive | 15000, proposal (same row) | no | api, worker | default |
+| `DATABASE_LOCK_TIMEOUT_MS` | int, positive. Set on the api pool only | 2000, proposal (same row) | no | api | default |
+| `RELAY_API_PORT` | int, 1 to 65535 | 8080 | no | api | 8080 |
+| `API_METRICS_PORT` | int, 1 to 65535, not equal to `RELAY_API_PORT` | 9465, proposal (§17 "`/metrics` exposure") | no | api | 9465, not published |
+| `API_DRAIN_MS` | int, positive, under Docker's 10 s stop grace period | 8000, proposal (§17 "Api graceful shutdown") | no | api | default |
+| `RELAY_DEMO_TOKEN` | string, min 1. Outside `development`: at least 43 characters and not `change-me` (REQ-079). Secret, redacted as `relayDemoToken` | none | yes | api | `${RELAY_DEMO_TOKEN}` from `.env`. It must be strong, because the image runs `production` |
+| `NL_COMPILER_ENABLED` | boolean | `false` | no | api | `false` |
+| `MOCK_WORLD_URL` | url, no trailing slash | `http://localhost:9210` | no | worker | `http://mock-world:9210` |
+| `HTTP_TIMEOUT_MS` | int, positive | 5000 | no | worker | default |
+| `HTTP_MAX_RETRIES` | int, 0 to 10. Engine config gets `maxAttempts = HTTP_MAX_RETRIES + 1` | 5 ([D-012](../../DECISIONS.md)) | no | worker | default |
+| `RETRY_BASE_MS` | int, positive | 2000 (D-012) | no | worker | default |
+| `RETRY_CAP_MS` | int, at least `RETRY_BASE_MS` | 30000 (D-012) | no | worker | default |
+| `UPSTREAM_MAX_RESPONSE_BYTES` | int, positive | 1048576, proposal (§17 "Upstream response cap") | no | worker; api with the compiler | default |
+| `AI_PROVIDER` | enum `mock`, `direct`, `prism` | `mock` | no | worker; api with the compiler | `mock` |
+| `AI_BASE_URL` | url | `http://localhost:9001/v1` | no | worker; api with the compiler | `http://mock-llm:9001/v1`; `http://prism-lite:8090/v1` with `prism` |
+| `AI_MODEL` | string, min 1. With `direct`, must not end in `-latest` (REQ-079) | none | yes, where `AI_*` is read | worker; api with the compiler | `alpha-small` ([D-017](../../DECISIONS.md)) |
+| `AI_API_KEY` | string, min 1. Secret, redacted as `aiApiKey` | none | yes, where `AI_*` is read | worker; api with the compiler | `mock-key` (D-017) |
+| `AI_TIMEOUT_MS` | int, positive | 15000 | no | worker; api with the compiler | default |
+| `AI_MAX_TOKENS` | int, positive | 1024, proposal (§17 "Tokens per model call"; the starting value, to be sized from the largest seed `output_schema`) | no | worker; api with the compiler | default |
+| `WORKER_ID` | string, min 1. Becomes `lease_owner` and `application_name` | `hostname:pid:random` (section 7), proposal (§17 "Worker metrics port and worker id") | no | worker | unset, so the default applies |
+| `WORKER_METRICS_PORT` | int, 1 to 65535 | 9464, proposal (same row) | no | worker | 9464, not published |
+| `WORKER_LEASE_MS` | int, positive | 30000. Draft D-025 proposes 20000 and is pending (section 10) | no | worker | default |
+| `WORKER_HEARTBEAT_MS` | int, below `WORKER_LEASE_MS / 2` | 10000. Draft D-025 proposes 5000 and is pending | no | worker | default |
+| `WORKER_POLL_MS` | int, positive | 500 | no | worker | default |
+| `WORKER_CONCURRENCY` | int, at least 1 | 1, proposal (§17 "Worker concurrency and pool size") | no | worker | 1 |
+| `WORKER_DRAIN_MS` | int, positive, below the compose `stop_grace_period` | 30000, proposal (§17 "Drain deadline"), so an `ai` attempt with its repair can finish | no | worker | default, with a `stop_grace_period` above it |
+| `MAX_RECLAIMS` | int, at least 1 | 10, proposal (§17 "Reclaim cap") | no | worker | default |
+| `ENGINE_MAX_STEPS_CEILING` | int, above 50 (the largest seed cap) | 1000, proposal (§17 "Engine-wide step ceiling"; the value there is still open) | no | worker | default |
+| `OTEL_ENABLED` | boolean | `false` | no | api, worker | `false`; `true` with `--profile addons` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | url | `http://localhost:4318` | no | api, worker | `http://jaeger:4318` |
+| `OTEL_TRACES_SAMPLER` | not in the Zod schema; the OpenTelemetry SDK reads it | `parentbased_always_on`, proposal (§17 "Trace sampling") | no | api, worker (SDK) | default |
+
+Not in the schema:
+
+- `MAX_READY_JOBS` joins it when queue admission is built (13.1.4, designed and deferred).
+- Prism-lite has its own `config.ts`, written with the add-on (addons.md section 3). Its variables aren't defined yet: its port (8090), database URL, upstream URLs and timeouts. Relay reaches it only through the `AI_*` rows above.
+- The console build reads no variable. There's no `VITE_` variable, so nothing secret can reach the bundle (5.5).
+- `query_timeout` (6 s) and `connectionTimeoutMillis` (2 s) are constants in `datasource/pool.ts` (13.1.2).
+- Shell variables in the docs (`TRIAGE_SECRET` in DEMO.md) aren't config. `pnpm verify:smoke` reads `RELAY_DEMO_TOKEN` from the shell, so export `.env` first.
+
+**Host runs and compose.** [.env.example](../../.env.example) is for host runs: `node --env-file=.env` on the laptop, where every URL is `localhost`. It lists every row above with these defaults; `WORKER_ID` is commented out so its default applies. Inside a container, `localhost` is the container itself, so compose sets the container URLs under each service's `environment:` and never loads `.env` as an `env_file`. Those values are the compose column: `postgres:5432`, `http://mock-world:9210`, `http://mock-llm:9001/v1` and `http://jaeger:4318`. Compose takes only `RELAY_DEMO_TOKEN` from `.env` by interpolation. How compose takes real-model `AI_*` values for the demo is set with the compose PR.
+
+`MOCK_WORLD_URL` is the base for the client's own calls, `notify` and `order_action` (section 6). An `http_request` URL comes from the definition. Two seeds hard-code `http://localhost:9210`, so in compose the worker reaches them through the loopback forwarder ([D-016](../../DECISIONS.md)), and `MOCK_WORLD_URL` stays `http://mock-world:9210`.
+
+**Schema test.** A unit test in each app (REQ-070) asserts that every key in its Zod config schema appears in `.env.example` as a `KEY=` line, or `# KEY=` for one left unset. A new variable without a line there fails the test.
 
 **Compose** (`compose.yaml`). Core: `postgres` (16-alpine, 5432), `mock-world` (9210) and `mock-llm` (9001), both `python:3.12-slim` running the pack scripts read-only. The api and worker services come with the workspace scaffolding. `--profile addons` adds `jaeger` (16686, 4318) now and Prism-lite (8090) later. Ports are in [PROJECT_PROFILE.md](../../PROJECT_PROFILE.md).
 
@@ -1258,7 +1290,7 @@ flowchart TB
   api --> pg
   worker --> pg
   worker -->|MOCK_WORLD_URL| world
-  worker -.->|seeds hard-code http://localhost:9210| world
+  worker -.->|seeds' localhost:9210, loopback forwarder| world
   worker -->|AI_PROVIDER=mock| llm
   worker -.->|AI_PROVIDER=prism| prism
   api -.-> jaeger
@@ -1276,11 +1308,11 @@ flowchart TB
 | `migrate` | `DATABASE_URL` | Everything else |
 | `postgres` | Its own user and password | Any app secret |
 
-The dotted line from the worker to `localhost:9210` is the open networking decision below: inside a container, `localhost` is the container itself.
+The dotted line from the worker to `localhost:9210` goes through the loopback forwarder below: inside a container, `localhost` is the container itself.
 
 **Demo deploy** (optional, from the plan: Fly.io or Render). Needs the mock world reachable from the worker and `AI_PROVIDER=direct` or `prism`. Not designed yet, and one of the first things cut if scope must shrink. Deferred; trigger: the real-model demo needs a public URL. Before it ships: the SSRF allowlist (section 11), the `/hooks` rate limit, loopback-only ports replaced by the platform's private network, and the token-strength rule.
 
-One thing to settle before api and worker go into compose: `wf_slow_fulfillment` and `wf_runaway` hard-code `http://localhost:9210` in their `http_request` URLs, and `pack/` can't change. Inside a container, `localhost` is the container itself. Options: a loopback forwarder inside each worker container (`127.0.0.1:9210` to `mock-world:9210`, Node's built-in `net`, compose only), sharing the mock world's network namespace, host networking, running the worker on the host, or a documented rewrite of `localhost:9210` to `MOCK_WORLD_URL`. The drafts lean to the forwarder: a shared namespace makes two workers collide on the metrics port and cuts the worker's networking, Postgres included, whenever `mock-world` is recreated. Open, section 17.
+Seed URLs inside compose ([D-016](../../DECISIONS.md)): `wf_slow_fulfillment` and `wf_runaway` hard-code `http://localhost:9210` in their `http_request` URLs, and `pack/` can't change. In compose only, the worker's entrypoint starts a TCP forwarder on `127.0.0.1:9210` to `mock-world:9210` (Node's built-in `net`), then `exec`s the worker. No URL is rewritten, and `MOCK_WORLD_URL` stays `http://mock-world:9210` for the client's own calls. Outside compose the forwarder doesn't start, because the mock world really is on localhost.
 
 **CI** (`.github/workflows/ci.yml`). Job `check`: Postgres 16 service, `AI_PROVIDER=mock`, then `pnpm install --frozen-lockfile`, `lint`, `typecheck`, `test`, `req:coverage`, `hygiene-check.sh --all`. Job `secret-scan`: gitleaks. Add-ons absent. Integration tests use Testcontainers locally; in CI they can use the service container or Testcontainers (Docker is available on the runner), not decided. CI has no build step today; adding one is a CI change for George.
 
@@ -1307,7 +1339,7 @@ Until a gate is approved, its check runs by hand before each tag (PLAYBOOK v1.0 
 How e2e and adversarial tests start the system, so they stay offline and need no test-only switches in production config:
 
 1. Postgres: Testcontainers locally, the CI service container in CI (`DATABASE_URL` from env), migrated once per test file.
-2. Mock world: `python3 pack/scripts/mock_world.py --port 9210` as a child process, reset with `POST /admin/reset` between tests and killed after the run. It has to be 9210 because two seeds hard-code `http://localhost:9210`, so files that use the mock world run serially. If the `MOCK_WORLD_URL` rewrite in section 17 is adopted, this can move to a random port per file. GitHub's ubuntu runners have `python3`, so CI needs nothing extra.
+2. Mock world: `python3 pack/scripts/mock_world.py --port 9210` as a child process, reset with `POST /admin/reset` between tests and killed after the run. It has to be 9210 because two seeds hard-code `http://localhost:9210`, so files that use the mock world run serially. GitHub's ubuntu runners have `python3`, so CI needs nothing extra.
 3. api and worker: started in-process from their factory functions (`buildApi(config, deps)`, `startWorker(config, deps)`), with `MOCK_WORLD_URL=http://localhost:9210` and an injected `AiProvider` (the `FakeAiProvider` in the mode the test needs).
 4. The kill -9 drill is the exception: it spawns the worker as a real process with `node:child_process` so it can `SIGKILL` it.
 5. The second crash-window drill spawns a test-only worker entrypoint, `test/harness/crash-after-call-worker.ts` (below), the same way.
@@ -1346,7 +1378,7 @@ Pact or another contract framework is deferred: there's one consumer and the pac
 | Any sequence of allowed events keeps a run in the six statuses, and terminal states absorb every later event | REQ-020 |
 | For a random graph, the validator reports exactly its dangling references and unknown types | REQ-003 |
 | `keyFor` is injective over `(runId, stepSeq)` | REQ-009 |
-| Backoff with jitter stays inside `[floor, cap]` for every attempt. Assumes D-012's equal jitter; under full jitter the floor is 0 | REQ-054 |
+| Backoff with equal jitter (D-012) stays inside `[floor, cap]` for every attempt, where the floor is half the capped delay | REQ-054 |
 | The step count equals the number of distinct `step_seq` values for random runs with retries and resumes | REQ-019, REQ-057 |
 
 Without `fast-check`, the same properties are hand-written table cases.
@@ -1471,7 +1503,7 @@ Most of this is designed elsewhere. This table links it instead of repeating it.
 |---|---|---|
 | Timeouts | Section 6 (`AiProvider`), section 10 numbers, [CODING_STANDARDS.md section 8](../CODING_STANDARDS.md#8-async-and-io) | `HTTP_TIMEOUT_MS` (5 s) and `AI_TIMEOUT_MS` (15 s), combined with the run's signal through `AbortSignal.any`; the console's `apiFetch` has its own (5.1) |
 | Error classes | Section 6 `retry`, 9e | Transient: timeouts, connection errors, 5xx, 408, 429. Everything else is permanent, `ai_output_invalid` after the repair included |
-| Retries | 9b | Persisted as `retry_wait` with `next_attempt_at`, jitter applied in `attempt-runner.ts` (kind open, D-012), lease released while waiting, `maxAttempts = HTTP_MAX_RETRIES + 1`. Base and cap delays open (section 17) |
+| Retries | 9b | Persisted as `retry_wait` with `next_attempt_at`, equal jitter (D-012) applied in `attempt-runner.ts`, lease released while waiting, `maxAttempts = HTTP_MAX_RETRIES + 1`. Base 2 s, cap 30 s (`RETRY_BASE_MS`, `RETRY_CAP_MS`) |
 | Deadline header | Section 6 | `x-prism-timeout-ms`, the time left on the call's own timeout (proposal) |
 | Gateway retries | [addons.md section 3](addons.md#3-prism-lite-gateway-req-120) | Prism-lite makes one pass over its chain; only Relay retries |
 | Dead letter | 9g | The reclaim cap: over 10 reclaims, the run ends `failed` with `max_reclaims_exceeded`. That run is the dead letter. There's no separate table; operators find these runs by `error.code`, and nothing retries them automatically. The poison-run rule (9g, proposal) routes unexpected runner errors to the same cap, with the last error in the message |
@@ -1503,7 +1535,7 @@ Edge cases:
 
 Readiness: `/ready` (13.1.6) returns 503 `draining` as soon as the drain starts, before `fastify.close()`, so anything polling it stops sending new work first.
 
-**Per-worker concurrency.** The runner holds at most `WORKER_CONCURRENCY` runs at once and claims only when it has a free slot, so backpressure stays pull-based (section 2). The setting isn't defined yet; proposal: default 1 (section 17).
+**Per-worker concurrency.** The runner holds at most `WORKER_CONCURRENCY` runs at once and claims only when it has a free slot, so backpressure stays pull-based (section 2). Proposal: default 1 (section 13 env schema, section 17).
 
 Proposals and stances:
 
@@ -1643,7 +1675,7 @@ The controls are in section 11 and the console's in 5.5 and 5.10. This table map
 | LLM07 System prompt leakage | Rule | No secret or internal URL in any prompt; the wrapper is public by design (section 6) |
 | LLM08 Vector and embedding weaknesses | Not applicable | No retrieval; the semantic cache is cut (addons.md section 3) |
 | LLM09 Misinformation | Partial | A model `summary` can reach `#support` unreviewed; recorded and discussed in the report (REQ-113). Compiler output is validated |
-| LLM10 Unbounded consumption | Proposal | `max_tokens` per call, bounded attempts (at most 8 model calls per step and 16 upstream through Prism-lite with today's `HTTP_MAX_RETRIES=3`; 12 and 24 if D-012 raises it to 5), token cap REQ-103 (Good To Have) |
+| LLM10 Unbounded consumption | Proposal | `max_tokens` per call, bounded attempts (at most 12 model calls per step and 24 upstream through Prism-lite with `HTTP_MAX_RETRIES=5`, D-012), token cap REQ-103 (Good To Have) |
 
 **Authorization model (designed, deferred).** One token covers every persona, which the contract allows, so BOLA and BFLA (API1, API5) don't apply while there's one tenant and one role. The Good To Have role split would look like this:
 
@@ -1723,7 +1755,7 @@ Every limit in one place, so API4 and LLM10 have a single answer. Each links to 
 | Request body | 1 MiB, 413 over it | Section 11, REQ-071 | Fastify default, kept |
 | List page size | `limit` default 50, maximum 200 | 13.1.8, REQ-077 | Proposal |
 | Steps per run | `min(limits.max_steps, engine ceiling)` | 9g, REQ-019, REQ-058 | Decided; ceiling proposal |
-| Attempts per step | `HTTP_MAX_RETRIES + 1` | 9b, REQ-054 | Decided; number tied to the retry-delay D-entry |
+| Attempts per step | `HTTP_MAX_RETRIES + 1`, so 6 | 9b, REQ-054 | Decided (D-012) |
 | Model calls per `ai` attempt | 2 (first call plus one repair) | 9e, D-007 | Decided |
 | Tokens per model call | `AI_MAX_TOKENS` | Section 6, REQ-075 | Proposal |
 | Tokens per run | `limits.max_ai_tokens` | REQ-103 | Good To Have |
@@ -2001,7 +2033,7 @@ Rows a grader's run depends on. Most have a lean and a design. Editing a publish
 | Seeding | `pnpm db:seed` only, or also at api startup | Lean: the one-shot `migrate` step runs an insert-if-absent seed loader, so a second run changes nothing and never reverts an API edit (13.1.3, draft D-026) | `packages/db` | proposed | yes |
 | Console serving | api static, separate container, or dev server only | api static (5.9) | Console work | proposed | yes |
 | List pagination for `GET /runs` | limit/offset, cursor, or none | Keyset on `(created_at, id)` descending, `limit` default 50 and maximum 200, opaque `next_cursor` (13.1.8, REQ-077) | Runs API work | proposed | yes |
-| Lease numbers | Keep 30 s TTL / 10 s heartbeat from `.env.example`, or 20 s TTL / 5 s heartbeat on the database clock | Proposal: 20 s / 5 s, and change `.env.example` to `WORKER_LEASE_MS=20000`, `WORKER_HEARTBEAT_MS=5000` in the same PR (section 10) | Worker work | proposed | yes |
+| Lease numbers | Keep 30 s TTL / 10 s heartbeat from `.env.example`, or 20 s TTL / 5 s heartbeat on the database clock | Proposal: 20 s / 5 s, and change `.env.example` to `WORKER_LEASE_MS=20000`, `WORKER_HEARTBEAT_MS=5000` in the same PR (section 10). Draft D-025, pending | Worker work | proposed | yes |
 | Inbound idempotency | None, or an opt-in `Idempotency-Key` header on the manual trigger, stored per workflow with a window. Webhooks are never deduplicated (EG webhook replay) | None for v1.0; manual-trigger key designed and deferred (13.1.3, 13.1.8). Requests without the header keep making a new run each time (REQ-005) | After v1.0 | proposed | yes |
 | How migrations run in deploy | A one-shot `migrate` compose service, or the api migrating at boot | One-shot service that api and worker depend on; expand/contract only (13.1.6, REQ-067) | Before api/worker go in compose | proposed | yes |
 | Data classification and personal data | Undocumented, or four classes with handling rules | Adopt section 7, Data governance (REQ-080) | AI node work | proposed | yes |
@@ -2022,7 +2054,7 @@ Not graded. Each has a lean or is waiting on George.
 | Schedule triggers at publish | Reject, or accept with a five-field cron check and never fire | Accept, document as a limitation (section 6, `validate`); lets `nl_002`/`nl_012` drafts publish | Publish work | proposed | - |
 | `output_schema` compile check at publish | Add a distinct error code, or leave it to runtime | Add `invalid_output_schema` | Publish work | proposed | - |
 | `http_request` host allowlist | None, or an env allowlist | None for Must Have. Address-range design written and deferred; it must allow `localhost:9210` and the `MOCK_WORLD_URL` host (section 11). Build before any hosted deploy | Before deploy | proposed | - |
-| Worker metrics port and worker id | New env vars | Add to `.env.example` | Worker work | proposed | - |
+| Worker metrics port and worker id | New env vars | `WORKER_METRICS_PORT=9464`, `API_METRICS_PORT=9465`, `WORKER_ID` defaulting to `hostname:pid:random`; in `.env.example` (section 13) | Worker work | proposed | - |
 | Separate DB roles | One role, or api and worker roles with limited grants | Not decided | `packages/db` | open | - |
 | Console contract types | `packages/contract`, generated OpenAPI types, hand-written | `packages/contract` (5.4) | Before console work | decided ([D-039](../../DECISIONS.md)) | - |
 | Console response validation | Trust the contract type (the console imports `packages/contract` with `import type` only, CODING_STANDARDS section 4), or allow a runtime import and parse every response with its Zod schema, as the project's "Zod at boundaries" rule reads | Not decided. Today's docs say `import type` only, so the console casts once in `api-fetch.ts` and relies on the api's contract tests (REQ-085) | Before console work | open | - |
@@ -2103,7 +2135,7 @@ This is the risk register. Owner is George for every row (solo project). Likelih
 | Mock LLM can't produce JSON | Certain | Medium: no offline AI happy path over HTTP | `FakeAiProvider` for those tests; real model for the demo | - | accepted |
 | No access to a real model on demo day | Medium | High: demo scenes 2 to 4 and 8 can't run live | Pre-recorded take plus the offline test output ([docs/DEMO.md](../DEMO.md)); a second provider configured as a spare | Real-model key not working at the M3 dry-run video | open |
 | AI step re-run after a crash | Medium | Low: tokens counted twice for that step | Documented; cost is small at demo scale | - | accepted |
-| Retry budget shorter than an outage | High with today's numbers | High: the `mode: down` drill ends `failed` instead of completing | Size delays with the rule in section 10, consider equal jitter for a floor, measure in EXPERIMENTS.md. Waits are persisted, so a longer budget costs no lease time | The outage drill fails once | open |
+| Retry budget shorter than an outage | Low with D-012's numbers | High: the `mode: down` drill ends `failed` instead of completing | D-012: equal jitter, base 2 s, cap 30 s, 6 attempts, outage at most 20 s; E-002 measures it. Waits are persisted, so a longer budget costs no lease time | The outage drill fails once | watching |
 | Two retry layers multiply upstream calls | Low | Medium: one AI step could fan out to dozens of model calls if Prism-lite also retried | Only Relay retries; Prism-lite makes one pass (addons.md section 3) | - | watching |
 | Unbounded model spend per step | Medium | Medium: no `max_tokens` means cost and latency per call are open-ended | `AI_MAX_TOKENS` on every call, bounded attempts (13.1.9) | A step's `tokens_completion` far above the schema's size | open |
 | Approval reused across loop iterations | Low | High: a later sensitive node rides on an old approval | Most-recent-gate binding (9d), adversarial test with a looping gate. A loop that re-enters a sensitive node without passing any gate again still uses the latest gate's approval; the adversarial corpus includes that shape | - | watching |

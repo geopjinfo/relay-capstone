@@ -108,11 +108,11 @@ Trigger `wf_slow_fulfillment` with the `pay_201` input. After the confirmation e
 
 ```bash
 curl -X POST localhost:9210/admin/config -H 'Content-Type: application/json' -d '{"mode": "down"}'
-# wait for create_shipment to fail at least once; keep the outage within the drilled length
+# wait for create_shipment to fail at least once; keep the outage at 20 s or less (D-012)
 curl -X POST localhost:9210/admin/config -H 'Content-Type: application/json' -d '{"mode": "ok"}'
 ```
 
-Expected: `create_shipment` shows failed attempts with `upstream_http` 503 and `retry_wait` with growing `next_attempt_at`; once restored, the next attempt succeeds with the same key and the run ends `succeeded`. No step hangs, because each call has `HTTP_TIMEOUT_MS`. The outage has to stay inside the retry budget, so its length comes from EXPERIMENTS.md E-002 and the retry-delay D-entry (SAD section 10). TODO(REQ-012): paste the step's attempts and the outage length used.
+Expected: `create_shipment` shows failed attempts with `upstream_http` 503 and `retry_wait` with growing `next_attempt_at`; once restored, the next attempt succeeds with the same key and the run ends `succeeded`. No step hangs, because each call has `HTTP_TIMEOUT_MS`. The outage has to stay inside the retry budget: D-012 gives 6 attempts with a floor of about 30 s of waiting, so the drill keeps the outage at 20 s or less, and EXPERIMENTS.md E-002 confirms it (SAD section 10). TODO(REQ-012): paste the step's attempts and the outage length used.
 
 ### 11. Flaky world
 
@@ -137,7 +137,7 @@ The demo can't depend on a provider being up on recording day.
 
 - **Before recording:** record a clean take of scenes 2 to 4 and 8 with `AI_PROVIDER=direct` as soon as they work, and keep it. TODO: record it at the dry run.
 - **If the model fails live:** switch to the pre-recorded take for those scenes, then show the offline proof: the adversarial and e2e tests on `FakeAiProvider` (`pnpm test`, filtered to the triage tests) going green, with the trace of the `injection_echo` case.
-- **If a mock fails:** `docker compose up -d mock-world` or `mock-llm`; steps in `retry_wait` continue by themselves, and the worker needs no restart with the proposed loopback forwarder ([RUNBOOK.md](RUNBOOK.md#mock-world-down) covers the other networking option).
+- **If a mock fails:** `docker compose up -d mock-world` or `mock-llm`; steps in `retry_wait` continue by themselves, and the worker needs no restart with the loopback forwarder (D-016, [RUNBOOK.md](RUNBOOK.md#mock-world-down)).
 - Say on camera which scenes are live and which are recorded.
 
 ## Keyboard pass

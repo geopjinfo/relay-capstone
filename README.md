@@ -15,7 +15,7 @@ set -a; . ./.env; set +a          # export RELAY_DEMO_TOKEN for the next command
 pnpm verify:smoke                 # the pack's smoke test against the api on 8080
 ```
 
-Until setup exists, `docker compose up -d` starts Postgres, the mock world and the mock LLM only. The api and worker services come with the scaffolding.
+Until setup exists, `docker compose up -d` starts Postgres, the mock world and the mock LLM only. The api and worker services come with the scaffolding. The api image will run with `NODE_ENV=production`, which refuses `RELAY_DEMO_TOKEN=change-me`, so set a strong token in `.env` first (`openssl rand -base64 32`).
 
 Then open the console at `http://localhost:8080/console/` (planned; the serving option is still open).
 
@@ -31,7 +31,7 @@ Then open the console at `http://localhost:8080/console/` (planned; the serving 
 | Mock world and mock LLM without compose | `pnpm mock:world`, `pnpm mock:llm` | Yes |
 | REQ coverage, hygiene | `pnpm req:coverage`, `pnpm hygiene` | Yes |
 
-The full command list, ports and stack are in [PROJECT_PROFILE.md](PROJECT_PROFILE.md). Environment variables are listed in [.env.example](.env.example) and will be validated at startup; a bad value stops the process with its name.
+The full command list, ports and stack are in [PROJECT_PROFILE.md](PROJECT_PROFILE.md). The env schema is in [SAD.md section 13](docs/architecture/SAD.md#13-configuration-and-deployment) and will be validated at startup; a bad value stops the process with its name. [.env.example](.env.example) lists every variable for host runs. Compose sets the container URLs itself.
 
 ## API
 

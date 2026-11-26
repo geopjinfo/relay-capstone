@@ -18,6 +18,9 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Repository skeleton: profile, specs, decision log, changelog and hygiene check.
 - CI on pull requests and main: lint, typecheck, test, REQ coverage, hygiene check and a gitleaks secret scan. Lint, typecheck and test start passing once the workspace scaffolding lands.
 
+### Changed
+- SAD section 13 is now the one env schema: every variable with its Zod type, default, where it's required, which process reads it and its compose value. `.env.example` is for host runs and lists every variable, with D-012 retries (`HTTP_MAX_RETRIES=5`, new `RETRY_BASE_MS` and `RETRY_CAP_MS`) and D-017 AI defaults. Retry counts and jitter wording follow D-012, and the seed URLs follow D-016.
+
 ### Fixed
 - Docs no longer call CI, compose, D-011 or the REQ-101 criteria "pending merge" now that those branches are on `main`.
 - Engine and contract gaps in the design docs: the api's `running` to `cancelled` edge, a step status table with the `attempt` rule, cap and gate refusal rows, cancel with an open `dispatching` row, checkpoint database errors, a single `steps_executed` bump in the coding standards sketch, mock world wire bodies, template rendering, `http_request` body parsing, empty-body publish, fresh payloads for the duplication check, mock world restart caveats, and REQ-104 criteria.

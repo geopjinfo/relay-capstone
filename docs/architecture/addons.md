@@ -177,7 +177,7 @@ No new tables. A compiled draft is an ordinary `workflows` row with `status = 'd
 
 ### Config
 
-`NL_COMPILER_ENABLED=false` by default (not in `.env.example` yet). When off, the route returns 404 with `feature_disabled` and the api never needs `AI_API_KEY`. Turning it on uses the same `AI_PROVIDER` settings as the worker. The eval needs `direct`, or `prism` only when Prism-lite routes to a real provider (with the pack mocks behind it, Prism returns the same prose), because the mock LLM never returns JSON.
+`NL_COMPILER_ENABLED=false` by default (SAD section 13). When off, the route returns 404 with `feature_disabled` and the api never needs `AI_API_KEY`. Turning it on uses the same `AI_PROVIDER` settings as the worker. The eval needs `direct`, or `prism` only when Prism-lite routes to a real provider (with the pack mocks behind it, Prism returns the same prose), because the mock LLM never returns JSON.
 
 ### Tests
 
@@ -259,7 +259,7 @@ The conditional `UPDATE` takes the row lock, so 50 parallel reservations against
 
 ### How it plugs into Relay
 
-Only through config: `AI_PROVIDER=prism`, `AI_BASE_URL=http://prism-lite:8090/v1`, `AI_MODEL=fast` or `smart`, `AI_API_KEY=<virtual key>`. Relay's `OpenAiCompatibleProvider` is unchanged (D-010). It copies any `x-prism-*` response headers into `AiResponse.meta`, which lands in the step's `attempts` so the trace shows which provider answered and what it cost. Relay's own retry policy is the only one: Prism-lite makes one pass and returns, and Relay decides whether to try again. Without that rule, retries at both layers multiply: Relay's 4 attempts times Prism retries per target times 2 targets, doubled by the repair attempt, reaches dozens of upstream calls for one step. With one pass it's at most 4 attempts times 2 targets times 2 for the repair, 16. A Prism budget or allowlist rejection is a 4xx, permanent, and isn't retried.
+Only through config: `AI_PROVIDER=prism`, `AI_BASE_URL=http://prism-lite:8090/v1`, `AI_MODEL=fast` or `smart`, `AI_API_KEY=<virtual key>`. Relay's `OpenAiCompatibleProvider` is unchanged (D-010). It copies any `x-prism-*` response headers into `AiResponse.meta`, which lands in the step's `attempts` so the trace shows which provider answered and what it cost. Relay's own retry policy is the only one: Prism-lite makes one pass and returns, and Relay decides whether to try again. Without that rule, retries at both layers multiply: Relay's 6 attempts (D-012) times Prism retries per target times 2 targets, doubled by the repair attempt, reaches dozens of upstream calls for one step. With one pass it's at most 6 attempts times 2 targets times 2 for the repair, 24. A Prism budget or allowlist rejection is a 4xx, permanent, and isn't retried.
 
 ### Where it lives and stores data
 
@@ -267,7 +267,7 @@ Location isn't decided: `apps/prism-lite` fits the existing `apps/*` workspace g
 
 ### Config and compose
 
-`--profile addons` adds `prism-lite` (8090) and a second mock provider (`mock_provider.py --name beta`, port not assigned yet; 9002 is the script's own example). Off by default: core compose doesn't start it, and `AI_PROVIDER` defaults to `mock`. Env for the service itself (database URL, upstream URLs, timeouts) isn't defined yet.
+`--profile addons` adds `prism-lite` (8090) and a second mock provider (`mock_provider.py --name beta`, port not assigned yet; 9002 is the script's own example). Off by default: core compose doesn't start it, and `AI_PROVIDER` defaults to `mock`. Env for the service itself (database URL, upstream URLs, timeouts) isn't defined yet; it joins the env schema in SAD section 13 when Prism-lite is built.
 
 ### Tests
 
