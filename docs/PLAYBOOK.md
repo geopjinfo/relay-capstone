@@ -338,6 +338,8 @@ Postgres is both the store and the queue (D-002). Most durability bugs are a rul
 | `relay_step_schedule_to_start_seconds` | histogram | |
 | `relay_step_duration_seconds` | histogram | `node_type`, `status` |
 | `relay_step_attempt_failures_total` | counter | `node_type`, `class` (transient, permanent) |
+| `relay_step_retries_total` | counter | `node_type` |
+| `relay_ai_fallbacks_total` | counter | `provider` |
 | `relay_lease_reclaims_total` | counter | |
 | `relay_runs_ended_total` | counter | `status` |
 | `relay_ai_tokens_total` | counter | `kind` (prompt, completion) |

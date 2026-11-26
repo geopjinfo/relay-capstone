@@ -137,7 +137,7 @@ Placed here because the M1 milestone includes the two-worker test, before the v1
 
 ### REQ-027 Observability (M, project rule)
 - pino JSON logs carry `request_id`, `run_id`, `step_seq` and `trace_id` where they apply.
-- `/metrics` exposes queue depth, lease reclaims, step latency, retries.
+- `/metrics` exposes queue depth `relay_queue_depth{state}`, lease reclaims `relay_lease_reclaims_total`, step latency `relay_step_duration_seconds{node_type,status}`, retries `relay_step_retries_total{node_type}` and fallbacks `relay_ai_fallbacks_total{provider}`, as typed and labelled in SAD §12.
 
 ## Good To Have and add-ons (only after the v1.0 gate)
 
@@ -255,7 +255,7 @@ Behaviour the SAD designs that the entries above don't spell out.
 - Pagination is an open decision (SAD §17). Whatever is picked is documented in the API docs.
 
 ### REQ-045 Secret redaction on every read (M, EG Additional checks, SAD §11)
-- `GET /workflows`, `GET /workflows/{id}` and `GET /runs/{id}` (snapshot included) return `trigger.secret` redacted, for every seed and for created workflows.
+- `GET /workflows`, `GET /workflows/{id}` and `GET /runs/{id}` (snapshot included) return `trigger.secret` as `"[Redacted]"`, for every seed and for created workflows (SAD §11).
 - `resolved_input` in the trace redacts `authorization`-like and `x-relay-secret` headers.
 - The webhook still authenticates against the stored secret.
 - A wrong-secret error body echoes neither the sent nor the stored value.
@@ -407,7 +407,7 @@ Criteria the SAD's checkpoint, resume, retry and cancel design adds to the entri
 - Before reusing an open step row, the worker checks the row's `node_id` and `node_type` against the run's snapshot. A mismatch ends the run `failed` with `snapshot_mismatch` and sends nothing.
 
 ### REQ-061 Metric names and spans (G, proposal, SAD §12, PLAYBOOK §7)
-- `/metrics` exposes `relay_queue_depth{state}`, `relay_step_schedule_to_start_seconds`, `relay_step_duration_seconds{node_type,status}`, `relay_step_attempt_failures_total{node_type,class}`, `relay_lease_reclaims_total`, `relay_runs_ended_total{status}` and `relay_ai_tokens_total{kind}`, with no `run_id` label.
+- `/metrics` exposes `relay_queue_depth{state}`, `relay_step_schedule_to_start_seconds`, `relay_step_duration_seconds{node_type,status}`, `relay_step_attempt_failures_total{node_type,class}`, `relay_step_retries_total{node_type}`, `relay_ai_fallbacks_total{provider}`, `relay_lease_reclaims_total`, `relay_runs_ended_total{status}` and `relay_ai_tokens_total{kind}`, with no `run_id` label.
 - `/metrics` isn't served on the public api port (proposal, SAD §11).
 - With tracing on, each attempt of a step is its own span.
 
