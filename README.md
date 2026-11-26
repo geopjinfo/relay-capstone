@@ -130,6 +130,7 @@ stateDiagram-v2
   running --> succeeded: last node done
   running --> failed: step failed, retries out, gate refused, cap hit
   running --> cancelled: cancel seen between steps (worker)
+  running --> cancelled: cancel during a delay or retry wait (api)
   succeeded --> [*]
   failed --> [*]
   cancelled --> [*]
@@ -174,6 +175,7 @@ Planned behaviour, written down before it's built so nobody is surprised.
 - One api process, and the console polls instead of getting pushed updates.
 - After a `kill -9`, a run waits up to one lease TTL (30 s today, 20 s proposed) before another worker picks it up. A graceful stop releases it at once.
 - An `ai` step that was in flight during a crash runs again, so its tokens are spent twice.
+- The provided mock world keeps its key cache and ledger in memory: a restart mid-drill can repeat a landed effect and voids the duplication result, so drills use `mode: down`, never a restart.
 - The provided mock world checks its key cache before executing and stores the response after. Two requests with the same key in flight at once can both execute; backoff and timeouts make that rare, and the duplication check would show it.
 - The provided mock LLM answers in prose, so offline the AI happy path is proved only on the in-process fake. The live AI scenes need a real model (`AI_PROVIDER=direct`).
 - With `AI_PROVIDER=direct` or `prism`, payload text, which can include customer emails and messages, is sent to the model provider. `mock` keeps everything local.

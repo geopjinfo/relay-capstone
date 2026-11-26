@@ -45,7 +45,7 @@ Outbound HTTP clients (mock world, AI providers) are data sources. Services reac
 
 - Pure where it can be. Functions take values and return values or a `StepResult`. The gate check takes the latest gate row as an argument; it doesn't read it.
 - The catalog is data passed in. `main.ts` reads `pack/data/node_catalog.json` and hands the parsed JSON to `loadCatalog(json)`; the engine never opens a file.
-- The planner never does I/O. `planNextStep(state, catalog, latestGate)` returns a `PlannedStep`: the node, its resolved input, `isSideEffect`, the idempotency key (side effects only), and, for nodes that need no I/O (`condition`, `delay`, `approval`, a cap or gate refusal), the finished `StepResult`.
+- The planner never does I/O. `planNextStep(state, catalog, latestGate)` returns a `PlannedStep`: the node, its resolved input, `isSideEffect`, the idempotency key (side effects only), and, for nodes that need no I/O (`condition`, `delay`, `approval`, a gate refusal), the finished `StepResult`. A cap refusal returns `capExceeded` instead, with no `StepResult`, and never goes through `commit` (SAD 9g).
 - Executors that do I/O (`http_request`, `notify`, `order_action`, `ai`) call ports (`SideEffectClient`, `AiProvider`, `Clock`), which the service injects. Only the worker's step service invokes them, through `attempt-runner.ts` and outside any transaction. They never import `packages/clients`, `packages/db`, undici, pg or Fastify.
 - No SQL, no `process.env`, no logger construction. A logger arrives already bound, through `RunContext`.
 - Repositories and clients import engine types (`Run`, `Step`, `AiProvider`). The engine imports neither. That's dependency inversion, and it's checked by lint (section 4).
