@@ -1769,13 +1769,14 @@ Every limit in one place, so API4 and LLM10 have a single answer. Each links to 
 
 ## 14. Add-ons
 
-The add-ons come after the `v1.0-graded` gate, in D-011 order, and each has its own section in [addons.md](addons.md): architecture, interfaces, storage, tests and eval, flag, risks, and what's cut.
+The add-ons come after the `v1.0-graded` gate, in D-011 order with the MCP server added fourth by D-043, and each has its own section in [addons.md](addons.md): architecture, interfaces, storage, tests and eval, flag, risks, and what's cut.
 
 | Add-on | Lives in | Plugs in through | Off by default via |
 |---|---|---|---|
 | 1. Support-triage injection corpus (REQ-110) | `examples/support-triage`, `test/adversarial` | The normal webhook on `wf_support_triage`; `FakeAiProvider` modes; real-model eval with `AI_PROVIDER=direct` | Not loaded by core; tests run in `pnpm test` on the fake |
 | 2. NL workflow compiler (REQ-101) | Proposed `packages/nl-compiler` + one api route | `AiProvider` and the publish validator as referee; the compiler is pure. Route -> controller -> `CompileService`, which calls the compiler and writes the draft through `WorkflowRepository`, the same method `POST /workflows` uses | `NL_COMPILER_ENABLED=false` |
 | 3. Prism-lite gateway (REQ-120) | Separate service, location not decided | `AI_PROVIDER=prism` changes only the provider's base URL and key | `--profile addons`, `AI_PROVIDER=mock` |
+| 4. Relay MCP server (REQ-130) | `apps/mcp-server`, a stdio process | MCP clients call four public API routes through it; no approval route (D-043) | Not in compose; run by the MCP client only when configured |
 
 ```mermaid
 flowchart LR
@@ -1788,6 +1789,8 @@ flowchart LR
   ai -->|mock| mockllm[mock LLM :9001]
   ai -->|direct| real[real model]
   ai -->|prism| prism[Prism-lite :8090]
+  mcpclient[MCP client] -->|stdio| mcpserver[apps/mcp-server]
+  mcpserver -->|4 allowed routes| api
 ```
 
 None of them change engine semantics: the gate, cap, key scheme, status set and AI retry rule are the same with every add-on on or off. Retries stay Relay's: Prism-lite makes one pass over its fallback chain and never retries on its own, so one Relay attempt is a bounded number of upstream calls.
@@ -1928,6 +1931,9 @@ Versions were approved by George on 2026-11-26 (D-040) and are pinned exactly on
 | Prism-lite | fastify, pg, undici, zod, pino, prom-client | same pins as above | Gateway service | add-on, needs its own package.json |
 | Prism-lite | autocannon | TBD | Load test from the plan | not requested |
 | Prism-lite | second mock provider (`mock_provider.py --name beta`) | provided | Failover target | provided script |
+| apps/mcp-server | @modelcontextprotocol/server | 2.4.0 | MCP server on stdio (spec 2026-07-28), D-045 | add-on |
+| apps/mcp-server | @modelcontextprotocol/client (dev) | 2.4.0 | In-memory transport client for the offline tests, D-045 | add-on |
+| apps/mcp-server | undici, zod, pino | same pins as above | API client with timeouts, env and argument schemas, stderr logs | add-on, needs its own package.json |
 
 ### CI actions (`.github/workflows/ci.yml`)
 

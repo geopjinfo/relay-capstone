@@ -154,6 +154,7 @@ Placed here because the M1 milestone includes the two-worker test, before the v1
 ### REQ-103 Wall-clock and AI token caps (G)
 ### REQ-110 Support-triage injection corpus on `wf_support_triage` (add-on)
 ### REQ-120 Prism-lite gateway (add-on, off by default)
+### REQ-130 Relay MCP server (add-on, off by default, D-043)
 
 ## Console
 
@@ -285,7 +286,7 @@ Behaviour the SAD designs that the entries above don't spell out.
 
 ## Add-on requirements
 
-Detail for the three add-ons in D-011 order. Design: [docs/architecture/addons.md](../docs/architecture/addons.md). All are off by default and start only after the `v1.0-graded` gate. REQ-110, REQ-101 and REQ-120 stay the umbrella entries.
+Detail for the four add-ons in D-011 order, with the MCP server fourth (D-043). Design: [docs/architecture/addons.md](../docs/architecture/addons.md). All are off by default and start only after the `v1.0-graded` gate. REQ-110, REQ-101, REQ-120 and REQ-130 stay the umbrella entries.
 
 Priority **A** = add-on: built after the graded core, never a Must Have, so `pnpm req:coverage` doesn't count it.
 
@@ -364,6 +365,33 @@ REQ-101's criteria cover the endpoint, catalog-only output, approval before `ord
 - It starts only under `docker compose --profile addons`. Core compose with `AI_PROVIDER=mock` never starts or needs it.
 - It has its own package.json and no imports from `packages/engine`. Storage proposal (not decided, addons.md §3): its own schema and migrations in the same Postgres server, leaving Relay's tables and migrations unchanged.
 - The graded suite gives the same results with it on or off.
+
+### Relay MCP server (under REQ-130)
+
+Fourth add-on, built last and cut first (D-043). Design: [addons.md §4](../docs/architecture/addons.md).
+
+### REQ-131 MCP tools map to the public API (A, D-043, addons.md §4)
+- `list_workflows` calls `GET /workflows` and returns only `published` workflows, narrowed by `MCP_WORKFLOW_ALLOWLIST` when it's set.
+- `start_run` calls `POST /workflows/{id}/trigger` with `{"input": {...}}` and returns the `run_id`. `get_run` calls `GET /runs/{id}`. `cancel_run` calls `POST /runs/{id}/cancel`.
+- An API rejection comes back as a tool result with `isError: true` carrying the API's `error.code`, not as a protocol error.
+- Tool arguments are validated with Zod before any call; an invalid argument makes no API call.
+
+### REQ-132 No approval decisions over MCP (A, D-006, D-043, addons.md §4)
+- No tool approves or rejects. The server's HTTP client allows exactly the four routes in REQ-131 and throws on any other method and path; a test asserts `POST /approvals/{id}/approve` and `/reject` can't be reached.
+- A `wf_support_triage` run started with `start_run` on the refund branch parks in `waiting_approval` and is still there after every listed tool has been called.
+
+### REQ-133 `get_run` returns no payload or model text (A, PS §7, D-043, addons.md §4)
+- The result holds run status, `error.code`, and each step's `node_id`, type and status, plus the console path `#/runs/:id` when the run is `waiting_approval`.
+- A marker string planted in the trigger payload never appears in any tool result.
+
+### REQ-134 MCP server isolated and off by default (A, D-001, D-043, D-045, addons.md §4)
+- `apps/mcp-server` has its own package.json, imports `packages/contract` types only, and nothing from `packages/engine` or `packages/db`.
+- Core compose doesn't start it. Its env (`RELAY_API_URL`, `RELAY_API_TOKEN`, `MCP_WORKFLOW_ALLOWLIST`, `MCP_HTTP_TIMEOUT_MS`) is parsed with Zod at start, and a bad value exits non-zero naming the variable. Every API call has a timeout. Logs go to stderr, never stdout.
+- Its tests run offline over an in-memory transport. The graded suite gives the same results with it present or absent.
+
+### REQ-135 `start_run` is at-least-once (A, D-044, addons.md §4)
+- The tool description says a re-sent call can start a second run.
+- Two `start_run` calls with the same input create two runs, matching REQ-005; no dedupe is added to the trigger routes.
 
 ## Engine hardening (appended)
 

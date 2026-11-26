@@ -14,7 +14,7 @@ This doc is about process. Facts, reasons and requirements live elsewhere, and t
 | [specs/requirements.md](../specs/requirements.md) | What must be true, with REQ ids and acceptance criteria | Every task starts here |
 | [docs/CODING_STANDARDS.md](CODING_STANDARDS.md) | How code is written: layers (routes, controllers, services, repositories, data sources), dependency rules, directory layout, errors, validation, tests per layer | The single place for code rules. Wins over the SAD on layering and code placement |
 | [docs/architecture/SAD.md](architecture/SAD.md) | How it's built: components, console, data flow, crash windows, open decisions | Design only. Describes planned code, not built code |
-| [docs/architecture/addons.md](architecture/addons.md) | How the three add-ons plug in: corpus, NL compiler, Prism-lite | Design only. Nothing starts before `v1.0-graded` |
+| [docs/architecture/addons.md](architecture/addons.md) | How the four add-ons plug in: corpus, NL compiler, Prism-lite, MCP server | Design only. Nothing starts before `v1.0-graded` |
 | [docs/traceability.md](traceability.md) | Which test proves which REQ | Planned, generated alongside `pnpm req:coverage` |
 | [docs/RUNBOOK.md](RUNBOOK.md) | What to check and do when something looks wrong | Symptoms, checks, actions. Commands are planned until the code exists |
 | [docs/DEMO.md](DEMO.md) and [docs/verification-report.md](verification-report.md) | The scripted demo, and where each verification result lands | Skeletons with TODOs until the `v1.0-graded` gate |
@@ -33,12 +33,12 @@ The plan is a sequence of milestones, carried over from the capstone plan and br
 | M1 Durable core (riskiest) | `packages/db`, `packages/engine` and the worker loop: definitions, structural validation, per-run snapshots, template resolver, `SKIP LOCKED` claim, leases and fencing, checkpoints, `http_request`/`condition`/`delay`/`notify`, persisted retries, idempotency by `step_seq`, approval and gate, step cap, cooperative cancel, `ai` node with Ajv and one repair (D-007), fake provider modes, token accounting, injection tests, kill -9 harness and two-worker test | L | `wf_runaway` stops at its cap; kill-and-resume shows 0 duplicates |
 | M2 API and console | Contract routes, auth, draft to publish, webhook and manual triggers, approval decisions and edge cases, cancel, run history, api and worker in compose, console, logs, metrics, tracing | L | Every graded behaviour can be demoed |
 | M3 **Gate: tag `v1.0-graded`** | The section 11 readiness checklist: every Must Have has a test, smoke run, kill -9 and second crash-window drills, verification report with a live duplication check, README, DEMO.md, dry-run video. George creates the tag | M | Nothing changes engine semantics after this without the full suite and drills |
-| M4 Add-ons in D-011 order | Support-triage corpus, then the NL compiler with its eval, then Prism-lite | L | Each add-on's own Done when in [addons.md](architecture/addons.md) |
+| M4 Add-ons in D-011 order | Support-triage corpus, then the NL compiler with its eval, then Prism-lite, then the MCP server (D-043) | L | Each add-on's own Done when in [addons.md](architecture/addons.md) |
 | M5 Graded deliverables | Graded deliverables only: video in the brief's order ([docs/DEMO.md](DEMO.md)), final verification report and README | M | Fresh-clone setup works in under 15 minutes |
 
 Order is by dependency. M1 needs M0's scaffolding; M2's routes and console sit on M1's repositories and engine; M3 grades what M1 and M2 built. M4 and M5 both start from the M3 tag. M5 doesn't wait on M4, because add-ons can be cut; record the final video once M4 has landed or been cut.
 
-Cut order if scope must shrink, first cut first: Prism-lite, then the NL compiler (D-011), then console polish ([SAD.md 5.10](architecture/SAD.md#510-console-risks)), then the demo deploy. Durability work and the graded deliverables are never cut. If scope must shrink further, M4 keeps only the triage corpus on the mock.
+Cut order if scope must shrink, first cut first: the MCP server (D-043), then Prism-lite, then the NL compiler (D-011), then console polish ([SAD.md 5.10](architecture/SAD.md#510-console-risks)), then the demo deploy. Durability work and the graded deliverables are never cut. If scope must shrink further, M4 keeps only the triage corpus on the mock.
 
 ### Commands that work today
 
