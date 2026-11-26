@@ -116,6 +116,7 @@ Placed here because the M1 milestone includes the two-worker test, before the v1
 
 ### REQ-021 Secret hygiene (M, EG)
 - Webhook secrets and model keys never appear in traces, logs, console views or error bodies.
+- A test logs each seed definition at debug, nested at least two levels deep (for example `{run: {definition}}`), and the output contains none of the seed secrets (SAD §11 redact paths).
 
 ## Visibility and verification
 
@@ -137,7 +138,7 @@ Placed here because the M1 milestone includes the two-worker test, before the v1
 
 ### REQ-027 Observability (M, project rule)
 - pino JSON logs carry `request_id`, `run_id`, `step_seq` and `trace_id` where they apply.
-- `/metrics` exposes queue depth `relay_queue_depth{state}`, lease reclaims `relay_lease_reclaims_total`, step latency `relay_step_duration_seconds{node_type,status}`, retries `relay_step_retries_total{node_type}` and fallbacks `relay_ai_fallbacks_total{provider}`, as typed and labelled in SAD §12.
+- `/metrics` exposes queue depth, lease reclaims, step latency, retries and fallbacks. The names are proposals until the "Metric names" D-entry (SAD §17): `relay_queue_depth{state}`, `relay_lease_reclaims_total`, `relay_step_duration_seconds{node_type,status}`, `relay_step_retries_total{node_type}` and `relay_ai_fallbacks_total{provider}` (SAD §12). Tests use the names that D-entry fixes.
 
 ## Good To Have and add-ons (only after the v1.0 gate)
 
@@ -201,7 +202,7 @@ Requirements for `apps/console`. SAD = [docs/architecture/SAD.md](../docs/archit
 
 ### REQ-037 Contract errors shown in the console (M, AC §7, SAD §5.5)
 - A failed call shows `ErrorBanner` with the contract `error.message` and `error.code`, so each AC §7 case is distinguishable on screen.
-- Network errors and timeouts (`AbortSignal.timeout`, 10 s in `apiFetch`) get their own message. A 5xx without a contract body shows a generic message, never the raw body. A 401 goes to the token prompt with no retry.
+- Network errors and timeouts (`AbortSignal.timeout`; proposal: 10 s in `apiFetch`, SAD §5.3) get their own message. A 5xx without a contract body shows a generic message, never the raw body. A 401 goes to the token prompt with no retry.
 
 ### REQ-038 Console token handling (M, AC Authentication, SAD §5.5)
 - With no token held, the console shows the token prompt. The token is kept in `sessionStorage` only.
@@ -258,7 +259,7 @@ Behaviour the SAD designs that the entries above don't spell out.
 - Pagination is an open decision (SAD §17). Whatever is picked is documented in the API docs.
 
 ### REQ-045 Secret redaction on every read (M, EG Additional checks, SAD §11)
-- `GET /workflows`, `GET /workflows/{id}` and `GET /runs/{id}` (snapshot included) return `trigger.secret` as `"[Redacted]"`, for every seed and for created workflows (SAD §11).
+- `GET /workflows`, `GET /workflows/{id}` and `GET /runs/{id}` (snapshot included) return `trigger.secret` redacted, with the same placeholder in every response, for every seed and for created workflows. The proposed placeholder is `"[Redacted]"` (SAD §11, §17).
 - `resolved_input` in the trace redacts `authorization`-like and `x-relay-secret` headers.
 - The webhook still authenticates against the stored secret.
 - A wrong-secret error body echoes neither the sent nor the stored value.

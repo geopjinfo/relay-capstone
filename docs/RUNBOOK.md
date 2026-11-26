@@ -108,7 +108,7 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 
 ## Approvals piling up
 
-**You see.** The console's approvals page keeps growing; `relay_approvals_pending` rising.
+**You see.** The console's approvals page keeps growing (`relay_approvals_pending` would show it, but it's a proposed addition, not in the base metric list, SAD section 12).
 
 **Check.**
 1. `SELECT a.id, a.run_id, a.node_id, a.created_at FROM approvals a WHERE a.status = 'pending' ORDER BY a.created_at;`
@@ -155,7 +155,7 @@ Alert "Runs failing" (SAD section 12): `failed` over 20% of `relay_runs_ended_to
 
 ## AI steps failing
 
-Covers the alert "Model output breaking" (SAD section 12): `relay_ai_schema_failures_total` rate more than doubles against its last hour.
+Covers the alert "Model output breaking" (SAD section 12). That alert reads `relay_ai_schema_failures_total`, a proposed addition; until it exists, watch `relay_step_attempt_failures_total{node_type="ai"}` from the base list.
 
 **You see.** `ai` steps ending `failed` with `ai_output_invalid` (schema failures), or with `upstream_*` codes (provider down, refusing or rate limiting).
 
@@ -163,7 +163,7 @@ Covers the alert "Model output breaking" (SAD section 12): `relay_ai_schema_fail
 1. The step's `attempts` in `GET /runs/<run_id>`: the raw model reply, `finish_reason`, `model_returned` and the Ajv errors for each call.
 2. Which provider is configured: `AI_PROVIDER`, `AI_BASE_URL` and `AI_MODEL` in the worker's env (`docker compose exec worker env | grep -E '^AI_(PROVIDER|BASE_URL|MODEL)='`, which leaves `AI_API_KEY` out on purpose).
 3. With `AI_PROVIDER=mock`: `curl -s localhost:9001/health` and `curl -s localhost:9001/admin/config` for `mode`, `fail_rate` or `latency_ms`.
-4. Schema failures by attempt: `relay_ai_schema_failures_total{attempt}` on the worker's metrics port.
+4. Failed `ai` attempts: `relay_step_attempt_failures_total{node_type="ai"}` on the worker's metrics port. Which call of an attempt failed validation is in the step's `attempts` (check 1).
 
 **Act.**
 - If every attempt is `ai_output_invalid` with prose replies, then the model isn't following the schema. With the mock LLM that is expected (it answers in prose, SAD 9e). With a real model, check `finish_reason`: `length` means `AI_MAX_TOKENS` is too low; otherwise a model or `PROMPT_VERSION` change caused it, so rerun the eval (EXPERIMENTS.md E-007) before changing anything.
