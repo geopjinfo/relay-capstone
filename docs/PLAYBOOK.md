@@ -46,7 +46,7 @@ Cut order if time runs short, first cut first: Prism-lite, then the NL compiler 
 | `bash scripts/hygiene-check.sh` (or `pnpm hygiene`) | Blocks tool files, build output and likely secrets in staged files |
 | `pnpm req:coverage` | Lists Must Have REQs that no test names (all of them, for now) |
 | `pnpm verify:pack` | Checks the provided pack is intact |
-| `pnpm verify:smoke`, `pnpm verify:dup` | Provided smoke test and duplication check, once the api and worker run |
+| `pnpm verify:smoke`, `pnpm verify:dup` | Provided smoke test and duplication check. No, until the api and worker run |
 | `pnpm mock:world`, `pnpm mock:llm` | Start the mock world (9210) and mock LLM (9001) without compose |
 
 Until the scaffolding lands, the test gate for a change is: hygiene check, `pnpm req:coverage`, `pnpm verify:pack`, and reading your diff.
@@ -221,7 +221,7 @@ Run two workers against one database, trigger a batch of runs, and check every r
 `POST /admin/config {"fail_rate": 0.3}` on the mock world, run the seeds, and confirm runs complete and the ledger shows replays, not duplicates. Also try `{"mode": "down"}` mid-run, then restore: steps should retry with backoff and finish. Record how long the outage lasted; whether the run finishes depends on the retry delays ([SAD.md section 10](architecture/SAD.md#10-concurrency-and-durability)).
 
 #### Postgres outage drill (planned)
-Mid-run, `docker compose stop postgres`, wait 10 s, `docker compose start postgres`. Then the same with `docker compose pause postgres` and `unpause`. Expect 503 `database_unavailable` from the api while it's down, no lost or duplicated step, and every run resuming. Record time to recover.
+Mid-run, `docker compose stop postgres`, wait 10 s, `docker compose start postgres`. Then the same with `docker compose pause postgres` and `unpause`. Expect 503 `database_unavailable` from the api while it's stopped or paused (on a pause it comes from the client-side `query_timeout` or `connectionTimeoutMillis`, so allow up to 6 s per request, [SAD.md 13.1.2](architecture/SAD.md#1312-transactions-acid-and-isolation)), no lost or duplicated step, and every run resuming. Record time to recover.
 
 Record time-to-restore for every drill. It's the one delivery metric worth keeping on a solo project.
 
@@ -301,7 +301,7 @@ Postgres is both the store and the queue (D-002). Most durability bugs are a rul
 
 - Migrations are plain SQL run by node-pg-migrate, in `packages/db`. Plain SQL means you can read exactly what runs.
 - Forward-only (planned). Fix a bad migration with a new one. Editing a migration that already ran leaves databases out of step.
-- One fenced transaction per checkpoint. A side-effect step has two checkpoints: `dispatching` with the key, committed before the call, then the result. Every other step has one. Within a checkpoint the step row, the run's position, the step count and the job state commit together, or not at all ([SAD.md 9b](architecture/SAD.md#9b-claim-execute-checkpoint)). The older wording was "one transaction per step"; the reading needs a D-entry (SAD section 17).
+- One fenced transaction per checkpoint. A side-effect step has a `dispatching` checkpoint (with the key, committed before the call) plus a result checkpoint. A parking step (`delay`, `approval`) adds a resume checkpoint after the one that parks it. Each retry adds a `retry_wait` checkpoint. `condition`, `ai` attempts and refusals have one. Within a checkpoint the step row, the run's position, the step count and the job state commit together, or not at all ([SAD.md 9b](architecture/SAD.md#9b-claim-execute-checkpoint)). The older wording was "one transaction per step"; the reading needs a D-entry (SAD section 17).
 - Every checkpoint UPDATE has `WHERE lease_version = $n` (D-003). Zero rows updated means the lease is gone: stop working on that run, don't retry the write.
 - Claim jobs with `SELECT ... FOR UPDATE SKIP LOCKED`, and only due ones: job `ready` or with an expired lease, `run_at <= now()`, run not terminal (an approved run is still `waiting_approval` when its job goes `ready`). The claim is one transaction that also sets the run `running`. Fence and heartbeat both require `state = 'leased'` and the `lease_version`; releasing the job stops the heartbeat. Heartbeat the lease every `WORKER_HEARTBEAT_MS`. Lease times use the database clock. Proposal: 5 s heartbeat and 20 s TTL instead of today's 10 s and 30 s (SAD section 10). Fallback if this ever gets stuck is a per-run `pg_advisory_xact_lock`.
 - Lock order is jobs -> approvals -> runs everywhere, with the fence on `jobs.lease_version`. A deadlock (`40P01`) retries the transaction once; transactions never do I/O, so that's safe.

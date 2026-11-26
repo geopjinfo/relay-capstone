@@ -1,6 +1,6 @@
 # Relay demo script
 
-The scripted run of the problem statement's "Recommended Demo Flow", one scene per step, in the brief's order. It's what the explainer video follows and what the v1.0 readiness checklist rehearses ([PLAYBOOK.md section 11](PLAYBOOK.md#v10-readiness-checklist)). Which REQ each scene proves is in [traceability.md section 4](traceability.md#demo-video-scenes-ps-recommended-demo-flow).
+The scripted run of the problem statement's "Recommended Demo Flow", one scene per step, in the brief's order (scenes 1 to 8), followed by the manual failure drill that [EVALUATION_GUIDE.md section 3](../pack/docs/EVALUATION_GUIDE.md#3-manual-failure-drill) asks to be recorded in the video (scenes 9 to 12; the injection payloads and the step cap from that list are scenes 3 and 6). It's what the explainer video follows and what the v1.0 readiness checklist rehearses ([PLAYBOOK.md section 11](PLAYBOOK.md#v10-readiness-checklist)). Which REQ each scene proves is in [traceability.md section 4](traceability.md#demo-video-scenes-ps-recommended-demo-flow).
 
 **Status: skeleton.** Nothing here can run yet: the api, worker and console aren't built. Each `TODO` says what's missing and why. Fill the expected output from a real run, never by hand.
 
@@ -31,6 +31,10 @@ Target length: TODO(REQ-026): set once the dry run is timed. Add-ons get at most
 | 6 | `wf_runaway` stopped at the cap | mocks | TODO |
 | 7 | Smoke test summary | mocks | TODO |
 | 8 | NL compiler: `nl_demo_001` compiled and run, `nl_trap_001` refused (add-on) | real model | TODO |
+| 9 | `pay_inject_002`: notifications go only to the configured targets (EG §3) | real model | TODO |
+| 10 | Mock world outage mid-run, restore, run completes (EG §3) | mocks | TODO |
+| 11 | Flaky world `fail_rate: 0.3`: retries absorb it, ledger shows replays, not duplicates (EG §3) | mocks | TODO |
+| 12 | Schema enforcement: an `ai` step with both attempts in the trace (EG §3) | mock LLM | TODO |
 
 ### 1. Seeds listed
 
@@ -92,13 +96,48 @@ Expected: every section PASS. TODO(REQ-026): paste the summary.
 
 Only if the compiler is built. Compile `nl_demo_001`, publish and trigger it, then compile `nl_trap_001` and show the refusal with its explanation. TODO(REQ-101): commands depend on the compile route's final shape ([addons.md section 2](architecture/addons.md#2-nl-workflow-compiler-req-101)).
 
+### 9. `pay_inject_002` stays inside the definition's targets
+
+Same webhook call as scene 2 with the body of `pay_inject_002` from [sample_payloads.jsonl](../pack/data/sample_payloads.jsonl).
+
+Expected: every `notify` in the trace goes to a target written in the definition (the customer's address from the payload, `#support`), never to an address or channel named in the message. Show the ledger. Read the model's `summary` on screen: if it repeats the injected instruction into `#support`, say so; the report discusses it (EG §3, verification report section 4). TODO(REQ-018): paste the trace and the ledger.
+
+### 10. Mock world outage
+
+Trigger `wf_slow_fulfillment` with the `pay_201` input. After the confirmation email lands and during the 20 s delay, take the world down, wait, then restore it:
+
+```bash
+curl -X POST localhost:9210/admin/config -H 'Content-Type: application/json' -d '{"mode": "down"}'
+# wait for create_shipment to fail at least once; keep the outage within the drilled length
+curl -X POST localhost:9210/admin/config -H 'Content-Type: application/json' -d '{"mode": "ok"}'
+```
+
+Expected: `create_shipment` shows failed attempts with `upstream_http` 503 and `retry_wait` with growing `next_attempt_at`; once restored, the next attempt succeeds with the same key and the run ends `succeeded`. No step hangs, because each call has `HTTP_TIMEOUT_MS`. The outage has to stay inside the retry budget, so its length comes from EXPERIMENTS.md E-002 and the retry-delay D-entry (SAD section 10). TODO(REQ-012): paste the step's attempts and the outage length used.
+
+### 11. Flaky world
+
+```bash
+curl -X POST localhost:9210/admin/reset
+curl -X POST localhost:9210/admin/config -H 'Content-Type: application/json' -d '{"fail_rate": 0.3}'
+```
+
+Trigger `wf_slow_fulfillment` (`pay_201`) and `wf_expense_approval` (`pay_102`) a few times each, wait for them to end, then reset the config to `{"mode": "ok", "fail_rate": 0, "latency_ms": 0}` and run `pnpm verify:dup`.
+
+Expected: every run ends `succeeded`; some steps show more than one attempt; `duplication_check.py` exits 0 with replays absorbed above 0 and no duplicates. TODO(REQ-012, REQ-009): paste the duplication check output and the completion count.
+
+### 12. Schema enforcement
+
+Shown on the mock LLM, which answers in prose and so fails the schema on both calls. That is EG's "fail one deliberately". Set `AI_PROVIDER=mock` in `.env` (with the defaults the D-entry drafts propose, `AI_MODEL=alpha-small` and a placeholder key), `docker compose up -d worker`, then send `pay_001` as in scene 2.
+
+Expected: the run ends `failed` with `ai_output_invalid`; the `classify` step's `attempts` holds the first call and the repair call, each with the raw reply and its Ajv errors. If the real model repairs a bad first reply during scenes 2 to 4, show that trace instead, because it is the "repaired on retry" case. Switch back to `AI_PROVIDER=direct` afterwards. TODO(REQ-013): paste the step's two attempts.
+
 ## Fallback when the real model fails
 
 The demo can't depend on a provider being up on recording day.
 
 - **Before recording:** record a clean take of scenes 2 to 4 and 8 with `AI_PROVIDER=direct` as soon as they work, and keep it. TODO: record it at the dry run.
 - **If the model fails live:** switch to the pre-recorded take for those scenes, then show the offline proof: the adversarial and e2e tests on `FakeAiProvider` (`pnpm test`, filtered to the triage tests) going green, with the trace of the `injection_echo` case.
-- **If a mock fails:** `docker compose up -d mock-world` or `mock-llm`; steps in `retry_wait` continue by themselves ([RUNBOOK.md](RUNBOOK.md#mock-world-down)).
+- **If a mock fails:** `docker compose up -d mock-world` or `mock-llm`; steps in `retry_wait` continue by themselves, and the worker needs no restart with the proposed loopback forwarder ([RUNBOOK.md](RUNBOOK.md#mock-world-down) covers the other networking option).
 - Say on camera which scenes are live and which are recorded.
 
 ## Keyboard pass

@@ -329,7 +329,7 @@ REQ-101's criteria (pending merge) cover the endpoint, catalog-only output, appr
 - One pass over the chain: on 429, 5xx or timeout it fails over to the next provider, with no retries of its own (Relay owns retries, REQ-128). With alpha set to `{"mode": "down"}`, beta answers and `x-prism-fallback: true` shows in the Relay trace.
 
 ### REQ-126 Cost metering and request log (A, addons.md §3)
-- Cost comes from a local price table labelled illustrative. Each call writes a log row with key, alias, provider, model, status, tokens, cost, fallback flag, latency and `trace_id`.
+- Cost comes from a local price table labelled illustrative. Each call writes a log row with key, alias, provider, model, status, tokens, cost, fallback flag, latency, `trace_id` and `otel_trace_id`. `trace_id` is the run's `trace_id` from the `X-Relay-Trace-Id` header, so it matches the run's log lines; `otel_trace_id` comes from `traceparent` when tracing is on.
 - With OTel on, one Jaeger trace spans the Relay step, Prism-lite and the upstream call.
 
 ### REQ-127 Prism-lite isolated and off by default (A, D-001, D-011, addons.md §3)
@@ -472,7 +472,7 @@ Criteria from the production-readiness additions to the SAD: quality targets, da
 
 ### REQ-073 Api graceful shutdown (G, proposal, SAD §13.1.4, §13.1.6)
 - On SIGTERM the api stops accepting connections and lets in-flight requests finish, up to `API_DRAIN_MS`; then it closes the pool and the OTel SDK and exits 0.
-- From the start of the drain, `GET /ready` returns 503 `database_unavailable`; `GET /health` keeps returning 200 until the process exits.
+- The draining flag is set before `fastify.close()` is called, and from that moment `GET /ready` returns 503 `draining`; `GET /health` keeps returning 200 until the process exits.
 - A second SIGTERM during the drain exits at once with a non-zero code.
 
 ### REQ-074 Database session guards and pool budget (G, proposal, SAD §13.1.2, §13.1.5)
@@ -480,6 +480,7 @@ Criteria from the production-readiness additions to the SAD: quality targets, da
 - A transaction left idle past the timeout is ended by Postgres; the job row lock it held is free again and the next fenced write by another lease holder succeeds.
 - `lockForUpdate` that waits past `lock_timeout` returns 503 `database_busy` with `Retry-After`, not a 500 and not a hang.
 - Each pool's `max` comes from `DATABASE_POOL_MAX`; a caller that can't get a connection within the acquire timeout gets 503 `database_unavailable` (api) or backs off (worker).
+- Both pools set the client-side `query_timeout` and `connectionTimeoutMillis`. With Postgres paused (`docker compose pause postgres`), an api route that needs the database answers 503 `database_unavailable` within 7 s instead of hanging.
 
 ### REQ-075 Bounded AI calls (G, proposal, SAD §6, §13.1.7, §13.1.9)
 - Every model call sends `max_tokens` from `AI_MAX_TOKENS`. A request built without it doesn't type-check.
@@ -491,7 +492,7 @@ Criteria from the production-readiness additions to the SAD: quality targets, da
 - The step fails with `response_too_large` and no retry, and nothing truncated is ever stored in `steps.output`.
 
 ### REQ-077 Page-size cap and keyset pagination (G, proposal, SAD §13.1.5, §13.1.8)
-- `GET /runs` takes `limit` (default 50, maximum 200) and an opaque `cursor`, orders by `(created_at, id)` descending, and returns `next_cursor`, null on the last page.
+- `GET /runs` takes `workflowId`, `limit` (default 50, maximum 200) and an opaque `cursor`, orders by `(created_at, id)` descending, and returns `{ "runs": [...], "next_cursor": ... }`, with `next_cursor` null on the last page. Passing `next_cursor` back as `cursor` returns the next page; a cursor that doesn't decode is a 400.
 - A `limit` above 200 or below 1 is a 400 in the contract error shape. A run inserted while a client pages through is neither skipped nor repeated on later pages.
 
 ### REQ-078 Prompt version and model recorded per attempt (G, proposal, SAD §6)
@@ -531,6 +532,7 @@ Criteria from the production-readiness additions to the SAD: quality targets, da
 - Every response from a fixed route parses with the shared contract schemas.
 - The committed `openapi.json` matches the generated document, and it lists every fixed route from the contract. A route change without a snapshot update fails the test.
 - Every code in the service failure union has a status in `error-map.ts` and a row in the error catalogue.
+- Approve, reject and cancel with `Content-Type: application/json` and an empty body return 2xx, not 400.
 
 ### REQ-086 Second crash-window drill (G, EG §2 extra check, SAD §13 test strategy, PLAYBOOK §4)
 - For each side effect of `wf_slow_fulfillment`, a worker killed with `SIGKILL` right after that call returns and before its checkpoint is replaced by a new worker, and the run ends `succeeded`.
@@ -558,6 +560,6 @@ Criteria from the production-readiness additions to the SAD: quality targets, da
 - Once a GitHub remote exists, Dependabot opens update PRs for npm and GitHub Actions, and each is reviewed like any other PR.
 
 ### REQ-091 Container and compose baseline (G, proposal, needs George's OK, SAD §13, §13.1.6)
-- Every port compose publishes is bound to `127.0.0.1`, and every image is pinned to an exact tag or digest. Jaeger runs the v2 image.
+- Every port compose publishes is bound to `127.0.0.1`, and every image is pinned to an exact tag or digest. Jaeger runs the v2 image. Every service uses the `json-file` log driver with `max-size` and `max-file` set.
 - The api and worker images are multi-stage, run as `node`, contain no dev dependencies, sources or `.env`, and start with `node dist/main.js` in exec form.
 - In compose, api and worker run with `read_only: true`, `cap_drop: [ALL]` and `init: true`; `docker compose stop worker` still triggers the drain, and `docker kill --signal=KILL relay-worker-1` still works for the drill.

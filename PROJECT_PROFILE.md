@@ -55,7 +55,7 @@ Single source for stack, commands, paths and owners. Other docs link here instea
 | Hygiene gate | `scripts/hygiene-check.sh` (`pnpm hygiene`) | yes |
 | REQ coverage | `pnpm req:coverage` | yes |
 | Pack check | `pnpm verify:pack` | yes |
-| Smoke test | `pnpm verify:smoke` (`python3 pack/scripts/smoke_test.py --url http://localhost:8080 --token $RELAY_DEMO_TOKEN`) | yes, once the api and worker run |
+| Smoke test | `pnpm verify:smoke` (`python3 pack/scripts/smoke_test.py --url http://localhost:8080 --token $RELAY_DEMO_TOKEN`) | no, until the api and worker run |
 | Duplication check | `pnpm verify:dup` (`python3 pack/scripts/duplication_check.py --url http://localhost:9210`) | yes, after a drill |
 | Mock world, mock LLM | `pnpm mock:world`, `pnpm mock:llm` | yes |
 | Migrate, seed, backup, restore, purge, load test | `pnpm db:migrate`, `pnpm db:seed`, `pnpm db:backup`, `pnpm db:restore`, `pnpm db:purge`, `node scripts/load.mjs` (names proposed, SAD sections 2, 7 and 13.1) | planned |

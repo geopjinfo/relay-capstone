@@ -26,7 +26,7 @@ Then open the console at `http://localhost:8080/console/` (planned; the serving 
 | Lint and typecheck | `pnpm lint && pnpm typecheck` | No, planned |
 | Build | `pnpm build` | No, planned |
 | Check the pack is intact | `pnpm verify:pack` | Yes |
-| Smoke test | `pnpm verify:smoke` | Yes, once the api and worker run |
+| Smoke test | `pnpm verify:smoke` | No, until the api and worker run |
 | Kill-and-resume drill | Kill the worker during `wf_slow_fulfillment`, restart it, then `pnpm verify:dup` ([procedure](docs/PLAYBOOK.md#kill--9-drill-req-008-req-009-req-026)) | `pnpm verify:dup` yes, once a run exists |
 | Mock world and mock LLM without compose | `pnpm mock:world`, `pnpm mock:llm` | Yes |
 | REQ coverage, hygiene | `pnpm req:coverage`, `pnpm hygiene` | Yes |

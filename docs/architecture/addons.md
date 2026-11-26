@@ -218,7 +218,7 @@ flowchart LR
 | Routing | Aliases `fast` and `smart` map to an ordered chain. With the pack mocks: `fast` is `alpha-small` then `beta-small`, `smart` is `alpha-large` then `beta-large`. One pass over the chain: on 429, 5xx or timeout it fails over to the next target at once, with no same-target retry and no backoff. If every target fails it returns the last error with its class. Only Relay retries (REQ-128). Each attempt's timeout is bounded by Relay's deadline header (proposal: `x-prism-timeout-ms`); an attempt that can't fit isn't started |
 | Idempotency | Prism-lite never dedupes on `Idempotency-Key`. If Relay sends its step key, it's a correlation label for the request log only. The AI repair retry reuses `{run_id}:{step_seq}` with a different body, so a dedupe would replay the invalid answer and break D-007 |
 | Response | Passes the upstream `finish_reason` through unchanged, so Relay's trace shows a reply cut off at `length` |
-| Metering | Cost from a small local price table. Request log row per call: key, alias, provider, model, status, tokens, cost, fallback flag, latency, `trace_id` |
+| Metering | Cost from a small local price table. Request log row per call: key, alias, provider, model, status, tokens, cost, fallback flag, latency, `trace_id` (the run's, from the `X-Relay-Trace-Id` header Relay sends) and `otel_trace_id` (from `traceparent`, when tracing is on; SAD 13.1.1) |
 | Headers | `x-prism-provider`, `x-prism-fallback`, `x-prism-cost-usd`, and `x-prism-cache: none` (cache is cut, header kept for the contract shape) |
 | Errors | Distinct codes for invalid key, model not allowed, rate limited, budget exhausted |
 

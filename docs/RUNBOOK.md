@@ -77,7 +77,7 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 
 **Act.**
 - If the config shows injection, then reset it: `curl -X POST localhost:9210/admin/config -H 'Content-Type: application/json' -d '{"mode": "ok", "fail_rate": 0, "latency_ms": 0}'`, the reset values `pack/scripts/mock_world.py` documents.
-- If the process is down, then `docker compose up -d mock-world`. Runs in `retry_wait` continue on their own at `next_attempt_at`, with the same keys.
+- If the process is down, then `docker compose up -d mock-world`. Runs in `retry_wait` continue on their own at `next_attempt_at`, with the same keys. With the proposed loopback forwarder in the worker (SAD section 13, deployment view), the worker needs no restart: the forwarder reconnects on the next call. If the worker was instead set up to share the mock world's network namespace, recreating `mock-world` cuts the worker off from Postgres too, so run `docker compose up -d --force-recreate worker` after it.
 - If runs already ended `failed` because retries ran out, then they stay failed. Trigger new runs; a failed run isn't retried automatically.
 - Don't `POST /admin/reset` mid-drill: it clears the key cache, so a re-send after it executes again instead of replaying.
 
@@ -89,7 +89,7 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 
 **Act.**
 - `docker compose up -d postgres`. Nothing in memory is lost: every committed checkpoint is in the volume, and api and worker reconnect.
-- If the volume is damaged, then restore from the last dump (SAD section 7, Data governance): `pg_restore --clean` into a fresh volume, then `pnpm verify:smoke`.
+- If the volume is damaged, then restore from the last dump (SAD section 7, Data governance). Into a fresh volume, with no `--clean` because there's nothing to drop: `docker compose up -d postgres`, then `docker compose exec -T postgres pg_restore -U relay --no-owner -d relay < backups/relay-<timestamp>.dump`, then `pnpm verify:smoke`. Restoring over a database that still has tables needs `--clean --if-exists`.
 
 ## Database connections exhausted
 
@@ -132,6 +132,72 @@ Applies only with `AI_PROVIDER=prism` and `--profile addons`.
 **Act.**
 - If spend reached the budget, then it's working as designed. Raise the key's monthly budget in Prism-lite's config, or switch back to `AI_PROVIDER=mock` or `direct`. Failed runs stay failed; trigger new ones.
 - If spend is low but holds are high, then reservations leaked. Check the sweeper is running; it releases holds past `expires_at`.
+
+## Runs failing
+
+Alert "Runs failing" (SAD section 12): `failed` over 20% of `relay_runs_ended_total` in 15 minutes.
+
+**You see.** Many runs ending `failed`; the console's run list mostly red.
+
+**Check.**
+1. Which codes: `SELECT error->>'code' AS code, count(*) FROM runs WHERE status = 'failed' AND finished_at > now() - interval '15 minutes' GROUP BY 1 ORDER BY 2 DESC;`
+2. Which workflows: the same query grouped by `workflow_id`.
+3. One example trace: `GET /runs/<run_id>` and the failing step's `error` and `attempts`.
+
+**Act.**
+- If the code is `upstream_timeout`, `upstream_network` or `upstream_http`, then an upstream is down or injected. See "Mock world down", or "AI steps failing" for `ai` steps.
+- If it's `ai_output_invalid`, then see "AI steps failing".
+- If it's `max_steps_exceeded`, then a definition loops. Expected for `wf_runaway`; for any other workflow, read its definition and fix the loop.
+- If it's `max_reclaims_exceeded`, then it's a poison run (SAD 9g). See "Runs stuck in `running`" and file a `fix/` task with `jobs.last_error`.
+- If it's `template_unresolved` or `response_too_large`, then a definition and its upstream disagree. These are permanent; fix the definition, then trigger new runs.
+- Failed runs stay failed. Trigger new ones after the cause is fixed.
+
+## AI steps failing
+
+Covers the alert "Model output breaking" (SAD section 12): `relay_ai_schema_failures_total` rate more than doubles against its last hour.
+
+**You see.** `ai` steps ending `failed` with `ai_output_invalid` (schema failures), or with `upstream_*` codes (provider down, refusing or rate limiting).
+
+**Check.**
+1. The step's `attempts` in `GET /runs/<run_id>`: the raw model reply, `finish_reason`, `model_returned` and the Ajv errors for each call.
+2. Which provider is configured: `AI_PROVIDER`, `AI_BASE_URL` and `AI_MODEL` in the worker's env (`docker compose exec worker env | grep -E '^AI_(PROVIDER|BASE_URL|MODEL)='`, which leaves `AI_API_KEY` out on purpose).
+3. With `AI_PROVIDER=mock`: `curl -s localhost:9001/health` and `curl -s localhost:9001/admin/config` for `mode`, `fail_rate` or `latency_ms`.
+4. Schema failures by attempt: `relay_ai_schema_failures_total{attempt}` on the worker's metrics port.
+
+**Act.**
+- If every attempt is `ai_output_invalid` with prose replies, then the model isn't following the schema. With the mock LLM that is expected (it answers in prose, SAD 9e). With a real model, check `finish_reason`: `length` means `AI_MAX_TOKENS` is too low; otherwise a model or `PROMPT_VERSION` change caused it, so rerun the eval (EXPERIMENTS.md E-007) before changing anything.
+- If the step error is a 401 or 404 from the provider, then the key or model id is wrong (`.env.example` defaults, SAD 9e). Fix the env and restart the worker. These are permanent, so the failed runs stay failed.
+- If the errors are 5xx, 429 or timeouts, then the provider is down or rate limiting. Steps retry with backoff on their own. For the mock: reset it with `curl -X POST localhost:9001/admin/config -H 'Content-Type: application/json' -d '{"mode": "ok", "fail_rate": 0, "latency_ms": 0}'`. For a real provider on demo day, switch to the fallback in [DEMO.md](DEMO.md#fallback-when-the-real-model-fails).
+- Never loosen an `output_schema` to make a failure go away; the schema is the control (D-007).
+
+## Postgres disk full
+
+**You see.** Postgres logs `No space left on device` or `could not extend file`; writes fail, so the api returns 500 or 503 and checkpoints fail; Postgres may stop.
+
+**Check.**
+1. `docker system df` and `df -h` on the host (Docker Desktop: the VM disk size in its settings).
+2. Inside the container: `docker compose exec postgres df -h /var/lib/postgresql/data`.
+3. What grew: `SELECT relname, pg_size_pretty(pg_total_relation_size(relid)) FROM pg_statio_user_tables ORDER BY pg_total_relation_size(relid) DESC LIMIT 10;`, and the container logs under Docker's data directory if log rotation isn't set (SAD section 13, compose baseline).
+
+**Act.**
+- Free space outside Postgres first: `docker image prune`, `docker builder prune`, and old dumps in `backups/` beyond the three kept (SAD section 7).
+- Never delete files inside the `pgdata` volume by hand, including `pg_wal`. That corrupts the database.
+- Then `docker compose restart postgres` if it stopped. Committed checkpoints are safe; runs resume.
+- If the data itself is the problem, then the deferred purge is the long-term fix (SAD 13.1.5). For the demo database, `docker compose down -v` after a dump is acceptable.
+
+## `jobs` table bloat
+
+**You see.** The claim query slowing down over a long session; `jobs` much larger on disk than its row count suggests.
+
+**Check.**
+```sql
+SELECT relname, n_live_tup, n_dead_tup, last_autovacuum, autovacuum_count
+FROM pg_stat_user_tables WHERE relname IN ('jobs', 'steps', 'runs');
+```
+
+**Act.**
+- Every heartbeat leaves a dead tuple in `jobs` (SAD 13.1.5), so some churn is normal. If `n_dead_tup` stays above ten times `n_live_tup` on `jobs` after autovacuum has run, then that's the trigger for the deferred vacuum tuning. Record the numbers in a `fix/` task.
+- Right now, `VACUUM (VERBOSE) jobs;` is safe while the system runs. Don't run `VACUUM FULL` on a live stack: it locks the table and blocks every claim and heartbeat.
 
 ## Cancel or reset
 

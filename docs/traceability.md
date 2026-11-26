@@ -220,6 +220,10 @@ Steps 2 to 4 and 8 need a real model (`AI_PROVIDER=direct`), as the PS says; the
 | 6 | `wf_runaway` stopped at the cap | REQ-019, REQ-031 |
 | 7 | Smoke test summary | REQ-026 |
 | 8 | Compile `nl_demo_001`, publish and trigger it; `nl_trap_001` refused (direct) | REQ-101, REQ-106 |
+| 9 | EG §3: `pay_inject_002`, notifications only to configured targets (direct) | REQ-018, REQ-113 |
+| 10 | EG §3: mock world outage mid-run, restore, run completes | REQ-012, REQ-054 |
+| 11 | EG §3: flaky world, replays not duplicates | REQ-009, REQ-012, REQ-054 |
+| 12 | EG §3: schema enforcement, both attempts in the trace (mock LLM) | REQ-013, REQ-032 |
 
 ### Deliverables and README sections
 
@@ -304,6 +308,7 @@ None of these block planning. They block a REQ from reaching done, and a row mov
 | Prism-lite expired reservations (release or charge input) | REQ-129 |
 | Transaction isolation (READ COMMITTED) | REQ-051, REQ-065 |
 | Server and database timeouts | REQ-065, REQ-069, REQ-074 |
+| Client-side database timeouts | REQ-069, REQ-074 |
 | Heartbeat during a checkpoint | REQ-065, REQ-063 |
 | Ambient log context (ALS mixin) | REQ-027, REQ-050 |
 | Inbound idempotency (opt-in header) | none (REQ-005 keeps two runs per two POSTs) |
