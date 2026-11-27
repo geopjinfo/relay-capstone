@@ -188,9 +188,14 @@ describe('cancel run', () => {
         return w.routes['POST /runs/run_1/cancel']();
       },
     };
-    renderConsole({ hash: '#/runs/run_1', routes });
+    const { queryClient } = renderConsole({ hash: '#/runs/run_1', routes });
+    queryClient.setQueryData(['approvals', 'pending'], pending);
     await user.click(await screen.findByRole('button', { name: 'Cancel run' }));
     await screen.findByText('The run was cancelled.');
+    // A cached pending list, as from an earlier visit, is marked stale by the cancel.
+    await waitFor(() => {
+      expect(queryClient.getQueryState(['approvals', 'pending'])?.isInvalidated).toBe(true);
+    });
     window.location.hash = '#/approvals';
     expect(await screen.findByText('No pending approvals.')).toBeInTheDocument();
   });
