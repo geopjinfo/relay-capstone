@@ -21,8 +21,13 @@ export const QUERY_TIMEOUT_MS = 6_000;
 /** Bounds both connecting and waiting for a free pool connection. */
 export const CONNECTION_TIMEOUT_MS = 2_000;
 
-export function createPool(config: DatabasePoolConfig): pg.Pool {
-  return new pg.Pool({
+export interface PoolHooks {
+  /** An idle client lost its connection (e.g. a server restart); pg drops it from the pool. */
+  readonly onIdleClientError: (err: Error) => void;
+}
+
+export function createPool(config: DatabasePoolConfig, hooks: PoolHooks): pg.Pool {
+  const pool = new pg.Pool({
     connectionString: config.connectionString,
     max: config.max,
     application_name: config.applicationName,
@@ -32,4 +37,7 @@ export function createPool(config: DatabasePoolConfig): pg.Pool {
     query_timeout: config.queryTimeoutMs ?? QUERY_TIMEOUT_MS,
     connectionTimeoutMillis: config.connectionTimeoutMs ?? CONNECTION_TIMEOUT_MS,
   });
+  // Without a listener, an idle client's error is an unhandled 'error' event and kills the process.
+  pool.on('error', hooks.onIdleClientError);
+  return pool;
 }
