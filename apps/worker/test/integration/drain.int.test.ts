@@ -134,7 +134,11 @@ describe('graceful drain on SIGTERM', { timeout: DRILL_TIMEOUT_MS }, () => {
     }>('SELECT status, steps_executed, reclaim_count FROM runs WHERE id = $1', [runId]);
     expect(run.rows[0]).toEqual({ status: 'succeeded', steps_executed: 1, reclaim_count: 0 });
     first?.();
-    await new Promise<void>((r) => server.close(() => r()));
+    await new Promise<void>((r) =>
+      server.close(() => {
+        r();
+      }),
+    );
   });
 });
 
