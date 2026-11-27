@@ -110,12 +110,12 @@ TODO(REQ-009): link the drill output that shows a replay for each side effect.
 | Drill | Result | Recorded in |
 |---|---|---|
 | Mock world `mode: down` mid-run, then restore | Done: 20 s outage, the run succeeded on attempt 5 or 6 in three runs (section 2) | EXPERIMENTS.md E-002 |
-| Mock world `fail_rate: 0.3` | Done in the drill: 23 of 23 runs, 0 duplicates, with a raised retry budget (section 2, D-182). Load scenario 3 at the default budget: 2,398 of 2,400 runs (99.92%, target 99.7%), 0 duplicates (E-003). Replays are 0 in both. That is expected, because injected failures come before the mock's key cache; EG §3's "the ledger shows replays, not duplicates" is met by the second crash-window rows above (REQ-086); the delay kill expects 0 replays | EXPERIMENTS.md E-003, E-008 |
+| Mock world `fail_rate: 0.3` | Done in the drill: 23 of 23 runs, 0 duplicates, with a raised retry budget (section 2, D-182). Load scenario 3 at the default budget: 2,397 of 2,400 runs (99.875%, target 99.7%), 0 duplicates (E-003). Replays are 0 in both. That is expected, because injected failures come before the mock's key cache; EG §3's "the ledger shows replays, not duplicates" is met by the second crash-window rows above (REQ-086); the delay kill expects 0 replays | EXPERIMENTS.md E-003, E-008 |
 | Two-worker test | TODO(REQ-104): runs, terminal count, duplicate step rows, `duplication_check.py` exit code, fence rejections | here |
 | Step cap on `wf_runaway` | TODO(REQ-019): time to `failed`, error message | here |
 | Schema enforcement, both attempts in the trace | TODO(REQ-013): the step's two attempts | here |
 | Snapshot integrity, restart with queued work, webhook replay, secret hygiene | TODO(REQ-004, REQ-007, REQ-005, REQ-021): one line each | here |
-| Quality targets (SAD section 2) | Met: trigger p99 18.7 ms (target 150), schedule-to-start p95 482 ms (2 s), completion at `fail_rate: 0.3` 99.92% (99.7%), trace read p95 8.0 ms (100 ms), claim 0.37 ms (10 ms), console initial JS 66.4 KB gzipped (200 KB). Kill to resume: no reclaim needed for the delay kill (20.8 s, at `resume_at`) | EXPERIMENTS.md E-003, E-004 |
+| Quality targets (SAD section 2) | Met: trigger p99 19.6 ms (target 150), schedule-to-start p95 482 ms (2 s), completion at `fail_rate: 0.3` 99.875% (99.7%), trace read p95 8.2 ms (100 ms), claim 0.37 ms (10 ms), console initial JS 83.9 KB gzipped (200 KB, `pnpm check:bundle` on main 1e6e05d). Kill to resume: no reclaim needed for the delay kill (20.8 s, at `resume_at`) | EXPERIMENTS.md E-003, E-004 |
 | Backup and restore | TODO: time to green | EXPERIMENTS.md |
 
 ## 7. Known limitations
