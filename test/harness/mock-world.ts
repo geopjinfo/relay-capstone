@@ -43,7 +43,11 @@ export async function startMockWorld(timeoutMs = 10_000): Promise<MockWorld> {
     ['-I', 'pack/scripts/mock_world.py', '--port', String(MOCK_WORLD_PORT)],
     { cwd: REPO_ROOT, stdio: 'ignore' },
   );
-  const exited = new Promise<void>((resolve) => child.once('exit', () => { resolve(); }));
+  const exited = new Promise<void>((resolve) =>
+    child.once('exit', () => {
+      resolve();
+    }),
+  );
   const deadline = Date.now() + timeoutMs;
   while (!(await healthy(MOCK_WORLD_URL))) {
     if (Date.now() > deadline || child.exitCode !== null) {
