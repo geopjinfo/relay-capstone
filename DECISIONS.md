@@ -841,3 +841,13 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - The claim stays as it is. It visits every due job before `LIMIT 1` (a BitmapOr can't keep `run_at` order). If load scenario 2 shows that cost, the fix is to split the claim into a ready probe and an expired-lease probe, each an ordered index scan with `LIMIT 1`. That's a `fix/` task, not part of this one.
 - **Why:** REQ-088 asks for the plans and the 10 ms claim, and a one-off `EXPLAIN` in EXPERIMENTS.md goes stale the first time a migration or a repository query changes. Capturing the SQL from the repositories means the test follows the product query with no copy to keep in step. Plan shape is deterministic once statistics are fresh; latency isn't, which is why the only time check is the budget, with more than a 10x margin.
 - **Trade-off:** seeding 60,000 rows adds about 4 s to the db integration project.
+
+## D-182 Flaky and down world drills
+- **Date:** 2026-11-27
+- **Decision:**
+  - Three REQ-012 drills join `test/e2e/mock-world-drills.e2e.test.ts`, against the pack's `mock_world.py` and the product worker. `MockWorld.configure` posts `/admin/config`, and `reset()` clears it before each drill.
+  - `fail_rate: 0.3` over 23 runs: every run `succeeded`, every send keeps its key, its attempt history has one 500 per retry and a final 2xx, and `duplication_check.py` exits 0. The drill runs with `HTTP_MAX_RETRIES=10`, base 200 ms and cap 2 s. It tests retry correctness, not the budget. At the default 6 attempts, 29 sends would exhaust one about 2% of the time, which would make this a flaky test. With 11 attempts the chance per send is 2e-6.
+  - `mode: down` for 20 s from the first attempt, then `ok`, with the product defaults: the run succeeds on attempt 5 or 6. This is EXPERIMENTS.md E-002 and the check that D-012's budget outlasts the demo outage.
+  - `mode: down` throughout, with 3 attempts and 100 to 200 ms delays: the run ends `failed` with `upstream_http`, three 503 records and nothing executed.
+- **Why:** REQ-012 asks for completion at `fail_rate 0.3`, no duplicates, and exhausted retries ending `failed`, and SAD section 10 asks E-002 to prove D-012 against the outage. The fail-rate drill uses a larger budget because its question is whether retries keep the key and the history, not whether 6 attempts suffice.
+- **Trade-off:** the 100% completion target in SAD section 2 doesn't hold with certainty at the defaults (0.073% of sends exhaust). E-008 records the arithmetic. Load scenario 3 measures it at volume, and the target or `HTTP_MAX_RETRIES` gets a D-entry then.

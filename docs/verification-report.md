@@ -39,8 +39,10 @@ Procedure: [PLAYBOOK.md section 4](PLAYBOOK.md#kill--9-drill-req-008-req-009-req
 | Second crash window, N = 2 (shipment) | As above | Right after call 2 returned | 0 | 0 | 1 | One lease TTL |
 | Second crash window, N = 3 (shipped email) | As above | Right after call 3 returned | 0 | 0 | 1 | One lease TTL |
 | Two workers, 20 runs (REQ-104) | As above, two product workers | No kill | 0 | 0 | 0 | n/a |
+| Flaky world, `fail_rate: 0.3` (REQ-012) | As above, one product worker with `HTTP_MAX_RETRIES=10`, base 200 ms, cap 2 s (D-182) | No kill; 23 runs (3 `wf_slow_fulfillment`, 20 `wf_expense_approval` with distinct bodies) | 0 | 0 | 0 (injected 500s come before the key cache) | n/a; 10 and 12 retries in two runs, every run `succeeded` |
+| Outage, `mode: down` for 20 s (REQ-012, E-002) | As above, product retry defaults (D-012) | No kill | 0 | 0 | 0 | Success 23 to 44 s after the first try, on attempt 5 or 6 of 6 |
 
-Recorded 2026-11-27 on branch `feature/kill-drill` (local). Each run starts from `POST /admin/reset`.
+Recorded 2026-11-27 on branches `feature/kill-drill` and `feature/flaky-world-drills` (local). Each run starts from `POST /admin/reset`.
 
 ```text
 Delay kill:
@@ -59,6 +61,17 @@ Two workers, 20 runs:
 Ledger entries checked: 26 (executed: 26, replays absorbed: 0, rejected: 0)
   email.send: 23 executed
   shipment.create: 3 executed
+PASS: every side effect executed exactly once.
+
+Flaky world, fail_rate 0.3, 23 runs, 10 retries:
+Ledger entries checked: 29 (executed: 29, replays absorbed: 0, rejected: 0)
+  email.send: 26 executed
+  shipment.create: 3 executed
+PASS: every side effect executed exactly once.
+
+Outage, mode down 20 s, attempts 5, first try to success 25.9 s:
+Ledger entries checked: 1 (executed: 1, replays absorbed: 0, rejected: 0)
+  email.send: 1 executed
 PASS: every side effect executed exactly once.
 ```
 
