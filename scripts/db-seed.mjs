@@ -9,13 +9,16 @@ if (!databaseUrl) {
 }
 const read = (name) =>
   JSON.parse(readFileSync(new URL(`../pack/data/${name}`, import.meta.url), 'utf8'));
-const pool = createPool({
-  connectionString: databaseUrl,
-  max: 1,
-  applicationName: 'relay-seed',
-  statementTimeoutMs: 5000,
-  idleInTransactionTimeoutMs: 15000,
-});
+const pool = createPool(
+  {
+    connectionString: databaseUrl,
+    max: 1,
+    applicationName: 'relay-seed',
+    statementTimeoutMs: 5000,
+    idleInTransactionTimeoutMs: 15000,
+  },
+  { onIdleClientError: (err) => console.error('db:seed: idle client failed', err.message) },
+);
 try {
   const uow = createUnitOfWork(createDb(pool), createRepositories);
   const result = await loadSeeds(uow, {
