@@ -1,0 +1,63 @@
+import { z } from 'zod';
+
+/** Publish validation codes (D-051..D-054); a contract test keeps this equal to the engine's union. */
+export const PUBLISH_ERROR_CODES = [
+  'invalid_trigger_type',
+  'missing_trigger_config',
+  'unknown_trigger_config',
+  'invalid_cron',
+  'dangling_entry',
+  'duplicate_node_id',
+  'invalid_node_type',
+  'missing_required_param',
+  'unknown_param',
+  'invalid_param_type',
+  'invalid_enum_value',
+  'invalid_output_schema',
+  'invalid_edge',
+  'dangling_reference',
+] as const;
+
+/** Every `error.code` the api can send. The status for each lives in the api's error map. */
+export const API_ERROR_CODES = [
+  'unauthorized',
+  'webhook_secret_missing',
+  'webhook_secret_invalid',
+  'not_found',
+  'invalid_request',
+  'payload_too_large',
+  'unsupported_media_type',
+  ...PUBLISH_ERROR_CODES,
+  'workflow_already_exists',
+  'workflow_changed',
+  'workflow_not_published',
+  'approval_already_decided',
+  'run_already_terminal',
+  'database_unavailable',
+  'database_busy',
+  'draining',
+  'internal_error',
+] as const;
+
+export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];
+export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
+
+/** One problem in a rejected request; publish validation sends all of them (D-051). */
+export const ErrorDetail = z.strictObject({
+  code: z.string(),
+  /** Dotted path into the request body: `nodes.2.params.to`. */
+  path: z.string(),
+  message: z.string(),
+});
+
+/** The contract error shape (AC §7, REQ-024). `code` is always the first problem's code. */
+export const ErrorBody = z.strictObject({
+  error: z.strictObject({
+    code: z.enum(API_ERROR_CODES),
+    message: z.string(),
+    details: z.array(ErrorDetail).optional(),
+  }),
+});
+
+export type ErrorDetail = z.infer<typeof ErrorDetail>;
+export type ErrorBody = z.infer<typeof ErrorBody>;

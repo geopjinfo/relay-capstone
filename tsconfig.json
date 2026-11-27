@@ -29,6 +29,9 @@
       "path": "./packages/clients/test"
     },
     {
+      "path": "./packages/contract/test"
+    },
+    {
       "path": "./apps/worker/test"
     },
     {
