@@ -1,13 +1,17 @@
 import type { Lease } from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
+import type { ExclusiveOptions } from './heartbeat.js';
 
 export interface RunHandlerContext {
   /** Aborted on lease loss and shutdown; pass it to every outbound call. */
   readonly signal: AbortSignal;
   /** Bound to run_id, lease_version and worker_id. */
   readonly log: Logger;
-  /** Wrap every checkpoint transaction in this, so no heartbeat runs alongside it. */
-  readonly exclusive: <T>(fn: () => Promise<T>) => Promise<T>;
+  /**
+   * Wrap every checkpoint transaction in this, so no heartbeat runs alongside it. Pass
+   * `final: true` on the checkpoint that parks, finishes or releases the job.
+   */
+  readonly exclusive: <T>(fn: () => Promise<T>, options?: ExclusiveOptions) => Promise<T>;
 }
 
 /**

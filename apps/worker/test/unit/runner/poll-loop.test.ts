@@ -141,4 +141,36 @@ describe('poll loop', () => {
       active: 0,
     });
   });
+  it('REQ-007: reclaiming its own lapsed run keeps both handlers counted until each ends', async () => {
+    const first = lease('run_a');
+    const again: Lease = { ...first, leaseVersion: 2, reclaimed: true };
+    const leases = fakeLeases([first, again, lease('run_b')]);
+    let finishFirst = (): void => undefined;
+    let finishAgain = (): void => undefined;
+    const seen: string[] = [];
+    const loop = startPollLoop(
+      { pollMs: 5, concurrency: 2 },
+      {
+        leases,
+        logger: log,
+        runHandler: (l) => {
+          seen.push(`${l.runId}:${String(l.leaseVersion)}`);
+          return new Promise<void>((r) => {
+            if (l.runId !== 'run_a') r();
+            else if (l.leaseVersion === 1) finishFirst = r;
+            else finishAgain = r;
+          });
+        },
+      },
+    );
+    await tick(30);
+    expect(loop.active()).toBe(2);
+    // The old handler ends; only its own slot frees, so run_b gets claimed into it.
+    finishFirst();
+    await tick(30);
+    expect(seen).toEqual(['run_a:1', 'run_a:2', 'run_b:1']);
+    expect(loop.active()).toBe(1);
+    finishAgain();
+    await loop.stop();
+  });
 });

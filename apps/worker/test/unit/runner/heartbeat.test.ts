@@ -84,4 +84,21 @@ describe('heartbeat', () => {
     const start = events.indexOf('checkpoint:start');
     expect(events[start + 1]).toBe('checkpoint:end');
   });
+  it('REQ-065: a beat queued behind the final checkpoint does not run', async () => {
+    let beats = 0;
+    const lost: LeaseLostError[] = [];
+    const hb = startHeartbeat(lease, 2, {
+      beat: () => {
+        beats += 1;
+        // After the job is finished, a renew finds no leased row.
+        return Promise.reject(new LeaseLostError(lease.runId, lease.leaseVersion));
+      },
+      onLost: (e) => lost.push(e),
+      log,
+    });
+    await hb.exclusive(() => tick(20), { final: true });
+    await tick(20);
+    await hb.stop();
+    expect({ beats, lost: lost.length }).toEqual({ beats: 0, lost: 0 });
+  });
 });
