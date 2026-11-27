@@ -1,11 +1,14 @@
-// pnpm load -- --scenario <1-4>: the SAD section 2 load scenarios against a running stack
+// pnpm load --scenario <1-4>: the SAD section 2 load scenarios against a running stack
 // (core compose, AI_PROVIDER=mock). Prints one JSON summary for an EXPERIMENTS.md entry.
 // Node's own fetch (undici) only, so no new dependency (D-181).
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
+// pnpm 9 passes a `--` separator through, so a leading one is dropped.
+const argv = process.argv.slice(2);
 const { values: opt } = parseArgs({
+  args: argv[0] === '--' ? argv.slice(1) : argv,
   options: {
     scenario: { type: 'string' },
     url: { type: 'string', default: process.env.RELAY_URL ?? 'http://localhost:8080' },
@@ -19,6 +22,9 @@ const { values: opt } = parseArgs({
 
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
 const REQUEST_TIMEOUT_MS = 10_000;
+// Trace reads while settling; bounded so the poll doesn't become load of its own.
+const SETTLE_CONCURRENCY = 8;
+const ACCEPTED = new Set([200, 201, 202]);
 const TRACE_WORKFLOW = 'wf_load_trace_50';
 const DUP_CHECK = fileURLToPath(new URL('../pack/scripts/duplication_check.py', import.meta.url));
 
@@ -104,15 +110,24 @@ async function triggerAtRate(workflowId, ratePerSec, durationSec) {
     const due = t0 + i * gapMs;
     const wait = due - performance.now();
     if (wait > 0) await sleep(wait);
+    // Latency counts from the due time, so a lagging client can't hide a slow api.
     pending.push(
-      call('POST', `/workflows/${workflowId}/trigger`, { input: expenseInput(i) }).catch((err) => ({
-        status: `error:${err.name}`,
-        json: undefined,
-        ms: performance.now() - due,
-      })),
+      call('POST', `/workflows/${workflowId}/trigger`, { input: expenseInput(i) }).then(
+        (r) => ({ ...r, ms: performance.now() - due }),
+        (err) => ({ status: `error:${err.name}`, json: undefined, ms: performance.now() - due }),
+      ),
     );
   }
   return Promise.all(pending);
+}
+
+/** Runs fn over items with at most `limit` in flight. */
+async function pool(items, limit, fn) {
+  let next = 0;
+  const lanes = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) await fn(items[next++]);
+  });
+  await Promise.all(lanes);
 }
 
 /** Polls each run until it ends or the settle deadline passes, then returns the traces. */
@@ -121,9 +136,10 @@ async function settle(runIds) {
   const done = new Map();
   let open = [...runIds];
   while (open.length > 0 && Date.now() < deadline) {
-    const reads = await Promise.all(open.map((id) => call('GET', `/runs/${id}`)));
-    reads.forEach((r, i) => {
-      if (r.status === 200 && TERMINAL.has(r.json?.status)) done.set(open[i], r.json);
+    await pool(open, SETTLE_CONCURRENCY, async (id) => {
+      // A failed read is retried on the next pass; it says nothing about the run.
+      const r = await call('GET', `/runs/${id}`).catch(() => undefined);
+      if (r?.status === 200 && TERMINAL.has(r.json?.status)) done.set(id, r.json);
     });
     open = open.filter((id) => !done.has(id));
     if (open.length > 0) await sleep(1000);
@@ -134,14 +150,22 @@ async function settle(runIds) {
 function runStats(traces, unfinished, triggered) {
   const ms = (a, b) => new Date(b).getTime() - new Date(a).getTime();
   const starts = traces.filter((t) => t.started_at).map((t) => ms(t.created_at, t.started_at));
-  const firstStart = Math.min(...traces.map((t) => new Date(t.started_at).getTime()));
-  const lastEnd = Math.max(...traces.map((t) => new Date(t.finished_at).getTime()));
+  const started = traces.filter((t) => t.started_at && t.finished_at);
+  const firstStart = Math.min(...started.map((t) => new Date(t.started_at).getTime()));
+  const lastEnd = Math.max(...started.map((t) => new Date(t.finished_at).getTime()));
   const succeeded = traces.filter((t) => t.status === 'succeeded').length;
+  const failed = traces.filter((t) => t.status === 'failed');
   return {
     runs_by_status: { ...countBy(traces, (t) => t.status), unfinished },
+    // Over triggers sent, so a refused trigger counts against completion too.
     completion_ratio: triggered === 0 ? null : succeeded / triggered,
+    failed_runs: failed.map((t) => ({
+      run_id: t.run_id,
+      error: t.error?.code ?? null,
+      attempts: t.steps?.at(-1)?.attempts?.length ?? null,
+    })),
     schedule_to_start_ms: latency(starts),
-    drain_s: traces.length === 0 ? null : (lastEnd - firstStart) / 1000,
+    drain_s: started.length === 0 ? null : (lastEnd - firstStart) / 1000,
   };
 }
 
@@ -155,16 +179,18 @@ function duplicationCheck() {
   return { exit_code: out.status, output: out.stdout.trim() };
 }
 
-async function triggerScenario() {
+async function triggerScenario(onTriggered = () => undefined) {
   const responses = await triggerAtRate('wf_expense_approval', rps, seconds);
-  const accepted = responses.filter((r) => r.status === 202 || r.status === 201);
+  onTriggered();
+  const accepted = responses.filter((r) => ACCEPTED.has(r.status));
   const runIds = accepted.map((r) => r.json?.run_id ?? r.json?.id).filter(Boolean);
   const { traces, unfinished } = await settle(runIds);
   return {
     requests: responses.length,
     responses_by_status: countBy(responses, (r) => String(r.status)),
-    trigger_latency_ms: latency(responses.map((r) => r.ms)),
-    ...runStats(traces, unfinished, runIds.length),
+    // Accepted responses only: a fast 503 must not pull the percentiles down.
+    trigger_latency_ms: latency(accepted.map((r) => r.ms)),
+    ...runStats(traces, unfinished, responses.length),
   };
 }
 
@@ -181,7 +207,7 @@ async function enqueueScenario() {
   return {
     requests: responses.length,
     responses_by_status: countBy(responses, (r) => String(r.status)),
-    ...runStats(traces, unfinished, runIds.length),
+    ...runStats(traces, unfinished, responses.length),
   };
 }
 
@@ -225,7 +251,7 @@ async function readTraces(runId, untilDone) {
       status: `error:${err.name}`,
       ms: REQUEST_TIMEOUT_MS,
     }));
-    samples.push(r.ms);
+    if (r.status === 200) samples.push(r.ms);
     statuses.push(r.status);
     await sleep(50);
   }
@@ -253,7 +279,8 @@ if (scenario === 1) {
   const runId = await traceRun();
   let done = false;
   const reads = readTraces(runId, () => done);
-  const load = await triggerScenario().finally(() => {
+  // Reads overlap the trigger traffic only, not the settle polling after it.
+  const load = await triggerScenario(() => {
     done = true;
   });
   summary = { trace_run_id: runId, ...(await reads), background: load };

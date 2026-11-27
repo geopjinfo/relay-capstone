@@ -25,9 +25,20 @@ if (refs.size === 0) {
 
 let total = 0;
 for (const ref of refs) {
-  // Vite writes root-relative paths; an external URL would not be in the bundle at all.
+  // Vite writes root-relative paths under its `base` (/console/), so drop leading segments
+  // until the path names a file in dist; an external URL isn't in the bundle at all.
   if (/^[a-z]+:\/\//i.test(ref)) continue;
-  const bytes = gzipSync(readFileSync(new URL(ref.replace(/^\//, ''), dist))).length;
+  const parts = ref.replace(/^\//, '').split('/');
+  let file;
+  for (let i = 0; i < parts.length && file === undefined; i++) {
+    const candidate = new URL(parts.slice(i).join('/'), dist);
+    if (existsSync(candidate)) file = candidate;
+  }
+  if (file === undefined) {
+    console.error(`check:bundle: ${ref} from index.html is not in apps/console/dist`);
+    process.exit(2);
+  }
+  const bytes = gzipSync(readFileSync(file)).length;
   total += bytes;
   console.log(`${(bytes / 1024).toFixed(1).padStart(8)} KB  ${ref}`);
 }
