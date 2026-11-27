@@ -277,8 +277,56 @@ describe('approval repository', () => {
       atFour: await r.approvals.latestGateBefore(lease.runId, 4),
       atOne: await r.approvals.latestGateBefore(lease.runId, 1),
     }));
-    expect(gates.atTwo).toMatchObject({ id: first.approvalId, stepSeq: 1, status: 'approved' });
+    expect(gates.atTwo).toEqual({
+      id: first.approvalId,
+      runId: lease.runId,
+      nodeId: 'gate',
+      stepSeq: 1,
+      status: 'approved',
+    });
     expect(gates.atFour).toMatchObject({ id: second.approvalId, stepSeq: 3, status: 'pending' });
     expect(gates.atOne).toBeNull();
+  });
+  it('REQ-017: the latest sensitive step before a seq tells the gate its approval was already used', async () => {
+    const lease = await claimedRun();
+    const first = await pause(lease, 1);
+    await decide(first.approvalId, 'approved');
+    const again = await claim(lease.runId);
+    await uow.transaction(async (r) => {
+      await r.jobs.fence(again);
+      await r.steps.write(again, {
+        stepSeq: 1,
+        nodeId: 'gate',
+        nodeType: 'approval',
+        status: 'succeeded',
+        attempt: 1,
+      });
+      await r.steps.write(again, {
+        stepSeq: 2,
+        nodeId: 'refund',
+        nodeType: 'order_action',
+        status: 'succeeded',
+        attempt: 1,
+      });
+      await r.steps.write(again, {
+        stepSeq: 3,
+        nodeId: 'note',
+        nodeType: 'notify',
+        status: 'succeeded',
+        attempt: 1,
+      });
+      return { ok: true };
+    });
+    const read = (before: number, types: readonly string[]) =>
+      uow
+        .transaction(async (r) => ({
+          ok: true,
+          v: await r.steps.latestSensitiveStepBefore(lease.runId, before, types),
+        }))
+        .then((x) => x.v);
+    // A loop back to the refund at step 4: the gate at 1 was already spent by the refund at 2.
+    expect(await read(4, ['order_action'])).toBe(2);
+    expect(await read(2, ['order_action'])).toBeNull();
+    expect(await read(4, [])).toBeNull();
   });
 });
