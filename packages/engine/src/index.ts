@@ -27,3 +27,10 @@ export {
   type WorkflowDefinition,
 } from './definition/definition.js';
 export { loadSeedWorkflows } from './definition/seed-workflows.js';
+export {
+  renderTemplate,
+  resolveParams,
+  type ResolveResult,
+  type TemplateError,
+  type TemplateScope,
+} from './templates/resolve.js';

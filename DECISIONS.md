@@ -224,3 +224,14 @@ D-013 to D-015, D-019 and D-025 to D-036 are drafts still waiting on a decision.
   - `loadSeedWorkflows` parses `seed_workflows.json` into definitions in file order, and throws `DomainError('seed_invalid')` on a bad shape or a repeated id. Publishing the seeds through validation is the seed loader's job (T-DB-02).
 - **Why:** every seed carries `limits.max_steps` and the step cap needs it (D-009), and the contract lists `limits` in the definition shape. A lossless parse means the stored snapshot is exactly what the author sent.
 - **Trade-off:** a client must always send `limits.max_steps`; there's no default cap at this layer. The engine-wide ceiling (SAD section 17) still bounds a huge value.
+
+## D-055 Template rendering details
+- **Date:** 2026-11-27
+- **Decision:** `renderTemplate` and `resolveParams` in `packages/engine/src/templates` follow D-008 and SAD section 6, and settle what those left open:
+  - A template is `{{ path }}`, with optional spaces inside the braces. A path is dot-separated segments with no spaces, brackets or braces; anything else (`{{a + b}}`, `{{a["b"]}}`, `{{}}`) fails the step with `template_unresolved`, the same code as a missing path, because it's an expression D-008 rules out.
+  - Each segment must be an own data property of the current value (`Object.getOwnPropertyDescriptor`), so inherited names never resolve and a getter is never run. An array index (`items.0`) is an own key and resolves; so does an array's `length`.
+  - A resolved object, array or `null` renders as `JSON.stringify` of the value. Closes the SAD section 17 row "Rendering a resolved object, array or `null` inside a template".
+  - The error names the path and the first segment that had no value, and the param it was in. It never includes the values, so a payload doesn't leak into `steps.error`.
+  - Resolved object params are rebuilt with `Object.fromEntries`, so a `__proto__` key in an `http_request` body stays an own data key.
+- **Why:** the pack says values are "interpolated into strings" (`pack/docs/IMPLEMENTATION_GUIDE.md:119`), and an AI prompt over a whole upstream body (`nl_012`'s metrics summary) is a real use. Failing on objects would block it with no safety gain: rendering is one pass, so JSON text from a payload is never scanned again. Treating bad syntax as unresolvable keeps one code and fails loudly instead of leaving `{{...}}` in a message.
+- **Trade-off:** a large object becomes a large string. That's bounded by the upstream response cap (1 MiB, REQ-076) and the inbound body limit.
