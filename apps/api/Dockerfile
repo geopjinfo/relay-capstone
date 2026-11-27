@@ -24,6 +24,10 @@ ENV NODE_ENV=production
 WORKDIR /relay/apps/api
 # Root owns the files, so the node user can read but never change them.
 COPY --from=build /out/apps/api ./
+# dist/main.js reads ../../../pack/data (the catalog), so the pack sits where it does in the repo.
+COPY --from=build /src/pack/data /relay/pack/data
+# Inside a container the api must listen beyond loopback; compose publishes it on 127.0.0.1.
+ENV RELAY_API_HOST=0.0.0.0
 USER node
 EXPOSE 8080
 # Liveness only; compose waits on /ready instead (SAD 13.1.6).

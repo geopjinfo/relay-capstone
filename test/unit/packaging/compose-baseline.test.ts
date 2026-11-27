@@ -85,9 +85,15 @@ describe('compose baseline', () => {
     }
   });
 
-  it('REQ-091: the mocks have healthchecks against their own /health', () => {
+  it('REQ-091: the mocks have healthchecks against their own port and /health', () => {
     for (const name of ['mock-world', 'mock-llm']) {
-      expect(config.services[name]?.healthcheck.join(' '), name).toContain('/health');
+      const service = config.services[name];
+      const command = list(service?.raw.command).map(String);
+      const port = command[command.indexOf('--port') + 1];
+      expect(port, name).toMatch(/^\d+$/);
+      expect(service?.healthcheck.join(' '), name).toContain(
+        `http://127.0.0.1:${String(port)}/health`,
+      );
     }
   });
 });

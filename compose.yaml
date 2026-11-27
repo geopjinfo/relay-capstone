@@ -1,5 +1,5 @@
 # Core services run by default. Add-ons need `--profile addons`.
-# Ports publish on 127.0.0.1 only, and every image is pinned by tag and digest (REQ-091, D-172).
+# Ports publish on 127.0.0.1 only, and every image is pinned by tag and digest (REQ-091, D-173).
 name: relay
 
 x-logging: &logging # Docker's json-file driver never rotates by default; cap each service at 30 MB.

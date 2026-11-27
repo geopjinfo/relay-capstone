@@ -46,7 +46,15 @@ describe('.dockerignore', () => {
   const ignored = instructions(read('.dockerignore'));
 
   it('REQ-091: keeps .env, installed modules, build output and tests out of the context', () => {
-    for (const entry of ['.env', '.env.*', '**/node_modules', '**/dist', '.git', 'test', '**/test'])
+    for (const entry of [
+      '**/.env',
+      '**/.env.*',
+      '**/node_modules',
+      '**/dist',
+      '.git',
+      'test',
+      '**/test',
+    ])
       expect(ignored).toContain(entry);
   });
 });

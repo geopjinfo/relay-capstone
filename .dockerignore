@@ -6,9 +6,14 @@
 **/*.tsbuildinfo
 .git
 .github
-.env
-.env.*
+**/.env
+**/.env.*
 !.env.example
+**/*.db
+**/*.sqlite
+.pnpm-store
+.vscode
+.idea
 docs
 specs
 examples
