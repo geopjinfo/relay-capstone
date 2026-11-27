@@ -34,12 +34,35 @@ Procedure: [PLAYBOOK.md section 4](PLAYBOOK.md#kill--9-drill-req-008-req-009-req
 
 | Run | Stack | Where the worker was killed | Exit code | Duplicates | Replays absorbed | Time to resume |
 |---|---|---|---|---|---|---|
-| Delay kill | TODO: live compose (`docker kill`) or test harness | TODO(REQ-009): during the 20 s delay of `wf_slow_fulfillment` | TODO | TODO | TODO | TODO |
-| Second crash window, N = 1, 2, 3 | TODO | TODO(REQ-086): right after the Nth side-effect call returned, before its checkpoint | TODO | TODO | TODO | TODO |
+| Delay kill | Test harness: product worker processes, pack mock world on 9210, Postgres 16 (`test/e2e/mock-world-drills.e2e.test.ts`). TODO: live compose (`docker kill`) | During the 20 s delay of `wf_slow_fulfillment` (`pack_delay` waiting) | 0 | 0 | 0 | At `resume_at`: the parked job holds no lease, so no reclaim |
+| Second crash window, N = 1 (confirmation email) | Test harness, as above, with `test/harness/crash-after-call-worker.ts` | Right after call 1 returned, before its checkpoint | 0 | 0 | 1 | One lease TTL (5 s in the drill), then a reclaim |
+| Second crash window, N = 2 (shipment) | As above | Right after call 2 returned | 0 | 0 | 1 | One lease TTL |
+| Second crash window, N = 3 (shipped email) | As above | Right after call 3 returned | 0 | 0 | 1 | One lease TTL |
+| Two workers, 20 runs (REQ-104) | As above, two product workers | No kill | 0 | 0 | 0 | n/a |
+
+Recorded 2026-11-27 on branch `feature/kill-drill` (local). Each run starts from `POST /admin/reset`.
 
 ```text
-TODO(REQ-009): paste duplication_check.py output for each run.
+Delay kill:
+Ledger entries checked: 3 (executed: 3, replays absorbed: 0, rejected: 0)
+  email.send: 2 executed
+  shipment.create: 1 executed
+PASS: every side effect executed exactly once.
+
+Crash after call N (same output for N = 1, 2, 3):
+Ledger entries checked: 4 (executed: 3, replays absorbed: 1, rejected: 0)
+  email.send: 2 executed
+  shipment.create: 1 executed
+PASS: every side effect executed exactly once.
+
+Two workers, 20 runs:
+Ledger entries checked: 26 (executed: 26, replays absorbed: 0, rejected: 0)
+  email.send: 23 executed
+  shipment.create: 3 executed
+PASS: every side effect executed exactly once.
 ```
+
+TODO(REQ-009): repeat the delay kill on the live compose stack with `pnpm verify:dup` once the api can trigger runs.
 
 ## 3. NL compiler eval (Good To Have)
 

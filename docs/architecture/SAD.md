@@ -1252,7 +1252,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `AI_TIMEOUT_MS` | int, positive | 15000 | no | worker; api with the compiler | default |
 | `AI_MAX_TOKENS` | int, positive | 1024, proposal (§17 "Tokens per model call"; the starting value, to be sized from the largest seed `output_schema`) | no | worker; api with the compiler | default |
 | `WORKER_ID` | string, min 1. Becomes `lease_owner` and `application_name` | `hostname:pid:random` (section 7), proposal (§17 "Worker metrics port and worker id") | no | worker | unset, so the default applies |
-| `WORKER_METRICS_PORT` | int, 1 to 65535 | 9464 ([D-121](../../DECISIONS.md)) | no | worker | 9464, not published |
+| `WORKER_METRICS_PORT` | int, 0 to 65535 (0 picks a free port, for tests) | 9464 ([D-121](../../DECISIONS.md)) | no | worker | 9464, not published |
 | `WORKER_LEASE_MS` | int, positive | 30000. Draft D-025 proposes 20000 and is pending (section 10) | no | worker | default |
 | `WORKER_HEARTBEAT_MS` | int, below `WORKER_LEASE_MS / 2` | 10000. Draft D-025 proposes 5000 and is pending | no | worker | default |
 | `WORKER_POLL_MS` | int, positive | 500 | no | worker | default |
@@ -1375,9 +1375,9 @@ The pyramid, naming and per-layer fakes are in [PLAYBOOK.md section 4](../PLAYBO
 
 **Second crash window (REQ-086).** Goal: prove the window the key scheme exists for, where a side effect landed and its checkpoint didn't, not only the kill during a delay.
 
-1. `test/harness/crash-after-call-worker.ts` builds the worker with `startWorker` and wraps its `SideEffectClient`. After the Nth successful call returns (N from its command line), the wrapper sends the process `SIGKILL` before handing the result back, so the effect happened at the mock world and the result checkpoint never commits.
+1. `test/harness/crash-after-call-worker.ts` builds the product worker with `composeWorker` (`apps/worker/src/compose.ts`, which `main.ts` also uses) and wraps its `SideEffectClient`. After the Nth successful call returns (N from its command line), the wrapper sends the process `SIGKILL` before handing the result back, so the effect happened at the mock world and the result checkpoint never commits.
 2. It's a separate entrypoint under `test/`. It isn't built into any image and no env var or config value selects it, so the "no test-only switches in production config" rule holds.
-3. `test/e2e/crash-after-call.test.ts` loops N over each side effect of `wf_slow_fulfillment` (confirmation email, shipment, shipped email): reset the mock world, trigger with the `pay_201` input, let the crash worker die, start a normal worker, wait for `succeeded`.
+3. `test/e2e/mock-world-drills.e2e.test.ts` loops N over each side effect of `wf_slow_fulfillment` (confirmation email, shipment, shipped email): reset the mock world, trigger with the `pay_201` input, let the crash worker die, start a normal worker, wait for `succeeded`.
 4. After each run it executes `duplication_check.py` and asserts exit 0, no missing-key warnings, and replays absorbed greater than 0, because the re-sent key must hit the receiver's cache.
 5. A companion test pauses worker A past its TTL with a held promise, lets B reclaim, then releases A and asserts its checkpoint touches zero rows (the two-worker sequence in section 10).
 
@@ -2072,11 +2072,11 @@ Rows a grader's run depends on. Most have a lean and a design. Editing a publish
 
 | Decision | Options | Lean | Decide by | Status | Graded |
 |---|---|---|---|---|---|
-| Status for triggering a draft | 400 or 409 | 409 `workflow_not_published` | Trigger work | proposed | yes |
-| Wrong vs missing webhook secret | 401 for both, or 401 missing / 403 wrong | 401 missing, 403 wrong, distinct codes | Webhook work | proposed | yes |
+| Status for triggering a draft | 400 or 409 | Decided: 409 `workflow_not_published`, after the secret check on webhooks | Trigger work | decided ([D-094](../../DECISIONS.md)) | yes |
+| Wrong vs missing webhook secret | 401 for both, or 401 missing / 403 wrong | Decided: 401 `webhook_secret_missing`, 403 `webhook_secret_invalid` | Webhook work | decided ([D-094](../../DECISIONS.md)) | yes |
 | Invalid definition | 400 or 422 | Decided: 422 with the validator's code; a body that fails the shape parse is 400 `invalid_request` | Publish work | decided ([D-051](../../DECISIONS.md)) | yes |
 | Editing a published workflow | REQ-002 says published can't be updated, but the EG snapshot check edits and republishes during a paused run | Decided: `PUT` on a published workflow replaces the definition and moves it back to `draft`; REQ-004 is tested with it. This also allows webhook secret rotation (13.1.7) | Publish work | decided ([D-024](../../DECISIONS.md)) | yes |
-| Who ends a rejected run | api directly (section 9d) or worker on next claim | api directly | Approvals work | proposed | yes |
+| Who ends a rejected run | api directly (section 9d) or worker on next claim | Decided: api directly, in the decision transaction | Approvals work | decided ([D-130](../../DECISIONS.md)) | yes |
 | Seed URLs hard-code `localhost:9210` | Loopback forwarder in the worker container, shared network namespace, host networking, worker on host, or a documented rewrite to `MOCK_WORLD_URL` | Decided: a loopback forwarder in the worker container (13 deployment view) | Before api/worker go in compose | decided ([D-016](../../DECISIONS.md)) | yes |
 | `.env.example` AI defaults | `AI_MODEL=mock-model` gets a 404 (the mock serves only `alpha-small` / `alpha-large`), and the empty `AI_API_KEY` gets a 401 | Decided: `AI_MODEL=alpha-small` and a non-empty placeholder key (`mock-key`) | Scaffolding PR | decided ([D-017](../../DECISIONS.md)) | yes |
 | Test harness | How e2e and adversarial tests start the system (section 13) | Decided: in-process api and worker with an injected fake provider | Scaffolding PR | decided ([D-018](../../DECISIONS.md)) | yes |
@@ -2130,7 +2130,7 @@ Not graded. Each has a lean or is waiting on George.
 | Client-side database timeouts | Rely on `statement_timeout` only, or also node-postgres `query_timeout` and `connectionTimeoutMillis` on both pools | Set both: `query_timeout` 6 s and `connectionTimeoutMillis` 2 s; on the api either maps to 503 `database_unavailable`, so a paused Postgres gives a 503, not a hang (13.1.2, REQ-074) | `packages/db` | proposed | - |
 | Heartbeat during a checkpoint | Let a heartbeat queue behind its run's checkpoint, or serialise them per run | Serialise per run, and ignore a 0-row heartbeat for a job the runner already released (13.1.2) | Worker work | proposed | - |
 | Ambient log context | Child loggers only, or also an ALS store read by a pino `mixin` | Child loggers as the main path, ALS mixin for code that isn't handed one; never for correctness state (13.1.1) | Worker and api scaffolding | decided ([D-120](../../DECISIONS.md)) | - |
-| Repeat cancel on a leased run | 202 again keeping the first `cancel_requested_at`, or 409 | 202 again, first timestamp kept with `coalesce` (13.1.3) | Cancel work | proposed | - |
+| Repeat cancel on a leased run | 202 again keeping the first `cancel_requested_at`, or 409 | Decided: 202 again, first timestamp kept with `coalesce` (13.1.3) | Cancel work | decided ([D-131](../../DECISIONS.md)) | - |
 | Worker concurrency and pool size | New env vars `WORKER_CONCURRENCY` and `DATABASE_POOL_MAX`, or fixed constants | Env vars: concurrency default 1, worker pool `concurrency + 1` (13.1.5); add to `.env.example` | Worker work | proposed | - |
 | Drain deadline | New `WORKER_DRAIN_MS` and a compose `stop_grace_period`, or Docker's 10 s default | Decided: `WORKER_DRAIN_MS` 30 s; at the deadline, abort, commit nothing, release due now; the worker's compose service gets `stop_grace_period: 40s` when it joins compose (13.1.4) | Worker work, before api/worker go in compose | decided ([D-072](../../DECISIONS.md)) | - |
 | LISTEN/NOTIFY wake-up | Polling only, or `NOTIFY` on trigger, approve and release with polling as the fallback | Polling only for v1.0; revisit if `relay_step_schedule_to_start_seconds` shows the 500 ms poll matters (13.1.4) | After v1.0 | proposed | - |

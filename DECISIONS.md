@@ -495,6 +495,23 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** REQ-014 says tokens spent on a failed or repaired call still count. REQ-051 needs `replayed: true` per attempt in the trace. A retry rewrites the same row and its `error`, so without appending, the trace would lose every attempt but the last. Adding per attempt, never the row's total, means a retry never double-counts the run total.
 - **Trade-off:** `attempts` grows by one record per call, or two per `ai` attempt with a repair. The cap is `HTTP_MAX_RETRIES + 1` attempts per step, so the row stays small.
 
+## D-190 Mock world drills: one e2e file, a shared composition root, a crash worker chosen on its command line
+- **Date:** 2026-11-27
+- **Decision:**
+  - The delay kill (REQ-009), the crash-after-call drill for N = 1, 2, 3 (REQ-086) and the two-worker 20-run test (REQ-104) live in one file, `test/e2e/mock-world-drills.e2e.test.ts`, run in order against one mock world process. `wf_slow_fulfillment` hardcodes `http://localhost:9210/shipments`, so only one mock world can serve it at a time, and Vitest runs files in parallel. The pack's workflow stays unchanged.
+  - `apps/worker/src/compose.ts` builds the worker's object graph once (`composeWorker`). `main.ts` is config, `composeWorker`, signals. Its one option, `wrapClient`, is used only by `test/harness/crash-after-call-worker.ts`, which takes N as its first argument. No env var or config value selects the crash behaviour (REQ-086, SAD 13).
+  - The crash worker writes its "crashing after call" line with a blocking `writeSync` before `SIGKILL`. pino's default stdout stream writes asynchronously, so a pino line written just before the kill can be lost, and the drill then waits on a line that never comes.
+  - The port is the lock between runs on one machine: `startMockWorld` starts python and owns the world only once its own child prints the banner `mock_world.py` prints after binding; on `Address already in use` it retries each second for up to 5 minutes. Bind is atomic and a dead run leaves no lock file behind. A health check alone can't prove ownership, since another run's server answers it too.
+  - Each drill resets the mock world and marks earlier jobs done, since the crash worker counts every call it makes and `duplication_check.py` groups by action and payload.
+- **Why:** the drills must use the pack's own workflow and the product worker, not a copy. A shared composition root means the crash drill differs from production only in the wrapped client.
+- **Trade-off:** the file takes about two minutes and runs serially. Moving the shipment URL to a template would let drills run on any port, but it would change the pack's seed.
+
+## D-191 The worker's runner is a lint layer
+- **Date:** 2026-11-27
+- **Decision:** `eslint.config.js` gets a `runner` row in `LAYERS`, so `apps/*/src/runner/**` may not import `@relay/db` (values or types), `@relay/clients`, pg, kysely, undici or fastify. It may import `services/` only with `import type`, and may not import the composition root (`compose.ts`, `worker.ts`, `main.ts`), which would be a way around the ban. The runner already met this rule, so no source changes. `test/unit/tooling/lint-boundaries.test.ts` pins the rejects (db values and types, clients, pg, services by value, compose, and the base nl-compiler ban carried into the layer) and two allows. CODING_STANDARDS §4 gets the table row.
+- **Why:** CODING_STANDARDS §1.2 gives `src/runner/` the controller role: it drives the lease and step services that `compose.ts` builds. D-071 left the "no db import in the runner" rule to review until this config change. The runner now tells database failures apart through `DatabaseFailureError` from `@relay/engine`, so it has no reason to reach `packages/db`. D-071's condition, approval of this config change, is met under George's autonomous-mode instruction (2026-11-27 09:01, decide and log), since this is lint config, not CI, a dependency or a version bump.
+- **Trade-off:** none beyond the usual rule that a new runner need goes through a service or an engine type.
+
 ## D-090 Wire contract: snake_case schemas in `packages/contract`, mirrored from the engine
 - **Date:** 2026-11-27
 - **Decision:**
@@ -530,6 +547,66 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** liveness must not flap when Postgres blips, or a restart loop follows; readiness tells a load balancer to stop sending traffic while the database is gone. `fastify.close()` runs in the same tick as the flag, so a new connection after SIGTERM is refused and only a client on an open keep-alive socket sees 503 `draining`; that meets REQ-073. A pre-close delay (an orchestrator's preStop window) would need its own D-entry and must fit inside `API_DRAIN_MS`. 1 s keeps `/ready` inside any common probe timeout.
 - **Trade-off:** pg can't cancel a query, so a ping slower than the deadline keeps its connection until the pool's `query_timeout` (6 s) ends it. Because later probes reuse that query, `/ready` keeps answering `database_unavailable` from it until it settles, which is the right answer for a database that slow, and it costs one connection, not one per probe.
 
+## D-093 Workflow routes on the api
+- **Date:** 2026-11-27
+- **Decision:**
+  - `GET /workflows`, `GET /workflows/{workflowId}`, `POST /workflows` (201), `PUT /workflows/{workflowId}` and `POST /workflows/{workflowId}/publish` sit behind the Bearer token, in the routes, controller, service and repository layers of CODING_STANDARDS.
+  - Create and update check only the definition's shape (the contract's strict `WorkflowDefinition`, 400 `invalid_request` with details). The catalog and graph rules run at publish, which answers 422 with the first error's code and every error in `details`, or 200 with any `warnings`. A draft can be saved half-built; only a published workflow can run.
+  - A taken id on create is 409 `workflow_already_exists`. A `PUT` whose body id differs from the path id is 400 `invalid_request` with `details` path `body.id`. A definition that changed between validation and publish (the repository's `changed`, D-064) is 409 `workflow_changed`, and the caller publishes again.
+  - Every workflow response sets `trigger.secret` to `[Redacted]` (`redactDefinition`), and the contract's `RedactedDefinition` makes the serializer refuse anything else.
+  - `wiring.ts` builds the unit of work, services and route registrars once, so `main.ts` and the integration test harness run the same graph.
+  - The api's JSON parser refuses a body with U+0000 in any key or string as 400 `invalid_request`, for every route. Postgres text and jsonb can't store it (22P05, 22021), so it would otherwise pass every schema and fail the insert as a 500. A `%00` anywhere in the raw URL is refused the same way by an `onRequest` hook that runs before routing and auth, since a decoded path param would hit the same Postgres error. The body check walks with an explicit stack, and the logger also redacts `err.where`, where Postgres echoes part of the offending JSON.
+- **Why:** API_CONTRACT section 4 has publish as the step that checks a definition, and the console's editor saves drafts as it goes. Validating in the same transaction as the publish, with the stored-definition guard, means a concurrent edit can't publish a definition that was never validated. Redacting in the response schema as well as the mapper means a missed call fails a test instead of leaking a secret.
+- **Trade-off:** a draft can hold a definition that will never publish; the 422 at publish names every problem at once.
+
+## D-094 Webhook and manual triggers on the api
+- **Date:** 2026-11-27
+- **Decision:**
+  - `POST /hooks/{workflowId}` is public and takes any JSON object as `{{trigger.body}}`. `POST /workflows/{workflowId}/trigger` sits behind the Bearer token and takes the strict `{input: {...}}`. Both answer 202 `{run_id, status: 'queued'}` after one transaction that reads the workflow, inserts the `queued` run with its definition snapshot and inserts its `ready` job (SAD 9a). Nothing executes in the handler.
+  - Webhook checks run in this order: no webhook for that id (unknown, or not a webhook trigger), 404 `not_found` with one message for both; a missing or empty `X-Relay-Secret`, 401 `webhook_secret_missing`; a wrong one, 403 `webhook_secret_invalid`, compared in constant time over sha256 of both sides; a draft, 409 `workflow_not_published`. The secret is checked before the status, so a caller without it can't learn whether a workflow is published. Error bodies never carry the sent or stored value.
+  - A manual trigger works on any published workflow, a webhook one included, since the caller holds the platform token. A draft is 409 `workflow_not_published`; that closes the SAD section 17 row "Status for triggering a draft".
+  - The run id is `run_` + a random UUID (SAD section 7). A 32-hex `trace_id` is generated at trigger time, and `trace_parent` stays null until tracing lands (SAD section 12).
+  - If the definition changes between the read and the insert (`createQueued` returns `changed`, D-064's guard), the whole transaction runs once more against the new definition. A second `changed` is 409 `workflow_changed`.
+  - The service depends on a narrow `TriggerRepositories` (get, createQueued, enqueue), which the full repository set satisfies, so the retry is unit-tested with fakes.
+- **Why:** AC section 2 asks for 401/403 on the secret and a prompt 2xx with `run_id`; REQ-005 needs two identical POSTs to make two runs, so there's no inbound dedupe (SAD 13.1.3). Retrying once keeps a trigger that raced a republish from failing the caller, and stopping at one keeps a workflow edited in a tight loop from spinning the api.
+- **Trade-off:** an unknown workflow id is still distinguishable from a known one on the public route (404 versus 401/403). The id appears in the webhook URL the caller was given anyway, and rate limiting the route needs a new dependency, so that waits for George.
+
+## D-130 Approval routes on the api
+- **Date:** 2026-11-27
+- **Decision:**
+  - `GET /approvals` (optional `?status=`, an unknown value is 400) lists approvals, each with its run's `workflow_id` from one join, capped at 200 rows: `pending` oldest first, so no waiting approval drops off the end, and other statuses newest first. `POST /approvals/{id}/approve` and `/reject` take no body (empty or `{}`; anything else is 400) and answer 200 with the approval and `run_status`. All three sit behind the Bearer token.
+  - A decision is one transaction in SAD 9d order:
+    1. Read the approval's run id (404 when there is none).
+    2. `jobs.lockForUpdate` (jobs first, D-067).
+    3. The conditional `decidePending` (zero rows: 409 `approval_already_decided`, or 404 when the id vanished).
+    4. Approve: the parked job goes `ready` with `lease_version + 1`, and the run stays `waiting_approval` until a worker's claim moves it to `running`, so `run_status` says `waiting_approval`.
+    5. Reject: the job goes `done`, the gate step and any other `waiting` or `retry_wait` row go `cancelled`, and the run goes `cancelled` with `error {code: 'approval_rejected', node_id}`, in that order. This closes the SAD section 17 row "Who ends a rejected run".
+  - A pending approval whose job isn't parked is a broken invariant, since the pause and cancel each change both in one transaction. The check runs after the conditional update, so a second click on an already approved (now `ready`) job still gets 409. Reject never ends a `ready` job, which could hold an open `dispatching` row. The service throws, so the decision rolls back and is logged as a 500, and nothing is half-decided.
+  - `decided_by` is the constant `demo-approver` while there is one demo token (AC section 4: the field must exist). A body can't set it.
+  - New api-only repository methods, additive, agreed with the db/worker thread: `ApprovalRepository.list`, `StepRepository.cancelUnleasedWaits` and `RunRepository.cancelUnleased`. `cancelUnleasedWaits` never touches a `dispatching` row, because only a re-send may close one (SAD 9h); T-API-06's cancel reuses it.
+- **Why:** AC section 4 and REQ-016 and REQ-056. Ending a rejected run in the api means no worker has to wake for a run that will never execute again, and the lock order matches the worker's checkpoint, so a cancel and a decision queue on one row instead of deadlocking. The 200-row cap keeps the plain list the contract shows while bounding a list with no status filter (SAD section 17 "List bounds").
+- **Trade-off:** history past 200 approvals isn't listable here. The runs view and its trace show every decision.
+
+## D-131 Run cancel on the api
+- **Date:** 2026-11-27
+- **Decision:**
+  - `POST /runs/{runId}/cancel` takes no body and runs one transaction. It starts with `jobs.lockForUpdate` (D-067: a plain FOR UPDATE, so it waits out a claim or checkpoint in progress), then reads the run.
+  - Answers:
+    - Unknown run: 404.
+    - Terminal run: 409 `run_already_terminal`.
+    - Any other run: `cancel_requested_at` is set, keeping the first time on a repeat, and then one of the SAD 9h rows applies:
+      - **Leased job (expired or not):** 202, and the worker ends the run at its next checkpoint.
+      - **`ready` job with an open `dispatching` row:** 202. The job is made due now, so the next claim re-sends with the stored key and then cancels. The row is never set `cancelled` without that re-send.
+      - **`ready` job with no `dispatching` row (queued, delay, retry wait, or approved but not yet claimed), or a `parked` one:** 200 with the run already `cancelled`. In that transaction:
+        - a pending approval goes `closed`;
+        - the job goes `done` with `lease_version + 1`;
+        - every `waiting` or `retry_wait` row goes `cancelled`;
+        - the run goes `cancelled` with `error.code = 'cancelled'`.
+  - The body is `{run_id, status, cancel_requested_at}`, with the run as it stands after the call. That's `cancelled` on 200, and the worker's status (for example `running`) on 202.
+  - A `done` job under a run that isn't terminal is a broken invariant. The service throws, so the transaction rolls back and is logged as a 500.
+  - Two more api-only, additive repository methods: `StepRepository.hasOpenDispatching` and `JobRepository.makeDueNow`. This closes the SAD section 17 row "Repeat cancel on a leased run".
+- **Why:** AC section 5 and REQ-020 and REQ-043. Locking the job row first serialises cancel with a claim, a checkpoint or an approval decision, so a cancel racing an approve settles on one outcome: either order ends the run `cancelled`. Setting the flag on every path leaves an audit time even when the api ends the run itself.
+- **Trade-off:** a released `dispatching` run doesn't end at once. It waits for the next claim (due immediately) because sending again is the only way to know what the call did.
 ## D-120 Log fields, request id, the ambient log context and log levels
 - **Date:** 2026-11-27
 - **Decision:**
@@ -543,8 +620,8 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 ## D-121 Metrics: internal listener, the SAD section 12 names, RED and resource metrics
 - **Date:** 2026-11-27
 - **Decision:**
-  - Closes "`/metrics` exposure": each process serves `GET /metrics` on its own `node:http` listener, unauthenticated, at `METRICS_HOST` (new, default `127.0.0.1`) and `API_METRICS_PORT` 9465 or `WORKER_METRICS_PORT` 9464. The api's public port has no `/metrics` route. When compose gains the api and worker services, it must set `METRICS_HOST=0.0.0.0` on both and publish neither port; without it a Prometheus in the compose network can't scrape them. Closes "Worker metrics port and worker id" with those ports and the existing `WORKER_ID` default.
-  - Closes "Metric names": the SAD section 12 base list, built in the worker: `relay_queue_depth{state}` (`ready`, `leased`, `parked`, read with one grouped count at scrape time), `relay_step_schedule_to_start_seconds` (from the claim, on the database clock: since `run_at`, or since the old lease expired for a reclaim), `relay_step_duration_seconds{node_type,status}` (executor time of each committed attempt; resumed waits and planner-decided results aren't observed), `relay_step_attempt_failures_total{node_type,class}`, `relay_step_retries_total{node_type}`, `relay_ai_fallbacks_total{provider}` (`x-prism-fallback: true` in the call record), `relay_lease_reclaims_total`, `relay_runs_ended_total{status}` and `relay_ai_tokens_total{kind}`. Plus `relay_runner_errors_total` for poison catches. The api has its own `relay_runs_ended_total` for the runs reject and cancel end there.
+  - Closes "`/metrics` exposure": each process serves `GET /metrics` on its own `node:http` listener, unauthenticated, at `METRICS_HOST` (new, default `127.0.0.1`) and `API_METRICS_PORT` 9465 or `WORKER_METRICS_PORT` 9464. `WORKER_METRICS_PORT=0` asks the OS for a free port; the process harness sets it so two product workers can share one test host. The api's public port has no `/metrics` route. When compose gains the api and worker services, it must set `METRICS_HOST=0.0.0.0` on both and publish neither port; without it a Prometheus in the compose network can't scrape them. Closes "Worker metrics port and worker id" with those ports and the existing `WORKER_ID` default.
+  - Closes "Metric names": the SAD section 12 base list, built in the worker: `relay_queue_depth{state}` (`ready`, `leased`, `parked`, read with one grouped count at scrape time), `relay_step_schedule_to_start_seconds` (from the claim, on the database clock: since `run_at`, or since the old lease expired for a reclaim), `relay_step_duration_seconds{node_type,status}` (executor time of each committed attempt; resumed waits and planner-decided results aren't observed), `relay_step_attempt_failures_total{node_type,class}`, `relay_step_retries_total{node_type}`, `relay_ai_fallbacks_total{provider}` (`x-prism-fallback: true` in the call record), `relay_lease_reclaims_total`, `relay_runs_ended_total{status}` and `relay_ai_tokens_total{kind}`. Plus `relay_runner_errors_total` for poison catches. The api has its own `relay_runs_ended_total{status="cancelled"}`: the cancel service counts a run it ended itself (a queued, delayed, retry-waiting or paused run) after the commit, and the approval service counts each reject. A cancel that only flags a leased run counts nothing there; the worker counts it when it ends the run.
   - Closes "API and resource metrics": `http_server_request_duration_seconds{route,method,status_code}` in the api, with `route` the Fastify route template and `unmatched` for anything no route matched; `collectDefaultMetrics()` and `relay_db_pool_connections{state}` (`total`, `idle`, `waiting`) in both.
   - Each process builds its metrics on a `Registry` of its own behind a small interface (`WorkerMetrics`, `ApiMetrics`). Services and the runner call it; repositories and the engine never do. `run_id` and other ids are never labels; the only label values a client or upstream can influence are clamped (an unknown HTTP method is `other`, a provider name that isn't a short token is `unknown`).
   - `JobRepository.claimNext` also returns `waitedMs`, and `JobRepository.depthByState()` is new. Both are plain reads; neither changes a lock or a lease.
