@@ -1,0 +1,66 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { withLogFields } from '../../../src/observability/log-context.js';
+import { createLogger, type Logger } from '../../../src/observability/logger.js';
+import { REDACTED } from '../../../src/services/redact-input.js';
+
+const SEEDS_URL = new URL('../../../../../pack/data/seed_workflows.json', import.meta.url);
+
+function capture(): { logger: Logger; raw: string[] } {
+  const raw: string[] = [];
+  const logger = createLogger(
+    { level: 'debug', workerId: 'w-1' },
+    { write: (chunk: string) => void raw.push(chunk) },
+  );
+  return { logger, raw };
+}
+
+describe('worker logger', () => {
+  it('REQ-021: seed definitions logged two levels deep at debug leak no secret', () => {
+    const { logger, raw } = capture();
+    const seeds = JSON.parse(readFileSync(SEEDS_URL, 'utf8')) as {
+      workflows: { trigger: { secret?: string } }[];
+    };
+    const secrets = seeds.workflows.flatMap((w) =>
+      w.trigger.secret === undefined ? [] : [w.trigger.secret],
+    );
+    expect(secrets.length).toBeGreaterThan(0);
+    for (const definition of seeds.workflows) {
+      logger.debug({ definition }, 'one level');
+      logger.debug({ run: { definition } }, 'two levels');
+      logger.debug({ run: { snapshot: definition } }, 'snapshot');
+    }
+    const out = raw.join('');
+    for (const secret of secrets) expect(out).not.toContain(secret);
+    expect(out).toContain(REDACTED);
+  });
+
+  it('REQ-021: the AI key, credential headers and the database password are redacted', () => {
+    const { logger, raw } = capture();
+    logger.info({
+      ai: { apiKey: 'sk-b' },
+      request: { headers: { authorization: 'Bearer tok-a', 'x-relay-secret': 'whsec-a' } },
+      database: { password: 'pw-a' },
+    });
+    const out = raw.join('');
+    for (const s of ['sk-b', 'tok-a', 'whsec-a', 'pw-a']) expect(out).not.toContain(s);
+  });
+
+  it('REQ-027: ambient fields fill in only what the logger and the call leave out', () => {
+    const { logger, raw } = capture();
+    withLogFields({ run_id: 'run_a', trace_id: 't1' }, () => {
+      withLogFields({ step_seq: 2 }, () => {
+        logger.child({ run_id: 'run_bound' }).info({ trace_id: 't-call' }, 'nested');
+      });
+      logger.info('outer');
+    });
+    logger.info('outside');
+    const [nested, outer, outside] = raw.map((r) => JSON.parse(r) as Record<string, unknown>);
+    expect(nested).toMatchObject({ run_id: 'run_bound', trace_id: 't-call', step_seq: 2 });
+    expect(raw[0]?.split('"run_id":').length).toBe(2);
+    expect(raw[0]?.split('"trace_id":').length).toBe(2);
+    expect(outer).toMatchObject({ run_id: 'run_a', trace_id: 't1' });
+    expect(outer).not.toHaveProperty('step_seq');
+    expect(outside).not.toHaveProperty('run_id');
+  });
+});

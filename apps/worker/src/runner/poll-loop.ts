@@ -7,6 +7,7 @@ import {
   type Lease,
   type RetryPolicy,
 } from '@relay/engine';
+import { withLogFields } from '../observability/log-context.js';
 import type { Logger } from '../observability/logger.js';
 import type { LeaseService } from '../services/lease-service.js';
 import { startHeartbeat } from './heartbeat.js';
@@ -90,7 +91,10 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
     let poison: { readonly err: unknown } | null = null;
     let lost = false;
     try {
-      await runHandler(lease, { signal: controller.signal, log, exclusive: heartbeat.exclusive });
+      // Lines from code that only has the root logger (the pool, the unit of work) get run_id too.
+      await withLogFields({ run_id: lease.runId }, () =>
+        runHandler(lease, { signal: controller.signal, log, exclusive: heartbeat.exclusive }),
+      );
     } catch (err) {
       if (err instanceof LeaseLostError) {
         lost = true;

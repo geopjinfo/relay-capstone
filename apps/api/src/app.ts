@@ -1,5 +1,6 @@
 import {
   fastify,
+  LogController,
   type FastifyError,
   type FastifyInstance,
   type FastifyReply,
@@ -19,7 +20,9 @@ import { DatabaseFailureError } from '@relay/engine';
 import type { ApiConfig } from './config.js';
 import { errorBody } from './controllers/http-result.js';
 import { ERROR_STATUS } from './controllers/error-map.js';
+import { withLogFields } from './observability/log-context.js';
 import type { Logger } from './observability/logger.js';
+import { REQUEST_ID_HEADER, requestIdFor } from './observability/request-id.js';
 import { createRequireToken } from './routes/auth-prehandler.js';
 import type { ServiceFailure } from './services/result.js';
 
@@ -109,6 +112,8 @@ function handleError(err: FastifyError, req: FastifyRequest, reply: FastifyReply
 export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
   const app = fastify({
     loggerInstance: deps.logger,
+    genReqId: requestIdFor,
+    logController: new LogController({ requestIdLogLabel: 'request_id' }),
     bodyLimit: BODY_LIMIT_BYTES,
     requestTimeout: REQUEST_TIMEOUT_MS,
     keepAliveTimeout: KEEP_ALIVE_TIMEOUT_MS,
@@ -118,6 +123,8 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
     // A malformed URL is answered before routing and skips setErrorHandler; keep it in the
     // contract shape, without echoing the path.
     frameworkErrors: (err, req, reply) => {
+      // Hooks don't run for these, so the id header is set here too.
+      void reply.header(REQUEST_ID_HEADER, req.id);
       if (err.code === 'FST_ERR_BAD_URL') {
         void send(reply, { code: 'invalid_request', message: 'Malformed URL' });
         return;
@@ -126,6 +133,12 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
       void send(reply, { code: 'internal_error', message: 'Internal error' });
     },
   }).withTypeProvider<ZodTypeProvider>();
+
+  // First hook, at the root, so every response carries the id, 401s and 404s included.
+  app.addHook('onRequest', (req, reply, done) => {
+    void reply.header(REQUEST_ID_HEADER, req.id);
+    withLogFields({ request_id: req.id }, done);
+  });
 
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
