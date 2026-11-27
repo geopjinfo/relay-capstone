@@ -25,7 +25,7 @@ import { withLogFields } from './observability/log-context.js';
 import type { Logger } from './observability/logger.js';
 import type { ApiMetrics } from './observability/metrics.js';
 import { REQUEST_ID_HEADER, requestIdFor } from './observability/request-id.js';
-import { endRequestSpan, startRequestSpan } from './observability/tracing.js';
+import { abortRequestSpan, endRequestSpan, startRequestSpan } from './observability/tracing.js';
 import { createRequireToken } from './routes/auth-prehandler.js';
 import type { ServiceFailure } from './services/result.js';
 
@@ -186,7 +186,15 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
   });
   app.addHook('onResponse', (req, reply, done) => {
     const span = spans.get(req);
+    spans.delete(req);
     if (span !== undefined) endRequestSpan(span, reply.statusCode);
+    done();
+  });
+  // A client that hangs up mid-request gets no onResponse; the span still ends.
+  app.addHook('onRequestAbort', (req, done) => {
+    const span = spans.get(req);
+    spans.delete(req);
+    if (span !== undefined) abortRequestSpan(span);
     done();
   });
   const { metrics } = deps;

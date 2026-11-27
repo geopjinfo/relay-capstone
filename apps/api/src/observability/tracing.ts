@@ -2,9 +2,11 @@ import { randomBytes } from 'node:crypto';
 import {
   context,
   propagation,
+  ROOT_CONTEXT,
   SpanKind,
   SpanStatusCode,
   trace,
+  type Attributes,
   type Context,
   type Span,
 } from '@opentelemetry/api';
@@ -14,21 +16,30 @@ import { NodeSDK, type NodeSDKConfiguration } from '@opentelemetry/sdk-node';
 
 const TRACER = 'relay-api';
 
+export type FlushOutcome = 'flushed' | 'failed' | 'timed_out';
+
 export interface Tracing {
-  shutdown(): Promise<void>;
+  /** Flushes and stops the SDK, within the flush timeout; never rejects. A no-op when off. */
+  shutdown(): Promise<FlushOutcome>;
 }
+
+/** Well inside the api's 8 s drain budget. */
+const FLUSH_TIMEOUT_MS = 2_000;
+const REDACTED_URL_PART = '[Redacted]';
 
 export interface TracingOptions {
   readonly enabled: boolean;
   readonly endpoint: string;
   readonly serviceName: string;
+  /** How long shutdown waits for the last export; default 2 s. */
+  readonly flushTimeoutMs?: number;
   /** Tests collect spans in memory instead of exporting over OTLP. */
   readonly spanProcessor?: NonNullable<NodeSDKConfiguration['spanProcessors']>[number];
 }
 
 /** Same rule as the worker: the SDK starts only when OTEL_ENABLED=true (SAD 12). */
 export function startTracing(options: TracingOptions): Tracing {
-  if (!options.enabled) return { shutdown: () => Promise.resolve() };
+  if (!options.enabled) return { shutdown: () => Promise.resolve('flushed') };
   const sdk = new NodeSDK({
     serviceName: options.serviceName,
     ...(options.spanProcessor === undefined
@@ -43,32 +54,77 @@ export function startTracing(options: TracingOptions): Tracing {
         '@opentelemetry/instrumentation-net': { enabled: false },
         '@opentelemetry/instrumentation-http': { enabled: false },
         '@opentelemetry/instrumentation-pino': { enabled: false },
+        '@opentelemetry/instrumentation-undici': { startSpanHook: outboundUrlAttributes },
       }),
     ],
   });
   sdk.start();
-  return { shutdown: () => sdk.shutdown() };
+  return {
+    shutdown: () => boundedFlush(sdk.shutdown(), options.flushTimeoutMs ?? FLUSH_TIMEOUT_MS),
+  };
+}
+
+/** A failed or hung export never fails or stalls the shutdown; the caller logs the outcome. */
+async function boundedFlush(flush: Promise<void>, timeoutMs: number): Promise<FlushOutcome> {
+  let timer: NodeJS.Timeout | undefined;
+  const timedOut = new Promise<FlushOutcome>((resolve) => {
+    timer = setTimeout(() => {
+      resolve('timed_out');
+    }, timeoutMs);
+    timer.unref();
+  });
+  try {
+    return await Promise.race([
+      flush.then(
+        (): FlushOutcome => 'flushed',
+        (): FlushOutcome => 'failed',
+      ),
+      timedOut,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Outbound spans keep the origin only. A path or query can hold a templated payload value or
+ * a key (an `http_request` url with `{{trigger.body.email}}`), and the undici instrumentation
+ * only redacts credentials and a few signature params (SAD 7 data governance).
+ */
+export function outboundUrlAttributes(request: { readonly origin: string }): Attributes {
+  return {
+    'url.full': request.origin,
+    'url.path': REDACTED_URL_PART,
+    'url.query': REDACTED_URL_PART,
+  };
 }
 
 /**
  * The server span of one request, named by route template. The returned context carries it, so
- * the handler's spans (run.trigger) nest under it. An incoming traceparent is honoured.
+ * the handler's spans (run.trigger) nest under it. An incoming traceparent becomes a link.
  */
 export function startRequestSpan(
   headers: Readonly<Record<string, string | string[] | undefined>>,
   method: string,
   route: string,
 ): { readonly span: Span; readonly context: Context } {
-  const parent = propagation.extract(context.active(), headers);
-  const span = trace.getTracer(TRACER).startSpan(
-    `${method} ${route}`,
-    {
-      kind: SpanKind.SERVER,
-      attributes: { 'http.request.method': method, 'http.route': route },
-    },
-    parent,
-  );
-  return { span, context: trace.setSpan(parent, span) };
+  // Linked, never parented: /hooks is public, and a caller's traceparent as parent would let it
+  // choose the run's trace_id, or switch sampling off with a -00 flag (SAD 7, 13.1.1).
+  const incoming = trace.getSpanContext(propagation.extract(ROOT_CONTEXT, headers));
+  const span = trace.getTracer(TRACER).startSpan(`${method} ${route}`, {
+    root: true,
+    kind: SpanKind.SERVER,
+    attributes: { 'http.request.method': method, 'http.route': route },
+    links:
+      incoming !== undefined && trace.isSpanContextValid(incoming) ? [{ context: incoming }] : [],
+  });
+  return { span, context: trace.setSpan(context.active(), span) };
+}
+
+/** The client closed the connection before a response was sent. */
+export function abortRequestSpan(span: Span): void {
+  span.setAttribute('relay.aborted', true);
+  span.end();
 }
 
 export function endRequestSpan(span: Span, statusCode: number): void {
@@ -93,7 +149,9 @@ export function startRunTrace(workflowId: string): RunTrace {
   const span = trace.getTracer(TRACER).startSpan('run.trigger', {
     attributes: { 'relay.workflow_id': workflowId },
   });
-  if (!span.isRecording()) {
+  // Tracing off: the no-op span has no valid context, so the id is random and nothing links.
+  // A sampled-out span still has a real context; keep it, so its claims link to the trigger.
+  if (!trace.isSpanContextValid(span.spanContext())) {
     span.end();
     return { traceId: randomBytes(16).toString('hex'), traceParent: null, end: () => undefined };
   }

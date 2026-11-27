@@ -35,11 +35,13 @@ onShutdownSignals(
   {
     stop: () => shutdown.stop(),
     close: async () => {
-      await Promise.all([shutdown.close(), metricsServer.close()]);
-      // Last, so spans from the drain are flushed.
-      await tracing.shutdown().catch((err: unknown) => {
-        logger.warn({ err }, 'trace flush failed');
-      });
+      try {
+        await Promise.all([shutdown.close(), metricsServer.close()]);
+      } finally {
+        // Last, so spans from the drain are flushed; bounded, and it never rejects.
+        const outcome = await tracing.shutdown();
+        if (outcome !== 'flushed') logger.warn({ outcome }, 'trace flush incomplete');
+      }
     },
   },
   logger,

@@ -5,6 +5,7 @@ import {
   SpanKind,
   SpanStatusCode,
   trace,
+  type Attributes,
   type Link,
   type Span,
 } from '@opentelemetry/api';
@@ -15,16 +16,24 @@ import type { AiProvider, AttemptRecord, StepResult } from '@relay/engine';
 
 const TRACER = 'relay-worker';
 
+export type FlushOutcome = 'flushed' | 'failed' | 'timed_out';
+
 export interface Tracing {
-  /** Flushes and stops the SDK; a no-op when tracing is off. */
-  shutdown(): Promise<void>;
+  /** Flushes and stops the SDK, within the flush timeout; never rejects. A no-op when off. */
+  shutdown(): Promise<FlushOutcome>;
 }
+
+/** Well inside the worker's 30 s and the api's 8 s drain budgets. */
+const FLUSH_TIMEOUT_MS = 2_000;
+const REDACTED_URL_PART = '[Redacted]';
 
 export interface TracingOptions {
   readonly enabled: boolean;
   /** OTEL_EXPORTER_OTLP_ENDPOINT, without the /v1/traces suffix. */
   readonly endpoint: string;
   readonly serviceName: string;
+  /** How long shutdown waits for the last export; default 2 s. */
+  readonly flushTimeoutMs?: number;
   /** Tests collect spans in memory instead of exporting over OTLP. */
   readonly spanProcessor?: NonNullable<NodeSDKConfiguration['spanProcessors']>[number];
 }
@@ -35,7 +44,7 @@ export interface TracingOptions {
  * so the SDK modules load either way; only start() patches anything. The sampler comes from OTEL_TRACES_SAMPLER (SAD 12).
  */
 export function startTracing(options: TracingOptions): Tracing {
-  if (!options.enabled) return { shutdown: () => Promise.resolve() };
+  if (!options.enabled) return { shutdown: () => Promise.resolve('flushed') };
   const sdk = new NodeSDK({
     serviceName: options.serviceName,
     ...(options.spanProcessor === undefined
@@ -48,12 +57,52 @@ export function startTracing(options: TracingOptions): Tracing {
         '@opentelemetry/instrumentation-fs': { enabled: false },
         '@opentelemetry/instrumentation-dns': { enabled: false },
         '@opentelemetry/instrumentation-net': { enabled: false },
+        // Inert under ESM today (D-122); off so a metrics scrape can never become a root span.
+        '@opentelemetry/instrumentation-http': { enabled: false },
         '@opentelemetry/instrumentation-pino': { enabled: false },
+        '@opentelemetry/instrumentation-undici': { startSpanHook: outboundUrlAttributes },
       }),
     ],
   });
   sdk.start();
-  return { shutdown: () => sdk.shutdown() };
+  return {
+    shutdown: () => boundedFlush(sdk.shutdown(), options.flushTimeoutMs ?? FLUSH_TIMEOUT_MS),
+  };
+}
+
+/** A failed or hung export never fails or stalls the shutdown; the caller logs the outcome. */
+async function boundedFlush(flush: Promise<void>, timeoutMs: number): Promise<FlushOutcome> {
+  let timer: NodeJS.Timeout | undefined;
+  const timedOut = new Promise<FlushOutcome>((resolve) => {
+    timer = setTimeout(() => {
+      resolve('timed_out');
+    }, timeoutMs);
+    timer.unref();
+  });
+  try {
+    return await Promise.race([
+      flush.then(
+        (): FlushOutcome => 'flushed',
+        (): FlushOutcome => 'failed',
+      ),
+      timedOut,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Outbound spans keep the origin only. A path or query can hold a templated payload value or
+ * a key (an `http_request` url with `{{trigger.body.email}}`), and the undici instrumentation
+ * only redacts credentials and a few signature params (SAD 7 data governance).
+ */
+export function outboundUrlAttributes(request: { readonly origin: string }): Attributes {
+  return {
+    'url.full': request.origin,
+    'url.path': REDACTED_URL_PART,
+    'url.query': REDACTED_URL_PART,
+  };
 }
 
 /** The span link back to the trigger, from the run's stored W3C traceparent. */
@@ -97,13 +146,16 @@ export function inAttemptSpan<T>(
   return within(span, fn);
 }
 
-/** Puts the attempt's outcome on the active `step.attempt` span: class and replay, no payload. */
-export function annotateAttempt(result: StepResult): void {
+/**
+ * Puts the attempt's outcome on the active `step.attempt` span: class and replay, no payload.
+ * A cancel read after the fence records the row as cancelled, so the span says so too.
+ */
+export function annotateAttempt(result: StepResult, cancelled = false): void {
   const span = trace.getActiveSpan();
   if (span === undefined) return;
-  span.setAttribute('relay.step_status', result.kind);
+  span.setAttribute('relay.step_status', cancelled ? 'cancelled' : result.kind);
   if (result.kind === 'failed') {
-    span.setAttribute('error.class', result.class);
+    span.setAttribute('relay.error_class', result.class);
     span.setAttribute('relay.error_code', result.error.code);
     span.setStatus({ code: SpanStatusCode.ERROR, message: result.error.code });
   }

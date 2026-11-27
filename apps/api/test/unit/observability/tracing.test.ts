@@ -2,7 +2,12 @@ import { pino } from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApi, type RouteRegistrar } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
-import { startRunTrace, startTracing, type Tracing } from '../../../src/observability/tracing.js';
+import type { NewRun, RunState, WorkflowRecord } from '@relay/db';
+import { startTracing, type Tracing } from '../../../src/observability/tracing.js';
+import {
+  createTriggerService,
+  type TriggerRepositories,
+} from '../../../src/services/trigger-service.js';
 import { spanCollector } from '../../support/span-collector.js';
 
 const TOKEN = 't'.repeat(43);
@@ -26,22 +31,76 @@ afterAll(async () => {
   await tracing.shutdown();
 });
 
-describe('api tracing', () => {
-  it('REQ-061: run.trigger nests under the request span and its traceparent is stored', async () => {
-    let stored: { traceId: string; traceParent: string | null } | undefined;
-    const routes: RouteRegistrar = (a) => {
-      a.post('/workflows/:id/trigger', () => {
-        const run = startRunTrace('wf_demo');
-        stored = { traceId: run.traceId, traceParent: run.traceParent };
-        run.end();
-        return { ok: true };
-      });
-    };
-    const app = buildApi(config, {
-      logger: pino({ level: 'silent' }),
-      platformRoutes: [routes],
-      publicRoutes: [],
+const definition = {
+  id: 'wf_demo',
+  name: 'Demo',
+  trigger: { type: 'manual' as const },
+  entry: 'n',
+  limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
+  nodes: [{ id: 'n', type: 'notify', params: {}, next: null }],
+};
+const workflow: WorkflowRecord = {
+  id: 'wf_demo',
+  name: 'Demo',
+  description: null,
+  status: 'published',
+  definition,
+  createdAt: new Date(0),
+  updatedAt: new Date(0),
+  publishedAt: new Date(0),
+};
+
+/** The real trigger service over in-memory repositories, behind the real hooks. */
+function triggerApp(created: NewRun[]) {
+  const repos: TriggerRepositories = {
+    workflows: { get: () => Promise.resolve(workflow) },
+    runs: {
+      createQueued: (run) => {
+        created.push(run);
+        const state: RunState = {
+          id: run.runId,
+          workflowId: 'wf_demo',
+          status: 'queued',
+          snapshot: definition,
+          triggerType: 'manual',
+          input: {},
+          currentNodeId: 'n',
+          stepsExecuted: 0,
+          aiTokensUsed: 0,
+          error: null,
+          cancelRequestedAt: null,
+          reclaimCount: 0,
+          traceId: run.traceId,
+          traceParent: run.traceParent,
+          createdAt: new Date(0),
+          startedAt: null,
+          finishedAt: null,
+        };
+        return Promise.resolve({ kind: 'created' as const, run: state });
+      },
+    },
+    jobs: { enqueue: () => Promise.resolve() },
+  };
+  const triggers = createTriggerService({
+    uow: { transaction: <T>(fn: (r: TriggerRepositories) => Promise<T>) => fn(repos) },
+  });
+  const routes: RouteRegistrar = (a) => {
+    a.post('/workflows/:id/trigger', async (req) => {
+      const res = await triggers.manual('wf_demo', {}, req.log);
+      return { ok: res.ok };
     });
+  };
+  return buildApi(config, {
+    logger: pino({ level: 'silent' }),
+    platformRoutes: [routes],
+    publicRoutes: [],
+  });
+}
+
+describe('api tracing', () => {
+  it('REQ-061: the trigger service stores the run.trigger trace, nested under the request span', async () => {
+    const created: NewRun[] = [];
+    const app = triggerApp(created);
     const res = await app.inject({
       method: 'POST',
       url: '/workflows/wf_demo/trigger',
@@ -50,17 +109,47 @@ describe('api tracing', () => {
     await app.close();
     expect(res.statusCode).toBe(200);
 
-    const request = collected.spans.find((s) => s.name === 'POST /workflows/:id/trigger');
-    const trigger = collected.spans.find((s) => s.name === 'run.trigger');
+    const trigger = collected.spans.find(
+      (s) => s.name === 'run.trigger' && s.spanContext().traceId === created[0]?.traceId,
+    );
+    const request = collected.spans.find(
+      (s) => s.spanContext().spanId === trigger?.parentSpanContext?.spanId,
+    );
+    expect(request?.name).toBe('POST /workflows/:id/trigger');
     expect(request?.attributes['http.response.status_code']).toBe(200);
-    expect(trigger?.parentSpanContext?.spanId).toBe(request?.spanContext().spanId);
-    expect(stored?.traceId).toBe(trigger?.spanContext().traceId);
-    expect(stored?.traceParent).toBe(
+    expect(trigger?.ended).toBe(true);
+    expect(created[0]?.traceParent).toBe(
       `00-${trigger?.spanContext().traceId ?? ''}-${trigger?.spanContext().spanId ?? ''}-01`,
     );
     // The raw path never becomes a span name or attribute.
     expect(JSON.stringify(collected.spans.map((s) => [s.name, s.attributes]))).not.toContain(
       'wf_demo/trigger',
     );
+  });
+
+  it('REQ-061: a caller traceparent, even a not-sampled one, is a link and never sets the run trace', async () => {
+    const created: NewRun[] = [];
+    const app = triggerApp(created);
+    const callerTrace = 'c'.repeat(32);
+    const res = await app.inject({
+      method: 'POST',
+      url: '/workflows/wf_demo/trigger',
+      headers: {
+        authorization: `Bearer ${TOKEN}`,
+        traceparent: `00-${callerTrace}-${'d'.repeat(16)}-00`,
+      },
+    });
+    await app.close();
+    expect(res.statusCode).toBe(200);
+    expect(created[0]?.traceId).toMatch(/^[0-9a-f]{32}$/);
+    expect(created[0]?.traceId).not.toBe(callerTrace);
+    // Still sampled and stored, so the worker's claims link back to it.
+    expect(created[0]?.traceParent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+    const request = collected.spans.find(
+      (s) =>
+        s.name === 'POST /workflows/:id/trigger' && s.spanContext().traceId === created[0]?.traceId,
+    );
+    expect(request?.parentSpanContext).toBeUndefined();
+    expect(request?.links.map((l) => l.context.traceId)).toEqual([callerTrace]);
   });
 });

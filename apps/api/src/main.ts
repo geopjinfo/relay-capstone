@@ -50,7 +50,15 @@ const shutdown = createShutdown({
   logger,
   closeServer: () => app.close(),
   // Tracing last, so the drain's spans are flushed.
-  closeResources: [() => db.destroy(), () => metricsServer.close(), () => tracing.shutdown()],
+  closeResources: [
+    () => db.destroy(),
+    () => metricsServer.close(),
+    // Bounded and never rejects: a collector that is down costs a warning, not exit 1.
+    async () => {
+      const outcome = await tracing.shutdown();
+      if (outcome !== 'flushed') logger.warn({ outcome }, 'trace flush incomplete');
+    },
+  ],
   exit: (code) => process.exit(code),
 });
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {

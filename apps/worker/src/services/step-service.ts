@@ -503,7 +503,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     } else {
       runEnded(ctx, 'failed', result.error.code);
     }
-    annotateAttempt(result);
+    annotateAttempt(result, res.cancelled);
     recordMetrics(deps.metrics, planned.nodeType, result, elapsedMs, {
       retried: retryDelayMs !== null && !res.cancelled,
     });
