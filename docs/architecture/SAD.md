@@ -1533,12 +1533,12 @@ Most of this is designed elsewhere. This table links it instead of repeating it.
 
 Not designed yet: the api's own server timeouts. Proposal (section 17): set Fastify's request and keep-alive timeouts explicitly in `app.ts` instead of relying on defaults. Values not decided.
 
-**Graceful SIGTERM drain (planned, REQ-066).** Goal: a planned restart loses no work and isn't counted as a reclaim.
+**Graceful SIGTERM drain (REQ-066, [D-072](../../DECISIONS.md)).** Goal: a planned restart loses no work and isn't counted as a reclaim.
 
 1. On SIGTERM or SIGINT, `runner/shutdown.ts` stops the poll loop. No new claims.
 2. The in-flight attempt runs to the end and commits its result checkpoint, up to a drain deadline (proposal: `WORKER_DRAIN_MS`, section 17).
 3. At the deadline, the runner aborts each run's `AbortController` and commits nothing for the aborted attempt.
-4. For every lease still held, `JobRepository.release(lease, now())` (fenced) sets the job `ready`, and the heartbeat stops.
+4. For every lease still held, the heartbeat stops and then `JobRepository.release(lease, 0)` sets the job `ready`, due now. The release is lease-guarded (`state = 'leased' AND lease_version`) but takes no fence, so `jobs.last_error` is kept.
 5. The worker closes its metrics listener, ends the pg pool, shuts down the OTel SDK (which flushes spans) and exits 0.
 
 Edge cases:
@@ -2130,7 +2130,7 @@ Not graded. Each has a lean or is waiting on George.
 | Ambient log context | Child loggers only, or also an ALS store read by a pino `mixin` | Child loggers as the main path, ALS mixin for code that isn't handed one; never for correctness state (13.1.1) | Worker and api scaffolding | proposed | - |
 | Repeat cancel on a leased run | 202 again keeping the first `cancel_requested_at`, or 409 | 202 again, first timestamp kept with `coalesce` (13.1.3) | Cancel work | proposed | - |
 | Worker concurrency and pool size | New env vars `WORKER_CONCURRENCY` and `DATABASE_POOL_MAX`, or fixed constants | Env vars: concurrency default 1, worker pool `concurrency + 1` (13.1.5); add to `.env.example` | Worker work | proposed | - |
-| Drain deadline | New `WORKER_DRAIN_MS` and a compose `stop_grace_period`, or Docker's 10 s default | Env var, with `stop_grace_period` above it, so an `ai` attempt with its repair can finish (13.1.4) | Worker work, before api/worker go in compose | proposed | - |
+| Drain deadline | New `WORKER_DRAIN_MS` and a compose `stop_grace_period`, or Docker's 10 s default | Decided: `WORKER_DRAIN_MS` 30 s; at the deadline, abort, commit nothing, release due now; the worker's compose service gets `stop_grace_period: 40s` when it joins compose (13.1.4) | Worker work, before api/worker go in compose | decided ([D-072](../../DECISIONS.md)) | - |
 | LISTEN/NOTIFY wake-up | Polling only, or `NOTIFY` on trigger, approve and release with polling as the fallback | Polling only for v1.0; revisit if `relay_step_schedule_to_start_seconds` shows the 500 ms poll matters (13.1.4) | After v1.0 | proposed | - |
 | Run and step retention | Keep everything, or purge terminal runs older than N days in batches | Keep for v1.0; a purge command later, N not decided (section 7, 13.1.5). Related to "Prompt and response retention" | After v1.0 | proposed | - |
 | List bounds | No cap, or a hard maximum page size on `GET /runs` | Maximum 200, a 400 above it; `GET /approvals?status=pending` stays a plain list (13.1.5, REQ-077) | Runs API work | proposed | - |
@@ -2143,7 +2143,7 @@ Not graded. Each has a lean or is waiting on George.
 | Unknown keys in node `params` | Ignore them, or reject at publish with a distinct `error.code` | Decided: reject with `unknown_param`. The definition envelope and node objects are strict too ([CODING_STANDARDS.md section 7](../CODING_STANDARDS.md#7-validation)) | Publish work | decided ([D-052](../../DECISIONS.md)) | - |
 | Branded ids | Plain `string` ids, or branded `RunId`, `WorkflowId`, `ApprovalId` types | Branded, type-only, so the wire format doesn't change ([CODING_STANDARDS.md section 5](../CODING_STANDARDS.md#5-typescript)) | Scaffolding PR | proposed | - |
 | Quality targets | The SLOs and budgets in section 2, or no numeric targets | Adopt section 2's numbers; confirm with the first load test and drills (REQ-087, REQ-088) | Before v1.0 | proposed | - |
-| Poison-run handling | Let the lease lapse and reclaim, or catch, release with backoff and count toward the reclaim cap | Decided: catch and release (9g), `jobs.last_error`, exit code stays `max_reclaims_exceeded` with the last error in the message (REQ-072); the engine gives the backoff and the error text | Worker work | decided ([D-082](../../DECISIONS.md), [D-068](../../DECISIONS.md)) | - |
+| Poison-run handling | Let the lease lapse and reclaim, or catch, release with backoff and count toward the reclaim cap | Decided: catch and release (9g), `jobs.last_error`, exit code stays `max_reclaims_exceeded` with the last error in the message (REQ-072); the engine gives the backoff and the error text | Worker work | decided ([D-082](../../DECISIONS.md), [D-068](../../DECISIONS.md), [D-071](../../DECISIONS.md)) | - |
 | Api graceful shutdown | Fastify defaults, or an explicit drain with `API_DRAIN_MS` | 8 s drain under Docker's 10 s grace; `/ready` returns 503 `draining` from the start of the drain, before `fastify.close()` (13.1.4, REQ-073) | Api scaffolding | proposed | - |
 | Tokens per model call | No `max_tokens`, or `AI_MAX_TOKENS` on every call | Decided: every call, `AI_MAX_TOKENS=1024`, about eight times the largest seed answer (section 6, REQ-075) | AI node work | decided ([D-085](../../DECISIONS.md)) | - |
 | Upstream response cap | None, truncate, or fail the step | Decided: fail with `response_too_large`, permanent, 1 MiB, checked on `content-length` and while streaming; never truncate (section 6, REQ-076) | Client work | decided ([D-086](../../DECISIONS.md)) | - |

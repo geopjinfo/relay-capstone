@@ -32,13 +32,25 @@ export interface PollLoopDeps {
 export interface PollLoop {
   /** How many runs this worker holds right now. */
   active(): number;
-  /** Stops claiming, aborts every held run and waits for their handlers to settle. */
-  stop(): Promise<void>;
+  /**
+   * Stops claiming and lets held runs finish for up to `drainMs` (REQ-066). At the deadline it
+   * aborts the rest, which commit nothing and hand their lease back due now. Resolves once every
+   * handler and release has settled. The default, 0, aborts at once: held runs still release.
+   */
+  stop(drainMs?: number): Promise<void>;
 }
 
 const DEFAULT_MAX_BACKOFF_MS = 5_000;
 // jobs.last_error and runs.error stay readable, whatever the thrown message holds.
 const MAX_ERROR_MESSAGE = 500;
+
+/** The abort reason at the drain deadline: the run's lease is handed back, not lost. */
+export class DrainDeadlineError extends Error {
+  override readonly name = 'DrainDeadlineError';
+  constructor() {
+    super('drain deadline reached');
+  }
+}
 
 function errorSummary(err: unknown): { type: string; message: string } {
   return err instanceof Error
@@ -76,10 +88,12 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
       log,
     });
     let poison: { readonly err: unknown } | null = null;
+    let lost = false;
     try {
       await runHandler(lease, { signal: controller.signal, log, exclusive: heartbeat.exclusive });
     } catch (err) {
       if (err instanceof LeaseLostError) {
+        lost = true;
         log.warn({ err }, 'lease lost');
       } else if (controller.signal.aborted) {
         // Stop or a lost lease aborted the run first; the error is that abort unwinding.
@@ -96,6 +110,22 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
     }
     // After the heartbeat stopped, so no beat races the release and reads as a lost lease.
     if (poison !== null) await releasePoisoned(lease, poison.err, log);
+    // The first abort's reason sticks, so this is true only if the drain cut the handler short.
+    else if (controller.signal.reason instanceof DrainDeadlineError && !lost) {
+      await releaseOnDrain(lease, log);
+    }
+  }
+
+  /** SAD 13.1.4 step 4: due now, lease cleared, no reclaim counted; 0 rows means already gone. */
+  async function releaseOnDrain(lease: Lease, log: Logger): Promise<void> {
+    try {
+      await leases.release(lease, 0);
+      log.info('run released on drain');
+    } catch (err) {
+      // A final checkpoint committed as the deadline hit: nothing left to hand back.
+      if (err instanceof LeaseLostError) return;
+      log.warn({ err }, 'release on drain failed; the lease will lapse');
+    }
   }
 
   /** The poison-run rule (SAD 9g, REQ-072): one error log, one fenced release with backoff. */
@@ -183,10 +213,20 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
 
   return {
     active: () => held.size,
-    async stop() {
+    async stop(drainMs = 0) {
       stopping.abort();
       await loop;
-      for (const h of held.values()) h.controller.abort();
+      const settled = Promise.all([...held.values()].map((h) => h.done));
+      const deadline = new AbortController();
+      const timedOut = await Promise.race([
+        settled.then(() => false),
+        sleep(drainMs, true, { signal: deadline.signal }),
+      ]);
+      deadline.abort();
+      if (timedOut) {
+        logger.warn({ held: held.size, drain_ms: drainMs }, 'drain deadline reached');
+        for (const h of held.values()) h.controller.abort(new DrainDeadlineError());
+      }
       await Promise.all([...held.values()].map((h) => h.done));
     },
   };
