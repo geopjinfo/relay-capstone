@@ -54,7 +54,10 @@ export function startTracing(options: TracingOptions): Tracing {
         '@opentelemetry/instrumentation-net': { enabled: false },
         '@opentelemetry/instrumentation-http': { enabled: false },
         '@opentelemetry/instrumentation-pino': { enabled: false },
-        '@opentelemetry/instrumentation-undici': { startSpanHook: outboundUrlAttributes },
+        '@opentelemetry/instrumentation-undici': {
+          startSpanHook: outboundUrlAttributes,
+          requestHook: classOnlyErrors,
+        },
       }),
     ],
   });
@@ -84,6 +87,20 @@ async function boundedFlush(flush: Promise<void>, timeoutMs: number): Promise<Fl
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Undici records a failed call's exception (message and stack) and puts the message in the
+ * status; either can quote a host, a path or an abort reason. Keep the error code only, as our
+ * own spans do (SAD 7 data governance).
+ */
+export function classOnlyErrors(span: Span): void {
+  const setStatus = span.setStatus.bind(span);
+  span.recordException = (exception) => {
+    const name = typeof exception === 'object' && 'name' in exception ? exception.name : undefined;
+    span.setAttribute('error.type', typeof name === 'string' ? name : 'Error');
+  };
+  span.setStatus = (status) => setStatus({ code: status.code });
 }
 
 /**

@@ -133,4 +133,42 @@ describe('outbound calls', () => {
       `00-${outbound?.spanContext().traceId ?? ''}-${outbound?.spanContext().spanId ?? ''}-01`,
     );
   });
+
+  it('REQ-080: a failed undici call keeps the error class, never its message or stack', async () => {
+    // A port nobody listens on: bind, read the port, close.
+    const probe = createServer();
+    await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
+    const address = probe.address();
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    await new Promise<void>((resolve) =>
+      probe.close(() => {
+        resolve();
+      }),
+    );
+    const client = new HttpSideEffectClient({ timeoutMs: 2_000, maxResponseBytes: 1_024 });
+    await inAttemptSpan({ nodeType: 'http_request', stepSeq: 9, attempt: 1 }, () =>
+      client
+        .send(
+          {
+            method: 'GET',
+            url: `http://127.0.0.1:${String(port)}/users/maya@example.com`,
+            headers: {},
+            body: undefined,
+          },
+          new AbortController().signal,
+        )
+        .catch(() => undefined),
+    );
+    const attempt = collected.spans.find(
+      (s) => s.name === 'step.attempt' && s.attributes['relay.step_seq'] === 9,
+    );
+    const outbound = collected.spans.find(
+      (s) => s.parentSpanContext?.spanId === attempt?.spanContext().spanId,
+    );
+    expect(outbound?.status.code).toBe(SpanStatusCode.ERROR);
+    expect(outbound?.status.message).toBeUndefined();
+    expect(outbound?.events).toEqual([]);
+    expect(typeof outbound?.attributes['error.type']).toBe('string');
+    expect(JSON.stringify(outbound?.attributes)).not.toContain('example.com');
+  });
 });
