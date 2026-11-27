@@ -79,6 +79,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Changed
 - Compose baseline (T-REPO-10, REQ-091, D-173): ports bind `127.0.0.1`, every image is pinned by tag and digest, Jaeger moves to the v2 image `jaegertracing/jaeger:2.23.0`, the mocks get healthchecks, and every service rotates its logs.
+- CI jobs have `timeout-minutes`, a concurrency group cancels superseded runs, and every action and the service image are pinned to a commit SHA or digest (T-REPO-11, REQ-089, D-177).
 - CI and `pnpm ci:local` run `pnpm build` before the tests, and a test keeps the two gates running the same package scripts (T-REPO-08, D-176).
 - SAD section 1 now maps its sections to high-level and low-level design, so a reader looking for an HLD and an LLD finds both in the one doc.
 - The step upsert also requires the open row's `node_id` and `node_type` to match, so a write for another node fails instead of finishing its row. After a 0-row guarded write, `steps.write` and `runs.advance` check the lease first, so a stale holder always gets `LeaseLostError`. `createQueued` returns `changed` when the workflow is still published but its definition moved, and `WorkflowRepository.update` refuses a definition with another id. Lock order is jobs first, then data order (D-067).

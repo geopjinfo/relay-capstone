@@ -746,3 +746,11 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** the `check` job in `ci.yml` and `scripts/ci-local.sh` both run `pnpm build` (`tsc -b` emit plus the console's `vite build`) after typecheck and before test. `ci-local.sh` now calls `req:coverage` and `verify:pack` through their `package.json` scripts, as `ci.yml` does, and `test/unit/tooling/ci-parity.test.ts` fails when the two run different package scripts or test before they build. George approved the CI change on 2026-11-27.
 - **Why:** a broken bundle or an emit-only compile error could pass CI, since `typecheck` doesn't emit and only one console test ran vite (SAD section 13, CI gates, REQ-042). Building before testing also means the integration global setup, which imports `dist`, always sees this commit's build.
 - **Trade-off:** about 10 s more per run.
+
+
+
+## D-177 CI jobs have timeouts, one concurrency group, and SHA-pinned actions
+- **Date:** 2026-11-27
+- **Decision:** `ci.yml` gets `concurrency: ci-<workflow>-<PR number or ref>` with `cancel-in-progress: true`, `timeout-minutes` of 20 on `check` and 10 on `secret-scan`, every action pinned to the full commit SHA its major tag pointed at on 2026-11-27 with the version in a comment (checkout v4.4.0, pnpm/action-setup v4.3.0, setup-node v4.4.0, gitleaks-action v2.3.9), and the service Postgres pinned to the compose image, `postgres:16.16-alpine` by digest. `test/unit/tooling/ci-workflow.test.ts` checks every workflow file for all four. George approved the CI change on 2026-11-27 (REQ-089).
+- **Why:** a moved tag can't change what runs (OpenSSF Scorecard Pinned-Dependencies), a hung job can't burn the default six hours, and a stale run on a superseded push is cancelled. The SAD proposed 15 minutes; the check job now also builds and runs every integration suite with Testcontainers, so 20 leaves room without hiding a hang. Pinning to the commits the tags already resolve to changes nothing that runs today.
+- **Trade-off:** action updates are manual until Dependabot runs on a remote (REQ-090). The migrate-twice gate needs no new step: `migrate-and-seed.int.test.ts` migrates an empty database and then migrates again expecting no change on every PR.
