@@ -1064,8 +1064,8 @@ The api takes the job row lock first, before touching `approvals` or `runs` (the
 
 | Setting | Value | Meaning |
 |---|---|---|
-| `WORKER_LEASE_MS` | 30000 (proposal: 20000) | A claimed run is held for this long unless renewed |
-| `WORKER_HEARTBEAT_MS` | 10000 (proposal: 5000) | Renew interval. Today two heartbeats can fail before the lease lapses; with the proposal, three |
+| `WORKER_LEASE_MS` | 20000 ([D-025](../../DECISIONS.md)) | A claimed run is held for this long unless renewed |
+| `WORKER_HEARTBEAT_MS` | 5000 ([D-025](../../DECISIONS.md)) | Renew interval. Three heartbeats can fail before the lease lapses |
 | `WORKER_POLL_MS` | 500 | Idle poll interval for the claim query |
 | `HTTP_TIMEOUT_MS` | 5000 | Per call to the mock world |
 | `AI_TIMEOUT_MS` | 15000 | Per model call |
@@ -1074,7 +1074,7 @@ The api takes the job row lock first, before touching `approvals` or `runs` (the
 
 **Retry delays ([D-012](../../DECISIONS.md)).** EG §3 says that after a `mode: down` outage is restored, the run completes. So the retry budget has to outlast the outage we demo: the expected total wait across all retries must be longer than the planned outage plus a margin. D-012 sets capped exponential backoff with equal jitter (half the delay fixed, half random), base 2 s, cap 30 s and `HTTP_MAX_RETRIES=5`, so 6 attempts. The expected total wait before the last attempt is about 45 s, with a floor of about 30 s, and the drill's outage is at most 20 s. Full jitter was not taken: it has no floor, so a run could, by bad luck, use all its attempts inside a short outage. [EXPERIMENTS.md](../../EXPERIMENTS.md) E-002 must show the outage drill completing with these numbers.
 
-**Lease numbers, proposal (section 17, draft D-025, pending).** Heartbeat 5 s, TTL 20 s, both on the database clock (`lease_expires_at = now() + lease`, compared with `now()`), so worker clock skew doesn't matter. Liveness is separate from attempt length: the lease says the worker is alive, and each call has its own timeout (`HTTP_TIMEOUT_MS`, `AI_TIMEOUT_MS`), so a slow call never needs a longer lease. With 20 s, a killed worker's run is reclaimed within about 20.5 s (TTL plus one poll), well under the 90 s `wf_runaway` bound and the smoke test's waits. `.env.example` still has 30000 and 10000; changing it is part of the proposal.
+**Lease numbers ([D-025](../../DECISIONS.md)).** Heartbeat 5 s, TTL 20 s, both on the database clock (`lease_expires_at = now() + lease`, compared with `now()`), so worker clock skew doesn't matter. Liveness is separate from attempt length: the lease says the worker is alive, and each call has its own timeout (`HTTP_TIMEOUT_MS`, `AI_TIMEOUT_MS`), so a slow call never needs a longer lease. With 20 s, a killed worker's run is reclaimed within about 20.5 s (TTL plus one poll), well under the 90 s `wf_runaway` bound and the smoke test's waits. `.env.example` still has 30000 and 10000; changing it is part of the proposal.
 
 The heartbeat is `UPDATE jobs SET lease_expires_at = now() + lease WHERE run_id = $1 AND state = 'leased' AND lease_version = $2`, the same WHERE as the fence, so a released job (retry, delay, approval, SIGTERM) can't be renewed by a stale timer. Releasing the job also stops the heartbeat. Zero rows means the lease is gone: the worker aborts the run's `AbortController` (cancelling any in-flight HTTP call), drops its in-memory state and goes back to claiming. It never retries the write. Retries don't wait in-process: a failed attempt releases the lease and parks the wait in `jobs.run_at` (9b), so the lease only ever covers one attempt: at most `HTTP_TIMEOUT_MS` (5 s), or for an `ai` step with the repair two calls of up to `AI_TIMEOUT_MS` each (30 s). Repair state isn't persisted, so a transient failure on either call retries the whole attempt, first call plus repair. A request in flight when the lease is lost may still land; the new owner re-sends with the same key and the receiver replays it.
 
@@ -1253,8 +1253,8 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `AI_MAX_TOKENS` | int, positive | 1024, proposal (§17 "Tokens per model call"; the starting value, to be sized from the largest seed `output_schema`) | no | worker; api with the compiler | default |
 | `WORKER_ID` | string, min 1. Becomes `lease_owner` and `application_name` | `hostname:pid:random` (section 7), proposal (§17 "Worker metrics port and worker id") | no | worker | unset, so the default applies |
 | `WORKER_METRICS_PORT` | int, 0 to 65535 (0 picks a free port, for tests) | 9464 ([D-121](../../DECISIONS.md)) | no | worker | 9464, not published |
-| `WORKER_LEASE_MS` | int, positive | 30000. Draft D-025 proposes 20000 and is pending (section 10) | no | worker | default |
-| `WORKER_HEARTBEAT_MS` | int, below `WORKER_LEASE_MS / 2` | 10000. Draft D-025 proposes 5000 and is pending | no | worker | default |
+| `WORKER_LEASE_MS` | int, positive | 20000 ([D-025](../../DECISIONS.md), section 10) | no | worker | default |
+| `WORKER_HEARTBEAT_MS` | int, below `WORKER_LEASE_MS / 2` | 5000 ([D-025](../../DECISIONS.md)) | no | worker | default |
 | `WORKER_POLL_MS` | int, positive | 500 | no | worker | default |
 | `WORKER_CONCURRENCY` | int, at least 1 | 1, proposal (§17 "Worker concurrency and pool size") | no | worker | 1 |
 | `WORKER_DRAIN_MS` | int, positive, below the compose `stop_grace_period` | 30000, proposal (§17 "Drain deadline"), so an `ai` attempt with its repair can finish | no | worker | default, with a `stop_grace_period` above it |
@@ -1514,8 +1514,8 @@ Proposed test (REQ-065), in `packages/db/test/integration/repositories/job-repos
 | Approve and reject | Job row lock, then `UPDATE approvals ... WHERE status = 'pending'`. 0 rows is 409 `approval_already_decided`, or 404 for an unknown id (9d). A double click is one decision and one 409 | Decided |
 | Cancel | Terminal run: 409 `run_already_terminal`. Not leased: 200 and the run is terminal, so a second cancel is a 409. Leased: 202 and the flag is set (9h). A repeat cancel while the flag is set: proposal, 202 again, keeping the first `cancel_requested_at` (`coalesce`) | Decided; repeat is a proposal |
 | Resume and delay | The open step row is reused with its `step_seq` and key; `resume_at` is written once (9b, 9f) | Decided |
-| Migrations | node-pg-migrate records what it applied, so running `up` again applies nothing new | Planned |
-| Seeding | Proposal: the seed loader inserts each pack seed by workflow id as `published` only if no row with that id exists (`INSERT ... ON CONFLICT (id) DO NOTHING`). A second run changes nothing, and an edit made through the API is never reverted by a later `migrate` (open as "Seeding", section 17) | Proposal |
+| Migrations | node-pg-migrate records what it applied, so running `up` again applies nothing new (REQ-067, `migrate-and-seed.int.test.ts`) | Built ([D-174](../../DECISIONS.md)) |
+| Seeding | The seed loader inserts each pack seed by workflow id as `published` only if no row with that id exists (`INSERT ... ON CONFLICT (id) DO NOTHING`). A second run changes nothing, and an edit made through the API is never reverted by a later `migrate` (REQ-067) | Built ([D-026](../../DECISIONS.md)) |
 
 An opt-in `Idempotency-Key` on the manual trigger (`POST /workflows/{id}/trigger`) only is designed and deferred (section 17). Requests without the header behave exactly as they do now. Webhooks never get one: EG's "webhook replay" check needs two runs from two identical POSTs (REQ-005). Trigger: a client that retries manual triggers.
 
@@ -2096,7 +2096,7 @@ Rows a grader's run depends on. Most have a lean and a design. Editing a publish
 | Data classification and personal data | Undocumented, or four classes with handling rules | Adopted: section 7, Data governance; a seed-run test checks info logs, spans and metric labels (REQ-080) | AI node work | decided ([D-123](../../DECISIONS.md)) | yes |
 | Error-code names | Pick per route, or the catalogue in 13.1.8 | Decided: the catalogue in 13.1.8, generated from `error-map.ts` into the OpenAPI description (REQ-085) | With each route | decided ([D-135](../../DECISIONS.md)) | - |
 | CI gates | Today's `ci.yml`, or the gates in section 13 (build, migrate twice, OpenAPI diff, audit, pack verification, nightly drills, timeouts, concurrency, SHA pins) | Add them, each as its own CI-change PR (REQ-089) | Scaffolding PR, then before v1.0 | decided ([D-220](../../DECISIONS.md)); `pnpm audit` runs by hand | yes |
-| Demo fallback when the real model fails | None, a pre-recorded take, or the fake's test output | Pre-recorded take of scenes 2 to 4 and 8, plus the offline test output ([docs/DEMO.md](../DEMO.md)) | Before the video | decided ([D-220](../../DECISIONS.md)); real-model take waits for a pinned model | yes |
+| Demo fallback when the real model fails | None, a pre-recorded take, or the fake's test output | Pre-recorded take of scenes 2, 3, 8 and 9, plus the offline test output ([docs/DEMO.md](../DEMO.md)) | Before the video | decided ([D-220](../../DECISIONS.md)); real-model take waits for a pinned model | yes |
 
 ### Other open items
 

@@ -26,7 +26,9 @@ On `2919800`, the head of `fix/gate-nits`, 2026-11-27. The commits after it on t
 
 | Check | Result |
 |---|---|
-| `pnpm ci:local` | Passed on `738969c` (main before the gate branch): 114 files, 978 tests; console 23 files, 189 tests; engine coverage 97.45% lines, 94.11% branches; `req:coverage` then found REQ-055 with no test, now covered (53 of 53 Must Haves) |
+| `pnpm ci:local` | Passed on `738969c` (main before the gate branch): 114 files, 978 tests; console 23 files, 189 tests; engine coverage 97.45% lines, 94.11% branches. Its `req:coverage` found REQ-055 with no test; the gate branch adds one |
+| `pnpm test:graded` | On `53adb0d`, with the REQ-055 drill: 114 files, 978 tests passed |
+| `pnpm ci:local` on the gate branch | CI_BRANCH_RESULT |
 | Smoke test | 28 passed, 0 warnings, 0 failed; `duplication_check.py` 3 executed, exit 0 |
 | Live kill during the delay | Worker down 4.2 s; `resume_at` unchanged, the delay finished 134 ms after it; `succeeded` 20.0 s after the kill, `reclaim_count` 0; 3 executed, 0 replays, exit 0 |
 | Live kill with the shipment call in flight | Reclaimed 18.9 s after the kill (REQ-063 bound 25 s); `succeeded`, `reclaim_count` 1; 4 entries, 3 executed, 1 replay absorbed, exit 0 |
@@ -322,11 +324,11 @@ The README's list at the gate:
 
 ## 8. Security self-assessment (OWASP ASVS 5.0, Level 1)
 
-The table SAD [13.1.7](architecture/SAD.md#1317-security-practices) asks for at the gate, one row per ASVS 5.0 chapter. "Met" means every Level 1 requirement in the chapter that applies to Relay has a control and, where one exists, a test. It's a self-assessment against the code on main, not an audit.
+The table SAD [13.1.7](architecture/SAD.md#1317-security-practices) asks for at the gate, one row per ASVS 5.0 chapter. "Met" means every Level 1 requirement in the chapter that applies to Relay has a control and, where one exists, a test. It's a self-assessment against the code on main, not an audit. SAD 13.1.7 also targets Level 2 for the risk chapters; that pass isn't done yet (section 9).
 
 | Chapter | Level 1 | Controls and evidence | Gap |
 |---|---|---|---|
-| V1 Encoding and sanitization | Met | Templates are path lookups only, no expression eval (D-008, REQ-062). SQL goes through Kysely parameters; the three raw `sql` fragments in `packages/db` carry no request values. Templated URL values are percent-encoded (D-059). The console renders text through React, never as HTML or markdown | None |
+| V1 Encoding and sanitization | Met | Templates are path lookups only, no expression eval (D-008, REQ-062). SQL goes through Kysely: every value interpolated into its `sql` template, payload-derived ones included, is a bound parameter, and `packages/db` has no `sql.raw` or `sql.lit`. Templated URL values are percent-encoded (D-059). The console renders text through React, never as HTML or markdown | None |
 | V2 Validation and business logic | Met | Zod `.strict()` on every request body we own; the definition goes through publish validation (REQ-003). The approval gate is a database check that model output can't satisfy (D-006, REQ-018), and every run is bounded by its step cap and the engine ceiling (REQ-019, D-082) | No rate limit on `/hooks` (SAD 17, proposed) |
 | V3 Web frontend security | Met | `/console/` sends `default-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'`; every response sends `nosniff` and `no-referrer` (REQ-083). No inline script, no third-party origin | None |
 | V4 API and web service | Met | 1 MiB body limit, 15 s request timeout, `GET /runs` `limit` at most 200 (REQ-077). Error bodies carry a code and a message, never a stack or the input. OpenAPI at `/docs` lists every route (REQ-047) | None |
@@ -349,8 +351,10 @@ Boxes in the [v1.0 readiness checklist](PLAYBOOK.md#v10-readiness-checklist) tha
 
 | Box | What's missing | Why it can wait |
 |---|---|---|
+| Architecture reviewed: SAD sections 2 to 13 match what was built | Every graded section 17 row has its D-entry (D-220), and the lease defaults, seeding and migrations rows now match the code. Sections 2 to 13 still label other built pieces "proposal" or "planned" (headers, timeouts, drain, response cap and others) | The labels are stale, not wrong designs: the code and D-entries are the source. A status sweep of the SAD is a docs-only change, so it can land after the tag without touching engine semantics |
 | Injection payloads run and their traces described | The live real-model run of `pay_inject_001` and `pay_inject_002` (section 4) | Both are proved offline on every `pnpm test` with a fake that obeys the injection (section 4). Engine rule 1: every graded behaviour reproduces on the mock. The live run needs a pinned model and a key |
 | DEMO.md rehearsed end to end, fallback take recorded | Scenes 2, 3 and 9 and the real-model fallback take | Every mock scene was rehearsed with output pasted (DEMO.md). The real-model scenes and their take wait for a pinned model (D-212, D-220) |
+| ASVS self-assessment (SAD 13.1.7 target) | Level 1 is done (section 8); the Level 2 verdicts for V1, V2, V4, V6, V13, V14 and V16 aren't | The PLAYBOOK box asks for Level 1. Level 2 for the risk chapters is a SAD target, not a gate box |
 | Rollback tested: the previous tag runs on the current schema | There's no previous tag | `v1.0-graded` is the first tag, so it becomes the rollback target for the next one |
 
 Two more things in the M3 scope aren't checklist boxes: the dry-run video is George's to record, and the ASVS gaps in section 8 (no TLS on the local stack, no lockout, one role) are accepted as stated there.
