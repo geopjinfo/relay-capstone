@@ -19,6 +19,16 @@ export {
 } from './repositories/job-repository.js';
 export { createRepositories, type Repositories } from './repositories/repositories.js';
 export {
+  createRunRepository,
+  type CreateRunOutcome,
+  type NewRun,
+  type RunError,
+  type RunRepository,
+  type RunState,
+  type RunStatus,
+  type TriggerType,
+} from './repositories/run-repository.js';
+export {
   createWorkflowRepository,
   type CreateOutcome,
   type PublishOutcome,

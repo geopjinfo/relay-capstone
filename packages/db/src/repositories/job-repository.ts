@@ -12,6 +12,8 @@ export type ClaimOutcome = {
 };
 
 export interface JobRepository {
+  /** The queue entry for a new run: `ready` and due now, in the trigger's transaction. */
+  enqueue(runId: string): Promise<void>;
   /**
    * Claims the next due job with SKIP LOCKED, an expired lease included, and moves its run to
    * `running`, in that lock order (jobs, then runs). Null when nothing is due.
@@ -59,6 +61,10 @@ export function createJobRepository(db: Kysely<Database>): JobRepository {
   }
 
   return {
+    async enqueue(runId) {
+      await db.insertInto('jobs').values({ run_id: runId, state: 'ready' }).execute();
+    },
+
     async claimNext(owner, leaseMs) {
       // Only due jobs of runs that aren't terminal; an expired lease is claimable, so recovery
       // is the normal claim. FOR UPDATE OF j locks the job row only (SAD 9b).

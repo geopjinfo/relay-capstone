@@ -1,0 +1,154 @@
+import { randomUUID } from 'node:crypto';
+import type { WorkflowDefinition } from '@relay/engine';
+import type pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  createDb,
+  createPool,
+  createRepositories,
+  createUnitOfWork,
+  type NewRun,
+  type Repositories,
+  type UnitOfWork,
+} from '@relay/db';
+import { readJob } from '../../../../../test/harness/builders.js';
+import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
+
+let db: TestDatabase;
+let pool: pg.Pool;
+let uow: UnitOfWork<Repositories>;
+
+beforeAll(async () => {
+  db = await createTestDatabase();
+  pool = createPool({
+    connectionString: db.url,
+    max: 2,
+    applicationName: 'relay-api',
+    statementTimeoutMs: 5_000,
+    idleInTransactionTimeoutMs: 15_000,
+  });
+  uow = createUnitOfWork(createDb(pool), createRepositories);
+});
+afterAll(async () => {
+  await pool.end();
+  await db.drop();
+});
+
+let seq = 0;
+async function publishedWorkflow(): Promise<WorkflowDefinition> {
+  seq += 1;
+  const def: WorkflowDefinition = {
+    id: `wf_runs_${String(seq)}`,
+    name: 'Runs',
+    trigger: { type: 'manual' },
+    entry: 'first',
+    limits: { max_steps: 3 },
+    nodes: [{ id: 'first', type: 'notify', params: { channel: 'chat', to: '#t', message: 'm' } }],
+  };
+  await uow.transaction(async (r) => {
+    await r.workflows.insertPublishedIfAbsent(def);
+    return { ok: true };
+  });
+  return def;
+}
+
+function newRun(def: WorkflowDefinition, overrides: Partial<NewRun> = {}): NewRun {
+  return {
+    runId: `run_${randomUUID()}`,
+    workflowId: def.id,
+    snapshot: def,
+    triggerType: 'manual',
+    input: { order_id: 'ord_1001', nested: { list: [1, 2] } },
+    traceId: randomUUID().replaceAll('-', ''),
+    traceParent: null,
+    ...overrides,
+  };
+}
+
+/** The trigger's transaction: the run and its job commit together or not at all (SAD 9a). */
+const trigger = (run: NewRun) =>
+  uow.transaction(async (r) => {
+    const outcome = await r.runs.createQueued(run);
+    if (outcome.kind !== 'created') return { ok: false, outcome };
+    await r.jobs.enqueue(run.runId);
+    return { ok: true, outcome };
+  });
+
+describe('run repository', () => {
+  it('REQ-006: a trigger writes a queued run at its entry node and a ready job, nothing else', async () => {
+    const def = await publishedWorkflow();
+    const run = newRun(def);
+    const { outcome } = await trigger(run);
+    expect(outcome).toMatchObject({
+      kind: 'created',
+      run: {
+        id: run.runId,
+        status: 'queued',
+        currentNodeId: 'first',
+        stepsExecuted: 0,
+        reclaimCount: 0,
+        input: run.input,
+        startedAt: null,
+        finishedAt: null,
+      },
+    });
+    expect(await readJob(db.pool, run.runId)).toMatchObject({
+      state: 'ready',
+      leaseVersion: 0,
+      claims: 0,
+    });
+    const steps = await db.pool.query('SELECT 1 FROM steps WHERE run_id = $1', [run.runId]);
+    expect(steps.rowCount).toBe(0);
+  });
+
+  it('REQ-004: the run keeps its snapshot after the workflow is edited and republished', async () => {
+    const def = await publishedWorkflow();
+    const run = newRun(def);
+    await trigger(run);
+    const edited = { ...def, name: 'Edited', limits: { max_steps: 99 } };
+    await uow.transaction(async (r) => {
+      await r.workflows.update(def.id, edited);
+      await r.workflows.publish(def.id, edited);
+      return { ok: true };
+    });
+    const loaded = await uow.transaction(async (r) => ({
+      ok: true,
+      run: await r.runs.load(run.runId),
+    }));
+    expect(loaded.run?.snapshot).toEqual(def);
+  });
+
+  it('REQ-002: a run is refused for a draft, or when the definition changed since the caller read it', async () => {
+    const def = await publishedWorkflow();
+    await uow.transaction(async (r) => {
+      await r.workflows.update(def.id, { ...def, name: 'Now a draft' });
+      return { ok: true };
+    });
+    const run = newRun(def);
+    expect((await trigger(run)).outcome).toEqual({ kind: 'not_published' });
+    const other = await publishedWorkflow();
+    const stale = newRun(other, { snapshot: { ...other, name: 'Not what is stored' } });
+    expect((await trigger(stale)).outcome).toEqual({ kind: 'not_published' });
+    const rows = await db.pool.query('SELECT 1 FROM runs WHERE id = ANY($1)', [
+      [run.runId, stale.runId],
+    ]);
+    expect(rows.rowCount).toBe(0);
+  });
+
+  it('REQ-005: the same trigger twice makes two runs, each with its own job', async () => {
+    const def = await publishedWorkflow();
+    const a = newRun(def);
+    const b = newRun(def, { triggerType: 'webhook' });
+    await trigger(a);
+    await trigger(b);
+    for (const id of [a.runId, b.runId]) expect((await readJob(db.pool, id)).state).toBe('ready');
+  });
+
+  it('REQ-008: load returns null for an unknown run', async () => {
+    const loaded = await uow.transaction(async (r) => ({
+      ok: true,
+      run: await r.runs.load('run_missing'),
+    }));
+    expect(loaded.run).toBeNull();
+  });
+});
