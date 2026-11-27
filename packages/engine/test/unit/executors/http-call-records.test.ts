@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest';
+import { httpRequestExecutor } from '../../../src/executors/http-request.js';
+import { notifyExecutor } from '../../../src/executors/notify.js';
+import { orderActionExecutor } from '../../../src/executors/order-action.js';
+import { UpstreamError } from '../../../src/ports/side-effect-client.js';
+import type { GateRow } from '../../../src/gate/gate.js';
+import type { StepResult } from '../../../src/types.js';
+import { FakeSideEffectClient } from '../../support/fake-side-effect-client.js';
+import { plannedNode } from '../../support/plan.js';
+
+const ctx = { attempt: 1, signal: new AbortController().signal };
+const world = 'http://localhost:9210';
+const approved: GateRow = {
+  approvalId: 'apr_1',
+  runId: 'run_1',
+  nodeId: 'gate',
+  stepSeq: 0,
+  status: 'approved',
+};
+
+function attempts(result: StepResult): unknown {
+  return result.kind === 'succeeded' || result.kind === 'failed' ? result.attempts : undefined;
+}
+
+const notify = () =>
+  plannedNode({ type: 'notify', params: { channel: 'chat', to: '#s', message: 'm' } });
+const post = () =>
+  plannedNode({ type: 'http_request', params: { method: 'POST', url: `${world}/shipments` } });
+const refund = () =>
+  plannedNode(
+    { type: 'order_action', params: { action: 'refund', order_id: 'ord_1' } },
+    {},
+    approved,
+  );
+
+describe('http_call attempt records', () => {
+  it('REQ-051: a replayed send is recorded with its status and replayed: true, on every side-effect node', async () => {
+    const delivered = { delivered: true, notification_id: 'n1' };
+    const cases = [
+      [notifyExecutor, notify, delivered],
+      [httpRequestExecutor, post, { shipment_id: 's1' }],
+      [orderActionExecutor, refund, { status: 'refunded', reference_id: 'r1' }],
+    ] as const;
+    for (const [make, step, body] of cases) {
+      const client = new FakeSideEffectClient().answer({ status: 201, body, replayed: true });
+      const result = await make({ client, mockWorldUrl: world }).execute(step(), ctx);
+      expect(result.kind).toBe('succeeded');
+      expect(attempts(result)).toEqual([{ kind: 'http_call', status: 201, replayed: true }]);
+    }
+  });
+
+  it('REQ-051: a fresh send records replayed: false', async () => {
+    const client = new FakeSideEffectClient().answer({ status: 200, body: {}, replayed: false });
+    const result = await httpRequestExecutor({ client }).execute(post(), ctx);
+    expect(attempts(result)).toEqual([{ kind: 'http_call', status: 200, replayed: false }]);
+  });
+
+  it('REQ-051: a failed send records the upstream status, or null with no response, and the error code', async () => {
+    const http = new FakeSideEffectClient().answer(
+      new UpstreamError('upstream_http', 'transient', 'upstream answered 503', { status: 503 }),
+      new UpstreamError('upstream_timeout', 'transient', 'timed out'),
+    );
+    const ex = httpRequestExecutor({ client: http });
+    expect(attempts(await ex.execute(post(), ctx))).toEqual([
+      { kind: 'http_call', status: 503, replayed: false, errorCode: 'upstream_http' },
+    ]);
+    expect(attempts(await ex.execute(post(), ctx))).toEqual([
+      { kind: 'http_call', status: null, replayed: false, errorCode: 'upstream_timeout' },
+    ]);
+  });
+
+  it('REQ-051: a 2xx the node cannot read records the send and the invalid-response code', async () => {
+    const client = new FakeSideEffectClient().answer({ status: 200, body: {}, replayed: true });
+    const result = await notifyExecutor({ client, mockWorldUrl: world }).execute(notify(), ctx);
+    expect(result).toMatchObject({ kind: 'failed', error: { code: 'upstream_invalid_response' } });
+    expect(attempts(result)).toEqual([
+      { kind: 'http_call', status: 200, replayed: true, errorCode: 'upstream_invalid_response' },
+    ]);
+  });
+
+  it('REQ-051: a step refused before sending has no http_call record', async () => {
+    const client = new FakeSideEffectClient();
+    const bad = plannedNode({
+      type: 'http_request',
+      params: { method: 'POST', url: 'file:///etc/passwd' },
+    });
+    const result = await httpRequestExecutor({ client }).execute(bad, ctx);
+    expect(result).toMatchObject({ kind: 'failed', error: { code: 'invalid_url' } });
+    expect(attempts(result)).toBeUndefined();
+    expect(client.requests).toHaveLength(0);
+  });
+});
