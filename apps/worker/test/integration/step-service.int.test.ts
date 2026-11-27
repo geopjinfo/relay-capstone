@@ -70,6 +70,12 @@ function fakeClient(): FakeClient {
 
 let client: FakeClient;
 
+/** The notify body's message, without a type assertion. */
+function messageOf(req: OutboundRequest): unknown {
+  const body = req.body;
+  return typeof body === 'object' && body !== null && 'message' in body ? body.message : undefined;
+}
+
 function service() {
   return createStepService({
     uow,
@@ -224,9 +230,7 @@ describe('step service', () => {
     ]);
     expect(s.job).toMatchObject({ state: 'done', leaseOwner: null });
     // Templates saw the trigger body; only side effects carry the key.
-    expect(
-      client.sent.map((r) => [r.idempotencyKey, (r.body as { message: string }).message]),
-    ).toEqual([
+    expect(client.sent.map((r) => [r.idempotencyKey, messageOf(r)])).toEqual([
       [`${runId}:1`, 'Order o_1 received'],
       [`${runId}:3`, 'big order'],
     ]);
@@ -243,7 +247,7 @@ describe('step service', () => {
         'SELECT status, idempotency_key FROM steps WHERE run_id = $1',
         [runId],
       );
-      seen.push(...rows.rows);
+      seen.push(...rows.rows.map((row: unknown) => row));
       return base(req);
     };
     await service().runHandler(await claim(runId), ctx());
@@ -285,9 +289,7 @@ describe('step service', () => {
       return { ok: true };
     });
     await service().runHandler(await claim(runId), ctx());
-    expect(client.sent.map((r) => (r.body as { message: string }).message)).toEqual([
-      'from the snapshot',
-    ]);
+    expect(client.sent.map((r) => messageOf(r))).toEqual(['from the snapshot']);
   });
 
   it('REQ-012: a permanent upstream failure ends the step and the run failed, naming the node', async () => {
