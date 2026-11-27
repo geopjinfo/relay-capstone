@@ -100,6 +100,13 @@ describe('restricted syntax under src', () => {
     expect(await ruleIds('packages/engine/src/x.ts', code)).toContain(SYNTAX_RULE);
   });
 
+  it.each([
+    ['apps/api/src/main.ts', 'export const { argv } = process;'],
+    ['apps/console/src/app/routes.ts', "export const page = () => import('./page.js');"],
+  ])('%s allows %s', async (file, code) => {
+    expect(await ruleIds(file, code)).toEqual([]);
+  });
+
   it('rejects process.env in a package config.ts', async () => {
     const code = 'export const p = process.env.PORT;';
     expect(await ruleIds('packages/engine/src/config.ts', code)).toContain(SYNTAX_RULE);
