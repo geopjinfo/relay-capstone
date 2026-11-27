@@ -85,7 +85,6 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Fixed
 - A flaky `unit-of-work` deadlock test (REQ-065, D-200): the deadlock victim's retry could retake its first row before the surviving transaction woke, deadlock again, and surface `40P01`. The retry now waits for the survivor to commit, and a new test covers a second `40P01` surfacing after the one retry (REQ-052). The unit of work itself is unchanged.
-
 - The worker's stored-input redaction uses `CREDENTIAL_HEADER` from `@relay/contract` instead of its own copy, so the headers it redacts can't drift from the ones the api redacts on read (REQ-021, D-201). `@relay/contract` is now a workspace dependency of `apps/worker`.
 - The hygiene check now blocks local tool config and output at any depth, including inside allowlisted folders such as `apps/*`. File names are matched whole, so product files that only start with one of them still pass.
 - Decided rows in SAD section 17 and the traceability matrix now state the decision instead of the earlier lean, the TypeScript risk is closed, `.node-version` and `engines` pin Node 22.23.5 exactly (D-038), the ADR uses `pnpm run setup` like the other docs, and the remaining proposal values in `.env.example` are marked as proposals.
