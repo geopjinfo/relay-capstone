@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-26 -->
+<!-- doc: vetted 2026-11-27 -->
 # Decisions
 
 Short entries, newest last. Larger choices get an ADR in `docs/adr/` and a one-line entry here. An entry is never edited after it's accepted. Supersede it with a new one.
@@ -692,3 +692,16 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - The stack helper lives in `test/e2e/support/`, not `test/harness/`, because the worker's test project compiles every harness file and must not depend on the api.
 - **Why:** REQ-026 asks for the provided verification to pass. Running it in-process makes it part of `pnpm test:e2e` and CI, with no compose stack, while still going over real HTTP and the real worker loop. The compose run stays the release check (PLAYBOOK).
 - **Trade-off:** the in-process worker shares the test process, so this test can't kill it; the kill -9 drills keep doing that with a spawned worker. The api wiring is repeated in `apps/api/test/support/api-harness.ts`. Both call the same `wireApi` and `buildApi`, so only the arguments can drift.
+
+## D-135 Contract tests, the OpenAPI snapshot and the generated error catalogue
+- **Date:** 2026-11-27
+- **Decision:**
+  - `apps/api/openapi.json` is committed. `contract.int.test.ts` generates the document from the running app, formats it with the repo's Prettier config, and fails when it differs from the committed file. `pnpm openapi:update` rewrites the file after an intended route change. That way a route, schema or status change shows up as a reviewed diff (SAD 13.1.8, additive-only).
+  - The error catalogue is generated from `ERROR_STATUS` and `ERROR_DESCRIPTIONS` in `error-map.ts` into the OpenAPI description. A test checks that each code in the contract's `API_ERROR_CODES` has a status and a row, and that `ERROR_STATUS` has no extra key. This closes the SAD section 17 row "Error-code names".
+  - The same file proves the rest of REQ-085:
+    - Each of the four seeds, POSTed under a new id, reads back equal to the seed, with `trigger.secret` as `[Redacted]`.
+    - Each smoke section's route answers in the shared contract schemas: list, create, publish, manual trigger, trace, a 422 publish, a 403 webhook, approvals list and approve, cancel, and a 404.
+    - Publish, approve, reject and cancel with `Content-Type: application/json` and no body are 2xx.
+- **Why:** REQ-085 and SAD sections 13 and 13.1.8. A generated catalogue can't drift from the code, and a snapshot makes an accidental contract change fail before review.
+- **Trade-off:** the snapshot is about 300 KB of JSON, because every route repeats its error schemas. Review it as a diff, not by reading the whole file. `$ref` components would shrink it, at the cost of a less readable `/docs`.
+

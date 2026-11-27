@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-26 -->
+<!-- doc: vetted 2026-11-27 -->
 # Relay software architecture
 
 This is how Relay will be built: the processes, the modules inside them, the tables, the crash windows and why each one is safe. **Nothing here is built yet.** The repo has docs, scripts, a PR template and empty `src` folders under `apps/*` and `packages/*`. Read every "does" below as "will do". Code sketches are planned interfaces, not copies of real files.
@@ -1152,7 +1152,7 @@ One gap we don't control, in the provided mock world: it checks its key cache be
 
 - **Platform auth (REQ-025).** Every contract route except `POST /hooks/{id}` needs `Authorization: Bearer <RELAY_DEMO_TOKEN>`. Missing or wrong gives 401 `unauthorized`. Token strength (proposal, REQ-079): outside `development`, config requires at least 43 characters, which is 32 random bytes encoded (`openssl rand -base64 32`), and still refuses `change-me`. With that much entropy, guessing is out of reach, so there's no lockout; the `/hooks` rate limit below is for floods, not guessing. One token covers builder, operator and approver; role separation is Good To Have. Exempt on purpose: `/health`, `/console/` static files (the token prompt has to load, and the files carry no data) and `/docs` Swagger UI (it describes routes and carries no data). `/metrics` is not on the public port at all ([D-121](../../DECISIONS.md)): both processes serve it unauthenticated on an internal metrics listener at `METRICS_HOST` that compose doesn't publish to the host, so Prometheus scrapes it inside the compose network.
 - **Secret comparison.** Both the Bearer token and the webhook secret use the same helper: hash both sides with `sha256`, then compare the digests with `crypto.timingSafeEqual`. The digests always have equal length, so nothing leaks through length and there's no separate length check to get wrong.
-- **Webhook auth (REQ-005).** The secret is `definition.trigger.secret`, compared with that helper inside `TriggerService`, which loads the workflow; the route only extracts the `X-Relay-Secret` header. Missing and wrong give 401 or 403 (which one is open, section 17), each with its own `error.code`.
+- **Webhook auth (REQ-005).** The secret is `definition.trigger.secret`, compared with that helper inside `TriggerService`, which loads the workflow; the route only extracts the `X-Relay-Secret` header. A missing or empty header gives 401 and a wrong secret 403 (D-094), each with its own `error.code`.
 - **Injection model.** Payloads, trigger input, mock world responses and model output are all untrusted. Zod checks shape at the api boundary. Templates are path lookups with no evaluation and no second pass (D-008). Model output is Ajv-validated and can only pick enum values for anything that branches. The gate is a database query, not a prompt (D-006). Notification targets and URLs come from the definition, never from model output. The seed prompt already labels the message as untrusted, but nothing relies on that.
 - **Secrets (REQ-021).** Secrets come from env. pino's `redact` option (separate from its serializers) covers these paths: `req.headers.authorization`, `req.headers["x-relay-secret"]`, `headers.authorization`, `headers["x-relay-secret"]`, `trigger.secret`, `*.trigger.secret` (so `definition.trigger.secret` and `snapshot.trigger.secret`), `*.*.trigger.secret`, `aiApiKey`, `*.aiApiKey`, `relayDemoToken` and `*.relayDemoToken`, `nodes[*].params.headers` at the top level and one and two levels down (every header of a logged http node, credential or not), plus `relayRunToken` and `*.relayRunToken` once the MCP server add-on's run token exists (REQ-136). A pino `*` matches exactly one level, which is why the nested paths are listed. `aiApiKey` and `relayDemoToken` are the typed config's field names for `AI_API_KEY` and `RELAY_DEMO_TOKEN` (camelCase, CODING_STANDARDS section 5); they keep those names in whichever config slice holds them, at most one level down, so the paths match. On top of the paths, a whole definition, snapshot or config object is never passed to the logger. Decided ([D-132](../../DECISIONS.md)): the placeholder is `"[Redacted]"` (pino's default `censor`) in logs and in API responses alike, so the round-trip contract test has one expected value. API responses redact `trigger.secret` in definitions and snapshots, and every credential header (`CREDENTIAL_HEADER` in `@relay/contract`, matched case-insensitively) in a node's `params.headers` and in a step's `input.headers`. In a `PUT` body, `[Redacted]` keeps the stored value: `trigger.secret` always, and a credential header only when its node keeps the stored id, type, method and URL, so a stored token never follows an edited destination. Any other placeholder is 400 with its path. The edit reads the stored row `FOR UPDATE`, so a concurrent rotation can't be undone by a stale round trip. Error bodies never echo inputs or stack traces. CI runs gitleaks and the hygiene check blocks key-shaped strings.
 - **Least privilege.** Only the worker gets `AI_API_KEY` (and the api only when the NL compiler is on). The console has no secrets. Containers run as non-root. A planned hardening, not yet decided: separate Postgres roles for api and worker, with the worker unable to `UPDATE approvals`.
@@ -1739,27 +1739,30 @@ The contract fixes routes, the definition shape and the error shape, and leaves 
 
 **Errors.** Always the contract shape, `{"error": {"message", "code"}}`. We don't adopt RFC 9457 `application/problem+json`, because it conflicts with that shape. Publish validation may add an optional `error.details` array, so every problem in a definition comes back at once (the contract allows extra fields); `error.code` stays the first problem's code, so smoke [3] and REQ-003 still see a distinct code.
 
-**Error catalogue.** Once built, the catalogue is generated from `error-map.ts` into the OpenAPI description, and a test keeps them in step (section 13, contract tests). Until then this table is the source. "Proposed name" marks codes no doc has named yet.
+**Error catalogue.** Generated from `apps/api/src/controllers/error-map.ts` into the OpenAPI description at `/docs` ([D-135](../../DECISIONS.md)); a contract test checks that every code in the contract's union has a status and a row (REQ-085). The code is the source; this table adds each code's owner, and lists the codes not built yet (`forbidden_route`, `rate_limited`, `queue_full`). "Proposed name" marks codes no doc has named yet.
 
 | `error.code` | Status | Owner | Note |
 |---|---|---|---|
 | `unauthorized` | 401 | REQ-025 | Missing or wrong Bearer token |
 | `forbidden_route` (add-on) | 403 | REQ-136 | The run-scoped MCP token used on a route outside its four |
-| Webhook secret missing, wrong (proposed names `webhook_secret_missing`, `webhook_secret_invalid`) | 401, 403 | REQ-005 | 401 vs 403 open (section 17) |
+| `webhook_secret_missing`, `webhook_secret_invalid` | 401, 403 | REQ-005 | Missing or empty header 401, wrong secret 403 (D-094) |
 | `not_found` | 404 | REQ-024 | Unknown workflow, run or approval id |
 | `invalid_node_type` | 422 | REQ-003 | D-051 |
 | The other publish codes: `missing_required_param`, `unknown_param`, `invalid_param_type`, `invalid_enum_value`, `invalid_edge`, `duplicate_node_id`, `dangling_reference`, `dangling_entry`, `invalid_trigger_type`, `missing_trigger_config`, `unknown_trigger_config`, `invalid_cron` | 422 | REQ-003 | D-051, all listed in `error.details` |
 | `invalid_output_schema` | 422 | REQ-003 | D-054 |
-| Unknown key in a strict body (proposed name `invalid_request`) | 400 | REQ-071 | |
-| Body over the limit (proposed name `payload_too_large`) | 413 | REQ-071 | |
-| `limit` over the maximum (proposed name `invalid_request`) | 400 | REQ-077 | |
-| `workflow_not_published` | 409 (lean) or 400 | REQ-002 | Open (section 17) |
+| `invalid_request` | 400 | REQ-071 | Unknown key in a strict body, bad params or query, a NUL (D-093) |
+| `payload_too_large` | 413 | REQ-071 | Body over 1 MiB |
+| `unsupported_media_type` | 415 | REQ-071 | A body that isn't `application/json` |
+| `limit` over the maximum (`invalid_request`) | 400 | REQ-077 | |
+| `workflow_not_published` | 409 | REQ-002 | Trigger of a draft (D-094) |
+| `workflow_already_exists` | 409 | REQ-002 | Create with a taken id (D-093) |
+| `workflow_changed` | 409 | REQ-002 | An edit landed during publish or trigger; retry (D-093, D-094) |
 | `approval_already_decided` | 409 | REQ-016 | |
 | `run_already_terminal` | 409 | REQ-043 | |
 | Rate limited (proposed name `rate_limited`) | 429 | Section 11 | Only if the `/hooks` limit is adopted |
 | `database_unavailable` | 503 | REQ-069 | Postgres down or paused (client timeout), or the pool exhausted |
-| `draining` (proposed name) | 503 | REQ-073 | `/ready` once the api has started its graceful shutdown |
-| `database_busy` (proposed name) | 503 | REQ-074 | `lock_timeout` on `lockForUpdate`; `Retry-After: 1` |
+| `draining` | 503 | REQ-073 | `/ready` once the api has started its graceful shutdown |
+| `database_busy` | 503 | REQ-074 | `lock_timeout` on `lockForUpdate`; `Retry-After: 1` |
 | `queue_full` (proposed name) | 503 | 13.1.4 | Designed, deferred |
 | `internal_error` | 500 | REQ-024 | Anything unexpected, logged once |
 
@@ -2091,7 +2094,7 @@ Rows a grader's run depends on. Most have a lean and a design. Editing a publish
 | Inbound idempotency | None, or an opt-in `Idempotency-Key` header on the manual trigger, stored per workflow with a window. Webhooks are never deduplicated (EG webhook replay) | None for v1.0; manual-trigger key designed and deferred (13.1.3, 13.1.8). Requests without the header keep making a new run each time (REQ-005) | After v1.0 | proposed | yes |
 | How migrations run in deploy | A one-shot `migrate` compose service, or the api migrating at boot | One-shot service that api and worker depend on; expand/contract only (13.1.6, REQ-067) | Before api/worker go in compose | proposed | yes |
 | Data classification and personal data | Undocumented, or four classes with handling rules | Adopt section 7, Data governance (REQ-080) | AI node work | proposed | yes |
-| Error-code names | Pick per route, or the catalogue in 13.1.8 | Catalogue in 13.1.8, generated from `error-map.ts` once built (REQ-085) | With each route | proposed | yes |
+| Error-code names | Pick per route, or the catalogue in 13.1.8 | Decided: the catalogue in 13.1.8, generated from `error-map.ts` into the OpenAPI description (REQ-085) | With each route | decided ([D-135](../../DECISIONS.md)) | - |
 | CI gates | Today's `ci.yml`, or the gates in section 13 (build, migrate twice, OpenAPI diff, audit, pack verification, nightly drills, timeouts, concurrency, SHA pins) | Add them, each as its own CI-change PR (REQ-089) | Scaffolding PR, then before v1.0 | proposed | yes |
 | Demo fallback when the real model fails | None, a pre-recorded take, or the fake's test output | Pre-recorded take of scenes 2 to 4 and 8, plus the offline test output ([docs/DEMO.md](../DEMO.md)) | Before the video | proposed | yes |
 

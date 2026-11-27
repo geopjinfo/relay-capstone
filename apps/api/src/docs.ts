@@ -1,12 +1,24 @@
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import { createJsonSchemaTransform } from 'fastify-type-provider-zod';
-import { JsonObject } from '@relay/contract';
+import { API_ERROR_CODES, JsonObject } from '@relay/contract';
 import type { RelayFastify } from './app.js';
+import { ERROR_DESCRIPTIONS, ERROR_STATUS } from './controllers/error-map.js';
 
 /** Routes outside the Bearer check, and how each one authenticates (REQ-025). */
 const PUBLIC_PREFIXES = ['/health', '/ready', '/docs'] as const;
 const WEBHOOK_PREFIX = '/hooks/';
+
+/**
+ * The error catalogue as a Markdown table, generated from `error-map.ts` (SAD 13.1.8, REQ-085).
+ * It goes into the OpenAPI description, so the docs and the code can't disagree on a code.
+ */
+export function errorCatalogueMarkdown(): string {
+  const rows = API_ERROR_CODES.map(
+    (code) => `| \`${code}\` | ${String(ERROR_STATUS[code])} | ${ERROR_DESCRIPTIONS[code]} |`,
+  );
+  return ['| `error.code` | Status | Meaning |', '|---|---|---|', ...rows].join('\n');
+}
 
 const UNREPRESENTABLE: ReadonlySet<string> = new Set([
   'custom',
@@ -85,7 +97,9 @@ export function registerDocs(app: RelayFastify, version: string): void {
         description:
           'Durable workflow engine. Platform routes take `Authorization: Bearer <RELAY_DEMO_TOKEN>`; ' +
           'webhooks take the workflow secret in `X-Relay-Secret`. Every error is ' +
-          '`{"error": {"code", "message", "details?"}}`.',
+          '`{"error": {"code", "message", "details?"}}`.\n\n' +
+          '## Error catalogue\n\n' +
+          errorCatalogueMarkdown(),
       },
       components: {
         securitySchemes: {

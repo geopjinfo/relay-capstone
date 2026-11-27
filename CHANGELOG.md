@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-26 -->
+<!-- doc: vetted 2026-11-27 -->
 # Changelog
 
 All notable changes are listed here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [SemVer](https://semver.org/).
@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Contract tests (T-API-12, REQ-085, D-135): the committed `apps/api/openapi.json` must match the generated document (`pnpm openapi:update` rewrites it), the error catalogue in `/docs` is generated from `error-map.ts`, every seed round-trips with its secret redacted, every smoke route answers in the contract schemas, and empty-bodied publish, approve, reject and cancel are 2xx.
 - Pack verification end to end (T-API-10, REQ-026, REQ-027, D-134): `pnpm test:e2e` runs the pack's `smoke_test.py` (all 28 checks, soft ones included) and then `duplication_check.py` unchanged, against the api and the product worker wired in-process on a test database and the pack's mock world, and checks the worker's SAD section 12 metric names.
 - Tracing behind `OTEL_ENABLED` (T-OBS-03, REQ-027, REQ-061, D-122): the SDK starts only when enabled and exports OTLP to `OTEL_EXPORTER_OTLP_ENDPOINT`. The api makes a server span per request by route template and `startRunTrace` for `run.trigger`; each worker claim is a root `worker.claim` span linked to the stored `trace_parent`, each attempt a `step.attempt` child, each model call an `ai.complete` span, and outbound undici calls carry `traceparent`. Log lines add `otel_trace_id` and `span_id` while keeping the run's `trace_id`. `@opentelemetry/api` 1.10.0, `sdk-node` and `exporter-trace-otlp-http` 0.301.2, `auto-instrumentations-node` 0.83.1 and `core` 3.1.1 are dependencies of `apps/api` and `apps/worker`.
 - Metrics (T-OBS-02, REQ-027, REQ-061, REQ-082, D-121): both processes serve `GET /metrics` on an internal listener (`METRICS_HOST`, default loopback; `API_METRICS_PORT` 9465, `WORKER_METRICS_PORT` 9464), never on the public port. The worker exposes the SAD section 12 `relay_*` list (queue depth, schedule-to-start, step latency, attempt failures, retries, AI fallbacks, lease reclaims, run ends, tokens) and `relay_runner_errors_total`; the api exposes `http_server_request_duration_seconds` by route template. Both expose default process metrics and `relay_db_pool_connections`. `prom-client` 15.1.3 is a dependency of `apps/api` and `apps/worker`.

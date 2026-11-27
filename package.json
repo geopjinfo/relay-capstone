@@ -16,6 +16,7 @@
     "test:unit": "vitest run --project \"*:unit\"",
     "test:int": "vitest run --project \"*:int\"",
     "test:e2e": "vitest run --project \"*:e2e\"",
+    "openapi:update": "UPDATE_OPENAPI=1 vitest run --project api:int apps/api/test/integration/contract.int.test.ts -t openapi.json",
     "test:graded": "vitest run --mode graded",
     "req:coverage": "node scripts/req-coverage.mjs",
     "coverage:engine": "vitest run --project engine:unit --coverage.enabled --coverage.provider=v8 --coverage.include='src/**/*.ts' --coverage.thresholds.lines=90 --coverage.thresholds.branches=90 --coverage.reporter=text-summary",
