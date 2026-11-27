@@ -1,40 +1,71 @@
 # Core services run by default. Add-ons need `--profile addons`.
-# The api and worker services are added with the workspace scaffolding.
+# Ports publish on 127.0.0.1 only, and every image is pinned by tag and digest (REQ-091, D-173).
 name: relay
+
+x-logging: &logging # Docker's json-file driver never rotates by default; cap each service at 30 MB.
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     environment:
       POSTGRES_USER: relay
       POSTGRES_PASSWORD: relay
       POSTGRES_DB: relay
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5432:5432"]
     volumes: ["pgdata:/var/lib/postgresql/data"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U relay"]
       interval: 5s
       timeout: 5s
       retries: 10
+    logging: *logging
 
   mock-world:
-    image: python:3.12-slim
+    image: python:3.12.16-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
     command: ["python3", "/pack/scripts/mock_world.py", "--port", "9210"]
     volumes: ["./pack:/pack:ro"]
-    ports: ["9210:9210"]
+    ports: ["127.0.0.1:9210:9210"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9210/health', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    logging: *logging
 
   mock-llm:
-    image: python:3.12-slim
+    image: python:3.12.16-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
     command: ["python3", "/pack/scripts/mock_provider.py", "--port", "9001", "--name", "alpha"]
     volumes: ["./pack:/pack:ro"]
-    ports: ["9001:9001"]
+    ports: ["127.0.0.1:9001:9001"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9001/health', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    logging: *logging
 
   jaeger:
-    image: jaegertracing/all-in-one:1
+    # Jaeger v2 (v1 lost support on 2025-12-31); OTLP HTTP on 4318, UI on 16686.
+    image: jaegertracing/jaeger:2.23.0@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e
     profiles: ["addons"]
-    environment:
-      COLLECTOR_OTLP_ENABLED: "true"
-    ports: ["16686:16686", "4318:4318"]
+    ports: ["127.0.0.1:16686:16686", "127.0.0.1:4318:4318"]
+    logging: *logging
 
 volumes:
   pgdata:

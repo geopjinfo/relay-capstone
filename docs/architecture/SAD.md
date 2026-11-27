@@ -1978,10 +1978,10 @@ Proposal: pin each action to its full commit SHA with the tag in a comment (sect
 
 | Service | Image | Status |
 |---|---|---|
-| postgres | postgres:16-alpine; proposal: pinned by digest (section 13) | in use |
-| mock-world, mock-llm | python:3.12-slim + `pack/scripts` | in use |
-| jaeger (addons) | jaegertracing/all-in-one:1 today. Jaeger v1 reached end of support on 2025-12-31. Proposal: the Jaeger v2 image, exact tag pinned on approval (section 13) | in use; the replacement needs George's OK |
-| api, worker | node:22 base, variant TBD | not yet written |
+| postgres | postgres:16.16-alpine pinned by digest (D-173) | in use |
+| mock-world, mock-llm | python:3.12.16-slim pinned by digest + `pack/scripts` (D-173) | in use |
+| jaeger (addons) | jaegertracing/jaeger:2.23.0 pinned by digest (D-173); v1 reached end of support on 2025-12-31 | in use |
+| api, worker | node:22.23.5-slim pinned by digest, `apps/<app>/Dockerfile` (D-172) | images built; compose services in T-REPO-07 |
 | console static (if separate) | TBD | open decision (5.9) |
 | prism-lite, mock-llm-beta (addons) | TBD | not yet written |
 
@@ -2141,7 +2141,7 @@ Not graded. Each has a lean or is waiting on George.
 | List bounds | No cap, or a hard maximum page size on `GET /runs` | Maximum 200, a 400 above it; `GET /approvals?status=pending` stays a plain list (13.1.5, REQ-077) | Runs API work | proposed | - |
 | Index for unfiltered run history | None, or `runs (created_at desc, id)` | `runs (created_at desc, id desc)` (D-171) | Runs API work | decided | - |
 | Readiness endpoint | `/health` only, or also `/ready` checking the database | Decided: `/ready` runs `select 1` within 1 s: 200, 503 `database_unavailable`, or 503 `draining` once the drain starts; no auth. `/health` stays liveness (REQ-069) | Api scaffolding | decided ([D-092](../../DECISIONS.md)) | - |
-| Node base image | `node:22` variant (slim, alpine) and tag-vs-digest pinning | `node:22-slim` or distroless Node 22, pinned by digest; compose adds `read_only`, `cap_drop: [ALL]`, `init: true` (13.1.6, REQ-091) | Before api/worker go in compose | proposed | - |
+| Node base image | `node:22` variant (slim, alpine) and tag-vs-digest pinning | `node:22.23.5-slim` pinned by digest (D-172); compose adds `read_only`, `cap_drop: [ALL]`, `init: true` (13.1.6, REQ-091) | Before api/worker go in compose | decided | - |
 | Security headers | Hand-set in an `onSend` hook, or `@fastify/helmet` (needs George's OK); CSP for `/console/` | Hand-set; CSP `default-src 'self'` checked against the build, looser policy on `/docs` (5.9, REQ-083) | Console serving work | proposed | - |
 | Rate limiting | None, `@fastify/rate-limit` on `/hooks` only (needs George's OK), or on every route | `/hooks` only, per IP, limit value not decided (11) | Webhook work | proposed | - |
 | Dependency policy | Lockfile + frozen install only, or also `save-exact`, `pnpm audit --prod` in CI, Renovate or Dependabot, `pnpm.onlyBuiltDependencies` | All of them, plus `pnpm audit --prod --audit-level high`, Dependabot for npm and actions, and SHA-pinned actions; the CI steps and the update bot need George's OK (13.1.7, REQ-090) | Scaffolding PR | proposed | - |
@@ -2164,7 +2164,7 @@ Not graded. Each has a lean or is waiting on George.
 | Trace sampling | Unstated, or `parentbased_always_on` through `OTEL_TRACES_SAMPLER` | Always on when tracing is on; ratio sampling deferred (section 12) | Tracing work | decided ([D-122](../../DECISIONS.md)) | - |
 | Webhook secret rotation | Edit and republish on the same id (D-024), a new workflow with a new URL, or a separate secret column | Follows D-024: edit plus republish on the same id, URL unchanged. A new workflow changes the URL, so it isn't rotation. A column would need its own D-entry (13.1.7) | After v1.0 | open | - |
 | Role model | One token, or the role matrix in 13.1.7 | One token for v1.0; matrix designed for the Good To Have split | After v1.0 | proposed | - |
-| Compose baseline | Today's compose, or loopback ports, pinned images, Jaeger v2, mock healthchecks and json-file log rotation | Adopt (section 13, REQ-091) | Before api and worker go in compose | proposed | - |
+| Compose baseline | Today's compose, or loopback ports, pinned images, Jaeger v2, mock healthchecks and json-file log rotation | Adopted (D-173, REQ-091) | Before api and worker go in compose | decided | - |
 | Second crash-window drill | Manual timing, or a test-only entrypoint that kills after the Nth call | Test-only entrypoint under `test/harness/` (section 13, REQ-086) | Worker work | proposed | - |
 | Test database strategy | Migrate per file, or one template database cloned per file | Template clone (section 13, test strategy) | `packages/db` | proposed | - |
 | Property-based tests | Table cases, or `fast-check` | `fast-check` (approved in section 15) | Engine work | decided ([D-083](../../DECISIONS.md)) | - |

@@ -1,0 +1,30 @@
+# syntax=docker/dockerfile:1
+# Build from the repo root: docker build -f apps/worker/Dockerfile .
+# Base pinned by version and digest so every build starts from the same bytes (D-172).
+ARG NODE_IMAGE=node:22.23.5-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
+
+FROM ${NODE_IMAGE} AS build
+ENV CI=true
+RUN corepack enable
+WORKDIR /src
+COPY . .
+# extra_ca is optional: a build behind a TLS-intercepting proxy passes its CA as a build secret.
+RUN --mount=type=secret,id=extra_ca,required=false \
+    --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
+    if [ -f /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi; \
+    pnpm install --frozen-lockfile --filter @relay/worker...
+RUN pnpm exec tsc -b apps/worker
+RUN --mount=type=secret,id=extra_ca,required=false \
+    --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
+    if [ -f /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi; \
+    pnpm --filter @relay/worker deploy --prod /out/apps/worker
+
+FROM ${NODE_IMAGE}
+ENV NODE_ENV=production
+WORKDIR /relay/apps/worker
+COPY --from=build /out/apps/worker ./
+# dist/main.js reads ../../../pack/data, so the pack sits where it does in the repo.
+COPY --from=build /src/pack/data /relay/pack/data
+USER node
+# TODO: add a HEALTHCHECK on the metrics listener once the worker serves one.
+CMD ["node", "dist/main.js"]

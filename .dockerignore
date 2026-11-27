@@ -1,0 +1,21 @@
+# Only what the image build needs; secrets and local state never enter the context.
+**/node_modules
+**/dist
+**/coverage
+**/*.log
+**/*.tsbuildinfo
+.git
+.github
+**/.env
+**/.env.*
+!.env.example
+**/*.db
+**/*.sqlite
+.pnpm-store
+.vscode
+.idea
+docs
+specs
+examples
+test
+**/test
