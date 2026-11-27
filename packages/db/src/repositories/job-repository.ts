@@ -1,0 +1,120 @@
+import { sql, type Kysely } from 'kysely';
+import type { Lease } from '@relay/engine';
+import { RepositoryError } from '../errors.js';
+import type { Database } from '../schema/tables.js';
+import { requireLeasedRow, toSafeInt } from './lease-guard.js';
+
+export type ClaimOutcome = {
+  readonly kind: 'claimed';
+  readonly lease: Lease;
+  /** The run's reclaim count after this claim. */
+  readonly reclaimCount: number;
+};
+
+export interface JobRepository {
+  /**
+   * Claims the next due job with SKIP LOCKED, an expired lease included, and moves its run to
+   * `running`, in that lock order (jobs, then runs). Null when nothing is due.
+   */
+  claimNext(owner: string, leaseMs: number): Promise<ClaimOutcome | null>;
+  /** First statement of every checkpoint: renews the lease and takes the job row lock. */
+  fence(lease: Lease): Promise<void>;
+  /** Same WHERE as the fence, in its own transaction. */
+  heartbeat(lease: Lease): Promise<void>;
+  /** Back to `ready`, due after `delayMs` on the database clock, lease cleared. */
+  release(lease: Lease, delayMs: number): Promise<void>;
+  /** The run is terminal: the job is `done` for good. */
+  finish(lease: Lease): Promise<void>;
+}
+
+export function createJobRepository(db: Kysely<Database>): JobRepository {
+  const leasedUpdate = (lease: Lease) =>
+    db
+      .updateTable('jobs')
+      .where('run_id', '=', lease.runId)
+      .where('state', '=', 'leased')
+      .where('lease_version', '=', String(lease.leaseVersion));
+
+  async function renew(lease: Lease): Promise<void> {
+    const res = await leasedUpdate(lease)
+      .set({
+        lease_expires_at: sql<Date>`now() + ${lease.leaseMs} * interval '1 millisecond'`,
+        updated_at: sql<Date>`now()`,
+      })
+      .executeTakeFirst();
+    requireLeasedRow(res.numUpdatedRows, lease);
+  }
+
+  async function endLease(lease: Lease, state: 'ready' | 'done', delayMs: number): Promise<void> {
+    const res = await leasedUpdate(lease)
+      .set({
+        state,
+        run_at: sql<Date>`now() + ${delayMs} * interval '1 millisecond'`,
+        lease_owner: null,
+        lease_expires_at: null,
+        updated_at: sql<Date>`now()`,
+      })
+      .executeTakeFirst();
+    requireLeasedRow(res.numUpdatedRows, lease);
+  }
+
+  return {
+    async claimNext(owner, leaseMs) {
+      // Only due jobs of runs that aren't terminal; an expired lease is claimable, so recovery
+      // is the normal claim. FOR UPDATE OF j locks the job row only (SAD 9b).
+      const claimed = await sql<{ run_id: string; lease_version: string; reclaimed: boolean }>`
+        WITH next AS (
+          SELECT j.run_id, (j.state = 'leased') AS reclaimed
+            FROM jobs j JOIN runs r ON r.id = j.run_id
+           WHERE j.run_at <= now()
+             AND r.status NOT IN ('succeeded', 'failed', 'cancelled')
+             AND (j.state = 'ready' OR (j.state = 'leased' AND j.lease_expires_at < now()))
+           ORDER BY j.run_at
+           LIMIT 1
+             FOR UPDATE OF j SKIP LOCKED
+        )
+        UPDATE jobs j
+           SET state = 'leased',
+               lease_owner = ${owner},
+               lease_expires_at = now() + ${leaseMs} * interval '1 millisecond',
+               lease_version = j.lease_version + 1,
+               claims = j.claims + 1,
+               updated_at = now()
+          FROM next
+         WHERE j.run_id = next.run_id
+        RETURNING j.run_id, j.lease_version, next.reclaimed`.execute(db);
+      const row = claimed.rows[0];
+      if (row === undefined) return null;
+
+      // Same transaction, after the job row lock: jobs, then runs (D-037).
+      const run = await db
+        .updateTable('runs')
+        .set({
+          status: 'running',
+          started_at: sql<Date>`coalesce(started_at, now())`,
+          reclaim_count: sql<number>`reclaim_count + ${row.reclaimed ? 1 : 0}`,
+        })
+        .where('id', '=', row.run_id)
+        .returning('reclaim_count')
+        .executeTakeFirst();
+      if (run === undefined) {
+        throw new RepositoryError('unexpected_row', `claimed job ${row.run_id} has no run`);
+      }
+      return {
+        kind: 'claimed',
+        lease: {
+          runId: row.run_id,
+          leaseVersion: toSafeInt(row.lease_version, 'jobs.lease_version'),
+          owner,
+          leaseMs,
+          reclaimed: row.reclaimed,
+        },
+        reclaimCount: run.reclaim_count,
+      };
+    },
+    fence: renew,
+    heartbeat: renew,
+    release: (lease, delayMs) => endLease(lease, 'ready', delayMs),
+    finish: (lease) => endLease(lease, 'done', 0),
+  };
+}

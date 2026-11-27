@@ -12,5 +12,11 @@ export {
   type UnitOfWorkHooks,
 } from './datasource/unit-of-work.js';
 export { RepositoryError, sqlState, type RepositoryErrorCode } from './errors.js';
+export {
+  createJobRepository,
+  type ClaimOutcome,
+  type JobRepository,
+} from './repositories/job-repository.js';
+export { createRepositories, type Repositories } from './repositories/repositories.js';
 export { migrate, MIGRATIONS_DIR, type MigrateOptions } from './migrate.js';
 export type { Database } from './schema/tables.js';
