@@ -2,6 +2,7 @@
 import '../support/dom.js';
 import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { onlineManager } from '@tanstack/react-query';
 import type { Run } from '@relay/contract';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
@@ -224,8 +225,10 @@ describe('run detail', () => {
     expect(screen.getByText('Run status: succeeded')).toHaveAttribute('aria-live', 'polite');
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10_000);
-      document.dispatchEvent(new Event('visibilitychange'));
-      window.dispatchEvent(new Event('online'));
+      // focusManager listens on window; onlineManager only acts on a change, so go offline first.
+      window.dispatchEvent(new Event('visibilitychange'));
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
       await vi.advanceTimersByTimeAsync(10);
     });
     expect(calls).toHaveLength(3);

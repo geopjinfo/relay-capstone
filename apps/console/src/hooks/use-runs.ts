@@ -9,12 +9,9 @@ import { queryKeys } from './query-keys.js';
 
 /** Polls and focus refetches stop once the run is terminal, or after a 4xx (REQ-036). */
 function keepPolling(data: Run | undefined, error: unknown): boolean {
-  if (
-    error instanceof ApiError &&
-    error.status !== null &&
-    error.status >= 400 &&
-    error.status < 500
-  ) {
+  // 408 and 429 are transient; any other 4xx won't change by asking again.
+  const status = error instanceof ApiError ? error.status : null;
+  if (status !== null && status >= 400 && status < 500 && status !== 408 && status !== 429) {
     return false;
   }
   return data === undefined || !isTerminal(data.status);
