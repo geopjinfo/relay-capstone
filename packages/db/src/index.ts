@@ -22,12 +22,25 @@ export {
   createRunRepository,
   type CreateRunOutcome,
   type NewRun,
+  type RunChange,
   type RunError,
   type RunRepository,
   type RunState,
   type RunStatus,
   type TriggerType,
 } from './repositories/run-repository.js';
+export {
+  createStepRepository,
+  type FinalStepStatus,
+  type OpenStep,
+  type OpenStepStatus,
+  type StepError,
+  type StepRecord,
+  type StepRepository,
+  type StepStatus,
+  type StepWrite,
+  type StepWriteOutcome,
+} from './repositories/step-repository.js';
 export {
   createWorkflowRepository,
   type CreateOutcome,

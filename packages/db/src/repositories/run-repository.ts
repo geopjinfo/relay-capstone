@@ -1,7 +1,13 @@
 import { sql, type Kysely, type Selectable } from 'kysely';
 import { z } from 'zod';
-import { parseDefinition, type WorkflowDefinition } from '@relay/engine';
+import {
+  LeaseLostError,
+  parseDefinition,
+  type Lease,
+  type WorkflowDefinition,
+} from '@relay/engine';
 import { RepositoryError } from '../errors.js';
+import { leaseHeld } from './lease-guard.js';
 import type { Database, RunsTable, RunStatusColumn } from '../schema/tables.js';
 
 export type RunStatus = RunStatusColumn;
@@ -51,6 +57,16 @@ export type CreateRunOutcome =
   /** The workflow isn't published, or its definition changed since the caller read it. */
   | { readonly kind: 'not_published' };
 
+/** What one checkpoint changes on the run. Omitted fields stay as they are. */
+export interface RunChange {
+  readonly currentNodeId?: string | null;
+  /** True only in the checkpoint that first inserts a step_seq's row (D-023). */
+  readonly countStep?: boolean;
+  readonly addTokens?: number;
+  readonly status?: Exclude<RunStatus, 'queued'>;
+  readonly error?: RunError | null;
+}
+
 export interface RunRepository {
   /**
    * Inserts a `queued` run whose snapshot is `snapshot`, starting at its entry node, only while
@@ -59,7 +75,13 @@ export interface RunRepository {
    */
   createQueued(run: NewRun): Promise<CreateRunOutcome>;
   load(runId: string): Promise<RunState | null>;
+  /** A fenced checkpoint write; a terminal status also sets finished_at. */
+  advance(lease: Lease, change: RunChange): Promise<void>;
+  /** Read right after the fence, so the flag can't change before commit (SAD 9b). */
+  cancelRequested(lease: Lease): Promise<boolean>;
 }
+
+const TERMINAL: readonly RunStatus[] = ['succeeded', 'failed', 'cancelled'];
 
 const jsonObject = z.record(z.string(), z.unknown());
 const runError = z.object({
@@ -176,6 +198,46 @@ export function createRunRepository(db: Kysely<Database>): RunRepository {
         .where('id', '=', runId)
         .executeTakeFirst();
       return row === undefined ? null : toRunState(row);
+    },
+
+    async advance(lease, change) {
+      const terminal = change.status !== undefined && TERMINAL.includes(change.status);
+      const res = await db
+        .updateTable('runs')
+        .set({
+          ...(change.currentNodeId === undefined ? {} : { current_node_id: change.currentNodeId }),
+          ...(change.status === undefined ? {} : { status: change.status }),
+          ...(change.error === undefined
+            ? {}
+            : { error: change.error === null ? null : JSON.stringify(change.error) }),
+          ...(terminal ? { finished_at: sql<Date>`now()` } : {}),
+          steps_executed: sql<number>`steps_executed + ${change.countStep === true ? 1 : 0}`,
+          ai_tokens_used: sql<number>`ai_tokens_used + ${change.addTokens ?? 0}`,
+        })
+        .where('id', '=', lease.runId)
+        .where('status', 'not in', TERMINAL)
+        .where(leaseHeld(lease))
+        .executeTakeFirst();
+      if (Number(res.numUpdatedRows) === 1) return;
+      const run = await db
+        .selectFrom('runs')
+        .select('status')
+        .where('id', '=', lease.runId)
+        .executeTakeFirst();
+      if (run !== undefined && TERMINAL.includes(run.status)) {
+        throw new RepositoryError('unexpected_row', `run ${lease.runId} is already ${run.status}`);
+      }
+      throw new LeaseLostError(lease.runId, lease.leaseVersion);
+    },
+
+    async cancelRequested(lease) {
+      const row = await db
+        .selectFrom('runs')
+        .select('cancel_requested_at')
+        .where('id', '=', lease.runId)
+        .executeTakeFirst();
+      if (row === undefined) throw new LeaseLostError(lease.runId, lease.leaseVersion);
+      return row.cancel_requested_at !== null;
     },
   };
 }
