@@ -23,9 +23,10 @@ export const REDACTED = '[Redacted]';
 
 /**
  * Publish, approve, reject and cancel take no body. An empty JSON body (what the smoke test
- * sends) and `{}` are both fine; anything else is a 400 (CODING_STANDARDS §7).
+ * sends) and `{}` are both fine; anything else is a 400 (CODING_STANDARDS §7). Fastify hands
+ * a route with no body `null`, hence nullish.
  */
-export const NoBody = z.strictObject({}).optional();
+export const NoBody = z.strictObject({}).nullish();
 
 /** A digits-only query integer, so `0x10`, `1e2` or ` 5 ` are a 400, not a page size. */
 export const QueryInt = z

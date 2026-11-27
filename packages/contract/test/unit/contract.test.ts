@@ -131,6 +131,7 @@ describe('D-090: contract schemas', () => {
 
   it('REQ-085: no-body routes take nothing or {} and refuse anything else', () => {
     expect(NoBody.safeParse(undefined).success).toBe(true);
+    expect(NoBody.safeParse(null).success).toBe(true);
     expect(NoBody.safeParse({}).success).toBe(true);
     expect(NoBody.safeParse({ decided_by: 'mallory' }).success).toBe(false);
   });
