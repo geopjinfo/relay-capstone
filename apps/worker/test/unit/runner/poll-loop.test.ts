@@ -226,7 +226,9 @@ describe('poll loop', () => {
         random: () => 0.5,
         runHandler: async (_l, ctx) => {
           if (opts.abortFirst === true) {
-            await new Promise((r) => ctx.signal.addEventListener('abort', r));
+            await new Promise((r) => {
+              ctx.signal.addEventListener('abort', r);
+            });
           } else if (opts.heartbeatMs !== undefined) {
             await tick(opts.heartbeatMs * 4);
           }
