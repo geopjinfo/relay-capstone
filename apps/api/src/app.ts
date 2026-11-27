@@ -62,18 +62,18 @@ function validationDetails(
   }));
 }
 
-// Fastify's own 4xx errors (body parsing, media type, limits) become contract codes.
+// Only Fastify's own body-parsing errors (FST_ERR_CTP_*) become 4xx codes. Any other thrown
+// error, whatever statusCode it carries, is a 500, so a message from our code never reaches a body.
 function clientFailure(err: FastifyError): ServiceFailure | null {
-  const status = err.statusCode ?? 500;
-  if (status === 413) return { code: 'payload_too_large', message: 'Body is over the 1 MiB limit' };
-  if (status === 415) {
+  if (typeof err.code !== 'string' || !err.code.startsWith('FST_ERR_CTP_')) return null;
+  if (err.code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
+    return { code: 'payload_too_large', message: 'Body is over the 1 MiB limit' };
+  }
+  if (err.code === 'FST_ERR_CTP_INVALID_MEDIA_TYPE') {
     return { code: 'unsupported_media_type', message: 'Body must be application/json' };
   }
-  if (status >= 400 && status < 500) {
-    // Fastify's parser messages describe the body's syntax, never echo its content.
-    return { code: 'invalid_request', message: err.message };
-  }
-  return null;
+  // Fastify's parser messages describe the body's syntax, never echo its content.
+  return { code: 'invalid_request', message: err.message };
 }
 
 function handleError(err: FastifyError, req: FastifyRequest, reply: FastifyReply): FastifyReply {

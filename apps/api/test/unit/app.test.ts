@@ -25,6 +25,9 @@ const platform: RouteRegistrar = (app) => {
   app.get('/boom', () => {
     throw new Error('secret detail at /internal/path');
   });
+  app.get('/teapot', () => {
+    throw Object.assign(new Error('echoed input whsec_x'), { statusCode: 404 });
+  });
   app.get('/db', () => {
     throw new DatabaseFailureError('connection terminated');
   });
@@ -79,9 +82,12 @@ describe('api shell', () => {
     expect(ok.statusCode).toBe(200);
   });
 
-  it('REQ-025: public routes need no token', async () => {
-    const res = await build().inject({ method: 'POST', url: '/open', payload: { a: 1 } });
-    expect(res.statusCode).toBe(200);
+  it('REQ-025: public routes need no token and ignore a wrong one', async () => {
+    const api = build();
+    for (const headers of [{}, { authorization: 'Bearer wrong' }]) {
+      const res = await api.inject({ method: 'POST', url: '/open', headers, payload: { a: 1 } });
+      expect(res.statusCode).toBe(200);
+    }
   });
 
   it('REQ-071: an unknown key in a strict body is a 400 in the contract shape', async () => {
@@ -117,7 +123,7 @@ describe('api shell', () => {
     expect(errorOf(res.body).code).toBe('payload_too_large');
   });
 
-  it('REQ-085: an empty JSON body and {} are both accepted where no body is expected', async () => {
+  it('D-091: an empty JSON body and {} are both accepted where no body is expected', async () => {
     const api = build();
     const headers = { ...AUTH, 'content-type': 'application/json' };
     for (const payload of [undefined, '', '  ', '{}']) {
@@ -167,6 +173,9 @@ describe('api shell', () => {
     expect(boom.statusCode).toBe(500);
     expect(errorOf(boom.body)).toEqual({ code: 'internal_error', message: 'Internal error' });
     expect(boom.body).not.toContain('/internal/path');
+    const teapot = await api.inject({ method: 'GET', url: '/teapot', headers: AUTH });
+    expect(teapot.statusCode).toBe(500);
+    expect(teapot.body).not.toContain('whsec_x');
     const db = await api.inject({ method: 'GET', url: '/db', headers: AUTH });
     expect(db.statusCode).toBe(503);
     expect(errorOf(db.body).code).toBe('database_unavailable');
