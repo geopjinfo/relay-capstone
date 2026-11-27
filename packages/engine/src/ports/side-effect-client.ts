@@ -30,13 +30,22 @@ export interface SideEffectClient {
 }
 
 export type UpstreamErrorCode =
-  'upstream_timeout' | 'upstream_network' | 'upstream_http' | 'response_too_large';
+  | 'upstream_timeout'
+  | 'upstream_network'
+  | 'upstream_http'
+  | 'response_too_large'
+  // A 2xx the client can't use: JSON that doesn't parse, or a model reply missing its fields.
+  | 'upstream_invalid_response'
+  // A request the HTTP library refuses before sending: a bad header name or value, say.
+  | 'invalid_request';
 
 export interface UpstreamErrorDetails extends ErrorOptions {
   /** The HTTP status, for upstream_http. */
   readonly status?: number;
   /** The response body as parsed (JSON or text), for upstream_http. */
   readonly body?: unknown;
+  /** A 2xx the client couldn't use was a receiver replay (x-mockworld-replayed: true). */
+  readonly replayed?: boolean;
 }
 
 export class UpstreamError extends Error {
@@ -44,6 +53,7 @@ export class UpstreamError extends Error {
   readonly class: ErrorClass;
   readonly status: number | undefined;
   readonly body: unknown;
+  readonly replayed: boolean;
 
   constructor(
     readonly code: UpstreamErrorCode,
@@ -55,5 +65,6 @@ export class UpstreamError extends Error {
     this.class = errorClass;
     this.status = details.status;
     this.body = details.body;
+    this.replayed = details.replayed ?? false;
   }
 }

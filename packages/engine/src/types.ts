@@ -14,7 +14,8 @@ export type StepErrorCode =
   | 'upstream_http'
   | 'upstream_invalid_response'
   | 'invalid_comparison'
-  | 'invalid_url';
+  | 'invalid_url'
+  | 'invalid_request';
 
 export interface StepError {
   readonly code: StepErrorCode;
@@ -47,8 +48,19 @@ export interface AiCallRecord {
   readonly meta?: Readonly<Record<string, string>>;
 }
 
-/** Per-attempt detail stored in steps.attempts; HTTP records join this union when the worker records them. */
-export type AttemptRecord = AiCallRecord;
+/** One send by a side-effect node, so the trace shows a receiver replay (REQ-051, D-087). */
+export interface HttpCallRecord {
+  readonly kind: 'http_call';
+  /** The upstream's status, or null when no response came back (timeout, connection error). */
+  readonly status: number | null;
+  /** The receiver answered from its idempotency cache (x-mockworld-replayed: true). */
+  readonly replayed: boolean;
+  /** Set when this send ended the step failed. */
+  readonly errorCode?: StepErrorCode;
+}
+
+/** Per-attempt detail stored in steps.attempts; the worker appends them across retries. */
+export type AttemptRecord = AiCallRecord | HttpCallRecord;
 
 export type StepResult =
   | {

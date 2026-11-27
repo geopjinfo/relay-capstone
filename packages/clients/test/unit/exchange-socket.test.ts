@@ -1,0 +1,185 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { Agent } from 'undici';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { exchange } from '../../src/http/exchange.js';
+import { HttpSideEffectClient } from '../../src/http/side-effect-client.js';
+
+// Real sockets: MockAgent sends no content-length and never trips undici's own timeouts.
+type Handler = (req: IncomingMessage, res: ServerResponse) => void;
+const routes = new Map<string, Handler>();
+let server: Server;
+let base = '';
+const signal = new AbortController().signal;
+const http = new HttpSideEffectClient({ timeoutMs: 2000, maxResponseBytes: 1024 });
+
+beforeAll(async () => {
+  server = createServer((req, res) => {
+    const handler = routes.get(req.url ?? '');
+    if (handler === undefined) {
+      res.writeHead(404).end();
+      return;
+    }
+    handler(req, res);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address: AddressInfo | string | null = server.address();
+  if (address === null || typeof address === 'string') throw new Error('no port');
+  base = `http://127.0.0.1:${String(address.port)}`;
+});
+
+afterAll(async () => {
+  server.closeAllConnections();
+  await new Promise<void>((resolve) =>
+    server.close(() => {
+      resolve();
+    }),
+  );
+});
+
+function route(path: string, handler: Handler): string {
+  routes.set(path, handler);
+  return `${base}${path}`;
+}
+
+// Lets an 'error' event from a destroyed body fire; vitest fails the run if it goes unhandled.
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+describe('exchange over a real socket', () => {
+  it('REQ-076: a content-length over the cap fails response_too_large and leaves no unhandled error', async () => {
+    const url = route('/big-declared', (_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json', 'content-length': 2000 });
+      res.end(JSON.stringify({ pad: 'x'.repeat(1990) }).slice(0, 2000));
+    });
+    await expect(http.send({ method: 'GET', url, headers: {} }, signal)).rejects.toMatchObject({
+      code: 'response_too_large',
+      class: 'permanent',
+      status: 200,
+      replayed: false,
+    });
+    await settle();
+  });
+
+  it('REQ-051: an over-cap or unparseable 2xx replay keeps its status and replay flag', async () => {
+    const big = route('/big-replay', (_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/plain', 'x-mockworld-replayed': 'true' });
+      res.end('x'.repeat(2048));
+    });
+    const half = route('/half-replay', (_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json', 'x-mockworld-replayed': 'true' });
+      res.end('{"half":');
+    });
+    await expect(http.send({ method: 'GET', url: big, headers: {} }, signal)).rejects.toMatchObject(
+      {
+        code: 'response_too_large',
+        status: 200,
+        replayed: true,
+      },
+    );
+    await expect(
+      http.send({ method: 'GET', url: half, headers: {} }, signal),
+    ).rejects.toMatchObject({
+      code: 'upstream_invalid_response',
+      status: 200,
+      replayed: true,
+    });
+    await settle();
+  });
+
+  it('REQ-076: a chunked body over the cap fails response_too_large, counting bytes, not characters', async () => {
+    const url = route('/big-chunked', (_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      for (let i = 0; i < 4; i++) res.write('é'.repeat(200));
+      res.end();
+    });
+    await expect(http.send({ method: 'GET', url, headers: {} }, signal)).rejects.toMatchObject({
+      code: 'response_too_large',
+    });
+    await settle();
+  });
+
+  it('REQ-054: an over-cap 503 keeps its status and transient class instead of response_too_large', async () => {
+    const url = route('/big-503', (_req, res) => {
+      res.writeHead(503, { 'content-type': 'text/html', 'content-length': 4096 });
+      res.end('x'.repeat(4096));
+    });
+    await expect(http.send({ method: 'GET', url, headers: {} }, signal)).rejects.toMatchObject({
+      code: 'upstream_http',
+      class: 'transient',
+      status: 503,
+    });
+    await settle();
+  });
+
+  it('REQ-054: undici header timeouts are upstream_timeout, transient', async () => {
+    const url = route('/stall', () => undefined);
+    const dispatcher = new Agent({ headersTimeout: 30 });
+    await expect(
+      exchange(
+        { method: 'GET', url, headers: {} },
+        { timeoutMs: 5000, maxResponseBytes: 1024, signal, dispatcher },
+      ),
+    ).rejects.toMatchObject({ code: 'upstream_timeout', class: 'transient' });
+    await dispatcher.close();
+  });
+
+  it('REQ-010: a definition Content-Type or Accept in any case replaces the default, never doubles it', async () => {
+    let seen: string[] = [];
+    const url = route('/headers', (req, res) => {
+      seen = req.rawHeaders;
+      res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+    });
+    await http.send(
+      {
+        method: 'POST',
+        url,
+        headers: { 'Content-Type': 'text/plain', Accept: 'text/html' },
+        body: { a: 1 },
+      },
+      signal,
+    );
+    const values = (name: string) =>
+      seen.flatMap((v, i) => (i % 2 === 0 && v.toLowerCase() === name ? [seen[i + 1]] : []));
+    expect(values('content-type')).toEqual(['application/json']);
+    expect(values('accept')).toEqual(['text/html']);
+  });
+
+  it('REQ-010: an empty JSON body, on a 204 or a 200, is null rather than invalid JSON', async () => {
+    const empty204 = route('/no-content', (_req, res) => {
+      res.writeHead(204, { 'content-type': 'application/json' }).end();
+    });
+    const empty200 = route('/empty', (_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' }).end('');
+    });
+    for (const url of [empty204, empty200]) {
+      const res = await http.send(
+        { method: 'DELETE', url, headers: {}, idempotencyKey: 'k' },
+        signal,
+      );
+      expect(res.body).toBeNull();
+    }
+  });
+
+  it('REQ-054: a header undici refuses to send is invalid_request, permanent, not a connection error', async () => {
+    const url = route('/never', (_req, res) => res.writeHead(200).end());
+    await expect(
+      http.send({ method: 'GET', url, headers: { 'x-a': 'v\r\nx-evil: 1' } }, signal),
+    ).rejects.toMatchObject({ code: 'invalid_request', class: 'permanent' });
+  });
+
+  it('REQ-064: a timeout or cap that a timer cannot take is a RangeError naming the value', async () => {
+    for (const [timeoutMs, maxResponseBytes] of [
+      [-5, 1024],
+      [1.5, 1024],
+      [2 ** 33, 1024],
+      [1000, 0],
+    ] as const) {
+      await expect(
+        exchange(
+          { method: 'GET', url: base, headers: {} },
+          { timeoutMs, maxResponseBytes, signal },
+        ),
+      ).rejects.toThrow(RangeError);
+    }
+  });
+});

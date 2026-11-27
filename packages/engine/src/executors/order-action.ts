@@ -4,7 +4,7 @@ import type { PlannedStep } from '../planner/plan-next-step.js';
 import type { SideEffectClient } from '../ports/side-effect-client.js';
 import type { StepResult } from '../types.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
-import { upstreamFailure } from './upstream-failure.js';
+import { sendFailure, sentRecord } from './http-call.js';
 
 const outcomeSchema = z.object({ status: z.string(), reference_id: z.string() });
 
@@ -45,7 +45,7 @@ export function orderActionExecutor(deps: {
           ctx.signal,
         );
       } catch (err) {
-        return upstreamFailure(err);
+        return sendFailure(err);
       }
       const parsed = outcomeSchema.safeParse(response.body);
       if (!parsed.success) {
@@ -56,9 +56,15 @@ export function orderActionExecutor(deps: {
             code: 'upstream_invalid_response',
             message: `${action} answered without status and reference_id`,
           },
+          attempts: [sentRecord(response, 'upstream_invalid_response')],
         };
       }
-      return { kind: 'succeeded', output: parsed.data, next: nextOf(step) };
+      return {
+        kind: 'succeeded',
+        output: parsed.data,
+        next: nextOf(step),
+        attempts: [sentRecord(response)],
+      };
     },
   };
 }

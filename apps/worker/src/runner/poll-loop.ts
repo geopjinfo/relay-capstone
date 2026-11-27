@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { isDatabaseFailure } from '@relay/db';
 import {
+  DatabaseFailureError,
   equalJitterMs,
   LeaseLostError,
   reclaimBackoffMs,
@@ -52,10 +52,17 @@ export class DrainDeadlineError extends Error {
   }
 }
 
+function errorSummary(err: unknown): { type: string; message: string } {
+  return err instanceof Error
+    ? { type: err.name, message: err.message }
+    : { type: typeof err, message: String(err) };
+}
+
 /** The `jobs.last_error` text for an unexpected runner error. */
 export function poisonMessage(err: unknown): string {
   const text = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
-  return `internal_error: ${text}`.slice(0, MAX_ERROR_MESSAGE);
+  // A NUL can't be stored in a text column (22021) and would roll the release back.
+  return `internal_error: ${text.replaceAll('\u0000', '')}`.slice(0, MAX_ERROR_MESSAGE);
 }
 
 /** Pulls due runs while it has a free slot; idle, it waits `pollMs` between claims. */
@@ -91,7 +98,7 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
       } else if (controller.signal.aborted) {
         // Stop or a lost lease aborted the run first; the error is that abort unwinding.
         log.warn({ err }, 'run handler ended after abort');
-      } else if (isDatabaseFailure(err)) {
+      } else if (err instanceof DatabaseFailureError) {
         // Outcome may be unknown: no release, no poison count; the lease lapses (SAD 9b).
         log.error({ err }, 'checkpoint failed on a database error');
       } else {
@@ -134,6 +141,7 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
           : {
               err,
               step_seq: released.stepSeq,
+              step_open: released.stepOpen,
               reclaim_count: released.reclaimCount,
               backoff_ms: released.delayMs,
               released: true,
@@ -141,9 +149,10 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
         'run handler failed',
       );
     } catch (releaseErr) {
-      // The lease lapses instead, and the next claim counts it as a reclaim.
+      // Usually the lease lapses and the next claim counts a reclaim; a COMMIT that landed
+      // despite the error already released it. pino serializes only `err`, so flatten this one.
       log.error(
-        { err, release_err: releaseErr, step_seq: null, released: false },
+        { err, release_err: errorSummary(releaseErr), step_seq: null, released: false },
         'run handler failed',
       );
     }
