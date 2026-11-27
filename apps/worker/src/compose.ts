@@ -1,0 +1,118 @@
+// The worker's object graph (CODING_STANDARDS 1.3), shared by main.ts and the test-only drill
+// entrypoints, so a drill runs the product worker and differs only in what it wraps.
+import { readFileSync } from 'node:fs';
+import { HttpSideEffectClient, OpenAiCompatibleProvider } from '@relay/clients';
+import { createDb, createPool, createRepositories, createUnitOfWork } from '@relay/db';
+import {
+  aiExecutor,
+  approvalExecutor,
+  conditionExecutor,
+  delayExecutor,
+  httpRequestExecutor,
+  loadCatalog,
+  notifyExecutor,
+  orderActionExecutor,
+  type SideEffectClient,
+} from '@relay/engine';
+import type { WorkerConfig } from './config.js';
+import { createLogger, type Logger } from './observability/logger.js';
+import { createWorkerMetrics, type WorkerMetrics } from './observability/metrics.js';
+import { tracedAiProvider } from './observability/tracing.js';
+import type { ShutdownTarget } from './runner/shutdown.js';
+import { createLeaseService } from './services/lease-service.js';
+import { createStepService, type ExecutorRegistry } from './services/step-service.js';
+import { startWorker, workerRetryPolicy } from './worker.js';
+
+// Same depth from src/ and dist/, so both resolve to the repo's pack (SAD 6, catalog row).
+const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.url);
+
+export interface ComposeOptions {
+  /** Test drills wrap the side-effect client; the product passes nothing (SAD 13). */
+  readonly wrapClient?: (client: SideEffectClient) => SideEffectClient;
+}
+
+export interface ComposedWorker {
+  readonly logger: Logger;
+  /** What onShutdownSignals drains and closes. */
+  readonly shutdown: ShutdownTarget;
+  /** main.ts serves its registry on the metrics listener. */
+  readonly metrics: WorkerMetrics;
+}
+
+export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): ComposedWorker {
+  const logger = createLogger(config.log);
+  const pool = createPool(config.database, {
+    onIdleClientError: (err) => {
+      logger.warn({ err }, 'idle database client failed');
+    },
+  });
+  const uow = createUnitOfWork(createDb(pool), createRepositories, {
+    onRollbackError: (err) => {
+      logger.warn({ err }, 'rollback failed');
+    },
+    onDeadlockRetry: (err) => {
+      logger.warn({ err }, 'deadlock, retrying transaction');
+    },
+  });
+
+  const metrics = createWorkerMetrics({
+    queueDepth: async () =>
+      (
+        await uow.transaction(async (repos) => ({
+          ok: true,
+          depth: await repos.jobs.depthByState(),
+        }))
+      ).depth,
+    pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
+    log: logger,
+  });
+
+  const catalog = loadCatalog(JSON.parse(readFileSync(CATALOG_URL, 'utf8')));
+  const retry = workerRetryPolicy(config);
+  const http = new HttpSideEffectClient({
+    timeoutMs: config.mockWorld.timeoutMs,
+    maxResponseBytes: config.mockWorld.maxResponseBytes,
+  });
+  const client = opts.wrapClient ? opts.wrapClient(http) : http;
+  // mock, direct and prism all speak the OpenAI chat API; only the base URL and key differ.
+  // ai.complete spans; a no-op tracer when OTEL_ENABLED is off (SAD 12).
+  const provider = tracedAiProvider(
+    new OpenAiCompatibleProvider({
+      baseUrl: config.ai.baseUrl,
+      apiKey: config.ai.apiKey,
+      maxResponseBytes: config.ai.maxResponseBytes,
+    }),
+  );
+  const executors = {
+    http_request: httpRequestExecutor({ client }),
+    notify: notifyExecutor({ client, mockWorldUrl: config.mockWorld.baseUrl }),
+    order_action: orderActionExecutor({ client, mockWorldUrl: config.mockWorld.baseUrl }),
+    condition: conditionExecutor,
+    delay: delayExecutor,
+    approval: approvalExecutor,
+    ai: aiExecutor({
+      provider,
+      model: config.ai.model,
+      maxTokens: config.ai.maxTokens,
+      timeoutMs: config.ai.timeoutMs,
+    }),
+  } as const satisfies ExecutorRegistry;
+
+  const steps = createStepService({
+    uow,
+    catalog,
+    executors,
+    stepCeiling: config.engine.maxStepsCeiling,
+    retry,
+    metrics,
+  });
+  const leases = createLeaseService(uow, config.lease, { log: logger, metrics });
+  const worker = startWorker(config, {
+    leases,
+    logger,
+    retry,
+    runHandler: steps.runHandler,
+    metrics,
+  });
+  return { logger, metrics, shutdown: { stop: () => worker.stop(), close: () => pool.end() } };
+}

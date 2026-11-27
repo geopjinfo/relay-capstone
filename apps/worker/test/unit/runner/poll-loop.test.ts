@@ -218,12 +218,18 @@ describe('poll loop', () => {
         },
       },
     );
+    let runnerErrors = 0;
     const loop = startPollLoop(
       { pollMs: 5, concurrency: 1, retry },
       {
         leases,
         logger,
         random: () => 0.5,
+        metrics: {
+          runnerError: () => {
+            runnerErrors += 1;
+          },
+        },
         runHandler: async (_l, ctx) => {
           if (opts.abortFirst === true) {
             await new Promise((r) => {
@@ -238,7 +244,7 @@ describe('poll loop', () => {
     );
     await tick(opts.heartbeatMs === undefined ? 30 : opts.heartbeatMs * 8);
     await loop.stop();
-    return { leases, lines, errors: lines.filter((l) => l.level >= 50) };
+    return { leases, lines, errors: lines.filter((l) => l.level >= 50), runnerErrors };
   }
 
   it('REQ-072: an unexpected runner error is logged once and released with backoff', async () => {
@@ -252,6 +258,13 @@ describe('poll loop', () => {
       },
     ]);
     expect(errors).toMatchObject([{ msg: 'run handler failed', step_seq: 2 }]);
+  });
+
+  it('REQ-082: relay_runner_errors_total counts poison catches only', async () => {
+    expect((await failWith(new TypeError('x is undefined'))).runnerErrors).toBe(1);
+    expect((await failWith(new CommitFailedError(new Error('reset')))).runnerErrors).toBe(0);
+    expect((await failWith(new LeaseLostError('run_bad', 1))).runnerErrors).toBe(0);
+    expect((await failWith(new Error('unwinding'), { abortFirst: true })).runnerErrors).toBe(0);
   });
 
   it('REQ-072: a database failure on a checkpoint is not a poison run', async () => {

@@ -13,12 +13,18 @@ export interface WorkerProcess {
   kill(): Promise<void>;
   /** SIGTERM, then wait for the exit code. */
   stop(): Promise<number | null>;
+  /** Waits for the process to end on its own, with the signal that ended it, if any. */
+  ended(): Promise<{ readonly code: number | null; readonly signal: NodeJS.Signals | null }>;
 }
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 /** Starts a worker entrypoint as a real process, so a test can kill -9 it (SAD 13). */
-export function spawnWorker(entry: string, env: Readonly<Record<string, string>>): WorkerProcess {
+export function spawnWorker(
+  entry: string,
+  env: Readonly<Record<string, string>>,
+  args: readonly string[] = [],
+): WorkerProcess {
   const child: ChildProcess = spawn(
     process.execPath,
     [
@@ -26,10 +32,12 @@ export function spawnWorker(entry: string, env: Readonly<Record<string, string>>
       '--import',
       'tsx',
       fileURLToPath(new URL(entry, import.meta.url)),
+      ...args,
     ],
     {
       cwd: REPO_ROOT,
-      env: { PATH: process.env['PATH'] ?? '', ...env },
+      // A free metrics port unless the test sets one, so two workers can run side by side.
+      env: { PATH: process.env['PATH'] ?? '', WORKER_METRICS_PORT: '0', ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
@@ -39,7 +47,11 @@ export function spawnWorker(entry: string, env: Readonly<Record<string, string>>
   }
 
   const lines: LogLine[] = [];
-  const waiters = new Set<{ match: (l: LogLine) => boolean; resolve: (l: LogLine) => void }>();
+  const waiters = new Set<{
+    match: (l: LogLine) => boolean;
+    resolve: (l: LogLine) => void;
+    reject: (e: Error) => void;
+  }>();
   const errText: string[] = [];
   createInterface({ input: stdout }).on('line', (text) => {
     let line: LogLine;
@@ -59,11 +71,27 @@ export function spawnWorker(entry: string, env: Readonly<Record<string, string>>
   });
   createInterface({ input: stderr }).on('line', (text) => errText.push(text));
 
-  const exited = new Promise<number | null>((resolve) =>
-    child.once('exit', (code) => {
-      resolve(code);
+  const tail = (): string =>
+    [...lines.slice(-10).map((l) => JSON.stringify(l)), ...errText.slice(-10)].join('\n');
+  // 'close' comes after the last stdout line, so a waiter still open then can never match.
+  let closed = false;
+  child.once('close', (code, signal) => {
+    closed = true;
+    for (const w of waiters) {
+      waiters.delete(w);
+      w.reject(
+        new Error(
+          `worker ${String(pid)} ended (${String(code ?? signal)}) before a matching log line\n${tail()}`,
+        ),
+      );
+    }
+  });
+  const exit = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) =>
+    child.once('exit', (code, signal) => {
+      resolve({ code, signal });
     }),
   );
+  const exited = exit.then((e) => e.code);
 
   return {
     pid,
@@ -71,20 +99,28 @@ export function spawnWorker(entry: string, env: Readonly<Record<string, string>>
     waitFor: (match, timeoutMs = 20_000) => {
       const seen = lines.find(match);
       if (seen !== undefined) return Promise.resolve(seen);
+      if (closed) {
+        return Promise.reject(new Error(`worker ${String(pid)} already ended\n${tail()}`));
+      }
       return new Promise((resolve, reject) => {
-        const waiter = { match, resolve };
         const timer = setTimeout(() => {
           waiters.delete(waiter);
-          const tail = [...lines.slice(-10).map((l) => JSON.stringify(l)), ...errText.slice(-10)];
           reject(
             new Error(
-              `worker ${String(pid)}: no matching log line in ${String(timeoutMs)} ms\n${tail.join('\n')}`,
+              `worker ${String(pid)}: no matching log line in ${String(timeoutMs)} ms\n${tail()}`,
             ),
           );
         }, timeoutMs);
-        waiter.resolve = (l) => {
-          clearTimeout(timer);
-          resolve(l);
+        const waiter = {
+          match,
+          resolve: (l: LogLine) => {
+            clearTimeout(timer);
+            resolve(l);
+          },
+          reject: (e: Error) => {
+            clearTimeout(timer);
+            reject(e);
+          },
         };
         waiters.add(waiter);
       });
@@ -97,6 +133,7 @@ export function spawnWorker(entry: string, env: Readonly<Record<string, string>>
       child.kill('SIGTERM');
       return exited;
     },
+    ended: () => exit,
   };
 }
 

@@ -28,6 +28,9 @@ import {
   type TemplateScope,
   type TokenUsage,
 } from '@relay/engine';
+import { withLogFields } from '../observability/log-context.js';
+import type { WorkerMetrics } from '../observability/metrics.js';
+import { annotateAttempt, inAttemptSpan, inClaimSpan } from '../observability/tracing.js';
 import type { RunHandler, RunHandlerContext } from '../runner/run-handler.js';
 import { redactInput } from './redact-input.js';
 
@@ -45,7 +48,14 @@ export interface StepServiceDeps {
   readonly now?: () => number;
   /** A number in [0, 1) for retry jitter; injectable for tests. */
   readonly random?: () => number;
+  /** Step, token and run-end metrics; absent in tests that don't read them. */
+  readonly metrics?: StepMetrics;
 }
+
+export type StepMetrics = Pick<
+  WorkerMetrics,
+  'stepFinished' | 'attemptFailed' | 'retryScheduled' | 'aiFallback' | 'aiTokens' | 'runEnded'
+>;
 
 /** What the worker holds in memory between checkpoints; rebuilt from the database on every claim. */
 interface Progress {
@@ -249,6 +259,15 @@ function cancelledRow(result: StepResult): Pick<StepWrite, 'status' | 'output' |
  */
 export function createStepService(deps: StepServiceDeps): { readonly runHandler: RunHandler } {
   const { uow, catalog, executors, stepCeiling } = deps;
+
+  function runEnded(
+    ctx: RunHandlerContext,
+    status: 'succeeded' | 'failed' | 'cancelled',
+    errorCode?: string,
+  ): void {
+    logRunEnded(ctx, status, errorCode);
+    deps.metrics?.runEnded(status);
+  }
   const now = deps.now ?? (() => performance.now());
   const random = deps.random ?? Math.random;
 
@@ -304,30 +323,35 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
 
   /** Ends the run in one final checkpoint: open row closed, run terminal, job done. */
   function endRun(lease: Lease, ctx: RunHandlerContext, end: RunEnding): Promise<Checkpointed> {
-    return ctx.exclusive(
-      () =>
-        uow.transaction(async (repos) => {
-          await repos.jobs.fence(lease);
-          if (end.honourCancel && (await repos.runs.cancelRequested(lease))) {
-            await endCancelled(repos, lease, false);
-            return { ok: true, done: true };
-          }
-          if (end.status === 'failed' && end.error !== null) {
-            await repos.steps.closeOpen(lease, 'failed', {
-              code: end.error.code,
-              message: end.error.message,
+    return ctx
+      .exclusive(
+        () =>
+          uow.transaction(async (repos) => {
+            await repos.jobs.fence(lease);
+            if (end.honourCancel && (await repos.runs.cancelRequested(lease))) {
+              await endCancelled(repos, lease, false);
+              return { ok: true, done: true, ended: 'cancelled' as const };
+            }
+            if (end.status === 'failed' && end.error !== null) {
+              await repos.steps.closeOpen(lease, 'failed', {
+                code: end.error.code,
+                message: end.error.message,
+              });
+            }
+            await repos.runs.advance(lease, {
+              status: end.status,
+              error: end.error,
+              currentNodeId: end.currentNodeId,
             });
-          }
-          await repos.runs.advance(lease, {
-            status: end.status,
-            error: end.error,
-            currentNodeId: end.currentNodeId,
-          });
-          await repos.jobs.finish(lease);
-          return { ok: true, done: true };
-        }),
-      { final: true },
-    );
+            await repos.jobs.finish(lease);
+            return { ok: true, done: true, ended: end.status };
+          }),
+        { final: true },
+      )
+      .then(({ ended }) => {
+        runEnded(ctx, ended, end.error?.code);
+        return { done: true };
+      });
   }
 
   /** A cancel seen before a node with no dispatching checkpoint: the node never runs (SAD 9h). */
@@ -341,7 +365,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       requested: await repos.runs.cancelRequested(lease),
     }));
     if (!read.requested) return null;
-    return ctx.exclusive(
+    const ended = await ctx.exclusive(
       () =>
         uow.transaction(async (repos) => {
           await repos.jobs.fence(lease);
@@ -350,6 +374,8 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         }),
       { final: true },
     );
+    runEnded(ctx, 'cancelled');
+    return ended;
   }
 
   /** Checkpoint 1 of a side effect: the dispatching row and its key commit before any call (D-022). */
@@ -380,7 +406,10 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         await repos.runs.advance(lease, { countStep: outcome === 'inserted' });
         return { ok: true, cancelled: false, inserted: outcome === 'inserted' };
       });
-      if (res.cancelled) return { done: true };
+      if (res.cancelled) {
+        runEnded(ctx, 'cancelled');
+        return { done: true };
+      }
       if (res.inserted) p.stepsExecuted += 1;
       p.openStep = {
         stepSeq: planned.stepSeq,
@@ -403,7 +432,8 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     planned: PlannedStep,
     result: StepResult,
     attempt: number,
-    elapsedMs: number,
+    /** Null when no executor ran: a resumed wait, or a result the planner decided. */
+    elapsedMs: number | null,
   ): Promise<Checkpointed> {
     // Only the open row of this step_seq carries earlier attempts; a fresh step starts empty.
     const prior = p.openPrior.stepSeq === planned.stepSeq ? p.openPrior : NO_PRIOR;
@@ -416,7 +446,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       attempt,
       idempotencyKey: planned.idempotencyKey,
       resolvedInput: redactInput(planned.input),
-      elapsedMs,
+      elapsedMs: elapsedMs ?? 0,
       ...usageOf(prior, result),
     };
     // Jitter is drawn outside the transaction, so a 40P01 retry of the callback reuses it.
@@ -451,13 +481,32 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
           if (await repos.runs.cancelRequested(lease)) {
             const outcome = await repos.steps.write(lease, { ...base, ...cancelledRow(result) });
             await endCancelled(repos, lease, outcome === 'inserted', spent);
-            return { ok: true, done: true, inserted: outcome === 'inserted' };
+            return { ok: true, done: true, inserted: outcome === 'inserted', cancelled: true };
           }
-          return { ok: true, ...(await checkpoint(repos)) };
+          return { ok: true, cancelled: false, ...(await checkpoint(repos)) };
         }),
       { final: (r) => r.done },
     );
     if (res.inserted) p.stepsExecuted += 1;
+    const elapsed = elapsedMs === null ? {} : { elapsed_ms: Math.round(elapsedMs) };
+    if (res.cancelled) runEnded(ctx, 'cancelled');
+    else if (result.kind !== 'failed') {
+      // `waiting` is the row's status for both pauses, as the trace API shows it.
+      const status = result.kind === 'succeeded' ? 'succeeded' : 'waiting';
+      ctx.log.info({ status, ...elapsed }, 'step committed');
+      if (result.kind === 'succeeded' && result.next === null) runEnded(ctx, 'succeeded');
+    } else if (retryDelayMs !== null) {
+      ctx.log.warn(
+        { error_code: result.error.code, ...elapsed, retry_in_ms: retryDelayMs },
+        'step retry scheduled',
+      );
+    } else {
+      runEnded(ctx, 'failed', result.error.code);
+    }
+    annotateAttempt(result, res.cancelled);
+    recordMetrics(deps.metrics, planned.nodeType, result, elapsedMs, {
+      retried: retryDelayMs !== null && !res.cancelled,
+    });
     if (!res.done && result.kind === 'succeeded') {
       p.currentNodeId = result.next;
       p.openStep = null;
@@ -471,8 +520,8 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     planned: PlannedStep,
     attempt: number,
     ctx: RunHandlerContext,
-  ): Promise<{ result: StepResult; elapsedMs: number }> {
-    if (planned.result !== undefined) return { result: planned.result, elapsedMs: 0 };
+  ): Promise<{ result: StepResult; elapsedMs: number | null }> {
+    if (planned.result !== undefined) return { result: planned.result, elapsedMs: null };
     const executor = executors[planned.nodeType];
     if (executor === undefined) {
       throw new DomainError('unreachable', `no executor for node type ${planned.nodeType}`);
@@ -550,50 +599,108 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       case 'resume': {
         const { planned } = outcome;
         const open = outcome.kind === 'resume' ? outcome.open : null;
-        if (open?.status === 'waiting') {
-          // The job was due (delay) or requeued by approve: the row ends succeeded, uncounted.
-          const result = await resumeWaiting(planned);
-          return commitResult(lease, ctx, p, planned, result, open.attempt, 0);
-        }
-        // A dispatching row is re-sent as the same attempt; retry_wait starts the next one.
+        // A waiting row resumes as its own attempt. A dispatching row is re-sent as the same
+        // attempt; retry_wait starts the next one.
         const attempt =
           open === null ? 1 : open.status === 'retry_wait' ? open.attempt + 1 : open.attempt;
-        // A reclaimed dispatching row is re-sent with its stored key; no second dispatching write.
-        if (planned.isSideEffect && open?.status !== 'dispatching') {
-          const dispatched = await persistDispatch(lease, ctx, p, planned, attempt);
-          if (dispatched.done) return dispatched;
-        } else if (!planned.isSideEffect && planned.result === undefined) {
-          const cancelled = await cancelBeforeExecute(lease, ctx);
-          if (cancelled !== null) return cancelled;
-        }
-        if (isAborted(ctx)) return { done: true, aborted: true };
-        const { result, elapsedMs } = await execute(planned, attempt, ctx);
-        // An aborted attempt commits nothing: its dispatching row stays open for a re-send.
-        if (isAborted(ctx)) return { done: true, aborted: true };
-        return commitResult(lease, ctx, p, planned, result, attempt, elapsedMs);
+        return withLogFields({ step_seq: planned.stepSeq }, () =>
+          inAttemptSpan({ nodeType: planned.nodeType, stepSeq: planned.stepSeq, attempt }, () =>
+            attemptStep(lease, stepContext(ctx, planned, attempt), p, planned, open, attempt),
+          ),
+        );
       }
     }
   }
 
-  return {
-    async runHandler(lease, ctx) {
-      const progress = await load(lease.runId);
-      for (;;) {
-        if (ctx.signal.aborted) return;
-        const { done, aborted } = await step(lease, ctx, progress);
-        if (aborted === true) {
-          ctx.log.info(
-            { steps_executed: progress.stepsExecuted },
-            'run aborted, nothing committed',
-          );
-          return;
-        }
-        if (done) {
-          ctx.log.info({ steps_executed: progress.stepsExecuted }, 'run checkpointed final');
-          return;
-        }
+  /** One attempt of a planned step: its checkpoints and, for a waiting row, its resume. */
+  async function attemptStep(
+    lease: Lease,
+    ctx: RunHandlerContext,
+    p: Progress,
+    planned: PlannedStep,
+    open: OpenStep | null,
+    attempt: number,
+  ): Promise<Checkpointed> {
+    if (open?.status === 'waiting') {
+      // The job was due (delay) or requeued by approve: the row ends succeeded, uncounted.
+      const result = await resumeWaiting(planned);
+      return commitResult(lease, ctx, p, planned, result, attempt, null);
+    }
+    // A reclaimed dispatching row is re-sent with its stored key; no second dispatching write.
+    if (planned.isSideEffect && open?.status !== 'dispatching') {
+      const dispatched = await persistDispatch(lease, ctx, p, planned, attempt);
+      if (dispatched.done) return dispatched;
+    } else if (!planned.isSideEffect && planned.result === undefined) {
+      const cancelled = await cancelBeforeExecute(lease, ctx);
+      if (cancelled !== null) return cancelled;
+    }
+    if (isAborted(ctx)) return { done: true, aborted: true };
+    const { result, elapsedMs } = await execute(planned, attempt, ctx);
+    // An aborted attempt commits nothing: its dispatching row stays open for a re-send.
+    if (isAborted(ctx)) return { done: true, aborted: true };
+    return commitResult(lease, ctx, p, planned, result, attempt, elapsedMs);
+  }
+
+  const runHandler: RunHandler = async (lease, claimCtx) => {
+    const progress = await load(lease.runId);
+    // The trigger's trace_id, so one id finds every line of the run across claims (SAD 13.1.1).
+    const run = {
+      workflow_id: progress.run.workflowId,
+      ...(progress.run.traceId === null ? {} : { trace_id: progress.run.traceId }),
+    };
+    const ctx = { ...claimCtx, log: claimCtx.log.child(run) };
+    await inClaimSpan(
+      {
+        runId: progress.run.id,
+        workflowId: progress.run.workflowId,
+        traceParent: progress.run.traceParent,
+      },
+      () => withLogFields(run, () => drive(lease, ctx, progress)),
+    );
+  };
+
+  async function drive(lease: Lease, ctx: RunHandlerContext, progress: Progress): Promise<void> {
+    for (;;) {
+      if (ctx.signal.aborted) return;
+      const { done, aborted } = await step(lease, ctx, progress);
+      if (aborted === true) {
+        ctx.log.info({ steps_executed: progress.stepsExecuted }, 'run aborted, nothing committed');
+        return;
       }
-    },
+      if (done) {
+        ctx.log.info({ steps_executed: progress.stepsExecuted }, 'run checkpointed final');
+        return;
+      }
+    }
+  }
+
+  return { runHandler };
+}
+
+/** One line per run end; a failed run is the line a person must read, so error (SAD 12). */
+function logRunEnded(
+  ctx: RunHandlerContext,
+  status: 'succeeded' | 'failed' | 'cancelled',
+  errorCode?: string,
+): void {
+  if (status === 'failed') ctx.log.error({ status, error_code: errorCode }, 'run ended');
+  else ctx.log.info({ status }, 'run ended');
+}
+
+/** The step's fields on every line of this attempt (CODING_STANDARDS 11). */
+function stepContext(
+  ctx: RunHandlerContext,
+  planned: PlannedStep,
+  attempt: number,
+): RunHandlerContext {
+  return {
+    ...ctx,
+    log: ctx.log.child({
+      step_seq: planned.stepSeq,
+      node_id: planned.node.id,
+      node_type: planned.nodeType,
+      attempt,
+    }),
   };
 }
 
@@ -664,6 +771,35 @@ function priorOf(steps: readonly StepRecord[], openSeq: number | undefined): Pri
         ? null
         : { prompt: tokensPrompt, completion: tokensCompletion },
   };
+}
+
+/** One committed attempt's metrics. Labels are node types and classes only, never ids (SAD 12). */
+function recordMetrics(
+  metrics: StepMetrics | undefined,
+  nodeType: string,
+  result: StepResult,
+  elapsedMs: number | null,
+  outcome: { readonly retried: boolean },
+): void {
+  if (metrics === undefined) return;
+  const status =
+    result.kind === 'wait_until' || result.kind === 'wait_approval' ? 'waiting' : result.kind;
+  if (elapsedMs !== null) metrics.stepFinished(nodeType, status, elapsedMs);
+  if (result.kind === 'failed') metrics.attemptFailed(nodeType, result.class);
+  if (outcome.retried) metrics.retryScheduled(nodeType);
+  if (result.kind !== 'succeeded' && result.kind !== 'failed') return;
+  if (result.tokens !== undefined) metrics.aiTokens(result.tokens.prompt, result.tokens.completion);
+  for (const record of result.attempts ?? []) {
+    // Prism-lite marks a reply from a fallback provider (addons.md section 3).
+    if (record.kind === 'ai_call' && record.meta?.['x-prism-fallback'] === 'true') {
+      metrics.aiFallback(providerLabel(record.meta['x-prism-provider']));
+    }
+  }
+}
+
+// A header value becomes a label, so keep it short and plain or one bad reply mints series.
+function providerLabel(value: string | undefined): string {
+  return value !== undefined && /^[A-Za-z0-9_.-]{1,32}$/.test(value) ? value : 'unknown';
 }
 
 function resultUsage(result: StepResult): {

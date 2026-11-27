@@ -24,6 +24,8 @@ export {
   createApprovalRepository,
   type Approval,
   type ApprovalRepository,
+  APPROVAL_LIST_LIMIT,
+  type ListedApproval,
   type ApprovalStatus,
   type DecideOutcome,
   type Decision,
@@ -35,6 +37,7 @@ export {
   type ClaimOutcome,
   type JobRepository,
   type LockedJob,
+  type QueueDepth,
 } from './repositories/job-repository.js';
 export { createRepositories, type Repositories } from './repositories/repositories.js';
 export {

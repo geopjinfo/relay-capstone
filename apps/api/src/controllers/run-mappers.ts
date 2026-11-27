@@ -1,0 +1,133 @@
+import { z } from 'zod';
+import type { Run, Step } from '@relay/contract';
+import { redactDefinition, redactHeadersIn } from '../lib/redact.js';
+import type { RunTrace } from '../services/run-service.js';
+
+const iso = (d: Date): string => d.toISOString();
+const isoOrNull = (d: Date | null): string | null => (d === null ? null : iso(d));
+const durationMs = (from: Date | null, to: Date | null): number | null =>
+  from === null || to === null ? null : Math.max(0, to.getTime() - from.getTime());
+
+// Stored JSON columns as the worker writes them (camelCase records, D-085, D-087). A row that
+// doesn't match is a bug in a writer, so it throws (a logged 500) rather than showing a half trace.
+const tokens = z.object({ prompt: z.int().nonnegative(), completion: z.int().nonnegative() });
+const storedAttempt = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('ai_call'),
+    call: z.union([z.literal(1), z.literal(2)]),
+    promptVersion: z.string(),
+    modelRequested: z.string(),
+    modelReturned: z.string(),
+    messages: z.array(z.object({ role: z.string(), content: z.string() })),
+    rawText: z.string(),
+    validationErrors: z.array(z.string()),
+    tokens,
+    finishReason: z.string(),
+    meta: z.record(z.string(), z.string()).optional(),
+  }),
+  z.object({
+    kind: z.literal('http_call'),
+    status: z.int().nullable(),
+    replayed: z.boolean(),
+    errorCode: z.string().optional(),
+  }),
+]);
+const storedAttempts = z.array(storedAttempt).nullable();
+const storedStepError = z
+  .object({
+    code: z.string(),
+    message: z.string(),
+    status: z.int().optional(),
+    body: z.unknown().optional(),
+  })
+  .nullable();
+
+type StoredAttempt = z.infer<typeof storedAttempt>;
+
+function toAttempt(a: StoredAttempt): Step['attempts'][number] {
+  if (a.kind === 'http_call') {
+    return {
+      kind: 'http_call',
+      status: a.status,
+      replayed: a.replayed,
+      ...(a.errorCode === undefined ? {} : { error_code: a.errorCode }),
+    };
+  }
+  return {
+    kind: 'ai_call',
+    call: a.call,
+    prompt_version: a.promptVersion,
+    model_requested: a.modelRequested,
+    model_returned: a.modelReturned,
+    messages: a.messages,
+    raw_text: a.rawText,
+    validation_errors: a.validationErrors,
+    tokens: a.tokens,
+    finish_reason: a.finishReason,
+    ...(a.meta === undefined ? {} : { meta: a.meta }),
+  };
+}
+
+function toStepError(raw: unknown): Step['error'] {
+  const e = storedStepError.parse(raw ?? null);
+  if (e === null) return null;
+  return {
+    code: e.code,
+    message: e.message,
+    ...(e.status === undefined ? {} : { status: e.status }),
+    ...(e.body === undefined ? {} : { body: e.body }),
+  };
+}
+
+export function toRun(t: RunTrace): Run {
+  const { run, steps, approvalBySeq } = t;
+  return {
+    run_id: run.id,
+    workflow_id: run.workflowId,
+    status: run.status,
+    trigger_type: run.triggerType,
+    input: { ...run.input },
+    error:
+      run.error === null
+        ? null
+        : {
+            code: run.error.code,
+            message: run.error.message,
+            ...(run.error.node_id === undefined ? {} : { node_id: run.error.node_id }),
+          },
+    current_node_id: run.currentNodeId,
+    steps_executed: run.stepsExecuted,
+    max_steps: run.snapshot.limits.max_steps,
+    ai_tokens_used: run.aiTokensUsed,
+    cancel_requested_at: isoOrNull(run.cancelRequestedAt),
+    created_at: iso(run.createdAt),
+    started_at: isoOrNull(run.startedAt),
+    finished_at: isoOrNull(run.finishedAt),
+    duration_ms: durationMs(run.startedAt, run.finishedAt),
+    // The snapshot, secret redacted (REQ-004, REQ-045).
+    definition: redactDefinition(run.snapshot),
+    steps: steps.map((s) => ({
+      step_seq: s.stepSeq,
+      node_id: s.nodeId,
+      type: s.nodeType,
+      status: s.status,
+      attempt: s.attempt,
+      // The worker stores it redacted already; redacting again keeps an old or hand-written row safe.
+      input: redactHeadersIn(s.resolvedInput),
+      output: s.output,
+      error: toStepError(s.error),
+      attempts: (storedAttempts.parse(s.attempts ?? null) ?? []).map(toAttempt),
+      tokens:
+        s.tokensPrompt === null || s.tokensCompletion === null
+          ? null
+          : { prompt: s.tokensPrompt, completion: s.tokensCompletion },
+      idempotency_key: s.idempotencyKey,
+      approval_id: approvalBySeq.get(s.stepSeq) ?? null,
+      next_attempt_at: isoOrNull(s.nextAttemptAt),
+      resume_at: isoOrNull(s.resumeAt),
+      started_at: iso(s.startedAt),
+      finished_at: isoOrNull(s.finishedAt),
+      duration_ms: s.durationMs,
+    })),
+  };
+}

@@ -495,6 +495,23 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** REQ-014 says tokens spent on a failed or repaired call still count. REQ-051 needs `replayed: true` per attempt in the trace. A retry rewrites the same row and its `error`, so without appending, the trace would lose every attempt but the last. Adding per attempt, never the row's total, means a retry never double-counts the run total.
 - **Trade-off:** `attempts` grows by one record per call, or two per `ai` attempt with a repair. The cap is `HTTP_MAX_RETRIES + 1` attempts per step, so the row stays small.
 
+## D-190 Mock world drills: one e2e file, a shared composition root, a crash worker chosen on its command line
+- **Date:** 2026-11-27
+- **Decision:**
+  - The delay kill (REQ-009), the crash-after-call drill for N = 1, 2, 3 (REQ-086) and the two-worker 20-run test (REQ-104) live in one file, `test/e2e/mock-world-drills.e2e.test.ts`, run in order against one mock world process. `wf_slow_fulfillment` hardcodes `http://localhost:9210/shipments`, so only one mock world can serve it at a time, and Vitest runs files in parallel. The pack's workflow stays unchanged.
+  - `apps/worker/src/compose.ts` builds the worker's object graph once (`composeWorker`). `main.ts` is config, `composeWorker`, signals. Its one option, `wrapClient`, is used only by `test/harness/crash-after-call-worker.ts`, which takes N as its first argument. No env var or config value selects the crash behaviour (REQ-086, SAD 13).
+  - The crash worker writes its "crashing after call" line with a blocking `writeSync` before `SIGKILL`. pino's default stdout stream writes asynchronously, so a pino line written just before the kill can be lost, and the drill then waits on a line that never comes.
+  - The port is the lock between runs on one machine: `startMockWorld` starts python and owns the world only once its own child prints the banner `mock_world.py` prints after binding; on `Address already in use` it retries each second for up to 5 minutes. Bind is atomic and a dead run leaves no lock file behind. A health check alone can't prove ownership, since another run's server answers it too.
+  - Each drill resets the mock world and marks earlier jobs done, since the crash worker counts every call it makes and `duplication_check.py` groups by action and payload.
+- **Why:** the drills must use the pack's own workflow and the product worker, not a copy. A shared composition root means the crash drill differs from production only in the wrapped client.
+- **Trade-off:** the file takes about two minutes and runs serially. Moving the shipment URL to a template would let drills run on any port, but it would change the pack's seed.
+
+## D-191 The worker's runner is a lint layer
+- **Date:** 2026-11-27
+- **Decision:** `eslint.config.js` gets a `runner` row in `LAYERS`, so `apps/*/src/runner/**` may not import `@relay/db` (values or types), `@relay/clients`, pg, kysely, undici or fastify. It may import `services/` only with `import type`, and may not import the composition root (`compose.ts`, `worker.ts`, `main.ts`), which would be a way around the ban. The runner already met this rule, so no source changes. `test/unit/tooling/lint-boundaries.test.ts` pins the rejects (db values and types, clients, pg, services by value, compose, and the base nl-compiler ban carried into the layer) and two allows. CODING_STANDARDS §4 gets the table row.
+- **Why:** CODING_STANDARDS §1.2 gives `src/runner/` the controller role: it drives the lease and step services that `compose.ts` builds. D-071 left the "no db import in the runner" rule to review until this config change. The runner now tells database failures apart through `DatabaseFailureError` from `@relay/engine`, so it has no reason to reach `packages/db`. D-071's condition, approval of this config change, is met under George's autonomous-mode instruction (2026-11-27 09:01, decide and log), since this is lint config, not CI, a dependency or a version bump.
+- **Trade-off:** none beyond the usual rule that a new runner need goes through a service or an engine type.
+
 ## D-090 Wire contract: snake_case schemas in `packages/contract`, mirrored from the engine
 - **Date:** 2026-11-27
 - **Decision:**
@@ -623,3 +640,125 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   `styles.test.ts` computes the contrast ratios with the WCAG formula and checks each rule. A one-off headless-Chromium pass of the built console under the real policy found no CSP violation, no axe violation with contrast on, no target under 24 px and no focused control without the ring. The pass is recorded in DEMO.md, with what it covered and what it didn't; its script and stub data are kept outside the repo. `assetsInlineLimit: 0` keeps Vite from inlining small assets as `data:` URIs, which the policy would block.
 - **Why:** CODING_STANDARDS 12 asks for CSS Modules. The floor and the ring are element-wide rules (`button`, `a`, `:focus-visible`), which a module would hold unscoped anyway, and section 12 itself suggests a `global.css` for tokens. So these about 20 rules sit in one global file. CSP safety comes from the file being linked, not from it being a module, so the standard's intent holds. Playwright isn't approved (D-155), so the browser pass stays a recorded check rather than a test, and the deterministic parts run on every `pnpm test`.
 - **Trade-off:** the CSS checks read the stylesheet, not the rendered page, so a component that later sets its own colours could slip past them. Trigger to revisit: per-component styles appear (move them into `*.module.css` and add their pairs to the test), or Playwright is approved (turn the browser pass into a test).
+
+## D-130 Approval routes on the api
+- **Date:** 2026-11-27
+- **Decision:**
+  - `GET /approvals` (optional `?status=`, an unknown value is 400) lists approvals, each with its run's `workflow_id` from one join, capped at 200 rows: `pending` oldest first, so no waiting approval drops off the end, and other statuses newest first. `POST /approvals/{id}/approve` and `/reject` take no body (empty or `{}`; anything else is 400) and answer 200 with the approval and `run_status`. All three sit behind the Bearer token.
+  - A decision is one transaction in SAD 9d order:
+    1. Read the approval's run id (404 when there is none).
+    2. `jobs.lockForUpdate` (jobs first, D-067).
+    3. The conditional `decidePending` (zero rows: 409 `approval_already_decided`, or 404 when the id vanished).
+    4. Approve: the parked job goes `ready` with `lease_version + 1`, and the run stays `waiting_approval` until a worker's claim moves it to `running`, so `run_status` says `waiting_approval`.
+    5. Reject: the job goes `done`, the gate step and any other `waiting` or `retry_wait` row go `cancelled`, and the run goes `cancelled` with `error {code: 'approval_rejected', node_id}`, in that order. This closes the SAD section 17 row "Who ends a rejected run".
+  - A pending approval whose job isn't parked is a broken invariant, since the pause and cancel each change both in one transaction. The check runs after the conditional update, so a second click on an already approved (now `ready`) job still gets 409. Reject never ends a `ready` job, which could hold an open `dispatching` row. The service throws, so the decision rolls back and is logged as a 500, and nothing is half-decided.
+  - `decided_by` is the constant `demo-approver` while there is one demo token (AC section 4: the field must exist). A body can't set it.
+  - New api-only repository methods, additive, agreed with the db/worker thread: `ApprovalRepository.list`, `StepRepository.cancelUnleasedWaits` and `RunRepository.cancelUnleased`. `cancelUnleasedWaits` never touches a `dispatching` row, because only a re-send may close one (SAD 9h); T-API-06's cancel reuses it.
+- **Why:** AC section 4 and REQ-016 and REQ-056. Ending a rejected run in the api means no worker has to wake for a run that will never execute again, and the lock order matches the worker's checkpoint, so a cancel and a decision queue on one row instead of deadlocking. The 200-row cap keeps the plain list the contract shows while bounding a list with no status filter (SAD section 17 "List bounds").
+- **Trade-off:** history past 200 approvals isn't listable here. The runs view and its trace show every decision.
+
+## D-131 Run cancel on the api
+- **Date:** 2026-11-27
+- **Decision:**
+  - `POST /runs/{runId}/cancel` takes no body and runs one transaction. It starts with `jobs.lockForUpdate` (D-067: a plain FOR UPDATE, so it waits out a claim or checkpoint in progress), then reads the run.
+  - Answers:
+    - Unknown run: 404.
+    - Terminal run: 409 `run_already_terminal`.
+    - Any other run: `cancel_requested_at` is set, keeping the first time on a repeat, and then one of the SAD 9h rows applies:
+      - **Leased job (expired or not):** 202, and the worker ends the run at its next checkpoint.
+      - **`ready` job with an open `dispatching` row:** 202. The job is made due now, so the next claim re-sends with the stored key and then cancels. The row is never set `cancelled` without that re-send.
+      - **`ready` job with no `dispatching` row (queued, delay, retry wait, or approved but not yet claimed), or a `parked` one:** 200 with the run already `cancelled`. In that transaction:
+        - a pending approval goes `closed`;
+        - the job goes `done` with `lease_version + 1`;
+        - every `waiting` or `retry_wait` row goes `cancelled`;
+        - the run goes `cancelled` with `error.code = 'cancelled'`.
+  - The body is `{run_id, status, cancel_requested_at}`, with the run as it stands after the call. That's `cancelled` on 200, and the worker's status (for example `running`) on 202.
+  - A `done` job under a run that isn't terminal is a broken invariant. The service throws, so the transaction rolls back and is logged as a 500.
+  - Two more api-only, additive repository methods: `StepRepository.hasOpenDispatching` and `JobRepository.makeDueNow`. This closes the SAD section 17 row "Repeat cancel on a leased run".
+- **Why:** AC section 5 and REQ-020 and REQ-043. Locking the job row first serialises cancel with a claim, a checkpoint or an approval decision, so a cancel racing an approve settles on one outcome: either order ends the run `cancelled`. Setting the flag on every path leaves an audit time even when the api ends the run itself.
+- **Trade-off:** a released `dispatching` run doesn't end at once. It waits for the next claim (due immediately) because sending again is the only way to know what the call did.
+## D-120 Log fields, request id, the ambient log context and log levels
+- **Date:** 2026-11-27
+- **Decision:**
+  - The api takes the caller's `x-request-id` when it matches `^[A-Za-z0-9._:-]{1,128}$`, otherwise generates `crypto.randomUUID()`. The id goes on every response as `x-request-id`, errors included (a root `onRequest` hook, plus the `frameworkErrors` handler, which runs before hooks), and on every request log line as `request_id` through Fastify's `LogController` `requestIdLogLabel`. Closes the api half of REQ-050.
+  - Closes the SAD section 17 row "Ambient log context": child loggers stay the main path (the runner binds `run_id`, `lease_version`, `worker_id`; the step service adds `workflow_id` and the run's stored `trace_id` after load, then `step_seq`, `node_id`, `node_type`, `attempt` per attempt). An `AsyncLocalStorage` in each app's `observability/log-context.ts`, read by a pino `mixin`, fills the same ids into lines from code that only holds the root logger (the pool, the unit of work, an executor). The mixin skips any key the logger already binds or the call passes, so a line never carries a field twice. It holds ids only, never correctness state (SAD 13.1.1).
+  - Closes "Log level semantics": the table in SAD section 12. In the step service a committed step is one `info` line (`step committed`, with `status` `succeeded` or `waiting` and `elapsed_ms`) and a scheduled retry is `warn` (`step retry scheduled`). Every run end the worker commits is one `run ended` line with its `status`: `info` for `succeeded` and `cancelled`, `error` with `error_code` for `failed`, whether a step, the step cap or a snapshot mismatch failed it.
+  - One redact list in both processes (each app's `observability/logger.ts`), the union of the SAD section 11 paths and the worker's extra field names (`apiKey`, `secret`, `password`, `authorization` at the top and one level down, and `headers.*` one level down), with the `[Redacted]` placeholder in both. The worker previously used `[redacted]`.
+- **Why:** an unchecked header value is written verbatim into every log line of the request, so a client could inject control characters or fake JSON fields; a short token charset closes that without dropping well-behaved ids such as the console's UUIDs. Explicit child bindings keep the fields visible in code review; the ALS fill covers callbacks wired once at startup that can't be handed a per-run logger. The worker's config names the AI key `apiKey`, not `aiApiKey`, so the SAD list alone missed it.
+- **Trade-off:** responses Node writes before Fastify sees the request (the `requestTimeout` 408, the 400 for oversized or malformed headers) carry no `x-request-id`; there is no request object to take one from. The two logger files repeat the same list, because no shared runtime package fits observability today; each app's test checks it against the seed secrets. The mixin calls `logger.bindings()` per line, which parses the bindings string; at a few lines per step that cost doesn't show. `run claimed` is logged before the run is loaded, so it has `run_id` but not `trace_id`.
+
+## D-121 Metrics: internal listener, the SAD section 12 names, RED and resource metrics
+- **Date:** 2026-11-27
+- **Decision:**
+  - Closes "`/metrics` exposure": each process serves `GET /metrics` on its own `node:http` listener, unauthenticated, at `METRICS_HOST` (new, default `127.0.0.1`) and `API_METRICS_PORT` 9465 or `WORKER_METRICS_PORT` 9464. `WORKER_METRICS_PORT=0` asks the OS for a free port; the process harness sets it so two product workers can share one test host. The api's public port has no `/metrics` route. When compose gains the api and worker services, it must set `METRICS_HOST=0.0.0.0` on both and publish neither port; without it a Prometheus in the compose network can't scrape them. Closes "Worker metrics port and worker id" with those ports and the existing `WORKER_ID` default.
+  - Closes "Metric names": the SAD section 12 base list, built in the worker: `relay_queue_depth{state}` (`ready`, `leased`, `parked`, read with one grouped count at scrape time), `relay_step_schedule_to_start_seconds` (from the claim, on the database clock: since `run_at`, or since the old lease expired for a reclaim), `relay_step_duration_seconds{node_type,status}` (executor time of each committed attempt; resumed waits and planner-decided results aren't observed), `relay_step_attempt_failures_total{node_type,class}`, `relay_step_retries_total{node_type}`, `relay_ai_fallbacks_total{provider}` (`x-prism-fallback: true` in the call record), `relay_lease_reclaims_total`, `relay_runs_ended_total{status}` and `relay_ai_tokens_total{kind}`. Plus `relay_runner_errors_total` for poison catches. The api has its own `relay_runs_ended_total{status="cancelled"}`: the cancel service counts a run it ended itself (a queued, delayed, retry-waiting or paused run) after the commit, and the approval service counts each reject. A cancel that only flags a leased run counts nothing there; the worker counts it when it ends the run.
+  - Closes "API and resource metrics": `http_server_request_duration_seconds{route,method,status_code}` in the api, with `route` the Fastify route template and `unmatched` for anything no route matched; `collectDefaultMetrics()` and `relay_db_pool_connections{state}` (`total`, `idle`, `waiting`) in both.
+  - Each process builds its metrics on a `Registry` of its own behind a small interface (`WorkerMetrics`, `ApiMetrics`). Services and the runner call it; repositories and the engine never do. `run_id` and other ids are never labels; the only label values a client or upstream can influence are clamped (an unknown HTTP method is `other`, a provider name that isn't a short token is `unknown`).
+  - `JobRepository.claimNext` also returns `waitedMs`, and `JobRepository.depthByState()` is new. Both are plain reads; neither changes a lock or a lease.
+- **Why:** a metrics port inside the compose network keeps operational data off the host without a second auth path (SAD 11). Binding loopback by default means a laptop run doesn't expose it on the LAN either. A per-process registry keeps tests independent and avoids prom-client's global state. A failed queue-depth read at scrape time leaves the gauge empty and logs a warn, so the scrape still answers and the process metrics still arrive.
+- **Trade-off:** npm marks `prom-client` 15.1.3 deprecated in favour of `@prometheus-io/client`. It is the approved SAD section 15 pin and works; moving is a dependency change for George, not part of this entry. Every worker reports the same queue depth, so a dashboard takes `max`, not `sum`. The scrape-time count costs one query per scrape per worker, fine at a 15 s scrape interval. Counters reset on restart, as Prometheus expects.
+
+## D-122 Tracing: SDK only when enabled, our own spans, a link from each claim to the trigger
+- **Date:** 2026-11-27
+- **Decision:**
+  - `OTEL_ENABLED=false` (the default) never starts the SDK; the `@opentelemetry/api` calls in the code are no-ops. The SDK modules are imported statically, since the boundary lint bans dynamic `import()` under `src/`; importing them registers nothing, only `start()` does. `true` starts `NodeSDK` in `main.ts` with the OTLP HTTP exporter at `${OTEL_EXPORTER_OTLP_ENDPOINT}/v1/traces`. Closes "Trace sampling": the SDK reads `OTEL_TRACES_SAMPLER`, default `parentbased_always_on`.
+  - Spans are our own, built in each app's `observability/tracing.ts`: the api's request span (`<METHOD> <route template>`, from the `onRequest` and `onResponse` hooks and ended on `onRequestAbort` too; always a root span, with an incoming `traceparent` kept as a span link, because `/hooks` is public and a caller must not choose a run's `trace_id` or switch its sampling off), `run.trigger` under it (`startRunTrace`, which returns the `trace_id` and `trace_parent` to store on the run), a root `worker.claim` span per claim with a span link to the stored `trace_parent`, one `step.attempt` child per attempt, and `ai.complete` around each model call (a decorator on the `AiProvider`, so the engine stays free of tracing).
+  - Attributes are operational only (SAD section 7): ids, `relay.node_type`, `relay.step_seq`, `relay.attempt`, `relay.step_status` (`cancelled` when a cancel read after the fence ends the run), `relay.error_class` (transient or permanent), `relay.error_code`, `relay.replayed`, model names and token counts. Never a payload, prompt, reply or error message; a thrown error records only its class name as `error.type`. Outbound undici spans keep `url.full` as the origin and redact `url.path` and `url.query`, through a `startSpanHook`, so the raw values never reach a span processor: a templated `http_request` url can carry an email or a key, and the instrumentation itself redacts only credentials and a few signature params. A failed outbound call keeps only `error.type` and the error status: a `requestHook` stops undici recording the exception event (message and stack) and the status message, which can quote a host, a path or an abort reason.
+  - Shutdown flushes spans last, bounded at 2 s, and the flush never rejects: a collector that is down or hung logs `trace flush incomplete` and the process still exits 0 (REQ-073). The api closes every resource even if an earlier one fails, then exits 1.
+  - With tracing off, `startRunTrace` still generates a random 32-hex `trace_id` and leaves `trace_parent` null, so logs correlate either way. With it on, log lines also carry `otel_trace_id` and `span_id` from the active span, beside the run's `trace_id`, through the log-context mixin; the pino instrumentation stays off.
+  - Auto-instrumentation: `getNodeAutoInstrumentations()` with fs, dns, net and pino off, and http off in the api (our hook makes the server span). The undici instrumentation works under ESM because it listens on undici's diagnostics channels: a test shows the outbound call as a child of `step.attempt` with its `traceparent` header sent, which is what Prism-lite joins (REQ-126).
+- **Why:** a link instead of a parent keeps each claim a short trace even when the run waits hours for an approval (SAD 13.1.1). Writing the few spans ourselves keeps them testable in memory and keeps their attributes reviewable against the data classes.
+- **Trade-off:** pg and http client spans don't appear: those instrumentations patch `require`, and our ESM entry points import `pg` before the SDK starts. Getting them needs the `--import` loader hook from `@opentelemetry/instrumentation`, a direct dependency that isn't approved; deferred until a trace without SQL spans actually hurts. The trigger service opens one `run.trigger` span per attempt (a `workflow_changed` re-read makes a second) and ends it once the attempt settles, committed or not.
+
+## D-132 Run trace read and redaction on every read
+- **Date:** 2026-11-27
+- **Decision:**
+  - `GET /runs/{runId}` (Bearer) returns the run, its snapshot as `definition`, and every step in `step_seq` order, read in one transaction. The run is read first, then its steps, then its approvals. A checkpoint landing between the reads can then only make the trace look slightly ahead of the run, never show a terminal run missing its last step.
+    - Attempts are stored camelCase (D-085, D-087) and mapped to the contract's snake_case. A stored row that doesn't match its shape is a writer bug, so the read throws (a logged 500) rather than show half a trace.
+    - An approval step carries the `approval_id` of the approval it created.
+    - `duration_ms` is the run's `finished_at - started_at`.
+    - `max_steps` comes from the snapshot's limits.
+  - Every response that shows a definition (workflow create, read, update and publish, plus the run snapshot) shows `[Redacted]` for these values, and so does each step's `input`:
+    - `trigger.secret`;
+    - any credential header in a node's `params.headers`;
+    - any credential header in `input.headers` on a step.
+  - Credential headers are matched case-insensitively from the worker's list: `authorization`, `proxy-authorization`, `cookie`, `x-relay-secret`, `x-api-key`, `api-key`. The worker already stores inputs redacted. The api redacts again on read, so an old or hand-written row stays safe.
+  - A GET-then-PUT round trip works. In a `PUT` body, `[Redacted]` means "keep the stored value":
+    - for `trigger.secret`, always;
+    - for a credential header, only when its node keeps the stored node's id, type, `params.method` and `params.url`. The stored header is found case-insensitively. A changed destination needs the value sent again, so a stored token can never follow an edited URL to a new host;
+    - on a header that isn't a credential, never.
+    - Any placeholder that doesn't qualify, including on create, is 400 `invalid_request` with the field's path and the reason. The literal string `[Redacted]` can therefore never become a secret. A create on a taken id is 409 before the placeholder is looked at.
+    - The update reads the stored row `FOR UPDATE` in its transaction, so two edits racing can't restore a secret the other just rotated.
+    - A real new value replaces the stored one, which is how a secret rotates (SAD sections 11 and 13.1.7, D-024).
+  - The placeholder is `[Redacted]` in logs and responses alike. This closes the SAD section 17 row "Redaction placeholder". A unit test logs every seed one and two levels deep, plus request headers and an http node's headers, through the real `createLogger`, and finds no secret (REQ-021).
+- **Why:** REQ-045 and REQ-021, plus SAD sections 7 and 11. Without the keep-stored rule, a client that edits a workflow it read would replace its webhook secret with `[Redacted]`, and every webhook caller would start getting 403.
+- **Trade-off:** a secret whose real value is `[Redacted]` can't be set. That's acceptable for a placeholder nobody would pick.
+
+## D-133 API docs
+- **Date:** 2026-11-27
+- **Decision:**
+  - `@fastify/swagger` 9.9.5 builds an OpenAPI 3.1 document from the route schemas through `fastify-type-provider-zod`'s transform. `@fastify/swagger-ui` 6.1.5 (an approved pin, SAD section 15) serves it at `/docs`, with the JSON at `/docs/json`. Neither needs auth (REQ-047, SAD 5.9).
+    - Each operation declares how it authenticates: `bearer` for platform routes, `relaySecret` (the `X-Relay-Secret` header) for `/hooks/{workflowId}`, and none for `/health`, `/ready` and `/docs`.
+    - The contract's `JsonObject` is a `z.custom`, because it has to reject an own `__proto__` key. It renders as `{type: object, additionalProperties: true}` through the transform's `override`. Any other schema JSON Schema can't express (another `z.custom`, a date, a map, a bigint and the like) throws, so the document fails to build rather than show `{}`. This closes the T-API-00 nit.
+    - The document's version is `apps/api/package.json`'s, read by `readApiVersion()` in `src/version.ts`, which main.ts and the test harness share.
+  - Docs and public routes register inside their own plugin, after the docs plugin, so its `onRoute` hook sees every route.
+  - Every `/docs` response carries its own policy, set by the plugin's `staticCSP`: `default-src 'self'`, `script-src 'self'`, `style-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'` and the rest in `DOCS_CSP`, plus `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. Checked in Chromium: the UI loads and lists every operation. Swagger UI applies one inline style, which the policy blocks without visible effect. That is better than allowing `'unsafe-inline'`. The api-wide headers stay with REQ-083 (T-API-09), which must keep this policy on `/docs`.
+  - Request ids are D-120's, already on main. This branch adds nothing to them.
+- **Why:** REQ-047, plus SAD sections 5.9 and 12. Generating the document from the same Zod schemas that validate requests and responses means the docs can't drift from the behaviour.
+- **Trade-off:** `/docs` is public. It shows shapes only, never data, and every data route still needs its credential.
+
+## D-134 Pack verification runs against an in-process stack
+- **Date:** 2026-11-27
+- **Decision:**
+  - `test/e2e/pack-verification.e2e.test.ts` runs the pack's `smoke_test.py` and then `duplication_check.py`, both unchanged and spawned as `python3 -I`, against:
+    - the api, built with the functions `main.ts` calls (`loadApiConfig`, `createLogger`, `wireApi`, `buildApi`, `readApiVersion`) and listening on a free loopback port;
+    - the product worker from `composeWorker`, with its `/metrics` listener from `startMetricsServer` on a free port (`WORKER_METRICS_PORT=0`, D-121);
+    - one fresh test database with the seeds loaded as the migrate step loads them (D-026);
+    - the pack's mock world on 9210 (its port is the lock, as in the drills).
+  - Differences from `main.ts`, kept on purpose and listed in the helper: the api has no metrics listener (`API_METRICS_PORT` can't be 0) and no signal handlers, neither process starts tracing (off by default, `OTEL_ENABLED`), the worker drains for 2 s instead of 30 so a failed run can't outlast teardown, it polls every 100 ms, and `AI_BASE_URL` stays at a default nothing serves, since no smoke check runs an ai node.
+  - "Every check green" includes the smoke test's soft checks. The test fails on any `FAIL` or `WARN` line, requires `0 warnings, 0 failed`, and requires exit 0. The smoke process is killed before the test's own timeout, so its output is always reported. The duplication check must exit 0 with idempotency keys present.
+  - REQ-027 is read from the worker's `GET /metrics` after the runs, by sample line: a `relay_queue_depth` sample for each `state`, a non-zero `relay_step_duration_seconds_count` for `node_type="notify",status="succeeded"`, and the three counters declared.
+  - Teardown runs every step even after one fails, so port 9210 is always freed. The e2e project runs its files one at a time, because both e2e files need 9210.
+  - The stack helper lives in `test/e2e/support/`, not `test/harness/`, because the worker's test project compiles every harness file and must not depend on the api.
+- **Why:** REQ-026 asks for the provided verification to pass. Running it in-process makes it part of `pnpm test:e2e` and CI, with no compose stack, while still going over real HTTP and the real worker loop. The compose run stays the release check (PLAYBOOK).
+- **Trade-off:** the in-process worker shares the test process, so this test can't kill it; the kill -9 drills keep doing that with a spawned worker. The api wiring is repeated in `apps/api/test/support/api-harness.ts`. Both call the same `wireApi` and `buildApi`, so only the arguments can drift.

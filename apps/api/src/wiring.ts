@@ -2,16 +2,33 @@ import type { Kysely } from 'kysely';
 import { createRepositories, createUnitOfWork, pingDatabase, type Database } from '@relay/db';
 import type { Catalog } from '@relay/engine';
 import type { ApiDeps } from './app.js';
+import { createApprovalController } from './controllers/approval-controller.js';
+import { createCancelController } from './controllers/cancel-controller.js';
 import { createOpsController } from './controllers/ops-controller.js';
+import { createRunController } from './controllers/run-controller.js';
 import { createTriggerController } from './controllers/trigger-controller.js';
 import { createWorkflowController } from './controllers/workflow-controller.js';
 import type { Logger } from './observability/logger.js';
+import type { ApiMetrics } from './observability/metrics.js';
+import { approvalRoutes } from './routes/approval-routes.js';
+import { cancelRoutes } from './routes/cancel-routes.js';
 import { opsRoutes } from './routes/ops-routes.js';
+import { runRoutes } from './routes/run-routes.js';
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
 import { workflowRoutes } from './routes/workflow-routes.js';
+import { createApprovalService } from './services/approval-service.js';
+import { createCancelService } from './services/cancel-service.js';
+import { createRunService } from './services/run-service.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
 import { createTriggerService } from './services/trigger-service.js';
 import { createWorkflowService } from './services/workflow-service.js';
+
+// exactOptionalPropertyTypes: pass the key only when there's a value.
+function metricsDep(metrics: Pick<ApiMetrics, 'runEnded'> | undefined): {
+  metrics?: Pick<ApiMetrics, 'runEnded'>;
+} {
+  return metrics === undefined ? {} : { metrics };
+}
 
 /** /ready must answer well inside a probe's usual 1 to 5 s timeout. */
 export const READY_PING_TIMEOUT_MS = 1_000;
@@ -21,6 +38,8 @@ export interface Wiring {
   readonly catalog: Catalog;
   readonly logger: Logger;
   readonly state: DrainState;
+  /** Run-end counts for reject and cancel; absent in tests that don't read them. */
+  readonly metrics?: Pick<ApiMetrics, 'runEnded'>;
 }
 
 /**
@@ -49,6 +68,11 @@ export function wireApi(w: Wiring): ApiDeps {
     platformRoutes: [
       workflowRoutes(createWorkflowController(workflows)),
       manualTriggerRoutes(triggers),
+      approvalRoutes(
+        createApprovalController(createApprovalService({ uow, ...metricsDep(w.metrics) })),
+      ),
+      cancelRoutes(createCancelController(createCancelService({ uow, ...metricsDep(w.metrics) }))),
+      runRoutes(createRunController(createRunService({ uow }))),
     ],
   };
 }

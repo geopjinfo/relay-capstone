@@ -90,6 +90,23 @@ const LAYERS = {
     ),
     ban(['@relay/db', '@relay/clients'], 'Controllers call services only.'),
   ],
+  // The worker's controller role (CODING_STANDARDS §1.2): drives services handed in by the
+  // composition root, and reaches no data source or client itself (D-191).
+  runner: [
+    ban(
+      ['@relay/db', '@relay/clients', ...IO_CLIENTS],
+      'The runner calls services; the composition root wires data sources and clients.',
+    ),
+    ban(
+      ['**/services/**'],
+      'The runner takes services as types; the composition root builds them.',
+      true,
+    ),
+    ban(
+      ['**/compose.js', '**/worker.js', '**/main.js'],
+      'The composition root wires the runner, not the reverse.',
+    ),
+  ],
   services: [
     ban(['@relay/db'], 'Services take repository interfaces as types; main.ts wires them.', true),
     ban(

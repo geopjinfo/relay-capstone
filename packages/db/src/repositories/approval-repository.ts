@@ -19,6 +19,14 @@ export interface Approval {
   readonly createdAt: Date;
 }
 
+/** An approval as the api lists it: with its run's workflow id (one join, no N+1). */
+export interface ListedApproval extends Approval {
+  readonly workflowId: string;
+}
+
+/** The api's list cap: pending lists are short, and history beyond this is the runs view's job. */
+export const APPROVAL_LIST_LIMIT = 200;
+
 export interface NewApproval {
   readonly id: string;
   readonly nodeId: string;
@@ -50,6 +58,10 @@ export interface ApprovalRepository {
   /** In the pause checkpoint, after the gate step's `waiting` row; fenced like every leased write. */
   insertPending(lease: Lease, approval: NewApproval): Promise<void>;
   get(id: string): Promise<Approval | null>;
+  /** At most APPROVAL_LIST_LIMIT, optionally one status: pending oldest first, else newest first. */
+  list(status?: ApprovalStatus): Promise<readonly ListedApproval[]>;
+  /** The trace's approval ids by gate step_seq (api read, no lock). */
+  listForRun(runId: string): Promise<readonly Approval[]>;
   /** A plain read, so the decision can lock the job row before it touches approvals. */
   findRunId(id: string): Promise<string | null>;
   /** The conditional decision: one row means this call decided it (SAD 9d). */
@@ -116,6 +128,41 @@ export function createApprovalRepository(db: Kysely<Database>): ApprovalReposito
         .where('id', '=', id)
         .executeTakeFirst();
       return row === undefined ? null : toApproval(row);
+    },
+
+    async list(status) {
+      let q = db
+        .selectFrom('approvals as a')
+        .innerJoin('runs as r', 'r.id', 'a.run_id')
+        .select([
+          'a.id',
+          'a.run_id',
+          'a.node_id',
+          'a.step_seq',
+          'a.message',
+          'a.status',
+          'a.decided_by',
+          'a.decided_at',
+          'a.created_at',
+          'r.workflow_id',
+        ])
+        .limit(APPROVAL_LIST_LIMIT);
+      // Pending oldest first, so past the cap the newest wait and none starves; history newest first.
+      const dir = status === 'pending' ? 'asc' : 'desc';
+      q = q.orderBy('a.created_at', dir).orderBy('a.id', dir);
+      if (status !== undefined) q = q.where('a.status', '=', status);
+      const rows = await q.execute();
+      return rows.map((row) => ({ ...toApproval(row), workflowId: row.workflow_id }));
+    },
+
+    async listForRun(runId) {
+      const rows = await db
+        .selectFrom('approvals')
+        .select(COLUMNS)
+        .where('run_id', '=', runId)
+        .orderBy('step_seq')
+        .execute();
+      return rows.map(toApproval);
     },
 
     async findRunId(id) {

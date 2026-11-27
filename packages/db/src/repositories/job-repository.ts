@@ -11,7 +11,15 @@ export type ClaimOutcome = {
   readonly reclaimCount: number;
   /** The last unexpected runner error on this job, cleared by the next checkpoint (REQ-072). */
   readonly lastError: string | null;
+  /**
+   * How long the job had been claimable, on the database clock: since `run_at`, or since the
+   * old lease expired for a reclaim. Feeds relay_step_schedule_to_start_seconds.
+   */
+  readonly waitedMs: number;
 };
+
+/** Jobs not yet done, by state (relay_queue_depth). */
+export type QueueDepth = Readonly<Record<Exclude<JobStateColumn, 'done'>, number>>;
 
 /** The job row as a caller outside the worker sees it, under its row lock. */
 export interface LockedJob {
@@ -28,6 +36,8 @@ export interface JobRepository {
    * `running`, in that lock order (jobs, then runs). Null when nothing is due.
    */
   claimNext(owner: string, leaseMs: number): Promise<ClaimOutcome | null>;
+  /** One grouped count over `jobs`, outside any lease, for the metrics scrape. */
+  depthByState(): Promise<QueueDepth>;
   /**
    * First statement of every checkpoint: renews the lease, takes the job row lock and clears
    * `last_error`, which stays cleared only if the checkpoint commits.
@@ -59,6 +69,11 @@ export interface JobRepository {
    * takes the cancel flag path instead (SAD 9h).
    */
   endUnleased(runId: string): Promise<boolean>;
+  /**
+   * Cancel of a released run with an open `dispatching` row: a `ready` job becomes due now, so
+   * the next claim re-sends with the stored key and sees the flag (SAD 9h). False otherwise.
+   */
+  makeDueNow(runId: string): Promise<boolean>;
 }
 
 export function createJobRepository(db: Kysely<Database>): JobRepository {
@@ -112,9 +127,12 @@ export function createJobRepository(db: Kysely<Database>): JobRepository {
         lease_version: string;
         reclaimed: boolean;
         last_error: string | null;
+        waited_ms: number;
       }>`
         WITH next AS (
-          SELECT j.run_id, (j.state = 'leased') AS reclaimed
+          SELECT j.run_id, (j.state = 'leased') AS reclaimed,
+                 greatest(0, extract(epoch FROM now() - CASE WHEN j.state = 'leased'
+                   THEN j.lease_expires_at ELSE j.run_at END) * 1000)::float8 AS waited_ms
             FROM jobs j JOIN runs r ON r.id = j.run_id
            WHERE j.run_at <= now()
              AND r.status NOT IN ('succeeded', 'failed', 'cancelled')
@@ -132,7 +150,9 @@ export function createJobRepository(db: Kysely<Database>): JobRepository {
                updated_at = now()
           FROM next
          WHERE j.run_id = next.run_id
-        RETURNING j.run_id, j.lease_version, next.reclaimed, j.last_error`.execute(db);
+        RETURNING j.run_id, j.lease_version, next.reclaimed, j.last_error, next.waited_ms`.execute(
+        db,
+      );
       const row = claimed.rows[0];
       if (row === undefined) return null;
 
@@ -161,7 +181,22 @@ export function createJobRepository(db: Kysely<Database>): JobRepository {
         },
         reclaimCount: run.reclaim_count,
         lastError: row.last_error,
+        waitedMs: row.waited_ms,
       };
+    },
+
+    async depthByState() {
+      const rows = await db
+        .selectFrom('jobs')
+        .select(['state', (eb) => eb.fn.countAll<string>().as('n')])
+        .where('state', 'in', ['ready', 'leased', 'parked'])
+        .groupBy('state')
+        .execute();
+      const depth = { ready: 0, leased: 0, parked: 0 };
+      for (const row of rows) {
+        if (row.state !== 'done') depth[row.state] = toSafeInt(row.n, 'count(jobs)');
+      }
+      return depth;
     },
     fence: (lease) => renew(lease, true),
     heartbeat: (lease) => renew(lease, false),
@@ -211,6 +246,16 @@ export function createJobRepository(db: Kysely<Database>): JobRepository {
         })
         .where('run_id', '=', runId)
         .where('state', 'in', ['parked', 'ready'])
+        .executeTakeFirst();
+      return Number(res.numUpdatedRows) === 1;
+    },
+
+    async makeDueNow(runId) {
+      const res = await db
+        .updateTable('jobs')
+        .set({ run_at: sql<Date>`now()`, updated_at: sql<Date>`now()` })
+        .where('run_id', '=', runId)
+        .where('state', '=', 'ready')
         .executeTakeFirst();
       return Number(res.numUpdatedRows) === 1;
     },
