@@ -35,6 +35,7 @@ export {
   type ClaimOutcome,
   type JobRepository,
   type LockedJob,
+  type QueueDepth,
 } from './repositories/job-repository.js';
 export { createRepositories, type Repositories } from './repositories/repositories.js';
 export {

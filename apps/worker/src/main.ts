@@ -15,6 +15,8 @@ import {
 } from '@relay/engine';
 import { ConfigError, loadWorkerConfigFromProcess, type WorkerConfig } from './config.js';
 import { createLogger } from './observability/logger.js';
+import { createWorkerMetrics } from './observability/metrics.js';
+import { startMetricsServer } from './observability/metrics-server.js';
 import { onShutdownSignals } from './runner/shutdown.js';
 import { createLeaseService } from './services/lease-service.js';
 import { createStepService, type ExecutorRegistry } from './services/step-service.js';
@@ -53,6 +55,14 @@ const uow = createUnitOfWork(createDb(pool), createRepositories, {
   },
 });
 
+const metrics = createWorkerMetrics({
+  queueDepth: async () =>
+    (await uow.transaction(async (repos) => ({ ok: true, depth: await repos.jobs.depthByState() })))
+      .depth,
+  pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
+  log: logger,
+});
+
 const catalog = loadCatalog(JSON.parse(readFileSync(CATALOG_URL, 'utf8')));
 const retry = workerRetryPolicy(config);
 const client = new HttpSideEffectClient({
@@ -86,8 +96,25 @@ const steps = createStepService({
   executors,
   stepCeiling: config.engine.maxStepsCeiling,
   retry,
+  metrics,
 });
-const leases = createLeaseService(uow, config.lease, { log: logger });
-const worker = startWorker(config, { leases, logger, retry, runHandler: steps.runHandler });
+const leases = createLeaseService(uow, config.lease, { log: logger, metrics });
+// Before the first claim, so a port clash fails the start instead of hiding the metrics.
+const metricsServer = await startMetricsServer(metrics.registry, config.metrics, logger);
+const worker = startWorker(config, {
+  leases,
+  logger,
+  retry,
+  runHandler: steps.runHandler,
+  metrics,
+});
 
-onShutdownSignals({ stop: () => worker.stop(), close: () => pool.end() }, logger);
+onShutdownSignals(
+  {
+    stop: () => worker.stop(),
+    close: async () => {
+      await Promise.all([pool.end(), metricsServer.close()]);
+    },
+  },
+  logger,
+);

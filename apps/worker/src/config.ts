@@ -18,6 +18,8 @@ export const WORKER_ENV_SCHEMA = z
     DATABASE_IDLE_TX_TIMEOUT_MS: int().default(15_000),
     WORKER_ID: z.string().min(1).optional(),
     WORKER_METRICS_PORT: int(1, 65_535).default(9_464),
+    // Loopback unless compose sets 0.0.0.0 inside its network; the port is never published.
+    METRICS_HOST: z.string().min(1).default('127.0.0.1'),
     // D-025: 20 s TTL and a 5 s heartbeat, both on the database clock.
     WORKER_LEASE_MS: int().default(20_000),
     WORKER_HEARTBEAT_MS: int().default(5_000),
@@ -79,7 +81,7 @@ export interface WorkerConfig {
     readonly concurrency: number;
     readonly drainMs: number;
   };
-  readonly metricsPort: number;
+  readonly metrics: { readonly host: string; readonly port: number };
   readonly engine: {
     readonly maxStepsCeiling: number;
     readonly maxAttempts: number;
@@ -146,7 +148,7 @@ export function loadWorkerConfig(env: Readonly<Record<string, string | undefined
       concurrency: e.WORKER_CONCURRENCY,
       drainMs: e.WORKER_DRAIN_MS,
     },
-    metricsPort: e.WORKER_METRICS_PORT,
+    metrics: { host: e.METRICS_HOST, port: e.WORKER_METRICS_PORT },
     engine: {
       maxStepsCeiling: e.ENGINE_MAX_STEPS_CEILING,
       maxAttempts: e.HTTP_MAX_RETRIES + 1,

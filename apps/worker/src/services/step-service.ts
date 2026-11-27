@@ -29,6 +29,7 @@ import {
   type TokenUsage,
 } from '@relay/engine';
 import { withLogFields } from '../observability/log-context.js';
+import type { WorkerMetrics } from '../observability/metrics.js';
 import type { RunHandler, RunHandlerContext } from '../runner/run-handler.js';
 import { redactInput } from './redact-input.js';
 
@@ -46,7 +47,14 @@ export interface StepServiceDeps {
   readonly now?: () => number;
   /** A number in [0, 1) for retry jitter; injectable for tests. */
   readonly random?: () => number;
+  /** Step, token and run-end metrics; absent in tests that don't read them. */
+  readonly metrics?: StepMetrics;
 }
+
+export type StepMetrics = Pick<
+  WorkerMetrics,
+  'stepFinished' | 'attemptFailed' | 'retryScheduled' | 'aiFallback' | 'aiTokens' | 'runEnded'
+>;
 
 /** What the worker holds in memory between checkpoints; rebuilt from the database on every claim. */
 interface Progress {
@@ -250,6 +258,15 @@ function cancelledRow(result: StepResult): Pick<StepWrite, 'status' | 'output' |
  */
 export function createStepService(deps: StepServiceDeps): { readonly runHandler: RunHandler } {
   const { uow, catalog, executors, stepCeiling } = deps;
+
+  function runEnded(
+    ctx: RunHandlerContext,
+    status: 'succeeded' | 'failed' | 'cancelled',
+    errorCode?: string,
+  ): void {
+    logRunEnded(ctx, status, errorCode);
+    deps.metrics?.runEnded(status);
+  }
   const now = deps.now ?? (() => performance.now());
   const random = deps.random ?? Math.random;
 
@@ -331,7 +348,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         { final: true },
       )
       .then(({ ended }) => {
-        logRunEnded(ctx, ended, end.error?.code);
+        runEnded(ctx, ended, end.error?.code);
         return { done: true };
       });
   }
@@ -356,7 +373,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         }),
       { final: true },
     );
-    logRunEnded(ctx, 'cancelled');
+    runEnded(ctx, 'cancelled');
     return ended;
   }
 
@@ -389,7 +406,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         return { ok: true, cancelled: false, inserted: outcome === 'inserted' };
       });
       if (res.cancelled) {
-        logRunEnded(ctx, 'cancelled');
+        runEnded(ctx, 'cancelled');
         return { done: true };
       }
       if (res.inserted) p.stepsExecuted += 1;
@@ -414,7 +431,8 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     planned: PlannedStep,
     result: StepResult,
     attempt: number,
-    elapsedMs: number,
+    /** Null when no executor ran: a resumed wait, or a result the planner decided. */
+    elapsedMs: number | null,
   ): Promise<Checkpointed> {
     // Only the open row of this step_seq carries earlier attempts; a fresh step starts empty.
     const prior = p.openPrior.stepSeq === planned.stepSeq ? p.openPrior : NO_PRIOR;
@@ -427,7 +445,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       attempt,
       idempotencyKey: planned.idempotencyKey,
       resolvedInput: redactInput(planned.input),
-      elapsedMs,
+      elapsedMs: elapsedMs ?? 0,
       ...usageOf(prior, result),
     };
     // Jitter is drawn outside the transaction, so a 40P01 retry of the callback reuses it.
@@ -469,24 +487,24 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       { final: (r) => r.done },
     );
     if (res.inserted) p.stepsExecuted += 1;
-    if (res.cancelled) logRunEnded(ctx, 'cancelled');
+    const elapsed = elapsedMs === null ? {} : { elapsed_ms: Math.round(elapsedMs) };
+    if (res.cancelled) runEnded(ctx, 'cancelled');
     else if (result.kind !== 'failed') {
       // `waiting` is the row's status for both pauses, as the trace API shows it.
       const status = result.kind === 'succeeded' ? 'succeeded' : 'waiting';
-      ctx.log.info({ status, elapsed_ms: Math.round(elapsedMs) }, 'step committed');
-      if (result.kind === 'succeeded' && result.next === null) logRunEnded(ctx, 'succeeded');
+      ctx.log.info({ status, ...elapsed }, 'step committed');
+      if (result.kind === 'succeeded' && result.next === null) runEnded(ctx, 'succeeded');
     } else if (retryDelayMs !== null) {
       ctx.log.warn(
-        {
-          error_code: result.error.code,
-          elapsed_ms: Math.round(elapsedMs),
-          retry_in_ms: retryDelayMs,
-        },
+        { error_code: result.error.code, ...elapsed, retry_in_ms: retryDelayMs },
         'step retry scheduled',
       );
     } else {
-      logRunEnded(ctx, 'failed', result.error.code);
+      runEnded(ctx, 'failed', result.error.code);
     }
+    recordMetrics(deps.metrics, planned.nodeType, result, elapsedMs, {
+      retried: retryDelayMs !== null && !res.cancelled,
+    });
     if (!res.done && result.kind === 'succeeded') {
       p.currentNodeId = result.next;
       p.openStep = null;
@@ -500,8 +518,8 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     planned: PlannedStep,
     attempt: number,
     ctx: RunHandlerContext,
-  ): Promise<{ result: StepResult; elapsedMs: number }> {
-    if (planned.result !== undefined) return { result: planned.result, elapsedMs: 0 };
+  ): Promise<{ result: StepResult; elapsedMs: number | null }> {
+    if (planned.result !== undefined) return { result: planned.result, elapsedMs: null };
     const executor = executors[planned.nodeType];
     if (executor === undefined) {
       throw new DomainError('unreachable', `no executor for node type ${planned.nodeType}`);
@@ -602,7 +620,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     if (open?.status === 'waiting') {
       // The job was due (delay) or requeued by approve: the row ends succeeded, uncounted.
       const result = await resumeWaiting(planned);
-      return commitResult(lease, ctx, p, planned, result, attempt, 0);
+      return commitResult(lease, ctx, p, planned, result, attempt, null);
     }
     // A reclaimed dispatching row is re-sent with its stored key; no second dispatching write.
     if (planned.isSideEffect && open?.status !== 'dispatching') {
@@ -742,6 +760,35 @@ function priorOf(steps: readonly StepRecord[], openSeq: number | undefined): Pri
         ? null
         : { prompt: tokensPrompt, completion: tokensCompletion },
   };
+}
+
+/** One committed attempt's metrics. Labels are node types and classes only, never ids (SAD 12). */
+function recordMetrics(
+  metrics: StepMetrics | undefined,
+  nodeType: string,
+  result: StepResult,
+  elapsedMs: number | null,
+  outcome: { readonly retried: boolean },
+): void {
+  if (metrics === undefined) return;
+  const status =
+    result.kind === 'wait_until' || result.kind === 'wait_approval' ? 'waiting' : result.kind;
+  if (elapsedMs !== null) metrics.stepFinished(nodeType, status, elapsedMs);
+  if (result.kind === 'failed') metrics.attemptFailed(nodeType, result.class);
+  if (outcome.retried) metrics.retryScheduled(nodeType);
+  if (result.kind !== 'succeeded' && result.kind !== 'failed') return;
+  if (result.tokens !== undefined) metrics.aiTokens(result.tokens.prompt, result.tokens.completion);
+  for (const record of result.attempts ?? []) {
+    // Prism-lite marks a reply from a fallback provider (addons.md section 3).
+    if (record.kind === 'ai_call' && record.meta?.['x-prism-fallback'] === 'true') {
+      metrics.aiFallback(providerLabel(record.meta['x-prism-provider']));
+    }
+  }
+}
+
+// A header value becomes a label, so keep it short and plain or one bad reply mints series.
+function providerLabel(value: string | undefined): string {
+  return value !== undefined && /^[A-Za-z0-9_.-]{1,32}$/.test(value) ? value : 'unknown';
 }
 
 function resultUsage(result: StepResult): {

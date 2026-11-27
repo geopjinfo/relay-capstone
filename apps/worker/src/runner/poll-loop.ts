@@ -9,6 +9,7 @@ import {
 } from '@relay/engine';
 import { withLogFields } from '../observability/log-context.js';
 import type { Logger } from '../observability/logger.js';
+import type { WorkerMetrics } from '../observability/metrics.js';
 import type { LeaseService } from '../services/lease-service.js';
 import { startHeartbeat } from './heartbeat.js';
 import type { RunHandler } from './run-handler.js';
@@ -28,6 +29,7 @@ export interface PollLoopDeps {
   readonly logger: Logger;
   /** A number in [0, 1) for the poison-release jitter; injectable for tests. */
   readonly random?: () => number;
+  readonly metrics?: Pick<WorkerMetrics, 'runnerError'>;
 }
 
 export interface PollLoop {
@@ -107,6 +109,7 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
         log.error({ err }, 'checkpoint failed on a database error');
       } else {
         poison = { err };
+        deps.metrics?.runnerError();
       }
     } finally {
       controller.abort();
