@@ -25,7 +25,8 @@ describe('query retry policy', () => {
   });
 
   it('REQ-036: waits Retry-After when the api sent it', () => {
-    expect(retryDelay(0, http(503, 1000))).toBe(1000);
+    expect(retryDelay(0, http(503, 3000))).toBe(3000);
+    expect(retryDelay(0, http(503))).toBe(1000);
     expect(retryDelay(1, http(503))).toBe(2000);
   });
 

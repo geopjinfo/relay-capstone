@@ -1,5 +1,5 @@
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
-import { useState, type JSX } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { ApiProvider, useApi, type ApiServices } from '../api/api-context.js';
 import { useToken } from '../hooks/use-token.js';
 import { TokenPage } from '../routes/token-page.js';
@@ -33,7 +33,7 @@ function Page(props: { route: Route }): JSX.Element {
   }
 }
 
-function Shell(props: { queryClient: QueryClient }): JSX.Element {
+function Shell(): JSX.Element {
   const { tokens } = useApi();
   const token = useToken();
   const route = useRoute();
@@ -42,11 +42,7 @@ function Shell(props: { queryClient: QueryClient }): JSX.Element {
   const [expired, setExpired] = useState(false);
   if (previous !== token) {
     setPrevious(token);
-    if (token === null) {
-      setExpired(true);
-      // Cached answers belong to the old token; don't show them to the next one.
-      props.queryClient.clear();
-    }
+    if (token === null) setExpired(true);
   }
 
   if (token === null) {
@@ -73,7 +69,6 @@ function Shell(props: { queryClient: QueryClient }): JSX.Element {
             onClick={() => {
               setExpired(false);
               setPrevious(null);
-              props.queryClient.clear();
               tokens.clear();
             }}
           >
@@ -89,10 +84,21 @@ function Shell(props: { queryClient: QueryClient }): JSX.Element {
 }
 
 export function App(props: { services: ApiServices; queryClient: QueryClient }): JSX.Element {
+  const { services, queryClient } = props;
+  // Cached answers and in-flight calls belong to the old token; drop them when it goes.
+  useEffect(
+    () =>
+      services.tokens.subscribe(() => {
+        if (services.tokens.get() !== null) return;
+        void queryClient.cancelQueries();
+        queryClient.clear();
+      }),
+    [services.tokens, queryClient],
+  );
   return (
-    <ApiProvider services={props.services}>
-      <QueryClientProvider client={props.queryClient}>
-        <Shell queryClient={props.queryClient} />
+    <ApiProvider services={services}>
+      <QueryClientProvider client={queryClient}>
+        <Shell />
       </QueryClientProvider>
     </ApiProvider>
   );

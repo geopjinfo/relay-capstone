@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +24,25 @@ describe('console build', () => {
     expect(html).toMatch(/<script type="module"[^>]+src="[^"]+\.js"/);
     expect(existsSync(join(outDir, 'assets'))).toBe(true);
   }, 60_000);
+
+  it('REQ-038: the bundle carries no VITE_ variable and no demo token', () => {
+    const files = readdirSync(join(outDir, 'assets')).filter((f) => f.endsWith('.js'));
+    expect(files.length).toBeGreaterThan(0);
+    const bundle = files.map((f) => readFileSync(join(outDir, 'assets', f), 'utf8')).join('\n');
+    expect(bundle).not.toMatch(/VITE_/);
+    // The .env.example placeholder and the tokens the component tests type.
+    for (const token of ['change-me', 'demo-token', 'test-token'])
+      expect(bundle).not.toContain(token);
+    expect(bundle).not.toMatch(/Bearer [A-Za-z0-9]/);
+  });
+
+  it('REQ-038: no console source reads a VITE_ variable, which Vite would inline as a literal', () => {
+    const sources = readdirSync(join(consoleDir, 'src'), { recursive: true, encoding: 'utf8' })
+      .filter((f) => /\.tsx?$/.test(f))
+      .map((f) => readFileSync(join(consoleDir, 'src', f), 'utf8'));
+    expect(sources.length).toBeGreaterThan(0);
+    for (const source of sources) expect(source).not.toMatch(/import\.meta\.env/);
+  });
 
   it('REQ-042: pnpm build typechecks before it runs vite build', () => {
     const root: unknown = JSON.parse(readFileSync(join(consoleDir, '../../package.json'), 'utf8'));

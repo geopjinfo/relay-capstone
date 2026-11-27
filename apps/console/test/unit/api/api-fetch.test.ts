@@ -131,6 +131,76 @@ describe('apiFetch', () => {
     const controller = new AbortController();
     const pending = client.request('/runs', { signal: controller.signal });
     controller.abort();
-    await expect(pending).rejects.not.toBeInstanceOf(ApiError);
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('REQ-050: the default request id is a UUID from crypto.randomUUID', async () => {
+    const tokens = createTokenStore(memoryStorage());
+    const fake = fakeFetch({ 'GET /runs': () => json(200, { runs: [], next_cursor: null }) });
+    await createApiClient({ fetch: fake.fetch, tokens }).request('/runs');
+    expect(fake.calls[0]?.headers.get('x-request-id')).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+  });
+
+  it('REQ-038: a late 401 from an old token leaves a newly entered token alone', async () => {
+    let answer: (r: Response) => void = () => undefined;
+    const { client, tokens } = setup({
+      'GET /approvals?status=pending': () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    });
+    const late = client.request('/approvals?status=pending');
+    await Promise.resolve();
+    tokens.set('fresh-token');
+    answer(apiError(401, 'unauthorized', 'bad token'));
+    await failure(late);
+    expect(tokens.get()).toBe('fresh-token');
+  });
+
+  it('REQ-037: a timeout while the body streams is still a timeout', async () => {
+    const { client } = setup(
+      {
+        // Headers arrive, then the body stalls; like real fetch, the stream errors on abort.
+        'GET /runs/run_1': (call) =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                call.signal?.addEventListener('abort', () => {
+                  controller.error(new DOMException('aborted', 'TimeoutError'));
+                });
+              },
+            }),
+            { status: 200 },
+          ),
+      },
+      { timeoutMs: 20 },
+    );
+    const err = await failure(client.request('/runs/run_1'));
+    expect(err.kind).toBe('timeout');
+  });
+
+  it('REQ-037: a 2xx body that is not JSON is an error, not undefined', async () => {
+    const { client } = setup({
+      'GET /workflows': () => new Response('<!doctype html>', { status: 200 }),
+    });
+    const err = await failure(client.request('/workflows'));
+    expect(err).toMatchObject({ kind: 'http', status: 200, code: null });
+  });
+
+  it('REQ-037: an empty 2xx body is fine', async () => {
+    const { client } = setup({ 'POST /x': () => new Response(null, { status: 204 }) });
+    expect(await client.request('/x', { method: 'POST' })).toEqual({
+      status: 204,
+      body: undefined,
+    });
+  });
+
+  it('REQ-036: caps Retry-After at 10 s', async () => {
+    const { client } = setup({
+      'GET /runs': () => apiError(503, 'database_busy', 'busy', { 'retry-after': '3600' }),
+    });
+    expect((await failure(client.request('/runs'))).retryAfterMs).toBe(10_000);
   });
 });
