@@ -38,6 +38,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
+      # tsc emit plus the console's vite build, so a broken bundle fails the PR (REQ-042, D-176).
+      - run: pnpm build
       - run: pnpm test
       - run: pnpm req:coverage
       # Engine coverage floor, 90% lines and branches (D-083); ci-local.sh runs the same script.
