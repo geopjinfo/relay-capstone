@@ -1,4 +1,5 @@
 export { assertNever } from './assert-never.js';
+export { LeaseLostError, type Lease } from './lease.js';
 export { DomainError, type DomainErrorCode } from './errors.js';
 export type { ParseIssue } from './parse-issues.js';
 export {
@@ -84,7 +85,13 @@ export { urlEncodersFor } from './templates/url-encoding.js';
 export type { ValueEncoder } from './templates/resolve.js';
 export { approvalExecutor, resumeApproval, runApproval } from './executors/approval.js';
 export { orderActionExecutor } from './executors/order-action.js';
-export { gateAllows, type ApprovalStatus, type GateRow } from './gate/gate.js';
+export {
+  gateAllows,
+  sensitiveNodeTypes,
+  type ApprovalStatus,
+  type GateCheck,
+  type GateRow,
+} from './gate/gate.js';
 export {
   baseDelayMs,
   classifyHttpStatus,

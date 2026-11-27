@@ -3,7 +3,13 @@ import type { GateRow } from '../../../src/gate/gate.js';
 import { plannedNode } from '../../support/plan.js';
 
 // order_action needs an approved gate before it plans (D-021); these tests are about encoding.
-const approved: GateRow = { approvalId: 'apr_1', nodeId: 'gate', stepSeq: 0, status: 'approved' };
+const approved: GateRow = {
+  approvalId: 'apr_1',
+  runId: 'run_1',
+  nodeId: 'gate',
+  stepSeq: 0,
+  status: 'approved',
+};
 
 describe('URL encoding of templated values (D-059)', () => {
   it('REQ-018: order_action encodes a templated order_id as one path segment', () => {

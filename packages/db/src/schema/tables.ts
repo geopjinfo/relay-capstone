@@ -1,0 +1,100 @@
+import type { ColumnType, Generated } from 'kysely';
+
+// Hand-written to match migrations/0001_init.sql. Rows never leave the repositories.
+
+type Timestamp = ColumnType<Date, Date | string, Date | string>;
+type CreatedAt = ColumnType<Date, Date | string | undefined, never>;
+type Defaulted<T> = ColumnType<T, T | undefined, T>;
+type Json = ColumnType<unknown, string, string>;
+
+export type RunStatusColumn =
+  'queued' | 'running' | 'waiting_approval' | 'succeeded' | 'failed' | 'cancelled';
+export type StepStatusColumn =
+  'dispatching' | 'retry_wait' | 'waiting' | 'succeeded' | 'failed' | 'cancelled';
+export type ApprovalStatusColumn = 'pending' | 'approved' | 'rejected' | 'closed';
+export type JobStateColumn = 'ready' | 'leased' | 'parked' | 'done';
+
+export interface WorkflowsTable {
+  id: string;
+  name: string;
+  description: string | null;
+  status: 'draft' | 'published';
+  definition: Json;
+  created_at: CreatedAt;
+  updated_at: Defaulted<Date>;
+  published_at: Timestamp | null;
+}
+
+export interface RunsTable {
+  id: string;
+  workflow_id: string;
+  definition_snapshot: Json;
+  status: Defaulted<RunStatusColumn>;
+  trigger_type: 'manual' | 'webhook';
+  input: ColumnType<unknown, string | undefined, string>;
+  current_node_id: string | null;
+  steps_executed: Defaulted<number>;
+  ai_tokens_used: Defaulted<number>;
+  error: ColumnType<unknown, string | null, string | null>;
+  cancel_requested_at: Timestamp | null;
+  reclaim_count: Defaulted<number>;
+  trace_id: string | null;
+  trace_parent: string | null;
+  created_at: CreatedAt;
+  started_at: Timestamp | null;
+  finished_at: Timestamp | null;
+}
+
+export interface StepsTable {
+  id: Generated<string>;
+  run_id: string;
+  step_seq: number;
+  node_id: string;
+  node_type: string;
+  status: StepStatusColumn;
+  attempt: Defaulted<number>;
+  next_attempt_at: Timestamp | null;
+  resolved_input: ColumnType<unknown, string | null, string | null>;
+  output: ColumnType<unknown, string | null, string | null>;
+  error: ColumnType<unknown, string | null, string | null>;
+  attempts: ColumnType<unknown, string | null, string | null>;
+  tokens_prompt: number | null;
+  tokens_completion: number | null;
+  idempotency_key: string | null;
+  resume_at: Timestamp | null;
+  started_at: Defaulted<Date>;
+  finished_at: Timestamp | null;
+  duration_ms: number | null;
+}
+
+export interface ApprovalsTable {
+  id: string;
+  run_id: string;
+  node_id: string;
+  step_seq: number;
+  message: string;
+  status: Defaulted<ApprovalStatusColumn>;
+  decided_by: string | null;
+  decided_at: Timestamp | null;
+  created_at: CreatedAt;
+}
+
+export interface JobsTable {
+  run_id: string;
+  state: JobStateColumn;
+  run_at: Defaulted<Date>;
+  lease_owner: string | null;
+  lease_expires_at: Timestamp | null;
+  lease_version: ColumnType<string, never, number | bigint | string>;
+  claims: Defaulted<number>;
+  last_error: string | null;
+  updated_at: Defaulted<Date>;
+}
+
+export interface Database {
+  workflows: WorkflowsTable;
+  runs: RunsTable;
+  steps: StepsTable;
+  approvals: ApprovalsTable;
+  jobs: JobsTable;
+}

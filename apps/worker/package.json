@@ -7,8 +7,10 @@
     "dev": "tsx watch --conditions=@relay/source src/main.ts"
   },
   "dependencies": {
-    "@relay/engine": "workspace:*",
+    "@relay/clients": "workspace:*",
     "@relay/db": "workspace:*",
-    "@relay/clients": "workspace:*"
+    "@relay/engine": "workspace:*",
+    "pino": "10.4.0",
+    "zod": "4.6.7"
   }
 }

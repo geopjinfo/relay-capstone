@@ -10,7 +10,7 @@ const outcomeSchema = z.object({ status: z.string(), reference_id: z.string() })
 
 /**
  * refund or replacement on the mock world. The planner has already checked the gate (D-021), so a
- * step reaches here only with an approved approval before it. order_id is already URL-encoded (D-059).
+ * step reaches here only with an approved approval before it. A templated order_id is already URL-encoded; a literal one is the author's (D-059).
  */
 export function orderActionExecutor(deps: {
   client: SideEffectClient;

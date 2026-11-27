@@ -30,10 +30,15 @@ export interface PlanInput {
   readonly currentNodeId: string | null;
   readonly openStep: OpenStep | null;
   readonly scope: TemplateScope;
-  /** latestGateBefore(runId, steps_executed + 1); read only when the next node requires approval. */
+  /**
+   * latestGateBefore(runId, steps_executed + 1). Read only when the next node requires approval;
+   * the worker may pass null otherwise, since the planner ignores it there.
+   */
   readonly latestGate: GateRow | null;
   /** ENGINE_MAX_STEPS_CEILING: the cap is min(limits.max_steps, this), so no definition runs unbounded (D-082). */
   readonly stepCeiling: number;
+  /** latestSensitiveStepBefore(runId, steps_executed + 1), under the same rule as latestGate (D-081). */
+  readonly lastSensitiveStepSeq: number | null;
 }
 
 export interface PlannedStep {
@@ -179,11 +184,16 @@ export function planNextStep(input: PlanInput): PlanOutcome {
 
   const stepSeq = input.stepsExecuted + 1;
   const spec = input.catalog.node(node.type);
-  if (spec.requiresApproval && !gateAllows(input.latestGate, stepSeq)) {
+  const gateCheck = {
+    runId: input.runId,
+    stepSeq,
+    lastSensitiveStepSeq: input.lastSensitiveStepSeq,
+  };
+  if (spec.requiresApproval && !gateAllows(input.latestGate, gateCheck)) {
     // A gate refusal is a step: it takes its step_seq and one failed row, with no key and nothing sent (SAD 6 gate, REQ-017).
     return refused(input, node, node.type, stepSeq, node.params ?? {}, {
       code: 'approval_required',
-      message: `${node.type} "${node.id}" needs an approved approval earlier in this run`,
+      message: `${node.type} "${node.id}" needs an approved approval after the last sensitive step in this run`,
     });
   }
   const built = buildStep(input, node, node.type, stepSeq);

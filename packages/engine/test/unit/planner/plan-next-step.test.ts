@@ -32,6 +32,7 @@ function plan(overrides: Partial<PlanInput> & { definition: WorkflowDefinition }
     scope: emptyScope,
     latestGate: null,
     stepCeiling: 1000,
+    lastSensitiveStepSeq: null,
     ...overrides,
   });
 }

@@ -1,0 +1,213 @@
+import { LeaseLostError, type Lease } from '@relay/engine';
+import type pg from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  createDb,
+  createPool,
+  createRepositories,
+  createUnitOfWork,
+  type ClaimOutcome,
+  type Repositories,
+  type UnitOfWork,
+} from '@relay/db';
+import {
+  insertQueuedRun,
+  insertWorkflow,
+  readJob,
+  readRun,
+  waitUntilLeaseExpired,
+} from '../../../../../test/harness/builders.js';
+import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
+
+let db: TestDatabase;
+let pool: pg.Pool;
+let uow: UnitOfWork<Repositories>;
+let wf: string;
+
+beforeAll(async () => {
+  db = await createTestDatabase();
+  pool = createPool(
+    {
+      connectionString: db.url,
+      max: 6,
+      applicationName: 'relay-worker:test',
+      statementTimeoutMs: 5_000,
+      idleInTransactionTimeoutMs: 15_000,
+    },
+    { onIdleClientError: () => undefined },
+  );
+  uow = createUnitOfWork(createDb(pool), createRepositories);
+  wf = await insertWorkflow(db.pool);
+});
+beforeEach(async () => {
+  // Each test sees only its own jobs.
+  await db.pool.query(
+    `UPDATE jobs SET state = 'done', lease_owner = NULL, lease_expires_at = NULL`,
+  );
+});
+afterAll(async () => {
+  await pool.end();
+  await db.drop();
+});
+
+const claim = (owner = 'w1', leaseMs = 1_000): Promise<ClaimOutcome | null> =>
+  uow
+    .transaction(async (r) => ({ ok: true, c: await r.jobs.claimNext(owner, leaseMs) }))
+    .then((x) => x.c);
+async function claimLease(owner = 'w1', leaseMs = 1_000): Promise<Lease> {
+  const c = await claim(owner, leaseMs);
+  if (c === null) throw new Error('nothing claimed');
+  return c.lease;
+}
+const inTx = (fn: (r: Repositories) => Promise<void>): Promise<{ ok: true }> =>
+  uow.transaction(async (r) => {
+    await fn(r);
+    return { ok: true };
+  });
+
+describe('job repository', () => {
+  it('REQ-007: claim takes a ready job, bumps lease_version and claims, and sets the run running', async () => {
+    const runId = await insertQueuedRun(db.pool, { workflowId: wf });
+    const c = await claim('w1', 1_000);
+    expect(c).toMatchObject({
+      kind: 'claimed',
+      reclaimCount: 0,
+      lease: { runId, leaseVersion: 1, owner: 'w1', leaseMs: 1_000, reclaimed: false },
+    });
+    expect(await readJob(db.pool, runId)).toMatchObject({
+      state: 'leased',
+      leaseOwner: 'w1',
+      claims: 1,
+      leaseLive: true,
+    });
+    const run = await readRun(db.pool, runId);
+    expect(run.status).toBe('running');
+    expect(run.startedAt).not.toBeNull();
+    expect(await claim()).toBeNull();
+  });
+
+  it('REQ-063: lease expiry is computed on the database clock', async () => {
+    const runId = await insertQueuedRun(db.pool, { workflowId: wf });
+    await claimLease('w1', 20_000);
+    const res = await db.pool.query<{ ms: number }>(
+      `SELECT extract(epoch FROM lease_expires_at - now()) * 1000 AS ms FROM jobs WHERE run_id = $1`,
+      [runId],
+    );
+    const ms = Number(res.rows[0]?.ms);
+    expect(ms).toBeGreaterThan(19_000);
+    expect(ms).toBeLessThanOrEqual(20_000);
+  });
+
+  it('REQ-104: SKIP LOCKED hands concurrent claimers different jobs', async () => {
+    const ids = await Promise.all(
+      Array.from({ length: 6 }, () => insertQueuedRun(db.pool, { workflowId: wf })),
+    );
+    const leases = await Promise.all(ids.map((_, i) => claimLease(`w${String(i)}`)));
+    expect(new Set(leases.map((l) => l.runId))).toEqual(new Set(ids));
+  });
+
+  it('REQ-052: only due jobs are claimed, and terminal runs never are', async () => {
+    const later = await insertQueuedRun(db.pool, { workflowId: wf, runAtOffsetMs: 60_000 });
+    const terminal = await insertQueuedRun(db.pool, { workflowId: wf });
+    await db.pool.query(`UPDATE runs SET status = 'cancelled', finished_at = now() WHERE id = $1`, [
+      terminal,
+    ]);
+    expect(await claim()).toBeNull();
+    expect((await readJob(db.pool, later)).state).toBe('ready');
+  });
+
+  it('REQ-007: an expired lease is claimed again with lease_version + 1 and counted as a reclaim', async () => {
+    const runId = await insertQueuedRun(db.pool, { workflowId: wf });
+    await claimLease('w1', 300);
+    expect(await claim('w2')).toBeNull();
+    await waitUntilLeaseExpired(db.pool, runId);
+    const c = await claim('w2');
+    expect(c).toMatchObject({
+      reclaimCount: 1,
+      lease: { runId, leaseVersion: 2, owner: 'w2', reclaimed: true },
+    });
+    expect((await readRun(db.pool, runId)).reclaimCount).toBe(1);
+  });
+
+  it('REQ-007: heartbeat renews a live lease and throws LeaseLostError for a stale one', async () => {
+    const runId = await insertQueuedRun(db.pool, { workflowId: wf });
+    const first = await claimLease('w1', 300);
+    await new Promise((r) => setTimeout(r, 150));
+    await uow.transaction(async (r) => {
+      await r.jobs.heartbeat({ ...first, leaseMs: 5_000 });
+      return { ok: true };
+    });
+    expect((await readJob(db.pool, runId)).leaseLive).toBe(true);
+    await expect(inTx((r) => r.jobs.heartbeat({ ...first, leaseVersion: 7 }))).rejects.toEqual(
+      new LeaseLostError(runId, 7),
+    );
+  });
+
+  it('REQ-052: release clears the lease and sets run_at on the database clock; the next claim waits for it', async () => {
+    const runId = await insertQueuedRun(db.pool, { workflowId: wf });
+    const lease = await claimLease();
+    await inTx(async (r) => {
+      await r.jobs.fence(lease);
+      await r.jobs.release(lease, 400);
+    });
+    expect(await readJob(db.pool, runId)).toMatchObject({ state: 'ready', leaseOwner: null });
+    expect(await claim()).toBeNull();
+    await new Promise((r) => setTimeout(r, 500));
+    const again = await claimLease();
+    expect(again).toMatchObject({ runId, leaseVersion: 2, reclaimed: false });
+    // A release is not a reclaim.
+    expect((await readRun(db.pool, runId)).reclaimCount).toBe(0);
+    // The old lease can't write after the release.
+    await expect(inTx((r) => r.jobs.heartbeat(lease))).rejects.toBeInstanceOf(LeaseLostError);
+  });
+
+  it('REQ-065: a checkpoint whose fence waited on a release at the same lease_version matches 0 rows and writes nothing', async () => {
+    const runId = await insertQueuedRun(db.pool, { workflowId: wf });
+    const lease = await claimLease('w1', 5_000);
+
+    let releaseA = (): void => undefined;
+    const holdA = new Promise<void>((r) => (releaseA = r));
+    let aFenced = (): void => undefined;
+    const fenced = new Promise<void>((r) => (aFenced = r));
+    const a = inTx(async (r) => {
+      await r.jobs.fence(lease);
+      await r.jobs.release(lease, 0);
+      aFenced();
+      await holdA;
+    });
+    await fenced;
+    // B is a stale copy of the same claim: its fence blocks on A's row lock.
+    const b = inTx(async (r) => {
+      await r.jobs.fence(lease);
+      await r.jobs.finish(lease);
+    });
+    await new Promise((r) => setTimeout(r, 200));
+    releaseA();
+    await a;
+    await expect(b).rejects.toBeInstanceOf(LeaseLostError);
+    expect(await readJob(db.pool, runId)).toMatchObject({ state: 'ready', leaseVersion: 1 });
+  });
+
+  it('REQ-065: a failed fence rolls back the writes before it in the same transaction', async () => {
+    const runId = await insertQueuedRun(db.pool, { workflowId: wf });
+    const lease = await claimLease('w1', 5_000);
+    await expect(
+      inTx(async (r) => {
+        await r.jobs.release(lease, 0);
+        await r.jobs.fence(lease);
+      }),
+    ).rejects.toBeInstanceOf(LeaseLostError);
+    expect(await readJob(db.pool, runId)).toMatchObject({ state: 'leased', leaseOwner: 'w1' });
+  });
+
+  it('REQ-007: finish marks the job done and no worker claims it again', async () => {
+    const runId = await insertQueuedRun(db.pool, { workflowId: wf });
+    const lease = await claimLease();
+    await inTx(async (r) => {
+      await r.jobs.fence(lease);
+      await r.jobs.finish(lease);
+    });
+    expect(await readJob(db.pool, runId)).toMatchObject({ state: 'done', leaseOwner: null });
+    expect(await claim()).toBeNull();
+  });
+});
