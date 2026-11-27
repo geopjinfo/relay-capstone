@@ -2,6 +2,7 @@
 import '../support/dom.js';
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { axeViolations } from '../support/axe.js';
 import { apiError, json } from '../support/fake-api.js';
 import { SEED_SECRETS, SEEDS, summaryFor, workflowFor } from '../support/fixtures.js';
 import { renderConsole } from '../support/render.js';
@@ -45,6 +46,12 @@ describe('workflow list', () => {
     );
   });
 
+  it('REQ-084: the list has no axe violations', async () => {
+    renderConsole({ hash: '#/workflows', routes: { 'GET /workflows': list } });
+    await screen.findByRole('table');
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
   it('REQ-049: shows loading, then a named empty state', async () => {
     renderConsole({ hash: '#/workflows', routes: { 'GET /workflows': () => json(200, []) } });
     expect(screen.getByRole('status')).toHaveTextContent('Loading...');
@@ -72,6 +79,12 @@ describe('workflow detail', () => {
     expect(screen.getByRole('row', { name: /classify ai/ })).toHaveTextContent('route');
     expect(screen.getByLabelText('Workflow definition')).toHaveTextContent('"entry": "classify"');
     expect(calls[0]?.path).toBe('/workflows/wf_support_triage');
+  });
+
+  it('REQ-084: the detail page has no axe violations', async () => {
+    renderConsole({ hash: '#/workflows/wf_support_triage', routes });
+    await screen.findByRole('heading', { name: 'Support ticket triage' });
+    expect(await axeViolations(document.body)).toEqual([]);
   });
 
   it('REQ-029: offers nothing that edits, publishes or deletes', async () => {
