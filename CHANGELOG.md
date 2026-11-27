@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Console serving and security headers (T-API-09, REQ-048, REQ-083, D-136): the api serves the console build under `/console/` without auth, with its own CSP, a 301 from `/console`, no SPA fallback and no dotfiles. A missing build is a warning and a 404. Every response carries `nosniff` and `no-referrer`.
 - Data governance (T-OBS-04, REQ-080, D-123): an integration test runs every sample payload through the api and the product worker, with tracing on in both and metrics served, and checks that no payload value, prompt, model reply, email or secret reaches an info log line, a span or a metric label. README known limitations state that nothing is purged in v1.0. Tracing exports traces only: the SDK no longer builds default OTLP metric and log exporters, which stalled the shutdown flush.
 - Console hardening (T-CON-10, the console half of REQ-083, REQ-084, D-156): one linked stylesheet with WCAG 2.2 AA colour tokens (4.5:1 text, 3:1 focus ring and borders), a visible 3 px focus ring, 24 px targets and no sticky elements, all checked by a unit test. The build test rejects inline script, style, handlers, `eval` and off-origin URLs in the built console. A headless-Chromium pass under the `/console/` CSP found no violations and no axe issues with contrast on, recorded in DEMO.md.
 - Console demo flow test (T-CON-09, REQ-033, REQ-041, D-155): the whole console, driven keyboard-only against a stateful fake api and worker, approves one 250 USD expense run to `succeeded` and rejects another to `cancelled`, with an axe check at the end. DEMO.md gets the console URL and a keyboard-pass checklist.
@@ -91,7 +92,6 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI on pull requests and main: lint, typecheck, test, REQ coverage, hygiene check and a gitleaks secret scan.
 
 ### Changed
-- Compose baseline (T-REPO-10, REQ-091, D-173): ports bind `127.0.0.1`, every image is pinned by tag and digest, Jaeger moves to the v2 image `jaegertracing/jaeger:2.23.0`, the mocks get healthchecks, and every service rotates its logs.
 - CI jobs have `timeout-minutes`, a concurrency group cancels superseded runs, and every action and the service image are pinned to a commit SHA or digest (T-REPO-11, REQ-089, D-177).
 - CI and `pnpm ci:local` run `pnpm build` before the tests, and a test keeps the two gates running the same package scripts (T-REPO-08, D-176).
 - SAD section 1 now maps its sections to high-level and low-level design, so a reader looking for an HLD and an LLD finds both in the one doc.
