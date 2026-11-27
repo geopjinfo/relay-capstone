@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
-import type { HttpCallAttempt, RedactedDefinition, Step } from '@relay/contract';
+import type { AiCallAttempt, HttpCallAttempt, RedactedDefinition, Step } from '@relay/contract';
+import { AiAttempts, Tokens } from './ai-attempts.js';
 import { hrefFor } from '../app/router.js';
 import { JsonView } from './json-view.js';
 import { Time } from './time.js';
@@ -52,13 +53,10 @@ function HttpAttempts(props: { attempts: readonly HttpCallAttempt[] }): JSX.Elem
   );
 }
 
-export function StepDetail(props: {
-  step: Step;
-  definition: RedactedDefinition;
-  aiAttempts?: JSX.Element;
-}): JSX.Element {
+export function StepDetail(props: { step: Step; definition: RedactedDefinition }): JSX.Element {
   const { step } = props;
   const http = step.attempts.filter((a): a is HttpCallAttempt => a.kind === 'http_call');
+  const ai = step.attempts.filter((a): a is AiCallAttempt => a.kind === 'ai_call');
   return (
     <section aria-labelledby="step-title">
       <h3 id="step-title">
@@ -77,6 +75,14 @@ export function StepDetail(props: {
         <dd>
           <Time value={step.finished_at} />
         </dd>
+        {step.tokens !== null && (
+          <>
+            <dt>AI tokens</dt>
+            <dd>
+              <Tokens tokens={step.tokens} />
+            </dd>
+          </>
+        )}
         {step.idempotency_key !== null && (
           <>
             <dt>Idempotency key</dt>
@@ -116,7 +122,7 @@ export function StepDetail(props: {
       </dl>
       {step.type === 'condition' && <ConditionOutcome step={step} definition={props.definition} />}
       {http.length > 0 && <HttpAttempts attempts={http} />}
-      {props.aiAttempts}
+      {ai.length > 0 && <AiAttempts attempts={ai} stepSeq={step.step_seq} />}
       <h4>Resolved input</h4>
       <JsonView value={step.input} label={`Input of step ${String(step.step_seq)}`} />
       <h4>Output</h4>

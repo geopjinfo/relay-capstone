@@ -10,3 +10,12 @@ export function JsonView(props: { value: unknown; label: string }): JSX.Element 
     </pre>
   );
 }
+
+/** Untrusted plain text, such as a model's raw reply, shown as is and escaped (REQ-040). */
+export function TextView(props: { value: string; label: string }): JSX.Element {
+  return (
+    <pre role="group" aria-label={props.label} tabIndex={0}>
+      {props.value}
+    </pre>
+  );
+}
