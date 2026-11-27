@@ -15,7 +15,11 @@ const walk = (dir) => {
   }
 };
 for (const root of ['apps', 'packages', 'test']) {
-  try { walk(root); } catch { /* root may not exist yet */ }
+  try {
+    walk(root);
+  } catch {
+    /* root may not exist yet */
+  }
 }
 
 const covered = new Set();

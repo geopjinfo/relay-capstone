@@ -1,0 +1,77 @@
+import { existsSync, readdirSync } from 'node:fs';
+import { defineConfig, type TestProjectInlineConfiguration } from 'vitest/config';
+
+// Add-on tests (priority A REQs) that `pnpm test:graded` leaves out, as paths from the repo
+// root. Kept here only (PLAYBOOK §4).
+export const ADDON_TESTS = [
+  'packages/nl-compiler/**',
+  'apps/prism-lite/**',
+  'apps/mcp-server/**',
+  'examples/**',
+  'apps/api/test/**/compile-*',
+  'apps/api/test/**/run-token*',
+  'test/adversarial/support-triage.test.ts',
+  'test/adversarial/triage-corpus.test.ts',
+];
+
+// Vitest matches exclude globs against each project's root, so rewrite them per project.
+export function addonExcludes(root: string): string[] {
+  if (root === '.') return ADDON_TESTS.filter((g) => !/^(apps|packages)\//.test(g));
+  return ADDON_TESTS.flatMap((g) => {
+    if (g === `${root}/**`) return ['**'];
+    return g.startsWith(`${root}/`) ? [g.slice(root.length + 1)] : [];
+  });
+}
+
+// Files are picked by suffix, so one level can run across every workspace (ADR-0001).
+// Adversarial tests live only in the root test/ folder.
+export const LEVELS = {
+  unit: ['test/unit/**/*.test.{ts,tsx}', 'test/component/**/*.test.{ts,tsx}'],
+  int: ['test/integration/**/*.int.test.ts'],
+  e2e: ['test/e2e/**/*.e2e.test.ts'],
+  adversarial: ['test/adversarial/**/*.test.ts'],
+} as const;
+const NOT_UNIT = ['**/*.int.test.ts', '**/*.e2e.test.ts'];
+
+const workspaces = ['apps', 'packages'].flatMap((group) =>
+  existsSync(group)
+    ? readdirSync(group, { withFileTypes: true })
+        .filter((d) => d.isDirectory() && existsSync(`${group}/${d.name}/package.json`))
+        .map((d) => `${group}/${d.name}`)
+    : [],
+);
+
+function projectsFor(
+  root: string,
+  name: string,
+  graded: boolean,
+): TestProjectInlineConfiguration[] {
+  return Object.entries(LEVELS)
+    .filter(([level]) => level !== 'adversarial' || root === '.')
+    .map(([level, include]) => ({
+      extends: true,
+      test: {
+        name: `${name}:${level}`,
+        root,
+        include: [...include],
+        exclude: [
+          '**/node_modules/**',
+          '**/dist/**',
+          ...(level === 'unit' ? NOT_UNIT : []),
+          ...(graded ? addonExcludes(root) : []),
+        ],
+      },
+    }));
+}
+
+export default defineConfig(({ mode }) => ({
+  resolve: { conditions: ['@relay/source'] },
+  ssr: { resolve: { conditions: ['@relay/source'] } },
+  test: {
+    passWithNoTests: true,
+    projects: [
+      ...projectsFor('.', 'root', mode === 'graded'),
+      ...workspaces.flatMap((dir) => projectsFor(dir, dir.split('/')[1] ?? dir, mode === 'graded')),
+    ],
+  },
+}));

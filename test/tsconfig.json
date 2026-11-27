@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": true,
+    "types": ["node"],
+    "rootDir": ".."
+  },
+  "include": ["**/*.ts", "../vitest.config.ts"],
+  "exclude": ["unit/tooling/fixtures/**"]
+}
