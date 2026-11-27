@@ -785,6 +785,25 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** REQ-085 and SAD sections 13 and 13.1.8. A generated catalogue can't drift from the code, and a snapshot makes an accidental contract change fail before review.
 - **Trade-off:** the snapshot is about 300 KB of JSON, because every route repeats its error schemas. Review it as a diff, not by reading the whole file. `$ref` components would shrink it, at the cost of a less readable `/docs`.
 
+## D-136 The api serves the console under /console/, with security headers
+- **Date:** 2026-11-27
+- **Decision:**
+  - SAD 5.9 option 1: the console builds with Vite `base: '/console/'`, and the api serves `apps/console/dist` under `/console/` with `@fastify/static` 10.1.12 (an approved SAD section 15 pin, now a direct dependency of `apps/api`). No auth: the files carry no data, and every data call still needs the token (REQ-048).
+    - The api reads the build at `CONSOLE_DIST`, `../../console/dist/` from its own module, the same depth from `src/` and `dist/`. The api image has to copy the console build there (packaging).
+    - A missing build is one `warn` line at boot, and `/console/` answers the contract 404. The api still boots.
+    - `/console` redirects 301 to the fixed `/console/`. There is no SPA fallback, because the console uses hash routes, so an unknown file is a 404. Dotfiles are ignored. Nothing outside the build is reachable: tested with `..`, `%2e%2e`, `..%2f`, `..%5c` and `//`.
+    - A path that `send` refuses (a 4xx from the static plugin) is answered as the contract 404 by the console scope's error handler, not as a logged 500. So an unauthenticated caller can't fill the error log.
+    - Source maps (`*.map`) stay in the build but are not served, so the console's source isn't public.
+    - `send` follows symlinks. Vite emits none, and the image must copy the build as plain files.
+    - Files under `assets/` (Vite's fingerprinted output) are sent with a one-year `immutable`. Everything else, `index.html` and `public/` files, gets `no-cache`.
+  - REQ-083:
+    - Every response carries `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. They are set in the root `onRequest` hook and in `frameworkErrors`, so 401s, 404s and malformed-URL 400s carry them too.
+    - `/console/` responses, the static scope's 404s and the `/console` redirect carry `Content-Security-Policy: default-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'`. `/docs` keeps its own policy (D-133).
+    - The headers are hand-set, with no `@fastify/helmet`, so no new dependency.
+  - Checked in Chromium: the current console build (the skeleton on main) loads under the CSP, renders, and logs no violation. Repeat the check when the console screens land.
+- **Why:** REQ-048 and REQ-083, plus SAD 5.9. One origin and one container keeps the demo at a single URL with no CORS. The data routes keep their token, so serving the shell openly exposes nothing.
+- **Trade-off:** the api now depends on another app's build output at a fixed relative path. That path is a constant rather than env, because the image layout fixes it. A console change needs an api image rebuild, which `pnpm build` already covers.
+
 ## D-170 Run list keys keep Postgres's microseconds
 - **Date:** 2026-11-27
 - **Decision:** `RunRepository.listPage` pages newest first by `(created_at, id)` descending with a row comparison, `(created_at, id) < ($createdAt::timestamptz, $id)`. The page key it returns carries `created_at` as UTC text with six fractional digits (`to_char(... 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`), never a JS `Date`. It reads `limit + 1` rows so the last page's `next` is null. `toRunPageKey(createdAt, id)` checks a decoded cursor's parts (exact format, a real calendar time, a `run_` id) and returns null for anything else; `listPage` throws `DomainError('invalid_argument')` for a bad key or a limit outside 1 to `RUN_PAGE_MAX` (200). Cursor encoding stays in the api.
@@ -827,14 +846,20 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** a broken bundle or an emit-only compile error could pass CI, since `typecheck` doesn't emit and only one console test ran vite (SAD section 13, CI gates, REQ-042). Building before testing also means the integration global setup, which imports `dist`, always sees this commit's build.
 - **Trade-off:** about 10 s more per run.
 
-
-
 ## D-177 CI jobs have timeouts, one concurrency group, and SHA-pinned actions
 - **Date:** 2026-11-27
 - **Decision:** `ci.yml` gets `concurrency: ci-<workflow>-<PR number or ref>` with `cancel-in-progress: true`, `timeout-minutes` of 20 on `check` and 10 on `secret-scan`, every action pinned to the full commit SHA its major tag pointed at on 2026-11-27 with the version in a comment (checkout v4.4.0, pnpm/action-setup v4.3.0, setup-node v4.4.0, gitleaks-action v2.3.9), and the service Postgres pinned to the compose image, `postgres:16.16-alpine` by digest. `test/unit/tooling/ci-workflow.test.ts` checks every workflow file for all four. George approved the CI change on 2026-11-27 (REQ-089).
 - **Why:** a moved tag can't change what runs (OpenSSF Scorecard Pinned-Dependencies), a hung job can't burn the default six hours, and a stale run on a superseded push is cancelled. The SAD proposed 15 minutes; the check job now also builds and runs every integration suite with Testcontainers, so 20 leaves room without hiding a hang. Pinning to the commits the tags already resolve to changes nothing that runs today.
 - **Trade-off:** action updates are manual until Dependabot runs on a remote (REQ-090). The migrate-twice gate needs no new step: `migrate-and-seed.int.test.ts` migrates an empty database and then migrates again expecting no change on every PR.
 
+## D-180 Query-plan budgets are a test over the repositories' own SQL
+- **Date:** 2026-11-27
+- **Decision:**
+  - `packages/db/test/integration/query-plans.int.test.ts` seeds 10,000 finished runs beside a small live mix, runs `ANALYZE`, records the statements the real repositories send through Kysely's `log` hook, and runs `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` on each. The capture and every EXPLAIN run in transactions that are rolled back, so the claim leaves no lease behind.
+  - It asserts plan shape, not wall time: no `Seq Scan` anywhere in the claim, the trace read or the pending-approvals list, both partial indexes (`jobs_ready_run_at_idx`, `jobs_leased_expiry_idx`) on the claim, `runs_pkey` and `steps_run_seq_key` on the trace read, `approvals_pending_idx` on the pending-approvals list. Checks go by index name, because a Bitmap Index Scan node names no table and the planner may pick a bitmap scan on a near tie. The one timing assertion is the claim's server-side `Execution Time` under 10 ms, the SAD section 2 budget. Measured 0.37 to 0.88 ms, so the margin is wide enough not to flake on a slower CI machine.
+  - The claim stays as it is. It visits every due job before `LIMIT 1` (a BitmapOr can't keep `run_at` order). If load scenario 2 shows that cost, the fix is to split the claim into a ready probe and an expired-lease probe, each an ordered index scan with `LIMIT 1`. That's a `fix/` task, not part of this one.
+- **Why:** REQ-088 asks for the plans and the 10 ms claim, and a one-off `EXPLAIN` in EXPERIMENTS.md goes stale the first time a migration or a repository query changes. Capturing the SQL from the repositories means the test follows the product query with no copy to keep in step. Plan shape is deterministic once statistics are fresh; latency isn't, which is why the only time check is the budget, with more than a 10x margin.
+- **Trade-off:** seeding 60,000 rows adds about 4 s to the db integration project.
 ## D-210 Demo scene 4 runs on `wf_expense_approval`, and the docs record dry-run output only
 - **Date:** 2026-11-27
 - **Decision:** DEMO.md scene 4 (approve one, reject one) uses two large `wf_expense_approval` expenses instead of triage runs, so it plays offline on the mocks. DEMO.md, RUNBOOK.md and the verification report carry output pasted from a run on core compose, marked "trimmed" or "condensed" where ids or fields were shortened; a scene that needs a real model keeps its `TODO` until one is pinned.
