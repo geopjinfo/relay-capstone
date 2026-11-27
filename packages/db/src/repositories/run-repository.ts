@@ -1,6 +1,6 @@
 import { sql, type Kysely, type Selectable } from 'kysely';
 import { z } from 'zod';
-import { parseDefinition, type Lease, type WorkflowDefinition } from '@relay/engine';
+import { DomainError, parseDefinition, type Lease, type WorkflowDefinition } from '@relay/engine';
 import { RepositoryError } from '../errors.js';
 import { leaseHeld, requireLease } from './lease-guard.js';
 import type { Database, RunsTable, RunStatusColumn } from '../schema/tables.js';
@@ -68,6 +68,61 @@ export interface RunChange {
   readonly error?: RunError | null;
 }
 
+/**
+ * Where a page of the run list ends. `createdAt` is UTC text with microseconds, the precision
+ * Postgres stores: a `Date` keeps milliseconds only, so a key built from one could skip or
+ * repeat runs created within the same millisecond (D-170).
+ */
+export interface RunPageKey {
+  readonly createdAt: string;
+  readonly id: string;
+}
+
+/** A run list row: no snapshot and no input, so nothing to redact (REQ-044). */
+export interface RunSummary {
+  readonly id: string;
+  readonly workflowId: string;
+  readonly status: RunStatus;
+  readonly triggerType: TriggerType;
+  readonly error: RunError | null;
+  readonly createdAt: Date;
+  readonly startedAt: Date | null;
+  readonly finishedAt: Date | null;
+}
+
+export interface RunPageQuery {
+  readonly workflowId?: string;
+  /** 1 to RUN_PAGE_MAX. */
+  readonly limit: number;
+  /** The previous page's `next`; omitted for the first page. */
+  readonly after?: RunPageKey;
+}
+
+export interface RunPage {
+  readonly runs: readonly RunSummary[];
+  /** Null on the last page. */
+  readonly next: RunPageKey | null;
+}
+
+export const RUN_PAGE_MAX = 200;
+
+const KEY_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.(\d{3})\d{3}Z$/;
+const RUN_ID = /^run_[A-Za-z0-9-]{1,64}$/;
+
+/**
+ * Checks a decoded cursor's parts, so a forged one is a 400 at the boundary instead of a cast
+ * error in Postgres. The round trip through `Date` rejects 2026-02-30 and 24:00.
+ */
+export function toRunPageKey(createdAt: string, id: string): RunPageKey | null {
+  if (!KEY_TIME.test(createdAt) || !RUN_ID.test(id)) return null;
+  // Postgres has no year 0, though Date accepts it.
+  if (createdAt.startsWith('0000')) return null;
+  const ms = `${createdAt.slice(0, 23)}Z`;
+  const parsed = new Date(ms);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString() !== ms) return null;
+  return { createdAt, id };
+}
+
 export interface RunRepository {
   /**
    * Inserts a `queued` run whose snapshot is `snapshot`, starting at its entry node, only while
@@ -93,6 +148,12 @@ export interface RunRepository {
    * case takes the flag path, SAD 9h). False when the run is already terminal or missing.
    */
   cancelUnleased(runId: string, error: RunError): Promise<boolean>;
+  /**
+   * Newest first by `(created_at, id)`, optionally for one workflow (REQ-077). Keyset, so a run
+   * created while a client pages is neither skipped nor repeated. Throws DomainError
+   * `invalid_argument` for a limit out of range or a malformed key.
+   */
+  listPage(query: RunPageQuery): Promise<RunPage>;
 }
 
 const TERMINAL: readonly RunStatus[] = ['succeeded', 'failed', 'cancelled'];
@@ -130,18 +191,20 @@ function bad(runId: string, column: string, cause?: unknown): RepositoryError {
   });
 }
 
+function parseRunError(id: string, value: unknown): RunError | null {
+  if (value === null) return null;
+  const parsed = runError.safeParse(value);
+  if (!parsed.success) throw bad(id, 'error', parsed.error);
+  const { node_id: nodeId, ...rest } = parsed.data;
+  return nodeId === undefined ? rest : { ...rest, node_id: nodeId };
+}
+
 export function toRunState(row: Pick<Selectable<RunsTable>, (typeof COLUMNS)[number]>): RunState {
   const snapshot = parseDefinition(row.definition_snapshot);
   if (!snapshot.ok) throw bad(row.id, 'definition_snapshot', snapshot.issues);
   const input = jsonObject.safeParse(row.input);
   if (!input.success) throw bad(row.id, 'input', input.error);
-  let error: RunError | null = null;
-  if (row.error !== null) {
-    const parsed = runError.safeParse(row.error);
-    if (!parsed.success) throw bad(row.id, 'error', parsed.error);
-    const { node_id: nodeId, ...rest } = parsed.data;
-    error = nodeId === undefined ? rest : { ...rest, node_id: nodeId };
-  }
+  const error = parseRunError(row.id, row.error);
   return {
     id: row.id,
     workflowId: row.workflow_id,
@@ -161,6 +224,14 @@ export function toRunState(row: Pick<Selectable<RunsTable>, (typeof COLUMNS)[num
     startedAt: row.started_at,
     finishedAt: row.finished_at,
   };
+}
+
+/** A key the next call would refuse would strand the client on this page, so fail here. */
+function emittedKey(createdAt: string, id: string): RunPageKey {
+  const key = toRunPageKey(createdAt, id);
+  if (key === null)
+    throw new RepositoryError('unexpected_row', `run ${id} has no valid page key (${createdAt})`);
+  return key;
 }
 
 export function createRunRepository(db: Kysely<Database>): RunRepository {
@@ -286,6 +357,55 @@ export function createRunRepository(db: Kysely<Database>): RunRepository {
         .where('id', '=', runId)
         .executeTakeFirst();
       return run === undefined ? 'not_found' : 'terminal';
+    },
+
+    async listPage(query) {
+      const { limit, after, workflowId } = query;
+      if (!Number.isInteger(limit) || limit < 1 || limit > RUN_PAGE_MAX)
+        throw new DomainError('invalid_argument', `limit must be 1 to ${String(RUN_PAGE_MAX)}`);
+      if (after !== undefined && toRunPageKey(after.createdAt, after.id) === null)
+        throw new DomainError('invalid_argument', 'malformed run page key');
+      let q = db
+        .selectFrom('runs')
+        .select([
+          'id',
+          'workflow_id',
+          'status',
+          'trigger_type',
+          'error',
+          'created_at',
+          'started_at',
+          'finished_at',
+          sql<string>`to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as(
+            'created_key',
+          ),
+        ])
+        .orderBy('created_at', 'desc')
+        .orderBy('id', 'desc')
+        // One extra row says whether another page exists, so the last page's next is null.
+        .limit(limit + 1);
+      if (workflowId !== undefined) q = q.where('workflow_id', '=', workflowId);
+      if (after !== undefined)
+        q = q.where(
+          sql<boolean>`(created_at, id) < (${after.createdAt}::timestamptz, ${after.id})`,
+        );
+      const rows = await q.execute();
+      const page = rows.slice(0, limit);
+      const last = page.at(-1);
+      return {
+        runs: page.map((row) => ({
+          id: row.id,
+          workflowId: row.workflow_id,
+          status: row.status,
+          triggerType: row.trigger_type,
+          error: parseRunError(row.id, row.error),
+          createdAt: row.created_at,
+          startedAt: row.started_at,
+          finishedAt: row.finished_at,
+        })),
+        next:
+          rows.length > limit && last !== undefined ? emittedKey(last.created_key, last.id) : null,
+      };
     },
 
     async cancelRequested(lease) {

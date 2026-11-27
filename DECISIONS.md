@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-26 -->
+<!-- doc: vetted 2026-11-27 -->
 # Decisions
 
 Short entries, newest last. Larger choices get an ADR in `docs/adr/` and a one-line entry here. An entry is never edited after it's accepted. Supersede it with a new one.
@@ -686,3 +686,81 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - Request ids are D-120's, already on main. This branch adds nothing to them.
 - **Why:** REQ-047, plus SAD sections 5.9 and 12. Generating the document from the same Zod schemas that validate requests and responses means the docs can't drift from the behaviour.
 - **Trade-off:** `/docs` is public. It shows shapes only, never data, and every data route still needs its credential.
+
+## D-134 Pack verification runs against an in-process stack
+- **Date:** 2026-11-27
+- **Decision:**
+  - `test/e2e/pack-verification.e2e.test.ts` runs the pack's `smoke_test.py` and then `duplication_check.py`, both unchanged and spawned as `python3 -I`, against:
+    - the api, built with the functions `main.ts` calls (`loadApiConfig`, `createLogger`, `wireApi`, `buildApi`, `readApiVersion`) and listening on a free loopback port;
+    - the product worker from `composeWorker`, with its `/metrics` listener from `startMetricsServer` on a free port (`WORKER_METRICS_PORT=0`, D-121);
+    - one fresh test database with the seeds loaded as the migrate step loads them (D-026);
+    - the pack's mock world on 9210 (its port is the lock, as in the drills).
+  - Differences from `main.ts`, kept on purpose and listed in the helper: the api has no metrics listener (`API_METRICS_PORT` can't be 0) and no signal handlers, neither process starts tracing (off by default, `OTEL_ENABLED`), the worker drains for 2 s instead of 30 so a failed run can't outlast teardown, it polls every 100 ms, and `AI_BASE_URL` stays at a default nothing serves, since no smoke check runs an ai node.
+  - "Every check green" includes the smoke test's soft checks. The test fails on any `FAIL` or `WARN` line, requires `0 warnings, 0 failed`, and requires exit 0. The smoke process is killed before the test's own timeout, so its output is always reported. The duplication check must exit 0 with idempotency keys present.
+  - REQ-027 is read from the worker's `GET /metrics` after the runs, by sample line: a `relay_queue_depth` sample for each `state`, a non-zero `relay_step_duration_seconds_count` for `node_type="notify",status="succeeded"`, and the three counters declared.
+  - Teardown runs every step even after one fails, so port 9210 is always freed. The e2e project runs its files one at a time, because both e2e files need 9210.
+  - The stack helper lives in `test/e2e/support/`, not `test/harness/`, because the worker's test project compiles every harness file and must not depend on the api.
+- **Why:** REQ-026 asks for the provided verification to pass. Running it in-process makes it part of `pnpm test:e2e` and CI, with no compose stack, while still going over real HTTP and the real worker loop. The compose run stays the release check (PLAYBOOK).
+- **Trade-off:** the in-process worker shares the test process, so this test can't kill it; the kill -9 drills keep doing that with a spawned worker. The api wiring is repeated in `apps/api/test/support/api-harness.ts`. Both call the same `wireApi` and `buildApi`, so only the arguments can drift.
+
+## D-135 Contract tests, the OpenAPI snapshot and the generated error catalogue
+- **Date:** 2026-11-27
+- **Decision:**
+  - `apps/api/openapi.json` is committed. `contract.int.test.ts` generates the document from the running app, formats it with the repo's Prettier config, and fails when it differs from the committed file. `pnpm openapi:update` rewrites the file after an intended route change. That way a route, schema or status change shows up as a reviewed diff (SAD 13.1.8, additive-only).
+  - The error catalogue is generated from `ERROR_STATUS` and `ERROR_DESCRIPTIONS` in `error-map.ts` into the OpenAPI description. A test checks that each code in the contract's `API_ERROR_CODES` has a status and a row, and that `ERROR_STATUS` has no extra key. This closes the SAD section 17 row "Error-code names".
+  - The same file proves the rest of REQ-085:
+    - Each of the four seeds, POSTed under a new id, reads back equal to the seed, with `trigger.secret` as `[Redacted]`.
+    - Each smoke section's route answers in the shared contract schemas: list, create, publish, manual trigger, trace, a 422 publish, a 403 webhook, approvals list and approve, cancel, and a 404.
+    - Publish, approve, reject and cancel with `Content-Type: application/json` and no body are 2xx.
+- **Why:** REQ-085 and SAD sections 13 and 13.1.8. A generated catalogue can't drift from the code, and a snapshot makes an accidental contract change fail before review.
+- **Trade-off:** the snapshot is about 300 KB of JSON, because every route repeats its error schemas. Review it as a diff, not by reading the whole file. `$ref` components would shrink it, at the cost of a less readable `/docs`.
+
+## D-170 Run list keys keep Postgres's microseconds
+- **Date:** 2026-11-27
+- **Decision:** `RunRepository.listPage` pages newest first by `(created_at, id)` descending with a row comparison, `(created_at, id) < ($createdAt::timestamptz, $id)`. The page key it returns carries `created_at` as UTC text with six fractional digits (`to_char(... 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`), never a JS `Date`. It reads `limit + 1` rows so the last page's `next` is null. `toRunPageKey(createdAt, id)` checks a decoded cursor's parts (exact format, a real calendar time, a `run_` id) and returns null for anything else; `listPage` throws `DomainError('invalid_argument')` for a bad key or a limit outside 1 to `RUN_PAGE_MAX` (200). Cursor encoding stays in the api.
+- **Why:** `timestamptz` stores microseconds and a `Date` keeps milliseconds. A key cut to the millisecond would skip every run created later in that same millisecond, and runs triggered in one transaction share `now()` exactly, so the id tie-break matters too. A test proves the millisecond key loses a run (SAD 13.1.8, REQ-077).
+- **Trade-off:** the key is a string the api must not reformat; it goes into the cursor as is.
+
+## D-171 Index for the unfiltered run list is `runs (created_at DESC, id DESC)`
+- **Date:** 2026-11-27
+- **Decision:** migration `0002_runs_list_index.sql` adds `runs_created_id_idx ON runs (created_at DESC, id DESC)`. The workflow-filtered list keeps using `runs_workflow_created_idx (workflow_id, created_at DESC)`. Closes the SAD section 17 row "Index for unfiltered run history".
+- **Why:** the SAD proposed `(created_at desc, id)`, which mixes directions and can't serve `ORDER BY created_at DESC, id DESC` without a sort. Both columns descending serves the row comparison as an index condition and the order with no Sort node, which the integration test checks with `EXPLAIN`. A filtered page has at most one workflow's runs, so it doesn't need `id` in its index at this scale.
+- **Trade-off:** one more index to maintain on every run insert; runs are inserted once and never change `created_at`, so it costs little. The plain `CREATE INDEX` blocks run inserts while it builds, which is nothing at demo scale; a migration against a large table needs `CREATE INDEX CONCURRENTLY` in a migration that opts out of the transaction.
+
+## D-172 Api and worker images: node:22.23.5-slim by digest, pnpm deploy, root-owned files
+- **Date:** 2026-11-27
+- **Decision:** `apps/api/Dockerfile` and `apps/worker/Dockerfile` are two-stage builds from the repo root on `node:22.23.5-slim@sha256:be979e55...` (the `.node-version` release, the multi-arch index digest). The build stage runs `pnpm install --frozen-lockfile --filter @relay/<app>...`, `tsc -b apps/<app>` and `pnpm --filter @relay/<app> deploy --prod`; the runtime stage copies only that output into `/relay/apps/<app>` plus `pack/data` at `/relay/pack/data`, where both apps' `dist/main.js` already look for the catalog, sets `NODE_ENV=production` (and, for the api, the console's `vite build` output at `/relay/apps/console/dist`, which it serves at `/console/` (D-136), and `RELAY_API_HOST=0.0.0.0`, since a container's loopback is unreachable from outside it), runs as `node` and starts `CMD ["node", "dist/main.js"]`. Files stay root-owned, so the process can read but not change them. Each workspace package now lists `files` (`dist`, plus `migrations` for db), so deploy copies no TypeScript sources or tests. The api image has a `HEALTHCHECK` on `/health` with `fetch`; the worker gets one when it serves its metrics listener. `.dockerignore` keeps `.env`, `node_modules`, `dist`, `.git`, docs and tests out of the context. An optional build secret `extra_ca` lets a build behind a TLS-intercepting proxy trust its CA without baking it into a layer.
+- **Why:** closes the SAD section 17 row "Node base image". Slim over distroless because the drill and the healthcheck need only `node`, and slim keeps a shell for `docker exec` while debugging, at about 30 MB more. Exact version plus digest gives the same bytes on every build; the tag stays for readers. `pnpm deploy --prod` is the pnpm-native way to get one app with production dependencies only (SAD 13.1.6).
+- **Trade-off:** the digest has to be bumped by hand for Node security releases; Dependabot does that once a remote exists (REQ-090). `@types/node` and `@types/pg` ride along as auto-installed optional peers of node-pg-migrate, and `@relay/engine` ships its `dist/testing` fakes; both are inert type or unused files, accepted rather than turning off `auto-install-peers` for the whole workspace. `scripts/check-image.sh` checks a built image: runs as `node`, no `.env`, no TypeScript sources of ours, no test tooling, the pack data present, and for the api `/health` answers and SIGTERM exits 0.
+
+## D-173 Compose baseline: loopback ports, pinned images, Jaeger v2, mock healthchecks, log rotation
+- **Date:** 2026-11-27
+- **Decision:** every published port binds `127.0.0.1`. Images are pinned by exact tag and digest: `postgres:16.16-alpine`, `python:3.12.16-slim`, `jaegertracing/jaeger:2.23.0` (replacing the unsupported `all-in-one:1`, still under `--profile addons`, OTLP 4318 and UI 16686). `mock-world` and `mock-llm` get `python3 -c` healthchecks on their own `/health`. Every service logs through `json-file` with `max-size: 10m` and `max-file: 3`, written once as a YAML anchor. Closes the SAD section 17 row "Compose baseline" (REQ-091).
+- **Why:** Postgres with password `relay` was reachable from the local network; Jaeger v1 gets no fixes; an unrotated log can fill the disk and stop Postgres. Healthchecks let the api and worker wait on the mocks with `service_healthy`.
+- **Trade-off:** a tool on another machine can no longer reach the stack; that's the point. Jaeger 2.23.0 was picked as the newest release more than two weeks old.
+
+## D-174 The compose migrate step runs from the worker image
+- **Date:** 2026-11-27
+- **Decision:** core compose adds `migrate`, `api` and `worker`. `migrate` is the worker image running `node dist/migrate.js`: node-pg-migrate `up` with its advisory lock, then the D-026 insert-if-absent seed loader, then exit; any failure exits 1. It reads only `DATABASE_URL` (`MIGRATE_ENV_SCHEMA` in the worker's `config.ts`). `api` and `worker` depend on `migrate: service_completed_successfully` and `postgres: service_healthy`; the worker also waits for both mocks to be healthy. The api's compose healthcheck is `/ready`, so `docker compose up --wait` returns once it can serve. `api`, `worker` and `migrate` share one anchor: `read_only`, a `/tmp` tmpfs, `cap_drop: [ALL]`, `init: true`, `no-new-privileges` and the log rotation. The worker's `stop_grace_period` is 40 s, above `WORKER_DRAIN_MS`. `RELAY_DEMO_TOKEN` comes from `.env` as `${RELAY_DEMO_TOKEN:-}`, so an unset token makes the api exit naming it while every other compose command still works. Metrics ports (9464, 9465) aren't published; `METRICS_HOST=0.0.0.0` lets containers on the compose network scrape them (D-121). Closes the SAD section 17 row "How migrations run in deploy".
+- **Why:** the worker image already carries `@relay/db` with its migrations and `pack/data` with the seeds, so no third image is needed, and the step never runs at app boot, so two processes can't race (SAD 13.1.6). Checked by hand on the built stack: migrate exits 0 with 4 seeds, a second `up` applies nothing, a migrate pointed at a wrong password exits 1 and api and worker stay `Created`, `docker compose stop worker` drains and exits 0, and `docker kill --signal=KILL relay-worker-1` followed by `up -d worker` lets a `wf_slow_fulfillment` run finish with `duplication_check.py` passing.
+- **Trade-off:** the worker image's size is paid by `migrate` too, but it's the same image, so it costs nothing extra on disk. `${RELAY_DEMO_TOKEN:?}` would fail earlier but would break `docker compose logs` and `ps` for anyone without a `.env`.
+
+## D-175 The loopback forwarder lives in the worker process, behind WORKER_LOOPBACK_TARGET
+- **Date:** 2026-11-27
+- **Decision:** D-016's forwarder is `startLoopbackForwarder` in `apps/worker/src/runner/loopback-forwarder.ts`, started by `main.ts` before the poll loop when `WORKER_LOOPBACK_TARGET` (host:port, validated in `config.ts`, unset by default) is set. It listens on `127.0.0.1:9210` and pipes both ways without half-open sockets, since an HTTP client's FIN means it has gone. A client that leaves frees its upstream socket at once, any socket error destroys the pair and is logged once at warn with its side, and a pair idle for 60 s, or twice `HTTP_TIMEOUT_MS` if that is longer, is destroyed, which also bounds a hung connect. It is `unref`ed. A failed start logs at fatal and exits 1; an accept error on the listener is logged and the listener keeps serving; if the listener closes, the worker exits 1. Compose sets `WORKER_LOOPBACK_TARGET=mock-world:9210`.
+- **Why:** in the same process there's nothing to `exec` and no second PID for `init` to manage, so SIGTERM and `docker kill` reach the worker exactly as before. Config stays in one schema, and outside compose nothing starts.
+- **Trade-off:** port 9210 is fixed because the seeds hard-code it; a seed with another localhost port would need a new entry.
+
+## D-176 CI runs `pnpm build`, and a test keeps ci.yml and ci:local in step
+- **Date:** 2026-11-27
+- **Decision:** the `check` job in `ci.yml` and `scripts/ci-local.sh` both run `pnpm build` (`tsc -b` emit plus the console's `vite build`) after typecheck and before test. `ci-local.sh` now calls `req:coverage` and `verify:pack` through their `package.json` scripts, as `ci.yml` does, and `test/unit/tooling/ci-parity.test.ts` fails when the two run different package scripts or test before they build. George approved the CI change on 2026-11-27.
+- **Why:** a broken bundle or an emit-only compile error could pass CI, since `typecheck` doesn't emit and only one console test ran vite (SAD section 13, CI gates, REQ-042). Building before testing also means the integration global setup, which imports `dist`, always sees this commit's build.
+- **Trade-off:** about 10 s more per run.
+
+
+
+## D-177 CI jobs have timeouts, one concurrency group, and SHA-pinned actions
+- **Date:** 2026-11-27
+- **Decision:** `ci.yml` gets `concurrency: ci-<workflow>-<PR number or ref>` with `cancel-in-progress: true`, `timeout-minutes` of 20 on `check` and 10 on `secret-scan`, every action pinned to the full commit SHA its major tag pointed at on 2026-11-27 with the version in a comment (checkout v4.4.0, pnpm/action-setup v4.3.0, setup-node v4.4.0, gitleaks-action v2.3.9), and the service Postgres pinned to the compose image, `postgres:16.16-alpine` by digest. `test/unit/tooling/ci-workflow.test.ts` checks every workflow file for all four. George approved the CI change on 2026-11-27 (REQ-089).
+- **Why:** a moved tag can't change what runs (OpenSSF Scorecard Pinned-Dependencies), a hung job can't burn the default six hours, and a stale run on a superseded push is cancelled. The SAD proposed 15 minutes; the check job now also builds and runs every integration suite with Testcontainers, so 20 leaves room without hiding a hang. Pinning to the commits the tags already resolve to changes nothing that runs today.
+- **Trade-off:** action updates are manual until Dependabot runs on a remote (REQ-090). The migrate-twice gate needs no new step: `migrate-and-seed.int.test.ts` migrates an empty database and then migrates again expecting no change on every PR.

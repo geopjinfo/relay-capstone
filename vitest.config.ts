@@ -63,6 +63,9 @@ function projectsFor(
         root,
         include: [...include],
         globalSetup: NEEDS_POSTGRES.has(level) ? [POSTGRES_SETUP] : [],
+        // e2e files share the mock world's fixed port 9210, so they run one after another
+        // instead of waiting on each other's lock (D-134).
+        ...(level === 'e2e' ? { fileParallelism: false } : {}),
         exclude: [
           '**/node_modules/**',
           '**/dist/**',

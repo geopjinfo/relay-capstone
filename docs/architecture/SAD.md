@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-26 -->
+<!-- doc: vetted 2026-11-27 -->
 # Relay software architecture
 
 This is how Relay will be built: the processes, the modules inside them, the tables, the crash windows and why each one is safe. **Nothing here is built yet.** The repo has docs, scripts, a PR template and empty `src` folders under `apps/*` and `packages/*`. Read every "does" below as "will do". Code sketches are planned interfaces, not copies of real files.
@@ -1152,7 +1152,7 @@ One gap we don't control, in the provided mock world: it checks its key cache be
 
 - **Platform auth (REQ-025).** Every contract route except `POST /hooks/{id}` needs `Authorization: Bearer <RELAY_DEMO_TOKEN>`. Missing or wrong gives 401 `unauthorized`. Token strength (proposal, REQ-079): outside `development`, config requires at least 43 characters, which is 32 random bytes encoded (`openssl rand -base64 32`), and still refuses `change-me`. With that much entropy, guessing is out of reach, so there's no lockout; the `/hooks` rate limit below is for floods, not guessing. One token covers builder, operator and approver; role separation is Good To Have. Exempt on purpose: `/health`, `/console/` static files (the token prompt has to load, and the files carry no data) and `/docs` Swagger UI (it describes routes and carries no data). `/metrics` is not on the public port at all ([D-121](../../DECISIONS.md)): both processes serve it unauthenticated on an internal metrics listener at `METRICS_HOST` that compose doesn't publish to the host, so Prometheus scrapes it inside the compose network.
 - **Secret comparison.** Both the Bearer token and the webhook secret use the same helper: hash both sides with `sha256`, then compare the digests with `crypto.timingSafeEqual`. The digests always have equal length, so nothing leaks through length and there's no separate length check to get wrong.
-- **Webhook auth (REQ-005).** The secret is `definition.trigger.secret`, compared with that helper inside `TriggerService`, which loads the workflow; the route only extracts the `X-Relay-Secret` header. Missing and wrong give 401 or 403 (which one is open, section 17), each with its own `error.code`.
+- **Webhook auth (REQ-005).** The secret is `definition.trigger.secret`, compared with that helper inside `TriggerService`, which loads the workflow; the route only extracts the `X-Relay-Secret` header. A missing or empty header gives 401 and a wrong secret 403 (D-094), each with its own `error.code`.
 - **Injection model.** Payloads, trigger input, mock world responses and model output are all untrusted. Zod checks shape at the api boundary. Templates are path lookups with no evaluation and no second pass (D-008). Model output is Ajv-validated and can only pick enum values for anything that branches. The gate is a database query, not a prompt (D-006). Notification targets and URLs come from the definition, never from model output. The seed prompt already labels the message as untrusted, but nothing relies on that.
 - **Secrets (REQ-021).** Secrets come from env. pino's `redact` option (separate from its serializers) covers these paths: `req.headers.authorization`, `req.headers["x-relay-secret"]`, `headers.authorization`, `headers["x-relay-secret"]`, `trigger.secret`, `*.trigger.secret` (so `definition.trigger.secret` and `snapshot.trigger.secret`), `*.*.trigger.secret`, `aiApiKey`, `*.aiApiKey`, `relayDemoToken` and `*.relayDemoToken`, `nodes[*].params.headers` at the top level and one and two levels down (every header of a logged http node, credential or not), plus `relayRunToken` and `*.relayRunToken` once the MCP server add-on's run token exists (REQ-136). A pino `*` matches exactly one level, which is why the nested paths are listed. `aiApiKey` and `relayDemoToken` are the typed config's field names for `AI_API_KEY` and `RELAY_DEMO_TOKEN` (camelCase, CODING_STANDARDS section 5); they keep those names in whichever config slice holds them, at most one level down, so the paths match. On top of the paths, a whole definition, snapshot or config object is never passed to the logger. Decided ([D-132](../../DECISIONS.md)): the placeholder is `"[Redacted]"` (pino's default `censor`) in logs and in API responses alike, so the round-trip contract test has one expected value. API responses redact `trigger.secret` in definitions and snapshots, and every credential header (`CREDENTIAL_HEADER` in `@relay/contract`, matched case-insensitively) in a node's `params.headers` and in a step's `input.headers`. In a `PUT` body, `[Redacted]` keeps the stored value: `trigger.secret` always, and a credential header only when its node keeps the stored id, type, method and URL, so a stored token never follows an edited destination. Any other placeholder is 400 with its path. The edit reads the stored row `FOR UPDATE`, so a concurrent rotation can't be undone by a stale round trip. Error bodies never echo inputs or stack traces. CI runs gitleaks and the hygiene check blocks key-shaped strings.
 - **Least privilege.** Only the worker gets `AI_API_KEY` (and the api only when the NL compiler is on). The console has no secrets. Containers run as non-root. A planned hardening, not yet decided: separate Postgres roles for api and worker, with the worker unable to `UPDATE approvals`.
@@ -1278,7 +1278,7 @@ Not in the schema:
 
 **Schema test.** A unit test in each app (REQ-070) asserts that every key in its Zod config schema appears in `.env.example` as a `KEY=` line, or `# KEY=` for one left unset. A new variable without a line there fails the test.
 
-**Compose** (`compose.yaml`). Core: `postgres` (16-alpine, 5432), `mock-world` (9210) and `mock-llm` (9001), both `python:3.12-slim` running the pack scripts read-only. The api and worker services come with the workspace scaffolding. `--profile addons` adds `jaeger` (16686, 4318) now and Prism-lite (8090) later. Ports are in [PROJECT_PROFILE.md](../../PROJECT_PROFILE.md).
+**Compose** (`compose.yaml`). Core: `postgres` (16-alpine, 5432), `mock-world` (9210) and `mock-llm` (9001), both `python:3.12-slim` running the pack scripts read-only. `migrate` (one-shot), `api` (8080) and `worker` run from the repo's images (D-174). `--profile addons` adds `jaeger` (16686, 4318) now and Prism-lite (8090) later. Ports are in [PROJECT_PROFILE.md](../../PROJECT_PROFILE.md).
 
 Compose baseline (proposal, REQ-091, a compose change for George):
 
@@ -1337,21 +1337,21 @@ The dotted line from the worker to `localhost:9210` goes through the loopback fo
 
 Seed URLs inside compose ([D-016](../../DECISIONS.md)): `wf_slow_fulfillment` and `wf_runaway` hard-code `http://localhost:9210` in their `http_request` URLs, and `pack/` can't change. In compose only, the worker's entrypoint starts a TCP forwarder on `127.0.0.1:9210` to `mock-world:9210` (Node's built-in `net`), then `exec`s the worker. No URL is rewritten, and `MOCK_WORLD_URL` stays `http://mock-world:9210` for the client's own calls. Outside compose the forwarder doesn't start, because the mock world really is on localhost.
 
-**CI** (`.github/workflows/ci.yml`). Job `check`: Postgres 16 service, `AI_PROVIDER=mock`, then `pnpm install --frozen-lockfile`, `lint`, `typecheck`, `test`, `req:coverage`, `coverage:engine` (the D-083 floor), `hygiene-check.sh --all`. Job `secret-scan`: gitleaks. Add-ons absent. Integration tests use Testcontainers locally; in CI they can use the service container or Testcontainers (Docker is available on the runner), not decided. CI has no build step today; adding one is a CI change for George.
+**CI** (`.github/workflows/ci.yml`). Job `check`: Postgres 16 service, `AI_PROVIDER=mock`, then `pnpm install --frozen-lockfile`, `lint`, `typecheck`, `build` (D-176), `test`, `req:coverage`, `coverage:engine` (the D-083 floor), `hygiene-check.sh --all`. Job `secret-scan`: gitleaks. Add-ons absent. Integration tests use Testcontainers locally; in CI they can use the service container or Testcontainers (Docker is available on the runner), not decided. `pnpm build` runs before the tests (D-176).
 
-**CI gates (proposal, needs George's OK, REQ-089).** These guard deliverables the grade depends on. None of them is in `ci.yml`; each lands as its own CI-change PR that George approves.
+**CI gates (REQ-089, approved by George 2026-11-27).** These guard deliverables the grade depends on. Each lands as its own CI-change branch; the rows that name a D-entry are in `ci.yml`.
 
 | Gate | Where | Why |
 |---|---|---|
-| `pnpm build` (includes `vite build`) | `check`, every PR | A broken bundle or compile error would otherwise pass CI (REQ-042) |
+| `pnpm build` (includes `vite build`), in `ci.yml` (D-176) | `check`, every PR | A broken bundle or compile error would otherwise pass CI (REQ-042) |
 | Migrate an empty database, then migrate again and expect no change | `check`, every PR, against the service Postgres | Proves migrations apply from scratch and are idempotent (REQ-067) |
 | OpenAPI snapshot diff | `check`, every PR | The committed `openapi.json` must match what the routes generate (REQ-085) |
 | Bundle budget script over `apps/console/dist` | `check`, after the build | Initial JS under 200 KB gzipped (section 2) |
 | `pnpm audit --prod --audit-level high` | `check`, every PR | Known vulnerabilities in production dependencies (13.1.7) |
 | `pack-verification` job: migrate, start api, worker and the mock world, run `smoke_test.py` | Push to `main` and nightly, not every PR | It's slow; it's the contract check a grader runs (REQ-026) |
 | Nightly drill job: scripted kill -9 drill, second crash-window drill, flaky-world drill, uploading the `duplication_check.py` output | Nightly | Timing regressions a PR run is too short to show (REQ-086) |
-| `timeout-minutes: 15` per job, `concurrency: ci-${{ github.ref }}` with `cancel-in-progress: true` | All jobs | A hung job can't burn an hour; a new push cancels the stale run |
-| Actions pinned to full commit SHAs with the tag in a comment; the service image pinned to an exact `postgres:16.x` | All jobs | A moved tag can't change what runs (OpenSSF Scorecard Pinned-Dependencies) |
+| `timeout-minutes` per job (20 and 10), a `concurrency` group with `cancel-in-progress: true`, in `ci.yml` (D-177) | All jobs | A hung job can't burn an hour; a new push cancels the stale run |
+| Actions pinned to full commit SHAs with the tag in a comment; the service image pinned by digest, in `ci.yml` (D-177) | All jobs | A moved tag can't change what runs (OpenSSF Scorecard Pinned-Dependencies) |
 | `pnpm req:coverage --strict` | `check`, once the core is built | Stops a Must Have losing its test |
 | gitleaks CLI in a plain step instead of `gitleaks-action` | `secret-scan`, only if the repo moves to an organization account | The action needs a license key there |
 
@@ -1595,7 +1595,7 @@ Honest scale: the capstone runs one api and one worker by default, a few dozen r
 - The budget: api processes × api pool + workers × (concurrency + 1) + one for `migrate` + Prism-lite's pool (addons only) + room for `psql` must stay under Postgres `max_connections`, which defaults to 100, minus `superuser_reserved_connections` (3 by default). Core compose with the defaults uses about a dozen.
 - Proposal: a `relay_db_pool_connections{state}` gauge (`total`, `idle`, `waiting`) from the pool's counters. A non-zero `waiting` is the first sign the pool is too small.
 
-**Indexes.** The claim is served by the partial indexes already in section 7: `jobs (run_at) WHERE state = 'ready'` and `jobs (lease_expires_at) WHERE state = 'leased'`. Its OR across the two states can use both, then sorts the few due rows by `run_at`. Confirm that with `EXPLAIN` in the job repository's integration test once the schema exists, instead of guessing. Also in section 7: `runs (workflow_id, created_at desc)`, `runs (status)`, the partial pending index on `approvals`, and `steps (run_id, step_seq)`. Missing: unfiltered `GET /runs` lists newest first and the lean pagination uses a `created_at` cursor, which nothing indexes. Proposal (section 17): `runs (created_at desc, id)`.
+**Indexes.** The claim is served by the partial indexes already in section 7: `jobs (run_at) WHERE state = 'ready'` and `jobs (lease_expires_at) WHERE state = 'leased'`. Its OR across the two states can use both, then sorts the few due rows by `run_at`. Confirm that with `EXPLAIN` in the job repository's integration test once the schema exists, instead of guessing. Also in section 7: `runs (workflow_id, created_at desc)`, `runs (status)`, the partial pending index on `approvals`, and `steps (run_id, step_seq)`. Missing: unfiltered `GET /runs` lists newest first and the lean pagination uses a `created_at` cursor, which nothing indexed. Decided (D-171): `runs (created_at desc, id desc)`, so the keyset row comparison is an index condition and the order needs no sort.
 
 **Data growth.** Every run keeps its snapshot, every step its resolved input and output, and `ai` steps keep the prompt and raw model text in `attempts`. Nothing is purged. Retention is decided for v1.0 ([D-123](../../DECISIONS.md)): keep everything. Designed for later: a purge command that deletes terminal runs older than N days in batches, with their steps, approvals and job rows, and never touches a run that isn't terminal. Run ids are random UUIDs, so a purge can't make an id repeat (section 7). Not for v1.0. The retention rule and where personal data sits are in section 7, Data governance.
 
@@ -1739,33 +1739,36 @@ The contract fixes routes, the definition shape and the error shape, and leaves 
 
 **Errors.** Always the contract shape, `{"error": {"message", "code"}}`. We don't adopt RFC 9457 `application/problem+json`, because it conflicts with that shape. Publish validation may add an optional `error.details` array, so every problem in a definition comes back at once (the contract allows extra fields); `error.code` stays the first problem's code, so smoke [3] and REQ-003 still see a distinct code.
 
-**Error catalogue.** Once built, the catalogue is generated from `error-map.ts` into the OpenAPI description, and a test keeps them in step (section 13, contract tests). Until then this table is the source. "Proposed name" marks codes no doc has named yet.
+**Error catalogue.** Generated from `apps/api/src/controllers/error-map.ts` into the OpenAPI description at `/docs` ([D-135](../../DECISIONS.md)); a contract test checks that every code in the contract's union has a status and a row (REQ-085). The code is the source; this table adds each code's owner, and lists the codes not built yet (`forbidden_route`, `rate_limited`, `queue_full`). "Proposed name" marks codes no doc has named yet.
 
 | `error.code` | Status | Owner | Note |
 |---|---|---|---|
 | `unauthorized` | 401 | REQ-025 | Missing or wrong Bearer token |
 | `forbidden_route` (add-on) | 403 | REQ-136 | The run-scoped MCP token used on a route outside its four |
-| Webhook secret missing, wrong (proposed names `webhook_secret_missing`, `webhook_secret_invalid`) | 401, 403 | REQ-005 | 401 vs 403 open (section 17) |
+| `webhook_secret_missing`, `webhook_secret_invalid` | 401, 403 | REQ-005 | Missing or empty header 401, wrong secret 403 (D-094) |
 | `not_found` | 404 | REQ-024 | Unknown workflow, run or approval id |
 | `invalid_node_type` | 422 | REQ-003 | D-051 |
 | The other publish codes: `missing_required_param`, `unknown_param`, `invalid_param_type`, `invalid_enum_value`, `invalid_edge`, `duplicate_node_id`, `dangling_reference`, `dangling_entry`, `invalid_trigger_type`, `missing_trigger_config`, `unknown_trigger_config`, `invalid_cron` | 422 | REQ-003 | D-051, all listed in `error.details` |
 | `invalid_output_schema` | 422 | REQ-003 | D-054 |
-| Unknown key in a strict body (proposed name `invalid_request`) | 400 | REQ-071 | |
-| Body over the limit (proposed name `payload_too_large`) | 413 | REQ-071 | |
-| `limit` over the maximum (proposed name `invalid_request`) | 400 | REQ-077 | |
-| `workflow_not_published` | 409 (lean) or 400 | REQ-002 | Open (section 17) |
+| `invalid_request` | 400 | REQ-071 | Unknown key in a strict body, bad params or query, a NUL (D-093) |
+| `payload_too_large` | 413 | REQ-071 | Body over 1 MiB |
+| `unsupported_media_type` | 415 | REQ-071 | A body that isn't `application/json` |
+| `limit` over the maximum (`invalid_request`) | 400 | REQ-077 | |
+| `workflow_not_published` | 409 | REQ-002 | Trigger of a draft (D-094) |
+| `workflow_already_exists` | 409 | REQ-002 | Create with a taken id (D-093) |
+| `workflow_changed` | 409 | REQ-002 | An edit landed during publish or trigger; retry (D-093, D-094) |
 | `approval_already_decided` | 409 | REQ-016 | |
 | `run_already_terminal` | 409 | REQ-043 | |
 | Rate limited (proposed name `rate_limited`) | 429 | Section 11 | Only if the `/hooks` limit is adopted |
 | `database_unavailable` | 503 | REQ-069 | Postgres down or paused (client timeout), or the pool exhausted |
-| `draining` (proposed name) | 503 | REQ-073 | `/ready` once the api has started its graceful shutdown |
-| `database_busy` (proposed name) | 503 | REQ-074 | `lock_timeout` on `lockForUpdate`; `Retry-After: 1` |
+| `draining` | 503 | REQ-073 | `/ready` once the api has started its graceful shutdown |
+| `database_busy` | 503 | REQ-074 | `lock_timeout` on `lockForUpdate`; `Retry-After: 1` |
 | `queue_full` (proposed name) | 503 | 13.1.4 | Designed, deferred |
 | `internal_error` | 500 | REQ-024 | Anything unexpected, logged once |
 
 Run and step codes (in `runs.error` and `steps.error`, not HTTP statuses): `max_steps_exceeded`, `max_reclaims_exceeded`, `approval_required`, `approval_rejected`, `cancelled`, `template_unresolved`, `ai_output_invalid`, `snapshot_mismatch`, `response_too_large`, `upstream_invalid_response`, `invalid_comparison`, `invalid_url`, `invalid_request`, and the client codes `upstream_timeout`, `upstream_network`, `upstream_http`.
 
-**Pagination.** The contract doesn't fix `GET /runs` (only the routes the smoke test calls), and no seed or smoke check reads it, so the shape is ours. Request: `GET /runs?workflowId=<id>&limit=<n>&cursor=<opaque>`, every parameter optional. Response: an object, not a bare array, because the cursor has to travel with the page: `{ "runs": [ { "run_id", "workflow_id", "status", "created_at", "finished_at" } ], "next_cursor": "<opaque>" | null }`. Keyset on `(created_at, id)` descending. `limit` defaults to 50, maximum 200. `next_cursor` is base64url of the last row's `created_at` and `id`, null on the last page; the client passes it back as `cursor`. A cursor that doesn't decode is a 400 `invalid_request`. The console's run history (REQ-030) reads `runs` and shows a "Load more" button while `next_cursor` isn't null. Stable under inserts, unlike offsets. `GET /approvals?status=pending` gets the same parameters if it ever needs them; for v1.0 it stays a plain list (13.1.5). The index is `runs (created_at desc, id)` (section 17). Documented in the OpenAPI description.
+**Pagination.** The contract doesn't fix `GET /runs` (only the routes the smoke test calls), and no seed or smoke check reads it, so the shape is ours. Request: `GET /runs?workflowId=<id>&limit=<n>&cursor=<opaque>`, every parameter optional. Response: an object, not a bare array, because the cursor has to travel with the page: `{ "runs": [ { "run_id", "workflow_id", "status", "created_at", "finished_at" } ], "next_cursor": "<opaque>" | null }`. Keyset on `(created_at, id)` descending. `limit` defaults to 50, maximum 200. `next_cursor` is base64url of the last row's `created_at` and `id`, null on the last page; the client passes it back as `cursor`. A cursor that doesn't decode is a 400 `invalid_request`. The console's run history (REQ-030) reads `runs` and shows a "Load more" button while `next_cursor` isn't null. Stable under inserts, unlike offsets. `GET /approvals?status=pending` gets the same parameters if it ever needs them; for v1.0 it stays a plain list (13.1.5). The index is `runs (created_at desc, id desc)` (D-171). The cursor's `created_at` keeps microseconds (D-170). Documented in the OpenAPI description.
 
 **Inbound idempotency.** Webhooks are never deduplicated: EG's "webhook replay" check needs two runs from two identical POSTs, and signed webhooks with timestamps aren't adopted either, because the contract fixes `X-Relay-Secret` as the webhook auth. An opt-in `Idempotency-Key` on the manual trigger only is designed and deferred (13.1.3). Approve, reject and cancel are already idempotent in effect through their conditional updates.
 
@@ -1975,10 +1978,10 @@ Proposal: pin each action to its full commit SHA with the tag in a comment (sect
 
 | Service | Image | Status |
 |---|---|---|
-| postgres | postgres:16-alpine; proposal: pinned by digest (section 13) | in use |
-| mock-world, mock-llm | python:3.12-slim + `pack/scripts` | in use |
-| jaeger (addons) | jaegertracing/all-in-one:1 today. Jaeger v1 reached end of support on 2025-12-31. Proposal: the Jaeger v2 image, exact tag pinned on approval (section 13) | in use; the replacement needs George's OK |
-| api, worker | node:22 base, variant TBD | not yet written |
+| postgres | postgres:16.16-alpine pinned by digest (D-173) | in use |
+| mock-world, mock-llm | python:3.12.16-slim pinned by digest + `pack/scripts` (D-173) | in use |
+| jaeger (addons) | jaegertracing/jaeger:2.23.0 pinned by digest (D-173); v1 reached end of support on 2025-12-31 | in use |
+| api, worker | node:22.23.5-slim pinned by digest, `apps/<app>/Dockerfile` (D-172) | images built; compose services in T-REPO-07 |
 | console static (if separate) | TBD | open decision (5.9) |
 | prism-lite, mock-llm-beta (addons) | TBD | not yet written |
 
@@ -2089,9 +2092,9 @@ Rows a grader's run depends on. Most have a lean and a design. Editing a publish
 | List pagination for `GET /runs` | limit/offset, cursor, or none | Keyset on `(created_at, id)` descending, `limit` default 50 and maximum 200, opaque `next_cursor` (13.1.8, REQ-077) | Runs API work | proposed | yes |
 | Lease numbers | Keep 30 s TTL / 10 s heartbeat from `.env.example`, or 20 s TTL / 5 s heartbeat on the database clock | Proposal: 20 s / 5 s, and change `.env.example` to `WORKER_LEASE_MS=20000`, `WORKER_HEARTBEAT_MS=5000` in the same PR (section 10). Draft D-025, pending | Worker work | proposed | yes |
 | Inbound idempotency | None, or an opt-in `Idempotency-Key` header on the manual trigger, stored per workflow with a window. Webhooks are never deduplicated (EG webhook replay) | None for v1.0; manual-trigger key designed and deferred (13.1.3, 13.1.8). Requests without the header keep making a new run each time (REQ-005) | After v1.0 | proposed | yes |
-| How migrations run in deploy | A one-shot `migrate` compose service, or the api migrating at boot | One-shot service that api and worker depend on; expand/contract only (13.1.6, REQ-067) | Before api/worker go in compose | proposed | yes |
+| How migrations run in deploy | A one-shot `migrate` compose service, or the api migrating at boot | One-shot service from the worker image that api and worker depend on; expand/contract only (D-174, REQ-067) | Before api/worker go in compose | decided | yes |
 | Data classification and personal data | Undocumented, or four classes with handling rules | Adopted: section 7, Data governance; a seed-run test checks info logs, spans and metric labels (REQ-080) | AI node work | decided ([D-123](../../DECISIONS.md)) | yes |
-| Error-code names | Pick per route, or the catalogue in 13.1.8 | Catalogue in 13.1.8, generated from `error-map.ts` once built (REQ-085) | With each route | proposed | yes |
+| Error-code names | Pick per route, or the catalogue in 13.1.8 | Decided: the catalogue in 13.1.8, generated from `error-map.ts` into the OpenAPI description (REQ-085) | With each route | decided ([D-135](../../DECISIONS.md)) | - |
 | CI gates | Today's `ci.yml`, or the gates in section 13 (build, migrate twice, OpenAPI diff, audit, pack verification, nightly drills, timeouts, concurrency, SHA pins) | Add them, each as its own CI-change PR (REQ-089) | Scaffolding PR, then before v1.0 | proposed | yes |
 | Demo fallback when the real model fails | None, a pre-recorded take, or the fake's test output | Pre-recorded take of scenes 2 to 4 and 8, plus the offline test output ([docs/DEMO.md](../DEMO.md)) | Before the video | proposed | yes |
 
@@ -2136,9 +2139,9 @@ Not graded. Each has a lean or is waiting on George.
 | LISTEN/NOTIFY wake-up | Polling only, or `NOTIFY` on trigger, approve and release with polling as the fallback | Polling only for v1.0; revisit if `relay_step_schedule_to_start_seconds` shows the 500 ms poll matters (13.1.4) | After v1.0 | proposed | - |
 | Run and step retention | Keep everything, or purge terminal runs older than N days in batches | Keep everything for v1.0; the purge command and N wait for a deploy that holds someone else's payloads (section 7, 13.1.5). Related to "Prompt and response retention" | After v1.0 | decided ([D-123](../../DECISIONS.md)) | - |
 | List bounds | No cap, or a hard maximum page size on `GET /runs` | Maximum 200, a 400 above it; `GET /approvals?status=pending` stays a plain list (13.1.5, REQ-077) | Runs API work | proposed | - |
-| Index for unfiltered run history | None, or `runs (created_at desc, id)` | Add it with the pagination work (13.1.5) | Runs API work | proposed | - |
+| Index for unfiltered run history | None, or `runs (created_at desc, id)` | `runs (created_at desc, id desc)` (D-171) | Runs API work | decided | - |
 | Readiness endpoint | `/health` only, or also `/ready` checking the database | Decided: `/ready` runs `select 1` within 1 s: 200, 503 `database_unavailable`, or 503 `draining` once the drain starts; no auth. `/health` stays liveness (REQ-069) | Api scaffolding | decided ([D-092](../../DECISIONS.md)) | - |
-| Node base image | `node:22` variant (slim, alpine) and tag-vs-digest pinning | `node:22-slim` or distroless Node 22, pinned by digest; compose adds `read_only`, `cap_drop: [ALL]`, `init: true` (13.1.6, REQ-091) | Before api/worker go in compose | proposed | - |
+| Node base image | `node:22` variant (slim, alpine) and tag-vs-digest pinning | `node:22.23.5-slim` pinned by digest (D-172); compose adds `read_only`, `cap_drop: [ALL]`, `init: true` (13.1.6, REQ-091) | Before api/worker go in compose | decided | - |
 | Security headers | Hand-set in an `onSend` hook, or `@fastify/helmet` (needs George's OK); CSP for `/console/` | Hand-set; CSP `default-src 'self'` checked against the build, looser policy on `/docs` (5.9, REQ-083) | Console serving work | proposed | - |
 | Rate limiting | None, `@fastify/rate-limit` on `/hooks` only (needs George's OK), or on every route | `/hooks` only, per IP, limit value not decided (11) | Webhook work | proposed | - |
 | Dependency policy | Lockfile + frozen install only, or also `save-exact`, `pnpm audit --prod` in CI, Renovate or Dependabot, `pnpm.onlyBuiltDependencies` | All of them, plus `pnpm audit --prod --audit-level high`, Dependabot for npm and actions, and SHA-pinned actions; the CI steps and the update bot need George's OK (13.1.7, REQ-090) | Scaffolding PR | proposed | - |
@@ -2161,7 +2164,7 @@ Not graded. Each has a lean or is waiting on George.
 | Trace sampling | Unstated, or `parentbased_always_on` through `OTEL_TRACES_SAMPLER` | Always on when tracing is on; ratio sampling deferred (section 12) | Tracing work | decided ([D-122](../../DECISIONS.md)) | - |
 | Webhook secret rotation | Edit and republish on the same id (D-024), a new workflow with a new URL, or a separate secret column | Follows D-024: edit plus republish on the same id, URL unchanged. A new workflow changes the URL, so it isn't rotation. A column would need its own D-entry (13.1.7) | After v1.0 | open | - |
 | Role model | One token, or the role matrix in 13.1.7 | One token for v1.0; matrix designed for the Good To Have split | After v1.0 | proposed | - |
-| Compose baseline | Today's compose, or loopback ports, pinned images, Jaeger v2, mock healthchecks and json-file log rotation | Adopt (section 13, REQ-091) | Before api and worker go in compose | proposed | - |
+| Compose baseline | Today's compose, or loopback ports, pinned images, Jaeger v2, mock healthchecks and json-file log rotation | Adopted (D-173, REQ-091) | Before api and worker go in compose | decided | - |
 | Second crash-window drill | Manual timing, or a test-only entrypoint that kills after the Nth call | Test-only entrypoint under `test/harness/` (section 13, REQ-086) | Worker work | proposed | - |
 | Test database strategy | Migrate per file, or one template database cloned per file | Template clone (section 13, test strategy) | `packages/db` | proposed | - |
 | Property-based tests | Table cases, or `fast-check` | `fast-check` (approved in section 15) | Engine work | decided ([D-083](../../DECISIONS.md)) | - |

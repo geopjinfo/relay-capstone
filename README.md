@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-26 -->
+<!-- doc: vetted 2026-11-27 -->
 # Relay
 
 Relay is a durable workflow engine with AI decision nodes. You define a workflow as typed nodes, start it from a webhook or the API, and a worker runs it step by step. Every step is saved, so a killed worker resumes without repeating side effects. AI steps must return schema-valid JSON, and sensitive actions wait for a human approval that the engine enforces.
@@ -16,7 +16,7 @@ set -a; . ./.env; set +a          # export RELAY_DEMO_TOKEN for the next command
 pnpm verify:smoke                 # the pack's smoke test against the api on 8080
 ```
 
-Until setup exists, `docker compose up -d` starts Postgres, the mock world and the mock LLM only. The api and worker services come with the scaffolding. The api image will run with `NODE_ENV=production`, which refuses `RELAY_DEMO_TOKEN=change-me`, so set a strong token in `.env` first (`openssl rand -base64 32`).
+`docker compose up -d --build --wait` starts Postgres, the mock world, the mock LLM, a one-shot `migrate` step (migrations and seeds), the api on `127.0.0.1:8080` and the worker, all offline on the mock LLM. The api image runs with `NODE_ENV=production`, which refuses `RELAY_DEMO_TOKEN=change-me`, so set a strong token in `.env` first (`openssl rand -base64 32`); compose reads it from there.
 
 Then open the console at `http://localhost:8080/console/` (planned; the serving option is still open).
 
@@ -39,8 +39,8 @@ The full command list, ports and stack are in [PROJECT_PROFILE.md](PROJECT_PROFI
 The fixed routes come from the provided contract, [API_CONTRACT.md](pack/docs/API_CONTRACT.md), and sit at the root, unversioned: `GET /workflows`, `POST /workflows`, `POST /workflows/{id}/publish`, `POST /workflows/{id}/trigger`, `POST /hooks/{workflowId}`, `GET /runs/{runId}`, `GET /approvals?status=pending`, `POST /approvals/{id}/approve`. Planned additions (`PUT /workflows/{id}` per D-024, reject, cancel, run history, `/health`, `/ready`, `/metrics`) are in [SAD.md section 5.9](docs/architecture/SAD.md#59-build-and-serve).
 
 - Auth: `Authorization: Bearer <demo-token>` on every route except the webhook. Webhooks use `X-Relay-Secret`.
-- Errors: always `{"error": {"message", "code"}}`. The code catalogue is in [SAD.md 13.1.8](docs/architecture/SAD.md#1318-api-conventions-and-compatibility).
-- Docs: Swagger UI at [`/docs`](http://localhost:8080/docs) and the OpenAPI JSON at `/docs/json`, generated from the route schemas and served without auth (REQ-047). Every response carries `x-request-id`; send your own to correlate logs (REQ-050).
+- Errors: always `{"error": {"message", "code"}}`. The code catalogue is generated from `error-map.ts` into `/docs`, with owners in [SAD.md 13.1.8](docs/architecture/SAD.md#1318-api-conventions-and-compatibility).
+- Docs: Swagger UI at [`/docs`](http://localhost:8080/docs) and the OpenAPI JSON at `/docs/json`, generated from the route schemas and served without auth (REQ-047). The committed snapshot is [`apps/api/openapi.json`](apps/api/openapi.json); after a route change, run `pnpm openapi:update` (it needs Docker for the test database, and a POSIX shell) and commit the diff (REQ-085). Every response carries `x-request-id`; send your own to correlate logs (REQ-050).
 
 ## Architecture
 
