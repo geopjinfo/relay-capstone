@@ -6,7 +6,10 @@ export interface OutboundRequest {
   readonly headers: Readonly<Record<string, string>>;
   /** Sent as JSON; omitted on GET. */
   readonly body?: unknown;
-  /** Sent as the Idempotency-Key header; set only for side effects (D-004). */
+  /**
+   * Sent as the Idempotency-Key header; set only for side effects (D-004). `headers` never
+   * carries one: the executor drops any the definition sets, so this value is the only key.
+   */
   readonly idempotencyKey?: string;
 }
 
@@ -29,18 +32,28 @@ export interface SideEffectClient {
 export type UpstreamErrorCode =
   'upstream_timeout' | 'upstream_network' | 'upstream_http' | 'response_too_large';
 
+export interface UpstreamErrorDetails extends ErrorOptions {
+  /** The HTTP status, for upstream_http. */
+  readonly status?: number;
+  /** The response body as parsed (JSON or text), for upstream_http. */
+  readonly body?: unknown;
+}
+
 export class UpstreamError extends Error {
   override readonly name = 'UpstreamError';
   readonly class: ErrorClass;
+  readonly status: number | undefined;
+  readonly body: unknown;
 
   constructor(
     readonly code: UpstreamErrorCode,
     errorClass: ErrorClass,
     message: string,
-    readonly status?: number,
-    options?: ErrorOptions,
+    details: UpstreamErrorDetails = {},
   ) {
-    super(message, options);
+    super(message, details.cause === undefined ? undefined : { cause: details.cause });
     this.class = errorClass;
+    this.status = details.status;
+    this.body = details.body;
   }
 }

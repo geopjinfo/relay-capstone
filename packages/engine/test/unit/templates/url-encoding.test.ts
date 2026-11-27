@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { plannedNode } from '../../support/plan.js';
 
 describe('URL encoding of templated values (D-059)', () => {
-  it('order_action always encodes order_id as one path segment', () => {
+  it('REQ-018: order_action encodes a templated order_id as one path segment', () => {
     const step = plannedNode(
       { type: 'order_action', params: { action: 'refund', order_id: '{{trigger.body.order_id}}' } },
       { order_id: 'ord_1/../../admin' },
@@ -10,7 +10,7 @@ describe('URL encoding of templated values (D-059)', () => {
     expect(step.input['order_id']).toBe('ord_1%2F..%2F..%2Fadmin');
   });
 
-  it('http_request leaves a literal URL and a templated host alone', () => {
+  it('REQ-018: http_request leaves a literal URL and a templated host alone', () => {
     const literal = plannedNode({
       type: 'http_request',
       params: { method: 'GET', url: 'http://localhost:9210/orders/ord_2001?x=a b' },
@@ -23,7 +23,29 @@ describe('URL encoding of templated values (D-059)', () => {
     expect(host.input['url']).toBe('http://localhost:9210/x');
   });
 
-  it('only URL params are encoded; a notify message keeps its text', () => {
+  it("REQ-018: a value at the end of the authority is the author's and stays raw (D-059 boundary)", () => {
+    const step = plannedNode(
+      { type: 'http_request', params: { method: 'GET', url: 'http://w:9210{{trigger.body.p}}' } },
+      { p: '/orders/a?b' },
+    );
+    expect(step.input['url']).toBe('http://w:9210/orders/a?b');
+  });
+
+  it('REQ-018: a lone surrogate in a URL value fails the step instead of throwing', () => {
+    for (const node of [
+      { type: 'order_action', params: { action: 'refund', order_id: '{{trigger.body.v}}' } },
+      { type: 'http_request', params: { method: 'GET', url: 'http://w/o/{{trigger.body.v}}' } },
+    ]) {
+      const step = plannedNode(node, { v: '\ud800' });
+      expect(step.result).toMatchObject({
+        kind: 'failed',
+        class: 'permanent',
+        error: { code: 'template_unresolved' },
+      });
+    }
+  });
+
+  it('REQ-018: only URL params are encoded; a notify message keeps its text', () => {
     const step = plannedNode(
       { type: 'notify', params: { channel: 'chat', to: '#x', message: '{{trigger.body.m}}' } },
       { m: 'a/b?c&d' },

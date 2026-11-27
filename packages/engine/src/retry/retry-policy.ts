@@ -40,6 +40,7 @@ const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
   response_too_large: 'permanent',
   upstream_invalid_response: 'permanent',
   invalid_comparison: 'permanent',
+  invalid_url: 'permanent',
   upstream_timeout: 'caller',
   upstream_network: 'caller',
   upstream_http: 'caller',

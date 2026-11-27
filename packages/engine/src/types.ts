@@ -12,11 +12,16 @@ export type StepErrorCode =
   | 'upstream_network'
   | 'upstream_http'
   | 'upstream_invalid_response'
-  | 'invalid_comparison';
+  | 'invalid_comparison'
+  | 'invalid_url';
 
 export interface StepError {
   readonly code: StepErrorCode;
   readonly message: string;
+  /** The upstream's HTTP status, for upstream_http (SAD section 6). */
+  readonly status?: number;
+  /** The upstream's response body, as the client parsed it, for upstream_http. */
+  readonly body?: unknown;
 }
 
 export type StepResult =
