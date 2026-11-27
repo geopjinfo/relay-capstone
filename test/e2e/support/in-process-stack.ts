@@ -5,14 +5,24 @@ import { buildApi } from '../../../apps/api/src/app.js';
 import { loadApiConfig } from '../../../apps/api/src/config.js';
 import { createLogger } from '../../../apps/api/src/observability/logger.js';
 import { createApiMetrics } from '../../../apps/api/src/observability/metrics.js';
+import { readApiVersion } from '../../../apps/api/src/version.js';
 import { wireApi } from '../../../apps/api/src/wiring.js';
 import { composeWorker } from '../../../apps/worker/src/compose.js';
 import { loadWorkerConfig } from '../../../apps/worker/src/config.js';
+import { startMetricsServer } from '../../../apps/worker/src/observability/metrics-server.js';
 
-// The api and the product worker in this process, wired exactly as their main.ts files wire
-// them, on one test database, so the pack's own scripts can run against a real port (REQ-026).
+// The api and the product worker in this process, built from the same functions their main.ts
+// files call, on one test database, so the pack's own scripts can run against a real port
+// (REQ-026, D-134). What differs from main.ts, on purpose:
+// - the api has no metrics listener (API_METRICS_PORT can't be 0) and no signal handlers;
+// - the worker drains for 2 s, not 30, so a failed run can't outlast the test's teardown;
+// - the worker polls every 100 ms; AI_BASE_URL is the default, which nothing here serves,
+//   because no smoke check runs an ai node.
 
 export const STACK_TOKEN = 'pack-e2e-token-'.padEnd(43, 'x');
+const WORKER_DRAIN_MS = 2_000;
+/** Above the worker's drain plus closing the api, pools and listener. */
+export const STACK_STOP_MS = WORKER_DRAIN_MS + 10_000;
 
 const readPack = (name: string): unknown =>
   JSON.parse(readFileSync(new URL(`../../../pack/data/${name}`, import.meta.url), 'utf8'));
@@ -20,9 +30,22 @@ const readPack = (name: string): unknown =>
 export interface InProcessStack {
   /** The api's base URL, e.g. http://127.0.0.1:41234. */
   readonly url: string;
-  /** The worker's Prometheus text, read from its registry. */
-  workerMetrics(): Promise<string>;
+  /** The worker's `GET /metrics` URL, on its own listener as in production (D-121). */
+  readonly workerMetricsUrl: string;
   stop(): Promise<void>;
+}
+
+/** Runs every step, even after one throws, then throws the first error. */
+async function closeAll(steps: readonly (() => Promise<unknown>)[]): Promise<void> {
+  let first: Error | undefined;
+  for (const step of steps) {
+    try {
+      await step();
+    } catch (err) {
+      first ??= err instanceof Error ? err : new Error('stack cleanup failed', { cause: err });
+    }
+  }
+  if (first !== undefined) throw first;
 }
 
 export async function startStack(opts: {
@@ -31,52 +54,73 @@ export async function startStack(opts: {
 }): Promise<InProcessStack> {
   const config = loadApiConfig({
     NODE_ENV: 'test',
+    LOG_LEVEL: 'error',
     DATABASE_URL: opts.databaseUrl,
     RELAY_DEMO_TOKEN: STACK_TOKEN,
   });
-  const pool = createPool(config.database, { onIdleClientError: () => undefined });
-  const db = createDb(pool);
-  // The migrate step publishes the seeds before the api starts (D-026).
-  await loadSeeds(createUnitOfWork(db, createRepositories), {
-    catalog: readPack('node_catalog.json'),
-    seeds: readPack('seed_workflows.json'),
+  const logger = createLogger(config.log);
+  const pool = createPool(config.database, {
+    onIdleClientError: (err) => {
+      logger.warn({ err }, 'idle database client failed');
+    },
   });
-  const metrics = createApiMetrics({
-    pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
-  });
-  const app = buildApi(config, {
-    ...wireApi({
-      db,
-      catalog: loadCatalog(readPack('node_catalog.json')),
-      logger: createLogger({ level: 'error' }),
-      state: { draining: false },
+  const cleanups: (() => Promise<unknown>)[] = [() => pool.end()];
+  try {
+    const db = createDb(pool);
+    // The migrate step publishes the seeds before the api starts (D-026).
+    await loadSeeds(createUnitOfWork(db, createRepositories), {
+      catalog: readPack('node_catalog.json'),
+      seeds: readPack('seed_workflows.json'),
+    });
+    const metrics = createApiMetrics({
+      pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
+    });
+    const app = buildApi(config, {
+      ...wireApi({
+        db,
+        catalog: loadCatalog(readPack('node_catalog.json')),
+        logger,
+        state: { draining: false },
+        metrics,
+      }),
       metrics,
-    }),
-    metrics,
-  });
-  const url = await app.listen({ host: '127.0.0.1', port: 0 });
+      version: readApiVersion(),
+    });
+    cleanups.unshift(() => app.close());
+    const url = await app.listen({ host: '127.0.0.1', port: 0 });
 
-  const worker = composeWorker(
-    loadWorkerConfig({
+    const workerConfig = loadWorkerConfig({
       NODE_ENV: 'test',
       LOG_LEVEL: 'error',
       DATABASE_URL: opts.databaseUrl,
       WORKER_ID: 'pack-e2e',
       WORKER_POLL_MS: '100',
+      WORKER_DRAIN_MS: String(WORKER_DRAIN_MS),
+      WORKER_METRICS_PORT: '0',
       MOCK_WORLD_URL: opts.mockWorldUrl,
       AI_MODEL: 'alpha-small',
       AI_API_KEY: 'mock-key',
-    }),
-  );
-
-  return {
-    url,
-    workerMetrics: () => worker.metrics.registry.metrics(),
-    stop: async () => {
-      await worker.shutdown.stop();
-      await worker.shutdown.close();
-      await app.close();
-      await pool.end();
-    },
-  };
+    });
+    const worker = composeWorker(workerConfig);
+    cleanups.unshift(
+      () => worker.shutdown.stop(),
+      () => worker.shutdown.close(),
+    );
+    const metricsServer = await startMetricsServer(
+      worker.metrics.registry,
+      workerConfig.metrics,
+      worker.logger,
+    );
+    cleanups.splice(2, 0, () => metricsServer.close());
+    return {
+      url,
+      workerMetricsUrl: `http://${workerConfig.metrics.host}:${String(metricsServer.port)}/metrics`,
+      stop: () => closeAll(cleanups),
+    };
+  } catch (err) {
+    await closeAll(cleanups).catch((cleanupErr: unknown) => {
+      logger.warn({ err: cleanupErr }, 'cleanup after a failed start failed');
+    });
+    throw err;
+  }
 }

@@ -668,14 +668,15 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 ## D-134 Pack verification runs against an in-process stack
 - **Date:** 2026-11-27
 - **Decision:**
-  - `test/e2e/pack-verification.e2e.test.ts` runs the pack's `smoke_test.py` and then `duplication_check.py`, both unchanged and spawned as `python3 -I`. They run against:
-    - the api, built with `buildApi(wireApi(...))` exactly as `main.ts` does and listening on a free loopback port;
-    - the product worker, from `composeWorker`, the same graph `main.ts` starts;
+  - `test/e2e/pack-verification.e2e.test.ts` runs the pack's `smoke_test.py` and then `duplication_check.py`, both unchanged and spawned as `python3 -I`, against:
+    - the api, built with the functions `main.ts` calls (`loadApiConfig`, `createLogger`, `wireApi`, `buildApi`, `readApiVersion`) and listening on a free loopback port;
+    - the product worker from `composeWorker`, with its `/metrics` listener from `startMetricsServer` on a free port (`WORKER_METRICS_PORT=0`, D-121);
     - one fresh test database with the seeds loaded as the migrate step loads them (D-026);
     - the pack's mock world on 9210 (its port is the lock, as in the drills).
-  - "Every check green" means the smoke test's soft checks too: the test fails on any `FAIL` or `WARN` line and requires `0 warnings, 0 failed`, besides exit 0. The duplication check must exit 0 with idempotency keys present.
-  - The same test reads the worker's metrics registry after the runs and checks the SAD section 12 names, with a non-zero `relay_step_duration_seconds` count for `notify` (REQ-027).
+  - Differences from `main.ts`, kept on purpose and listed in the helper: the api has no metrics listener (`API_METRICS_PORT` can't be 0) and no signal handlers, the worker drains for 2 s instead of 30 so a failed run can't outlast teardown, it polls every 100 ms, and `AI_BASE_URL` stays at a default nothing serves, since no smoke check runs an ai node.
+  - "Every check green" includes the smoke test's soft checks. The test fails on any `FAIL` or `WARN` line, requires `0 warnings, 0 failed`, and requires exit 0. The smoke process is killed before the test's own timeout, so its output is always reported. The duplication check must exit 0 with idempotency keys present.
+  - REQ-027 is read from the worker's `GET /metrics` after the runs, by sample line: a `relay_queue_depth` sample for each `state`, a non-zero `relay_step_duration_seconds_count` for `node_type="notify",status="succeeded"`, and the three counters declared.
+  - Teardown runs every step even after one fails, so port 9210 is always freed. The e2e project runs its files one at a time, because both e2e files need 9210.
   - The stack helper lives in `test/e2e/support/`, not `test/harness/`, because the worker's test project compiles every harness file and must not depend on the api.
 - **Why:** REQ-026 asks for the provided verification to pass. Running it in-process makes it part of `pnpm test:e2e` and CI, with no compose stack, while still going over real HTTP and the real worker loop. The compose run stays the release check (PLAYBOOK).
-- **Trade-off:** the in-process worker shares the test process, so this test can't kill it. The kill -9 drills keep doing that with a spawned worker.
-
+- **Trade-off:** the in-process worker shares the test process, so this test can't kill it; the kill -9 drills keep doing that with a spawned worker. The api wiring is repeated in `apps/api/test/support/api-harness.ts`. Both call the same `wireApi` and `buildApi`, so only the arguments can drift.
