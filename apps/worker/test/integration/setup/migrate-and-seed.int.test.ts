@@ -1,4 +1,6 @@
+import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MIGRATIONS_DIR } from '@relay/db';
 import { migrateAndSeed } from '../../../src/setup/migrate-and-seed.js';
@@ -64,5 +66,28 @@ describe('migrate and seed', () => {
     await expect(
       migrateAndSeed({ databaseUrl: url.toString(), packDataDir: PACK_DATA, log: () => undefined }),
     ).rejects.toThrow();
+  });
+
+  it('REQ-067: the migrate entrypoint exits 1 on a bad or unreachable DATABASE_URL, 0 when done', () => {
+    const entry = fileURLToPath(new URL('../../../src/migrate.ts', import.meta.url));
+    const runEntry = (databaseUrl: string | undefined) =>
+      spawnSync(process.execPath, ['--conditions=@relay/source', '--import', 'tsx', entry], {
+        env: {
+          PATH: process.env.PATH ?? '',
+          ...(databaseUrl === undefined ? {} : { DATABASE_URL: databaseUrl }),
+        },
+        encoding: 'utf8',
+        timeout: 30_000,
+      });
+    const missing = runEntry(undefined);
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain('DATABASE_URL');
+    const url = new URL(db.url);
+    url.pathname = '/relay_missing_database';
+    const unreachable = runEntry(url.toString());
+    expect(unreachable.status).toBe(1);
+    expect(unreachable.stdout).toContain('migrate failed');
+    expect(unreachable.stdout).not.toContain(url.password === '' ? '\u0000' : url.password);
+    expect(runEntry(db.url).status).toBe(0);
   });
 });

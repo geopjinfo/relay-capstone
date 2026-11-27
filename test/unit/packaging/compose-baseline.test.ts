@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { WORKER_ENV_SCHEMA } from '../../../apps/worker/src/config.js';
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 
@@ -143,7 +144,11 @@ describe('compose baseline', () => {
       expect(record(dependsOn('worker')[mock]).condition, mock).toBe('service_healthy');
   });
 
-  it('REQ-066: the worker gets longer than its 30 s drain to stop', () => {
-    expect(config.services.worker?.raw.stop_grace_period).toBe('40s');
+  it('REQ-066: the worker gets longer than its drain to stop', () => {
+    const grace = /^(\d+)s$/.exec(String(config.services.worker?.raw.stop_grace_period));
+    const drainMs = Number(
+      env('worker').WORKER_DRAIN_MS ?? WORKER_ENV_SCHEMA.shape.WORKER_DRAIN_MS.parse(undefined),
+    );
+    expect(Number(grace?.[1]) * 1000).toBeGreaterThan(drainMs);
   });
 });
