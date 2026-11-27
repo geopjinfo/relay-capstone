@@ -167,7 +167,7 @@ describe('worker tracing', () => {
       attempts.map((s) => [
         s.attributes['relay.step_seq'],
         s.attributes['relay.attempt'],
-        s.attributes['error.class'],
+        s.attributes['relay.error_class'],
         s.attributes['relay.replayed'],
       ]),
     ).toEqual([
