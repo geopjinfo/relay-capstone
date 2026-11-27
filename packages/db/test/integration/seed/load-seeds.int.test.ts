@@ -32,13 +32,16 @@ let uow: UnitOfWork<Repositories>;
 
 beforeAll(async () => {
   db = await createTestDatabase();
-  pool = createPool({
-    connectionString: db.url,
-    max: 2,
-    applicationName: 'relay-seed',
-    statementTimeoutMs: 5_000,
-    idleInTransactionTimeoutMs: 15_000,
-  });
+  pool = createPool(
+    {
+      connectionString: db.url,
+      max: 2,
+      applicationName: 'relay-seed',
+      statementTimeoutMs: 5_000,
+      idleInTransactionTimeoutMs: 15_000,
+    },
+    { onIdleClientError: () => undefined },
+  );
   uow = createUnitOfWork(createDb(pool), createRepositories);
 });
 afterAll(async () => {
