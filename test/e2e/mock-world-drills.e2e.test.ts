@@ -25,6 +25,7 @@ const DRILL_TIMEOUT_MS = 120_000;
 
 let db: TestDatabase;
 let world: MockWorld;
+let stopWorld: (() => Promise<void>) | undefined;
 let slow: WorkflowDefinition;
 let expense: WorkflowDefinition;
 const started: WorkerProcess[] = [];
@@ -53,6 +54,8 @@ function startProduct(id: string): WorkerProcess {
 beforeAll(async () => {
   db = await createTestDatabase();
   world = await startMockWorld();
+  const running = world;
+  stopWorld = () => running.stop();
   const seeds = loadSeedWorkflows(JSON.parse(readFileSync(SEEDS_URL, 'utf8')));
   const seed = (id: string): WorkflowDefinition => {
     const found = seeds.find((s) => s.id === id);
@@ -74,7 +77,8 @@ afterEach(async () => {
   await Promise.all(started.splice(0).map((w) => w.kill()));
 });
 afterAll(async () => {
-  await world.stop();
+  // Undefined when the start failed, so the real error is the one reported.
+  await stopWorld?.();
   await db.drop();
 });
 

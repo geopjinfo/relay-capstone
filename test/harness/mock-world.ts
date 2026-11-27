@@ -1,4 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // The pack's mock world as a real process, for the drills that run duplication_check.py (SAD 13).
@@ -31,7 +34,58 @@ async function healthy(url: string): Promise<boolean> {
   }
 }
 
+// One lock per machine, since worktrees and parallel gates share port 9210.
+const LOCK_DIR = join(tmpdir(), `relay-mock-world-${String(MOCK_WORLD_PORT)}.lock`);
+const LOCK_WAIT_MS = 10 * 60_000;
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** mkdir is atomic, so one holder at a time; a lock whose holder died is taken over. */
+async function acquirePortLock(): Promise<() => void> {
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      mkdirSync(LOCK_DIR);
+      writeFileSync(join(LOCK_DIR, 'pid'), String(process.pid));
+      return () => {
+        rmSync(LOCK_DIR, { recursive: true, force: true });
+      };
+    } catch {
+      let holder = Number.NaN;
+      try {
+        holder = Number(readFileSync(join(LOCK_DIR, 'pid'), 'utf8'));
+      } catch {
+        // The holder is between mkdir and writing its pid; wait for it.
+      }
+      if (Number.isInteger(holder) && !alive(holder)) {
+        rmSync(LOCK_DIR, { recursive: true, force: true });
+        continue;
+      }
+    }
+    if (Date.now() > deadline) throw new Error(`waited too long for ${LOCK_DIR}`);
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
+
 export async function startMockWorld(timeoutMs = 10_000): Promise<MockWorld> {
+  const release = await acquirePortLock();
+  try {
+    return await spawnMockWorld(timeoutMs, release);
+  } catch (err) {
+    release();
+    throw err;
+  }
+}
+
+async function spawnMockWorld(timeoutMs: number, release: () => void): Promise<MockWorld> {
+  // A server here without the lock is someone's dev mock world: don't drill against its state.
   if (await healthy(MOCK_WORLD_URL)) {
     throw new Error(
       `port ${String(MOCK_WORLD_PORT)} is already serving; stop the other mock world`,
@@ -65,6 +119,7 @@ export async function startMockWorld(timeoutMs = 10_000): Promise<MockWorld> {
     stop: async () => {
       child.kill('SIGTERM');
       await exited;
+      release();
     },
   };
 }
