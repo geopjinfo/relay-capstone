@@ -29,6 +29,10 @@ export const REDACT_PATHS = [
   '*.aiApiKey',
   'relayDemoToken',
   '*.relayDemoToken',
+  // Every header of an http node, credential or not: a log line is never the place to read them.
+  'nodes[*].params.headers',
+  '*.nodes[*].params.headers',
+  '*.*.nodes[*].params.headers',
   'password',
   '*.password',
   // Postgres puts up to ~30 characters of the offending JSON in an error's `where`.

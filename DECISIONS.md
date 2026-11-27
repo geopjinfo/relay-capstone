@@ -628,3 +628,26 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** a metrics port inside the compose network keeps operational data off the host without a second auth path (SAD 11). Binding loopback by default means a laptop run doesn't expose it on the LAN either. A per-process registry keeps tests independent and avoids prom-client's global state. A failed queue-depth read at scrape time leaves the gauge empty and logs a warn, so the scrape still answers and the process metrics still arrive.
 - **Trade-off:** npm marks `prom-client` 15.1.3 deprecated in favour of `@prometheus-io/client`. It is the approved SAD section 15 pin and works; moving is a dependency change for George, not part of this entry. Every worker reports the same queue depth, so a dashboard takes `max`, not `sum`. The scrape-time count costs one query per scrape per worker, fine at a 15 s scrape interval. Counters reset on restart, as Prometheus expects.
 
+## D-132 Run trace read and redaction on every read
+- **Date:** 2026-11-27
+- **Decision:**
+  - `GET /runs/{runId}` (Bearer) returns the run, its snapshot as `definition`, and every step in `step_seq` order, read in one transaction. The run is read first, then its steps, then its approvals. A checkpoint landing between the reads can then only make the trace look slightly ahead of the run, never show a terminal run missing its last step.
+    - Attempts are stored camelCase (D-085, D-087) and mapped to the contract's snake_case. A stored row that doesn't match its shape is a writer bug, so the read throws (a logged 500) rather than show half a trace.
+    - An approval step carries the `approval_id` of the approval it created.
+    - `duration_ms` is the run's `finished_at - started_at`.
+    - `max_steps` comes from the snapshot's limits.
+  - Every response that shows a definition (workflow create, read, update and publish, plus the run snapshot) shows `[Redacted]` for these values, and so does each step's `input`:
+    - `trigger.secret`;
+    - any credential header in a node's `params.headers`;
+    - any credential header in `input.headers` on a step.
+  - Credential headers are matched case-insensitively from the worker's list: `authorization`, `proxy-authorization`, `cookie`, `x-relay-secret`, `x-api-key`, `api-key`. The worker already stores inputs redacted. The api redacts again on read, so an old or hand-written row stays safe.
+  - A GET-then-PUT round trip works. In a `PUT` body, `[Redacted]` means "keep the stored value":
+    - for `trigger.secret`, always;
+    - for a credential header, only when its node keeps the stored node's id, type, `params.method` and `params.url`. The stored header is found case-insensitively. A changed destination needs the value sent again, so a stored token can never follow an edited URL to a new host;
+    - on a header that isn't a credential, never.
+    - Any placeholder that doesn't qualify, including on create, is 400 `invalid_request` with the field's path and the reason. The literal string `[Redacted]` can therefore never become a secret. A create on a taken id is 409 before the placeholder is looked at.
+    - The update reads the stored row `FOR UPDATE` in its transaction, so two edits racing can't restore a secret the other just rotated.
+    - A real new value replaces the stored one, which is how a secret rotates (SAD sections 11 and 13.1.7, D-024).
+  - The placeholder is `[Redacted]` in logs and responses alike. This closes the SAD section 17 row "Redaction placeholder". A unit test logs every seed one and two levels deep, plus request headers and an http node's headers, through the real `createLogger`, and finds no secret (REQ-021).
+- **Why:** REQ-045 and REQ-021, plus SAD sections 7 and 11. Without the keep-stored rule, a client that edits a workflow it read would replace its webhook secret with `[Redacted]`, and every webhook caller would start getting 403.
+- **Trade-off:** a secret whose real value is `[Redacted]` can't be set. That's acceptable for a placeholder nobody would pick.

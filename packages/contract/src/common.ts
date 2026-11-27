@@ -22,6 +22,14 @@ export const JsonObject = z
 export const REDACTED = '[Redacted]';
 
 /**
+ * Header names whose values are credentials, matched case-insensitively. The api redacts them on
+ * every read (D-132). The worker's stored-input redaction keeps its own copy of the same names
+ * (apps/worker/src/services/redact-input.ts) until it imports this one; change both together.
+ */
+export const CREDENTIAL_HEADER =
+  /^(authorization|proxy-authorization|cookie|x-relay-secret|x-api-key|api-key)$/i;
+
+/**
  * Publish, approve, reject and cancel take no body. An empty JSON body (what the smoke test
  * sends) and `{}` are both fine; anything else is a 400 (CODING_STANDARDS §7). Fastify hands
  * a route with no body `null`, hence nullish.
