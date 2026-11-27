@@ -12,7 +12,7 @@ export interface WorkerDeps {
 }
 
 export interface RunningWorker {
-  /** Stops claiming and waits for held runs to settle. Never ends the pool; main.ts does. */
+  /** Drains: stops claiming, waits up to WORKER_DRAIN_MS, releases the rest. Never ends the pool. */
   stop(): Promise<void>;
 }
 
@@ -41,7 +41,7 @@ export function startWorker(config: WorkerConfig, deps: WorkerDeps): RunningWork
   let stopped: Promise<void> | undefined;
   return {
     stop: () => {
-      stopped ??= loop.stop().then(() => {
+      stopped ??= loop.stop(config.runner.drainMs).then(() => {
         deps.logger.info('worker stopped');
       });
       return stopped;
