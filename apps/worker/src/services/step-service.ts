@@ -377,7 +377,13 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
             ? recordSuccess(repos, lease, base, result)
             : retryDelayMs !== null
               ? scheduleRetry(repos, lease, base, result.error, retryDelayMs)
-              : failRun(repos, lease, base, result.error, toRunError(result.error, planned.node.id));
+              : failRun(
+                  repos,
+                  lease,
+                  base,
+                  result.error,
+                  toRunError(result.error, planned.node.id),
+                );
 
     const res = await ctx.exclusive(
       () =>
