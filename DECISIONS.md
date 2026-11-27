@@ -918,6 +918,12 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** the dry run showed that `AI_PROVIDER=direct` in `.env` never reaches the worker, because compose sets the value itself. Reading it from `.env` instead would break core `docker compose up`: `.env.example` holds host URLs such as `localhost:9001`, which don't resolve inside a container, and rule 1 needs core compose offline on the mock. A separate variable name stops `.env`'s placeholder `AI_API_KEY` from filling the real key silently, since compose interpolates from `.env` too.
 - **Trade-off:** one extra file and flag on recording day.
 
+## D-213 The second crash window is also shown live on compose, with mock world latency
+- **Date:** 2026-11-27
+- **Decision:** besides the harness's crash-after-call worker (REQ-086), the verification report records one live run of the second crash window: `latency_ms: 3000` on the mock world, then `docker kill --signal=KILL` of the worker while `create_shipment` is `dispatching`, and `docker compose up -d worker`.
+- **Why:** EG asks for the duplication count after a live kill-and-resume, and a kill during the delay never reaches the crash window, since that step's result is already committed (SAD 9c). The pack's mock world sleeps for `latency_ms` before it executes and finishes the request after the client is gone (`pack/scripts/mock_world.py:107-108`), so the call lands after the worker dies, the next owner re-sends the same key, and the ledger shows the replay. No test-only code goes into the product image.
+- **Trade-off:** the timing is manual and needs the kill inside the 3 s window; the harness drill stays the repeatable proof on every `pnpm test`.
+
 ## D-202 Jittered pause before the deadlock retry (refines D-200's trade-off)
 - **Date:** 2026-11-27
 - **Decision:** after a `40P01`, `uow.transaction` waits `deadlockRetryDelayMs()` before running the callback again. That's 10 to 50 ms, uniform, so the retry never runs at once. The wait starts after the first attempt has rolled back and given its connection back to the pool. The retry count stays at one (D-062), and a failed COMMIT is still never retried. `createUnitOfWork` takes an optional `deadlockRetryDelayMs` so tests can pin the delay, clamped to 0 to 1,000 ms. On by default. REQ-065 gains the matching criterion.
