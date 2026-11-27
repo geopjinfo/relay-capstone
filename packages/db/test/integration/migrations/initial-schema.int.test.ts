@@ -33,7 +33,7 @@ describe('initial migration', () => {
   it('D-060: running migrate again applies nothing', async () => {
     expect(await migrate({ databaseUrl: db.url })).toEqual([]);
     const res = await db.pool.query<{ name: string }>('SELECT name FROM pgmigrations');
-    expect(res.rows.map((r) => r.name)).toEqual(['0001_init']);
+    expect(res.rows.map((r) => r.name)).toEqual(['0001_init', '0002_runs_list_index']);
   });
 
   it('D-060: a workflow is draft or published and nothing else', async () => {
