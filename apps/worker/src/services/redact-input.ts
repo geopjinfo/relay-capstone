@@ -1,14 +1,12 @@
+import { CREDENTIAL_HEADER } from '@relay/contract';
 import { REDACTED } from '../observability/logger.js';
 
 export { REDACTED };
 
-// Header names whose values are credentials; matched case-insensitively.
-const SECRET_HEADER =
-  /^(authorization|proxy-authorization|cookie|x-relay-secret|x-api-key|api-key)$/i;
-
 /**
  * steps.resolved_input with credential headers replaced, so the trace never stores a secret
- * (SAD section 7). Only the stored copy is redacted; the executor sends the real values.
+ * (SAD section 7). Only the stored copy is redacted; the executor sends the real values. The
+ * header list is the contract's, the same one the api redacts on read (D-132).
  */
 export function redactInput(input: Readonly<Record<string, unknown>>): Record<string, unknown> {
   const headers = input['headers'];
@@ -16,7 +14,7 @@ export function redactInput(input: Readonly<Record<string, unknown>>): Record<st
     return { ...input };
   const safe: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(headers)) {
-    safe[name] = SECRET_HEADER.test(name) ? REDACTED : value;
+    safe[name] = CREDENTIAL_HEADER.test(name) ? REDACTED : value;
   }
   return { ...input, headers: safe };
 }

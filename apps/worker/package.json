@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@relay/clients": "workspace:*",
+    "@relay/contract": "workspace:*",
     "@relay/db": "workspace:*",
     "@relay/engine": "workspace:*",
     "pino": "10.4.0",

@@ -1,3 +1,4 @@
+import { CREDENTIAL_HEADER } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
 import { REDACTED, redactInput } from '../../../src/services/redact-input.js';
 
@@ -12,6 +13,24 @@ describe('redactInput', () => {
   ])('REQ-021: replaces the value of the %s header', (name) => {
     const out = redactInput({ url: 'http://x', headers: { [name]: 'secret-value', Accept: 'a' } });
     expect(out).toEqual({ url: 'http://x', headers: { [name]: REDACTED, Accept: 'a' } });
+  });
+
+  // Every name the api redacts on read, from the contract's own pattern, so a change there lands here.
+  const contractNames = /^\^\((.+)\)\$$/.exec(CREDENTIAL_HEADER.source)?.[1]?.split('|') ?? [];
+
+  it('REQ-021: stores redacted exactly the headers the api redacts on read', () => {
+    expect(contractNames.length).toBeGreaterThan(0);
+    const names = [
+      ...contractNames,
+      ...contractNames.map((n) => n.toUpperCase()),
+      'accept',
+      'x-trace',
+    ];
+    const headers = Object.fromEntries(names.map((n) => [n, 'v']));
+    const out = redactInput({ headers }).headers as Record<string, unknown>;
+    for (const name of names) {
+      expect([name, out[name]]).toEqual([name, CREDENTIAL_HEADER.test(name) ? REDACTED : 'v']);
+    }
   });
 
   it('REQ-021: leaves lookalike header names alone', () => {

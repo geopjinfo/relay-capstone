@@ -135,6 +135,9 @@ importers:
       '@relay/clients':
         specifier: workspace:*
         version: link:../../packages/clients
+      '@relay/contract':
+        specifier: workspace:*
+        version: link:../../packages/contract
       '@relay/db':
         specifier: workspace:*
         version: link:../../packages/db
