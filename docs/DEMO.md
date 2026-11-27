@@ -12,7 +12,7 @@ Scenes 2 to 4 and 8 need a real model (`AI_PROVIDER=direct`), as the problem sta
 1. Fresh clone, `cp .env.example .env`, set `AI_PROVIDER=direct` with the pinned model id and key, and a strong `RELAY_DEMO_TOKEN`. Then export it into the recording shell: `set -a; . ./.env; set +a`. Scene 1's `curl` and scene 7's `pnpm verify:smoke` read `$RELAY_DEMO_TOKEN`; unset, `verify:smoke` passes `--token` with no value and `smoke_test.py` exits with an argument error.
 2. `docker compose up -d`, then the migrate and seed commands. TODO(REQ-001): exact commands; they land with `packages/db`.
 3. `curl -X POST localhost:9210/admin/reset` so the ledger starts empty.
-4. Open the console at `http://localhost:8080/console/`. TODO(REQ-048): the URL depends on the console-serving decision (SAD section 17).
+4. Open the console at `http://localhost:8080/console/` (D-154; the api serves it). Paste the demo token into the token prompt; it stays in that tab only.
 5. Read the triage webhook secret from the seed file into a shell variable, so it's never typed on screen:
    ```bash
    TRIAGE_SECRET=$(python3 -c "import json; print(next(w['trigger']['secret'] for w in json.load(open('pack/data/seed_workflows.json'))['workflows'] if w['id']=='wf_support_triage'))")
@@ -143,4 +143,9 @@ The demo can't depend on a provider being up on recording day.
 
 ## Keyboard pass
 
-The console part of the demo is done once with the keyboard only before recording: tab to every action, approve and reject without a mouse, and check that focus is visible and never hidden (SAD 5.6). TODO(REQ-041): tick this at the rehearsal.
+The console part of the demo is done once with the keyboard only before recording: tab to every action, approve and reject without a mouse, and check that focus is visible and never hidden (SAD 5.6). `apps/console/test/component/console-flow.test.tsx` walks the same path keyboard-only against a fake api on every test run; this pass is the check in a real browser. TODO(REQ-041): tick this at the rehearsal.
+
+- [ ] Tab reaches the nav, every table link, the step buttons, approve, reject and cancel, in reading order.
+- [ ] Enter or Space works on each of them; after approve or reject, focus lands on the next pending row.
+- [ ] The focus ring is visible on every control and never sits under the header or a banner.
+- [ ] A screen reader announces the run status change on run detail (polite live region).
