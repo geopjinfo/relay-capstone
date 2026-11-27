@@ -476,6 +476,34 @@ describe('step service', () => {
     expect(s.steps).toMatchObject([{ step_seq: 1, status: 'succeeded', attempt: 2, error: null }]);
   });
 
+  it('REQ-051: a re-send the receiver replays records replayed: true next to the earlier attempt', async () => {
+    const runId = await trigger(definition([say('only', 'hi')]));
+    let calls = 0;
+    client.respond = () => {
+      calls += 1;
+      // The first call landed but its answer was lost; the re-send is answered from the cache.
+      return calls === 1
+        ? Promise.reject(new UpstreamError('upstream_http', 'transient', '503', { status: 503 }))
+        : Promise.resolve({
+            status: 200,
+            body: { delivered: true, notification_id: 'n_1' },
+            replayed: true,
+          });
+    };
+    await service().runHandler(await claim(runId), ctx());
+    await db.pool.query('UPDATE jobs SET run_at = now() WHERE run_id = $1', [runId]);
+    await service().runHandler(await claim(runId), ctx());
+
+    const rows = await db.pool.query<{ attempts: unknown }>(
+      'SELECT attempts FROM steps WHERE run_id = $1',
+      [runId],
+    );
+    expect(rows.rows[0]?.attempts).toEqual([
+      { kind: 'http_call', status: 503, replayed: false, errorCode: 'upstream_http' },
+      { kind: 'http_call', status: 200, replayed: true },
+    ]);
+  });
+
   it('REQ-012: the last allowed attempt failing transiently ends the run failed', async () => {
     const runId = await trigger(definition([say('only', 'hi')]));
     client.respond = () =>
