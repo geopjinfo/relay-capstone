@@ -1373,9 +1373,9 @@ The pyramid, naming and per-layer fakes are in [PLAYBOOK.md section 4](../PLAYBO
 
 **Second crash window (REQ-086).** Goal: prove the window the key scheme exists for, where a side effect landed and its checkpoint didn't, not only the kill during a delay.
 
-1. `test/harness/crash-after-call-worker.ts` builds the worker with `startWorker` and wraps its `SideEffectClient`. After the Nth successful call returns (N from its command line), the wrapper sends the process `SIGKILL` before handing the result back, so the effect happened at the mock world and the result checkpoint never commits.
+1. `test/harness/crash-after-call-worker.ts` builds the product worker with `composeWorker` (`apps/worker/src/compose.ts`, which `main.ts` also uses) and wraps its `SideEffectClient`. After the Nth successful call returns (N from its command line), the wrapper sends the process `SIGKILL` before handing the result back, so the effect happened at the mock world and the result checkpoint never commits.
 2. It's a separate entrypoint under `test/`. It isn't built into any image and no env var or config value selects it, so the "no test-only switches in production config" rule holds.
-3. `test/e2e/crash-after-call.test.ts` loops N over each side effect of `wf_slow_fulfillment` (confirmation email, shipment, shipped email): reset the mock world, trigger with the `pay_201` input, let the crash worker die, start a normal worker, wait for `succeeded`.
+3. `test/e2e/mock-world-drills.e2e.test.ts` loops N over each side effect of `wf_slow_fulfillment` (confirmation email, shipment, shipped email): reset the mock world, trigger with the `pay_201` input, let the crash worker die, start a normal worker, wait for `succeeded`.
 4. After each run it executes `duplication_check.py` and asserts exit 0, no missing-key warnings, and replays absorbed greater than 0, because the re-sent key must hit the receiver's cache.
 5. A companion test pauses worker A past its TTL with a held promise, lets B reclaim, then releases A and asserts its checkpoint touches zero rows (the two-worker sequence in section 10).
 

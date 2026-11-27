@@ -495,6 +495,16 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** REQ-014 says tokens spent on a failed or repaired call still count. REQ-051 needs `replayed: true` per attempt in the trace. A retry rewrites the same row and its `error`, so without appending, the trace would lose every attempt but the last. Adding per attempt, never the row's total, means a retry never double-counts the run total.
 - **Trade-off:** `attempts` grows by one record per call, or two per `ai` attempt with a repair. The cap is `HTTP_MAX_RETRIES + 1` attempts per step, so the row stays small.
 
+## D-074 Mock world drills: one e2e file, a shared composition root, a crash worker chosen on its command line
+- **Date:** 2026-11-27
+- **Decision:**
+  - The delay kill (REQ-009), the crash-after-call drill for N = 1, 2, 3 (REQ-086) and the two-worker 20-run test (REQ-104) live in one file, `test/e2e/mock-world-drills.e2e.test.ts`, run in order against one mock world process. `wf_slow_fulfillment` hardcodes `http://localhost:9210/shipments`, so only one mock world can serve it at a time, and Vitest runs files in parallel. The pack's workflow stays unchanged.
+  - `apps/worker/src/compose.ts` builds the worker's object graph once (`composeWorker`). `main.ts` is config, `composeWorker`, signals. Its one option, `wrapClient`, is used only by `test/harness/crash-after-call-worker.ts`, which takes N as its first argument. No env var or config value selects the crash behaviour (REQ-086, SAD 13).
+  - The crash worker writes its "crashing after call" line with a blocking `writeSync` before `SIGKILL`. pino's default stdout stream writes asynchronously, so a pino line written just before the kill can be lost, and the drill then waits on a line that never comes.
+  - Each drill resets the mock world and marks earlier jobs done, since the crash worker counts every call it makes and `duplication_check.py` groups by action and payload.
+- **Why:** the drills must use the pack's own workflow and the product worker, not a copy. A shared composition root means the crash drill differs from production only in the wrapped client.
+- **Trade-off:** the file takes about two minutes and runs serially. Moving the shipment URL to a template would let drills run on any port, but it would change the pack's seed.
+
 ## D-090 Wire contract: snake_case schemas in `packages/contract`, mirrored from the engine
 - **Date:** 2026-11-27
 - **Decision:**
