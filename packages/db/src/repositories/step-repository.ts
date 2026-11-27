@@ -89,6 +89,8 @@ export interface StepRepository {
    * re-send may close it (SAD 9h). Call after `jobs.lockForUpdate` and `jobs.endUnleased`.
    */
   cancelUnleasedWaits(runId: string, error: StepError): Promise<number>;
+  /** Whether a `dispatching` row is open: a released run with one takes the cancel flag path. */
+  hasOpenDispatching(runId: string): Promise<boolean>;
   /** Ends any open row when the run ends `failed` or `cancelled`; returns how many. */
   closeOpen(lease: Lease, status: 'failed' | 'cancelled', error: StepError | null): Promise<number>;
   /**
@@ -315,6 +317,17 @@ export function createStepRepository(db: Kysely<Database>): StepRepository {
         .where('status', 'in', ['waiting', 'retry_wait'])
         .executeTakeFirst();
       return Number(res.numUpdatedRows);
+    },
+
+    async hasOpenDispatching(runId) {
+      const row = await db
+        .selectFrom('steps')
+        .select('id')
+        .where('run_id', '=', runId)
+        .where('status', '=', 'dispatching')
+        .limit(1)
+        .executeTakeFirst();
+      return row !== undefined;
     },
 
     // 0 rows is ambiguous here (no open row, or the lease is gone); only call it after the fence.

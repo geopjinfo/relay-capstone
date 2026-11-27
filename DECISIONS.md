@@ -569,3 +569,24 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - New api-only repository methods, additive, agreed with the db/worker thread: `ApprovalRepository.list`, `StepRepository.cancelUnleasedWaits` and `RunRepository.cancelUnleased`. `cancelUnleasedWaits` never touches a `dispatching` row, because only a re-send may close one (SAD 9h); T-API-06's cancel reuses it.
 - **Why:** AC section 4 and REQ-016 and REQ-056. Ending a rejected run in the api means no worker has to wake for a run that will never execute again, and the lock order matches the worker's checkpoint, so a cancel and a decision queue on one row instead of deadlocking. The 200-row cap keeps the plain list the contract shows while bounding a list with no status filter (SAD section 17 "List bounds").
 - **Trade-off:** history past 200 approvals isn't listable here. The runs view and its trace show every decision.
+
+## D-131 Run cancel on the api
+- **Date:** 2026-11-27
+- **Decision:**
+  - `POST /runs/{runId}/cancel` takes no body and runs one transaction. It starts with `jobs.lockForUpdate` (D-067: a plain FOR UPDATE, so it waits out a claim or checkpoint in progress), then reads the run.
+  - Answers:
+    - Unknown run: 404.
+    - Terminal run: 409 `run_already_terminal`.
+    - Any other run: `cancel_requested_at` is set, keeping the first time on a repeat, and then one of the SAD 9h rows applies:
+      - **Leased job (expired or not):** 202, and the worker ends the run at its next checkpoint.
+      - **`ready` job with an open `dispatching` row:** 202. The job is made due now, so the next claim re-sends with the stored key and then cancels. The row is never set `cancelled` without that re-send.
+      - **`ready` job with no `dispatching` row (queued, delay, retry wait, or approved but not yet claimed), or a `parked` one:** 200 with the run already `cancelled`. In that transaction:
+        - a pending approval goes `closed`;
+        - the job goes `done` with `lease_version + 1`;
+        - every `waiting` or `retry_wait` row goes `cancelled`;
+        - the run goes `cancelled` with `error.code = 'cancelled'`.
+  - The body is `{run_id, status, cancel_requested_at}`, with the run as it stands after the call. That's `cancelled` on 200, and the worker's status (for example `running`) on 202.
+  - A `done` job under a run that isn't terminal is a broken invariant. The service throws, so the transaction rolls back and is logged as a 500.
+  - Two more api-only, additive repository methods: `StepRepository.hasOpenDispatching` and `JobRepository.makeDueNow`. This closes the SAD section 17 row "Repeat cancel on a leased run".
+- **Why:** AC section 5 and REQ-020 and REQ-043. Locking the job row first serialises cancel with a claim, a checkpoint or an approval decision, so a cancel racing an approve settles on one outcome: either order ends the run `cancelled`. Setting the flag on every path leaves an audit time even when the api ends the run itself.
+- **Trade-off:** a released `dispatching` run doesn't end at once. It waits for the next claim (due immediately) because sending again is the only way to know what the call did.
