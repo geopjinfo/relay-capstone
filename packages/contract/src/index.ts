@@ -1,4 +1,12 @@
-export { DurationMs, JsonObject, NoBody, QueryInt, REDACTED, Timestamp } from './common.js';
+export {
+  CREDENTIAL_HEADER,
+  DurationMs,
+  JsonObject,
+  NoBody,
+  QueryInt,
+  REDACTED,
+  Timestamp,
+} from './common.js';
 export {
   API_ERROR_CODES,
   ErrorBody,

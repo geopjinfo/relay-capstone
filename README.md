@@ -40,7 +40,7 @@ The fixed routes come from the provided contract, [API_CONTRACT.md](pack/docs/AP
 
 - Auth: `Authorization: Bearer <demo-token>` on every route except the webhook. Webhooks use `X-Relay-Secret`.
 - Errors: always `{"error": {"message", "code"}}`. The code catalogue is in [SAD.md 13.1.8](docs/architecture/SAD.md#1318-api-conventions-and-compatibility).
-- Docs: Swagger UI and the OpenAPI JSON will be served at `/docs` by the api (planned, REQ-047).
+- Docs: Swagger UI at [`/docs`](http://localhost:8080/docs) and the OpenAPI JSON at `/docs/json`, generated from the route schemas and served without auth (REQ-047). Every response carries `x-request-id`; send your own to correlate logs (REQ-050).
 
 ## Architecture
 
@@ -91,7 +91,7 @@ Local Docker Compose is the target. Ports are published on `127.0.0.1` only (pro
 | `mock-world` | core | 9210 | Provided side-effect target with an idempotency ledger |
 | `mock-llm` | core | 9001 | Provided OpenAI-compatible mock (answers in prose, never JSON) |
 | `migrate` | core | none | One-shot migration before api and worker start (planned) |
-| `api` | core | 8080 | REST, webhook, console under `/console/`, `/docs` (planned) |
+| `api` | core | 8080 | REST, webhook, console under `/console/`, `/docs` |
 | `worker` | core | internal metrics only | Runs the steps (planned) |
 | `jaeger` | addons | 16686, 4318 | Tracing, off by default |
 | `prism-lite` | addons | 8090 | Optional AI gateway add-on |

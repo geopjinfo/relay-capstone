@@ -19,6 +19,7 @@ import { context, type Span } from '@opentelemetry/api';
 import type { ErrorDetail } from '@relay/contract';
 import { DatabaseFailureError } from '@relay/engine';
 import type { ApiConfig } from './config.js';
+import { registerDocs } from './docs.js';
 import { errorBody } from './controllers/http-result.js';
 import { ERROR_STATUS } from './controllers/error-map.js';
 import { withLogFields } from './observability/log-context.js';
@@ -46,6 +47,8 @@ export interface ApiDeps {
   readonly platformRoutes: readonly RouteRegistrar[];
   /** Routes without the token: `/hooks` (its own secret), `/health`, `/ready`, `/docs`. */
   readonly publicRoutes: readonly RouteRegistrar[];
+  /** Shown in the OpenAPI document; the package version in main.ts. */
+  readonly version?: string;
   /** RED metrics per route template; absent in tests that don't read them. */
   readonly metrics?: Pick<ApiMetrics, 'observeRequest'>;
 }
@@ -251,7 +254,14 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
     }),
   );
 
-  for (const register of deps.publicRoutes) register(app);
+  registerDocs(app, deps.version ?? '0.0.0');
+
+  // In a plugin, like the platform group, so both register after the docs plugin has loaded
+  // and its onRoute hook sees every route.
+  void app.register((open: RelayFastify, _opts, done) => {
+    for (const register of deps.publicRoutes) register(open);
+    done();
+  });
 
   const requireToken = createRequireToken(config.auth.relayDemoToken);
   void app.register((platform: RelayFastify, _opts, done) => {

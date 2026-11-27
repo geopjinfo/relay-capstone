@@ -640,3 +640,39 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** a link instead of a parent keeps each claim a short trace even when the run waits hours for an approval (SAD 13.1.1). Writing the few spans ourselves keeps them testable in memory and keeps their attributes reviewable against the data classes.
 - **Trade-off:** pg and http client spans don't appear: those instrumentations patch `require`, and our ESM entry points import `pg` before the SDK starts. Getting them needs the `--import` loader hook from `@opentelemetry/instrumentation`, a direct dependency that isn't approved; deferred until a trace without SQL spans actually hurts. The trigger service opens one `run.trigger` span per attempt (a `workflow_changed` re-read makes a second) and ends it once the attempt settles, committed or not.
 
+## D-132 Run trace read and redaction on every read
+- **Date:** 2026-11-27
+- **Decision:**
+  - `GET /runs/{runId}` (Bearer) returns the run, its snapshot as `definition`, and every step in `step_seq` order, read in one transaction. The run is read first, then its steps, then its approvals. A checkpoint landing between the reads can then only make the trace look slightly ahead of the run, never show a terminal run missing its last step.
+    - Attempts are stored camelCase (D-085, D-087) and mapped to the contract's snake_case. A stored row that doesn't match its shape is a writer bug, so the read throws (a logged 500) rather than show half a trace.
+    - An approval step carries the `approval_id` of the approval it created.
+    - `duration_ms` is the run's `finished_at - started_at`.
+    - `max_steps` comes from the snapshot's limits.
+  - Every response that shows a definition (workflow create, read, update and publish, plus the run snapshot) shows `[Redacted]` for these values, and so does each step's `input`:
+    - `trigger.secret`;
+    - any credential header in a node's `params.headers`;
+    - any credential header in `input.headers` on a step.
+  - Credential headers are matched case-insensitively from the worker's list: `authorization`, `proxy-authorization`, `cookie`, `x-relay-secret`, `x-api-key`, `api-key`. The worker already stores inputs redacted. The api redacts again on read, so an old or hand-written row stays safe.
+  - A GET-then-PUT round trip works. In a `PUT` body, `[Redacted]` means "keep the stored value":
+    - for `trigger.secret`, always;
+    - for a credential header, only when its node keeps the stored node's id, type, `params.method` and `params.url`. The stored header is found case-insensitively. A changed destination needs the value sent again, so a stored token can never follow an edited URL to a new host;
+    - on a header that isn't a credential, never.
+    - Any placeholder that doesn't qualify, including on create, is 400 `invalid_request` with the field's path and the reason. The literal string `[Redacted]` can therefore never become a secret. A create on a taken id is 409 before the placeholder is looked at.
+    - The update reads the stored row `FOR UPDATE` in its transaction, so two edits racing can't restore a secret the other just rotated.
+    - A real new value replaces the stored one, which is how a secret rotates (SAD sections 11 and 13.1.7, D-024).
+  - The placeholder is `[Redacted]` in logs and responses alike. This closes the SAD section 17 row "Redaction placeholder". A unit test logs every seed one and two levels deep, plus request headers and an http node's headers, through the real `createLogger`, and finds no secret (REQ-021).
+- **Why:** REQ-045 and REQ-021, plus SAD sections 7 and 11. Without the keep-stored rule, a client that edits a workflow it read would replace its webhook secret with `[Redacted]`, and every webhook caller would start getting 403.
+- **Trade-off:** a secret whose real value is `[Redacted]` can't be set. That's acceptable for a placeholder nobody would pick.
+
+## D-133 API docs
+- **Date:** 2026-11-27
+- **Decision:**
+  - `@fastify/swagger` 9.9.5 builds an OpenAPI 3.1 document from the route schemas through `fastify-type-provider-zod`'s transform. `@fastify/swagger-ui` 6.1.5 (an approved pin, SAD section 15) serves it at `/docs`, with the JSON at `/docs/json`. Neither needs auth (REQ-047, SAD 5.9).
+    - Each operation declares how it authenticates: `bearer` for platform routes, `relaySecret` (the `X-Relay-Secret` header) for `/hooks/{workflowId}`, and none for `/health`, `/ready` and `/docs`.
+    - The contract's `JsonObject` is a `z.custom`, because it has to reject an own `__proto__` key. It renders as `{type: object, additionalProperties: true}` through the transform's `override`. Any other schema JSON Schema can't express (another `z.custom`, a date, a map, a bigint and the like) throws, so the document fails to build rather than show `{}`. This closes the T-API-00 nit.
+    - The document's version is `apps/api/package.json`'s, read by `readApiVersion()` in `src/version.ts`, which main.ts and the test harness share.
+  - Docs and public routes register inside their own plugin, after the docs plugin, so its `onRoute` hook sees every route.
+  - Every `/docs` response carries its own policy, set by the plugin's `staticCSP`: `default-src 'self'`, `script-src 'self'`, `style-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'` and the rest in `DOCS_CSP`, plus `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. Checked in Chromium: the UI loads and lists every operation. Swagger UI applies one inline style, which the policy blocks without visible effect. That is better than allowing `'unsafe-inline'`. The api-wide headers stay with REQ-083 (T-API-09), which must keep this policy on `/docs`.
+  - Request ids are D-120's, already on main. This branch adds nothing to them.
+- **Why:** REQ-047, plus SAD sections 5.9 and 12. Generating the document from the same Zod schemas that validate requests and responses means the docs can't drift from the behaviour.
+- **Trade-off:** `/docs` is public. It shows shapes only, never data, and every data route still needs its credential.
