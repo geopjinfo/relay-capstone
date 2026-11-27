@@ -31,9 +31,13 @@ function get(port: number, path: string, agent: Agent): Promise<Got> {
 }
 
 describe('api drain against a real listener', () => {
-  it('REQ-073: an in-flight request finishes, the next one on its socket sees draining, then the pool closes', async () => {
+  it('REQ-073: an in-flight request finishes, the next ones on its socket see draining and a live /health, then the pool closes', async () => {
     const state: DrainState = { draining: false };
-    const readiness = createReadinessService({ state, ping: () => Promise.resolve({ ok: true }) });
+    const readiness = createReadinessService({
+      state,
+      ping: () => Promise.resolve({ ok: true }),
+      timeoutMs: 1_000,
+    });
     const app = buildApi(
       loadApiConfig({
         NODE_ENV: 'test',
@@ -79,21 +83,34 @@ describe('api drain against a real listener', () => {
       exit: (code) => events.push(`exit ${String(code)}`),
     });
 
+    // A second busy socket carries /health into the drain: Fastify closes each socket after its
+    // first answer during close(), so one socket carries only one queued request.
+    const healthAgent = agent();
+    expect((await get(port, '/health', healthAgent)).status).toBe(200);
     const slow = get(port, '/slow', slowAgent);
+    const slow2 = get(port, '/slow', healthAgent);
     await sleep(50);
     const stopping = shutdown('SIGTERM');
     const ready = get(port, '/ready', slowAgent).then(
       (r) => r,
       (e: unknown) => ({ status: -1, body: String(e) }),
     );
+    const health = get(port, '/health', healthAgent).then(
+      (r) => r,
+      (e: unknown) => ({ status: -1, body: String(e) }),
+    );
     expect(events).toEqual([]);
     expect(await slow).toEqual({ status: 200, body: '{"done":true}' });
+    expect(await slow2).toEqual({ status: 200, body: '{"done":true}' });
     // Queued behind the in-flight request on its socket, so it reaches a handler mid-drain.
     const got = await ready;
     expect(got.status).toBe(503);
     expect(ErrorBody.parse(JSON.parse(got.body)).error.code).toBe('draining');
+    // Liveness stays up for the whole drain (REQ-073).
+    expect(await health).toEqual({ status: 200, body: '{"status":"ok"}' });
     await stopping;
     expect(events).toEqual(['pool closed', 'exit 0']);
     slowAgent.destroy();
+    healthAgent.destroy();
   });
 });

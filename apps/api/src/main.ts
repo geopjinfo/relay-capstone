@@ -34,7 +34,8 @@ const state: DrainState = { draining: false };
 
 const readiness = createReadinessService({
   state,
-  ping: () => pingDatabase(db, READY_PING_TIMEOUT_MS),
+  ping: () => pingDatabase(db),
+  timeoutMs: READY_PING_TIMEOUT_MS,
 });
 const app = buildApi(config, {
   logger,

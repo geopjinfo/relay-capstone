@@ -23,7 +23,9 @@ afterEach(async () => {
 function build(state: DrainState, up: boolean): RelayFastify {
   const readiness = createReadinessService({
     state,
-    ping: () => Promise.resolve(up ? { ok: true } : { ok: false, reason: 'timeout' }),
+    ping: () =>
+      Promise.resolve(up ? { ok: true } : { ok: false, reason: 'error', cause: new Error('down') }),
+    timeoutMs: 1_000,
   });
   app = buildApi(config, {
     logger: pino({ level: 'silent' }),
