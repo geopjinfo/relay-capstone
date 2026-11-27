@@ -46,8 +46,8 @@ export interface ApiDeps {
 export const BODY_LIMIT_BYTES = 1_048_576;
 
 /**
- * Whole request, headers and body included. Above the 5 s statement timeout plus the 2 s lock
- * wait, so a slow database answers 503 before the socket is cut (SAD 13.1.2, D-092).
+ * How long a client may take to send its whole request (Node's requestTimeout); a slowloris
+ * guard, not a handler limit. Handler time is bounded by the database guards (D-062, D-092).
  */
 export const REQUEST_TIMEOUT_MS = 15_000;
 /** Below the 8 s drain, so idle keep-alive sockets close well before the drain ends. */
@@ -115,6 +115,16 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
     // Requests that arrive on an open connection during the drain still get our handlers, so
     // /ready answers 503 draining in the contract shape instead of Fastify's bare 503.
     return503OnClosing: false,
+    // A malformed URL is answered before routing and skips setErrorHandler; keep it in the
+    // contract shape, without echoing the path.
+    frameworkErrors: (err, req, reply) => {
+      if (err.code === 'FST_ERR_BAD_URL') {
+        void send(reply, { code: 'invalid_request', message: 'Malformed URL' });
+        return;
+      }
+      req.log.error({ err }, 'framework error');
+      void send(reply, { code: 'internal_error', message: 'Internal error' });
+    },
   }).withTypeProvider<ZodTypeProvider>();
 
   app.setValidatorCompiler(validatorCompiler);

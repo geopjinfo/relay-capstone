@@ -166,6 +166,9 @@ describe('api shell', () => {
 
   it('REQ-024: unknown routes, unexpected errors and database failures keep the shape', async () => {
     const api = build();
+    const badUrl = await api.inject({ method: 'GET', url: '/w/%E0%A4%A' });
+    expect(badUrl.statusCode).toBe(400);
+    expect(errorOf(badUrl.body)).toEqual({ code: 'invalid_request', message: 'Malformed URL' });
     const missing = await api.inject({ method: 'GET', url: '/nope?x=1' });
     expect(missing.statusCode).toBe(404);
     expect(errorOf(missing.body)).toEqual({ code: 'not_found', message: 'No route for GET /nope' });
