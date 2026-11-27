@@ -21,13 +21,16 @@ let wf: string;
 
 beforeAll(async () => {
   db = await createTestDatabase();
-  pool = createPool({
-    connectionString: db.url,
-    max: 4,
-    applicationName: 'relay-worker:test',
-    statementTimeoutMs: 5_000,
-    idleInTransactionTimeoutMs: 15_000,
-  });
+  pool = createPool(
+    {
+      connectionString: db.url,
+      max: 4,
+      applicationName: 'relay-worker:test',
+      statementTimeoutMs: 5_000,
+      idleInTransactionTimeoutMs: 15_000,
+    },
+    { onIdleClientError: () => undefined },
+  );
   uow = createUnitOfWork(createDb(pool), createRepositories);
   wf = await insertWorkflow(db.pool);
 });
