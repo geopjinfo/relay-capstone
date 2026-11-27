@@ -27,7 +27,9 @@ describe('type-safety lint rules', () => {
     ['as-cast.ts', '@typescript-eslint/consistent-type-assertions'],
     ['floating-promise.ts', '@typescript-eslint/no-floating-promises'],
     ['non-exhaustive-switch.ts', '@typescript-eslint/switch-exhaustiveness-check'],
+    ['default-hides-variant.ts', '@typescript-eslint/switch-exhaustiveness-check'],
     ['src/sql-raw.ts', 'no-restricted-syntax'],
+    ['src/sql-raw-bracket.ts', 'no-restricted-syntax'],
   ])('REQ-068: %s fails lint with %s', async (file, rule) => {
     expect(await ruleIds(file)).toContain(rule);
   });
