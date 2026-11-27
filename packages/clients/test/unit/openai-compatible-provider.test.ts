@@ -141,6 +141,18 @@ describe('OpenAiCompatibleProvider', () => {
     expect(await ai.complete(request, signal)).toMatchObject({ text: '', finishReason: 'unknown' });
   });
 
+  it('REQ-076: a completion over the cap is response_too_large, permanent', async () => {
+    const { pool, ai } = provider();
+    pool
+      .intercept({ path: '/v1/chat/completions', method: 'POST' })
+      .reply(200, { ...completion, pad: 'x'.repeat(70 * 1024) }, json);
+    await expect(ai.complete(request, signal)).rejects.toMatchObject({
+      code: 'response_too_large',
+      class: 'permanent',
+      status: 200,
+    });
+  });
+
   it('REQ-064: the call times out at its deadline as upstream_timeout, transient', async () => {
     const { pool, ai } = provider();
     pool

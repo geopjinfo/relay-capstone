@@ -70,12 +70,54 @@ describe('http_call attempt records', () => {
   });
 
   it('REQ-051: a 2xx the node cannot read records the send and the invalid-response code', async () => {
-    const client = new FakeSideEffectClient().answer({ status: 200, body: {}, replayed: true });
-    const result = await notifyExecutor({ client, mockWorldUrl: world }).execute(notify(), ctx);
-    expect(result).toMatchObject({ kind: 'failed', error: { code: 'upstream_invalid_response' } });
-    expect(attempts(result)).toEqual([
-      { kind: 'http_call', status: 200, replayed: true, errorCode: 'upstream_invalid_response' },
-    ]);
+    const cases = [
+      [notifyExecutor, notify],
+      [orderActionExecutor, refund],
+    ] as const;
+    for (const [make, step] of cases) {
+      const client = new FakeSideEffectClient().answer({ status: 200, body: {}, replayed: true });
+      const result = await make({ client, mockWorldUrl: world }).execute(step(), ctx);
+      expect(result).toMatchObject({
+        kind: 'failed',
+        error: { code: 'upstream_invalid_response' },
+      });
+      expect(attempts(result)).toEqual([
+        { kind: 'http_call', status: 200, replayed: true, errorCode: 'upstream_invalid_response' },
+      ]);
+    }
+  });
+
+  it('REQ-051: a failed send is recorded on every side-effect node, keeping a 2xx replay the client could not use', async () => {
+    const cases = [
+      [notifyExecutor, notify],
+      [httpRequestExecutor, post],
+      [orderActionExecutor, refund],
+    ] as const;
+    for (const [make, step] of cases) {
+      const client = new FakeSideEffectClient().answer(
+        new UpstreamError('upstream_http', 'transient', 'answered 503', { status: 503 }),
+        new UpstreamError('response_too_large', 'permanent', 'too big', {
+          status: 200,
+          replayed: true,
+        }),
+      );
+      const ex = make({ client, mockWorldUrl: world });
+      expect(attempts(await ex.execute(step(), ctx))).toEqual([
+        { kind: 'http_call', status: 503, replayed: false, errorCode: 'upstream_http' },
+      ]);
+      expect(attempts(await ex.execute(step(), ctx))).toEqual([
+        { kind: 'http_call', status: 200, replayed: true, errorCode: 'response_too_large' },
+      ]);
+    }
+  });
+
+  it('REQ-051: a request the client refused before sending has no record', async () => {
+    const client = new FakeSideEffectClient().answer(
+      new UpstreamError('invalid_request', 'permanent', 'invalid bad header header'),
+    );
+    const result = await httpRequestExecutor({ client }).execute(post(), ctx);
+    expect(result).toMatchObject({ kind: 'failed', error: { code: 'invalid_request' } });
+    expect(attempts(result)).toBeUndefined();
   });
 
   it('REQ-051: a step refused before sending has no http_call record', async () => {
@@ -86,6 +128,18 @@ describe('http_call attempt records', () => {
     });
     const result = await httpRequestExecutor({ client }).execute(bad, ctx);
     expect(result).toMatchObject({ kind: 'failed', error: { code: 'invalid_url' } });
+    expect(attempts(result)).toBeUndefined();
+    expect(client.requests).toHaveLength(0);
+  });
+
+  it('REQ-051: an unsupported method is refused with no record', async () => {
+    const client = new FakeSideEffectClient();
+    const bad = plannedNode({
+      type: 'http_request',
+      params: { method: 'PATCH', url: `${world}/x` },
+    });
+    const result = await httpRequestExecutor({ client }).execute(bad, ctx);
+    expect(result).toMatchObject({ kind: 'failed' });
     expect(attempts(result)).toBeUndefined();
     expect(client.requests).toHaveLength(0);
   });

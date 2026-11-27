@@ -26,6 +26,8 @@ export interface ExchangeResponse {
   readonly body: unknown;
   /** True when a JSON content-type came with a body that doesn't parse; `body` is then the text. */
   readonly unparsedJson: boolean;
+  /** The body passed maxResponseBytes and was discarded unread; `body` is null (REQ-076). */
+  readonly tooLarge: boolean;
 }
 
 // undici refuses these before anything is sent; the same request fails the same way every time.
@@ -128,8 +130,7 @@ function isJson(contentType: string | undefined): boolean {
 
 /**
  * One HTTP exchange with a timeout, the response cap and no redirects (undici's `request` follows
- * none). Resolves for any status; callers decide what a non-2xx means, and an over-cap non-2xx
- * comes back with a null body. Send and read failures throw UpstreamError with their class.
+ * none). Resolves for any status; callers decide what a non-2xx or an over-cap body means. Send and read failures throw UpstreamError with their class.
  */
 export async function exchange(
   req: ExchangeRequest,
@@ -175,26 +176,20 @@ export async function exchange(
       text = await readCapped(res.body, opts.maxResponseBytes);
     }
     if (text === undefined) {
-      // A non-2xx keeps its own class, so a gateway's big 502 page still retries (D-086).
-      if (status < 200 || status > 299) {
-        return { status, headers: resHeaders, body: null, unparsedJson: false };
-      }
-      throw new UpstreamError(
-        'response_too_large',
-        'permanent',
-        `upstream response is over ${String(opts.maxResponseBytes)} bytes`,
-      );
+      // Callers decide: a non-2xx keeps its own class, so a gateway's big 502 page still retries (D-086).
+      return { status, headers: resHeaders, body: null, unparsedJson: false, tooLarge: true };
     }
     if (!isJson(resHeaders['content-type'])) {
-      return { status, headers: resHeaders, body: text, unparsedJson: false };
+      return { status, headers: resHeaders, body: text, unparsedJson: false, tooLarge: false };
     }
     // An empty JSON body (a 204, or a 200 with nothing in it) is no value, not a parse failure.
-    if (text.trim() === '') return { status, headers: resHeaders, body: null, unparsedJson: false };
+    if (text.trim() === '')
+      return { status, headers: resHeaders, body: null, unparsedJson: false, tooLarge: false };
     try {
       const parsed: unknown = JSON.parse(text);
-      return { status, headers: resHeaders, body: parsed, unparsedJson: false };
+      return { status, headers: resHeaders, body: parsed, unparsedJson: false, tooLarge: false };
     } catch {
-      return { status, headers: resHeaders, body: text, unparsedJson: true };
+      return { status, headers: resHeaders, body: text, unparsedJson: true, tooLarge: false };
     }
   } catch (err) {
     throw transportError(err, timeout, opts.signal);

@@ -54,6 +54,34 @@ describe('exchange over a real socket', () => {
     await expect(http.send({ method: 'GET', url, headers: {} }, signal)).rejects.toMatchObject({
       code: 'response_too_large',
       class: 'permanent',
+      status: 200,
+      replayed: false,
+    });
+    await settle();
+  });
+
+  it('REQ-051: an over-cap or unparseable 2xx replay keeps its status and replay flag', async () => {
+    const big = route('/big-replay', (_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/plain', 'x-mockworld-replayed': 'true' });
+      res.end('x'.repeat(2048));
+    });
+    const half = route('/half-replay', (_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json', 'x-mockworld-replayed': 'true' });
+      res.end('{"half":');
+    });
+    await expect(http.send({ method: 'GET', url: big, headers: {} }, signal)).rejects.toMatchObject(
+      {
+        code: 'response_too_large',
+        status: 200,
+        replayed: true,
+      },
+    );
+    await expect(
+      http.send({ method: 'GET', url: half, headers: {} }, signal),
+    ).rejects.toMatchObject({
+      code: 'upstream_invalid_response',
+      status: 200,
+      replayed: true,
     });
     await settle();
   });
