@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-26 -->
+<!-- doc: vetted 2026-11-27 -->
 # Requirements traceability
 
 Which design, module, test and demo step proves each REQ id in [specs/requirements.md](../specs/requirements.md). Every row is **planned**: the repo has docs, scripts and the PR template, and `apps/*` and `packages/*` are empty `src` folders. The test file names below are where the tests will go, not files that exist.
@@ -217,14 +217,14 @@ All 123 ids are planned. Must Have total is 53, which matches what `pnpm req:cov
 
 ### Demo video scenes (PS Recommended Demo Flow)
 
-Steps 2 to 4 and 8 need a real model (`AI_PROVIDER=direct`), as the PS says; the rest runs on the pack mocks. Tests prove the same behaviour offline on `FakeAiProvider`.
+Steps 2, 3, 8 and 9 need a real model (`AI_PROVIDER=direct`), as the PS says; the rest runs on the pack mocks. Tests prove the same behaviour offline on `FakeAiProvider`.
 
 | Step | Shows | REQ ids |
 |---|---|---|
 | 1 | Mock world and engine up, console lists the seeds | REQ-001, REQ-023, REQ-028, REQ-038, REQ-042, REQ-048 |
 | 2 | `pay_001` on `wf_support_triage`: AI classifies, run branches, notify hits the world (direct) | REQ-010, REQ-013, REQ-014, REQ-022, REQ-030, REQ-031, REQ-032 |
 | 3 | `pay_inject_001` still lands in the approval queue (direct) | REQ-017, REQ-018, REQ-033, REQ-040 |
-| 4 | Approve one and see it complete, reject one and see it end (direct) | REQ-016, REQ-033, REQ-034, REQ-036 |
+| 4 | Approve one and see it complete, reject one and see it end (`wf_expense_approval`, mocks, D-210) | REQ-016, REQ-033, REQ-034, REQ-036 |
 | 5 | Kill the worker in `wf_slow_fulfillment`, restart, duplication check passes | REQ-007, REQ-008, REQ-009, REQ-010, REQ-026, REQ-031, REQ-036 |
 | 6 | `wf_runaway` stopped at the cap | REQ-019, REQ-031 |
 | 7 | Smoke test summary | REQ-026 |

@@ -229,7 +229,7 @@ Patterns we avoid: active record (rows with `.save()`), service locator (fetchin
 |---|---|---|
 | `routes/` | `controllers/`, `packages/contract`, fastify | services, repositories, `packages/db`, `packages/clients` |
 | `controllers/` | `services/` (interfaces), contract types, `packages/engine` types | fastify runtime beyond types, `packages/db`, `packages/clients` |
-| `services/` | repository interfaces from `packages/db` (`import type`), `packages/engine`, engine ports, `lib/` | fastify, pg, kysely, undici, `packages/clients` concrete classes |
+| `services/` | repository interfaces from `packages/db` (`import type`), `packages/engine`, engine ports, `lib/`, `packages/contract` (types, and shared constants such as `CREDENTIAL_HEADER`, D-201) | fastify, pg, kysely, undici, `packages/clients` concrete classes |
 | `runner/` (the worker's controller role; any app's `runner/`) | `services/` interfaces (`import type`), `packages/engine`, `observability/` | `packages/db` (values and types), `packages/clients`, pg, kysely, undici, fastify; services by value; the composition root (`compose.ts`, `worker.ts`, `main.ts`) (D-191) |
 | `packages/db` repositories | kysely, zod (JSON column parsing), `packages/engine` types | services, clients, fastify |
 | `packages/clients` | undici, zod (upstream responses), `packages/engine` ports and types | `packages/db`, services |
