@@ -16,6 +16,7 @@ import {
 } from '@relay/engine';
 import type { WorkerConfig } from './config.js';
 import { createLogger, type Logger } from './observability/logger.js';
+import { createWorkerMetrics, type WorkerMetrics } from './observability/metrics.js';
 import type { ShutdownTarget } from './runner/shutdown.js';
 import { createLeaseService } from './services/lease-service.js';
 import { createStepService, type ExecutorRegistry } from './services/step-service.js';
@@ -33,6 +34,8 @@ export interface ComposedWorker {
   readonly logger: Logger;
   /** What onShutdownSignals drains and closes. */
   readonly shutdown: ShutdownTarget;
+  /** main.ts serves its registry on the metrics listener. */
+  readonly metrics: WorkerMetrics;
 }
 
 export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): ComposedWorker {
@@ -49,6 +52,18 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     onDeadlockRetry: (err) => {
       logger.warn({ err }, 'deadlock, retrying transaction');
     },
+  });
+
+  const metrics = createWorkerMetrics({
+    queueDepth: async () =>
+      (
+        await uow.transaction(async (repos) => ({
+          ok: true,
+          depth: await repos.jobs.depthByState(),
+        }))
+      ).depth,
+    pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
+    log: logger,
   });
 
   const catalog = loadCatalog(JSON.parse(readFileSync(CATALOG_URL, 'utf8')));
@@ -85,8 +100,15 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     executors,
     stepCeiling: config.engine.maxStepsCeiling,
     retry,
+    metrics,
   });
-  const leases = createLeaseService(uow, config.lease, { log: logger });
-  const worker = startWorker(config, { leases, logger, retry, runHandler: steps.runHandler });
-  return { logger, shutdown: { stop: () => worker.stop(), close: () => pool.end() } };
+  const leases = createLeaseService(uow, config.lease, { log: logger, metrics });
+  const worker = startWorker(config, {
+    leases,
+    logger,
+    retry,
+    runHandler: steps.runHandler,
+    metrics,
+  });
+  return { logger, metrics, shutdown: { stop: () => worker.stop(), close: () => pool.end() } };
 }

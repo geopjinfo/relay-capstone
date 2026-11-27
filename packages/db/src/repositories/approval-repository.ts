@@ -60,6 +60,8 @@ export interface ApprovalRepository {
   get(id: string): Promise<Approval | null>;
   /** At most APPROVAL_LIST_LIMIT, optionally one status: pending oldest first, else newest first. */
   list(status?: ApprovalStatus): Promise<readonly ListedApproval[]>;
+  /** The trace's approval ids by gate step_seq (api read, no lock). */
+  listForRun(runId: string): Promise<readonly Approval[]>;
   /** A plain read, so the decision can lock the job row before it touches approvals. */
   findRunId(id: string): Promise<string | null>;
   /** The conditional decision: one row means this call decided it (SAD 9d). */
@@ -151,6 +153,16 @@ export function createApprovalRepository(db: Kysely<Database>): ApprovalReposito
       if (status !== undefined) q = q.where('a.status', '=', status);
       const rows = await q.execute();
       return rows.map((row) => ({ ...toApproval(row), workflowId: row.workflow_id }));
+    },
+
+    async listForRun(runId) {
+      const rows = await db
+        .selectFrom('approvals')
+        .select(COLUMNS)
+        .where('run_id', '=', runId)
+        .orderBy('step_seq')
+        .execute();
+      return rows.map(toApproval);
     },
 
     async findRunId(id) {

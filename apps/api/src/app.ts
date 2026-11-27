@@ -17,12 +17,14 @@ import {
 } from 'fastify-type-provider-zod';
 import type { ErrorDetail } from '@relay/contract';
 import { DatabaseFailureError } from '@relay/engine';
-import { randomUUID } from 'node:crypto';
 import type { ApiConfig } from './config.js';
 import { registerDocs } from './docs.js';
 import { errorBody } from './controllers/http-result.js';
 import { ERROR_STATUS } from './controllers/error-map.js';
+import { withLogFields } from './observability/log-context.js';
 import type { Logger } from './observability/logger.js';
+import type { ApiMetrics } from './observability/metrics.js';
+import { REQUEST_ID_HEADER, requestIdFor } from './observability/request-id.js';
 import { createRequireToken } from './routes/auth-prehandler.js';
 import type { ServiceFailure } from './services/result.js';
 
@@ -45,6 +47,8 @@ export interface ApiDeps {
   readonly publicRoutes: readonly RouteRegistrar[];
   /** Shown in the OpenAPI document; the package version in main.ts. */
   readonly version?: string;
+  /** RED metrics per route template; absent in tests that don't read them. */
+  readonly metrics?: Pick<ApiMetrics, 'observeRequest'>;
 }
 
 /** Fastify's default, set explicitly so the 413 rule is visible here (SAD 11, REQ-071). */
@@ -83,14 +87,6 @@ export function containsNul(value: unknown): boolean {
     }
   }
   return false;
-}
-
-/** An incoming `x-request-id` we keep; anything else (too long, odd bytes) gets a fresh id. */
-const REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
-
-function requestId(req: RawRequestDefaultExpression): string {
-  const given = req.headers['x-request-id'];
-  return typeof given === 'string' && REQUEST_ID.test(given) ? given : randomUUID();
 }
 
 function send(reply: FastifyReply, failure: ServiceFailure): FastifyReply {
@@ -152,8 +148,7 @@ function handleError(err: FastifyError, req: FastifyRequest, reply: FastifyReply
 export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
   const app = fastify({
     loggerInstance: deps.logger,
-    // REQ-050: take a well-formed x-request-id or make one, log it as request_id, echo it back.
-    genReqId: requestId,
+    genReqId: requestIdFor,
     logController: new LogController({ requestIdLogLabel: 'request_id' }),
     bodyLimit: BODY_LIMIT_BYTES,
     requestTimeout: REQUEST_TIMEOUT_MS,
@@ -164,6 +159,8 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
     // A malformed URL is answered before routing and skips setErrorHandler; keep it in the
     // contract shape, without echoing the path.
     frameworkErrors: (err, req, reply) => {
+      // Hooks don't run for these, so the id header is set here too.
+      void reply.header(REQUEST_ID_HEADER, req.id);
       if (err.code === 'FST_ERR_BAD_URL') {
         void send(reply, { code: 'invalid_request', message: 'Malformed URL' });
         return;
@@ -172,6 +169,21 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
       void send(reply, { code: 'internal_error', message: 'Internal error' });
     },
   }).withTypeProvider<ZodTypeProvider>();
+
+  // First hook, at the root, so every response carries the id, 401s and 404s included.
+  app.addHook('onRequest', (req, reply, done) => {
+    void reply.header(REQUEST_ID_HEADER, req.id);
+    withLogFields({ request_id: req.id }, done);
+  });
+  const { metrics } = deps;
+  if (metrics !== undefined) {
+    app.addHook('onResponse', (req, reply, done) => {
+      // No route matched (404, bad URL): one series for all of them, never the raw path.
+      const route = req.routeOptions.url ?? 'unmatched';
+      metrics.observeRequest(route, req.method, reply.statusCode, reply.elapsedTime / 1_000);
+      done();
+    });
+  }
 
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
@@ -216,11 +228,6 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
       message: `No route for ${req.method} ${req.url.split('?')[0] ?? ''}`,
     }),
   );
-
-  app.addHook('onSend', (req, reply, _payload, done) => {
-    void reply.header('x-request-id', req.id);
-    done();
-  });
 
   registerDocs(app, deps.version ?? '0.0.0');
 

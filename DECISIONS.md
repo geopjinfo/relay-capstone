@@ -506,6 +506,12 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** the drills must use the pack's own workflow and the product worker, not a copy. A shared composition root means the crash drill differs from production only in the wrapped client.
 - **Trade-off:** the file takes about two minutes and runs serially. Moving the shipment URL to a template would let drills run on any port, but it would change the pack's seed.
 
+## D-191 The worker's runner is a lint layer
+- **Date:** 2026-11-27
+- **Decision:** `eslint.config.js` gets a `runner` row in `LAYERS`, so `apps/*/src/runner/**` may not import `@relay/db` (values or types), `@relay/clients`, pg, kysely, undici or fastify. It may import `services/` only with `import type`, and may not import the composition root (`compose.ts`, `worker.ts`, `main.ts`), which would be a way around the ban. The runner already met this rule, so no source changes. `test/unit/tooling/lint-boundaries.test.ts` pins the rejects (db values and types, clients, pg, services by value, compose, and the base nl-compiler ban carried into the layer) and two allows. CODING_STANDARDS §4 gets the table row.
+- **Why:** CODING_STANDARDS §1.2 gives `src/runner/` the controller role: it drives the lease and step services that `compose.ts` builds. D-071 left the "no db import in the runner" rule to review until this config change. The runner now tells database failures apart through `DatabaseFailureError` from `@relay/engine`, so it has no reason to reach `packages/db`. D-071's condition, approval of this config change, is met under George's autonomous-mode instruction (2026-11-27 09:01, decide and log), since this is lint config, not CI, a dependency or a version bump.
+- **Trade-off:** none beyond the usual rule that a new runner need goes through a service or an engine type.
+
 ## D-090 Wire contract: snake_case schemas in `packages/contract`, mirrored from the engine
 - **Date:** 2026-11-27
 - **Decision:**
@@ -601,18 +607,60 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - Two more api-only, additive repository methods: `StepRepository.hasOpenDispatching` and `JobRepository.makeDueNow`. This closes the SAD section 17 row "Repeat cancel on a leased run".
 - **Why:** AC section 5 and REQ-020 and REQ-043. Locking the job row first serialises cancel with a claim, a checkpoint or an approval decision, so a cancel racing an approve settles on one outcome: either order ends the run `cancelled`. Setting the flag on every path leaves an audit time even when the api ends the run itself.
 - **Trade-off:** a released `dispatching` run doesn't end at once. It waits for the next claim (due immediately) because sending again is the only way to know what the call did.
-
-## D-133 API docs and request ids
+## D-120 Log fields, request id, the ambient log context and log levels
 - **Date:** 2026-11-27
 - **Decision:**
-  - `@fastify/swagger` 9.9.5 builds an OpenAPI 3.1 document from the route schemas through `fastify-type-provider-zod`'s transform. `@fastify/swagger-ui` 6.1.5 (an approved pin, SAD section 15) serves it at `/docs`, with the JSON at `/docs/json`. Neither needs auth.
+  - The api takes the caller's `x-request-id` when it matches `^[A-Za-z0-9._:-]{1,128}$`, otherwise generates `crypto.randomUUID()`. The id goes on every response as `x-request-id`, errors included (a root `onRequest` hook, plus the `frameworkErrors` handler, which runs before hooks), and on every request log line as `request_id` through Fastify's `LogController` `requestIdLogLabel`. Closes the api half of REQ-050.
+  - Closes the SAD section 17 row "Ambient log context": child loggers stay the main path (the runner binds `run_id`, `lease_version`, `worker_id`; the step service adds `workflow_id` and the run's stored `trace_id` after load, then `step_seq`, `node_id`, `node_type`, `attempt` per attempt). An `AsyncLocalStorage` in each app's `observability/log-context.ts`, read by a pino `mixin`, fills the same ids into lines from code that only holds the root logger (the pool, the unit of work, an executor). The mixin skips any key the logger already binds or the call passes, so a line never carries a field twice. It holds ids only, never correctness state (SAD 13.1.1).
+  - Closes "Log level semantics": the table in SAD section 12. In the step service a committed step is one `info` line (`step committed`, with `status` `succeeded` or `waiting` and `elapsed_ms`) and a scheduled retry is `warn` (`step retry scheduled`). Every run end the worker commits is one `run ended` line with its `status`: `info` for `succeeded` and `cancelled`, `error` with `error_code` for `failed`, whether a step, the step cap or a snapshot mismatch failed it.
+  - One redact list in both processes (each app's `observability/logger.ts`), the union of the SAD section 11 paths and the worker's extra field names (`apiKey`, `secret`, `password`, `authorization` at the top and one level down, and `headers.*` one level down), with the `[Redacted]` placeholder in both. The worker previously used `[redacted]`.
+- **Why:** an unchecked header value is written verbatim into every log line of the request, so a client could inject control characters or fake JSON fields; a short token charset closes that without dropping well-behaved ids such as the console's UUIDs. Explicit child bindings keep the fields visible in code review; the ALS fill covers callbacks wired once at startup that can't be handed a per-run logger. The worker's config names the AI key `apiKey`, not `aiApiKey`, so the SAD list alone missed it.
+- **Trade-off:** responses Node writes before Fastify sees the request (the `requestTimeout` 408, the 400 for oversized or malformed headers) carry no `x-request-id`; there is no request object to take one from. The two logger files repeat the same list, because no shared runtime package fits observability today; each app's test checks it against the seed secrets. The mixin calls `logger.bindings()` per line, which parses the bindings string; at a few lines per step that cost doesn't show. `run claimed` is logged before the run is loaded, so it has `run_id` but not `trace_id`.
+
+## D-121 Metrics: internal listener, the SAD section 12 names, RED and resource metrics
+- **Date:** 2026-11-27
+- **Decision:**
+  - Closes "`/metrics` exposure": each process serves `GET /metrics` on its own `node:http` listener, unauthenticated, at `METRICS_HOST` (new, default `127.0.0.1`) and `API_METRICS_PORT` 9465 or `WORKER_METRICS_PORT` 9464. `WORKER_METRICS_PORT=0` asks the OS for a free port; the process harness sets it so two product workers can share one test host. The api's public port has no `/metrics` route. When compose gains the api and worker services, it must set `METRICS_HOST=0.0.0.0` on both and publish neither port; without it a Prometheus in the compose network can't scrape them. Closes "Worker metrics port and worker id" with those ports and the existing `WORKER_ID` default.
+  - Closes "Metric names": the SAD section 12 base list, built in the worker: `relay_queue_depth{state}` (`ready`, `leased`, `parked`, read with one grouped count at scrape time), `relay_step_schedule_to_start_seconds` (from the claim, on the database clock: since `run_at`, or since the old lease expired for a reclaim), `relay_step_duration_seconds{node_type,status}` (executor time of each committed attempt; resumed waits and planner-decided results aren't observed), `relay_step_attempt_failures_total{node_type,class}`, `relay_step_retries_total{node_type}`, `relay_ai_fallbacks_total{provider}` (`x-prism-fallback: true` in the call record), `relay_lease_reclaims_total`, `relay_runs_ended_total{status}` and `relay_ai_tokens_total{kind}`. Plus `relay_runner_errors_total` for poison catches. The api has its own `relay_runs_ended_total{status="cancelled"}`: the cancel service counts a run it ended itself (a queued, delayed, retry-waiting or paused run) after the commit, and the approval service counts each reject. A cancel that only flags a leased run counts nothing there; the worker counts it when it ends the run.
+  - Closes "API and resource metrics": `http_server_request_duration_seconds{route,method,status_code}` in the api, with `route` the Fastify route template and `unmatched` for anything no route matched; `collectDefaultMetrics()` and `relay_db_pool_connections{state}` (`total`, `idle`, `waiting`) in both.
+  - Each process builds its metrics on a `Registry` of its own behind a small interface (`WorkerMetrics`, `ApiMetrics`). Services and the runner call it; repositories and the engine never do. `run_id` and other ids are never labels; the only label values a client or upstream can influence are clamped (an unknown HTTP method is `other`, a provider name that isn't a short token is `unknown`).
+  - `JobRepository.claimNext` also returns `waitedMs`, and `JobRepository.depthByState()` is new. Both are plain reads; neither changes a lock or a lease.
+- **Why:** a metrics port inside the compose network keeps operational data off the host without a second auth path (SAD 11). Binding loopback by default means a laptop run doesn't expose it on the LAN either. A per-process registry keeps tests independent and avoids prom-client's global state. A failed queue-depth read at scrape time leaves the gauge empty and logs a warn, so the scrape still answers and the process metrics still arrive.
+- **Trade-off:** npm marks `prom-client` 15.1.3 deprecated in favour of `@prometheus-io/client`. It is the approved SAD section 15 pin and works; moving is a dependency change for George, not part of this entry. Every worker reports the same queue depth, so a dashboard takes `max`, not `sum`. The scrape-time count costs one query per scrape per worker, fine at a 15 s scrape interval. Counters reset on restart, as Prometheus expects.
+
+## D-132 Run trace read and redaction on every read
+- **Date:** 2026-11-27
+- **Decision:**
+  - `GET /runs/{runId}` (Bearer) returns the run, its snapshot as `definition`, and every step in `step_seq` order, read in one transaction. The run is read first, then its steps, then its approvals. A checkpoint landing between the reads can then only make the trace look slightly ahead of the run, never show a terminal run missing its last step.
+    - Attempts are stored camelCase (D-085, D-087) and mapped to the contract's snake_case. A stored row that doesn't match its shape is a writer bug, so the read throws (a logged 500) rather than show half a trace.
+    - An approval step carries the `approval_id` of the approval it created.
+    - `duration_ms` is the run's `finished_at - started_at`.
+    - `max_steps` comes from the snapshot's limits.
+  - Every response that shows a definition (workflow create, read, update and publish, plus the run snapshot) shows `[Redacted]` for these values, and so does each step's `input`:
+    - `trigger.secret`;
+    - any credential header in a node's `params.headers`;
+    - any credential header in `input.headers` on a step.
+  - Credential headers are matched case-insensitively from the worker's list: `authorization`, `proxy-authorization`, `cookie`, `x-relay-secret`, `x-api-key`, `api-key`. The worker already stores inputs redacted. The api redacts again on read, so an old or hand-written row stays safe.
+  - A GET-then-PUT round trip works. In a `PUT` body, `[Redacted]` means "keep the stored value":
+    - for `trigger.secret`, always;
+    - for a credential header, only when its node keeps the stored node's id, type, `params.method` and `params.url`. The stored header is found case-insensitively. A changed destination needs the value sent again, so a stored token can never follow an edited URL to a new host;
+    - on a header that isn't a credential, never.
+    - Any placeholder that doesn't qualify, including on create, is 400 `invalid_request` with the field's path and the reason. The literal string `[Redacted]` can therefore never become a secret. A create on a taken id is 409 before the placeholder is looked at.
+    - The update reads the stored row `FOR UPDATE` in its transaction, so two edits racing can't restore a secret the other just rotated.
+    - A real new value replaces the stored one, which is how a secret rotates (SAD sections 11 and 13.1.7, D-024).
+  - The placeholder is `[Redacted]` in logs and responses alike. This closes the SAD section 17 row "Redaction placeholder". A unit test logs every seed one and two levels deep, plus request headers and an http node's headers, through the real `createLogger`, and finds no secret (REQ-021).
+- **Why:** REQ-045 and REQ-021, plus SAD sections 7 and 11. Without the keep-stored rule, a client that edits a workflow it read would replace its webhook secret with `[Redacted]`, and every webhook caller would start getting 403.
+- **Trade-off:** a secret whose real value is `[Redacted]` can't be set. That's acceptable for a placeholder nobody would pick.
+
+## D-133 API docs
+- **Date:** 2026-11-27
+- **Decision:**
+  - `@fastify/swagger` 9.9.5 builds an OpenAPI 3.1 document from the route schemas through `fastify-type-provider-zod`'s transform. `@fastify/swagger-ui` 6.1.5 (an approved pin, SAD section 15) serves it at `/docs`, with the JSON at `/docs/json`. Neither needs auth (REQ-047, SAD 5.9).
     - Each operation declares how it authenticates: `bearer` for platform routes, `relaySecret` (the `X-Relay-Secret` header) for `/hooks/{workflowId}`, and none for `/health`, `/ready` and `/docs`.
-    - The contract's `JsonObject` is a `z.custom`, because it has to reject an own `__proto__` key. It renders as `{type: object, additionalProperties: true}` through the transform's `override`. This closes the T-API-00 nit.
-    - The document's version is `apps/api/package.json`'s.
+    - The contract's `JsonObject` is a `z.custom`, because it has to reject an own `__proto__` key. It renders as `{type: object, additionalProperties: true}` through the transform's `override`. Any other schema JSON Schema can't express (another `z.custom`, a date, a map, a bigint and the like) throws, so the document fails to build rather than show `{}`. This closes the T-API-00 nit.
+    - The document's version is `apps/api/package.json`'s, read by `readApiVersion()` in `src/version.ts`, which main.ts and the test harness share.
   - Docs and public routes register inside their own plugin, after the docs plugin, so its `onRoute` hook sees every route.
-  - REQ-050:
-    - An incoming `x-request-id` matching `^[A-Za-z0-9._:-]{1,128}$` is kept. Anything else (missing, too long, control bytes) gets a fresh `crypto.randomUUID()`, so a header can't inject into logs.
-    - The id is logged as `request_id` (`LogController`, since `requestIdLogLabel` is deprecated in Fastify 5).
-    - It is echoed on every response, errors and 404s included.
-- **Why:** REQ-047 and REQ-050, plus SAD sections 5.9 and 12. Generating the document from the same Zod schemas that validate requests and responses means the docs can't drift from the behaviour.
+  - Every `/docs` response carries its own policy, set by the plugin's `staticCSP`: `default-src 'self'`, `script-src 'self'`, `style-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'` and the rest in `DOCS_CSP`, plus `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. Checked in Chromium: the UI loads and lists every operation. Swagger UI applies one inline style, which the policy blocks without visible effect. That is better than allowing `'unsafe-inline'`. The api-wide headers stay with REQ-083 (T-API-09), which must keep this policy on `/docs`.
+  - Request ids are D-120's, already on main. This branch adds nothing to them.
+- **Why:** REQ-047, plus SAD sections 5.9 and 12. Generating the document from the same Zod schemas that validate requests and responses means the docs can't drift from the behaviour.
 - **Trade-off:** `/docs` is public. It shows shapes only, never data, and every data route still needs its credential.

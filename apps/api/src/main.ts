@@ -1,12 +1,14 @@
 import { readFileSync } from 'node:fs';
-import { z } from 'zod';
 import { createDb, createPool } from '@relay/db';
 import { loadCatalog } from '@relay/engine';
 import { buildApi } from './app.js';
 import { ConfigError, loadApiConfigFromProcess, type ApiConfig } from './config.js';
 import { createLogger } from './observability/logger.js';
+import { createApiMetrics } from './observability/metrics.js';
+import { startMetricsServer } from './observability/metrics-server.js';
 import type { DrainState } from './services/readiness-service.js';
 import { createShutdown } from './shutdown.js';
+import { readApiVersion } from './version.js';
 import { wireApi } from './wiring.js';
 
 // Same depth from src/ and dist/, so dev and the built image both find the pack.
@@ -34,17 +36,23 @@ const pool = createPool(config.database, {
 });
 const db = createDb(pool);
 const state: DrainState = { draining: false };
-const pkg = z
-  .object({ version: z.string() })
-  .parse(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')));
-const app = buildApi(config, { ...wireApi({ db, catalog, logger, state }), version: pkg.version });
+const metrics = createApiMetrics({
+  pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
+});
+const app = buildApi(config, {
+  ...wireApi({ db, catalog, logger, state, metrics }),
+  metrics,
+  version: readApiVersion(),
+});
+// Its own listener, before the api's, so a port clash fails the start (SAD 11).
+const metricsServer = await startMetricsServer(metrics.registry, config.metrics, logger);
 
 const shutdown = createShutdown({
   state,
   drainMs: config.http.drainMs,
   logger,
   closeServer: () => app.close(),
-  closeResources: [() => db.destroy()],
+  closeResources: [() => db.destroy(), () => metricsServer.close()],
   exit: (code) => process.exit(code),
 });
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {

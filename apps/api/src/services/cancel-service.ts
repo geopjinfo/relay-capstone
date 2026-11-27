@@ -8,6 +8,7 @@ import type {
 } from '@relay/db';
 import type { Logger } from '../observability/logger.js';
 import { fail, ok, type Result } from './result.js';
+import type { ApiMetrics } from '../observability/metrics.js';
 
 export interface CancelOutcome {
   readonly runId: string;
@@ -42,10 +43,12 @@ class CancelInvariantError extends Error {
 /** POST /runs/{id}/cancel, per the SAD 9h table, in one transaction that locks the job first. */
 export function createCancelService(deps: {
   readonly uow: UnitOfWork<CancelRepositories>;
+  /** Counts a run this cancel ended, after the commit (D-121). */
+  readonly metrics?: Pick<ApiMetrics, 'runEnded'>;
 }): CancelService {
   return {
-    cancel: (runId, log) =>
-      deps.uow.transaction(async (repos) => {
+    cancel: async (runId, log) => {
+      const result = await deps.uow.transaction(async (repos) => {
         // Plain FOR UPDATE, no SKIP LOCKED: waits out a claim or checkpoint in progress (D-067).
         const job = await repos.jobs.lockForUpdate(runId);
         const run = await repos.runs.load(runId);
@@ -94,6 +97,10 @@ export function createCancelService(deps: {
           status: after.status,
           cancelRequestedAt: after.cancelRequestedAt,
         });
-      }),
+      });
+      // A flagged leased run is ended, and counted, by the worker that holds it.
+      if (result.ok && result.value.kind === 'ended') deps.metrics?.runEnded('cancelled');
+      return result;
+    },
   };
 }

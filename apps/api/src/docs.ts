@@ -1,21 +1,61 @@
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import { createJsonSchemaTransform } from 'fastify-type-provider-zod';
+import { JsonObject } from '@relay/contract';
 import type { RelayFastify } from './app.js';
 
 /** Routes outside the Bearer check, and how each one authenticates (REQ-025). */
 const PUBLIC_PREFIXES = ['/health', '/ready', '/docs'] as const;
 const WEBHOOK_PREFIX = '/hooks/';
 
+const UNREPRESENTABLE: ReadonlySet<string> = new Set([
+  'custom',
+  'date',
+  'bigint',
+  'symbol',
+  'map',
+  'set',
+  'function',
+  'undefined',
+  'void',
+  'nan',
+]);
+
+/**
+ * Swagger UI's own policy: its bundle and styles come from /docs/static, nothing inline, nothing
+ * from another origin. Set by the plugin on every /docs response (SAD 5.9).
+ */
+export const DOCS_CSP = [
+  "default-src 'self'",
+  "base-uri 'self'",
+  "connect-src 'self'",
+  "font-src 'self' data:",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+  "img-src 'self' data:",
+  "object-src 'none'",
+  "script-src 'self'",
+  "script-src-attr 'none'",
+  "style-src 'self'",
+].join('; ');
+
 const zodTransform = createJsonSchemaTransform({
   zodToJsonConfig: {
     // The contract's JsonObject is a z.custom (it must reject an own __proto__ key, which
     // z.record silently drops), so JSON Schema can't express it on its own: show it as an object.
+    // 'any' only lets the walk reach the override, which refuses every other unrepresentable
+    // type, so a new schema JSON Schema can't express fails the start instead of showing `{}`.
     unrepresentable: 'any',
     override: (ctx) => {
-      if (ctx.zodSchema._zod.def.type === 'custom') {
+      // A refined schema is a clone whose parent the walk also visits, so both count.
+      if (ctx.zodSchema === JsonObject || ctx.zodSchema === JsonObject._zod.parent) {
         ctx.jsonSchema.type = 'object';
         ctx.jsonSchema.additionalProperties = true;
+        return;
+      }
+      const type = ctx.zodSchema._zod.def.type;
+      if (UNREPRESENTABLE.has(type)) {
+        throw new Error(`OpenAPI: a ${type} schema can't be shown in JSON Schema`);
       }
     },
   },
@@ -57,5 +97,15 @@ export function registerDocs(app: RelayFastify, version: string): void {
       return { ...out, schema: { ...out.schema, security: securityFor(input.url) } };
     },
   });
-  void app.register(swaggerUi, { routePrefix: '/docs' });
+  void app.register(swaggerUi, {
+    routePrefix: '/docs',
+    staticCSP: DOCS_CSP,
+    uiHooks: {
+      onRequest: (_req, reply, done) => {
+        void reply.header('x-content-type-options', 'nosniff');
+        void reply.header('referrer-policy', 'no-referrer');
+        done();
+      },
+    },
+  });
 }
