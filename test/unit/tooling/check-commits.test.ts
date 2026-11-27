@@ -5,7 +5,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-const SCRIPTS = ['check-commits.sh', 'hygiene-check.sh', 'commit-msg-check.sh', 'commit-allowlist.txt'];
+const SCRIPTS = [
+  'check-commits.sh',
+  'hygiene-check.sh',
+  'commit-msg-check.sh',
+  'commit-allowlist.txt',
+];
 const scriptsDir = fileURLToPath(new URL('../../../scripts/', import.meta.url));
 // Built at runtime so this file doesn't trip the content scan it's testing.
 const TRAILER = ['Co', 'Authored', 'By: Someone <x@example.com>'].join('-');
