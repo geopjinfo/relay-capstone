@@ -3,6 +3,8 @@ import { buildApi } from './app.js';
 import { ConfigError, loadApiConfigFromProcess, type ApiConfig } from './config.js';
 import { createOpsController } from './controllers/ops-controller.js';
 import { createLogger } from './observability/logger.js';
+import { createApiMetrics } from './observability/metrics.js';
+import { startMetricsServer } from './observability/metrics-server.js';
 import { opsRoutes } from './routes/ops-routes.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
 import { createShutdown } from './shutdown.js';
@@ -30,6 +32,9 @@ const pool = createPool(config.database, {
   },
 });
 const db = createDb(pool);
+const metrics = createApiMetrics({
+  pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
+});
 const state: DrainState = { draining: false };
 
 const readiness = createReadinessService({
@@ -41,14 +46,17 @@ const app = buildApi(config, {
   logger,
   platformRoutes: [],
   publicRoutes: [opsRoutes(createOpsController(readiness))],
+  metrics,
 });
+// Its own listener, before the api's, so a port clash fails the start (SAD 11).
+const metricsServer = await startMetricsServer(metrics.registry, config.metrics, logger);
 
 const shutdown = createShutdown({
   state,
   drainMs: config.http.drainMs,
   logger,
   closeServer: () => app.close(),
-  closeResources: [() => db.destroy()],
+  closeResources: [() => db.destroy(), () => metricsServer.close()],
   exit: (code) => process.exit(code),
 });
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {

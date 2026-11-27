@@ -22,6 +22,7 @@ import { errorBody } from './controllers/http-result.js';
 import { ERROR_STATUS } from './controllers/error-map.js';
 import { withLogFields } from './observability/log-context.js';
 import type { Logger } from './observability/logger.js';
+import type { ApiMetrics } from './observability/metrics.js';
 import { REQUEST_ID_HEADER, requestIdFor } from './observability/request-id.js';
 import { createRequireToken } from './routes/auth-prehandler.js';
 import type { ServiceFailure } from './services/result.js';
@@ -43,6 +44,8 @@ export interface ApiDeps {
   readonly platformRoutes: readonly RouteRegistrar[];
   /** Routes without the token: `/hooks` (its own secret), `/health`, `/ready`, `/docs`. */
   readonly publicRoutes: readonly RouteRegistrar[];
+  /** RED metrics per route template; absent in tests that don't read them. */
+  readonly metrics?: Pick<ApiMetrics, 'observeRequest'>;
 }
 
 /** Fastify's default, set explicitly so the 413 rule is visible here (SAD 11, REQ-071). */
@@ -139,6 +142,15 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
     void reply.header(REQUEST_ID_HEADER, req.id);
     withLogFields({ request_id: req.id }, done);
   });
+  const { metrics } = deps;
+  if (metrics !== undefined) {
+    app.addHook('onResponse', (req, reply, done) => {
+      // No route matched (404, bad URL): one series for all of them, never the raw path.
+      const route = req.routeOptions.url ?? 'unmatched';
+      metrics.observeRequest(route, req.method, reply.statusCode, reply.elapsedTime / 1_000);
+      done();
+    });
+  }
 
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
