@@ -81,17 +81,6 @@ describe('parseDefinition', () => {
       },
       'nodes.0.params',
     ],
-    ['REQ-071: unknown top-level key', { ...minimal, owner: 'me' }, ''],
-    [
-      'REQ-071: unknown node key',
-      { ...minimal, nodes: [{ ...minimal.nodes[0], retries: 3 }] },
-      'nodes.0',
-    ],
-    [
-      'REQ-071: unknown limits key',
-      { ...minimal, limits: { max_steps: 5, max_cost: 1 } },
-      'limits',
-    ],
   ])('reports an issue with its path: %s', (_label, raw, path) => {
     const result = parseDefinition(raw);
     expect(result.ok).toBe(false);
@@ -99,5 +88,16 @@ describe('parseDefinition', () => {
       expect(result.issues.length).toBeGreaterThan(0);
       expect(result.issues.map((i) => i.path)).toContain(path);
     }
+  });
+
+  it.each([
+    ['top-level', { ...minimal, owner: 'me' }, ''],
+    ['node', { ...minimal, nodes: [{ ...minimal.nodes[0], retries: 3 }] }, 'nodes.0'],
+    ['limits', { ...minimal, limits: { max_steps: 5, max_cost: 1 } }, 'limits'],
+    ['trigger', { ...minimal, trigger: { type: 'manual', when: 'now' } }, 'trigger'],
+  ])('REQ-071: rejects an unknown %s key with its path', (_label, raw, path) => {
+    const result = parseDefinition(raw);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.issues.map((i) => i.path)).toContain(path);
   });
 });
