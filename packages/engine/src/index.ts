@@ -27,3 +27,13 @@ export {
   type WorkflowDefinition,
 } from './definition/definition.js';
 export { loadSeedWorkflows } from './definition/seed-workflows.js';
+export { createAjv } from './schema/json-schema.js';
+export {
+  validateDefinition,
+  type PublishError,
+  type PublishErrorCode,
+  type PublishIssue,
+  type PublishWarning,
+  type PublishWarningCode,
+  type ValidationResult,
+} from './validate/validate-definition.js';
