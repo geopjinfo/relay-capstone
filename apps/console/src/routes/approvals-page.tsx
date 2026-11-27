@@ -12,12 +12,24 @@ import {
 
 function ApprovalRow(props: {
   approval: Approval;
-  onOutcome: (o: DecisionOutcome) => void;
+  index: number;
+  onOutcome: (o: DecisionOutcome, index: number) => void;
 }): JSX.Element {
-  const { approval } = props;
-  const decide = useDecideApproval(approval.id, props.onOutcome);
+  const { approval, index, onOutcome } = props;
+  const approveRef = useRef<HTMLButtonElement>(null);
+  const decide = useDecideApproval(approval.id, (o) => {
+    onOutcome(o, index);
+  });
   // Disabled while in flight, so a double click sends one request (REQ-034).
   const busy = decide.isPending;
+  // A disabled button drops focus; after a failure, give it back so the user can retry.
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    if (wasBusy.current && !busy && decide.isError && document.activeElement === document.body) {
+      approveRef.current?.focus();
+    }
+    wasBusy.current = busy;
+  }, [busy, decide.isError]);
   return (
     <tr>
       <td>{approval.id}</td>
@@ -32,6 +44,7 @@ function ApprovalRow(props: {
       <td>
         <button
           type="button"
+          ref={approveRef}
           data-action="approve"
           disabled={busy}
           onClick={() => {
@@ -57,43 +70,59 @@ function ApprovalRow(props: {
 function outcomeText(outcome: DecisionOutcome): string | null {
   switch (outcome.kind) {
     case 'decided': {
-      const verb = outcome.decision === 'approve' ? 'Approved' : 'Rejected';
-      return `${verb} ${outcome.approvalId}. The run is now ${outcome.response.run_status}.`;
+      if (outcome.decision === 'reject') {
+        return `Rejected ${outcome.approvalId}. The run is now ${outcome.response.run_status}.`;
+      }
+      // The api answers before a worker claims the run, so it often still reads waiting_approval.
+      return outcome.response.run_status === 'waiting_approval'
+        ? `Approved ${outcome.approvalId}. The run resumes when a worker picks it up.`
+        : `Approved ${outcome.approvalId}. The run is now ${outcome.response.run_status}.`;
     }
     case 'already_decided':
-      return `${outcome.approvalId} was already decided. The list has been refreshed.`;
+      return `${outcome.approvalId} was already decided by someone else.`;
     case 'failed':
       return null;
   }
 }
 
+interface FocusTarget {
+  id: string;
+  index: number;
+  token: number;
+}
+
 export function ApprovalsPage(): JSX.Element {
   const approvals = usePendingApprovals();
   const [outcome, setOutcome] = useState<DecisionOutcome | null>(null);
-  // A ref, not state: it only tells the next list render where focus goes.
-  const focusFrom = useRef<{ id: string; index: number } | null>(null);
+  const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
+  const handled = useRef<number | null>(null);
+  const ownDecisions = useRef(new Set<string>());
+  const tokens = useRef(0);
   const tableRef = useRef<HTMLTableElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const rows = approvals.data;
 
-  // Once the decided row has left the list, focus moves to the next pending row (REQ-041).
+  // Once the decided row is gone from the list, focus moves to the next pending row (REQ-041).
+  // Re-runs on a new target too, so a poll that removed the row first still moves focus.
   useEffect(() => {
-    const from = focusFrom.current;
-    if (from === null || rows === undefined) return;
-    if (rows.some((a) => a.id === from.id)) return;
+    if (focusTarget === null || handled.current === focusTarget.token || rows === undefined) return;
+    if (rows.some((a) => a.id === focusTarget.id)) return;
+    handled.current = focusTarget.token;
     const buttons = tableRef.current?.querySelectorAll<HTMLButtonElement>(
       'button[data-action="approve"]',
     );
-    const next = buttons?.[Math.min(from.index, (buttons.length || 1) - 1)];
+    const next = buttons?.[Math.min(focusTarget.index, (buttons.length || 1) - 1)];
     (next ?? headingRef.current)?.focus();
-    focusFrom.current = null;
-  }, [rows]);
+  }, [rows, focusTarget]);
 
-  const onOutcome = (o: DecisionOutcome): void => {
+  const onOutcome = (o: DecisionOutcome, index: number): void => {
+    // A second click that slipped through gets our own 409; keep the first answer on screen.
+    if (o.kind === 'already_decided' && ownDecisions.current.has(o.approvalId)) return;
+    if (o.kind === 'decided') ownDecisions.current.add(o.approvalId);
     setOutcome(o);
     if (o.kind === 'failed') return;
-    const index = rows?.findIndex((a) => a.id === o.approvalId) ?? -1;
-    focusFrom.current = { id: o.approvalId, index: Math.max(index, 0) };
+    tokens.current += 1;
+    setFocusTarget({ id: o.approvalId, index, token: tokens.current });
   };
 
   const message = outcome === null ? null : outcomeText(outcome);
@@ -120,8 +149,8 @@ export function ApprovalsPage(): JSX.Element {
             </tr>
           </thead>
           <tbody>
-            {rows.map((a) => (
-              <ApprovalRow key={a.id} approval={a} onOutcome={onOutcome} />
+            {rows.map((a, i) => (
+              <ApprovalRow key={a.id} approval={a} index={i} onOutcome={onOutcome} />
             ))}
           </tbody>
         </table>
