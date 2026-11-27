@@ -827,13 +827,20 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** a broken bundle or an emit-only compile error could pass CI, since `typecheck` doesn't emit and only one console test ran vite (SAD section 13, CI gates, REQ-042). Building before testing also means the integration global setup, which imports `dist`, always sees this commit's build.
 - **Trade-off:** about 10 s more per run.
 
-
-
 ## D-177 CI jobs have timeouts, one concurrency group, and SHA-pinned actions
 - **Date:** 2026-11-27
 - **Decision:** `ci.yml` gets `concurrency: ci-<workflow>-<PR number or ref>` with `cancel-in-progress: true`, `timeout-minutes` of 20 on `check` and 10 on `secret-scan`, every action pinned to the full commit SHA its major tag pointed at on 2026-11-27 with the version in a comment (checkout v4.4.0, pnpm/action-setup v4.3.0, setup-node v4.4.0, gitleaks-action v2.3.9), and the service Postgres pinned to the compose image, `postgres:16.16-alpine` by digest. `test/unit/tooling/ci-workflow.test.ts` checks every workflow file for all four. George approved the CI change on 2026-11-27 (REQ-089).
 - **Why:** a moved tag can't change what runs (OpenSSF Scorecard Pinned-Dependencies), a hung job can't burn the default six hours, and a stale run on a superseded push is cancelled. The SAD proposed 15 minutes; the check job now also builds and runs every integration suite with Testcontainers, so 20 leaves room without hiding a hang. Pinning to the commits the tags already resolve to changes nothing that runs today.
 - **Trade-off:** action updates are manual until Dependabot runs on a remote (REQ-090). The migrate-twice gate needs no new step: `migrate-and-seed.int.test.ts` migrates an empty database and then migrates again expecting no change on every PR.
+
+## D-180 Query-plan budgets are a test over the repositories' own SQL
+- **Date:** 2026-11-27
+- **Decision:**
+  - `packages/db/test/integration/query-plans.int.test.ts` seeds 10,000 finished runs beside a small live mix, runs `ANALYZE`, records the statements the real repositories send through Kysely's `log` hook, and runs `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` on each. The capture and every EXPLAIN run in transactions that are rolled back, so the claim leaves no lease behind.
+  - It asserts plan shape, not wall time: no `Seq Scan` anywhere in the claim, the trace read or the pending-approvals list, both partial indexes (`jobs_ready_run_at_idx`, `jobs_leased_expiry_idx`) on the claim, `runs_pkey` and `steps_run_seq_key` on the trace read, `approvals_pending_idx` on the pending-approvals list. Checks go by index name, because a Bitmap Index Scan node names no table and the planner may pick a bitmap scan on a near tie. The one timing assertion is the claim's server-side `Execution Time` under 10 ms, the SAD section 2 budget. Measured 0.37 to 0.88 ms, so the margin is wide enough not to flake on a slower CI machine.
+  - The claim stays as it is. It visits every due job before `LIMIT 1` (a BitmapOr can't keep `run_at` order). If load scenario 2 shows that cost, the fix is to split the claim into a ready probe and an expired-lease probe, each an ordered index scan with `LIMIT 1`. That's a `fix/` task, not part of this one.
+- **Why:** REQ-088 asks for the plans and the 10 ms claim, and a one-off `EXPLAIN` in EXPERIMENTS.md goes stale the first time a migration or a repository query changes. Capturing the SQL from the repositories means the test follows the product query with no copy to keep in step. Plan shape is deterministic once statistics are fresh; latency isn't, which is why the only time check is the budget, with more than a 10x margin.
+- **Trade-off:** seeding 60,000 rows adds about 4 s to the db integration project.
 
 ## D-200 The deadlock test's retry waits for the survivor
 - **Date:** 2026-11-27
