@@ -68,3 +68,12 @@ export {
   type PlanOutcome,
 } from './planner/plan-next-step.js';
 export type { ErrorClass, StepError, StepErrorCode, StepResult } from './types.js';
+export {
+  baseDelayMs,
+  classifyHttpStatus,
+  decideRetry,
+  equalJitterMs,
+  retryPolicy,
+  type RetryDecision,
+  type RetryPolicy,
+} from './retry/retry-policy.js';
