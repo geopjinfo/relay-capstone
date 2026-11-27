@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { DurationMs, JsonObject, Timestamp } from './common.js';
-import { WorkflowDefinition } from './workflows.js';
+import { DurationMs, JsonObject, QueryInt, Timestamp } from './common.js';
+import { RedactedDefinition } from './workflows.js';
 
 /** Fixed by pack/docs/API_CONTRACT.md; the console and api both read this list. */
 export const RUN_STATUSES = [
@@ -74,11 +74,11 @@ export const Attempt = z.discriminatedUnion('kind', [AiCallAttempt, HttpCallAtte
 
 /** One row of the trace (AC §3, REQ-022). */
 export const Step = z.strictObject({
-  step_seq: z.int().nonnegative(),
+  step_seq: z.int().positive(),
   node_id: z.string(),
   type: z.string(),
   status: StepStatusSchema,
-  attempt: z.int().nonnegative(),
+  attempt: z.int().positive(),
   /** Params after templates, credential headers redacted (REQ-045). */
   input: z.unknown(),
   output: z.unknown(),
@@ -95,14 +95,15 @@ export const Step = z.strictObject({
   duration_ms: DurationMs.nullable(),
 });
 
-export const TRIGGER_TYPES = ['manual', 'webhook'] as const;
+/** How a run started; not the definition's trigger types, which include `schedule`. */
+export const RUN_TRIGGER_TYPES = ['manual', 'webhook'] as const;
 
 /** `GET /runs/{runId}`. `definition` is the snapshot, its secret redacted (REQ-004, REQ-045). */
 export const Run = z.strictObject({
   run_id: z.string(),
   workflow_id: z.string(),
   status: RunStatusSchema,
-  trigger_type: z.enum(TRIGGER_TYPES),
+  trigger_type: z.enum(RUN_TRIGGER_TYPES),
   input: JsonObject,
   error: RunError.nullable(),
   current_node_id: z.string().nullable(),
@@ -114,7 +115,7 @@ export const Run = z.strictObject({
   started_at: Timestamp.nullable(),
   finished_at: Timestamp.nullable(),
   duration_ms: DurationMs.nullable(),
-  definition: WorkflowDefinition,
+  definition: RedactedDefinition,
   steps: z.array(Step),
 });
 
@@ -126,7 +127,7 @@ export const DEFAULT_PAGE_SIZE = 50;
 /** `GET /runs` query (REQ-077). Every parameter is optional. */
 export const RunListQuery = z.strictObject({
   workflowId: z.string().min(1).optional(),
-  limit: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
+  limit: QueryInt.pipe(z.int().min(1).max(MAX_PAGE_SIZE)).default(DEFAULT_PAGE_SIZE),
   cursor: z.string().min(1).optional(),
 });
 
@@ -135,7 +136,7 @@ export const RunSummary = z.strictObject({
   run_id: z.string(),
   workflow_id: z.string(),
   status: RunStatusSchema,
-  trigger_type: z.enum(TRIGGER_TYPES),
+  trigger_type: z.enum(RUN_TRIGGER_TYPES),
   error: RunError.nullable(),
   created_at: Timestamp,
   started_at: Timestamp.nullable(),
@@ -157,7 +158,11 @@ export const CancelResponse = z.strictObject({
 
 export type RunError = z.infer<typeof RunError>;
 export type StepError = z.infer<typeof StepError>;
+export type TokenUsage = z.infer<typeof TokenUsage>;
+export type AiCallAttempt = z.infer<typeof AiCallAttempt>;
+export type HttpCallAttempt = z.infer<typeof HttpCallAttempt>;
 export type Attempt = z.infer<typeof Attempt>;
+export type RunParams = z.infer<typeof RunParams>;
 export type Step = z.infer<typeof Step>;
 export type Run = z.infer<typeof Run>;
 export type RunListQuery = z.infer<typeof RunListQuery>;

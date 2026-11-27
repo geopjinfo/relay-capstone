@@ -2,6 +2,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
+  type AiCallRecord,
+  type ApprovalStatus as EngineApprovalStatus,
+  type HttpCallRecord,
   parseDefinition,
   RUN_STATUSES as ENGINE_RUN_STATUSES,
   STEP_STATUSES as ENGINE_STEP_STATUSES,
@@ -10,6 +13,13 @@ import {
 } from '@relay/engine';
 import {
   API_ERROR_CODES,
+  NoBody,
+  REDACTED,
+  RedactedDefinition,
+  WebhookBody,
+  type AiCallAttempt,
+  type ApprovalStatus,
+  type HttpCallAttempt,
   ErrorBody,
   PUBLISH_ERROR_CODES,
   RUN_STATUSES,
@@ -28,6 +38,15 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 // Compile-time drift checks: a change on either side fails `tsc -b`.
 const definitionsMatch: Same<Mutable<EngineDefinition>, Mutable<ContractDefinition>> = true;
 const publishCodesMatch: Same<EnginePublishErrorCode, PublishErrorCode> = true;
+const approvalStatusesMatch: Same<EngineApprovalStatus, ApprovalStatus> = true;
+
+// Stored attempt records are camelCase (D-085, D-087); the wire is snake_case (D-090).
+type Snake<S extends string> = S extends `${infer H}${infer T}`
+  ? `${H extends Lowercase<H> ? H : `_${Lowercase<H>}`}${Snake<T>}`
+  : S;
+type SnakeKeys<T> = Snake<Extract<keyof T, string>>;
+const aiKeysMatch: Same<SnakeKeys<AiCallRecord>, keyof AiCallAttempt> = true;
+const httpKeysMatch: Same<SnakeKeys<HttpCallRecord>, keyof HttpCallAttempt> = true;
 
 const seeds = z
   .object({ workflows: z.array(z.unknown()) })
@@ -50,6 +69,9 @@ describe('D-090: contract schemas', () => {
   it('D-090: matches the engine definition type and publish codes', () => {
     expect(definitionsMatch).toBe(true);
     expect(publishCodesMatch).toBe(true);
+    expect(approvalStatusesMatch).toBe(true);
+    expect(aiKeysMatch).toBe(true);
+    expect(httpKeysMatch).toBe(true);
     expect(new Set(PUBLISH_ERROR_CODES).size).toBe(PUBLISH_ERROR_CODES.length);
     expect(new Set(API_ERROR_CODES).size).toBe(API_ERROR_CODES.length);
   });
@@ -86,6 +108,33 @@ describe('D-090: contract schemas', () => {
     expect(parseDefinition(body).ok).toBe(true);
   });
 
+  it('D-090: rejects an own __proto__ key in params, input and webhook bodies, like the engine', () => {
+    const raw: unknown = JSON.parse(
+      '{"id":"wf","name":"n","trigger":{"type":"manual"},"entry":"a","limits":{"max_steps":5},' +
+        '"nodes":[{"id":"a","type":"notify","params":{"channel":"chat","__proto__":{"x":1}}}]}',
+    );
+    expect(WorkflowDefinition.safeParse(raw).success).toBe(false);
+    expect(parseDefinition(raw).ok).toBe(false);
+    const body: unknown = JSON.parse('{"__proto__":{"x":1},"a":1}');
+    expect(WebhookBody.safeParse(body).success).toBe(false);
+    expect(TriggerRequest.safeParse({ input: body }).success).toBe(false);
+  });
+
+  it('REQ-045: a response definition carries only the redaction placeholder as its secret', () => {
+    const seed = WorkflowDefinition.parse(seeds[1]);
+    expect(seed.trigger.secret).toBeDefined();
+    expect(RedactedDefinition.safeParse(seed).success).toBe(false);
+    const redacted = { ...seed, trigger: { ...seed.trigger, secret: REDACTED } };
+    expect(RedactedDefinition.safeParse(redacted).success).toBe(true);
+    expect(RedactedDefinition.safeParse(minimal).success).toBe(true);
+  });
+
+  it('REQ-085: no-body routes take nothing or {} and refuse anything else', () => {
+    expect(NoBody.safeParse(undefined).success).toBe(true);
+    expect(NoBody.safeParse({}).success).toBe(true);
+    expect(NoBody.safeParse({ decided_by: 'mallory' }).success).toBe(false);
+  });
+
   it('D-090: times are RFC 3339 UTC with a Z, nothing else', () => {
     expect(Timestamp.safeParse('2026-11-26T10:15:00.123Z').success).toBe(true);
     expect(Timestamp.safeParse('2026-11-26T10:15:00Z').success).toBe(true);
@@ -113,5 +162,8 @@ describe('D-090: contract schemas', () => {
     expect(RunListQuery.safeParse({ limit: '201' }).success).toBe(false);
     expect(RunListQuery.safeParse({ limit: '0' }).success).toBe(false);
     expect(RunListQuery.safeParse({ offset: '1' }).success).toBe(false);
+    for (const limit of ['0x10', '1e2', ' 5 ', '-1', '5.0', '']) {
+      expect(RunListQuery.safeParse({ limit }).success).toBe(false);
+    }
   });
 });

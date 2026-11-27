@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { JsonObject, Timestamp } from './common.js';
+import { JsonObject, REDACTED, Timestamp } from './common.js';
 
 // The seed shape (pack/docs/API_CONTRACT.md, fixed contract 1). Strict like the engine's parser
 // (D-050), and loose on types and refs so publish validation can give each problem its own code.
@@ -8,7 +8,6 @@ const Edge = NodeRef.nullable().optional();
 
 export const TriggerDefinition = z.strictObject({
   type: z.string(),
-  /** Always `"[Redacted]"` in a response (REQ-045). */
   secret: z.string().optional(),
   cron: z.string().optional(),
 });
@@ -38,6 +37,14 @@ export const WorkflowDefinition = z.strictObject({
   nodes: z.array(NodeDefinition),
 });
 
+/**
+ * A definition as responses carry it: the secret can only be the placeholder, so a mapper that
+ * forgets to redact fails serialization with a 500 instead of leaking it (REQ-045).
+ */
+export const RedactedDefinition = WorkflowDefinition.extend({
+  trigger: TriggerDefinition.extend({ secret: z.literal(REDACTED).optional() }),
+});
+
 export const WORKFLOW_STATUSES = ['draft', 'published'] as const;
 export const WorkflowStatus = z.enum(WORKFLOW_STATUSES);
 
@@ -63,7 +70,7 @@ export const PublishWarning = z.strictObject({
 
 /** `GET /workflows/{id}`, create, update and publish. `definition.trigger.secret` is redacted. */
 export const Workflow = WorkflowSummary.extend({
-  definition: WorkflowDefinition,
+  definition: RedactedDefinition,
   /** Publish only: the non-blocking findings, such as a sensitive node with no approval before it. */
   warnings: z.array(PublishWarning).optional(),
 });
@@ -83,6 +90,11 @@ export const TriggerResponse = z.strictObject({
 });
 
 export type TriggerDefinition = z.infer<typeof TriggerDefinition>;
+export type Limits = z.infer<typeof Limits>;
+export type RedactedDefinition = z.infer<typeof RedactedDefinition>;
+export type WorkflowList = z.infer<typeof WorkflowList>;
+export type WorkflowParams = z.infer<typeof WorkflowParams>;
+export type WebhookBody = z.infer<typeof WebhookBody>;
 export type NodeDefinition = z.infer<typeof NodeDefinition>;
 export type WorkflowDefinition = z.infer<typeof WorkflowDefinition>;
 export type WorkflowStatus = z.infer<typeof WorkflowStatus>;

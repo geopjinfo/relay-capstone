@@ -11,7 +11,7 @@ export const Approval = z.strictObject({
   run_id: z.string(),
   workflow_id: z.string(),
   node_id: z.string(),
-  step_seq: z.int().nonnegative(),
+  step_seq: z.int().positive(),
   message: z.string(),
   status: ApprovalStatus,
   decided_by: z.string().nullable(),
@@ -31,5 +31,7 @@ export const DecisionResponse = Approval.extend({ run_status: RunStatusSchema })
 
 export type ApprovalStatus = z.infer<typeof ApprovalStatus>;
 export type Approval = z.infer<typeof Approval>;
+export type ApprovalList = z.infer<typeof ApprovalList>;
+export type ApprovalParams = z.infer<typeof ApprovalParams>;
 export type ApprovalListQuery = z.infer<typeof ApprovalListQuery>;
 export type DecisionResponse = z.infer<typeof DecisionResponse>;
