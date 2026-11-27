@@ -1724,9 +1724,9 @@ The contract fixes routes, the definition shape and the error shape, and leaves 
 | `forbidden_route` (add-on) | 403 | REQ-136 | The run-scoped MCP token used on a route outside its four |
 | Webhook secret missing, wrong (proposed names `webhook_secret_missing`, `webhook_secret_invalid`) | 401, 403 | REQ-005 | 401 vs 403 open (section 17) |
 | `not_found` | 404 | REQ-024 | Unknown workflow, run or approval id |
-| `invalid_node_type` | 400 or 422 | REQ-003 | 400 vs 422 open (section 17) |
-| Missing required param, dangling `next`/`on_true`/`on_false`, dangling `entry` (proposed names `missing_required_param`, `dangling_reference`, `dangling_entry`) | 400 or 422 | REQ-003 | Distinct codes required |
-| `invalid_output_schema` | 400 or 422 | REQ-003 | Proposal (section 17) |
+| `invalid_node_type` | 422 | REQ-003 | D-051 |
+| The other publish codes: `missing_required_param`, `unknown_param`, `invalid_param_type`, `invalid_enum_value`, `invalid_edge`, `duplicate_node_id`, `dangling_reference`, `dangling_entry`, `invalid_trigger_type`, `missing_trigger_config`, `unknown_trigger_config`, `invalid_cron` | 422 | REQ-003 | D-051, all listed in `error.details` |
+| `invalid_output_schema` | 422 | REQ-003 | D-054 |
 | Unknown key in a strict body (proposed name `invalid_request`) | 400 | REQ-071 | |
 | Body over the limit (proposed name `payload_too_large`) | 413 | REQ-071 | |
 | `limit` over the maximum (proposed name `invalid_request`) | 400 | REQ-077 | |
@@ -2051,7 +2051,7 @@ Rows a grader's run depends on. Most have a lean and a design. Editing a publish
 |---|---|---|---|---|---|
 | Status for triggering a draft | 400 or 409 | 409 `workflow_not_published` | Trigger work | proposed | yes |
 | Wrong vs missing webhook secret | 401 for both, or 401 missing / 403 wrong | 401 missing, 403 wrong, distinct codes | Webhook work | proposed | yes |
-| Invalid definition | 400 or 422 | 422 with the validator's code | Publish work | proposed | yes |
+| Invalid definition | 400 or 422 | Decided: 422 with the validator's code; a body that fails the shape parse is 400 `invalid_request` | Publish work | decided ([D-051](../../DECISIONS.md)) | yes |
 | Editing a published workflow | REQ-002 says published can't be updated, but the EG snapshot check edits and republishes during a paused run | Decided: `PUT` on a published workflow replaces the definition and moves it back to `draft`; REQ-004 is tested with it. This also allows webhook secret rotation (13.1.7) | Publish work | decided ([D-024](../../DECISIONS.md)) | yes |
 | Who ends a rejected run | api directly (section 9d) or worker on next claim | api directly | Approvals work | proposed | yes |
 | Seed URLs hard-code `localhost:9210` | Loopback forwarder in the worker container, shared network namespace, host networking, worker on host, or a documented rewrite to `MOCK_WORLD_URL` | Decided: a loopback forwarder in the worker container (13 deployment view) | Before api/worker go in compose | decided ([D-016](../../DECISIONS.md)) | yes |
@@ -2082,8 +2082,8 @@ Not graded. Each has a lean or is waiting on George.
 | Approval status on cancel | Add `closed`, or reuse `rejected` | `closed` | Cancel work | proposed | - |
 | TypeScript version | PROJECT_PROFILE.md says 5.x; the dependency request pins 6.0.3 | Decided: 6.0.3 everywhere; PROJECT_PROFILE.md matches | Before first install | decided ([D-038](../../DECISIONS.md)) | - |
 | `/metrics` exposure | Unauthenticated on an internal port, or behind the Bearer token | Proposal: internal port (section 11) | Worker and api scaffolding | proposed | - |
-| Schedule triggers at publish | Reject, or accept with a five-field cron check and never fire | Accept, document as a limitation (section 6, `validate`); lets `nl_002`/`nl_012` drafts publish | Publish work | proposed | - |
-| `output_schema` compile check at publish | Add a distinct error code, or leave it to runtime | Add `invalid_output_schema` | Publish work | proposed | - |
+| Schedule triggers at publish | Reject, or accept with a five-field cron check and never fire | Decided: accept, document as a limitation (section 6, `validate`); lets `nl_002`/`nl_012` drafts publish | Publish work | decided ([D-053](../../DECISIONS.md)) | - |
+| `output_schema` compile check at publish | Add a distinct error code, or leave it to runtime | Decided: add `invalid_output_schema`, compiled with the AI node's Ajv setup | Publish work | decided ([D-054](../../DECISIONS.md)) | - |
 | `http_request` host allowlist | None, or an env allowlist | None for Must Have. Address-range design written and deferred; it must allow `localhost:9210` and the `MOCK_WORLD_URL` host (section 11). Build before any hosted deploy | Before deploy | proposed | - |
 | Worker metrics port and worker id | New env vars | `WORKER_METRICS_PORT=9464`, `API_METRICS_PORT=9465`, `WORKER_ID` defaulting to `hostname:pid:random`; in `.env.example` (section 13) | Worker work | proposed | - |
 | Separate DB roles | One role, or api and worker roles with limited grants | Not decided | `packages/db` | open | - |
@@ -2119,7 +2119,7 @@ Not graded. Each has a lean or is waiting on George.
 | Security headers | Hand-set in an `onSend` hook, or `@fastify/helmet` (needs George's OK); CSP for `/console/` | Hand-set; CSP `default-src 'self'` checked against the build, looser policy on `/docs` (5.9, REQ-083) | Console serving work | proposed | - |
 | Rate limiting | None, `@fastify/rate-limit` on `/hooks` only (needs George's OK), or on every route | `/hooks` only, per IP, limit value not decided (11) | Webhook work | proposed | - |
 | Dependency policy | Lockfile + frozen install only, or also `save-exact`, `pnpm audit --prod` in CI, Renovate or Dependabot, `pnpm.onlyBuiltDependencies` | All of them, plus `pnpm audit --prod --audit-level high`, Dependabot for npm and actions, and SHA-pinned actions; the CI steps and the update bot need George's OK (13.1.7, REQ-090) | Scaffolding PR | proposed | - |
-| Unknown keys in node `params` | Ignore them, or reject at publish with a distinct `error.code` | Not decided. The definition envelope and node objects are strict either way ([CODING_STANDARDS.md section 7](../CODING_STANDARDS.md#7-validation)) | Publish work | open | - |
+| Unknown keys in node `params` | Ignore them, or reject at publish with a distinct `error.code` | Decided: reject with `unknown_param`. The definition envelope and node objects are strict too ([CODING_STANDARDS.md section 7](../CODING_STANDARDS.md#7-validation)) | Publish work | decided ([D-052](../../DECISIONS.md)) | - |
 | Branded ids | Plain `string` ids, or branded `RunId`, `WorkflowId`, `ApprovalId` types | Branded, type-only, so the wire format doesn't change ([CODING_STANDARDS.md section 5](../CODING_STANDARDS.md#5-typescript)) | Scaffolding PR | proposed | - |
 | Quality targets | The SLOs and budgets in section 2, or no numeric targets | Adopt section 2's numbers; confirm with the first load test and drills (REQ-087, REQ-088) | Before v1.0 | proposed | - |
 | Poison-run handling | Let the lease lapse and reclaim, or catch, release with backoff and count toward the reclaim cap | Catch and release (9g), `jobs.last_error`, exit code stays `max_reclaims_exceeded` with the last error in the message (REQ-072) | Worker work | proposed | - |
@@ -2130,7 +2130,7 @@ Not graded. Each has a lean or is waiting on George.
 | Model id pinning | Any `AI_MODEL`, or reject alias names for `direct` | Reject names ending in `-latest` (REQ-079) | AI node work | proposed | - |
 | Demo token strength | Minimum length only, or 32 random bytes outside development | At least 43 characters outside development (section 11, REQ-079) | Api scaffolding | proposed | - |
 | Time and duration formats | Free-form, or RFC 3339 UTC with `Z` and integer `_ms` durations | RFC 3339 UTC, `_ms` integers, cron read as UTC (13.1.8, REQ-081) | Runs API work | proposed | - |
-| Publish error detail | One error per response, or an optional `error.details` array | Optional `details`; `error.code` stays the first problem's (13.1.8) | Publish work | proposed | - |
+| Publish error detail | One error per response, or an optional `error.details` array | Decided: optional `details`; `error.code` stays the first problem's (13.1.8) | Publish work | decided ([D-051](../../DECISIONS.md)) | - |
 | API compatibility and deprecation | URL versioning, or additive-only with `Deprecation` and `Sunset` headers | Additive-only; no `/v1` prefix, which would break the fixed routes (13.1.8) | Before v1.0 | proposed | - |
 | API and resource metrics | Queue and step metrics only, or add RED, default process metrics and pool gauges | Add them (section 12, REQ-082) | Api and worker scaffolding | proposed | - |
 | Log level semantics | Per developer, or the table in section 12 | Table in section 12 | Scaffolding PR | proposed | - |

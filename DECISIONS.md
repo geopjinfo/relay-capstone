@@ -224,3 +224,31 @@ D-013 to D-015, D-019 and D-025 to D-036 are drafts still waiting on a decision.
   - `loadSeedWorkflows` parses `seed_workflows.json` into definitions in file order, and throws `DomainError('seed_invalid')` on a bad shape or a repeated id. Publishing the seeds through validation is the seed loader's job (T-DB-02).
 - **Why:** every seed carries `limits.max_steps` and the step cap needs it (D-009), and the contract lists `limits` in the definition shape. A lossless parse means the stored snapshot is exactly what the author sent.
 - **Trade-off:** a client must always send `limits.max_steps`; there's no default cap at this layer. The engine-wide ceiling (SAD section 17) still bounds a huge value.
+
+## D-051 Publish validation codes, statuses and detail
+- **Date:** 2026-11-27
+- **Decision:** `validateDefinition(definition, catalog)` in `packages/engine` returns every problem at once, in definition order (trigger, entry, then each node), each with a `code`, a dotted `path` and a message, plus warnings. The api answers a failed publish with 422, `error.code` set to the first problem's code and the full list in `error.details` (SAD 13.1.8). A body that fails the shape parse (D-050) is a 400 `invalid_request`.
+  - Codes: `invalid_trigger_type`, `missing_trigger_config`, `unknown_trigger_config`, `invalid_cron`, `dangling_entry`, `duplicate_node_id`, `invalid_node_type`, `missing_required_param`, `unknown_param`, `invalid_param_type`, `invalid_enum_value`, `invalid_output_schema`, `invalid_edge`, `dangling_reference`. Warning: `approval_path_missing`.
+  - Params: a required string param that is empty or only spaces counts as missing, and a number param must be finite and not negative (every catalog number is a count or an amount).
+  - Edges: a node whose catalog entry has branches (`condition`) must have both `on_true` and `on_false` (a node id or `null`) and no `next`. Any other node may not have `on_true` or `on_false`. An absent `next` ends the run, like `null`.
+  - The warning fires for each `requires_approval` node reachable from `entry` along a path that passes no `approval` node. Unreachable nodes get none.
+- **Why:** REQ-003 and the smoke test need a distinct code per problem, and returning all of them lets the console and the NL compiler fix a draft in one pass. 422 is the RFC 9110 status for content that parses but can't be processed, which separates "your definition is wrong" from "your JSON is the wrong shape" (400). The contract allows either (API_CONTRACT "Invalid definition: 400 or 422").
+- **Trade-off:** a client that only checks for 400 must accept 422 too; the smoke test accepts any 4xx.
+
+## D-052 Unknown node params are rejected at publish
+- **Date:** 2026-11-27
+- **Decision:** a key in a node's `params` that the catalog doesn't list for that type fails publish with `unknown_param`. Closes the SAD section 17 row "Unknown keys in node `params`".
+- **Why:** the catalog is closed and the executors read only catalog params, so an unknown key is either a typo (`mesage`, which would otherwise publish and then fail at run time with a missing param) or data that's silently ignored. It's the same mass-assignment rule the strict envelope follows (CODING_STANDARDS section 7). No seed and no smoke definition carries an extra key.
+- **Trade-off:** a definition written for a newer catalog with extra params won't publish here until the engine knows them, which D-049 already requires.
+
+## D-053 Schedule triggers publish but never fire
+- **Date:** 2026-11-27
+- **Decision:** a `schedule` trigger publishes when `cron` is five whitespace-separated fields of digits, names, `*`, `/`, `-` and `,`. Nothing fires it, because schedule triggers are Good To Have and not built; this goes in the README's known limitations. Any other `cron` fails with `invalid_cron`. Closes the SAD section 17 row "Schedule triggers at publish".
+- **Why:** the catalog lists `schedule`, and NL eval cases `nl_002` and `nl_012` expect schedule drafts to pass publish validation, which is the compiler's referee (SAD section 6, `validate`). Field-level range checks would need a cron parser dependency for a trigger that never runs.
+- **Trade-off:** `99 99 * * *` publishes. When schedules are built, the check moves to a real parser.
+
+## D-054 `output_schema` is compiled at publish
+- **Date:** 2026-11-27
+- **Decision:** an `ai` node's `output_schema` is compiled with the same Ajv 2020-12 setup the AI node uses (`createAjv`: `allErrors`, `strictSchema` on, `ajv-formats` added), and a schema that doesn't compile fails publish with `invalid_output_schema` and Ajv's message. `strictSchema` makes an unknown keyword such as `requried` an error. `ajv` 8.20.0 and `ajv-formats` 3.0.1 are installed in `packages/engine` at their SAD section 15 pins. Closes the SAD section 17 row "`output_schema` compile check at publish".
+- **Why:** a schema Ajv can't compile would otherwise publish and fail every run at its first `ai` step. Without `strictSchema` a typo in `required` silently accepts anything, which defeats the enum rule for AI output (engine rule 7).
+- **Trade-off:** authors are trusted while there's one token (SAD section 11). A hostile schema can still be slow to compile or carry a ReDoS `pattern`; that's part of the same author-trust boundary and is revisited with the SSRF allowlist trigger.
