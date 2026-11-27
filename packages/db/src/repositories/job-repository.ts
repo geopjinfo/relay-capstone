@@ -1,7 +1,7 @@
 import { sql, type Kysely } from 'kysely';
 import type { Lease } from '@relay/engine';
 import { RepositoryError } from '../errors.js';
-import type { Database } from '../schema/tables.js';
+import type { Database, JobStateColumn } from '../schema/tables.js';
 import { requireLeasedRow, toSafeInt } from './lease-guard.js';
 
 export type ClaimOutcome = {
@@ -10,6 +10,13 @@ export type ClaimOutcome = {
   /** The run's reclaim count after this claim. */
   readonly reclaimCount: number;
 };
+
+/** The job row as a caller outside the worker sees it, under its row lock. */
+export interface LockedJob {
+  readonly state: JobStateColumn;
+  readonly leaseVersion: number;
+  readonly runAt: Date;
+}
 
 export interface JobRepository {
   /** The queue entry for a new run: `ready` and due now, in the trigger's transaction. */
@@ -27,6 +34,18 @@ export interface JobRepository {
   release(lease: Lease, delayMs: number): Promise<void>;
   /** The run is terminal: the job is `done` for good. */
   finish(lease: Lease): Promise<void>;
+  /** The approval pause: `parked` with its lease cleared; no claim takes it (SAD 9d). */
+  park(lease: Lease): Promise<void>;
+  /**
+   * The api's first statement in decide and cancel: a plain FOR UPDATE, no SKIP LOCKED, so it
+   * waits out a claim in progress and then sees the job's real state (SAD 9h).
+   */
+  lockForUpdate(runId: string): Promise<LockedJob | null>;
+  /**
+   * Approve: a `parked` job goes `ready` and due now, with `lease_version + 1` so no older claim
+   * can write. False when the job isn't parked.
+   */
+  markReady(runId: string): Promise<boolean>;
 }
 
 export function createJobRepository(db: Kysely<Database>): JobRepository {
@@ -47,7 +66,11 @@ export function createJobRepository(db: Kysely<Database>): JobRepository {
     requireLeasedRow(res.numUpdatedRows, lease);
   }
 
-  async function endLease(lease: Lease, state: 'ready' | 'done', delayMs: number): Promise<void> {
+  async function endLease(
+    lease: Lease,
+    state: 'ready' | 'done' | 'parked',
+    delayMs: number,
+  ): Promise<void> {
     const res = await leasedUpdate(lease)
       .set({
         state,
@@ -122,5 +145,37 @@ export function createJobRepository(db: Kysely<Database>): JobRepository {
     heartbeat: renew,
     release: (lease, delayMs) => endLease(lease, 'ready', delayMs),
     finish: (lease) => endLease(lease, 'done', 0),
+    park: (lease) => endLease(lease, 'parked', 0),
+
+    async lockForUpdate(runId) {
+      const row = await db
+        .selectFrom('jobs')
+        .select(['state', 'lease_version', 'run_at'])
+        .where('run_id', '=', runId)
+        .forUpdate()
+        .executeTakeFirst();
+      return row === undefined
+        ? null
+        : {
+            state: row.state,
+            leaseVersion: toSafeInt(row.lease_version, 'jobs.lease_version'),
+            runAt: row.run_at,
+          };
+    },
+
+    async markReady(runId) {
+      const res = await db
+        .updateTable('jobs')
+        .set({
+          state: 'ready',
+          run_at: sql<Date>`now()`,
+          lease_version: sql<string>`lease_version + 1`,
+          updated_at: sql<Date>`now()`,
+        })
+        .where('run_id', '=', runId)
+        .where('state', '=', 'parked')
+        .executeTakeFirst();
+      return Number(res.numUpdatedRows) === 1;
+    },
   };
 }

@@ -1,0 +1,284 @@
+import { LeaseLostError, type Lease } from '@relay/engine';
+import type pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  createDb,
+  createPool,
+  createRepositories,
+  createUnitOfWork,
+  type Repositories,
+  type UnitOfWork,
+} from '@relay/db';
+import {
+  insertQueuedRun,
+  insertWorkflow,
+  readJob,
+  readRun,
+  waitUntilLeaseExpired,
+} from '../../../../../test/harness/builders.js';
+import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
+
+let db: TestDatabase;
+let pool: pg.Pool;
+let uow: UnitOfWork<Repositories>;
+let wf: string;
+let seq = 0;
+
+beforeAll(async () => {
+  db = await createTestDatabase();
+  pool = createPool(
+    {
+      connectionString: db.url,
+      max: 6,
+      applicationName: 'relay-worker:test',
+      statementTimeoutMs: 5_000,
+      idleInTransactionTimeoutMs: 15_000,
+    },
+    { onIdleClientError: () => undefined },
+  );
+  uow = createUnitOfWork(createDb(pool), createRepositories);
+  wf = await insertWorkflow(db.pool);
+});
+afterAll(async () => {
+  await pool.end();
+  await db.drop();
+});
+
+const apr = (): string => `apr_${String(++seq).padStart(6, '0')}`;
+
+async function claim(runId: string, leaseMs = 30_000): Promise<Lease> {
+  const c = await uow.transaction(async (r) => ({
+    ok: true,
+    c: await r.jobs.claimNext('w1', leaseMs),
+  }));
+  if (c.c?.lease.runId !== runId) throw new Error('claimed the wrong run');
+  return c.c.lease;
+}
+
+async function claimedRun(leaseMs?: number): Promise<Lease> {
+  await db.pool.query(
+    `UPDATE jobs SET state = 'done', lease_owner = NULL, lease_expires_at = NULL`,
+  );
+  return claim(await insertQueuedRun(db.pool, { workflowId: wf }), leaseMs);
+}
+
+/** The approval pause, shaped like the step service's checkpoint (SAD 9d). */
+function pause(lease: Lease, stepSeq: number, approvalId = apr()) {
+  return uow.transaction(async (r) => {
+    await r.jobs.fence(lease);
+    await r.steps.write(lease, {
+      stepSeq,
+      nodeId: 'gate',
+      nodeType: 'approval',
+      status: 'waiting',
+      attempt: 1,
+    });
+    await r.approvals.insertPending(lease, {
+      id: approvalId,
+      nodeId: 'gate',
+      stepSeq,
+      message: 'Refund $250?',
+    });
+    await r.runs.advance(lease, { countStep: true, status: 'waiting_approval' });
+    await r.jobs.park(lease);
+    return { ok: true, approvalId };
+  });
+}
+
+/** The api's decision transaction, in the documented lock order (CODING_STANDARDS §9). */
+function decide(approvalId: string, decision: 'approved' | 'rejected', by = 'demo-approver') {
+  return uow.transaction(async (r) => {
+    const runId = await r.approvals.findRunId(approvalId);
+    if (runId === null) return { ok: false, error: 'not_found' as const };
+    const job = await r.jobs.lockForUpdate(runId);
+    if (job?.state !== 'parked') return { ok: false, error: 'already_decided' as const };
+    const decided = await r.approvals.decidePending(approvalId, decision, by);
+    if (decided.kind === 'not_pending') return { ok: false, error: 'already_decided' as const };
+    if (decision === 'approved' && !(await r.jobs.markReady(runId))) {
+      return { ok: false, error: 'not_parked' as const };
+    }
+    return { ok: true, approval: decided.approval };
+  });
+}
+
+describe('approval repository', () => {
+  it('REQ-056: one checkpoint writes the pending approval and waiting step, sets waiting_approval and parks the job', async () => {
+    const lease = await claimedRun();
+    const { approvalId } = await pause(lease, 1);
+    expect(await readRun(db.pool, lease.runId)).toMatchObject({ status: 'waiting_approval' });
+    expect(await readJob(db.pool, lease.runId)).toMatchObject({
+      state: 'parked',
+      leaseOwner: null,
+      leaseLive: false,
+    });
+    const got = await uow.transaction(async (r) => ({
+      ok: true,
+      a: await r.approvals.get(approvalId),
+    }));
+    expect(got.a).toMatchObject({
+      id: approvalId,
+      runId: lease.runId,
+      nodeId: 'gate',
+      stepSeq: 1,
+      message: 'Refund $250?',
+      status: 'pending',
+      decidedBy: null,
+      decidedAt: null,
+    });
+    // A parked job is never claimed, and its lease can't be renewed.
+    const next = await uow.transaction(async (r) => ({
+      ok: true,
+      c: await r.jobs.claimNext('w2', 30_000),
+    }));
+    expect(next.c).toBeNull();
+    await expect(
+      uow.transaction(async (r) => {
+        await r.jobs.heartbeat(lease);
+        return { ok: true };
+      }),
+    ).rejects.toBeInstanceOf(LeaseLostError);
+  });
+
+  it('REQ-056: a worker whose lease was reclaimed inserts no approval', async () => {
+    const stale = await claimedRun(300);
+    await waitUntilLeaseExpired(db.pool, stale.runId);
+    const fresh = await claim(stale.runId);
+    const id = apr();
+    // The new owner's step row exists; the stale holder skips the fence, as a buggy caller would,
+    // so only the insert's own guard stands in the way.
+    await expect(
+      uow.transaction(async (r) => {
+        await r.steps.write(fresh, {
+          stepSeq: 1,
+          nodeId: 'gate',
+          nodeType: 'approval',
+          status: 'waiting',
+          attempt: 1,
+        });
+        await r.approvals.insertPending(stale, { id, nodeId: 'gate', stepSeq: 1, message: 'm' });
+        return { ok: true };
+      }),
+    ).rejects.toBeInstanceOf(LeaseLostError);
+    const { rows } = await db.pool.query('SELECT 1 FROM approvals WHERE id = $1', [id]);
+    expect(rows).toHaveLength(0);
+  });
+
+  it('REQ-016: approve records the decider and time, requeues the job, and a second click finds nothing pending', async () => {
+    const lease = await claimedRun();
+    const { approvalId } = await pause(lease, 1);
+    const before = await readJob(db.pool, lease.runId);
+    const first = await decide(approvalId, 'approved');
+    expect(first).toMatchObject({
+      ok: true,
+      approval: { status: 'approved', decidedBy: 'demo-approver' },
+    });
+    if (!first.ok) throw new Error('expected a decision');
+    expect(first.approval.decidedAt).toBeInstanceOf(Date);
+    // Requeued: ready, due now, and the version moves so no older claim can write.
+    expect(await readJob(db.pool, lease.runId)).toMatchObject({
+      state: 'ready',
+      leaseVersion: before.leaseVersion + 1,
+    });
+    expect(await decide(approvalId, 'rejected')).toEqual({ ok: false, error: 'already_decided' });
+    // The run stays waiting_approval until a worker claims it (SAD 9d).
+    expect(await readRun(db.pool, lease.runId)).toMatchObject({ status: 'waiting_approval' });
+    await claim(lease.runId);
+    expect(await readRun(db.pool, lease.runId)).toMatchObject({ status: 'running' });
+  });
+
+  it('REQ-056: deciding a row that is no longer pending matches 0 rows and says whether the id exists', async () => {
+    const lease = await claimedRun();
+    const { approvalId } = await pause(lease, 1);
+    const r = await uow.transaction(async (repos) => {
+      const once = await repos.approvals.decidePending(approvalId, 'rejected', 'a');
+      const twice = await repos.approvals.decidePending(approvalId, 'approved', 'b');
+      const unknown = await repos.approvals.decidePending('apr_missing', 'approved', 'b');
+      return { ok: false, once: once.kind, twice, unknown };
+    });
+    expect(r).toMatchObject({
+      once: 'decided',
+      twice: { kind: 'not_pending', exists: true },
+      unknown: { kind: 'not_pending', exists: false },
+    });
+  });
+
+  it('REQ-056: concurrent approve and reject queue on the job row and exactly one decides', async () => {
+    const lease = await claimedRun();
+    const { approvalId } = await pause(lease, 1);
+    const results = await Promise.all([
+      decide(approvalId, 'approved'),
+      decide(approvalId, 'rejected'),
+    ]);
+    expect(results.filter((x) => x.ok)).toHaveLength(1);
+    expect(results.filter((x) => !x.ok)).toEqual([{ ok: false, error: 'already_decided' }]);
+    const { rows } = await db.pool.query<{ status: string }>(
+      'SELECT status FROM approvals WHERE id = $1',
+      [approvalId],
+    );
+    expect(['approved', 'rejected']).toContain(rows[0]?.status);
+  });
+
+  it('REQ-043: cancel closes the pending approval, and a decision on it then finds nothing pending', async () => {
+    const lease = await claimedRun();
+    const { approvalId } = await pause(lease, 1);
+    const closed = await uow.transaction(async (r) => {
+      await r.jobs.lockForUpdate(lease.runId);
+      return { ok: true, n: await r.approvals.closePending(lease.runId) };
+    });
+    expect(closed.n).toBe(1);
+    const after = await uow.transaction(async (r) => ({
+      ok: true,
+      a: await r.approvals.get(approvalId),
+      again: await r.approvals.decidePending(approvalId, 'approved', 'x'),
+    }));
+    expect(after.a).toMatchObject({ status: 'closed', decidedBy: null, decidedAt: null });
+    expect(after.again).toEqual({ kind: 'not_pending', exists: true });
+  });
+
+  it('REQ-056: markReady touches only a parked job, never a leased one', async () => {
+    const lease = await claimedRun();
+    const before = await readJob(db.pool, lease.runId);
+    const res = await uow.transaction(async (r) => ({
+      ok: true,
+      moved: await r.jobs.markReady(lease.runId),
+    }));
+    expect(res.moved).toBe(false);
+    expect(await readJob(db.pool, lease.runId)).toEqual(before);
+  });
+
+  it('REQ-017: the gate reads only the most recent approval before the sensitive step', async () => {
+    const lease = await claimedRun();
+    const first = await pause(lease, 1);
+    await decide(first.approvalId, 'approved');
+    const again = await claim(lease.runId);
+    // Loop iteration 2 passes the gate again at step 3; that newer gate is still pending.
+    await uow.transaction(async (r) => {
+      await r.jobs.fence(again);
+      await r.steps.write(again, {
+        stepSeq: 1,
+        nodeId: 'gate',
+        nodeType: 'approval',
+        status: 'succeeded',
+        attempt: 1,
+      });
+      await r.steps.write(again, {
+        stepSeq: 2,
+        nodeId: 'refund',
+        nodeType: 'order_action',
+        status: 'succeeded',
+        attempt: 1,
+      });
+      return { ok: true };
+    });
+    const second = await pause(again, 3);
+    const gates = await uow.transaction(async (r) => ({
+      ok: true,
+      atTwo: await r.approvals.latestGateBefore(lease.runId, 2),
+      atFour: await r.approvals.latestGateBefore(lease.runId, 4),
+      atOne: await r.approvals.latestGateBefore(lease.runId, 1),
+    }));
+    expect(gates.atTwo).toMatchObject({ id: first.approvalId, stepSeq: 1, status: 'approved' });
+    expect(gates.atFour).toMatchObject({ id: second.approvalId, stepSeq: 3, status: 'pending' });
+    expect(gates.atOne).toBeNull();
+  });
+});

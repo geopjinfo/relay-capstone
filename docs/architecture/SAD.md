@@ -2079,7 +2079,7 @@ Not graded. Each has a lean or is waiting on George.
 | Decision | Options | Lean | Decide by | Status | Graded |
 |---|---|---|---|---|---|
 | Migration policy | Forward-only, or allow down migrations | Forward-only (PLAYBOOK section 6) | With `packages/db` | proposed | - |
-| Approval status on cancel | Add `closed`, or reuse `rejected` | `closed` | Cancel work | proposed | - |
+| Approval status on cancel | Add `closed`, or reuse `rejected` | Decided: `closed` | Cancel work | decided ([D-066](../../DECISIONS.md)) | yes |
 | TypeScript version | PROJECT_PROFILE.md says 5.x; the dependency request pins 6.0.3 | Decided: 6.0.3 everywhere; PROJECT_PROFILE.md matches | Before first install | decided ([D-038](../../DECISIONS.md)) | - |
 | `/metrics` exposure | Unauthenticated on an internal port, or behind the Bearer token | Proposal: internal port (section 11) | Worker and api scaffolding | proposed | - |
 | Schedule triggers at publish | Reject, or accept with a five-field cron check and never fire | Decided: accept, document as a limitation (section 6, `validate`); lets `nl_002`/`nl_012` drafts publish | Publish work | decided ([D-053](../../DECISIONS.md)) | - |
