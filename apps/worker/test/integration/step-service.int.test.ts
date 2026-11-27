@@ -10,10 +10,13 @@ import {
   type UnitOfWork,
 } from '@relay/db';
 import {
+  approvalExecutor,
   conditionExecutor,
+  delayExecutor,
   httpRequestExecutor,
   loadCatalog,
   notifyExecutor,
+  orderActionExecutor,
   retryPolicy,
   UpstreamError,
   validateDefinition,
@@ -55,10 +58,9 @@ function fakeClient(): FakeClient {
     respond: (req) =>
       Promise.resolve({
         status: 200,
-        body:
-          req.url.includes('/notify/') || req.url.includes('/chat/') || req.url.includes('/email/')
-            ? { delivered: true, notification_id: `n_${String(client.sent.length)}` }
-            : { ok: true },
+        body: req.url.includes('/orders/')
+          ? { status: 'refunded', reference_id: `ref_${String(client.sent.length)}` }
+          : { delivered: true, notification_id: `n_${String(client.sent.length)}` },
         replayed: false,
       }),
     send(req) {
@@ -89,6 +91,9 @@ function service(retries = 2) {
       notify: notifyExecutor({ client, mockWorldUrl: WORLD }),
       http_request: httpRequestExecutor({ client }),
       condition: conditionExecutor,
+      delay: delayExecutor,
+      approval: approvalExecutor,
+      order_action: orderActionExecutor({ client, mockWorldUrl: WORLD }),
     },
   });
 }
@@ -460,5 +465,99 @@ describe('step service', () => {
     });
     expect(s.steps).toMatchObject([{ status: 'failed', attempt: 2 }]);
     expect(s.job).toMatchObject({ state: 'done' });
+  });
+
+  it('REQ-010: a delay writes resume_at once, parks in the job run_at, and resumes without counting again', async () => {
+    const runId = await trigger(
+      definition([
+        { id: 'wait', type: 'delay', params: { seconds: 20 }, next: 'after' },
+        say('after', 'done'),
+      ]),
+    );
+    await service().runHandler(await claim(runId), ctx());
+    let s = await readState(runId);
+    expect(s.run).toMatchObject({ status: 'running', steps_executed: 1 });
+    expect(s.steps).toMatchObject([{ step_seq: 1, node_id: 'wait', status: 'waiting' }]);
+    expect(s.job).toMatchObject({ state: 'ready', leaseOwner: null });
+    const times = await db.pool.query<{ same: boolean; resume_at: Date }>(
+      `SELECT j.run_at = s.resume_at AS same, s.resume_at
+         FROM jobs j JOIN steps s ON s.run_id = j.run_id WHERE j.run_id = $1`,
+      [runId],
+    );
+    expect(times.rows[0]?.same).toBe(true);
+    expect(await leases.claim()).toBeNull();
+    expect(client.sent).toHaveLength(0);
+
+    // The delay is over.
+    await db.pool.query('UPDATE jobs SET run_at = now() WHERE run_id = $1', [runId]);
+    await service().runHandler(await claim(runId), ctx());
+    s = await readState(runId);
+    expect(s.run).toMatchObject({ status: 'succeeded', steps_executed: 2 });
+    expect(s.steps).toMatchObject([
+      { step_seq: 1, status: 'succeeded', output: {} },
+      { step_seq: 2, node_id: 'after', status: 'succeeded' },
+    ]);
+    const after = await db.pool.query<{ resume_at: Date }>(
+      'SELECT resume_at FROM steps WHERE run_id = $1 AND step_seq = 1',
+      [runId],
+    );
+    expect(after.rows[0]?.resume_at).toEqual(times.rows[0]?.resume_at);
+  });
+
+  it('REQ-056: an approval node pauses in one checkpoint, and approve resumes it into the gated refund', async () => {
+    const runId = await trigger(
+      definition([
+        {
+          id: 'gate',
+          type: 'approval',
+          params: { message: 'Refund {{trigger.body.order_id}}?' },
+          next: 'refund',
+        },
+        {
+          id: 'refund',
+          type: 'order_action',
+          params: { action: 'refund', order_id: '{{trigger.body.order_id}}', amount_usd: 25 },
+        },
+      ]),
+      { order_id: 'o_7' },
+    );
+    await service().runHandler(await claim(runId), ctx());
+    let s = await readState(runId);
+    expect(s.run).toMatchObject({ status: 'waiting_approval', steps_executed: 1 });
+    expect(s.steps).toMatchObject([{ step_seq: 1, node_id: 'gate', status: 'waiting' }]);
+    expect(s.job).toMatchObject({ state: 'parked', leaseOwner: null });
+    const pending = await db.pool.query<{
+      id: string;
+      message: string;
+      step_seq: number;
+      status: string;
+    }>('SELECT id, message, step_seq, status FROM approvals WHERE run_id = $1', [runId]);
+    expect(pending.rows).toMatchObject([
+      { message: 'Refund o_7?', step_seq: 1, status: 'pending' },
+    ]);
+    expect(client.sent).toHaveLength(0);
+
+    // The api's approve, in its lock order (SAD 9d).
+    const approvalId = pending.rows[0]?.id ?? '';
+    await uow.transaction(async (r) => {
+      await r.jobs.lockForUpdate(runId);
+      await r.approvals.decidePending(approvalId, 'approved', 'demo-approver');
+      await r.jobs.markReady(runId);
+      return { ok: true };
+    });
+    await service().runHandler(await claim(runId), ctx());
+    s = await readState(runId);
+    expect(s.run).toMatchObject({ status: 'succeeded', steps_executed: 2 });
+    expect(s.steps).toMatchObject([
+      {
+        step_seq: 1,
+        status: 'succeeded',
+        output: { decision: 'approved', decided_by: 'demo-approver' },
+      },
+      { step_seq: 2, node_id: 'refund', status: 'succeeded', idempotency_key: `${runId}:2` },
+    ]);
+    expect(client.sent.map((r) => [r.url, r.idempotencyKey])).toEqual([
+      [`${WORLD}/orders/o_7/refund`, `${runId}:2`],
+    ]);
   });
 });

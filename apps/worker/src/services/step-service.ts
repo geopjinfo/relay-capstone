@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Repositories, RunError, RunState, StepRecord, UnitOfWork } from '@relay/db';
 import {
   decideRetry,
@@ -5,6 +6,8 @@ import {
   equalJitterMs,
   isNodeType,
   planNextStep,
+  resumeApproval,
+  resumeDelay,
   type Catalog,
   type GateRow,
   type Lease,
@@ -187,10 +190,6 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     attempt: number,
     elapsedMs: number,
   ): Promise<Checkpointed> {
-    if (result.kind === 'wait_until' || result.kind === 'wait_approval') {
-      // TODO(REQ-055, REQ-056): the parking checkpoints land with T-WRK-07 and T-WRK-08.
-      throw new UnsupportedStepResultError(result.kind, planned.stepSeq);
-    }
     const base = {
       stepSeq: planned.stepSeq,
       nodeId: planned.node.id,
@@ -200,6 +199,56 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       resolvedInput: redactInput(planned.input),
       elapsedMs,
     };
+    if (result.kind === 'wait_until') {
+      // The delay parks in the job's run_at; resume_at is written once (REQ-010, SAD 9f).
+      return ctx.exclusive(
+        () =>
+          uow.transaction(async (repos) => {
+            await repos.jobs.fence(lease);
+            const outcome = await repos.steps.write(lease, {
+              ...base,
+              status: 'waiting',
+              resumeAfterMs: result.delayMs,
+            });
+            if (outcome !== 'inserted') {
+              throw new DomainError(
+                'unreachable',
+                `delay step ${String(planned.stepSeq)} parked twice`,
+              );
+            }
+            await repos.runs.advance(lease, { countStep: true });
+            await repos.jobs.release(lease, result.delayMs);
+            return { ok: true, done: true };
+          }),
+        { final: true },
+      );
+    }
+    if (result.kind === 'wait_approval') {
+      // One checkpoint: waiting step, pending approval, run waiting_approval, job parked (SAD 9d).
+      return ctx.exclusive(
+        () =>
+          uow.transaction(async (repos) => {
+            await repos.jobs.fence(lease);
+            const outcome = await repos.steps.write(lease, { ...base, status: 'waiting' });
+            if (outcome !== 'inserted') {
+              throw new DomainError(
+                'unreachable',
+                `approval step ${String(planned.stepSeq)} parked twice`,
+              );
+            }
+            await repos.approvals.insertPending(lease, {
+              id: `apr_${randomUUID()}`,
+              nodeId: planned.node.id,
+              stepSeq: planned.stepSeq,
+              message: result.message,
+            });
+            await repos.runs.advance(lease, { countStep: true, status: 'waiting_approval' });
+            await repos.jobs.park(lease);
+            return { ok: true, done: true };
+          }),
+        { final: true },
+      );
+    }
     if (result.kind === 'succeeded') {
       const finished = result.next === null;
       const write = () =>
@@ -287,6 +336,33 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     return { result, elapsedMs: Math.max(0, now() - started) };
   }
 
+  /** The result of a waiting row whose wait is over (SAD 9b resume table). */
+  async function resumeWaiting(planned: PlannedStep): Promise<StepResult> {
+    if (planned.nodeType === 'delay') return resumeDelay(planned);
+    if (planned.nodeType !== 'approval') {
+      throw new DomainError('unreachable', `a ${planned.nodeType} row can't be waiting`);
+    }
+    const read = await uow.transaction(async (repos) => {
+      const gate = await repos.approvals.latestGateBefore(planned.runId, planned.stepSeq + 1);
+      return { ok: true, gate, row: gate === null ? null : await repos.approvals.get(gate.id) };
+    });
+    if (read.gate === null || read.row === null) {
+      throw new DomainError('unreachable', `approval step ${String(planned.stepSeq)} has no row`);
+    }
+    // Throws unless it's this run's approved row at this step_seq; reject never requeues.
+    return resumeApproval(
+      planned,
+      {
+        approvalId: read.gate.id,
+        runId: read.gate.runId,
+        nodeId: read.gate.nodeId,
+        stepSeq: read.gate.stepSeq,
+        status: read.gate.status,
+      },
+      { decidedBy: read.row.decidedBy ?? '' },
+    );
+  }
+
   /** One planner decision and the checkpoints it needs. */
   async function step(lease: Lease, ctx: RunHandlerContext, p: Progress): Promise<Checkpointed> {
     const outcome = planNextStep({
@@ -313,8 +389,9 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         const { planned } = outcome;
         const open = outcome.kind === 'resume' ? outcome.open : null;
         if (open?.status === 'waiting') {
-          // TODO(REQ-055, REQ-056): waiting rows resume in T-WRK-07 and T-WRK-08.
-          throw new DomainError('unreachable', 'resuming a waiting row lands with T-WRK-07/08');
+          // The job was due (delay) or requeued by approve: the row ends succeeded, uncounted.
+          const result = await resumeWaiting(planned);
+          return commitResult(lease, ctx, p, planned, result, open.attempt, 0);
         }
         // A dispatching row is re-sent as the same attempt; retry_wait starts the next one.
         const attempt =
