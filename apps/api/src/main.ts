@@ -1,16 +1,17 @@
-import { createDb, createPool, pingDatabase } from '@relay/db';
+import { readFileSync } from 'node:fs';
+import { createDb, createPool } from '@relay/db';
+import { loadCatalog } from '@relay/engine';
 import { buildApi } from './app.js';
 import { ConfigError, loadApiConfigFromProcess, type ApiConfig } from './config.js';
-import { createOpsController } from './controllers/ops-controller.js';
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
-import { opsRoutes } from './routes/ops-routes.js';
-import { createReadinessService, type DrainState } from './services/readiness-service.js';
+import type { DrainState } from './services/readiness-service.js';
 import { createShutdown } from './shutdown.js';
+import { wireApi } from './wiring.js';
 
-/** /ready must answer well inside a probe's usual 1 to 5 s timeout. */
-const READY_PING_TIMEOUT_MS = 1_000;
+// Same depth from src/ and dist/, so dev and the built image both find the pack.
+const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.url);
 
 // Composition root (CODING_STANDARDS §10): config -> data sources -> services -> routes.
 function configOrExit(): ApiConfig {
@@ -26,28 +27,18 @@ function configOrExit(): ApiConfig {
 
 const config = configOrExit();
 const logger = createLogger(config.log);
+const catalog = loadCatalog(JSON.parse(readFileSync(CATALOG_URL, 'utf8')));
 const pool = createPool(config.database, {
   onIdleClientError: (err) => {
     logger.warn({ err }, 'idle database client lost');
   },
 });
 const db = createDb(pool);
+const state: DrainState = { draining: false };
 const metrics = createApiMetrics({
   pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
 });
-const state: DrainState = { draining: false };
-
-const readiness = createReadinessService({
-  state,
-  ping: () => pingDatabase(db),
-  timeoutMs: READY_PING_TIMEOUT_MS,
-});
-const app = buildApi(config, {
-  logger,
-  platformRoutes: [],
-  publicRoutes: [opsRoutes(createOpsController(readiness))],
-  metrics,
-});
+const app = buildApi(config, { ...wireApi({ db, catalog, logger, state, metrics }), metrics });
 // Its own listener, before the api's, so a port clash fails the start (SAD 11).
 const metricsServer = await startMetricsServer(metrics.registry, config.metrics, logger);
 

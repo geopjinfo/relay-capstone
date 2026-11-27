@@ -1,0 +1,74 @@
+import type { Kysely } from 'kysely';
+import { createRepositories, createUnitOfWork, pingDatabase, type Database } from '@relay/db';
+import type { Catalog } from '@relay/engine';
+import type { ApiDeps } from './app.js';
+import { createApprovalController } from './controllers/approval-controller.js';
+import { createCancelController } from './controllers/cancel-controller.js';
+import { createOpsController } from './controllers/ops-controller.js';
+import { createTriggerController } from './controllers/trigger-controller.js';
+import { createWorkflowController } from './controllers/workflow-controller.js';
+import type { Logger } from './observability/logger.js';
+import type { ApiMetrics } from './observability/metrics.js';
+import { approvalRoutes } from './routes/approval-routes.js';
+import { cancelRoutes } from './routes/cancel-routes.js';
+import { opsRoutes } from './routes/ops-routes.js';
+import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
+import { workflowRoutes } from './routes/workflow-routes.js';
+import { createApprovalService } from './services/approval-service.js';
+import { createCancelService } from './services/cancel-service.js';
+import { createReadinessService, type DrainState } from './services/readiness-service.js';
+import { createTriggerService } from './services/trigger-service.js';
+import { createWorkflowService } from './services/workflow-service.js';
+
+// exactOptionalPropertyTypes: pass the key only when there's a value.
+function metricsDep(metrics: Pick<ApiMetrics, 'runEnded'> | undefined): {
+  metrics?: Pick<ApiMetrics, 'runEnded'>;
+} {
+  return metrics === undefined ? {} : { metrics };
+}
+
+/** /ready must answer well inside a probe's usual 1 to 5 s timeout. */
+export const READY_PING_TIMEOUT_MS = 1_000;
+
+export interface Wiring {
+  readonly db: Kysely<Database>;
+  readonly catalog: Catalog;
+  readonly logger: Logger;
+  readonly state: DrainState;
+  /** Run-end counts for reject and cancel; absent in tests that don't read them. */
+  readonly metrics?: Pick<ApiMetrics, 'runEnded'>;
+}
+
+/**
+ * Services, controllers and routes over one data source. main.ts and the in-process test
+ * harness (D-018) both build the api through this, so tests run the production wiring.
+ */
+export function wireApi(w: Wiring): ApiDeps {
+  const uow = createUnitOfWork(w.db, createRepositories, {
+    onRollbackError: (err) => {
+      w.logger.warn({ err }, 'rollback failed');
+    },
+    onDeadlockRetry: (err) => {
+      w.logger.warn({ err }, 'deadlock, retrying the transaction once');
+    },
+  });
+  const readiness = createReadinessService({
+    state: w.state,
+    ping: () => pingDatabase(w.db),
+    timeoutMs: READY_PING_TIMEOUT_MS,
+  });
+  const workflows = createWorkflowService({ uow, catalog: w.catalog });
+  const triggers = createTriggerController(createTriggerService({ uow }));
+  return {
+    logger: w.logger,
+    publicRoutes: [opsRoutes(createOpsController(readiness)), webhookRoutes(triggers)],
+    platformRoutes: [
+      workflowRoutes(createWorkflowController(workflows)),
+      manualTriggerRoutes(triggers),
+      approvalRoutes(
+        createApprovalController(createApprovalService({ uow, ...metricsDep(w.metrics) })),
+      ),
+      cancelRoutes(createCancelController(createCancelService({ uow, ...metricsDep(w.metrics) }))),
+    ],
+  };
+}

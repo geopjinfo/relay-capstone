@@ -1,0 +1,106 @@
+import type {
+  ApprovalRepository,
+  JobRepository,
+  RunRepository,
+  RunStatus,
+  StepRepository,
+  UnitOfWork,
+} from '@relay/db';
+import type { Logger } from '../observability/logger.js';
+import { fail, ok, type Result } from './result.js';
+import type { ApiMetrics } from '../observability/metrics.js';
+
+export interface CancelOutcome {
+  readonly runId: string;
+  /** `ended`: the api finished it (200). `requested`: a worker will, at its next checkpoint (202). */
+  readonly kind: 'ended' | 'requested';
+  readonly status: RunStatus;
+  readonly cancelRequestedAt: Date | null;
+}
+
+export interface CancelService {
+  cancel(runId: string, log: Logger): Promise<Result<CancelOutcome>>;
+}
+
+/** Only what cancel touches, so a unit test can fake it (the full set satisfies it). */
+export interface CancelRepositories {
+  readonly jobs: Pick<JobRepository, 'lockForUpdate' | 'endUnleased' | 'makeDueNow'>;
+  readonly runs: Pick<RunRepository, 'load' | 'requestCancel' | 'cancelUnleased'>;
+  readonly steps: Pick<StepRepository, 'hasOpenDispatching' | 'cancelUnleasedWaits'>;
+  readonly approvals: Pick<ApprovalRepository, 'closePending'>;
+}
+
+const TERMINAL: readonly RunStatus[] = ['succeeded', 'failed', 'cancelled'];
+const CANCELLED = { code: 'cancelled', message: 'Cancelled on request' } as const;
+
+class CancelInvariantError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'CancelInvariantError';
+  }
+}
+
+/** POST /runs/{id}/cancel, per the SAD 9h table, in one transaction that locks the job first. */
+export function createCancelService(deps: {
+  readonly uow: UnitOfWork<CancelRepositories>;
+  /** Counts a run this cancel ended, after the commit (D-121). */
+  readonly metrics?: Pick<ApiMetrics, 'runEnded'>;
+}): CancelService {
+  return {
+    cancel: async (runId, log) => {
+      const result = await deps.uow.transaction(async (repos) => {
+        // Plain FOR UPDATE, no SKIP LOCKED: waits out a claim or checkpoint in progress (D-067).
+        const job = await repos.jobs.lockForUpdate(runId);
+        const run = await repos.runs.load(runId);
+        if (job === null || run === null) return fail('not_found', `Run ${runId} not found`);
+        if (TERMINAL.includes(run.status)) {
+          return fail('run_already_terminal', `Run ${runId} is already ${run.status}`);
+        }
+        // Every path records when cancel was asked for; a second request keeps the first time.
+        await repos.runs.requestCancel(runId);
+
+        let kind: CancelOutcome['kind'];
+        if (job.state === 'leased') {
+          // A worker holds it, even with an expired lease: it reads the flag after its fence.
+          kind = 'requested';
+        } else if (job.state === 'ready' && (await repos.steps.hasOpenDispatching(runId))) {
+          // The call may have landed: only a re-send with the stored key may close that row, so
+          // the next claim does it and its result checkpoint ends the run (SAD 9h).
+          if (!(await repos.jobs.makeDueNow(runId))) {
+            throw new CancelInvariantError(`job of run ${runId} changed under its row lock`);
+          }
+          kind = 'requested';
+        } else if (job.state === 'ready' || job.state === 'parked') {
+          await repos.approvals.closePending(runId);
+          if (!(await repos.jobs.endUnleased(runId))) {
+            throw new CancelInvariantError(`job of run ${runId} changed under its row lock`);
+          }
+          await repos.steps.cancelUnleasedWaits(runId, CANCELLED);
+          if (!(await repos.runs.cancelUnleased(runId, CANCELLED))) {
+            throw new CancelInvariantError(`run ${runId} ended under its job's row lock`);
+          }
+          kind = 'ended';
+        } else {
+          // A done job belongs to a terminal run; the run status check above says otherwise.
+          throw new CancelInvariantError(`run ${runId} is ${run.status} but its job is done`);
+        }
+
+        const after = await repos.runs.load(runId);
+        if (after === null) throw new CancelInvariantError(`run ${runId} vanished`);
+        log.info(
+          { run_id: runId, workflow_id: run.workflowId, outcome: kind, job_state: job.state },
+          'run cancel',
+        );
+        return ok({
+          runId,
+          kind,
+          status: after.status,
+          cancelRequestedAt: after.cancelRequestedAt,
+        });
+      });
+      // A flagged leased run is ended, and counted, by the worker that holds it.
+      if (result.ok && result.value.kind === 'ended') deps.metrics?.runEnded('cancelled');
+      return result;
+    },
+  };
+}

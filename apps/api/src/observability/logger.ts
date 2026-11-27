@@ -31,6 +31,8 @@ export const REDACT_PATHS = [
   '*.relayDemoToken',
   'password',
   '*.password',
+  // Postgres puts up to ~30 characters of the offending JSON in an error's `where`.
+  'err.where',
 ];
 
 /**

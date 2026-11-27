@@ -59,6 +59,33 @@ export const REQUEST_TIMEOUT_MS = 15_000;
 /** Below the 8 s drain, so idle keep-alive sockets close well before the drain ends. */
 export const KEEP_ALIVE_TIMEOUT_MS = 5_000;
 
+/** A body that parsed but can't be stored: Postgres text and jsonb refuse U+0000 (22P05, 22021). */
+class NulInBodyError extends Error {
+  constructor() {
+    super('Body contains a NUL (\\u0000) character, which can not be stored');
+    this.name = 'NulInBodyError';
+  }
+}
+
+/** Walks keys and strings with an explicit stack, so a deeply nested body can't overflow it. */
+export function containsNul(value: unknown): boolean {
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    const v = stack.pop();
+    if (typeof v === 'string') {
+      if (v.includes('\u0000')) return true;
+    } else if (Array.isArray(v)) {
+      for (const item of v) stack.push(item);
+    } else if (typeof v === 'object' && v !== null) {
+      for (const [k, item] of Object.entries(v)) {
+        if (k.includes('\u0000')) return true;
+        stack.push(item);
+      }
+    }
+  }
+  return false;
+}
+
 function send(reply: FastifyReply, failure: ServiceFailure): FastifyReply {
   return reply.code(ERROR_STATUS[failure.code]).send(errorBody(failure));
 }
@@ -99,6 +126,9 @@ function handleError(err: FastifyError, req: FastifyRequest, reply: FastifyReply
       message: first === undefined ? 'Request is invalid' : `${first.path}: ${first.message}`,
       details,
     });
+  }
+  if (err instanceof NulInBodyError) {
+    return send(reply, { code: 'invalid_request', message: err.message });
   }
   if (err instanceof DatabaseFailureError) {
     req.log.error({ err }, 'database unavailable');
@@ -167,11 +197,28 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
       done(null, undefined);
       return;
     }
-    // The default parser is callback style; its declared type also allows a Promise.
-    void json(req, text, done);
+    // The default parser is callback style; its declared type also allows a Promise. A NUL
+    // would pass every schema and then fail the insert as a 500, so it is refused here, once,
+    // for every route (definitions, webhook bodies and trigger input alike).
+    void json(req, text, (err, parsed) => {
+      if (err === null && containsNul(parsed)) {
+        done(new NulInBodyError(), undefined);
+        return;
+      }
+      done(err, parsed);
+    });
   });
 
   app.setErrorHandler(handleError);
+  // A %00 in the path or query decodes to U+0000, which Postgres refuses as a 500 (22021).
+  // Checked on the raw URL before routing and auth, so every route, public or not, answers 400.
+  app.addHook('onRequest', (req, reply, done) => {
+    if (/%00/i.test(req.url)) {
+      void send(reply, { code: 'invalid_request', message: 'URL contains a NUL (%00)' });
+      return;
+    }
+    done();
+  });
   app.setNotFoundHandler((req, reply) =>
     send(reply, {
       code: 'not_found',
