@@ -1,5 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ErrorBody, TriggerResponse } from '@relay/contract';
+import { pino } from 'pino';
+import { createRepositories, createUnitOfWork } from '@relay/db';
+import { BODY_LIMIT_BYTES } from '../../../src/app.js';
+import { createTriggerService } from '../../../src/services/trigger-service.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 let h: ApiHarness;
@@ -67,15 +71,94 @@ describe('webhook trigger', () => {
     expect(row.trace_id).toMatch(/^[0-9a-f]{32}$/);
   });
 
-  it('REQ-004: the run keeps the definition it was triggered with', async () => {
-    const res = await hook(EXPENSE, { 'x-relay-secret': SECRET });
-    const { run_id } = TriggerResponse.parse(JSON.parse(res.body));
-    const wf = await h.db
-      .selectFrom('workflows')
-      .select('definition')
-      .where('id', '=', EXPENSE)
-      .executeTakeFirstOrThrow();
-    expect((await runRow(run_id)).definition_snapshot).toEqual(wf.definition);
+  it('REQ-004: the run keeps the definition it was triggered with, through an edit and republish', async () => {
+    const def = {
+      id: 'wf_snap',
+      name: 'Snapshot',
+      trigger: { type: 'manual' },
+      entry: 'hello',
+      limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
+      nodes: [
+        {
+          id: 'hello',
+          type: 'notify',
+          params: { channel: 'chat', to: '#x', message: 'v1' },
+          next: null,
+        },
+      ],
+    };
+    const send = (method: 'POST' | 'PUT', url: string, payload?: unknown) =>
+      h.app.inject({
+        method,
+        url,
+        headers: { ...AUTH, ...JSON_TYPE },
+        ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }),
+      });
+    await send('POST', '/workflows', def);
+    await send('POST', '/workflows/wf_snap/publish');
+    const { run_id } = TriggerResponse.parse(
+      JSON.parse((await manual('wf_snap', { input: {} })).body),
+    );
+    const edited = {
+      ...def,
+      nodes: [{ ...def.nodes[0], params: { channel: 'chat', to: '#x', message: 'v2' } }],
+    };
+    expect((await send('PUT', '/workflows/wf_snap', edited)).statusCode).toBe(200);
+    expect((await send('POST', '/workflows/wf_snap/publish')).statusCode).toBe(200);
+    expect((await runRow(run_id)).definition_snapshot).toEqual(def);
+  });
+
+  it('REQ-005: a failed job insert leaves no run behind (one transaction)', async () => {
+    const uow = createUnitOfWork(h.db, (trx) => {
+      const repos = createRepositories(trx);
+      return {
+        ...repos,
+        jobs: {
+          ...repos.jobs,
+          enqueue: () => Promise.reject(new Error('job insert failed')),
+        },
+      };
+    });
+    const ids: string[] = [];
+    const svc = createTriggerService({
+      uow,
+      runId: () => {
+        const id = `run_atomic_${String(ids.length)}`;
+        ids.push(id);
+        return id;
+      },
+    });
+    await expect(svc.webhook(EXPENSE, SECRET, BODY, pino({ level: 'silent' }))).rejects.toThrow(
+      'job insert failed',
+    );
+    const rows = await h.db.selectFrom('runs').select('id').where('id', 'in', ids).execute();
+    expect(ids).toHaveLength(1);
+    expect(rows).toEqual([]);
+  });
+
+  it('REQ-005: a repeated X-Relay-Secret header never matches', async () => {
+    const res = await h.app.inject({
+      method: 'POST',
+      url: `/hooks/${EXPENSE}`,
+      headers: { ...JSON_TYPE, 'x-relay-secret': [SECRET, SECRET] },
+      payload: JSON.stringify(BODY),
+    });
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('REQ-071: a webhook body over 1 MiB is 413 and makes no run', async () => {
+    const count = async () =>
+      (await h.db.selectFrom('runs').select(h.db.fn.countAll().as('n')).executeTakeFirstOrThrow())
+        .n;
+    const before = await count();
+    const res = await hook(
+      EXPENSE,
+      { 'x-relay-secret': SECRET },
+      { pad: 'x'.repeat(BODY_LIMIT_BYTES) },
+    );
+    expect(res.statusCode).toBe(413);
+    expect(errorOf(res.body).code).toBe('payload_too_large');
+    expect(await count()).toBe(before);
   });
 
   it('REQ-005: the same POST twice makes two runs', async () => {
