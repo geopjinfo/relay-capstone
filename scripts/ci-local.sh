@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The merge gate while the repo has no remote (D-041). Runs the steps of ci.yml's
-# check job on a clean checkout of HEAD, plus the engine coverage floor (D-083), which
-# ci.yml doesn't run yet. ci.yml's gitleaks job isn't run here.
+# check job on a clean checkout of HEAD, the engine coverage floor (D-083) included, through
+# the same package.json script. ci.yml's gitleaks job isn't run here.
 # Usage: scripts/ci-local.sh [base-branch]   (default base: main)
 set -euo pipefail
 repo=$(git rev-parse --show-toplevel)
