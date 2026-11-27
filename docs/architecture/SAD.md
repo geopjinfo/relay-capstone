@@ -967,7 +967,7 @@ WHERE run_id = $1 AND step_seq < $2 AND node_type = ANY($3);
 
 One approval covers one sensitive step (D-081). A loop that runs the sensitive node again without passing back through an approval node is refused at the second run, because the last sensitive step now sits after the gate.
 
-So in a loop that passes the gate on every iteration, iteration 1's approval doesn't cover the sensitive node in iteration 3: iteration 3 passed a newer gate, and that one has to be approved. In a loop that skips the gate, the second sensitive step is refused with `approval_required`. The UNIQUE `(run_id, step_seq)` index serves the query. The catalog's wording is looser (an approval "satisfies requires_approval checks for the rest of the run"); the project rule is stricter on purpose, because the looser rule lets one human decision authorise every later refund in a looping run. All four seeds behave the same under both rules. The rule is D-021.
+So in a loop that passes the gate on every iteration, iteration 1's approval doesn't cover the sensitive node in iteration 3: iteration 3 passed a newer gate, and that one has to be approved. In a loop that skips the gate, the second sensitive step is refused with `approval_required`. The UNIQUE `(run_id, step_seq)` index serves the query. The catalog's wording is looser (an approval "satisfies requires_approval checks for the rest of the run"); the project rule is stricter on purpose, because the looser rule lets one human decision authorise every later refund in a looping run. All four seeds behave the same under both rules. The rule is D-021, amended by D-081 so one approval covers one sensitive step.
 
 ### 9e. AI node with schema check and one repair
 

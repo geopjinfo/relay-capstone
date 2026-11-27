@@ -15,7 +15,7 @@ export interface GateRow {
 export interface GateCheck {
   readonly runId: string;
   readonly stepSeq: number;
-  /** StepRepository.latestSensitiveStepBefore(runId, S): step_seq of the last requires_approval row before S, or null. */
+  /** StepRepository.latestSensitiveStepBefore(runId, S, sensitiveNodeTypes(catalog)): step_seq of the last requires_approval row before S, or null. */
   readonly lastSensitiveStepSeq: number | null;
 }
 
