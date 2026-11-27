@@ -46,7 +46,7 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 | 3, scenario 1 at `fail_rate: 0.3` | 2,400, all 202 | 6.8 / 9.6 / 18.5 | 2,397 succeeded, 3 failed | 250 / 484 / 503 | 159.1 s, retries included |
 | 4, trace reads during scenario 1's triggers | 2,135 reads of a finished 50-step run, all 200 | Trace read 5.6 / 8.2 / 12.1; background triggers 6.5 / 9.6 / 14.1 | 2,400 background runs succeeded | n/a | n/a |
 
-  - In scenario 3 the script lists the three failed runs: each ended `upstream_http` after 6 attempts, as D-012 allows. `duplication_check.py` found 2,397 executed, 0 duplicates and 0 replays, and exited 0. A first run on the commit before the script fixes gave 2 failures out of 2,400.
+  - In scenario 3 the script lists the three failed runs: each ended `upstream_http` after 6 attempts, as D-012 allows. `duplication_check.py` found 2,397 executed, 0 duplicates and 0 replays, and exited 0. A first run on the commit before the script fixes gave 2 failures out of 2,400. The raw JSON summaries of these runs are kept with the project files, outside the repo.
 - **Against target:** all met.
   - Trigger p99: 19.6 ms against 150 ms.
   - Schedule-to-start p95: 482 ms against 2 s. It's set by the 500 ms poll.

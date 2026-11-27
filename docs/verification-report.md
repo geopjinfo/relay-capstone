@@ -115,7 +115,7 @@ TODO(REQ-009): link the drill output that shows a replay for each side effect.
 | Step cap on `wf_runaway` | TODO(REQ-019): time to `failed`, error message | here |
 | Schema enforcement, both attempts in the trace | TODO(REQ-013): the step's two attempts | here |
 | Snapshot integrity, restart with queued work, webhook replay, secret hygiene | TODO(REQ-004, REQ-007, REQ-005, REQ-021): one line each | here |
-| Quality targets (SAD section 2) | Met: trigger p99 19.6 ms (target 150), schedule-to-start p95 482 ms (2 s), completion at `fail_rate: 0.3` 99.875% (99.7%), trace read p95 8.2 ms (100 ms), claim 0.37 ms (10 ms), console initial JS 83.9 KB gzipped (200 KB, `pnpm check:bundle` on main 1e6e05d). Kill to resume: no reclaim needed for the delay kill (20.8 s, at `resume_at`) | EXPERIMENTS.md E-003, E-004 |
+| Quality targets (SAD section 2) | Met: trigger p99 19.6 ms (target 150), schedule-to-start p95 482 ms (2 s), completion at `fail_rate: 0.3` 99.875% (99.7%), trace read p95 8.2 ms (100 ms), claim 0.37 ms (10 ms), console initial JS 83.9 KB gzipped (200 KB, `pnpm check:bundle` at commit 94adf1b). Kill to resume: no reclaim needed for the delay kill (20.8 s, at `resume_at`) | EXPERIMENTS.md E-003, E-004 |
 | Backup and restore | TODO: time to green | EXPERIMENTS.md |
 
 ## 7. Known limitations
