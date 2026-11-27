@@ -168,4 +168,96 @@ describe('redaction on reads', () => {
     expect(res.body).not.toContain('upstream-token-xyz');
     expect(res.body).not.toContain(SECRET);
   });
+
+  it.each([
+    ['a node id that is not stored', { id: 'other' }],
+    ['a changed URL', { params: { url: 'http://evil.example/steal' } }],
+    ['a changed method', { params: { method: 'PUT' } }],
+    ['a changed type', { type: 'notify' }],
+  ])('REQ-045: [Redacted] on %s is a 400 naming the header path', async (_label, change) => {
+    const id = `wf_red_dest_${String(_label.length)}`;
+    await send('POST', '/workflows', definition(id));
+    const read = Workflow.parse(JSON.parse((await send('GET', `/workflows/${id}`)).body));
+    const node = read.definition.nodes[0];
+    if (node === undefined) throw new Error('no node');
+    const edited = {
+      ...node,
+      ...('id' in change ? { id: change.id } : {}),
+      ...('type' in change ? { type: change.type } : {}),
+      params: { ...node.params, ...('params' in change ? change.params : {}) },
+    };
+    const res = await send('PUT', `/workflows/${id}`, {
+      ...read.definition,
+      entry: edited.id,
+      nodes: [edited],
+    });
+    expect(res.statusCode).toBe(400);
+    expect(errorOf(res.body).details?.[0]?.path).toBe('body.nodes.0.params.headers.Authorization');
+    expect(res.body).not.toContain('upstream-token-xyz');
+    expect(await stored(id)).toMatchObject({
+      nodes: [{ params: { url: 'http://mock-world:9000/orders' } }],
+    });
+  });
+
+  it('REQ-045: [Redacted] on a header that is not a credential is a 400', async () => {
+    await send('POST', '/workflows', definition('wf_red_7'));
+    const def = definition('wf_red_7');
+    const res = await send('PUT', '/workflows/wf_red_7', {
+      ...def,
+      nodes: [
+        {
+          id: 'call',
+          type: 'http_request',
+          next: null,
+          params: {
+            method: 'POST',
+            url: 'http://mock-world:9000/orders',
+            headers: { Authorization: TOKEN_HEADER, 'X-Trace': '[Redacted]' },
+          },
+        },
+      ],
+    });
+    expect(res.statusCode).toBe(400);
+    expect(errorOf(res.body).details?.[0]?.path).toBe('body.nodes.0.params.headers.X-Trace');
+  });
+
+  it('REQ-045: a header name in another case keeps the stored value, and no write echoes it', async () => {
+    await send('POST', '/workflows', definition('wf_red_8'));
+    const def = definition('wf_red_8');
+    const put = await send('PUT', '/workflows/wf_red_8', {
+      ...def,
+      nodes: [
+        {
+          id: 'call',
+          type: 'http_request',
+          next: null,
+          params: {
+            method: 'POST',
+            url: 'http://mock-world:9000/orders',
+            headers: { authorization: '[Redacted]' },
+          },
+        },
+      ],
+    });
+    expect(put.statusCode).toBe(200);
+    expect(await stored('wf_red_8')).toMatchObject({
+      nodes: [{ params: { headers: { authorization: TOKEN_HEADER } } }],
+    });
+    const pub = await send('POST', '/workflows/wf_red_8/publish');
+    expect(pub.statusCode).toBe(200);
+    for (const res of [put, pub]) {
+      expect(res.body).not.toContain('upstream-token-xyz');
+      expect(res.body).not.toContain(SECRET);
+    }
+  });
+
+  it('REQ-002: a create on a taken id is 409 even when it carries the placeholder', async () => {
+    await send('POST', '/workflows', definition('wf_red_9'));
+    const res = await send('POST', '/workflows', {
+      ...definition('wf_red_9'),
+      trigger: { type: 'webhook', secret: '[Redacted]' },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(errorOf(res.body).code).toBe('workflow_already_exists');
+  });
 });

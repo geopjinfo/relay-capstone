@@ -37,7 +37,8 @@ describe('run trace', () => {
   it('REQ-022: a queued run shows its status, input, limits and the redacted snapshot, no steps', async () => {
     const runId = await webhookRun();
     const res = await h.app.inject({ method: 'GET', url: `/runs/${runId}`, headers: AUTH });
-    const run = await trace(runId);
+    expect(res.statusCode).toBe(200);
+    const run = Run.parse(JSON.parse(res.body));
     expect(run).toMatchObject({
       run_id: runId,
       workflow_id: 'wf_expense_approval',
@@ -105,7 +106,10 @@ describe('run trace', () => {
       idempotencyKey: `${runId}:3`,
       nextAttemptAfterMs: 30_000,
       error: { code: 'upstream_http', message: '503 from mock world', status: 503, body: { e: 1 } },
-      attempts: [{ kind: 'http_call', status: 503, replayed: false, errorCode: 'upstream_http' }],
+      attempts: [
+        { kind: 'http_call', status: 503, replayed: false, errorCode: 'upstream_http' },
+        { kind: 'http_call', status: 503, replayed: true, errorCode: 'upstream_http' },
+      ],
     });
     const run = await trace(runId);
     expect(run.status).toBe('running');
@@ -146,7 +150,10 @@ describe('run trace', () => {
     expect(notify).toMatchObject({
       idempotency_key: `${runId}:3`,
       error: { code: 'upstream_http', message: '503 from mock world', status: 503, body: { e: 1 } },
-      attempts: [{ kind: 'http_call', status: 503, replayed: false, error_code: 'upstream_http' }],
+      attempts: [
+        { kind: 'http_call', status: 503, replayed: false, error_code: 'upstream_http' },
+        { kind: 'http_call', status: 503, replayed: true, error_code: 'upstream_http' },
+      ],
       finished_at: null,
     });
     expect(notify?.next_attempt_at).not.toBeNull();

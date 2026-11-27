@@ -150,4 +150,36 @@ describe('workflow repository', () => {
     );
     expect(await run((r) => r.workflows.get(def.id))).toMatchObject({ definition: def });
   });
+
+  it('REQ-045: getForUpdate holds the row, so a second edit waits for the first to commit (D-132)', async () => {
+    const def = definition();
+    await run((r) => r.workflows.create(def));
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked = (): void => undefined;
+    const holding = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const first = run(async (r) => {
+      await r.workflows.getForUpdate(def.id);
+      locked();
+      await gate;
+      return r.workflows.update(def.id, { ...def, name: 'First' });
+    });
+    await holding;
+    let secondRead: string | undefined;
+    const second = run(async (r) => {
+      secondRead = (await r.workflows.getForUpdate(def.id))?.name;
+      return secondRead;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(secondRead).toBeUndefined();
+    release();
+    await first;
+    expect(await second).toBe('First');
+    expect(await run((r) => r.workflows.getForUpdate('wf_missing'))).toBeNull();
+  });
 });
+

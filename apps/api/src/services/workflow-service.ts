@@ -29,9 +29,13 @@ export interface WorkflowService {
 }
 
 const notFound = (id: string) => fail('not_found', `Workflow ${id} not found`);
-const placeholder = (path: string) =>
-  fail('invalid_request', `${path} is the redaction placeholder with no stored value behind it`, [
-    { code: 'invalid_request', path, message: 'send the real value' },
+const placeholder = (path: string, reason: string) =>
+  fail('invalid_request', `${path} is the redaction placeholder: ${reason}`, [
+    {
+      code: 'invalid_request',
+      path,
+      message: `[Redacted] here keeps a stored value only; ${reason}`,
+    },
   ]);
 
 export function createWorkflowService(deps: {
@@ -50,8 +54,12 @@ export function createWorkflowService(deps: {
 
     create: (definition, log) =>
       uow.transaction(async (repos) => {
+        // A taken id is a 409 whatever the body holds.
+        if ((await repos.workflows.get(definition.id)) !== null) {
+          return fail('workflow_already_exists', `Workflow ${definition.id} already exists`);
+        }
         const restored = restoreRedacted(definition, null);
-        if (!restored.ok) return placeholder(restored.path);
+        if (!restored.ok) return placeholder(restored.path, restored.reason);
         const res = await repos.workflows.create(restored.definition);
         if (res.kind === 'duplicate') {
           return fail('workflow_already_exists', `Workflow ${definition.id} already exists`);
@@ -69,10 +77,12 @@ export function createWorkflowService(deps: {
       }
       return uow.transaction(async (repos) => {
         // A definition read back from a GET keeps its stored secrets where it says [Redacted].
-        const stored = await repos.workflows.get(id);
+        // Locked, so a concurrent rotation can't land between this read and the write and then
+        // be overwritten with the old secret this request kept.
+        const stored = await repos.workflows.getForUpdate(id);
         if (stored === null) return notFound(id);
         const restored = restoreRedacted(definition, stored.definition);
-        if (!restored.ok) return placeholder(restored.path);
+        if (!restored.ok) return placeholder(restored.path, restored.reason);
         const res = await repos.workflows.update(id, restored.definition);
         if (res.kind === 'not_found') return notFound(id);
         log.info({ workflow_id: id }, 'workflow updated');

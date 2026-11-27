@@ -33,6 +33,8 @@ export interface WorkflowRepository {
   /** Seeds only: inserts as published unless the id exists, so an API edit survives (D-026). */
   insertPublishedIfAbsent(definition: WorkflowDefinition): Promise<boolean>;
   get(id: string): Promise<WorkflowRecord | null>;
+  /** `get` with the row locked FOR UPDATE: an api edit that reads stored values before it writes. */
+  getForUpdate(id: string): Promise<WorkflowRecord | null>;
   /** Every workflow, newest first. */
   list(): Promise<readonly WorkflowRecord[]>;
   /** Replaces the definition; a published workflow moves back to draft (D-024). */
@@ -119,6 +121,16 @@ export function createWorkflowRepository(db: Kysely<Database>): WorkflowReposito
         .selectFrom('workflows')
         .select(COLUMNS)
         .where('id', '=', id)
+        .executeTakeFirst();
+      return row === undefined ? null : toWorkflow(row);
+    },
+
+    async getForUpdate(id) {
+      const row = await db
+        .selectFrom('workflows')
+        .select(COLUMNS)
+        .where('id', '=', id)
+        .forUpdate()
         .executeTakeFirst();
       return row === undefined ? null : toWorkflow(row);
     },

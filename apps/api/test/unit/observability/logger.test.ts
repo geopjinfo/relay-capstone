@@ -1,9 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { Writable } from 'node:stream';
-import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { REDACT_PATHS, REDACTED } from '../../../src/observability/logger.js';
+import { createLogger, REDACTED } from '../../../src/observability/logger.js';
 
 const seeds: unknown = JSON.parse(
   readFileSync(new URL('../../../../../pack/data/seed_workflows.json', import.meta.url), 'utf8'),
@@ -19,7 +18,7 @@ function capture() {
     },
   });
   return {
-    log: pino({ level: 'debug', redact: { paths: REDACT_PATHS, censor: REDACTED } }, out),
+    log: createLogger({ level: 'debug' }, out),
     lines,
   };
 }
@@ -45,5 +44,20 @@ describe('api logger redaction', () => {
     for (const s of secrets) expect(text).not.toContain(s);
     expect(text).not.toContain('Bearer t');
     expect(text).toContain(REDACTED);
+  });
+
+  it('REQ-021: headers of an http node are redacted when a definition is logged', () => {
+    const { log, lines } = capture();
+    const definition = {
+      nodes: [
+        { id: 'call', params: { url: 'http://x', headers: { Authorization: 'Bearer up-9' } } },
+      ],
+    };
+    log.debug(definition, 'top level');
+    log.debug({ definition }, 'one level');
+    log.debug({ run: { definition } }, 'two levels');
+    const text = lines.join('');
+    expect(text).not.toContain('up-9');
+    expect(text).toContain('http://x');
   });
 });
