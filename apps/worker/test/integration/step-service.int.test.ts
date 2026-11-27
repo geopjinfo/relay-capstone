@@ -306,8 +306,20 @@ describe('step service', () => {
 
     const fresh = client;
     client = fakeClient();
+    // The receiver kept the first send's answer, so the re-send is a replay (REQ-051).
+    client.respond = (req) =>
+      Promise.resolve({
+        status: 200,
+        body: { delivered: true, notification_id: 'n_1' },
+        replayed: req.idempotencyKey === `${runId}:1`,
+      });
     await service().runHandler(await claim(runId), ctx());
     const s = await readState(runId);
+    const first = await db.pool.query<{ attempts: unknown }>(
+      'SELECT attempts FROM steps WHERE run_id = $1 AND step_seq = 1',
+      [runId],
+    );
+    expect(first.rows[0]?.attempts).toEqual([{ kind: 'http_call', status: 200, replayed: true }]);
     expect(client.sent.map((r) => r.idempotencyKey)).toEqual([`${runId}:1`, `${runId}:2`]);
     expect(fresh.sent).toHaveLength(1);
     expect(s.run).toMatchObject({ status: 'succeeded', steps_executed: 2 });
@@ -481,7 +493,7 @@ describe('step service', () => {
     let calls = 0;
     client.respond = () => {
       calls += 1;
-      // The first call landed but its answer was lost; the re-send is answered from the cache.
+      // A 503 retries; the receiver answers the retry from its cache, as after a lost reply.
       return calls === 1
         ? Promise.reject(new UpstreamError('upstream_http', 'transient', '503', { status: 503 }))
         : Promise.resolve({
