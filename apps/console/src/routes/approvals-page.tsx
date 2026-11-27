@@ -79,7 +79,7 @@ function outcomeText(outcome: DecisionOutcome): string | null {
         : `Approved ${outcome.approvalId}. The run is now ${outcome.response.run_status}.`;
     }
     case 'already_decided':
-      return `${outcome.approvalId} was already decided by someone else.`;
+      return `${outcome.approvalId} was already decided.`;
     case 'failed':
       return null;
   }
@@ -120,7 +120,8 @@ export function ApprovalsPage(): JSX.Element {
     if (o.kind === 'already_decided' && ownDecisions.current.has(o.approvalId)) return;
     if (o.kind === 'decided') ownDecisions.current.add(o.approvalId);
     setOutcome(o);
-    if (o.kind === 'failed') return;
+    // A failure only moves focus if its refetch drops the row (a timeout after the api committed);
+    // otherwise the row gives focus back to its own button.
     tokens.current += 1;
     setFocusTarget({ id: o.approvalId, index, token: tokens.current });
   };
