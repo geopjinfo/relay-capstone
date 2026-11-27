@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type {
   JobRepository,
   RunRepository,
@@ -9,6 +9,7 @@ import type {
 } from '@relay/db';
 import { secretEquals } from '../lib/secret-compare.js';
 import type { Logger } from '../observability/logger.js';
+import { startRunTrace, type RunTrace } from '../observability/tracing.js';
 import { fail, ok, type Result, type ServiceFailure } from './result.js';
 
 export interface QueuedRun {
@@ -33,8 +34,6 @@ export interface TriggerService {
 
 /** `run_` + a random UUID, so an id never repeats, even after a wipe (SAD 7, 9c). */
 export const newRunId = (): string => `run_${randomUUID()}`;
-/** A W3C trace id, generated even with tracing off so every log line of the run shares it (SAD 12). */
-export const newTraceId = (): string => randomBytes(16).toString('hex');
 
 // One message for both, so the hooks route doesn't tell an unknown id from a manual workflow.
 const noWebhook = (id: string): ServiceFailure => ({
@@ -69,13 +68,23 @@ export interface TriggerRepositories {
   readonly jobs: Pick<JobRepository, 'enqueue'>;
 }
 
+/** Ends the span once the attempt settles, committed or not. */
+async function within<T>(trace: RunTrace, fn: (t: RunTrace) => Promise<T>): Promise<T> {
+  try {
+    return await fn(trace);
+  } finally {
+    trace.end();
+  }
+}
+
 export function createTriggerService(deps: {
   readonly uow: UnitOfWork<TriggerRepositories>;
   readonly runId?: () => string;
-  readonly traceId?: () => string;
+  /** Opens the run's run.trigger span; with tracing off, a random trace id and no traceparent. */
+  readonly runTrace?: (workflowId: string) => RunTrace;
 }): TriggerService {
   const runId = deps.runId ?? newRunId;
-  const traceId = deps.traceId ?? newTraceId;
+  const runTrace = deps.runTrace ?? startRunTrace;
 
   /** One transaction: read the workflow, check it, insert the run and its job (SAD 9a). */
   const attempt = (
@@ -85,38 +94,44 @@ export function createTriggerService(deps: {
     check: (wf: WorkflowRecord | null) => ServiceFailure | null,
     log: Logger,
   ): Promise<Result<QueuedRun>> =>
-    deps.uow.transaction(async (repos) => {
-      const wf = await repos.workflows.get(workflowId);
-      const refused = check(wf);
-      if (refused !== null) return { ok: false, error: refused };
-      if (wf === null) return fail('not_found', `Workflow ${workflowId} not found`);
-      if (wf.status !== 'published') {
-        return fail('workflow_not_published', `Workflow ${workflowId} is not published`);
-      }
-      const id = runId();
-      const trace = traceId();
-      const created = await repos.runs.createQueued({
-        runId: id,
-        workflowId,
-        snapshot: wf.definition,
-        triggerType,
-        input,
-        traceId: trace,
-        traceParent: null,
-      });
-      if (created.kind === 'not_published') {
-        return fail('workflow_not_published', `Workflow ${workflowId} is not published`);
-      }
-      if (created.kind === 'changed') {
-        return fail('workflow_changed', `Workflow ${workflowId} changed while triggering`);
-      }
-      await repos.jobs.enqueue(id);
-      log.info(
-        { workflow_id: workflowId, run_id: id, trace_id: trace, trigger_type: triggerType },
-        'run queued',
-      );
-      return ok({ runId: id });
-    });
+    within(runTrace(workflowId), (trace) =>
+      deps.uow.transaction(async (repos) => {
+        const wf = await repos.workflows.get(workflowId);
+        const refused = check(wf);
+        if (refused !== null) return { ok: false, error: refused };
+        if (wf === null) return fail('not_found', `Workflow ${workflowId} not found`);
+        if (wf.status !== 'published') {
+          return fail('workflow_not_published', `Workflow ${workflowId} is not published`);
+        }
+        const id = runId();
+        const created = await repos.runs.createQueued({
+          runId: id,
+          workflowId,
+          snapshot: wf.definition,
+          triggerType,
+          input,
+          traceId: trace.traceId,
+          traceParent: trace.traceParent,
+        });
+        if (created.kind === 'not_published') {
+          return fail('workflow_not_published', `Workflow ${workflowId} is not published`);
+        }
+        if (created.kind === 'changed') {
+          return fail('workflow_changed', `Workflow ${workflowId} changed while triggering`);
+        }
+        await repos.jobs.enqueue(id);
+        log.info(
+          {
+            workflow_id: workflowId,
+            run_id: id,
+            trace_id: trace.traceId,
+            trigger_type: triggerType,
+          },
+          'run queued',
+        );
+        return ok({ runId: id });
+      }),
+    );
 
   /**
    * A publish or edit between our read and the insert makes `changed`; one fresh read settles

@@ -30,6 +30,7 @@ import {
 } from '@relay/engine';
 import { withLogFields } from '../observability/log-context.js';
 import type { WorkerMetrics } from '../observability/metrics.js';
+import { annotateAttempt, inAttemptSpan, inClaimSpan } from '../observability/tracing.js';
 import type { RunHandler, RunHandlerContext } from '../runner/run-handler.js';
 import { redactInput } from './redact-input.js';
 
@@ -502,6 +503,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     } else {
       runEnded(ctx, 'failed', result.error.code);
     }
+    annotateAttempt(result, res.cancelled);
     recordMetrics(deps.metrics, planned.nodeType, result, elapsedMs, {
       retried: retryDelayMs !== null && !res.cancelled,
     });
@@ -602,7 +604,9 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         const attempt =
           open === null ? 1 : open.status === 'retry_wait' ? open.attempt + 1 : open.attempt;
         return withLogFields({ step_seq: planned.stepSeq }, () =>
-          attemptStep(lease, stepContext(ctx, planned, attempt), p, planned, open, attempt),
+          inAttemptSpan({ nodeType: planned.nodeType, stepSeq: planned.stepSeq, attempt }, () =>
+            attemptStep(lease, stepContext(ctx, planned, attempt), p, planned, open, attempt),
+          ),
         );
       }
     }
@@ -645,7 +649,14 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       ...(progress.run.traceId === null ? {} : { trace_id: progress.run.traceId }),
     };
     const ctx = { ...claimCtx, log: claimCtx.log.child(run) };
-    await withLogFields(run, () => drive(lease, ctx, progress));
+    await inClaimSpan(
+      {
+        runId: progress.run.id,
+        workflowId: progress.run.workflowId,
+        traceParent: progress.run.traceParent,
+      },
+      () => withLogFields(run, () => drive(lease, ctx, progress)),
+    );
   };
 
   async function drive(lease: Lease, ctx: RunHandlerContext, progress: Progress): Promise<void> {
