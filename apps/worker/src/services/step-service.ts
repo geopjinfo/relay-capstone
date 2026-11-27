@@ -46,17 +46,6 @@ export interface StepServiceDeps {
   readonly random?: () => number;
 }
 
-/** A step result the worker can't checkpoint yet; the runner treats it as a bug (SAD 9g). */
-export class UnsupportedStepResultError extends Error {
-  override readonly name = 'UnsupportedStepResultError';
-  constructor(
-    readonly kind: StepResult['kind'],
-    stepSeq: number,
-  ) {
-    super(`step ${String(stepSeq)} returned ${kind}, which this worker can't checkpoint`);
-  }
-}
-
 /** What the worker holds in memory between checkpoints; rebuilt from the database on every claim. */
 interface Progress {
   readonly run: RunState;
@@ -66,8 +55,21 @@ interface Progress {
   readonly outputs: Record<string, { readonly output: unknown }>;
 }
 
-/** Was the run ended (or its job handed back) by this checkpoint? Then the loop stops. */
-type Checkpointed = { readonly done: boolean };
+/**
+ * Was the run ended (or its job handed back) by this checkpoint? Then the loop stops.
+ * `aborted`: nothing was committed because the run's signal fired (drain, lost lease).
+ */
+type Checkpointed = { readonly done: boolean; readonly aborted?: true };
+
+/** How a run-ending checkpoint ends the run when no cancel overrides it. */
+interface RunEnding {
+  readonly status: 'succeeded' | 'failed';
+  readonly error: RunError | null;
+  /** The refused node on a cap refusal (SAD 9g); null otherwise. */
+  readonly currentNodeId: string | null;
+  /** False on a snapshot mismatch: its open row may have been sent, so it never goes cancelled. */
+  readonly honourCancel: boolean;
+}
 
 const CANCELLED = { code: 'cancelled', message: 'run cancelled' } as const satisfies RunError;
 
@@ -273,28 +275,49 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
   }
 
   /** Ends the run in one final checkpoint: open row closed, run terminal, job done. */
-  function endRun(
-    lease: Lease,
-    ctx: RunHandlerContext,
-    status: 'succeeded' | 'failed',
-    error: RunError | null,
-  ): Promise<Checkpointed> {
+  function endRun(lease: Lease, ctx: RunHandlerContext, end: RunEnding): Promise<Checkpointed> {
     return ctx.exclusive(
       () =>
         uow.transaction(async (repos) => {
           await repos.jobs.fence(lease);
-          if (await repos.runs.cancelRequested(lease)) {
+          if (end.honourCancel && (await repos.runs.cancelRequested(lease))) {
             await endCancelled(repos, lease, false);
             return { ok: true, done: true };
           }
-          if (status === 'failed' && error !== null) {
+          if (end.status === 'failed' && end.error !== null) {
             await repos.steps.closeOpen(lease, 'failed', {
-              code: error.code,
-              message: error.message,
+              code: end.error.code,
+              message: end.error.message,
             });
           }
-          await repos.runs.advance(lease, { status, error, currentNodeId: null });
+          await repos.runs.advance(lease, {
+            status: end.status,
+            error: end.error,
+            currentNodeId: end.currentNodeId,
+          });
           await repos.jobs.finish(lease);
+          return { ok: true, done: true };
+        }),
+      { final: true },
+    );
+  }
+
+  /** A cancel seen before a node with no dispatching checkpoint: the node never runs (SAD 9h). */
+  async function cancelBeforeExecute(
+    lease: Lease,
+    ctx: RunHandlerContext,
+  ): Promise<Checkpointed | null> {
+    // A plain read first, so the common case costs no fence; the checkpoint reads it again.
+    const read = await uow.transaction(async (repos) => ({
+      ok: true,
+      requested: await repos.runs.cancelRequested(lease),
+    }));
+    if (!read.requested) return null;
+    return ctx.exclusive(
+      () =>
+        uow.transaction(async (repos) => {
+          await repos.jobs.fence(lease);
+          await endCancelled(repos, lease, false);
           return { ok: true, done: true };
         }),
       { final: true },
@@ -448,7 +471,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         stepSeq: read.gate.stepSeq,
         status: read.gate.status,
       },
-      { decidedBy: read.row.decidedBy ?? '' },
+      { decidedBy: decidedByOf(read.row.decidedBy, planned.stepSeq) },
     );
   }
 
@@ -467,12 +490,27 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     });
     switch (outcome.kind) {
       case 'finished':
-        return endRun(lease, ctx, 'succeeded', null);
+        return endRun(lease, ctx, {
+          status: 'succeeded',
+          error: null,
+          currentNodeId: null,
+          honourCancel: true,
+        });
       case 'cap_exceeded':
         // A cap refusal allocates no step_seq and writes no row (D-057).
-        return endRun(lease, ctx, 'failed', toRunError(outcome.error, outcome.nodeId));
+        return endRun(lease, ctx, {
+          status: 'failed',
+          error: toRunError(outcome.error, outcome.nodeId),
+          currentNodeId: outcome.nodeId,
+          honourCancel: true,
+        });
       case 'snapshot_mismatch':
-        return endRun(lease, ctx, 'failed', toRunError(outcome.error, p.openStep?.nodeId));
+        return endRun(lease, ctx, {
+          status: 'failed',
+          error: toRunError(outcome.error, p.openStep?.nodeId),
+          currentNodeId: null,
+          honourCancel: false,
+        });
       case 'step':
       case 'resume': {
         const { planned } = outcome;
@@ -489,9 +527,14 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         if (planned.isSideEffect && open?.status !== 'dispatching') {
           const dispatched = await persistDispatch(lease, ctx, p, planned, attempt);
           if (dispatched.done) return dispatched;
+        } else if (!planned.isSideEffect && planned.result === undefined) {
+          const cancelled = await cancelBeforeExecute(lease, ctx);
+          if (cancelled !== null) return cancelled;
         }
-        if (ctx.signal.aborted) return { done: true };
+        if (isAborted(ctx)) return { done: true, aborted: true };
         const { result, elapsedMs } = await execute(planned, attempt, ctx);
+        // An aborted attempt commits nothing: its dispatching row stays open for a re-send.
+        if (isAborted(ctx)) return { done: true, aborted: true };
         return commitResult(lease, ctx, p, planned, result, attempt, elapsedMs);
       }
     }
@@ -502,7 +545,14 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       const progress = await load(lease.runId);
       for (;;) {
         if (ctx.signal.aborted) return;
-        const { done } = await step(lease, ctx, progress);
+        const { done, aborted } = await step(lease, ctx, progress);
+        if (aborted === true) {
+          ctx.log.info(
+            { steps_executed: progress.stepsExecuted },
+            'run aborted, nothing committed',
+          );
+          return;
+        }
         if (done) {
           ctx.log.info({ steps_executed: progress.stepsExecuted }, 'run checkpointed final');
           return;
@@ -545,4 +595,17 @@ function toRunError(error: StepError, nodeId: string | undefined): RunError {
   return nodeId === undefined
     ? { code: error.code, message: error.message }
     : { code: error.code, message: error.message, node_id: nodeId };
+}
+
+/** An approved row always names its decider (D-060); a missing one is a bug, not ''. */
+function decidedByOf(decidedBy: string | null, stepSeq: number): string {
+  if (decidedBy === null) {
+    throw new DomainError('unreachable', `approval for step ${String(stepSeq)} has no decider`);
+  }
+  return decidedBy;
+}
+
+// A function, not a property read: the signal can fire while the step awaits.
+function isAborted(ctx: RunHandlerContext): boolean {
+  return ctx.signal.aborted;
 }

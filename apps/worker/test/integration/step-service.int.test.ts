@@ -30,7 +30,7 @@ import { newRunId, readJob } from '../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import type { RunHandlerContext } from '../../src/runner/run-handler.js';
 import { createLeaseService, type LeaseService } from '../../src/services/lease-service.js';
-import { createStepService } from '../../src/services/step-service.js';
+import { createStepService, type ExecutorRegistry } from '../../src/services/step-service.js';
 
 const WORLD = 'http://mock.test';
 const catalog = loadCatalog(
@@ -79,7 +79,7 @@ function messageOf(req: OutboundRequest): unknown {
   return typeof body === 'object' && body !== null && 'message' in body ? body.message : undefined;
 }
 
-function service(retries = 2) {
+function service(retries = 2, overrides: ExecutorRegistry = {}) {
   return createStepService({
     uow,
     catalog,
@@ -94,6 +94,7 @@ function service(retries = 2) {
       delay: delayExecutor,
       approval: approvalExecutor,
       order_action: orderActionExecutor({ client, mockWorldUrl: WORLD }),
+      ...overrides,
     },
   });
 }
@@ -103,6 +104,27 @@ const ctx = (): RunHandlerContext => ({
   log,
   exclusive: (fn) => fn(),
 });
+
+/**
+ * A context that records, for each checkpoint, whether it ended the lease, as the heartbeat
+ * reads `final`; `after` runs once each checkpoint commits.
+ */
+function recordingCtx(after?: (index: number) => Promise<void>) {
+  const finals: boolean[] = [];
+  const controller = new AbortController();
+  const context: RunHandlerContext = {
+    signal: controller.signal,
+    log,
+    exclusive: async (fn, options) => {
+      const result = await fn();
+      const final = options?.final;
+      finals.push(typeof final === 'function' ? final(result) : final === true);
+      await after?.(finals.length);
+      return result;
+    },
+  };
+  return { context, finals, controller };
+}
 
 beforeAll(async () => {
   db = await createTestDatabase();
@@ -354,6 +376,7 @@ describe('step service', () => {
     expect(s.run).toMatchObject({
       status: 'failed',
       steps_executed: 1,
+      current_node_id: 'b',
       error: { code: 'max_steps_exceeded', node_id: 'b' },
     });
     expect(s.steps.map((r) => r.node_id)).toEqual(['a']);
@@ -650,7 +673,7 @@ describe('cooperative cancel at the fence', () => {
     });
   });
 
-  it('REQ-059: a delay that would park is recorded cancelled and its job ends done', async () => {
+  it('REQ-059: a delay never starts once the flag is set', async () => {
     const runId = await trigger(
       definition([
         { id: 'wait', type: 'delay', params: { seconds: 20 }, next: 'after' },
@@ -663,10 +686,145 @@ describe('cooperative cancel at the fence', () => {
 
     const s = await readState(runId);
     expect(client.sent).toHaveLength(0);
+    expect(s.steps).toEqual([]);
+    expect(s.run).toMatchObject({ status: 'cancelled', steps_executed: 0 });
+    expect(s.job).toMatchObject({ state: 'done' });
+  });
+
+  it('REQ-059: a delay whose cancel lands while it runs is recorded cancelled and never parks', async () => {
+    const runId = await trigger(
+      definition([
+        { id: 'wait', type: 'delay', params: { seconds: 20 }, next: 'after' },
+        say('after', 'shipped'),
+      ]),
+    );
+    const delay = {
+      async execute(...args: Parameters<typeof delayExecutor.execute>) {
+        await requestCancel(runId);
+        return delayExecutor.execute(...args);
+      },
+    };
+    await service(2, { delay }).runHandler(await claim(runId), ctx());
+
+    const s = await readState(runId);
     expect(s.steps).toMatchObject([
       { step_seq: 1, node_id: 'wait', status: 'cancelled', error: { code: 'cancelled' } },
     ]);
     expect(s.run).toMatchObject({ status: 'cancelled', steps_executed: 1 });
     expect(s.job).toMatchObject({ state: 'done' });
+  });
+});
+
+describe('step service checkpoints', () => {
+  async function requestCancel(runId: string): Promise<void> {
+    await uow.transaction(async (r) => ({ ok: true, outcome: await r.runs.requestCancel(runId) }));
+  }
+
+  it('REQ-065: only checkpoints that end the lease are final, so the heartbeat runs during calls', async () => {
+    const happy = await trigger(definition([say('a', 'one', 'b'), say('b', 'two')]));
+    const run1 = recordingCtx();
+    await service().runHandler(await claim(happy), run1.context);
+    // dispatch a, result a, dispatch b, result b (the last node ends the run).
+    expect(run1.finals).toEqual([false, false, false, true]);
+
+    const retried = await trigger(definition([say('only', 'hi')]));
+    client.respond = () =>
+      Promise.reject(new UpstreamError('upstream_timeout', 'transient', 'no answer'));
+    const run2 = recordingCtx();
+    await service().runHandler(await claim(retried), run2.context);
+    expect(run2.finals).toEqual([false, true]);
+
+    const delayed = await trigger(
+      definition([
+        { id: 'wait', type: 'delay', params: { seconds: 20 }, next: 'after' },
+        say('after', 'x'),
+      ]),
+    );
+    const run3 = recordingCtx();
+    await service().runHandler(await claim(delayed), run3.context);
+    expect(run3.finals).toEqual([true]);
+
+    const cancelled = await trigger(definition([say('only', 'hi')]));
+    const lease = await claim(cancelled);
+    await requestCancel(cancelled);
+    const run4 = recordingCtx();
+    await service().runHandler(lease, run4.context);
+    expect(run4.finals).toEqual([true]);
+  });
+
+  it('REQ-059: a cancel seen before a node with no dispatching checkpoint means it never runs', async () => {
+    const runId = await trigger(
+      definition([
+        say('a', 'one', 'check'),
+        {
+          id: 'check',
+          type: 'condition',
+          params: { left: '1', op: 'equals', right: '1' },
+          on_true: 'b',
+          on_false: 'b',
+        },
+        say('b', 'two'),
+      ]),
+    );
+    // The cancel lands right after a's result checkpoint commits.
+    const run = recordingCtx(async (i) => {
+      if (i === 2) await requestCancel(runId);
+    });
+    await service().runHandler(await claim(runId), run.context);
+
+    const s = await readState(runId);
+    expect(s.steps.map((r) => [r.node_id, r.status])).toEqual([['a', 'succeeded']]);
+    expect(s.run).toMatchObject({
+      status: 'cancelled',
+      steps_executed: 1,
+      error: { code: 'cancelled' },
+    });
+    expect(client.sent).toHaveLength(1);
+    expect(run.finals).toEqual([false, false, true]);
+  });
+
+  it('REQ-066: an attempt aborted in flight commits nothing and leaves its dispatching row open', async () => {
+    const runId = await trigger(definition([say('only', 'hi')]));
+    const run = recordingCtx();
+    const base = client.respond;
+    client.respond = (req) => {
+      // The drain deadline fires while the call is in flight; the call itself still answers.
+      run.controller.abort();
+      return base(req);
+    };
+    await service().runHandler(await claim(runId), run.context);
+
+    const s = await readState(runId);
+    expect(s.steps).toMatchObject([{ step_seq: 1, status: 'dispatching', attempt: 1 }]);
+    expect(s.run).toMatchObject({ status: 'running', steps_executed: 1 });
+    expect(s.job).toMatchObject({ state: 'leased' });
+  });
+
+  it('REQ-021: stored input has credential headers redacted while the call sends the real values', async () => {
+    const runId = await trigger(
+      definition([
+        {
+          id: 'call',
+          type: 'http_request',
+          params: {
+            method: 'POST',
+            url: `${WORLD}/echo`,
+            headers: { Authorization: 'Bearer test-only-token', 'X-Trace': 'keep' },
+            body: { a: 1 },
+          },
+        },
+      ]),
+    );
+    await service().runHandler(await claim(runId), ctx());
+
+    expect(client.sent[0]?.headers).toMatchObject({ Authorization: 'Bearer test-only-token' });
+    const stored = await db.pool.query<{ resolved_input: { headers: Record<string, string> } }>(
+      'SELECT resolved_input FROM steps WHERE run_id = $1',
+      [runId],
+    );
+    expect(stored.rows[0]?.resolved_input.headers).toEqual({
+      Authorization: '[Redacted]',
+      'X-Trace': 'keep',
+    });
   });
 });
