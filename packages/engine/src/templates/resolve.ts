@@ -22,8 +22,16 @@ const PATH = /^[^\s.{}[\]]+(\.[^\s.{}[\]]+)*$/;
 
 type Lookup = { found: true; value: unknown } | { found: false; at: string };
 
+// Only these roots are data (D-008): anything else in the scope, now or later, is never reachable.
+function isAllowedRoot(segments: readonly string[]): boolean {
+  const [root, second, third] = segments;
+  if (root === 'trigger') return second === 'body';
+  return root === 'nodes' && second !== undefined && third === 'output';
+}
+
 function lookup(scope: TemplateScope, path: string): Lookup {
   const segments = path.split('.');
+  if (!isAllowedRoot(segments)) return { found: false, at: segments.slice(0, 3).join('.') };
   let current: unknown = scope;
   for (const [i, segment] of segments.entries()) {
     // Own data properties only: `constructor`, `__proto__` and `toString` never reach the prototype chain (REQ-062).
@@ -39,11 +47,13 @@ function lookup(scope: TemplateScope, path: string): Lookup {
   return { found: true, value: current };
 }
 
-function toText(value: unknown): string {
+function toText(value: unknown): string | undefined {
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  // Objects, arrays and null go in as JSON (D-055); every value here came from parsed JSON.
-  return JSON.stringify(value);
+  // Objects, arrays and null go in as JSON (D-055). undefined, functions and symbols have no JSON
+  // form, so the caller treats them as unresolved instead of rendering "undefined".
+  const json: unknown = JSON.stringify(value);
+  return typeof json === 'string' ? json : undefined;
 }
 
 function fail(message: string, param: string): { ok: false; error: TemplateError } {
@@ -68,7 +78,10 @@ export function renderTemplate(
     const hit = lookup(scope, path);
     if (!hit.found)
       return fail(`template {{${path}}} did not resolve: no value at ${hit.at}`, param);
-    out += template.slice(last, match.index) + toText(hit.value);
+    const text = toText(hit.value);
+    if (text === undefined)
+      return fail(`template {{${path}}} did not resolve: the value has no JSON form`, param);
+    out += template.slice(last, match.index) + text;
     last = match.index + raw.length;
   }
   return { ok: true, value: out + template.slice(last) };

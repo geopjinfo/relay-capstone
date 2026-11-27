@@ -229,7 +229,9 @@ D-013 to D-015, D-019 and D-025 to D-036 are drafts still waiting on a decision.
 - **Date:** 2026-11-27
 - **Decision:** `renderTemplate` and `resolveParams` in `packages/engine/src/templates` follow D-008 and SAD section 6, and settle what those left open:
   - A template is `{{ path }}`, with optional spaces inside the braces. A path is dot-separated segments with no spaces, brackets or braces; anything else (`{{a + b}}`, `{{a["b"]}}`, `{{}}`) fails the step with `template_unresolved`, the same code as a missing path, because it's an expression D-008 rules out.
-  - Each segment must be an own data property of the current value (`Object.getOwnPropertyDescriptor`), so inherited names never resolve and a getter is never run. An array index (`items.0`) is an own key and resolves; so does an array's `length`.
+  - A path must start `trigger.body` or `nodes.<id>.output`; any other root fails, whatever else the scope holds.
+  - A value with no JSON form (`undefined`) fails instead of rendering as text.
+  - Each segment must be an own data property of the current value (`Object.getOwnPropertyDescriptor`), so inherited names never resolve and a getter is never run. This is stricter than the `Object.hasOwn` wording in SAD section 6 and REQ-062, and satisfies both. An array index (`items.0`) is an own key and resolves; so does an array's `length`.
   - A resolved object, array or `null` renders as `JSON.stringify` of the value. Closes the SAD section 17 row "Rendering a resolved object, array or `null` inside a template".
   - The error names the path and the first segment that had no value, and the param it was in. It never includes the values, so a payload doesn't leak into `steps.error`.
   - Resolved object params are rebuilt with `Object.fromEntries`, so a `__proto__` key in an `http_request` body stays an own data key.

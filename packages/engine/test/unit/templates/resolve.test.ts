@@ -81,6 +81,29 @@ describe('renderTemplate', () => {
     }
   });
 
+  it('REQ-011: resolves only under trigger.body and nodes.<id>.output', () => {
+    const s: TemplateScope = {
+      trigger: { body: { a: 1 } },
+      nodes: { x: { output: { y: 2 } } },
+    };
+    const extra = { ...s, trigger: { body: { a: 1 }, secret: 'whsec_1' } };
+    for (const t of [
+      '{{trigger}}',
+      '{{nodes}}',
+      '{{nodes.x}}',
+      '{{nodes.x.status}}',
+      '{{trigger.secret}}',
+    ]) {
+      expect(renderTemplate(t, extra).ok, t).toBe(false);
+    }
+    expect(rendered('{{trigger.body}}|{{nodes.x.output}}', s)).toBe('{"a":1}|{"y":2}');
+  });
+
+  it('REQ-011: fails instead of rendering "undefined" for a value with no JSON form', () => {
+    const s: TemplateScope = { trigger: { body: {} }, nodes: { x: { output: undefined } } };
+    expect(renderTemplate('{{nodes.x.output}}', s).ok).toBe(false);
+  });
+
   it('REQ-062: never walks the prototype chain', () => {
     const s = scope({ order_id: 'ord_1' });
     for (const key of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) {
@@ -197,7 +220,7 @@ describe('resolveParams', () => {
     expect(message.ok && String(message.value['message'])).toMatch(/^Expense of \$250 /);
   });
 
-  it('REQ-018: never adds a target the definition did not name', () => {
+  it('REQ-018: never adds a target the definition did not name (resolver part; the run-level pay_inject checks come with the executors)', () => {
     const result = resolveParams(
       { channel: 'chat', to: '#support', message: '{{trigger.body.message}}' },
       catalog.node('notify'),
