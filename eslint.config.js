@@ -95,9 +95,17 @@ const LAYERS = {
   runner: [
     ban(
       ['@relay/db', '@relay/clients', ...IO_CLIENTS],
-      'The runner calls services; compose.ts wires data sources and clients.',
+      'The runner calls services; the composition root wires data sources and clients.',
     ),
-    ban(['**/services/**'], 'The runner takes services as types; compose.ts builds them.', true),
+    ban(
+      ['**/services/**'],
+      'The runner takes services as types; the composition root builds them.',
+      true,
+    ),
+    ban(
+      ['**/compose.js', '**/worker.js', '**/main.js'],
+      'The composition root wires the runner, not the reverse.',
+    ),
   ],
   services: [
     ban(['@relay/db'], 'Services take repository interfaces as types; main.ts wires them.', true),

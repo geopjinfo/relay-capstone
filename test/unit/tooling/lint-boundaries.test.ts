@@ -50,7 +50,11 @@ describe('import boundaries', () => {
     ['apps/worker/src/routes/x.ts', "import { createRepositories } from '@relay/db';"],
     ['apps/worker/src/controllers/x.ts', "import Fastify from 'fastify';"],
     ['apps/worker/src/runner/x.ts', "import { createRepositories } from '@relay/db';"],
-    ['apps/worker/src/runner/x.ts', "import { DatabaseFailureError } from '@relay/db';"],
+    // Types too: the runner has no use for repository shapes.
+    ['apps/worker/src/runner/x.ts', "import type { StepRepository } from '@relay/db';"],
+    // The layer block still carries the base and worker-row bans.
+    ['apps/worker/src/runner/x.ts', "import { compile } from '@relay/nl-compiler';"],
+    ['apps/worker/src/runner/x.ts', "import { composeWorker } from '../compose.js';"],
     ['apps/worker/src/runner/x.ts', "import { HttpSideEffectClient } from '@relay/clients';"],
     ['apps/worker/src/runner/x.ts', "import pg from 'pg';"],
     [
