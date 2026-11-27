@@ -18,7 +18,11 @@ export interface WorkerProcess {
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 /** Starts a worker entrypoint as a real process, so a test can kill -9 it (SAD 13). */
-export function spawnWorker(entry: string, env: Readonly<Record<string, string>>): WorkerProcess {
+export function spawnWorker(
+  entry: string,
+  env: Readonly<Record<string, string>>,
+  args: readonly string[] = [],
+): WorkerProcess {
   const child: ChildProcess = spawn(
     process.execPath,
     [
@@ -26,6 +30,7 @@ export function spawnWorker(entry: string, env: Readonly<Record<string, string>>
       '--import',
       'tsx',
       fileURLToPath(new URL(entry, import.meta.url)),
+      ...args,
     ],
     {
       cwd: REPO_ROOT,

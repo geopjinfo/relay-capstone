@@ -1,0 +1,222 @@
+import { readFileSync } from 'node:fs';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createDb, createPool, createRepositories, createUnitOfWork } from '@relay/db';
+import { loadSeedWorkflows, type WorkflowDefinition } from '@relay/engine';
+import { newRunId } from '../harness/builders.js';
+import { runDuplicationCheck, startMockWorld, type MockWorld } from '../harness/mock-world.js';
+import { createTestDatabase, type TestDatabase } from '../harness/test-db.js';
+import { isMsg, spawnWorker, type WorkerProcess } from '../harness/worker-process.js';
+
+// The PLAYBOOK drills against the pack's mock world and the product worker. They share one
+// file because wf_slow_fulfillment hardcodes port 9210, so they can't run side by side.
+const PRODUCT_WORKER = '../../apps/worker/src/main.ts';
+const CRASH_WORKER = './crash-after-call-worker.ts';
+const SEEDS_URL = new URL('../../pack/data/seed_workflows.json', import.meta.url);
+const PAY_201 = { order_id: 'ord_2003', customer_email: 'lena@example.com' };
+// Short, so a reclaim after a crash costs seconds; the 20 s delay is the pack's, unchanged.
+const LEASE_MS = 3_000;
+const DRILL_TIMEOUT_MS = 120_000;
+
+let db: TestDatabase;
+let world: MockWorld;
+let slow: WorkflowDefinition;
+const started: WorkerProcess[] = [];
+
+function workerEnv(id: string): Record<string, string> {
+  return {
+    NODE_ENV: 'test',
+    LOG_LEVEL: 'info',
+    DATABASE_URL: db.url,
+    WORKER_ID: id,
+    WORKER_LEASE_MS: String(LEASE_MS),
+    WORKER_HEARTBEAT_MS: '1000',
+    WORKER_POLL_MS: '100',
+    MOCK_WORLD_URL: world.url,
+    AI_MODEL: 'alpha-small',
+    AI_API_KEY: 'mock-key',
+  };
+}
+
+function startProduct(id: string): WorkerProcess {
+  const w = spawnWorker(PRODUCT_WORKER, workerEnv(id));
+  started.push(w);
+  return w;
+}
+
+beforeAll(async () => {
+  db = await createTestDatabase();
+  world = await startMockWorld();
+  const seeds = loadSeedWorkflows(JSON.parse(readFileSync(SEEDS_URL, 'utf8')));
+  const found = seeds.find((s) => s.id === 'wf_slow_fulfillment');
+  if (found === undefined) throw new Error('wf_slow_fulfillment missing from the pack');
+  slow = found;
+});
+beforeEach(async () => {
+  // Each drill starts clean, since duplication_check groups by action and payload, and a
+  // crash worker counts every call it makes, so no earlier run may still be claimable.
+  await world.reset();
+  await db.pool.query(
+    `UPDATE jobs SET state = 'done', lease_owner = NULL, lease_expires_at = NULL`,
+  );
+});
+afterEach(async () => {
+  await Promise.all(started.splice(0).map((w) => w.kill()));
+});
+afterAll(async () => {
+  await world.stop();
+  await db.drop();
+});
+
+describe('mock world drills on wf_slow_fulfillment', { timeout: DRILL_TIMEOUT_MS }, () => {
+  it('REQ-009: a worker killed during pack_delay is replaced, the run succeeds, and duplication_check exits 0', async () => {
+    const runId = await trigger(PAY_201);
+    const a = startProduct('worker-k1');
+    await waitForStep(runId, 'pack_delay', 'waiting');
+    await a.kill();
+
+    const b = startProduct('worker-k2');
+    // The delay parked the job with no lease (SAD 9c), so the kill costs no reclaim.
+    const claim = await b.waitFor(isMsg('run claimed', { run_id: runId }), 30_000);
+    expect(claim).toMatchObject({ reclaimed: false });
+    await waitForRun(runId, 'succeeded', 45_000);
+
+    await expectSucceededOnce(runId, 0);
+    const check = await runDuplicationCheck(world.url);
+    record('kill -9 during pack_delay', check.output);
+    expect(check.code, check.output).toBe(0);
+    expect(check).toMatchObject({ keyless: false, executed: 3, replayed: 0 });
+  });
+
+  // N counts side-effect calls: 1 confirmation email (seq 1), 2 shipment (seq 3), 3 shipped email (seq 4).
+  it.each([
+    { n: 1, seq: 1, status: 200 },
+    { n: 2, seq: 3, status: 201 },
+    { n: 3, seq: 4, status: 200 },
+  ])(
+    'REQ-086: killed right after side effect $n landed, the next worker re-sends it with the same key and the receiver replays it',
+    async ({ n, seq, status }) => {
+      const runId = await trigger(PAY_201);
+      const crash = spawnWorker(CRASH_WORKER, workerEnv(`worker-crash-${String(n)}`), [String(n)]);
+      started.push(crash);
+      const landed = await crash.waitFor(isMsg('crashing after call'), 60_000);
+      expect(landed).toMatchObject({ call: n, key: `${runId}:${String(seq)}` });
+      expect(await crash.stop()).toBeNull();
+
+      const open = await db.pool.query<{ step_seq: number; status: string }>(
+        `SELECT step_seq, status FROM steps WHERE run_id = $1 AND status = 'dispatching'`,
+        [runId],
+      );
+      expect(open.rows).toEqual([{ step_seq: seq, status: 'dispatching' }]);
+
+      const b = startProduct(`worker-resume-${String(n)}`);
+      const claim = await b.waitFor(
+        isMsg('run claimed', { run_id: runId, reclaimed: true }),
+        30_000,
+      );
+      expect(claim).toBeDefined();
+      await waitForRun(runId, 'succeeded', 60_000);
+
+      await expectSucceededOnce(runId, 1);
+      const replayedStep = await db.pool.query<{ attempts: unknown }>(
+        'SELECT attempts FROM steps WHERE run_id = $1 AND step_seq = $2',
+        [runId, seq],
+      );
+      // The crashed send left no record; the re-send is the receiver's replay (REQ-051).
+      expect(replayedStep.rows[0]?.attempts).toEqual([
+        { kind: 'http_call', status, replayed: true },
+      ]);
+      const check = await runDuplicationCheck(world.url);
+      record(`crash after call ${String(n)}`, check.output);
+      expect(check.code, check.output).toBe(0);
+      expect(check).toMatchObject({ keyless: false, executed: 3, replayed: 1 });
+    },
+  );
+});
+
+/** Prints the verifier's output, so the drill record (duplicates, replays) is in the test log. */
+function record(drill: string, output: string): void {
+  process.stdout.write(`\n[drill] ${drill}: duplication_check\n${output}\n`);
+}
+
+/** REQ-008: the run succeeded once, with one row per step_seq and none skipped. */
+async function expectSucceededOnce(runId: string, reclaims: number): Promise<void> {
+  const run = await db.pool.query<{ status: string; reclaim_count: number }>(
+    'SELECT status, reclaim_count FROM runs WHERE id = $1',
+    [runId],
+  );
+  expect(run.rows[0]).toEqual({ status: 'succeeded', reclaim_count: reclaims });
+  const steps = await db.pool.query<{ step_seq: number; node_id: string; status: string }>(
+    'SELECT step_seq, node_id, status FROM steps WHERE run_id = $1 ORDER BY step_seq',
+    [runId],
+  );
+  expect(steps.rows).toEqual([
+    { step_seq: 1, node_id: 'confirm', status: 'succeeded' },
+    { step_seq: 2, node_id: 'pack_delay', status: 'succeeded' },
+    { step_seq: 3, node_id: 'create_shipment', status: 'succeeded' },
+    { step_seq: 4, node_id: 'shipped_notice', status: 'succeeded' },
+  ]);
+}
+
+// A parked delay also ends a claim with a final checkpoint, so the end of a run is read here.
+async function waitForRun(runId: string, status: string, timeoutMs: number): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const r = await db.pool.query<{ status: string }>('SELECT status FROM runs WHERE id = $1', [
+      runId,
+    ]);
+    if (r.rows[0]?.status === status) return;
+    if (Date.now() > deadline) {
+      throw new Error(`run ${runId} is ${r.rows[0]?.status ?? 'missing'}, not ${status}`);
+    }
+    await new Promise((res) => setTimeout(res, 200));
+  }
+}
+
+async function waitForStep(runId: string, nodeId: string, status: string): Promise<void> {
+  const deadline = Date.now() + 20_000;
+  for (;;) {
+    const r = await db.pool.query<{ n: number }>(
+      'SELECT count(*)::int AS n FROM steps WHERE run_id = $1 AND node_id = $2 AND status = $3',
+      [runId, nodeId, status],
+    );
+    if (r.rows[0]?.n === 1) return;
+    if (Date.now() > deadline) throw new Error(`${nodeId} never reached ${status}`);
+    await new Promise((res) => setTimeout(res, 100));
+  }
+}
+
+/** Publishes the pack's wf_slow_fulfillment and queues one run of it, as the api would. */
+async function trigger(input: Record<string, unknown>): Promise<string> {
+  const pool = createPool(
+    {
+      connectionString: db.url,
+      max: 2,
+      applicationName: 'relay-test',
+      statementTimeoutMs: 5_000,
+      idleInTransactionTimeoutMs: 15_000,
+    },
+    { onIdleClientError: () => undefined },
+  );
+  const uow = createUnitOfWork(createDb(pool), createRepositories);
+  const runId = newRunId();
+  try {
+    await uow.transaction(async (r) => {
+      await r.workflows.insertPublishedIfAbsent(slow);
+      const created = await r.runs.createQueued({
+        runId,
+        workflowId: slow.id,
+        snapshot: slow,
+        triggerType: 'manual',
+        input,
+        traceId: 'd'.repeat(32),
+        traceParent: null,
+      });
+      if (created.kind !== 'created') throw new Error(`trigger refused: ${created.kind}`);
+      await r.jobs.enqueue(runId);
+      return { ok: true };
+    });
+  } finally {
+    await pool.end();
+  }
+  return runId;
+}
