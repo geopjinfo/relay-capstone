@@ -20,7 +20,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - D-011: add-on order is triage injection corpus, NL compiler, then Prism-lite. REQ-101 gets acceptance criteria.
 - Compose file for the core services (Postgres 16, mock world, mock LLM) and Jaeger behind the `addons` profile.
 - Repository skeleton: profile, specs, decision log, changelog and hygiene check.
-- CI on pull requests and main: lint, typecheck, test, REQ coverage, hygiene check and a gitleaks secret scan. Lint, typecheck and test start passing once the workspace scaffolding lands.
+- CI on pull requests and main: lint, typecheck, test, REQ coverage, hygiene check and a gitleaks secret scan.
 
 ### Changed
 - The hygiene check now enforces a commit path allowlist (`scripts/commit-allowlist.txt`), a vetted header on every committed doc, a content scan of staged files read from the index, and a read-only `pack/` (D-042). The commit-message check catches more trailer and footer forms. `pnpm ci:local` runs the CI check steps on a clean checkout, and checks every commit since the base branch for blocked paths, secrets, traces, pack changes and message trailers (D-041). The PR template asks for doc review, the vetted header and the `ci:local` output.

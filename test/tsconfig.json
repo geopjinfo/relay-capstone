@@ -3,9 +3,10 @@
   "compilerOptions": {
     "composite": true,
     "noEmit": true,
-    "types": ["node"]
+    "types": ["node"],
+    "rootDir": ".."
   },
-  "include": ["**/*.ts"],
+  "include": ["**/*.ts", "../vitest.config.ts"],
   "exclude": ["unit/tooling/fixtures/**"],
   "references": [
     {
