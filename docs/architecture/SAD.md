@@ -1394,12 +1394,12 @@ Pact or another contract framework is deferred: there's one consumer and the pac
 | Property | REQ |
 |---|---|
 | The resolver never reads an inherited key and never re-resolves a substituted value, for random bodies and paths | REQ-011, REQ-062 |
-| Any sequence of allowed events keeps a run in the six statuses, and terminal states absorb every later event | REQ-020 |
-| For a random graph, the validator reports exactly its dangling references and unknown types | REQ-003 |
-| `keyFor` is injective over `(runId, stepSeq)` | REQ-009 |
-| Backoff with equal jitter (D-012) stays inside `[floor, cap]` for every attempt, where the floor is half the capped delay | REQ-054 |
+| Any sequence of allowed events keeps a run in the six statuses, terminal states absorb every later event, and no non-terminal run is stranded | REQ-020 |
+| For a random graph, the validator reports exactly its dangling entry, dangling references, unknown types and missing required params | REQ-003 |
+| `keyFor` is injective over `(runId, stepSeq)`, including pairs from one run | REQ-009 |
+| The base delay is exactly `min(cap, base·2^(attempt-1))` and equal jitter (D-012) is exactly `floor(d/2 + u·d/2)` for every attempt | REQ-054 |
 | The step count equals the number of distinct `step_seq` values for random runs with retries and resumes | REQ-019, REQ-057 |
-| A sensitive step is allowed exactly when the gate row is this run's, `approved`, before the step and after the last sensitive step | REQ-017 |
+| A sensitive step is allowed exactly when the gate row is this run's, `approved`, before the step and after the last sensitive step; a refusal keeps `step_seq` S and has no key | REQ-017 |
 
 Each property was checked against 17 hand-made mutants of the code it guards (resume skipped, cap before resume, ceiling ignored, key truncated, `in` lookups, a lost terminal, missing validator checks, no backoff or jitter, gate boundaries and wiring, a second resolve pass): run alone, the property file fails on every one. Oracles come from the D-entries and the contract, not the code. Generators are narrowed where a boundary would otherwise be rare.
 
@@ -1413,7 +1413,7 @@ Each property was checked against 17 hand-made mutants of the code it guards (re
 - `run_` ids are always fresh random UUIDs. The mock world caches keys until `/admin/reset` or a restart (9c), so a reused id would replay instead of execute.
 - Files that use the mock world on 9210 run serially and reset it first (the harness above).
 
-**Coverage floor (D-083).** A threshold on `packages/engine` only: 90% lines and branches over all of `src` taken together, with files no test loads counted as uncovered. It's one overall number, not a per-file floor: `lease.ts` holds only a port type that the db integration tests cover. `pnpm coverage:engine` runs it and `pnpm ci:local` gates on it. Other packages report coverage but don't gate on it, because a global number rewards testing glue.
+**Coverage floor (D-083).** A threshold on `packages/engine` only: 90% lines and branches over all of `src` taken together, with files no test loads counted as uncovered. It's one overall number, not a per-file floor: `lease.ts` holds the lease port type and `LeaseLostError`, which the db and worker tests cover. `pnpm coverage:engine` runs it and `pnpm ci:local` gates on it. Other packages report coverage but don't gate on it, because a global number rewards testing glue.
 
 **Mutation testing (deferred).** One Stryker run over the engine's gate, templates and step cap, recorded in EXPERIMENTS.md as a check on test quality. Never a CI gate, because it's slow and noisy at this size. Needs George's OK. Trigger: the suite keeps missing bugs a review finds.
 

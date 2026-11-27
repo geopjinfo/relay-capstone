@@ -428,6 +428,9 @@ describe('planner properties', () => {
           expect(result?.kind === 'failed' ? result.error.code : undefined).toBe(
             allowed ? undefined : 'approval_required',
           );
+          // A refusal still takes step S, so it counts toward steps_executed, and it never carries a key.
+          expect(outcome.planned.stepSeq).toBe(s);
+          expect(outcome.planned.idempotencyKey).toBe(allowed ? `run_1:${String(s)}` : null);
         },
       ),
       { numRuns: 2000 },
