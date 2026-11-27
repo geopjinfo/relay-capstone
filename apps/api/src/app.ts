@@ -104,8 +104,13 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
     bodyLimit: BODY_LIMIT_BYTES,
     // A malformed URL is answered before routing and skips setErrorHandler; keep it in the
     // contract shape, without echoing the path.
-    frameworkErrors: (_err, _req, reply) => {
-      void send(reply, { code: 'invalid_request', message: 'Malformed URL' });
+    frameworkErrors: (err, req, reply) => {
+      if (err.code === 'FST_ERR_BAD_URL') {
+        void send(reply, { code: 'invalid_request', message: 'Malformed URL' });
+        return;
+      }
+      req.log.error({ err }, 'framework error');
+      void send(reply, { code: 'internal_error', message: 'Internal error' });
     },
   }).withTypeProvider<ZodTypeProvider>();
 
