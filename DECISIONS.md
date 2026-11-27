@@ -804,6 +804,23 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** REQ-048 and REQ-083, plus SAD 5.9. One origin and one container keeps the demo at a single URL with no CORS. The data routes keep their token, so serving the shell openly exposes nothing.
 - **Trade-off:** the api now depends on another app's build output at a fixed relative path. That path is a constant rather than env, because the image layout fixes it. A console change needs an api image rebuild, which `pnpm build` already covers.
 
+## D-137 GET /runs on the api
+- **Date:** 2026-11-27
+- **Decision:**
+  - `GET /runs` (Bearer) follows SAD 13.1.8. `workflowId`, `limit` (1 to 200, default 50) and `cursor` are all optional, and any other parameter is a 400. The response is `{runs, next_cursor}`, newest first, keyset paged on `runs.listPage` (D-170, D-171). The route and its parameters carry OpenAPI descriptions with the default, the cap and the cursor rules (REQ-044's "documented in the API docs").
+  - The cursor is base64url of the JSON pair `[created_at, id]` of the last row, with Postgres's microseconds kept. Before any database work, the service refuses a cursor that:
+    - is over 512 characters or outside the base64url alphabet;
+    - doesn't decode with a Zod tuple;
+    - fails the db package's `toRunPageKey`, which the wiring injects, because services don't import the db runtime.
+
+    Each refusal is a 400 `invalid_request` whose body never echoes the cursor.
+  - Rows are `RunSummary`: id, workflow, status, trigger type, error and the three times. No snapshot and no input, so there is nothing to redact (REQ-044).
+  - An unknown `workflowId` is an empty page, not a 404, the same as a filter that matches nothing. A well-formed cursor older than every run is an empty last page.
+  - The contract's `MAX_PAGE_SIZE` and the repository's `RUN_PAGE_MAX` are asserted equal, so a valid limit can never reach the repository's own check as a 500.
+  - This closes the SAD section 17 row "List pagination for `GET /runs`", decided under George's autonomous-mode instruction of 2026-11-27.
+- **Why:** REQ-030, REQ-044 and REQ-077, plus SAD 13.1.8. A keyset stays stable while runs are created during paging, which an offset doesn't.
+- **Trade-off:** a cursor never expires and only encodes a position, so a client can craft one for any point in time. That is harmless, since it reveals nothing the list wouldn't.
+
 ## D-170 Run list keys keep Postgres's microseconds
 - **Date:** 2026-11-27
 - **Decision:** `RunRepository.listPage` pages newest first by `(created_at, id)` descending with a row comparison, `(created_at, id) < ($createdAt::timestamptz, $id)`. The page key it returns carries `created_at` as UTC text with six fractional digits (`to_char(... 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`), never a JS `Date`. It reads `limit + 1` rows so the last page's `next` is null. `toRunPageKey(createdAt, id)` checks a decoded cursor's parts (exact format, a real calendar time, a `run_` id) and returns null for anything else; `listPage` throws `DomainError('invalid_argument')` for a bad key or a limit outside 1 to `RUN_PAGE_MAX` (200). Cursor encoding stays in the api.
