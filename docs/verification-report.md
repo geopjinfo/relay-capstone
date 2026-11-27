@@ -22,13 +22,13 @@ Results of the pack's verification, in the order [EVALUATION_GUIDE.md](../pack/d
 
 ### Gate re-run
 
-On `2919800`, the head of `fix/gate-nits`, 2026-11-27. The commits after it on the way to the tagged commit change only docs. Fresh volume, images built from that commit, core `docker compose up -d --wait` in 15.7 s, `AI_PROVIDER=mock`.
+On `2919800`, the head of `fix/gate-nits`, 2026-11-27. The commits after it on the way to the tagged commit change docs and one test title; the gate-branch `ci:local` row below covers them. Fresh volume, images built from that commit, core `docker compose up -d --wait` in 15.7 s, `AI_PROVIDER=mock`.
 
 | Check | Result |
 |---|---|
 | `pnpm ci:local` | Passed on `738969c` (main before the gate branch): 114 files, 978 tests; console 23 files, 189 tests; engine coverage 97.45% lines, 94.11% branches. Its `req:coverage` found REQ-055 with no test; the gate branch adds one |
 | `pnpm test:graded` | On `53adb0d`, with the REQ-055 drill: 114 files, 978 tests passed |
-| `pnpm ci:local` on the gate branch | CI_BRANCH_RESULT |
+| `pnpm ci:local` on the gate branch | Passed on `596950a`, every step: 114 files, 978 tests; console 23 files, 189 tests; engine coverage 97.45% lines, 94.11% branches; `req:coverage` 53 of 53 Must Haves. The one commit after it changes two sentences of docs |
 | Smoke test | 28 passed, 0 warnings, 0 failed; `duplication_check.py` 3 executed, exit 0 |
 | Live kill during the delay | Worker down 4.2 s; `resume_at` unchanged, the delay finished 134 ms after it; `succeeded` 20.0 s after the kill, `reclaim_count` 0; 3 executed, 0 replays, exit 0 |
 | Live kill with the shipment call in flight | Reclaimed 18.9 s after the kill (REQ-063 bound 25 s); `succeeded`, `reclaim_count` 1; 4 entries, 3 executed, 1 replay absorbed, exit 0 |
