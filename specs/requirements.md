@@ -493,6 +493,7 @@ Criteria from SAD §13.1 (cross-cutting concerns). Entries marked proposal wait 
 - Every transaction `uow.transaction` opens runs at READ COMMITTED; inside one, `SHOW transaction_isolation` returns `read committed`.
 - A checkpoint whose fence waited on a concurrent transaction that released the job, or that claimed it with `lease_version + 1`, matches 0 rows, throws `LeaseLostError` and writes nothing.
 - No transaction is open during an outbound call. A `40P01` is retried once; a `40001` surfaces with no retry.
+- The `40P01` retry waits 10 to 50 ms first, with no transaction or pool connection held while it waits (D-202).
 - The isolation reading needs a D-entry (SAD §17).
 
 ### REQ-066 Graceful worker drain (G, SAD §10, §13.1.4)

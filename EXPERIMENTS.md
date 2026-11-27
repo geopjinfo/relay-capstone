@@ -86,12 +86,33 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Against target:** met for the drill. With the product default of 6 attempts, a single call is exhausted with probability 0.3^6 = 0.073%, so 100% completion at `fail_rate: 0.3` is a probability, not a guarantee, and SAD section 2 now asks for at least 99.7% of sends at volume (D-182). Load scenario 3 (about 2,400 single-send runs) expects about 1.7 failed runs at the defaults. That measurement goes in E-003.
 - **Decision:** keep the defaults until load scenario 3 measures it.
 
+## E-005 Backup and restore drill
+- **Question:** does a `pg_dump -Fc` restore into a fresh volume give back a working system, and how long from an empty volume to a green smoke test (v1.0 readiness checklist)?
+- **Scenario:** core compose after the demo dry run: 20 runs, 66 steps, 3 approvals.
+- **Setup:** main `2df30f0`, core `docker compose up`, Postgres 16.16, 4 vCPU Linux container. The dump went to a directory outside the repo.
+- **Command:** the five steps in [RUNBOOK.md, "Backup and restore"](docs/RUNBOOK.md#backup-and-restore): dump, `down -v`, `up -d --wait postgres`, `pg_restore --no-owner`, `up -d --wait`, reset the mock world, `pnpm verify:smoke`.
+- **Result:** the dump was 32 KB and took 0.4 s. `pg_restore` exited 0, the counts came back as 20 runs, 66 steps and 3 approvals, `migrate` changed nothing, and the smoke test passed 28 of 28. From `down -v` to the green smoke test: 23.5 s.
+- **Against target:** no numeric target; the checklist box needs one drill with its time, which this is.
+- **Watch:** the restore has to run before `migrate`, so Postgres starts alone first. A restore over a database that already has tables needs `--clean --if-exists`.
+- **Decision:** keep `pg_dump` plus this drill for v1.0; point-in-time recovery stays deferred (SAD section 7).
+
+## E-009 Re-deadlock rate of an immediate versus a jittered deadlock retry
+- **Question:** when `uow.transaction` retries a `40P01` right away, how often does the retry deadlock again with the same partner, and does a 10 to 50 ms pause bring that down (D-200, D-202)?
+- **Setup:** main 61c9395, `postgres:16-alpine` (Testcontainers), 4 vCPU Linux container with 6 busy-loop processes for CPU load. Each arm runs pairs of transactions through the real unit of work, on one pool. Each pair locks two `jobs` rows in crossed order, so every pair deadlocks once. One arm retries at once (`deadlockRetryDelayMs: () => 0`), the other with the default 10 to 50 ms. A re-deadlock is a pair where a second `40P01` surfaces or both sides get retried. `deadlock_timeout` is set on the test database.
+- **Command:** an uncommitted vitest file under `packages/db/test/integration/`, run with `DT=1s N=300 pnpm vitest run --project db:int <file>`. It isn't in the suite, since one 300-pair arm at 1 s takes about 5 minutes. To rerun, copy the REQ-065 crossed-lock test into a loop over the two arms and count as above.
+- **Result:**
+  - `deadlock_timeout = 1s`, 300 pairs per arm: immediate 1 re-deadlock (0.33%), jittered 0.
+  - `deadlock_timeout = 200ms`, 1,000 pairs per arm: immediate 0, jittered 0.
+  - `deadlock_timeout = 20ms`, 300 pairs per arm, with load and without: 0 and 0 in each.
+  - For comparison, not part of the jitter arms: D-200's flaky test, with a new pool per run, failed 5 times in 300 with the immediate retry. That count includes runs where both sides were retried.
+- **Against target:** no target was set. The race is real but rare: 1 in 300 at most in the controlled arms, and seen only under heavy CPU load. The samples can't show that the pause lowers the rate. That would take thousands of pairs at 1 s each, hours per arm, which doesn't belong in `pnpm test`. Whether 10 to 50 ms is longer than the survivor's wake-up under heavy load is also unmeasured.
+- **Decision:** turn the pause on anyway, as cheap insurance (D-202). It only runs on the deadlock path, which jobs-first lock order (D-067) should keep empty. It adds at most 50 ms there, and it holds no lock or connection while it waits. The tests check how it works, not the rate: the delay stays in bounds, the retry waits for it with and without a pinned delay, and the pool's only connection is back and idle halfway through the pause.
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.
 
 | Id | Question | Feeds |
 |---|---|---|
-| E-005 | Backup and restore drill: time from an empty volume to a green smoke test | v1.0 readiness checklist |
 | E-006 | Mutation score of the engine's gate, templates and step cap (one Stryker run, if approved) | Test quality, SAD section 13 |
 | E-007 | Eval rerun after any model id, provider or `PROMPT_VERSION` change; a drop of two or more cases is a regression to explain | REQ-078, REQ-101, REQ-116 |

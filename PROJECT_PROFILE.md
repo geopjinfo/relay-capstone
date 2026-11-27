@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-26 -->
+<!-- doc: vetted 2026-11-27 -->
 # Project profile
 
 Single source for stack, commands, paths and owners. Other docs link here instead of repeating these.
@@ -49,7 +49,7 @@ Single source for stack, commands, paths and owners. Other docs link here instea
 
 | Purpose | Command | Works today |
 |---|---|---|
-| Setup | `pnpm run setup` (install, compose up, migrate, seed). Not `pnpm setup`, which is a built-in pnpm command | planned |
+| Setup | `docker compose up -d --build --wait` (the one-shot `migrate` service applies migrations and seeds, D-214); `pnpm install --frozen-lockfile` for host runs | yes |
 | Dev | `pnpm dev` | planned |
 | Test (all) | `pnpm test` | yes |
 | Unit / integration / e2e | `pnpm test:unit`, `pnpm test:int`, `pnpm test:e2e` | yes |
@@ -59,10 +59,12 @@ Single source for stack, commands, paths and owners. Other docs link here instea
 | Hygiene gate | `scripts/hygiene-check.sh` (`pnpm hygiene`) | yes |
 | REQ coverage | `pnpm req:coverage` | yes |
 | Pack check | `pnpm verify:pack` | yes |
-| Smoke test | `pnpm verify:smoke` (`python3 pack/scripts/smoke_test.py --url http://localhost:8080 --token $RELAY_DEMO_TOKEN`) | no, until the api and worker run |
+| Smoke test | `pnpm verify:smoke` (`python3 pack/scripts/smoke_test.py --url http://localhost:8080 --token $RELAY_DEMO_TOKEN`) | yes, with the stack up |
 | Duplication check | `pnpm verify:dup` (`python3 pack/scripts/duplication_check.py --url http://localhost:9210`) | yes, after a drill |
 | Mock world, mock LLM | `pnpm mock:world`, `pnpm mock:llm` | yes |
-| Migrate, seed, backup, restore, purge, load test | `pnpm db:migrate`, `pnpm db:seed`, `pnpm db:backup`, `pnpm db:restore`, `pnpm db:purge`, `node scripts/load.mjs` (names proposed, SAD sections 2, 7 and 13.1) | planned |
+| Migrate, seed a host database | `pnpm db:migrate`, `pnpm db:seed` | yes |
+| Backup and restore | `pg_dump` and `pg_restore` through `docker compose exec` ([RUNBOOK.md](docs/RUNBOOK.md#backup-and-restore)) | yes, by hand |
+| Purge, load test | `pnpm db:purge`, `node scripts/load.mjs` (names proposed, SAD sections 2, 7 and 13.1) | planned |
 
 ## Feature flags
 Every flag is an env var, off by default (PLAYBOOK section 9). Remove a flag once its feature is on by default or cut.

@@ -163,6 +163,49 @@ describe('unit of work', () => {
     expect(retried[0]).toMatchObject({ code: '40P01' });
   });
 
+  it('REQ-065: the deadlock retry waits its pause with no transaction or connection held', async () => {
+    const { pool, kdb } = open({ max: 1 });
+    // Pool counters read halfway through the pause: the first attempt's only connection must be
+    // back in the pool, idle, with nobody waiting for it.
+    let midPause: { total: number; idle: number; waiting: number } | undefined;
+    const starts: number[] = [];
+    const uow = createUnitOfWork(kdb, asExecutor, {
+      deadlockRetryDelayMs: () => {
+        setTimeout(() => {
+          midPause = { total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount };
+        }, 100);
+        return 200;
+      },
+    });
+    const outcome = await uow.transaction(async (trx) => {
+      starts.push(Date.now());
+      await sql`SELECT 1`.execute(trx);
+      if (starts.length === 1)
+        throw Object.assign(new Error('deadlock detected'), { code: '40P01' });
+      return { ok: true };
+    });
+    expect(outcome).toEqual({ ok: true });
+    expect(midPause).toEqual({ total: 1, idle: 1, waiting: 0 });
+    expect(starts).toHaveLength(2);
+    expect((starts[1] ?? 0) - (starts[0] ?? 0)).toBeGreaterThanOrEqual(190);
+  });
+
+  it('REQ-065: with no delay given, the deadlock retry still pauses at least 10 ms', async () => {
+    const { kdb } = open();
+    const uow = createUnitOfWork(kdb, asExecutor);
+    const starts: number[] = [];
+    await uow.transaction(async (trx) => {
+      starts.push(performance.now());
+      await sql`SELECT 1`.execute(trx);
+      if (starts.length === 1)
+        throw Object.assign(new Error('deadlock detected'), { code: '40P01' });
+      return { ok: true };
+    });
+    expect(starts).toHaveLength(2);
+    // setTimeout can fire up to about 1 ms early on a coarse clock.
+    expect((starts[1] ?? 0) - (starts[0] ?? 0)).toBeGreaterThanOrEqual(9);
+  });
+
   it('REQ-052: a deadlock (40P01) on the retry surfaces after that one retry', async () => {
     const { kdb } = open();
     const retried: unknown[] = [];
