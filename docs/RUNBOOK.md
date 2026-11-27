@@ -1,9 +1,9 @@
-<!-- doc: vetted 2026-11-26 -->
+<!-- doc: vetted 2026-11-27 -->
 # Relay runbook
 
 What to check and what to do when Relay misbehaves. One entry per symptom: what you see, what to check, what to do. It doubles as the recovery notes for the demo.
 
-**Status: planned.** Nothing here can run yet. The tables, metrics and routes are the planned ones from [SAD.md](architecture/SAD.md) sections 7, 12 and 13, and every command assumes the core compose stack with api and worker added. Check each command against the built system at the `v1.0-graded` gate ([PLAYBOOK.md section 11](PLAYBOOK.md#v10-readiness-checklist)).
+**Status: checked against the built system.** On 2026-11-27 every command and query here was run once against core `docker compose up` at commit `2df30f0`, except the ones marked otherwise: the Prism entry (add-on not built), `pg_terminate_backend` and the disk-full and restart actions, which need the failure first. The backup and restore drill below was run end to end. Every command assumes the core compose stack.
 
 ## Before you start
 
@@ -12,11 +12,11 @@ What to check and what to do when Relay misbehaves. One entry per symptom: what 
 | `RELAY_DEMO_TOKEN` and the rest of `.env` in this shell | `set -a; . ./.env; set +a` (as in the README quick start). The token commands below need it |
 | A SQL prompt | `docker compose exec postgres psql -U relay relay` |
 | Is the api up, and can it reach Postgres? | `curl -s localhost:8080/health` (liveness), `curl -s localhost:8080/ready` (readiness) |
-| Worker and api metrics | `docker compose exec worker node -e "fetch('http://127.0.0.1:'+process.env.WORKER_METRICS_PORT+'/metrics').then(r => r.text()).then(console.log)"`, and the same with `api` and `API_METRICS_PORT`. The metrics port isn't published to the host and slim images may have no `curl` (SAD section 11 and 13.1.6), so this runs Node's own `fetch` inside the container. Proposed ports: worker 9464, api 9465 (SAD section 13) |
+| Worker and api metrics | `docker compose exec worker node -e "fetch('http://127.0.0.1:9464/metrics').then(r => r.text()).then(console.log)"`, and the same with `api` and port 9465. The metrics port isn't published to the host and the slim images have no `curl` (SAD section 11 and 13.1.6), so this runs Node's own `fetch` inside the container. Compose doesn't set `WORKER_METRICS_PORT` or `API_METRICS_PORT`, so the processes use the defaults 9464 and 9465 (SAD section 13). With two workers, add `--index 2` for the second |
 | Logs for one run | `docker compose logs api worker \| grep '"trace_id":"<trace_id>"'`. Get the `trace_id` from `SELECT trace_id FROM runs WHERE id = '<run_id>'` |
 | A run's trace | `curl -s -H "Authorization: Bearer $RELAY_DEMO_TOKEN" localhost:8080/runs/<run_id>` |
 | The mock world ledger | `curl -s localhost:9210/admin/ledger` |
-| Who holds what in Postgres | `SELECT application_name, state, xact_start, wait_event_type, left(query, 60) FROM pg_stat_activity WHERE datname = 'relay';` (`relay-api`, `relay-worker:<id>`, SAD 13.1.2) |
+| Who holds what in Postgres | `SELECT application_name, state, xact_start, wait_event_type, left(query, 60) FROM pg_stat_activity WHERE datname = 'relay';` (`relay-api`, `relay-worker:<host>:<pid>:<random>`, SAD 13.1.2) |
 
 Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` and the ledger. The incident steps and the postmortem template are in [PLAYBOOK.md section 15](PLAYBOOK.md#15-incidents-and-postmortems).
 
@@ -91,7 +91,7 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 
 **Act.**
 - `docker compose up -d postgres`. Nothing in memory is lost: every committed checkpoint is in the volume, and api and worker reconnect.
-- If the volume is damaged, then restore from the last dump (SAD section 7, Data governance). Into a fresh volume, with no `--clean` because there's nothing to drop: `docker compose up -d postgres`, then `docker compose exec -T postgres pg_restore -U relay --no-owner -d relay < backups/relay-<timestamp>.dump`, then `pnpm verify:smoke`. Restoring over a database that still has tables needs `--clean --if-exists`.
+- If the volume is damaged, then restore from the last dump. See "Backup and restore" below.
 
 ## Database connections exhausted
 
@@ -104,7 +104,7 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 
 **Act.**
 - If one process holds most connections, then that's its pool size or a leak; restart it and file a `fix/` task with the counts.
-- If sessions sit `idle in transaction`, then `idle_in_transaction_session_timeout` should end them (proposal, 15 s). Until it's set, end one by hand with `SELECT pg_terminate_backend(<pid>);`. Its transaction rolls back, and a worker's checkpoint is retried by the next claim.
+- If sessions sit `idle in transaction`, then `idle_in_transaction_session_timeout` ends them after `DATABASE_IDLE_TX_TIMEOUT_MS` (15 s by default; both pools set it). To end one sooner, use `SELECT pg_terminate_backend(<pid>);`. Its transaction rolls back, and a worker's checkpoint is retried by the next claim.
 - If the budget is simply over, then lower `DATABASE_POOL_MAX` or the worker count before raising `max_connections`.
 
 ## Approvals piling up
@@ -205,5 +205,17 @@ FROM pg_stat_user_tables WHERE relname IN ('jobs', 'steps', 'runs');
 
 - **Cancel one run:** `POST /runs/<run_id>/cancel`. 200 if it wasn't leased, 202 if a worker holds it, 409 if it already ended.
 - **Clear the mock world between drills:** `curl -X POST localhost:9210/admin/reset`. Only between runs, never during one.
-- **Start the database over (local only):** `docker compose down -v` deletes the `pgdata` volume; then `docker compose up -d` and the planned migrate and seed commands. Run ids are random, so new runs never reuse an old id.
+- **Start the database over (local only):** `docker compose down -v` deletes the `pgdata` volume; then `docker compose up -d --wait`, whose one-shot `migrate` service applies the migrations and inserts the seeds. Run ids are random, so new runs never reuse an old id.
 - **Roll back a release:** the steps in [SAD.md 13.1.6](architecture/SAD.md#1316-deployment-and-release).
+
+## Backup and restore
+
+The dump is the only backup (SAD section 7, Data governance). Keep dumps outside the repo checkout and outside the volume.
+
+1. Dump: `docker compose exec -T postgres pg_dump -U relay -Fc relay > <backup dir>/relay-$(date -u +%Y%m%dT%H%M%SZ).dump`.
+2. Start Postgres alone on a fresh volume: `docker compose down -v`, then `docker compose up -d --wait postgres`. Only Postgres, because the `migrate` service would create the tables first and the restore would then conflict.
+3. Restore with no `--clean`, since a fresh database has nothing to drop: `docker compose exec -T postgres pg_restore -U relay --no-owner -d relay < <backup dir>/relay-<timestamp>.dump`. Restoring over a database that still has tables needs `--clean --if-exists`.
+4. Start the rest: `docker compose up -d --wait`. `migrate` finds the migrations applied and the seeds present, and changes nothing.
+5. `curl -X POST localhost:9210/admin/reset`, then `pnpm verify:smoke`.
+
+Drill on 2026-11-27: a 32 KB dump of 20 runs, 66 steps and 3 approvals took 0.4 s. The same counts came back after the restore, and from `down -v` to a green smoke test (28 passed) took 23.5 s.

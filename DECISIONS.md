@@ -834,3 +834,15 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** `ci.yml` gets `concurrency: ci-<workflow>-<PR number or ref>` with `cancel-in-progress: true`, `timeout-minutes` of 20 on `check` and 10 on `secret-scan`, every action pinned to the full commit SHA its major tag pointed at on 2026-11-27 with the version in a comment (checkout v4.4.0, pnpm/action-setup v4.3.0, setup-node v4.4.0, gitleaks-action v2.3.9), and the service Postgres pinned to the compose image, `postgres:16.16-alpine` by digest. `test/unit/tooling/ci-workflow.test.ts` checks every workflow file for all four. George approved the CI change on 2026-11-27 (REQ-089).
 - **Why:** a moved tag can't change what runs (OpenSSF Scorecard Pinned-Dependencies), a hung job can't burn the default six hours, and a stale run on a superseded push is cancelled. The SAD proposed 15 minutes; the check job now also builds and runs every integration suite with Testcontainers, so 20 leaves room without hiding a hang. Pinning to the commits the tags already resolve to changes nothing that runs today.
 - **Trade-off:** action updates are manual until Dependabot runs on a remote (REQ-090). The migrate-twice gate needs no new step: `migrate-and-seed.int.test.ts` migrates an empty database and then migrates again expecting no change on every PR.
+
+## D-210 Demo scene 4 runs on `wf_expense_approval`, and the docs record dry-run output only
+- **Date:** 2026-11-27
+- **Decision:** DEMO.md scene 4 (approve one, reject one) uses two large `wf_expense_approval` expenses instead of triage runs, so it plays offline on the mocks. DEMO.md, RUNBOOK.md and the verification report carry output pasted from a run on core compose, marked "trimmed" or "condensed" where ids or fields were shortened; a scene that needs a real model keeps its `TODO` until one is pinned.
+- **Why:** the problem statement's demo flow needs approve and reject shown, not shown on a model-driven run, and EG §3 asks for scenes a grader can repeat with `docker compose up` alone (D-010). Output typed by hand would let the docs drift from the system.
+- **Trade-off:** the approval of the injected refund (scene 3) is shown only with a real model.
+
+## D-211 Runbook metrics commands use the default ports
+- **Date:** 2026-11-27
+- **Decision:** the RUNBOOK metrics commands fetch `127.0.0.1:9464` (worker) and `127.0.0.1:9465` (api) inside the container instead of reading `WORKER_METRICS_PORT` and `API_METRICS_PORT` from the container env.
+- **Why:** compose doesn't set either variable, so the env lookup produced `127.0.0.1:undefined` and printed nothing when the command was run against the built stack; the processes listen on the schema defaults (SAD section 13).
+- **Trade-off:** someone who overrides a metrics port in compose has to change the command too.
