@@ -7,10 +7,14 @@ import { Loading } from '../components/loading.js';
 import { StatusBadge } from '../components/status-badge.js';
 import { useWorkflow } from '../hooks/use-workflows.js';
 
+// Every edge the node carries, whatever its type, so a draft's misplaced edge still shows.
 function edges(node: NodeDefinition): string {
-  if (node.type === 'condition')
-    return `true: ${node.on_true ?? 'end'}, false: ${node.on_false ?? 'end'}`;
-  return node.next ?? 'end';
+  const parts = [
+    node.next != null ? `next: ${node.next}` : null,
+    node.on_true != null ? `true: ${node.on_true}` : null,
+    node.on_false != null ? `false: ${node.on_false}` : null,
+  ].filter((p): p is string => p !== null);
+  return parts.length === 0 ? 'end' : parts.join(', ');
 }
 
 function Detail(props: { workflow: Workflow }): JSX.Element {
@@ -74,15 +78,28 @@ function Detail(props: { workflow: Workflow }): JSX.Element {
   );
 }
 
+// The api already redacts the secret (REQ-045); this is a second line in case it ever doesn't.
+const REDACTED = '[Redacted]';
+function masked(workflow: Workflow): Workflow {
+  const { trigger } = workflow.definition;
+  // Widened on purpose: the type says only the placeholder can arrive, the guard is for when it lies.
+  const secret: string | undefined = trigger.secret;
+  if (secret === undefined || secret === REDACTED) return workflow;
+  return {
+    ...workflow,
+    definition: { ...workflow.definition, trigger: { ...trigger, secret: REDACTED } },
+  };
+}
+
 /** Read-only on purpose: workflows are created and published through the API (REQ-029). */
 export function WorkflowDetailPage(props: { workflowId: string }): JSX.Element {
   const workflow = useWorkflow(props.workflowId);
   return (
     <section aria-labelledby="workflow-title">
-      {!workflow.isSuccess && <h2 id="workflow-title">Workflow {props.workflowId}</h2>}
+      {workflow.data === undefined && <h2 id="workflow-title">Workflow {props.workflowId}</h2>}
       {workflow.isPending && <Loading />}
       {workflow.isError && <ErrorBanner error={workflow.error} />}
-      {workflow.isSuccess && <Detail workflow={workflow.data} />}
+      {workflow.data !== undefined && <Detail workflow={masked(workflow.data)} />}
     </section>
   );
 }

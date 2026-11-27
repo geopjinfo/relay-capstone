@@ -1,12 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { RedactedDefinition, Workflow, WorkflowSummary } from '@relay/contract';
-
-interface SeedFile {
-  workflows: (Omit<RedactedDefinition, 'trigger'> & {
-    trigger: { type: string; secret?: string };
-  })[];
-}
+import { WorkflowDefinition, type Workflow, type WorkflowSummary } from '@relay/contract';
 
 // Under jsdom import.meta.url isn't a file URL, so find the repo from the working directory.
 function seedPath(): string {
@@ -17,14 +11,22 @@ function seedPath(): string {
   }
 }
 
-function readSeeds(): SeedFile {
-  const parsed: unknown = JSON.parse(readFileSync(seedPath(), 'utf8'));
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- pack/ is the fixed seed contract; the engine's seed loader tests parse this file for real.
-  return parsed as SeedFile;
+// Tests may run the contract's schemas; only console src is limited to its types.
+function readSeeds(): WorkflowDefinition[] {
+  const raw: unknown = JSON.parse(readFileSync(seedPath(), 'utf8'));
+  if (
+    typeof raw !== 'object' ||
+    raw === null ||
+    !('workflows' in raw) ||
+    !Array.isArray(raw.workflows)
+  ) {
+    throw new Error('seed_workflows.json has no workflows array');
+  }
+  return raw.workflows.map((w: unknown) => WorkflowDefinition.parse(w));
 }
 
 /** The raw seeds, secrets included, so tests can check the page never shows one (REQ-039). */
-export const SEEDS = readSeeds().workflows;
+export const SEEDS = readSeeds();
 
 export const SEED_SECRETS = SEEDS.flatMap((s) =>
   s.trigger.secret === undefined ? [] : [s.trigger.secret],
