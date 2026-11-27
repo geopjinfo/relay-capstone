@@ -17,7 +17,8 @@ export const WORKER_ENV_SCHEMA = z
     DATABASE_STATEMENT_TIMEOUT_MS: int().default(5_000),
     DATABASE_IDLE_TX_TIMEOUT_MS: int().default(15_000),
     WORKER_ID: z.string().min(1).optional(),
-    WORKER_METRICS_PORT: int(1, 65_535).default(9_464),
+    // 0 asks the OS for a free port, so tests can run several workers on one host.
+    WORKER_METRICS_PORT: int(0, 65_535).default(9_464),
     // Loopback unless compose sets 0.0.0.0 inside its network; the port is never published.
     METRICS_HOST: z.string().min(1).default('127.0.0.1'),
     // D-025: 20 s TTL and a 5 s heartbeat, both on the database clock.

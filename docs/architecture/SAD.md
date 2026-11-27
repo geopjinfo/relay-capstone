@@ -1252,7 +1252,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `AI_TIMEOUT_MS` | int, positive | 15000 | no | worker; api with the compiler | default |
 | `AI_MAX_TOKENS` | int, positive | 1024, proposal (§17 "Tokens per model call"; the starting value, to be sized from the largest seed `output_schema`) | no | worker; api with the compiler | default |
 | `WORKER_ID` | string, min 1. Becomes `lease_owner` and `application_name` | `hostname:pid:random` (section 7), proposal (§17 "Worker metrics port and worker id") | no | worker | unset, so the default applies |
-| `WORKER_METRICS_PORT` | int, 1 to 65535 | 9464 ([D-121](../../DECISIONS.md)) | no | worker | 9464, not published |
+| `WORKER_METRICS_PORT` | int, 0 to 65535 (0 picks a free port, for tests) | 9464 ([D-121](../../DECISIONS.md)) | no | worker | 9464, not published |
 | `WORKER_LEASE_MS` | int, positive | 30000. Draft D-025 proposes 20000 and is pending (section 10) | no | worker | default |
 | `WORKER_HEARTBEAT_MS` | int, below `WORKER_LEASE_MS / 2` | 10000. Draft D-025 proposes 5000 and is pending | no | worker | default |
 | `WORKER_POLL_MS` | int, positive | 500 | no | worker | default |
