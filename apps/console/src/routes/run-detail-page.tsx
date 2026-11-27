@@ -2,6 +2,7 @@ import { useState, type JSX } from 'react';
 import type { Run } from '@relay/contract';
 import { hrefFor } from '../app/router.js';
 import { CancelRunButton } from '../components/cancel-run-button.js';
+import { JsonView } from '../components/json-view.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { StatusBadge } from '../components/status-badge.js';
@@ -42,6 +43,8 @@ function RunHeader(props: { run: Run }): JSX.Element {
         <dt>Duration</dt>
         <dd>{formatDuration(run.duration_ms)}</dd>
       </dl>
+      <h3>Trigger input</h3>
+      <JsonView value={run.input} label="Trigger input" />
       {run.error !== null && (
         <div role="note" aria-label="Run error">
           <p>

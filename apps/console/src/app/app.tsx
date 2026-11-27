@@ -1,5 +1,6 @@
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type JSX } from 'react';
+import { PageErrorBoundary } from '../components/error-boundary.js';
 import { ApiProvider, useApi, type ApiServices } from '../api/api-context.js';
 import { useToken } from '../hooks/use-token.js';
 import { ApprovalsPage } from '../routes/approvals-page.js';
@@ -80,7 +81,10 @@ function Shell(): JSX.Element {
         </nav>
       </header>
       <main>
-        <Page route={route} />
+        {/* Keyed by route, so moving to another page clears a caught error. */}
+        <PageErrorBoundary key={JSON.stringify(route)}>
+          <Page route={route} />
+        </PageErrorBoundary>
       </main>
     </>
   );
