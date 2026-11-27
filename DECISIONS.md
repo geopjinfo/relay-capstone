@@ -224,6 +224,53 @@ D-013 to D-015, D-019 and D-026 to D-036 are drafts still waiting on a decision.
   - `loadSeedWorkflows` parses `seed_workflows.json` into definitions in file order, and throws `DomainError('seed_invalid')` on a bad shape or a repeated id. Publishing the seeds through validation is the seed loader's job (T-DB-02).
 - **Why:** every seed carries `limits.max_steps` and the step cap needs it (D-009), and the contract lists `limits` in the definition shape. A lossless parse means the stored snapshot is exactly what the author sent.
 - **Trade-off:** a client must always send `limits.max_steps`; there's no default cap at this layer. The engine-wide ceiling (SAD section 17) still bounds a huge value.
+
+## D-051 Publish validation codes, statuses and detail
+- **Date:** 2026-11-27
+- **Decision:** `validateDefinition(definition, catalog)` in `packages/engine` returns every problem at once, in definition order (trigger, entry, then each node), each with a `code`, a dotted `path` and a message, plus warnings. The api answers a failed publish with 422, `error.code` set to the first problem's code and the full list in `error.details` (SAD 13.1.8). A body that fails the shape parse (D-050) is a 400 `invalid_request`.
+  - Codes: `invalid_trigger_type`, `missing_trigger_config`, `unknown_trigger_config`, `invalid_cron`, `dangling_entry`, `duplicate_node_id`, `invalid_node_type`, `missing_required_param`, `unknown_param`, `invalid_param_type`, `invalid_enum_value`, `invalid_output_schema`, `invalid_edge`, `dangling_reference`. Warning: `approval_path_missing`.
+  - Params: a required string param that is empty or only spaces counts as missing, and a number param must be finite and not negative (every catalog number is a count or an amount).
+  - Edges: a node whose catalog entry has branches (`condition`) must have both `on_true` and `on_false` (a node id or `null`) and no `next`. Any other node may not have `on_true` or `on_false`. An absent `next` ends the run, like `null`.
+  - The warning fires for each `requires_approval` node reachable from `entry` along a path that passes no `approval` node. Unreachable nodes get none.
+- **Why:** REQ-003 and the smoke test need a distinct code per problem, and returning all of them lets the console and the NL compiler fix a draft in one pass. 422 is the RFC 9110 status for content that parses but can't be processed, which separates "your definition is wrong" from "your JSON is the wrong shape" (400). The contract allows either (API_CONTRACT "Invalid definition: 400 or 422").
+- **Trade-off:** a client that only checks for 400 must accept 422 too; the smoke test accepts any 4xx.
+
+## D-052 Unknown node params are rejected at publish
+- **Date:** 2026-11-27
+- **Decision:** a key in a node's `params` that the catalog doesn't list for that type fails publish with `unknown_param`. Closes the SAD section 17 row "Unknown keys in node `params`".
+- **Why:** the catalog is closed and the executors read only catalog params, so an unknown key is either a typo (`mesage`, which would otherwise publish and then fail at run time with a missing param) or data that's silently ignored. It's the same mass-assignment rule the strict envelope follows (CODING_STANDARDS section 7). No seed and no smoke definition carries an extra key.
+- **Trade-off:** a definition written for a newer catalog with extra params won't publish here until the engine knows them, which D-049 already requires.
+
+## D-053 Schedule triggers publish but never fire
+- **Date:** 2026-11-27
+- **Decision:** a `schedule` trigger publishes when `cron` is five whitespace-separated fields of digits, names, `*`, `/`, `-` and `,`. Nothing fires it, because schedule triggers are Good To Have and not built; this goes in the README's known limitations. Any other `cron` fails with `invalid_cron`. Closes the SAD section 17 row "Schedule triggers at publish".
+- **Why:** the catalog lists `schedule`, and NL eval cases `nl_002` and `nl_012` expect schedule drafts to pass publish validation, which is the compiler's referee (SAD section 6, `validate`). Field-level range checks would need a cron parser dependency for a trigger that never runs.
+- **Trade-off:** `99 99 * * *` publishes. When schedules are built, the check moves to a real parser.
+
+## D-054 `output_schema` is compiled at publish
+- **Date:** 2026-11-27
+- **Decision:** an `ai` node's `output_schema` is compiled with the same Ajv 2020-12 setup the AI node uses (`createAjv`: `allErrors`, `strictSchema` on, `ajv-formats` added), and a schema that doesn't compile fails publish with `invalid_output_schema` and Ajv's message. `strictSchema` makes an unknown keyword such as `requried` an error. `ajv` 8.20.0 and `ajv-formats` 3.0.1 are installed in `packages/engine` at their SAD section 15 pins. Closes the SAD section 17 row "`output_schema` compile check at publish".
+- **Why:** a schema Ajv can't compile would otherwise publish and fail every run at its first `ai` step. Without `strictSchema` a typo in `required` silently accepts anything, which defeats the enum rule for AI output (engine rule 7).
+- **Trade-off:** authors are trusted while there's one token (SAD section 11). A hostile schema can still be slow to compile or carry a ReDoS `pattern`; that's part of the same author-trust boundary and is revisited with the SSRF allowlist trigger.
+## D-055 Template rendering details
+- **Date:** 2026-11-27
+- **Decision:** `renderTemplate` and `resolveParams` in `packages/engine/src/templates` follow D-008 and SAD section 6, and settle what those left open:
+  - A template is `{{ path }}`, with optional spaces inside the braces. A path is dot-separated segments with no spaces, brackets or braces; anything else (`{{a + b}}`, `{{a["b"]}}`, `{{}}`) fails the step with `template_unresolved`, the same code as a missing path, because it's an expression D-008 rules out.
+  - A path must start `trigger.body` or `nodes.<id>.output`; any other root fails, whatever else the scope holds.
+  - A value with no JSON form (`undefined`) fails instead of rendering as text.
+  - Each segment must be an own data property of the current value (`Object.getOwnPropertyDescriptor`), so inherited names never resolve and a getter is never run. This is stricter than the `Object.hasOwn` wording in SAD section 6 and REQ-062, and satisfies both. An array index (`items.0`) is an own key and resolves; so does an array's `length`.
+  - A resolved object, array or `null` renders as `JSON.stringify` of the value. Closes the SAD section 17 row "Rendering a resolved object, array or `null` inside a template".
+  - The error names the path and the first segment that had no value, and the param it was in. It never includes the values, so a payload doesn't leak into `steps.error`.
+  - Resolved object params are rebuilt with `Object.fromEntries`, so a `__proto__` key in an `http_request` body stays an own data key.
+- **Why:** the pack says values are "interpolated into strings" (`pack/docs/IMPLEMENTATION_GUIDE.md:119`), and an AI prompt over a whole upstream body (`nl_012`'s metrics summary) is a real use. Failing on objects would block it with no safety gain: rendering is one pass, so JSON text from a payload is never scanned again. Treating bad syntax as unresolvable keeps one code and fails loudly instead of leaving `{{...}}` in a message.
+- **Trade-off:** a large object becomes a large string. That's bounded by the upstream response cap (1 MiB, REQ-076) and the inbound body limit.
+## D-056 The run and step state machines are tables in the engine
+- **Date:** 2026-11-27
+- **Decision:** `packages/engine/src/state-machine` holds the run transitions of SAD section 8 as one table (from, to, diagram label, writer) and the step transitions as a map. `canTransitionRun`, `canTransitionStep` and their `assert*` forms are what services call before a status write; a refused move throws `DomainError('illegal_transition')`. `succeeded`, `failed` and `cancelled` are terminal for both, and `dispatching`, `retry_wait` and `waiting` are the open step statuses. `runStateDiagram()` renders the Mermaid diagram from the table, and a test fails if SAD section 8's diagram differs from it, so the README and SAD copies can't drift from the code; a test checks both.
+  - A `waiting` row may also go to `failed`, when the run fails while the row is open (reclaim cap, snapshot mismatch, SAD section 10). SAD section 8's step table now says so, matching the rule that a failing run closes its open row in the same transaction.
+  - The engine declares its own `RUN_STATUSES` instead of importing `@relay/contract`, and a test keeps the two lists equal. The engine stays free of package dependencies on our other workspaces (CODING_STANDARDS section 4), and the contract stays the api's boundary.
+- **Why:** the plan asks for illegal transitions to throw and for the README diagram to be generated (SAD section 6, `state-machine`). The status set is fixed by the contract (D-009), so a status outside it can't be expressed at all.
+- **Trade-off:** the "written by" column is documentation; the table can't stop the api writing a worker-owned transition. The repositories' guarded `WHERE status = ...` updates are what enforce ownership at run time (SAD 13.1.2).
 ## D-060 Schema invariants enforced by the database
 - **Date:** 2026-11-27
 - **Decision:** the initial migration (`packages/db/migrations/0001_init.sql`) adds checks the SAD section 7 tables imply but don't list: a run has `finished_at` exactly when its status is terminal; a stored key must equal `run_id || ':' || step_seq` (D-004) and a `dispatching` row must have one; a `retry_wait` row must have `next_attempt_at`; a run has at most one open step row (partial unique index on `run_id` over `dispatching`, `retry_wait`, `waiting`); an approval's `(run_id, step_seq)` is a foreign key to its gate step; an approval has `decided_by` and `decided_at` exactly when it is `approved` or `rejected`; a job has a lease owner and expiry exactly when it is `leased`. Child tables cascade on run delete, for the deferred purge. Migrations run through node-pg-migrate's programmatic runner with its advisory lock in wait mode, from `pnpm db:migrate`, never at app boot.

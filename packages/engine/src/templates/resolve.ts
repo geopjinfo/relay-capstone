@@ -1,0 +1,136 @@
+import type { NodeSpec } from '../catalog/catalog.js';
+
+export interface TemplateScope {
+  readonly trigger: { readonly body: unknown };
+  /** The latest output of each node that has run; in a loop that's the most recent execution. */
+  readonly nodes: Readonly<Record<string, { readonly output: unknown }>>;
+}
+
+export interface TemplateError {
+  readonly code: 'template_unresolved';
+  readonly message: string;
+  /** The param that held the template; '' when a bare string was rendered. */
+  readonly param: string;
+}
+
+export type ResolveResult<T> =
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: TemplateError };
+
+const TEMPLATE = /\{\{(.*?)\}\}/gs;
+// A path is dot-separated segments with no spaces or braces. Anything else is an expression, which D-008 rules out.
+const PATH = /^[^\s.{}[\]]+(\.[^\s.{}[\]]+)*$/;
+
+type Lookup = { found: true; value: unknown } | { found: false; at: string };
+
+// Only these roots are data (D-008): anything else in the scope, now or later, is never reachable.
+function isAllowedRoot(segments: readonly string[]): boolean {
+  const [root, second, third] = segments;
+  if (root === 'trigger') return second === 'body';
+  return root === 'nodes' && second !== undefined && third === 'output';
+}
+
+function lookup(scope: TemplateScope, path: string): Lookup {
+  const segments = path.split('.');
+  if (!isAllowedRoot(segments)) return { found: false, at: segments.slice(0, 3).join('.') };
+  let current: unknown = scope;
+  for (const [i, segment] of segments.entries()) {
+    // Own data properties only: `constructor`, `__proto__` and `toString` never reach the prototype chain (REQ-062).
+    const own =
+      typeof current === 'object' && current !== null
+        ? Object.getOwnPropertyDescriptor(current, segment)
+        : undefined;
+    if (own === undefined || !('value' in own)) {
+      return { found: false, at: segments.slice(0, i + 1).join('.') };
+    }
+    current = own.value;
+  }
+  return { found: true, value: current };
+}
+
+function toText(value: unknown): string | undefined {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  // Objects, arrays and null go in as JSON (D-055). undefined, functions and symbols have no JSON
+  // form, so the caller treats them as unresolved instead of rendering "undefined".
+  const json: unknown = JSON.stringify(value);
+  return typeof json === 'string' ? json : undefined;
+}
+
+function fail(message: string, param: string): { ok: false; error: TemplateError } {
+  return { ok: false, error: { code: 'template_unresolved', message, param } };
+}
+
+/**
+ * Replaces every `{{path}}` in one pass. A resolved value is never scanned again, so a payload
+ * that contains `{{...}}` stays literal text (REQ-018).
+ */
+export function renderTemplate(
+  template: string,
+  scope: TemplateScope,
+  param = '',
+): ResolveResult<string> {
+  let out = '';
+  let last = 0;
+  for (const match of template.matchAll(TEMPLATE)) {
+    const raw = match[0];
+    const path = (match[1] ?? '').trim();
+    if (!PATH.test(path)) return fail(`template ${raw} is not a path lookup`, param);
+    const hit = lookup(scope, path);
+    if (!hit.found)
+      return fail(`template {{${path}}} did not resolve: no value at ${hit.at}`, param);
+    const text = toText(hit.value);
+    if (text === undefined)
+      return fail(`template {{${path}}} did not resolve: the value has no JSON form`, param);
+    out += template.slice(last, match.index) + text;
+    last = match.index + raw.length;
+  }
+  return { ok: true, value: out + template.slice(last) };
+}
+
+function resolveDeep(value: unknown, scope: TemplateScope, param: string): ResolveResult<unknown> {
+  if (typeof value === 'string') return renderTemplate(value, scope, param);
+  if (Array.isArray(value)) {
+    const items: unknown[] = [];
+    for (const item of value) {
+      const r = resolveDeep(item, scope, param);
+      if (!r.ok) return r;
+      items.push(r.value);
+    }
+    return { ok: true, value: items };
+  }
+  if (typeof value === 'object' && value !== null) {
+    const entries: [string, unknown][] = [];
+    for (const [key, item] of Object.entries(value)) {
+      const r = resolveDeep(item, scope, param);
+      if (!r.ok) return r;
+      entries.push([key, r.value]);
+    }
+    // fromEntries defines own properties, so a `__proto__` key stays data instead of setting the prototype.
+    return { ok: true, value: Object.fromEntries(entries) };
+  }
+  return { ok: true, value };
+}
+
+/**
+ * Resolves a node's params against the scope. Only params the catalog marks templatable are
+ * scanned; strings inside object params resolve at any depth and keys never do. The first
+ * unresolvable template fails the whole step.
+ */
+export function resolveParams(
+  params: Readonly<Record<string, unknown>>,
+  spec: NodeSpec,
+  scope: TemplateScope,
+): ResolveResult<Record<string, unknown>> {
+  const templatable = new Set(spec.templatableParams);
+  const entries: [string, unknown][] = [];
+  for (const [name, value] of Object.entries(params)) {
+    if (!templatable.has(name)) {
+      entries.push([name, value]);
+      continue;
+    }
+    const r = resolveDeep(value, scope, name);
+    if (!r.ok) return r;
+    entries.push([name, r.value]);
+  }
+  return { ok: true, value: Object.fromEntries(entries) };
+}

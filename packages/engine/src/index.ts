@@ -28,3 +28,35 @@ export {
   type WorkflowDefinition,
 } from './definition/definition.js';
 export { loadSeedWorkflows } from './definition/seed-workflows.js';
+export { createAjv } from './schema/json-schema.js';
+export {
+  validateDefinition,
+  type PublishError,
+  type PublishErrorCode,
+  type PublishIssue,
+  type PublishWarning,
+  type PublishWarningCode,
+  type ValidationResult,
+} from './validate/validate-definition.js';
+export {
+  renderTemplate,
+  resolveParams,
+  type ResolveResult,
+  type TemplateError,
+  type TemplateScope,
+} from './templates/resolve.js';
+export {
+  assertRunTransition,
+  assertStepTransition,
+  canTransitionRun,
+  canTransitionStep,
+  isOpenStep,
+  isTerminalRun,
+  RUN_STATUSES,
+  RUN_TRANSITIONS,
+  runStateDiagram,
+  STEP_STATUSES,
+  type RunStatus,
+  type RunTransition,
+  type StepStatus,
+} from './state-machine/state-machine.js';
