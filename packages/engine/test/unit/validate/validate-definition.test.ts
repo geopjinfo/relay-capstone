@@ -190,6 +190,8 @@ describe('validateDefinition', () => {
     expect(errorCodes(ai({ type: 'object', properties: { c: { enum: ['a'] } } }))).toEqual([]);
     expect(errorCodes(ai({ type: 'objekt' }))).toEqual(['invalid_output_schema']);
     expect(errorCodes(ai({ type: 'object', requried: ['c'] }))).toEqual(['invalid_output_schema']);
+    // An async validator returns a Promise, which would read as valid (D-085).
+    expect(errorCodes(ai({ $async: true, type: 'object' }))).toEqual(['invalid_output_schema']);
   });
 
   it('REQ-003: rejects duplicate node ids and edges a node type cannot have', () => {
