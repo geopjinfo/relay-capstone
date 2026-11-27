@@ -63,7 +63,9 @@ export function createCancelService(deps: {
         } else if (job.state === 'ready' && (await repos.steps.hasOpenDispatching(runId))) {
           // The call may have landed: only a re-send with the stored key may close that row, so
           // the next claim does it and its result checkpoint ends the run (SAD 9h).
-          await repos.jobs.makeDueNow(runId);
+          if (!(await repos.jobs.makeDueNow(runId))) {
+            throw new CancelInvariantError(`job of run ${runId} changed under its row lock`);
+          }
           kind = 'requested';
         } else if (job.state === 'ready' || job.state === 'parked') {
           await repos.approvals.closePending(runId);

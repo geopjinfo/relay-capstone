@@ -16,13 +16,20 @@ export function worker(db: Kysely<Database>) {
     });
 
   return {
-    /** Claims `runId`. Other ready jobs are pushed a day out first, so the claim takes this one. */
+    /** Claims `runId`. Other claimable jobs are pushed a day out first, so the claim takes this one. */
     async claim(runId: string): Promise<Lease> {
       await db
         .updateTable('jobs')
         .set({ run_at: sql<Date>`now() + interval '1 day'` })
         .where('run_id', '<>', runId)
         .where('state', '=', 'ready')
+        .execute();
+      // An expired lease is claimable too (recovery is the normal claim), so renew others.
+      await db
+        .updateTable('jobs')
+        .set({ lease_expires_at: sql<Date>`now() + interval '1 day'` })
+        .where('run_id', '<>', runId)
+        .where('state', '=', 'leased')
         .execute();
       const claimed = await uow.transaction(async (r) => ({
         ok: true,
