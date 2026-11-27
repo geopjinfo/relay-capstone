@@ -390,3 +390,18 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - Closes the SAD section 17 rows "Engine-wide step ceiling", "Reclaim cap" and "Poison-run handling" (catch and release as in SAD 9g, counted toward this cap).
 - **Why:** 1000 is 20 times the largest seed cap (50), so no graded workflow comes near it, and it still bounds a definition with `max_steps: 1000000` to minutes of steps instead of forever (OWASP API4, unrestricted resource consumption). 10 reclaims at a 20 s lease TTL plus capped backoff stops a crash-looping run in a few minutes, while the kill -9 drill needs one or two. Keeping the comparison and the error text in the engine means the db layer only bumps and writes, and the rule has unit tests.
 - **Trade-off:** a legitimate workflow that needs more than 1000 steps has to raise the env value for the whole worker; a per-workflow override would need a privileged publish path, which doesn't exist yet.
+
+## D-084 AiProvider port and FakeAiProvider modes; offline AI happy path
+- **Date:** 2026-11-27
+- **Decision:**
+  - `packages/engine/src/ports/ai-provider.ts` declares `AiProvider.complete(request, signal)` with the SAD section 6 shapes. Failures throw `UpstreamError` with a class, the same port rule as `SideEffectClient`.
+  - `FakeAiProvider` lives in `packages/engine/src/testing/` and is exported only at the `@relay/engine/testing` subpath. The engine root doesn't export it, and no `AI_PROVIDER` value selects it, so production config can't reach it. It records every request in `calls`.
+  - Modes:
+    - `canned` returns `text`, by default `CANNED_TRIAGE`, a valid `wf_support_triage` answer.
+    - `malformed` returns `malformedText` (default prose; JSON that breaks the schema drives the Ajv repair path) for the first `malformedCalls` calls (default: every call), then the canned answer, so one fake covers both "repair succeeds" and "repair fails".
+    - `injection_echo` acts as a model that obeys the payload: the untrusted part of the last user message (between the `---` fences the triage prompt uses, or the whole message) comes back as `summary` of a schema-valid answer. The category and priority default to `refund_request` and `high` and can be set, so `pay_inject_002` can take the `notify_support` route with the injected text in the summary. The summary is cut to 300 code points, as Ajv counts them, so it never ends in a lone surrogate.
+    - `slow` waits `delayMs`, or until aborted when unset, and throws `upstream_timeout` (transient) on abort.
+  - Usage is a deterministic estimate (four characters a token, per message), the model echoes the request's, and `finishReason` is `stop`.
+  - Closes the SAD section 17 row "Offline AI happy path": the fake proves the happy path offline, the mock LLM's prose proves the failure path, and the demo uses `direct`.
+- **Why:** the pack's mock LLM never returns JSON (SAD section 18), so without an in-process fake no offline test can reach a schema-valid AI output. `injection_echo` returns valid output on purpose: an injection that breaks the schema only tests the validator, while one that passes it tests the gate, which is what REQ-018 is about. `slow` never resolves on its own, so a timeout test depends on the caller's `AbortSignal` and not on wall-clock races.
+- **Trade-off:** token counts are not real, so token-accounting tests check that usage is recorded and summed, not that it's accurate. Real counts come from `OpenAiCompatibleProvider`.

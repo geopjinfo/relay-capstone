@@ -102,3 +102,4 @@ export {
   type RetryPolicy,
 } from './retry/retry-policy.js';
 export { maxReclaimsError, reclaimBackoffMs, reclaimCapExceeded } from './reclaim/reclaim-cap.js';
+export type { AiProvider, AiRequest, AiResponse, ChatMessage } from './ports/ai-provider.js';
