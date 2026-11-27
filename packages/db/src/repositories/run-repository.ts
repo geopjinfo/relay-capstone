@@ -1,13 +1,8 @@
 import { sql, type Kysely, type Selectable } from 'kysely';
 import { z } from 'zod';
-import {
-  LeaseLostError,
-  parseDefinition,
-  type Lease,
-  type WorkflowDefinition,
-} from '@relay/engine';
+import { parseDefinition, type Lease, type WorkflowDefinition } from '@relay/engine';
 import { RepositoryError } from '../errors.js';
-import { leaseHeld } from './lease-guard.js';
+import { leaseHeld, requireLease } from './lease-guard.js';
 import type { Database, RunsTable, RunStatusColumn } from '../schema/tables.js';
 
 export type RunStatus = RunStatusColumn;
@@ -54,8 +49,10 @@ export interface NewRun {
 
 export type CreateRunOutcome =
   | { readonly kind: 'created'; readonly run: RunState }
-  /** The workflow isn't published, or its definition changed since the caller read it. */
-  | { readonly kind: 'not_published' };
+  /** The workflow is missing or a draft. */
+  | { readonly kind: 'not_published' }
+  /** Still published, but its definition changed since the caller read it; read again. */
+  | { readonly kind: 'changed' };
 
 /** What one checkpoint changes on the run. Omitted fields stay as they are. */
 export interface RunChange {
@@ -186,9 +183,13 @@ export function createRunRepository(db: Kysely<Database>): RunRepository {
         )
         .returning(COLUMNS)
         .executeTakeFirst();
-      return row === undefined
-        ? { kind: 'not_published' }
-        : { kind: 'created', run: toRunState(row) };
+      if (row !== undefined) return { kind: 'created', run: toRunState(row) };
+      const wf = await db
+        .selectFrom('workflows')
+        .select('status')
+        .where('id', '=', run.workflowId)
+        .executeTakeFirst();
+      return wf?.status === 'published' ? { kind: 'changed' } : { kind: 'not_published' };
     },
 
     async load(runId) {
@@ -219,15 +220,19 @@ export function createRunRepository(db: Kysely<Database>): RunRepository {
         .where(leaseHeld(lease))
         .executeTakeFirst();
       if (Number(res.numUpdatedRows) === 1) return;
+      // The lease first: a stale holder must see LeaseLostError even if the run has since ended.
+      await requireLease(db, lease);
       const run = await db
         .selectFrom('runs')
         .select('status')
         .where('id', '=', lease.runId)
         .executeTakeFirst();
-      if (run !== undefined && TERMINAL.includes(run.status)) {
-        throw new RepositoryError('unexpected_row', `run ${lease.runId} is already ${run.status}`);
-      }
-      throw new LeaseLostError(lease.runId, lease.leaseVersion);
+      throw new RepositoryError(
+        'unexpected_row',
+        run === undefined
+          ? `run ${lease.runId} not found`
+          : `run ${lease.runId} is already ${run.status}`,
+      );
     },
 
     async cancelRequested(lease) {
@@ -236,7 +241,8 @@ export function createRunRepository(db: Kysely<Database>): RunRepository {
         .select('cancel_requested_at')
         .where('id', '=', lease.runId)
         .executeTakeFirst();
-      if (row === undefined) throw new LeaseLostError(lease.runId, lease.leaseVersion);
+      if (row === undefined)
+        throw new RepositoryError('unexpected_row', `run ${lease.runId} not found`);
       return row.cancel_requested_at !== null;
     },
   };
