@@ -1,6 +1,7 @@
 // The worker's entrypoint: config, then the object graph from compose.ts, then signals.
 import { composeWorker } from './compose.js';
 import { ConfigError, loadWorkerConfigFromProcess, type WorkerConfig } from './config.js';
+import { startMetricsServer } from './observability/metrics-server.js';
 import { onShutdownSignals } from './runner/shutdown.js';
 
 function loadConfig(): WorkerConfig {
@@ -16,5 +17,23 @@ function loadConfig(): WorkerConfig {
   }
 }
 
-const { logger, shutdown } = composeWorker(loadConfig());
-onShutdownSignals(shutdown, logger);
+const config = loadConfig();
+const { logger, shutdown, metrics } = composeWorker(config);
+// A metrics port clash is a failed start: drain what was claimed, then exit 1.
+const metricsServer = await startMetricsServer(metrics.registry, config.metrics, logger).catch(
+  async (err: unknown) => {
+    logger.error({ err }, 'metrics listener failed to start');
+    await shutdown.stop();
+    await shutdown.close();
+    process.exit(1);
+  },
+);
+onShutdownSignals(
+  {
+    stop: () => shutdown.stop(),
+    close: async () => {
+      await Promise.all([shutdown.close(), metricsServer.close()]);
+    },
+  },
+  logger,
+);

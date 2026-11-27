@@ -7,6 +7,7 @@ import {
   type Lease,
 } from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
+import type { WorkerMetrics } from '../observability/metrics.js';
 
 export interface LeaseSettings {
   readonly owner: string;
@@ -18,6 +19,8 @@ export interface LeaseSettings {
 
 export interface LeaseServiceDeps {
   readonly log: Logger;
+  /** Claim wait, reclaims and cap endings; absent in tests that don't read them. */
+  readonly metrics?: Pick<WorkerMetrics, 'claimed' | 'runEnded'>;
 }
 
 /** What a poison release did, for the one error log line (REQ-072). */
@@ -69,17 +72,17 @@ export function createLeaseService(
   const claimOnce = () =>
     uow.transaction(async (repos) => {
       const claimed = await repos.jobs.claimNext(settings.owner, settings.leaseMs);
-      if (claimed === null) return { ok: true, lease: null, capped: null };
-      const { lease, reclaimCount, lastError } = claimed;
+      if (claimed === null) return { ok: true, lease: null, capped: null, waitedMs: 0 };
+      const { lease, reclaimCount, lastError, waitedMs } = claimed;
       if (!reclaimCapExceeded(reclaimCount, settings.maxReclaims)) {
-        return { ok: true, lease, capped: null };
+        return { ok: true, lease, capped: null, waitedMs };
       }
       const error = maxReclaimsError(settings.maxReclaims, lastError);
       // Lock order under the claimed job row (D-067): runs was taken by the claim, then steps.
       await repos.steps.closeOpen(lease, 'failed', error);
       await repos.runs.advance(lease, { status: 'failed', error });
       await repos.jobs.finish(lease);
-      return { ok: true, lease: null, capped: { lease, reclaimCount } };
+      return { ok: true, lease: null, capped: { lease, reclaimCount }, waitedMs };
     });
 
   return {
@@ -87,7 +90,17 @@ export function createLeaseService(
     async claim() {
       for (let i = 0; i < MAX_CAPPED_PER_CLAIM; i += 1) {
         const result = await claimOnce();
-        if (result.capped === null) return result.lease;
+        if (result.capped === null) {
+          if (result.lease !== null) {
+            deps.metrics?.claimed({ reclaimed: result.lease.reclaimed, waitedMs: result.waitedMs });
+          }
+          return result.lease;
+        }
+        deps.metrics?.claimed({
+          reclaimed: result.capped.lease.reclaimed,
+          waitedMs: result.waitedMs,
+        });
+        deps.metrics?.runEnded('failed');
         deps.log.error(
           {
             run_id: result.capped.lease.runId,

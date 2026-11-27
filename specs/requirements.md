@@ -282,6 +282,7 @@ Behaviour the SAD designs that the entries above don't spell out.
 
 ### REQ-050 Request id correlation (G, SAD §5.5, §5.7, §12)
 - The api takes an incoming `x-request-id` or generates one, returns it on every response (errors included) and logs it as `request_id`.
+- An incoming id is kept only if it matches `^[A-Za-z0-9._:-]{1,128}$`; anything else is replaced by a fresh UUID, so a header can't put control characters or fake fields into the logs (D-120).
 - The console sends a generated `x-request-id` (`crypto.randomUUID()`) on every call and shows the response's id in `ErrorBanner`.
 
 ## Add-on requirements

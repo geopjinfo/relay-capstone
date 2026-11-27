@@ -1,0 +1,112 @@
+import { pino } from 'pino';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createWorkerMetrics, type WorkerMetrics } from '../../../src/observability/metrics.js';
+import {
+  startMetricsServer,
+  type MetricsServer,
+} from '../../../src/observability/metrics-server.js';
+
+const log = pino({ level: 'silent' });
+
+function metrics(queueDepth = () => Promise.resolve({ ready: 2, leased: 1, parked: 3 })) {
+  return createWorkerMetrics({
+    queueDepth,
+    pool: () => ({ total: 4, idle: 3, waiting: 0 }),
+    log,
+  });
+}
+
+/** `name{labels} value` lines, so a test reads one sample without a parser. */
+async function sample(m: WorkerMetrics, series: string): Promise<number | undefined> {
+  const text = await m.registry.metrics();
+  const line = text.split('\n').find((l) => l.startsWith(`${series} `));
+  return line === undefined ? undefined : Number(line.slice(series.length + 1));
+}
+
+let server: MetricsServer | undefined;
+afterEach(async () => {
+  await server?.close();
+  server = undefined;
+});
+
+describe('worker metrics', () => {
+  it('REQ-061: exposes every relay_* series in the list, with no run_id label', async () => {
+    const m = metrics();
+    m.claimed({ reclaimed: true, waitedMs: 1_200 });
+    m.stepFinished('notify', 'succeeded', 40);
+    m.attemptFailed('http_request', 'transient');
+    m.retryScheduled('http_request');
+    m.aiFallback('beta');
+    m.aiTokens(10, 5);
+    m.runEnded('succeeded');
+    const text = await m.registry.metrics();
+    for (const name of [
+      'relay_queue_depth',
+      'relay_step_schedule_to_start_seconds',
+      'relay_step_duration_seconds',
+      'relay_step_attempt_failures_total',
+      'relay_step_retries_total',
+      'relay_ai_fallbacks_total',
+      'relay_lease_reclaims_total',
+      'relay_runs_ended_total',
+      'relay_ai_tokens_total',
+    ]) {
+      expect(text).toContain(`# TYPE ${name} `);
+    }
+    expect(text).not.toMatch(/run_id|step_seq|workflow_id|trace_id/);
+    expect(await sample(m, 'relay_queue_depth{state="parked"}')).toBe(3);
+    expect(await sample(m, 'relay_lease_reclaims_total')).toBe(1);
+    expect(await sample(m, 'relay_step_schedule_to_start_seconds_sum')).toBe(1.2);
+    expect(
+      await sample(
+        m,
+        'relay_step_attempt_failures_total{node_type="http_request",class="transient"}',
+      ),
+    ).toBe(1);
+    expect(await sample(m, 'relay_ai_tokens_total{kind="completion"}')).toBe(5);
+    expect(await sample(m, 'relay_runs_ended_total{status="failed"}')).toBe(0);
+  });
+
+  it('REQ-082: exposes the pool gauge, the runner error counter and default process metrics', async () => {
+    const m = metrics();
+    m.runnerError();
+    expect(await sample(m, 'relay_db_pool_connections{state="idle"}')).toBe(3);
+    expect(await sample(m, 'relay_db_pool_connections{state="waiting"}')).toBe(0);
+    expect(await sample(m, 'relay_runner_errors_total')).toBe(1);
+    expect(await m.registry.metrics()).toContain('# TYPE process_cpu_user_seconds_total counter');
+  });
+
+  it('REQ-027: a scrape with the database down still answers, without queue samples', async () => {
+    const m = metrics(() => Promise.reject(new Error('connection refused')));
+    const text = await m.registry.metrics();
+    expect(text).toContain('# TYPE relay_queue_depth gauge');
+    expect(text).not.toContain('relay_queue_depth{');
+  });
+
+  it('REQ-061: two registries never share samples', async () => {
+    const a = metrics();
+    const b = metrics();
+    a.runnerError();
+    expect(await sample(b, 'relay_runner_errors_total')).toBe(0);
+  });
+});
+
+describe('worker metrics server', () => {
+  it('REQ-061: serves GET /metrics on its own port in the Prometheus text format', async () => {
+    const m = metrics();
+    server = await startMetricsServer(m.registry, { host: '127.0.0.1', port: 0 }, log);
+    const res = await fetch(`http://127.0.0.1:${String(server.port)}/metrics`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/plain');
+    expect(await res.text()).toContain('relay_queue_depth{state="ready"} 2');
+  });
+
+  it.each([
+    ['another path', 'GET', '/'],
+    ['another method', 'POST', '/metrics'],
+  ])('REQ-061: answers 404 for %s', async (_name, method, path) => {
+    server = await startMetricsServer(metrics().registry, { host: '127.0.0.1', port: 0 }, log);
+    const res = await fetch(`http://127.0.0.1:${String(server.port)}${path}`, { method });
+    expect(res.status).toBe(404);
+  });
+});

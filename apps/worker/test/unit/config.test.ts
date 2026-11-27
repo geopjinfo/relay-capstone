@@ -40,6 +40,14 @@ describe('worker config', () => {
     expect(Object.isFrozen(c)).toBe(true);
   });
 
+  it('REQ-070: WORKER_METRICS_PORT defaults to 9464, and 0 asks for a free port', () => {
+    expect(loadWorkerConfig(BASE).metrics).toEqual({ host: '127.0.0.1', port: 9_464 });
+    expect(loadWorkerConfig({ ...BASE, WORKER_METRICS_PORT: '0' }).metrics.port).toBe(0);
+    expect(errorFor({ ...BASE, WORKER_METRICS_PORT: '65536' }).variables).toEqual([
+      'WORKER_METRICS_PORT',
+    ]);
+  });
+
   it('REQ-070: without WORKER_ID the id is hostname:pid:random', () => {
     const c = loadWorkerConfig(BASE);
     expect(c.workerId).toMatch(new RegExp(`^.+:${String(process.pid)}:[0-9a-f]{6}$`));

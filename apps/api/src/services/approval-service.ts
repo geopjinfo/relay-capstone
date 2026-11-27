@@ -11,6 +11,7 @@ import type {
 } from '@relay/db';
 import type { Logger } from '../observability/logger.js';
 import { fail, ok, type Result } from './result.js';
+import type { ApiMetrics } from '../observability/metrics.js';
 
 /** With one demo token there is one decider; the field still exists (AC §4, SAD 7). */
 export const DEMO_DECIDER = 'demo-approver';
@@ -53,13 +54,15 @@ class ApprovalInvariantError extends Error {
 
 export function createApprovalService(deps: {
   readonly uow: UnitOfWork<ApprovalRepositories>;
+  /** Counts a run a reject ended, after the commit (D-121). */
+  readonly metrics?: Pick<ApiMetrics, 'runEnded'>;
 }): ApprovalService {
   const { uow } = deps;
   return {
     list: (status) => uow.transaction(async (repos) => ok(await repos.approvals.list(status))),
 
-    decide: (id, decision, log) =>
-      uow.transaction(async (repos) => {
+    decide: async (id, decision, log) => {
+      const result = await uow.transaction(async (repos) => {
         // A plain read first, so the job row can be locked before approvals (D-067, SAD 9d).
         const runId = await repos.approvals.findRunId(id);
         if (runId === null) return fail('not_found', `Approval ${id} not found`);
@@ -107,6 +110,9 @@ export function createApprovalService(deps: {
           approval: { ...decided.approval, workflowId: run.workflowId },
           runStatus: run.status,
         });
-      }),
+      });
+      if (result.ok && decision === 'rejected') deps.metrics?.runEnded('cancelled');
+      return result;
+    },
   };
 }

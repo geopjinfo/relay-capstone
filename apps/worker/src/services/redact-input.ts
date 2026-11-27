@@ -1,5 +1,6 @@
-/** The placeholder in logs and API responses alike (SAD 13.1, REQ-021). */
-export const REDACTED = '[Redacted]';
+import { REDACTED } from '../observability/logger.js';
+
+export { REDACTED };
 
 // Header names whose values are credentials; matched case-insensitively.
 const SECRET_HEADER =

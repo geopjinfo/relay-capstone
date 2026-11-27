@@ -12,6 +12,7 @@ import {
 import { loadCatalog } from '@relay/engine';
 import { buildApi, type RelayFastify } from '../../src/app.js';
 import { loadApiConfig } from '../../src/config.js';
+import { createApiMetrics, type ApiMetrics } from '../../src/observability/metrics.js';
 import { wireApi } from '../../src/wiring.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 
@@ -29,6 +30,8 @@ export interface ApiHarness {
   readonly tdb: TestDatabase;
   /** For assertions on rows the api wrote. */
   readonly db: Kysely<Database>;
+  /** The api's own registry, as main.ts builds it. */
+  readonly metrics: ApiMetrics;
   /** Publishes the pack's four seeds, as the migrate step does (D-026). */
   seed(): Promise<void>;
   close(): Promise<void>;
@@ -44,20 +47,25 @@ export async function startApi(): Promise<ApiHarness> {
   });
   const pool = createPool(config.database, { onIdleClientError: () => undefined });
   const db = createDb(pool);
-  const app = buildApi(
-    config,
-    wireApi({
+  const metrics = createApiMetrics({
+    pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
+  });
+  const app = buildApi(config, {
+    ...wireApi({
       db,
       catalog: loadCatalog(catalogJson),
       logger: pino({ level: 'silent' }),
       state: { draining: false },
+      metrics,
     }),
-  );
+    metrics,
+  });
   await app.ready();
   return {
     app,
     tdb,
     db,
+    metrics,
     seed: async () => {
       await loadSeeds(createUnitOfWork(db, createRepositories), {
         catalog: catalogJson,
