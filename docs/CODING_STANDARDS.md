@@ -230,6 +230,7 @@ Patterns we avoid: active record (rows with `.save()`), service locator (fetchin
 | `routes/` | `controllers/`, `packages/contract`, fastify | services, repositories, `packages/db`, `packages/clients` |
 | `controllers/` | `services/` (interfaces), contract types, `packages/engine` types | fastify runtime beyond types, `packages/db`, `packages/clients` |
 | `services/` | repository interfaces from `packages/db` (`import type`), `packages/engine`, engine ports, `lib/` | fastify, pg, kysely, undici, `packages/clients` concrete classes |
+| worker `runner/` (controller role) | `services/` interfaces (`import type`), `packages/engine`, `observability/` | `packages/db` (values and types), `packages/clients`, pg, kysely, undici, fastify; services by value (D-191) |
 | `packages/db` repositories | kysely, zod (JSON column parsing), `packages/engine` types | services, clients, fastify |
 | `packages/clients` | undici, zod (upstream responses), `packages/engine` ports and types | `packages/db`, services |
 | `packages/engine` | ajv, ajv-formats, zod, node built-ins without I/O | `packages/db`, `packages/clients`, `packages/nl-compiler`, `apps/*`, `examples/**`, `test/**`, fastify, pg, kysely, undici, `node:fs`, `process.env` |

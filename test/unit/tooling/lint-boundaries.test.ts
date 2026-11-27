@@ -49,6 +49,14 @@ describe('import boundaries', () => {
     ['apps/worker/src/services/x.ts', "import { createRepositories } from '@relay/db';"],
     ['apps/worker/src/routes/x.ts', "import { createRepositories } from '@relay/db';"],
     ['apps/worker/src/controllers/x.ts', "import Fastify from 'fastify';"],
+    ['apps/worker/src/runner/x.ts', "import { createRepositories } from '@relay/db';"],
+    ['apps/worker/src/runner/x.ts', "import { DatabaseFailureError } from '@relay/db';"],
+    ['apps/worker/src/runner/x.ts', "import { HttpSideEffectClient } from '@relay/clients';"],
+    ['apps/worker/src/runner/x.ts', "import pg from 'pg';"],
+    [
+      'apps/worker/src/runner/x.ts',
+      "import { createLeaseService } from '../services/lease-service.js';",
+    ],
     ['apps/api/src/controllers/x.ts', "import { assertNever } from '@relay/engine';"],
     ['apps/api/src/controllers/x.ts', "import { RUN_STATUSES } from '@relay/contract';"],
     ['apps/api/src/routes/x.ts', "import { compile } from '@relay/nl-compiler';"],
@@ -80,6 +88,11 @@ describe('import boundaries', () => {
     ['apps/api/src/routes/compile-routes.ts', "import { compile } from '@relay/nl-compiler';"],
     ['apps/api/src/main.ts', "import { compile } from '@relay/nl-compiler';"],
     ['packages/engine/src/x.ts', "import { createHash } from 'node:crypto';"],
+    [
+      'apps/worker/src/runner/x.ts',
+      "import type { LeaseService } from '../services/lease-service.js';",
+    ],
+    ['apps/worker/src/runner/x.ts', "import { LeaseLostError } from '@relay/engine';"],
   ])('%s allows %s', async (file, code) => {
     expect(await ruleIds(file, code)).toEqual([]);
   });
