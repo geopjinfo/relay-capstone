@@ -2,7 +2,7 @@ import type { Catalog, NodeSpec, ParamSpec } from '../catalog/catalog.js';
 import { isNodeType, isTriggerType } from '../catalog/catalog.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import { assertNever } from '../assert-never.js';
-import { createAjv } from '../schema/json-schema.js';
+import { compileOutputSchema } from '../schema/json-schema.js';
 
 export type PublishErrorCode =
   | 'invalid_trigger_type'
@@ -116,13 +116,13 @@ function checkOutputSchema(
   path: string,
   issues: IssueList,
 ): void {
-  try {
-    // A fresh instance per schema, so two nodes reusing one $id don't collide in Ajv's cache.
-    createAjv().compile(schema);
-  } catch (err) {
-    // Ajv's compile throws only for a schema it can't use, which is exactly what this check reports.
-    const reason = err instanceof Error ? err.message : String(err);
-    issues.error('invalid_output_schema', path, `output_schema does not compile: ${reason}`);
+  const compiled = compileOutputSchema(schema);
+  if (!compiled.ok) {
+    issues.error(
+      'invalid_output_schema',
+      path,
+      `output_schema does not compile: ${compiled.reason}`,
+    );
   }
 }
 

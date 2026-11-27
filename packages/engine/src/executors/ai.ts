@@ -2,7 +2,7 @@ import type { ErrorObject, ValidateFunction } from 'ajv';
 import { DomainError } from '../errors.js';
 import type { PlannedStep } from '../planner/plan-next-step.js';
 import type { AiProvider, ChatMessage } from '../ports/ai-provider.js';
-import { createAjv } from '../schema/json-schema.js';
+import { compileOutputSchema } from '../schema/json-schema.js';
 import type { AiCallRecord, StepResult, TokenUsage } from '../types.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
 import { upstreamFailure } from './upstream-failure.js';
@@ -74,7 +74,13 @@ function describeError(e: ErrorObject): string {
 
 type Checked =
   | { readonly ok: true; readonly value: unknown }
-  | { readonly ok: false; readonly errors: readonly string[] };
+  | {
+      readonly ok: false;
+      /** Full detail for the repair prompt and attempts, which may quote the reply. */
+      readonly errors: readonly string[];
+      /** Ajv keywords only, for steps.error, which never carries payload text (D-055). */
+      readonly kinds: readonly string[];
+    };
 
 function check(text: string, validate: ValidateFunction): Checked {
   let value: unknown;
@@ -82,11 +88,17 @@ function check(text: string, validate: ValidateFunction): Checked {
     value = JSON.parse(unfence(text));
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
-    return { ok: false, errors: [`reply is not JSON: ${reason}`] };
+    return { ok: false, errors: [`reply is not JSON: ${reason}`], kinds: ['not JSON'] };
   }
   if (validate(value)) return { ok: true, value };
-  const errors = (validate.errors ?? []).slice(0, MAX_REPORTED_ERRORS).map(describeError);
-  return { ok: false, errors: errors.length > 0 ? errors : ['reply does not match output_schema'] };
+  const reported = (validate.errors ?? []).slice(0, MAX_REPORTED_ERRORS);
+  return reported.length > 0
+    ? {
+        ok: false,
+        errors: reported.map(describeError),
+        kinds: [...new Set(reported.map((e) => e.keyword))],
+      }
+    : { ok: false, errors: ['reply does not match output_schema'], kinds: ['schema'] };
 }
 
 function sum(calls: readonly AiCallRecord[]): TokenUsage {
@@ -122,14 +134,9 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
     const key = JSON.stringify(schema);
     const hit = compiled.get(key);
     if (hit !== undefined) return hit;
-    let validate: ValidateFunction | null;
-    try {
-      // A fresh instance per schema, as at publish, so two schemas sharing an $id don't collide.
-      validate = createAjv().compile(schema);
-    } catch {
-      // Publish compiled it already (D-054), so this is a snapshot from before that check.
-      validate = null;
-    }
+    const result = compileOutputSchema(schema);
+    // Publish refused it already (D-054), so this is a snapshot from before that check.
+    const validate = result.ok ? result.validate : null;
     const oldest = compiled.keys().next();
     if (compiled.size >= SCHEMA_CACHE_SIZE && oldest.done !== true) compiled.delete(oldest.value);
     compiled.set(key, validate);
@@ -211,7 +218,7 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
           class: 'permanent',
           error: {
             code: 'ai_output_invalid',
-            message: `reply failed output_schema after one repair: ${checked.errors.slice(0, 3).join('; ')}`,
+            message: `reply failed output_schema after one repair (${checked.kinds.join(', ')})`,
           },
           tokens: sum(calls),
           attempts: calls,

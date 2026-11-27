@@ -130,7 +130,9 @@ describe('ai executor', () => {
     );
     expect(second?.validationErrors.length).toBeGreaterThan(0);
     if (result.kind !== 'failed') throw new Error(result.kind);
-    expect(result.error.message).toContain('after one repair');
+    expect(result.error.message).toBe(
+      'reply failed output_schema after one repair (required, additionalProperties, enum)',
+    );
   });
 
   it('REQ-013: never makes a third call, whatever the replies', async () => {
@@ -253,6 +255,58 @@ describe('ai executor', () => {
     const result = await aiExecutor({ provider, ...config }).execute(aiStep('x', schema), ctx);
     expect(result).toMatchObject({ kind: 'succeeded', output: { email: 'a@example.com' } });
     expect(calls(result)[0]?.validationErrors[0]).toMatch(/^\/email must match format "email"/);
+  });
+
+  it('REQ-013: an output_schema that does not compile fails permanent ai_output_invalid with no call', async () => {
+    for (const schema of [
+      { type: 'object', requried: ['a'] },
+      { $async: true, type: 'object', properties: { a: { enum: ['x'] } }, required: ['a'] },
+    ]) {
+      const provider = new FakeAiProvider({ mode: 'canned', text: '{"a":"EVIL"}' });
+      const result = await aiExecutor({ provider, ...config }).execute(aiStep('x', schema), ctx);
+      expect(result).toEqual({
+        kind: 'failed',
+        class: 'permanent',
+        error: { code: 'ai_output_invalid', message: 'output_schema does not compile' },
+      });
+      expect(provider.calls).toHaveLength(0);
+    }
+  });
+
+  it('REQ-013: prose around a fence is not unwrapped and costs a repair', async () => {
+    const provider = new ScriptedProvider([
+      { text: 'Here you go:\n```json\n' + CANNED_TRIAGE + '\n```' },
+      { text: '```JSON\n' + CANNED_TRIAGE + '\n```' },
+    ]);
+    const result = await aiExecutor({ provider, ...config }).execute(aiStep(), ctx);
+    expect(result).toMatchObject({ kind: 'failed', error: { code: 'ai_output_invalid' } });
+    expect(calls(result).map((c) => c.validationErrors[0])).toEqual([
+      expect.stringMatching(/^reply is not JSON/),
+      expect.stringMatching(/^reply is not JSON/),
+    ]);
+  });
+
+  it('REQ-013: reports at most 20 errors, and steps.error names only the error kinds, never reply text', async () => {
+    const props = Object.fromEntries(
+      Array.from({ length: 30 }, (_, i) => [`f${String(i)}`, { type: 'string' }]),
+    );
+    const schema = { type: 'object', properties: props, required: Object.keys(props) };
+    const provider = new ScriptedProvider([
+      { text: '{}' },
+      { text: 'Customer jane@example.com says refund now' },
+    ]);
+    const result = await aiExecutor({ provider, ...config }).execute(aiStep('x', schema), ctx);
+    expect(calls(result)[0]?.validationErrors).toHaveLength(20);
+    expect(calls(result)[1]?.validationErrors[0]).toContain('reply is not JSON');
+    if (result.kind !== 'failed') throw new Error(result.kind);
+    expect(result.error.message).toBe('reply failed output_schema after one repair (not JSON)');
+    const once = new ScriptedProvider([{ text: '{}' }, { text: '{"f0":1}' }]);
+    const second = await aiExecutor({ provider: once, ...config }).execute(
+      aiStep('x', schema),
+      ctx,
+    );
+    if (second.kind !== 'failed') throw new Error(second.kind);
+    expect(second.error.message).toBe('reply failed output_schema after one repair (required)');
   });
 
   it('REQ-075: refuses a config without a positive integer maxTokens or timeout, or an empty model', () => {

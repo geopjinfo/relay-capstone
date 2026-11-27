@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { aiExecutor } from '../../../src/executors/ai.js';
 import type * as JsonSchema from '../../../src/schema/json-schema.js';
-import { createAjv } from '../../../src/schema/json-schema.js';
+import { compileOutputSchema } from '../../../src/schema/json-schema.js';
 import { FakeAiProvider } from '../../../src/testing/fake-ai-provider.js';
 import { plannedNode } from '../../support/plan.js';
 
 vi.mock('../../../src/schema/json-schema.js', async (importOriginal) => {
   const actual = await importOriginal<typeof JsonSchema>();
-  return { ...actual, createAjv: vi.fn(actual.createAjv) };
+  return { ...actual, compileOutputSchema: vi.fn(actual.compileOutputSchema) };
 });
 
 const ctx = { attempt: 1, signal: new AbortController().signal };
@@ -25,11 +25,28 @@ describe('ai executor schema cache', () => {
     });
     const a = { type: 'object', properties: { ok: { type: 'boolean' } } };
     const b = { type: 'object', properties: { ok: { const: true } } };
-    vi.mocked(createAjv).mockClear();
+    vi.mocked(compileOutputSchema).mockClear();
     await ai.execute(step(a), ctx);
     await ai.execute(step(structuredClone(a)), ctx);
     await ai.execute(step(b), ctx);
     await ai.execute(step(a), ctx);
-    expect(vi.mocked(createAjv)).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(compileOutputSchema)).toHaveBeenCalledTimes(2);
+  });
+
+  it('REQ-013: keeps at most 128 schemas, dropping the oldest first', async () => {
+    const ai = aiExecutor({
+      provider: new FakeAiProvider({ mode: 'canned', text: '{"ok":true}' }),
+      ...config,
+    });
+    const schema = (n: number) => ({ type: 'object', properties: { [`p${String(n)}`]: {} } });
+    vi.mocked(compileOutputSchema).mockClear();
+    for (let n = 0; n <= 128; n++) await ai.execute(step(schema(n)), ctx);
+    expect(vi.mocked(compileOutputSchema)).toHaveBeenCalledTimes(129);
+    // 1 and 128 stayed; 0 was the oldest, so it was dropped and compiles again.
+    await ai.execute(step(schema(1)), ctx);
+    await ai.execute(step(schema(128)), ctx);
+    expect(vi.mocked(compileOutputSchema)).toHaveBeenCalledTimes(129);
+    await ai.execute(step(schema(0)), ctx);
+    expect(vi.mocked(compileOutputSchema)).toHaveBeenCalledTimes(130);
   });
 });
