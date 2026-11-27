@@ -1,0 +1,30 @@
+name: pack-verification
+
+# The grader's path, too slow for every PR: build the images, start core compose, check both
+# images, then run the pack's smoke test and duplication check (REQ-026, REQ-089, D-178).
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pack-verification-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Throwaway demo token
+        run: |
+          token=$(openssl rand -base64 32)
+          echo "::add-mask::$token"
+          echo "RELAY_DEMO_TOKEN=$token" >> "$GITHUB_ENV"
+      - run: bash scripts/verify-stack.sh --down
