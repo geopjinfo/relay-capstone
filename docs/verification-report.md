@@ -147,8 +147,10 @@ The same drills in `test/e2e/mock-world-drills.e2e.test.ts`, which runs product 
 | Second crash window, N = 2 (shipment) | As above | Right after call 2 returned | 0 | 0 | 1 | One lease TTL |
 | Second crash window, N = 3 (shipped email) | As above | Right after call 3 returned | 0 | 0 | 1 | One lease TTL |
 | Two workers, 20 runs (REQ-104) | As above, two product workers | No kill | 0 | 0 | 0 | n/a |
+| Flaky world, `fail_rate: 0.3` (REQ-012) | As above, one product worker with `HTTP_MAX_RETRIES=10`, base 200 ms, cap 2 s (D-182) | No kill; 23 runs (3 `wf_slow_fulfillment`, 20 `wf_expense_approval` with distinct bodies) | 0 | 0 | 0 (injected 500s come before the key cache) | n/a; 10, 10 and 12 retries in three runs, every run `succeeded`. The output below is the first |
+| Outage, `mode: down` for 20 s (REQ-012, E-002) | As above, product retry defaults (D-012) | No kill | 0 | 0 | 0 | Success 23 to 44 s after the first try, on attempt 5 or 6 of 6 |
 
-Recorded 2026-11-27 on branch `feature/kill-drill` (local). Each run starts from `POST /admin/reset`.
+Recorded 2026-11-27 on branches `feature/kill-drill` and `feature/flaky-world-drills` (local). Each run starts from `POST /admin/reset`.
 
 ```text
 Delay kill:
@@ -167,6 +169,17 @@ Two workers, 20 runs:
 Ledger entries checked: 26 (executed: 26, replays absorbed: 0, rejected: 0)
   email.send: 23 executed
   shipment.create: 3 executed
+PASS: every side effect executed exactly once.
+
+Flaky world, fail_rate 0.3, 23 runs, 10 retries:
+Ledger entries checked: 29 (executed: 29, replays absorbed: 0, rejected: 0)
+  email.send: 26 executed
+  shipment.create: 3 executed
+PASS: every side effect executed exactly once.
+
+Outage, mode down 20 s, attempts 5, first try to success 25.9 s:
+Ledger entries checked: 1 (executed: 1, replays absorbed: 0, rejected: 0)
+  email.send: 1 executed
 PASS: every side effect executed exactly once.
 ```
 
@@ -223,8 +236,8 @@ Evidence: the live in-flight kill in section 2 (`replays absorbed: 1`, step 3's 
 
 | Drill | Result | Recorded in |
 |---|---|---|
-| Mock world `mode: down` mid-run, then restore | Down for 26.3 s from the confirmation email, the first 20 s inside the delay, so `create_shipment` saw about 6 s of outage: three 503 `upstream_http` attempts, then 201 on the fourth, all with one key, 11.7 s for the step. The run ended `succeeded`; `duplication_check.py` exit 0 with 3 executed. A longer outage against the retry budget is E-002 | [DEMO.md scene 10](DEMO.md#10-mock-world-outage), EXPERIMENTS.md E-002 (TODO: drills lane) |
-| Mock world `fail_rate: 0.3` | 9 of 9 runs `succeeded` (1 `wf_slow_fulfillment`, 8 `wf_expense_approval` with fresh payloads); sends took up to 3 attempts; 11 executed, 0 duplicates, 0 replays. Replays are 0 by design here, because injected failures come before the mock's key cache; the replay evidence is section 5 | [DEMO.md scene 11](DEMO.md#11-flaky-world); TODO: the volume run, E-008 (drills lane) |
+| Mock world `mode: down` mid-run, then restore | Down for 26.3 s from the confirmation email, the first 20 s inside the delay, so `create_shipment` saw about 6 s of outage: three 503 `upstream_http` attempts, then 201 on the fourth, all with one key, 11.7 s for the step. The run ended `succeeded`; `duplication_check.py` exit 0 with 3 executed. The harness outage drill holds `mode: down` for 20 s from the first attempt: every run succeeded on attempt 5 or 6 of 6, 23 to 44 s after the first try (section 2) | [DEMO.md scene 10](DEMO.md#10-mock-world-outage), EXPERIMENTS.md E-002 |
+| Mock world `fail_rate: 0.3` | 9 of 9 runs `succeeded` (1 `wf_slow_fulfillment`, 8 `wf_expense_approval` with fresh payloads); sends took up to 3 attempts; 11 executed, 0 duplicates, 0 replays. The harness drill ran 23 runs with a raised retry budget: 23 succeeded, 0 duplicates (section 2, D-182). Replays are 0 by design here, because injected failures come before the mock's key cache; the replay evidence is section 5. TODO(REQ-012): the ratio at the default budget, load scenario 3 | [DEMO.md scene 11](DEMO.md#11-flaky-world), EXPERIMENTS.md E-008 |
 | Two-worker test | Live: 20 runs, 20 `succeeded`, 0 duplicate step rows, `duplication_check.py` exit 0 with 26 executed, 0 reclaims. Harness: same counts (section 2) | here |
 | Step cap on `wf_runaway` | `failed` after 12 steps in 4,267 ms: `{"code": "max_steps_exceeded", "message": "Run exceeded limits.max_steps (12)", "node_id": "check_order"}` | here |
 | Schema enforcement, both attempts in the trace | On the mock LLM, `pay_001` ended `failed` in 86 ms with `ai_output_invalid` ("reply failed output_schema after one repair (not JSON)"). The `classify` step holds call 1 (91 prompt and 27 completion tokens) and the repair call 2 (147 and 27), each with its raw prose reply and `reply is not JSON` | [DEMO.md scene 12](DEMO.md#12-schema-enforcement) |
@@ -241,7 +254,7 @@ Evidence: the live in-flight kill in section 2 (`replays absorbed: 1`, step 3's 
 |---|---|---|
 | Recovery after `kill -9`: under 25 s from kill to the next claim | 19.7 s with the lease held (live in-flight kill); a kill during a delay waits only for `resume_at` (18.1 s to `succeeded`) | yes |
 | 0 duplicate side effects per drill | 0 in every drill above, live and harness | yes |
-| 100% completion of the seeds under `fail_rate: 0.3` | 9 of 9 at small volume. The drills lane's volume run (E-008) revisits this target against 0.3^6 retry exhaustion | yes at this volume; TODO: E-008 |
+| At least 99.7% of sends complete under `fail_rate: 0.3` at volume (D-182) | 9 of 9 runs live at the default budget; 23 of 23 in the harness with a raised budget (E-008). The volume ratio at the default budget is load scenario 3 | not yet measured at volume; TODO: E-003 |
 | Clone to green smoke test under 15 minutes | 87 s | yes |
 | Claim query under 10 ms at 10,000 `done` jobs | 0.370 ms (E-004) | yes |
 | Console initial JavaScript under 200 KB gzipped | 85.7 KB (`index-*.js`, `gzip -9`, the only script `index.html` loads) | yes |
