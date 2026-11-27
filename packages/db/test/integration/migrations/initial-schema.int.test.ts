@@ -142,7 +142,7 @@ describe('initial migration', () => {
     );
   });
 
-  it('REQ-007: a run has one job row, and a leased job always has an owner and an expiry', async () => {
+  it('D-060: a run has one job row, and a leased job always has an owner and an expiry', async () => {
     const wf = await insertWorkflow(db.pool);
     const runId = await insertQueuedRun(db.pool, { workflowId: wf });
     await rejects(`INSERT INTO jobs (run_id, state) VALUES ($1, 'ready')`, [runId], 'jobs_pkey');
