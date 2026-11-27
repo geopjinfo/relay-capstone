@@ -88,6 +88,7 @@ describe('gate', () => {
         openStep: null,
         scope: { trigger: { body: {} }, nodes: {} },
         latestGate: approvedAt(1),
+        stepCeiling: 1000,
         lastSensitiveStepSeq,
       });
     // Step 2 is the first replacement after the gate at step 1.
@@ -104,6 +105,7 @@ describe('gate', () => {
       openStep: null,
       scope: { trigger: { body: {} }, nodes: {} },
       latestGate: approvedAt(1),
+      stepCeiling: 1000,
       lastSensitiveStepSeq: 2,
     });
     expect(lapped).toMatchObject({
@@ -168,6 +170,7 @@ describe('gate', () => {
         openStep: null,
         scope: injected,
         latestGate: null,
+        stepCeiling: 1000,
         lastSensitiveStepSeq: null,
       });
     // The route still sends a refund request to refund_gate, and the gate still parks the run.
@@ -196,6 +199,7 @@ describe('gate', () => {
         },
       },
       latestGate: null,
+      stepCeiling: 1000,
       lastSensitiveStepSeq: null,
     });
     expect(outcome).toMatchObject({

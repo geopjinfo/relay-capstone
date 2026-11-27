@@ -32,6 +32,7 @@ export function plannedNode(
     currentNodeId: 'n1',
     openStep: null,
     scope,
+    stepCeiling: 1000,
     latestGate,
     lastSensitiveStepSeq,
   });

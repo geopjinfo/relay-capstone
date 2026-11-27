@@ -35,6 +35,8 @@ export interface PlanInput {
    * the worker may pass null otherwise, since the planner ignores it there.
    */
   readonly latestGate: GateRow | null;
+  /** ENGINE_MAX_STEPS_CEILING: the cap is min(limits.max_steps, this), so no definition runs unbounded (D-082). */
+  readonly stepCeiling: number;
   /** latestSensitiveStepBefore(runId, steps_executed + 1), under the same rule as latestGate (D-081). */
   readonly lastSensitiveStepSeq: number | null;
 }
@@ -162,15 +164,21 @@ export function planNextStep(input: PlanInput): PlanOutcome {
     throw new DomainError('unreachable', `snapshot has no runnable node "${input.currentNodeId}"`);
   }
 
-  const maxSteps = input.definition.limits.max_steps;
+  if (!Number.isInteger(input.stepCeiling) || input.stepCeiling < 1) {
+    throw new DomainError('invalid_argument', 'stepCeiling must be a positive integer');
+  }
+  const ownCap = input.definition.limits.max_steps;
+  const maxSteps = Math.min(ownCap, input.stepCeiling);
   if (input.stepsExecuted >= maxSteps) {
+    // Name the cap that bit, so the author knows whether to raise max_steps or that it won't help.
+    const which =
+      input.stepCeiling <= ownCap
+        ? `the engine step ceiling (${String(maxSteps)})`
+        : `limits.max_steps (${String(maxSteps)})`;
     return {
       kind: 'cap_exceeded',
       nodeId: node.id,
-      error: {
-        code: 'max_steps_exceeded',
-        message: `Run exceeded limits.max_steps (${String(maxSteps)})`,
-      },
+      error: { code: 'max_steps_exceeded', message: `Run exceeded ${which}` },
     };
   }
 
