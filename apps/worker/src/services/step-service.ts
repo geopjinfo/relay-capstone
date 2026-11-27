@@ -26,6 +26,7 @@ import {
   type StepError,
   type StepResult,
   type TemplateScope,
+  type TokenUsage,
 } from '@relay/engine';
 import type { RunHandler, RunHandlerContext } from '../runner/run-handler.js';
 import { redactInput } from './redact-input.js';
@@ -52,8 +53,20 @@ interface Progress {
   stepsExecuted: number;
   currentNodeId: string | null;
   openStep: OpenStep | null;
+  /** What earlier attempts of the open row recorded, so a retry appends instead of replacing. */
+  openPrior: Prior;
   readonly outputs: Record<string, { readonly output: unknown }>;
 }
+
+/** Per-attempt history and token totals already stored on a step row (REQ-014, REQ-051). */
+interface Prior {
+  /** The row these belong to; null when no row is open. */
+  readonly stepSeq: number | null;
+  readonly attempts: readonly unknown[];
+  readonly tokens: TokenUsage | null;
+}
+
+const NO_PRIOR: Prior = { stepSeq: null, attempts: [], tokens: null };
 
 /**
  * Was the run ended (or its job handed back) by this checkpoint? Then the loop stops.
@@ -77,10 +90,16 @@ const CANCELLED = { code: 'cancelled', message: 'run cancelled' } as const satis
  * Ends the run `cancelled` inside a checkpoint that already fenced and read the flag (SAD 9h):
  * any open row goes `cancelled`, the run records `error.code='cancelled'`, the job is done.
  */
-async function endCancelled(repos: Repositories, lease: Lease, countStep: boolean): Promise<void> {
+async function endCancelled(
+  repos: Repositories,
+  lease: Lease,
+  countStep: boolean,
+  addTokens = 0,
+): Promise<void> {
   await repos.steps.closeOpen(lease, 'cancelled', CANCELLED);
   await repos.runs.advance(lease, {
     countStep,
+    addTokens,
     status: 'cancelled',
     error: CANCELLED,
     currentNodeId: null,
@@ -147,6 +166,7 @@ async function recordSuccess(
   lease: Lease,
   base: BaseRow,
   result: Extract<StepResult, { kind: 'succeeded' }>,
+  spent: number,
 ): Promise<Committed> {
   const finished = result.next === null;
   const outcome = await repos.steps.write(lease, {
@@ -156,6 +176,7 @@ async function recordSuccess(
     error: null,
   });
   await repos.runs.advance(lease, {
+    addTokens: spent,
     countStep: outcome === 'inserted',
     currentNodeId: result.next,
     ...(finished ? { status: 'succeeded', error: null } : {}),
@@ -174,6 +195,7 @@ async function scheduleRetry(
   base: BaseRow,
   error: StepError,
   delayMs: number,
+  spent: number,
 ): Promise<Committed> {
   const outcome = await repos.steps.write(lease, {
     ...base,
@@ -181,7 +203,10 @@ async function scheduleRetry(
     error,
     nextAttemptAfterMs: delayMs,
   });
-  await repos.runs.advance(lease, { countStep: outcome === 'inserted' });
+  await repos.runs.advance(lease, {
+    addTokens: spent,
+    countStep: outcome === 'inserted',
+  });
   await repos.jobs.release(lease, delayMs);
   return { done: true, inserted: outcome === 'inserted' };
 }
@@ -192,9 +217,11 @@ async function failRun(
   base: BaseRow,
   error: StepError,
   runError: RunError,
+  spent: number,
 ): Promise<Committed> {
   const outcome = await repos.steps.write(lease, { ...base, status: 'failed', error });
   await repos.runs.advance(lease, {
+    addTokens: spent,
     countStep: outcome === 'inserted',
     status: 'failed',
     error: runError,
@@ -239,6 +266,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       stepsExecuted: loaded.run.stepsExecuted,
       currentNodeId: loaded.run.currentNodeId,
       openStep: loaded.open === null ? null : toOpenStep(loaded.open),
+      openPrior: priorOf(loaded.steps, loaded.open?.stepSeq),
       outputs: outputsOf(loaded.steps),
     };
   }
@@ -377,6 +405,10 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     attempt: number,
     elapsedMs: number,
   ): Promise<Checkpointed> {
+    // Only the open row of this step_seq carries earlier attempts; a fresh step starts empty.
+    const prior = p.openPrior.stepSeq === planned.stepSeq ? p.openPrior : NO_PRIOR;
+    // This attempt's tokens only: earlier attempts already added theirs to the run (REQ-014).
+    const spent = tokenTotal(result);
     const base = {
       stepSeq: planned.stepSeq,
       nodeId: planned.node.id,
@@ -385,6 +417,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       idempotencyKey: planned.idempotencyKey,
       resolvedInput: redactInput(planned.input),
       elapsedMs,
+      ...usageOf(prior, result),
     };
     // Jitter is drawn outside the transaction, so a 40P01 retry of the callback reuses it.
     const decision = result.kind === 'failed' ? decideRetry(result, attempt, deps.retry) : null;
@@ -397,15 +430,16 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         : result.kind === 'wait_approval'
           ? parkApproval(repos, lease, planned, base, result.message)
           : result.kind === 'succeeded'
-            ? recordSuccess(repos, lease, base, result)
+            ? recordSuccess(repos, lease, base, result, spent)
             : retryDelayMs !== null
-              ? scheduleRetry(repos, lease, base, result.error, retryDelayMs)
+              ? scheduleRetry(repos, lease, base, result.error, retryDelayMs, spent)
               : failRun(
                   repos,
                   lease,
                   base,
                   result.error,
                   toRunError(result.error, planned.node.id),
+                  spent,
                 );
 
     const res = await ctx.exclusive(
@@ -416,7 +450,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
           // ends cancelled; a wait never parks and a failure never retries.
           if (await repos.runs.cancelRequested(lease)) {
             const outcome = await repos.steps.write(lease, { ...base, ...cancelledRow(result) });
-            await endCancelled(repos, lease, outcome === 'inserted');
+            await endCancelled(repos, lease, outcome === 'inserted', spent);
             return { ok: true, done: true, inserted: outcome === 'inserted' };
           }
           return { ok: true, ...(await checkpoint(repos)) };
@@ -427,6 +461,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     if (!res.done && result.kind === 'succeeded') {
       p.currentNodeId = result.next;
       p.openStep = null;
+      p.openPrior = NO_PRIOR;
       p.outputs[planned.node.id] = { output: result.output };
     }
     return { done: res.done };
@@ -608,4 +643,56 @@ function decidedByOf(decidedBy: string | null, stepSeq: number): string {
 // A function, not a property read: the signal can fire while the step awaits.
 function isAborted(ctx: RunHandlerContext): boolean {
   return ctx.signal.aborted;
+}
+
+function priorOf(steps: readonly StepRecord[], openSeq: number | undefined): Prior {
+  const row = openSeq === undefined ? undefined : steps.find((r) => r.stepSeq === openSeq);
+  if (row === undefined) return NO_PRIOR;
+  const { attempts, tokensPrompt, tokensCompletion } = row;
+  // Anything else would be silently overwritten by the next write, losing the history.
+  if (attempts !== null && !Array.isArray(attempts)) {
+    throw new DomainError('unreachable', `step ${String(row.stepSeq)} attempts is not an array`);
+  }
+  if ((tokensPrompt === null) !== (tokensCompletion === null)) {
+    throw new DomainError('unreachable', `step ${String(row.stepSeq)} has half its token counts`);
+  }
+  return {
+    stepSeq: row.stepSeq,
+    attempts: attempts ?? [],
+    tokens:
+      tokensPrompt === null || tokensCompletion === null
+        ? null
+        : { prompt: tokensPrompt, completion: tokensCompletion },
+  };
+}
+
+function resultUsage(result: StepResult): {
+  attempts: readonly unknown[];
+  tokens: TokenUsage | null;
+} {
+  return result.kind === 'succeeded' || result.kind === 'failed'
+    ? { attempts: result.attempts ?? [], tokens: result.tokens ?? null }
+    : { attempts: [], tokens: null };
+}
+
+function tokenTotal(result: StepResult): number {
+  const { tokens } = resultUsage(result);
+  return tokens === null ? 0 : tokens.prompt + tokens.completion;
+}
+
+/** The row's attempt history and token totals: earlier attempts plus this one (D-073). */
+function usageOf(prior: Prior, result: StepResult): Pick<StepWrite, 'attempts' | 'tokens'> {
+  const now = resultUsage(result);
+  const attempts = [...prior.attempts, ...now.attempts];
+  const tokens =
+    now.tokens === null
+      ? prior.tokens
+      : {
+          prompt: (prior.tokens?.prompt ?? 0) + now.tokens.prompt,
+          completion: (prior.tokens?.completion ?? 0) + now.tokens.completion,
+        };
+  return {
+    ...(attempts.length === 0 ? {} : { attempts }),
+    ...(tokens === null ? {} : { tokens }),
+  };
 }
