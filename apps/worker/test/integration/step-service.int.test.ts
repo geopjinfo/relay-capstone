@@ -699,6 +699,7 @@ describe('cooperative cancel at the fence', () => {
       ]),
     );
     const delay = {
+      type: delayExecutor.type,
       async execute(...args: Parameters<typeof delayExecutor.execute>) {
         await requestCancel(runId);
         return delayExecutor.execute(...args);
