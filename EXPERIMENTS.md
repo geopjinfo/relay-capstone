@@ -63,6 +63,18 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Watch:** the restore has to run before `migrate`, so Postgres starts alone first. A restore over a database that already has tables needs `--clean --if-exists`.
 - **Decision:** keep `pg_dump` plus this drill for v1.0; point-in-time recovery stays deferred (SAD section 7).
 
+## E-009 Re-deadlock rate of an immediate versus a jittered deadlock retry
+- **Question:** when `uow.transaction` retries a `40P01` right away, how often does the retry deadlock again with the same partner, and does a 10 to 50 ms pause bring that down (D-200, D-202)?
+- **Setup:** main 61c9395, `postgres:16-alpine` (Testcontainers), 4 vCPU Linux container with 6 busy-loop processes for CPU load. Each arm runs pairs of transactions through the real unit of work, on one pool. Each pair locks two `jobs` rows in crossed order, so every pair deadlocks once. One arm retries at once (`deadlockRetryDelayMs: () => 0`), the other with the default 10 to 50 ms. A re-deadlock is a pair where a second `40P01` surfaces or both sides get retried. `deadlock_timeout` is set on the test database.
+- **Command:** an uncommitted vitest file under `packages/db/test/integration/`, run with `DT=1s N=300 pnpm vitest run --project db:int <file>`. It isn't in the suite, since one 300-pair arm at 1 s takes about 5 minutes. To rerun, copy the REQ-065 crossed-lock test into a loop over the two arms and count as above.
+- **Result:**
+  - `deadlock_timeout = 1s`, 300 pairs per arm: immediate 1 re-deadlock (0.33%), jittered 0.
+  - `deadlock_timeout = 200ms`, 1,000 pairs per arm: immediate 0, jittered 0.
+  - `deadlock_timeout = 20ms`, 300 pairs per arm, with load and without: 0 and 0 in each.
+  - For comparison, not part of the jitter arms: D-200's flaky test, with a new pool per run, failed 5 times in 300 with the immediate retry. That count includes runs where both sides were retried.
+- **Against target:** no target was set. The race is real but rare: 1 in 300 at most in the controlled arms, and seen only under heavy CPU load. The samples can't show that the pause lowers the rate. That would take thousands of pairs at 1 s each, hours per arm, which doesn't belong in `pnpm test`. Whether 10 to 50 ms is longer than the survivor's wake-up under heavy load is also unmeasured.
+- **Decision:** turn the pause on anyway, as cheap insurance (D-202). It only runs on the deadlock path, which jobs-first lock order (D-067) should keep empty. It adds at most 50 ms there, and it holds no lock or connection while it waits. The tests check how it works, not the rate: the delay stays in bounds, the retry waits for it with and without a pinned delay, and the pool's only connection is back and idle halfway through the pause.
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.

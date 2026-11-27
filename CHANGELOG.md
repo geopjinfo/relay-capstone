@@ -98,6 +98,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI on pull requests and main: lint, typecheck, test, REQ coverage, hygiene check and a gitleaks secret scan.
 
 ### Changed
+- A deadlock (`40P01`) retry in `uow.transaction` now waits 10 to 50 ms, uniformly jittered, before it runs the callback again (REQ-065, D-202). The first attempt has rolled back and returned its connection by then, so nothing is held during the wait. The pause gives the surviving transaction, still waiting on the victim, time to take the freed row first, so the retry is less likely to deadlock with it again. `@relay/db` exports the default `deadlockRetryDelayMs()` function, and `UnitOfWorkHooks` takes a `deadlockRetryDelayMs` option (clamped to 0 to 1,000 ms) so tests can pin the delay.
 - CI jobs have `timeout-minutes`, a concurrency group cancels superseded runs, and every action and the service image are pinned to a commit SHA or digest (T-REPO-11, REQ-089, D-177).
 - CI and `pnpm ci:local` run `pnpm build` before the tests, and a test keeps the two gates running the same package scripts (T-REPO-08, D-176).
 - SAD section 2's completion target under `fail_rate: 0.3` is now at least 99.9% of sends at the D-012 retry numbers, measured by load scenario 3, since 0.3^6 of sends exhaust 6 attempts; the flaky-world drill keeps 100% with a raised budget (D-182).

@@ -12,7 +12,7 @@ export interface UnitOfWork<R> {
   /**
    * Runs `fn` in one READ COMMITTED transaction with repositories built on it. Commits when
    * it returns `ok: true`, rolls back otherwise. The callback must do no I/O beyond SQL,
-   * since a deadlock (40P01) retries it once.
+   * since a deadlock (40P01) retries it once, after a short jittered pause.
    */
   transaction<T extends Outcome>(fn: (repos: R) => Promise<T>): Promise<T>;
 }
@@ -21,9 +21,33 @@ export interface UnitOfWorkHooks {
   /** A rollback that failed after another error; the original error is still thrown. */
   readonly onRollbackError?: (err: unknown) => void;
   readonly onDeadlockRetry?: (err: unknown) => void;
+  /**
+   * The pause before the deadlock retry, in ms, clamped to 0 to 1,000 (a non-finite value means
+   * 0); tests pin it. Defaults to `deadlockRetryDelayMs`.
+   */
+  readonly deadlockRetryDelayMs?: () => number;
 }
 
 const DEADLOCK = '40P01';
+const RETRY_DELAY_MIN_MS = 10;
+const RETRY_DELAY_MAX_MS = 50;
+const RETRY_DELAY_CLAMP_MS = 1_000;
+
+/**
+ * 10 to 50 ms, uniform (D-202). The surviving transaction is still waiting on the victim's
+ * transaction id, and Postgres doesn't hand it the freed row; a retry that starts at once can
+ * take that row first and deadlock again. A short pause lets the survivor go first.
+ */
+export function deadlockRetryDelayMs(random: () => number = Math.random): number {
+  return RETRY_DELAY_MIN_MS + random() * (RETRY_DELAY_MAX_MS - RETRY_DELAY_MIN_MS);
+}
+
+// setTimeout fires NaN, negative and over-2^31 delays after about 1 ms; clamp so a bad value
+// can't silently turn the pause off or stall a transaction for days.
+function pause(ms: number): Promise<void> {
+  const bounded = Number.isFinite(ms) ? Math.min(Math.max(ms, 0), RETRY_DELAY_CLAMP_MS) : 0;
+  return new Promise((resolve) => setTimeout(resolve, bounded));
+}
 
 /** COMMIT failed, so the outcome is unknown; wrapping it keeps a 40P01 here from being retried. */
 export class CommitFailedError extends DatabaseFailureError {
@@ -86,6 +110,8 @@ export function createUnitOfWork<R>(
           // 40001 isn't retried: at READ COMMITTED it means a stricter level slipped in.
           if (sqlState(err) !== DEADLOCK) throw err;
           hooks.onDeadlockRetry?.(err);
+          // once() has rolled back and returned its connection, so nothing is held while we wait.
+          await pause((hooks.deadlockRetryDelayMs ?? deadlockRetryDelayMs)());
           return await once(fn);
         }
       } catch (err) {

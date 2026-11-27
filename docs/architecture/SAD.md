@@ -862,7 +862,7 @@ Right after the fence, every checkpoint transaction reads `runs.cancel_requested
 
 **A checkpoint that fails on a database error** (connection lost, `57014`, client `query_timeout`, or any error on COMMIT, whose outcome may be unknown) ends this worker's hold on the run: abort the run's signal, stop the heartbeat, drop the in-memory state and go back to claiming. Don't retry the checkpoint, don't re-run the attempt from memory, don't release, and don't count it as a poison run (9g). The lease lapses and a fresh claim reloads the run from the database, which settles an in-doubt COMMIT either way (failure modes, section 10).
 
-If a checkpoint, claim or api decision fails with a deadlock (`40P01`), `uow.transaction` retries the whole callback once. That's safe because a callback never does I/O, so the retry repeats only SQL. A second `40P01` surfaces as an error. With one lock order everywhere a deadlock shouldn't happen; the retry covers one we didn't foresee, and the log line says which.
+If a checkpoint, claim or api decision fails with a deadlock (`40P01`), `uow.transaction` retries the whole callback once, after a 10 to 50 ms jittered pause with no transaction or connection held (D-202). That's safe because a callback never does I/O, so the retry repeats only SQL. A second `40P01` surfaces as an error. With one lock order everywhere a deadlock shouldn't happen; the retry covers one we didn't foresee, and the log line says which.
 
 **Resume.** After a claim the worker loads the run and its steps. If there's an open step row, it resumes that row with its `step_seq` and key, never allocating a new one:
 
@@ -1478,7 +1478,7 @@ The catch with READ COMMITTED: each statement takes its own snapshot, so two pla
 Rules:
 
 - No outbound call inside a transaction ([CODING_STANDARDS.md section 8](../CODING_STANDARDS.md#8-async-and-io)). A transaction is a few statements with no I/O, so it holds the job row lock for milliseconds.
-- `40P01` is retried once, then surfaces. `40001` shouldn't happen at READ COMMITTED; if it does, it surfaces with no retry, because it means something is running at a stricter level by mistake.
+- `40P01` is retried once after a 10 to 50 ms jittered pause, then surfaces. `40001` shouldn't happen at READ COMMITTED; if it does, it surfaces with no retry, because it means something is running at a stricter level by mistake.
 - A unique violation (`23505`) becomes a typed outcome in the repository (`{ kind: 'duplicate' }`), never a 500.
 - Proposal (section 17, REQ-074): session guards on every pool connection, set through node-postgres's connection options so they apply from the first statement. Values are starting points to confirm in the load test.
 
