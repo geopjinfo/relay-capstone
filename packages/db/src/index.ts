@@ -1,4 +1,5 @@
 export { createDb } from './datasource/kysely.js';
+export { pingDatabase, type PingOutcome } from './datasource/ping.js';
 export {
   CONNECTION_TIMEOUT_MS,
   createPool,

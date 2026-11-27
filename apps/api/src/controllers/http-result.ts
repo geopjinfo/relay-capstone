@@ -1,0 +1,45 @@
+import type { ErrorBody } from '@relay/contract';
+import type { ServiceFailure } from '../services/result.js';
+import { ERROR_STATUS } from './error-map.js';
+
+export interface HttpResult<T> {
+  readonly status: number;
+  readonly body: T;
+  readonly headers?: Readonly<Record<string, string>>;
+}
+
+/** Success statuses, the only place besides error-map.ts that knows HTTP statuses. */
+export const SUCCESS_STATUS = {
+  ready: 200,
+  listWorkflows: 200,
+  getWorkflow: 200,
+  createWorkflow: 201,
+  updateWorkflow: 200,
+  publishWorkflow: 200,
+  trigger: 202,
+  getRun: 200,
+  listRuns: 200,
+  cancelEnded: 200,
+  cancelRequested: 202,
+  listApprovals: 200,
+  decideApproval: 200,
+} as const;
+
+export function errorBody(failure: ServiceFailure): ErrorBody {
+  return {
+    error: {
+      code: failure.code,
+      message: failure.message,
+      ...(failure.details === undefined ? {} : { details: [...failure.details] }),
+    },
+  };
+}
+
+export function toErrorResult(failure: ServiceFailure): HttpResult<ErrorBody> {
+  return {
+    status: ERROR_STATUS[failure.code],
+    body: errorBody(failure),
+    // database_busy is a lock wait that timed out; one second is enough for it to clear.
+    ...(failure.code === 'database_busy' ? { headers: { 'retry-after': '1' } } : {}),
+  };
+}

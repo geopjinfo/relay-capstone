@@ -1,0 +1,66 @@
+import { pino } from 'pino';
+import { afterEach, describe, expect, it } from 'vitest';
+import { buildApi, type RelayFastify } from '../../../src/app.js';
+import { loadApiConfig } from '../../../src/config.js';
+import { createOpsController } from '../../../src/controllers/ops-controller.js';
+import { opsRoutes } from '../../../src/routes/ops-routes.js';
+import {
+  createReadinessService,
+  type DrainState,
+} from '../../../src/services/readiness-service.js';
+
+const config = loadApiConfig({
+  NODE_ENV: 'test',
+  DATABASE_URL: 'postgres://relay:relay@localhost:5432/relay',
+  RELAY_DEMO_TOKEN: 't'.repeat(43),
+});
+
+let app: RelayFastify | undefined;
+afterEach(async () => {
+  await app?.close();
+});
+
+function build(state: DrainState, up: boolean): RelayFastify {
+  const readiness = createReadinessService({
+    state,
+    ping: () =>
+      Promise.resolve(up ? { ok: true } : { ok: false, reason: 'error', cause: new Error('down') }),
+    timeoutMs: 1_000,
+  });
+  app = buildApi(config, {
+    logger: pino({ level: 'silent' }),
+    platformRoutes: [],
+    publicRoutes: [opsRoutes(createOpsController(readiness))],
+  });
+  return app;
+}
+
+describe('ops routes', () => {
+  it('REQ-046: /health is 200 without auth and says only ok, even when the database is down', async () => {
+    const res = await build({ draining: false }, false).inject({ method: 'GET', url: '/health' });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({ status: 'ok' });
+  });
+
+  it('REQ-069: /ready is 200 without auth when the database answers', async () => {
+    const res = await build({ draining: false }, true).inject({ method: 'GET', url: '/ready' });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({ status: 'ready' });
+  });
+
+  it('REQ-069: /ready is 503 database_unavailable when it does not', async () => {
+    const res = await build({ draining: false }, false).inject({ method: 'GET', url: '/ready' });
+    expect(res.statusCode).toBe(503);
+    expect(JSON.parse(res.body)).toEqual({
+      error: { code: 'database_unavailable', message: 'The database is unavailable' },
+    });
+  });
+
+  it('REQ-073: while draining /ready is 503 draining and /health stays 200', async () => {
+    const api = build({ draining: true }, true);
+    const ready = await api.inject({ method: 'GET', url: '/ready' });
+    expect(ready.statusCode).toBe(503);
+    expect(JSON.parse(ready.body)).toMatchObject({ error: { code: 'draining' } });
+    expect((await api.inject({ method: 'GET', url: '/health' })).statusCode).toBe(200);
+  });
+});
