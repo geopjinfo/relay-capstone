@@ -258,7 +258,7 @@ Enforcement, in `eslint.config.js` (items 1 to 4 are live; `test/unit/tooling/li
    - `explicit-module-boundary-types` on each package's public API (the files its `src/index.ts` exports from), so a public export's types never come from inference.
    - `prefer-readonly` (optional; turn it on if it stays quiet).
    - Core `no-restricted-syntax` also bans `sql.raw(...)` everywhere under `src/` (section 9) and `eval` / `new Function`.
-5. Candidates only, each needs George's OK: `eslint-plugin-boundaries` or `eslint-plugin-import-x` (`no-restricted-paths`, `no-cycle`) if the core rule gets unwieldy, `dependency-cruiser` for a graph check in CI, and `eslint-plugin-react-hooks` (already a SAD gap candidate).
+5. Candidates only, each needs George's OK: `eslint-plugin-boundaries` or `eslint-plugin-import-x` (`no-restricted-paths`, `no-cycle`) if the core rule gets unwieldy, and `dependency-cruiser` for a graph check in CI. `eslint-plugin-react-hooks` is approved (SAD §15) and on for console files.
 
 CI already runs `pnpm lint`, so once the config lands these rules fail the build with no CI change (REQ-068).
 

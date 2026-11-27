@@ -49,7 +49,8 @@ Cut order if scope must shrink, first cut first: the MCP server (D-043), then Pr
 | `pnpm lint` | ESLint with the type-safety rules (REQ-068), then a Prettier check |
 | `pnpm format` | Prettier, writing changes |
 | `pnpm typecheck` | `tsc -b` over the root solution `tsconfig.json` |
-| `pnpm build` | `tsc -b` |
+| `pnpm build` | `tsc -b`, then `vite build` for the console |
+| `pnpm --filter @relay/console dev` | Console dev server on 5173, proxying the contract routes to the api on 8080 |
 | `pnpm test`, `pnpm test:unit`, `pnpm test:int`, `pnpm test:e2e` | Vitest: every level, or one level across all workspaces (projects are named `<workspace>:<level>`) |
 | `pnpm test:graded` | Every test except the add-on ones; the exclude list is `ADDON_TESTS` in `vitest.config.ts` |
 | `bash scripts/hygiene-check.sh` (or `pnpm hygiene`) | Blocks tool files, build output and likely secrets in staged files |

@@ -124,6 +124,11 @@ describe('restricted syntax under src', () => {
     );
   });
 
+  it('REQ-040: rejects dangerouslySetInnerHTML in the console', async () => {
+    const code = 'export const X = (s: string) => <div dangerouslySetInnerHTML={{ __html: s }} />;';
+    expect(await ruleIds('apps/console/src/x.tsx', code)).toContain(SYNTAX_RULE);
+  });
+
   it('still bans sql.raw in config.ts', async () => {
     const code = "declare const sql: { raw(t: string): unknown };\nexport const q = sql.raw('1');";
     expect(await ruleIds('apps/api/src/config.ts', code)).toContain(SYNTAX_RULE);
