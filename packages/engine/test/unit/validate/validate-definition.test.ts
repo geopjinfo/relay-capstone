@@ -144,6 +144,42 @@ describe('validateDefinition', () => {
     ).toEqual(['invalid_param_type']);
   });
 
+  it('REQ-003: treats an empty required string as missing and a negative number as invalid', () => {
+    expect(
+      errorCodes(
+        definition({
+          nodes: [
+            { id: 'n1', type: 'http_request', params: { method: 'GET', url: ' ' }, next: null },
+          ],
+        }),
+      ),
+    ).toEqual(['missing_required_param']);
+    expect(
+      errorCodes(
+        definition({
+          nodes: [
+            {
+              id: 'n1',
+              type: 'order_action',
+              params: { action: 'refund', order_id: '' },
+              next: null,
+            },
+          ],
+        }),
+      ),
+    ).toEqual(['missing_required_param']);
+    expect(
+      errorCodes(
+        definition({ nodes: [{ id: 'n1', type: 'delay', params: { seconds: -5 }, next: null }] }),
+      ),
+    ).toEqual(['invalid_param_type']);
+    expect(
+      errorCodes(
+        definition({ nodes: [{ id: 'n1', type: 'delay', params: { seconds: 0 }, next: null }] }),
+      ),
+    ).toEqual([]);
+  });
+
   it('REQ-003: rejects an output_schema that does not compile', () => {
     const ai = (schema: unknown): WorkflowDefinition =>
       definition({

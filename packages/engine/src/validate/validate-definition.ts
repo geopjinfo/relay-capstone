@@ -1,6 +1,7 @@
 import type { Catalog, NodeSpec, ParamSpec } from '../catalog/catalog.js';
 import { isNodeType, isTriggerType } from '../catalog/catalog.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
+import { assertNever } from '../assert-never.js';
 import { createAjv } from '../schema/json-schema.js';
 
 export type PublishErrorCode =
@@ -42,7 +43,7 @@ export type ValidationResult =
 const EDGE_KEYS = ['next', 'on_true', 'on_false'] as const;
 type EdgeKey = (typeof EDGE_KEYS)[number];
 
-// Five fields of digits, names (MON, JAN), *, /, - and commas. Never fires: schedule triggers aren't built (D-051).
+// Five fields of digits, names (MON, JAN), *, /, - and commas. Never fires: schedule triggers aren't built (D-053).
 const CRON_FIELD = /^[0-9A-Za-z*/,-]+$/;
 
 function isJsonObject(value: unknown): value is Readonly<Record<string, unknown>> {
@@ -57,6 +58,8 @@ function hasType(value: unknown, spec: ParamSpec): boolean {
       return typeof value === 'number' && Number.isFinite(value);
     case 'object':
       return isJsonObject(value);
+    default:
+      return assertNever(spec.type);
   }
 }
 
@@ -144,6 +147,15 @@ function checkParams(node: NodeDef, spec: NodeSpec, base: string, issues: IssueL
     }
     if (!hasType(value, p)) {
       issues.error('invalid_param_type', path, `param "${p.name}" must be a ${p.type}`);
+      continue;
+    }
+    if (p.required && typeof value === 'string' && value.trim() === '') {
+      issues.error('missing_required_param', path, `${spec.type} needs a non-empty "${p.name}"`);
+      continue;
+    }
+    if (typeof value === 'number' && value < 0) {
+      // Every number in the catalog is a count or an amount: seconds, amount_usd.
+      issues.error('invalid_param_type', path, `param "${p.name}" must not be negative`);
       continue;
     }
     if (p.enum !== null && (typeof value !== 'string' || !p.enum.includes(value))) {
