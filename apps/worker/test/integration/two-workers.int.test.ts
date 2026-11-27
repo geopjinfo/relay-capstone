@@ -41,7 +41,7 @@ function configFor(id: string, leaseMs = 2_000): WorkerConfig {
 }
 
 function wire(config: WorkerConfig): { uow: UnitOfWork<Repositories>; leases: LeaseService } {
-  const pool = createPool(config.database);
+  const pool = createPool(config.database, { onIdleClientError: () => undefined });
   pools.push(pool);
   const uow = createUnitOfWork(createDb(pool), createRepositories);
   return { uow, leases: createLeaseService(uow, config.lease) };
@@ -65,7 +65,7 @@ afterAll(async () => {
 });
 
 describe('two workers on one database', { timeout: 30_000 }, () => {
-  it('REQ-104: two polling workers claim disjoint runs and each queued run is claimed exactly once', async () => {
+  it('REQ-007: two polling workers claim disjoint runs and each queued run is claimed exactly once', async () => {
     const wf = await insertWorkflow(db.pool);
     const runIds = await Promise.all(
       Array.from({ length: 20 }, () => insertQueuedRun(db.pool, { workflowId: wf })),

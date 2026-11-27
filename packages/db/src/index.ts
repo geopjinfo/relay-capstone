@@ -4,8 +4,10 @@ export {
   createPool,
   QUERY_TIMEOUT_MS,
   type DatabasePoolConfig,
+  type PoolHooks,
 } from './datasource/pool.js';
 export {
+  CommitFailedError,
   createUnitOfWork,
   type Outcome,
   type UnitOfWork,

@@ -13,6 +13,7 @@ import { createTestDatabase, type TestDatabase } from '../../../../../test/harne
 
 let db: TestDatabase;
 const pools: pg.Pool[] = [];
+const idleErrors: Error[] = [];
 
 function config(overrides: Partial<DatabasePoolConfig> = {}): DatabasePoolConfig {
   return {
@@ -29,7 +30,7 @@ function open(overrides: Partial<DatabasePoolConfig> = {}): {
   pool: pg.Pool;
   kdb: Kysely<Database>;
 } {
-  const pool = createPool(config(overrides));
+  const pool = createPool(config(overrides), { onIdleClientError: (e) => idleErrors.push(e) });
   pools.push(pool);
   return { pool, kdb: createDb(pool) };
 }
@@ -152,6 +153,39 @@ describe('unit of work', () => {
       }),
     ).rejects.toMatchObject({ code: '40001' });
     expect(calls).toBe(1);
+  });
+
+  it('REQ-065: a failed COMMIT surfaces once, is not retried, and gives its connection back', async () => {
+    const { kdb } = open({ max: 1, connectionTimeoutMs: 500 });
+    await sql`CREATE TABLE commit_probe (k int UNIQUE DEFERRABLE INITIALLY DEFERRED)`.execute(kdb);
+    const uow = createUnitOfWork(kdb, asExecutor);
+    let calls = 0;
+    // The deferred unique check runs at COMMIT, so the callback itself succeeds.
+    await expect(
+      uow.transaction(async (trx) => {
+        calls += 1;
+        await sql`INSERT INTO commit_probe VALUES (1), (1)`.execute(trx);
+        return { ok: true };
+      }),
+    ).rejects.toMatchObject({ name: 'CommitFailedError', cause: { code: '23505' } });
+    expect(calls).toBe(1);
+    // The pool's only connection is free again.
+    const after = await uow.transaction(async (trx) => ({
+      ok: true,
+      rows: (await sql<{ n: string }>`SELECT count(*) AS n FROM commit_probe`.execute(trx)).rows,
+    }));
+    expect(after.rows).toEqual([{ n: '0' }]);
+  });
+
+  it('REQ-074: an idle pool client killed by the server is reported, not thrown', async () => {
+    const { kdb } = open();
+    const before = idleErrors.length;
+    const pid = (await sql<{ pid: number }>`SELECT pg_backend_pid() AS pid`.execute(kdb)).rows[0]
+      ?.pid;
+    await db.pool.query('SELECT pg_terminate_backend($1)', [pid]);
+    await expect.poll(() => idleErrors.length, { timeout: 2_000 }).toBe(before + 1);
+    // The pool replaces the dropped client.
+    expect(await show(kdb, 'application_name')).toBe('relay-worker:test');
   });
 
   it('REQ-074: every pool connection carries the session guards from config', async () => {
