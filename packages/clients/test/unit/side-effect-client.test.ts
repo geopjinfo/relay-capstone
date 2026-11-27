@@ -154,7 +154,7 @@ describe('HttpSideEffectClient', () => {
     await expect(pending).rejects.toMatchObject({ code: 'upstream_timeout', class: 'transient' });
   });
 
-  it('REQ-076: a body over the cap fails response_too_large, permanent, by length or by stream', async () => {
+  it('REQ-076: a body over the cap fails response_too_large, permanent, while streaming', async () => {
     const { pool, http } = client({ maxResponseBytes: 16 });
     pool.intercept({ path: '/big', method: 'GET' }).reply(200, 'x'.repeat(17), {
       headers: { 'content-type': 'text/plain' },

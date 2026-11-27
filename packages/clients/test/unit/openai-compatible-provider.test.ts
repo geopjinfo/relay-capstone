@@ -65,10 +65,9 @@ describe('OpenAiCompatibleProvider', () => {
       max_tokens: 1024,
     });
     expect(seen?.headers['authorization']).toBe('Bearer test-key-placeholder');
-    const deadline = Number(seen?.headers[DEADLINE_HEADER]);
     expect(DEADLINE_HEADER).toBe('x-prism-timeout-ms');
-    expect(deadline).toBeGreaterThan(14_000);
-    expect(deadline).toBeLessThan(15_000);
+    // The deadline minus the 250 ms margin (D-086).
+    expect(seen?.headers[DEADLINE_HEADER]).toBe('14750');
   });
 
   it('REQ-064: returns text, usage, the returned model, finish_reason and x-prism-* headers', async () => {
@@ -147,8 +146,8 @@ describe('OpenAiCompatibleProvider', () => {
     pool
       .intercept({ path: '/v1/chat/completions', method: 'POST' })
       .reply(200, completion, json)
-      .delay(500);
-    await expect(ai.complete({ ...request, deadlineMs: 20 }, signal)).rejects.toMatchObject({
+      .delay(300);
+    await expect(ai.complete({ ...request, deadlineMs: 50 }, signal)).rejects.toMatchObject({
       code: 'upstream_timeout',
       class: 'transient',
     });
