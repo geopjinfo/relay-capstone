@@ -3,44 +3,83 @@
 
 Relay is a durable workflow engine with AI decision nodes. You define a workflow as typed nodes, start it from a webhook or the API, and a worker runs it step by step. Every step is saved, so a killed worker resumes without repeating side effects. AI steps must return schema-valid JSON, and sensitive actions wait for a human approval that the engine enforces.
 
-**Status: designed, not built.** The repo has the design docs, the provided pack, helper scripts and a PR template. `apps/*` and `packages/*` are empty `src` folders, and the dependency list is approved (D-040), so the workspace scaffolding is next. Everything below that describes the running system is the plan, and each command is marked if it doesn't work yet.
+It's a pnpm TypeScript monorepo: `apps/api` (Fastify), `apps/worker`, `apps/console` (React), `packages/engine`, `packages/db`, `packages/contract` and `packages/clients`, on Postgres 16. The provided pack (contract, seeds, mock world, mock LLM, smoke test) is in [pack/](pack/), unedited.
 
-## Quick start
+## Setup
 
-Planned. This is the target flow once the scaffolding and compose land: a fresh clone to a green smoke test in under 15 minutes on a laptop with Docker (to be timed at v1.0).
+You need Docker with Compose. For the checks and host runs, also Node 22.23.5 (`.node-version`), pnpm 9.15 and Python 3.
 
 ```bash
-cp .env.example .env              # leave AI_PROVIDER=mock
-pnpm run setup                    # planned: install, compose up, migrate, seed (not `pnpm setup`, a built-in pnpm command)
+cp .env.example .env
+# set a strong token: the api runs NODE_ENV=production in compose and refuses a weak one
+sed -i "s|^RELAY_DEMO_TOKEN=.*|RELAY_DEMO_TOKEN=$(openssl rand -base64 32)|" .env
+docker compose up -d --build --wait
 set -a; . ./.env; set +a          # export RELAY_DEMO_TOKEN for the next command
 pnpm verify:smoke                 # the pack's smoke test against the api on 8080
 ```
 
-`docker compose up -d --build --wait` starts Postgres, the mock world, the mock LLM, a one-shot `migrate` step (migrations and seeds), the api on `127.0.0.1:8080` and the worker, all offline on the mock LLM. The api image runs with `NODE_ENV=production`, which refuses `RELAY_DEMO_TOKEN=change-me`, so set a strong token in `.env` first (`openssl rand -base64 32`); compose reads it from there.
+`docker compose up` starts Postgres, the mock world (9210), the mock LLM (9001), a one-shot `migrate` service that applies the migrations and inserts the four seeds, then the api on `127.0.0.1:8080` and the worker. Everything runs offline on the mocks. A fresh clone to a green smoke test (28 passed) took 87 s on a 4 vCPU Linux machine with the base images already pulled ([verification report](docs/verification-report.md#run-details)).
 
-Then open the console at `http://localhost:8080/console/`. The api serves the console build there without auth; every data call it makes still needs the token (REQ-048).
+Then open the console at `http://localhost:8080/console/` and paste the token. The page itself needs no auth; every data call it makes does.
 
-| Task | Command | Works today? |
+| Task | Command |
+|---|---|
+| Install for host runs | `pnpm install --frozen-lockfile` |
+| Test (unit, integration, e2e; integration and e2e start Postgres with Docker) | `pnpm test`, or `pnpm test:unit`, `test:int`, `test:e2e` |
+| Graded suite only, no add-on tests | `pnpm test:graded` |
+| Lint, typecheck, build | `pnpm lint`, `pnpm typecheck`, `pnpm build` |
+| The whole CI gate locally | `pnpm ci:local` |
+| Smoke test, duplication check | `pnpm verify:smoke`, `pnpm verify:dup` |
+| Build, start and verify the stack in one go | `pnpm verify:stack` (`--down` cleans up after) |
+| Kill-and-resume drill | Trigger `wf_slow_fulfillment`, `docker kill --signal=KILL relay-worker-1`, `docker compose up -d worker`, `pnpm verify:dup` ([procedure](docs/PLAYBOOK.md#kill--9-drill-req-008-req-009-req-026)) |
+| Mock world and mock LLM without compose | `pnpm mock:world`, `pnpm mock:llm` |
+| Migrate and seed a host database | `pnpm db:migrate`, `pnpm db:seed` |
+
+Behind a TLS-intercepting proxy, the image build's `pnpm install` needs the proxy's CA: build each image with `docker build --secret id=extra_ca,src=<ca.pem> -f apps/<api|worker>/Dockerfile -t relay-<api|worker>:local .`, then `docker compose up -d --wait`.
+
+Config comes from env, validated at startup: a bad value stops the process and names the variable. The schema is [SAD.md section 13](docs/architecture/SAD.md#13-configuration-and-deployment); [.env.example](.env.example) lists every variable for host runs, and compose sets the container URLs itself. Ports, stack and owners are in [PROJECT_PROFILE.md](PROJECT_PROFILE.md). The scripted demo is [docs/DEMO.md](docs/DEMO.md), and what to do when something breaks is [docs/RUNBOOK.md](docs/RUNBOOK.md).
+
+## Demo workflows
+
+The four seeds from the pack load on first start, published, with their ids unchanged. Reproduce each one against the mock world with [docs/DEMO.md](docs/DEMO.md), which has the commands and the output from a dry run.
+
+| Workflow | Trigger | Shows |
 |---|---|---|
-| Setup | `pnpm run setup` | No, planned |
-| Test | `pnpm test` | No, planned |
-| Lint and typecheck | `pnpm lint && pnpm typecheck` | No, planned |
-| Build | `pnpm build` | No, planned |
-| Check the pack is intact | `pnpm verify:pack` | Yes |
-| Smoke test | `pnpm verify:smoke` | No, until the api and worker run |
-| Kill-and-resume drill | Kill the worker during `wf_slow_fulfillment`, restart it, then `pnpm verify:dup` ([procedure](docs/PLAYBOOK.md#kill--9-drill-req-008-req-009-req-026)) | `pnpm verify:dup` yes, once a run exists |
-| Mock world and mock LLM without compose | `pnpm mock:world`, `pnpm mock:llm` | Yes |
-| REQ coverage, hygiene | `pnpm req:coverage`, `pnpm hygiene` | Yes |
+| `wf_support_triage` | webhook | AI classification, branching, the refund approval gate and injection payloads (needs a real model for the happy path) |
+| `wf_expense_approval` | webhook | A condition that sends large expenses to a human approval |
+| `wf_slow_fulfillment` | manual | Three side effects around a 20 s delay: the kill-and-resume drill |
+| `wf_runaway` | manual | A loop that the step cap (12) stops with `max_steps_exceeded` |
 
-The full command list, ports and stack are in [PROJECT_PROFILE.md](PROJECT_PROFILE.md). The env schema is in [SAD.md section 13](docs/architecture/SAD.md#13-configuration-and-deployment) and will be validated at startup; a bad value stops the process with its name. [.env.example](.env.example) lists every variable for host runs. Compose sets the container URLs itself.
+## API documentation
 
-## API
+Interactive docs: Swagger UI at [`/docs`](http://localhost:8080/docs) and the OpenAPI JSON at `/docs/json`, generated from the route schemas and served without auth. The committed snapshot is [apps/api/openapi.json](apps/api/openapi.json); a test fails when the routes drift from it, and `pnpm openapi:update` rewrites it.
 
-The fixed routes come from the provided contract, [API_CONTRACT.md](pack/docs/API_CONTRACT.md), and sit at the root, unversioned: `GET /workflows`, `POST /workflows`, `POST /workflows/{id}/publish`, `POST /workflows/{id}/trigger`, `POST /hooks/{workflowId}`, `GET /runs/{runId}`, `GET /approvals?status=pending`, `POST /approvals/{id}/approve`. Planned additions (`PUT /workflows/{id}` per D-024, reject, cancel, run history, `/health`, `/ready`, `/metrics`) are in [SAD.md section 5.9](docs/architecture/SAD.md#59-build-and-serve).
+| Route | Does |
+|---|---|
+| `GET /workflows`, `POST /workflows` | List workflows; create a draft in the seed shape |
+| `GET /workflows/{id}`, `PUT /workflows/{id}` | Read one (webhook secret shown as `[Redacted]`); replace its definition (D-024) |
+| `POST /workflows/{id}/publish` | Validate and publish; 422 with a distinct message per problem |
+| `POST /workflows/{id}/trigger` | Manual trigger, body `{"input": {...}}`; 202 with `run_id` |
+| `POST /hooks/{workflowId}` | Webhook trigger, checked against `X-Relay-Secret`; 401 or 403 without the right one |
+| `GET /runs`, `GET /runs/{runId}` | Run history, newest first with a cursor; one run with its snapshot and full step trace |
+| `POST /runs/{runId}/cancel` | 200 if no worker holds the run, 202 if one does, 409 if it already ended |
+| `GET /approvals?status=pending` | Pending approvals |
+| `POST /approvals/{id}/approve`, `/reject` | Decide once; a second decision gets 409 `approval_already_decided` |
+| `GET /health`, `GET /ready` | Liveness; readiness, which checks Postgres |
 
-- Auth: `Authorization: Bearer <demo-token>` on every route except the webhook. Webhooks use `X-Relay-Secret`.
-- Errors: always `{"error": {"message", "code"}}`. The code catalogue is generated from `error-map.ts` into `/docs`, with owners in [SAD.md 13.1.8](docs/architecture/SAD.md#1318-api-conventions-and-compatibility).
-- Docs: Swagger UI at [`/docs`](http://localhost:8080/docs) and the OpenAPI JSON at `/docs/json`, generated from the route schemas and served without auth (REQ-047). The committed snapshot is [`apps/api/openapi.json`](apps/api/openapi.json); after a route change, run `pnpm openapi:update` (it needs Docker for the test database, and a POSIX shell) and commit the diff (REQ-085). Every response carries `x-request-id`; send your own to correlate logs (REQ-050).
+The routes from the provided [API_CONTRACT.md](pack/docs/API_CONTRACT.md) keep its paths and shapes, unversioned at the root.
+
+- Auth: `Authorization: Bearer <RELAY_DEMO_TOKEN>` on every route except `/hooks`, `/health`, `/ready`, `/docs` and the console's static files.
+- Errors: always `{"error": {"code", "message"}}`. The codes are listed in `/docs`.
+- Every response carries `x-request-id`; send your own to correlate logs.
+- Metrics (`/metrics`) listen on an internal port in each container, never on 8080.
+
+```bash
+curl -s -X POST localhost:8080/workflows/wf_slow_fulfillment/trigger \
+  -H "Authorization: Bearer $RELAY_DEMO_TOKEN" -H "Content-Type: application/json" \
+  -d '{"input": {"order_id": "ord_2003", "customer_email": "lena@example.com"}}'
+# {"run_id":"run_…","status":"queued"}
+```
 
 ## Architecture
 
@@ -71,7 +110,7 @@ flowchart TB
   worker -->|ai nodes| ai[AI provider]
 ```
 
-**The five decisions that matter most.**
+**The five decisions that matter most.** The full list is under [Design decisions](#design-decisions).
 
 1. Postgres is the store and the queue (D-002). A step's result and the job's next state commit together.
 2. Persist the step and its key `{run_id}:{step_seq}` before the call, and reuse the key on every re-send (D-004).
@@ -83,41 +122,43 @@ Where to read more: engine internals in SAD section 6, data model and data gover
 
 ## Deployment view
 
-Local Docker Compose is the target. Ports are published on `127.0.0.1` only (proposal).
+Local Docker Compose. Ports are published on `127.0.0.1` only, and every image is pinned by digest.
 
 | Service | Profile | Port | Role |
 |---|---|---|---|
 | `postgres` | core | 5432 | Store and queue, volume `pgdata` |
 | `mock-world` | core | 9210 | Provided side-effect target with an idempotency ledger |
 | `mock-llm` | core | 9001 | Provided OpenAI-compatible mock (answers in prose, never JSON) |
-| `migrate` | core | none | One-shot migration before api and worker start (planned) |
+| `migrate` | core | none | One-shot: migrations and seeds, before the api and worker start |
 | `api` | core | 8080 | REST, webhook, console under `/console/`, `/docs` |
-| `worker` | core | internal metrics only | Runs the steps (planned) |
-| `jaeger` | addons | 16686, 4318 | Tracing, off by default |
-| `prism-lite` | addons | 8090 | Optional AI gateway add-on |
+| `worker` | core | internal metrics only | Runs the steps; scale with `--scale worker=2` |
+| `jaeger` | addons | 16686, 4318 | Tracing UI and OTLP, with `OTEL_ENABLED=true` |
 
-The full diagram, which env each container gets, and the open question about seeds that hard-code `http://localhost:9210` are in [SAD.md section 13](docs/architecture/SAD.md#deployment-view).
+The full diagram and which env each container gets are in [SAD.md section 13](docs/architecture/SAD.md#deployment-view).
 
 ## Design decisions
 
-Reasons are in [DECISIONS.md](DECISIONS.md). Decisions still open are listed with their status in [SAD.md section 17](docs/architecture/SAD.md#17-open-decisions-each-needs-a-d-entry).
+Every decision, with its reason and trade-off, is in [DECISIONS.md](DECISIONS.md); the larger ones are ADRs in [docs/adr/](docs/adr/). The ones that shape the engine:
 
 | | Decision |
 |---|---|
 | D-001 | Relay is the graded core; add-ons stay outside the engine and are off by default |
-| D-002 | Postgres is the store and the queue (`SELECT ... FOR UPDATE SKIP LOCKED`) |
+| D-002 | Postgres is the store and the queue (`SELECT ... FOR UPDATE SKIP LOCKED`), no broker |
 | D-003 | Leases with a fencing token (`lease_version`) |
 | D-004 | Idempotency key is `{run_id}:{step_seq}`, persisted before dispatch |
 | D-005 | Publish validation is structural; cycles are allowed |
-| D-006 | The approval gate is a database check |
+| D-006, D-020, D-021 | The approval gate is a database check. The worker inserts `pending`, only the decision API decides, and a sensitive node runs only if the most recent gate before it was approved |
 | D-007 | AI node: one repair retry with the validation errors, then the step fails |
-| D-008 | Templates are path lookups only |
+| D-008 | Templates are path lookups only, no expression evaluation |
 | D-009 | Run statuses are exactly the contract's six |
-| D-010 | One `AiProvider` adapter: mock, direct or Prism-lite by config |
+| D-010 | One `AiProvider` port: the mock LLM, a real pinned model or Prism-lite by config, and an in-process fake for tests |
+| D-012 | Six attempts with exponential backoff and equal jitter, sized to outlast a 20 s outage |
+| D-022, D-037 | One fenced transaction per checkpoint, two for a side effect; READ COMMITTED with the lock order jobs, approvals, runs |
+| D-025 | Lease 20 s, heartbeat 5 s, both on the database clock |
 
 ## Run state machine
 
-`queued`, `running`, `waiting_approval`, `succeeded`, `failed`, `cancelled`. Planned: this diagram will be generated from the transition table in `packages/engine`.
+`queued`, `running`, `waiting_approval`, `succeeded`, `failed`, `cancelled`. The diagram is generated from the transition table in `packages/engine/src/state-machine/state-machine.ts`, and a test fails if this copy drifts from it.
 
 ```mermaid
 stateDiagram-v2
@@ -137,7 +178,7 @@ stateDiagram-v2
   cancelled --> [*]
 ```
 
-A delay or a retry wait keeps the run `running` with no worker holding it. Going over `max_steps` ends `failed` with `max_steps_exceeded`; a rejected approval and a cancel both end `cancelled`. Details: [SAD.md section 8](docs/architecture/SAD.md#8-run-state-machine).
+A delay or a retry wait keeps the run `running` with no worker holding it. Going over `max_steps` ends `failed` with `max_steps_exceeded` and a message naming the cap; a rejected approval and a cancel both end `cancelled`. Details: [SAD.md section 8](docs/architecture/SAD.md#8-run-state-machine).
 
 ## Exactly-once recovery approach
 
@@ -145,6 +186,7 @@ What Relay does is **effectively-once**: at-least-once dispatch from Relay plus 
 
 - **Key scheme.** Every side effect (`notify`, `order_action`, non-GET `http_request`) carries `Idempotency-Key: {run_id}:{step_seq}`. A loop iteration gets a new `step_seq`, so it's a new effect; a retry or a resume of the same step reuses its key. The attempt number is never in the key.
 - **Persist before dispatch.** The step row is committed with `status = 'dispatching'` and its key before the call. Then the call runs with no transaction open. Then the result is committed in a second, fenced transaction.
+- **Fencing.** Every checkpoint starts with `UPDATE jobs ... WHERE lease_version = $n`. A worker that lost its lease writes nothing.
 - **The crash window.** If the worker dies after the call landed and before the result was saved, the next worker finds the `dispatching` row and re-sends with the same key. The mock world sees a key it already has and replays the stored response, so the ledger shows one effect and one replay.
 
 ```mermaid
@@ -163,28 +205,38 @@ sequenceDiagram
   W2->>DB: commit step 3 succeeded, replayed = true
 ```
 
-What the duplication check proves: after a `kill -9` during `wf_slow_fulfillment`, `duplication_check.py` exits 0 when the confirmation email, the shipment and the shipped email each executed exactly once, with replays counted separately. Full design: [SAD.md section 9c](docs/architecture/SAD.md#9c-side-effect-crash-window-reclaim-the-exactly-once-recovery-approach).
+What it proved on core compose ([verification report section 2](docs/verification-report.md#2-kill-and-resume-drill-and-duplication-check)):
+
+| Kill | Duplicates | Replays | Resume |
+|---|---|---|---|
+| `docker kill` during the 20 s delay of `wf_slow_fulfillment` | 0 | 0 | at `resume_at`; the parked job held no lease |
+| `docker kill` with the shipment call in flight | 0 | 1 | reclaimed 19.7 s after the kill |
+| Harness: killed right after each of the 3 side-effect calls | 0 | 1 each | one lease TTL |
+
+`duplication_check.py` exited 0 every time. Full design: [SAD.md section 9c](docs/architecture/SAD.md#9c-side-effect-crash-window-reclaim-the-exactly-once-recovery-approach).
 
 ## Verification
 
-Smoke test output, the duplication check from a live kill-and-resume, injection testing and the key-scheme answer go in [docs/verification-report.md](docs/verification-report.md). It's a skeleton until the `v1.0-graded` gate. The scripted demo is [docs/DEMO.md](docs/DEMO.md).
+[docs/verification-report.md](docs/verification-report.md) has the smoke test output, the kill drills, the failure drills, injection testing, the key-scheme answer and the measured quality targets. Requirements and the test that proves each are in [specs/requirements.md](specs/requirements.md) and [docs/traceability.md](docs/traceability.md); test names cite their REQ id.
 
 ## Known limitations
 
-Planned behaviour, written down before it's built so nobody is surprised.
-
 - One api process, and the console polls instead of getting pushed updates.
-- After a `kill -9`, a run waits up to one lease TTL (30 s today, 20 s proposed) before another worker picks it up. A graceful stop releases it at once.
+- After a `kill -9`, a run waits up to one lease TTL (20 s) before another worker picks it up. A graceful stop releases it at once.
 - An `ai` step that was in flight during a crash runs again, so its tokens are spent twice.
 - The provided mock world keeps its key cache and ledger in memory: a restart mid-drill can repeat a landed effect and voids the duplication result, so drills use `mode: down`, never a restart.
 - The provided mock world checks its key cache before executing and stores the response after. Two requests with the same key in flight at once can both execute; backoff and timeouts make that rare, and the duplication check would show it.
-- The provided mock LLM answers in prose, so offline the AI happy path is proved only on the in-process fake. The live AI scenes need a real model (`AI_PROVIDER=direct`).
-- With `AI_PROVIDER=direct` or `prism`, payload text, which can include customer emails and messages, is sent to the model provider. `mock` keeps everything local.
-- Nothing is purged: runs, steps (with the full prompt and model reply of every AI call) and approvals are kept for the life of the database. That suits seeds and synthetic payloads, not real customer data; a purge command is designed but not built (D-123).
+- The provided mock LLM answers in prose, so offline every `ai` step fails its schema and the AI happy path is proved only in tests on the in-process fake. The live AI scenes need a real model, and under compose that takes an override file for the worker ([DEMO.md setup](docs/DEMO.md#setup-before-recording), D-212).
+- A model can be talked into echoing injected text in its free-text `summary`. It can't change where a message goes or skip a gate, but the text reaches the channel the definition names.
+- With a real model or Prism-lite, payload text, which can include customer emails and messages, is sent to the model provider. The mock keeps everything local.
+- Under `fail_rate: 0.3`, about 0.07% of calls exhaust the six attempts and fail their run (E-008).
+- Nothing is purged: runs, steps (with the full prompt and model reply of every AI call) and approvals are kept for the life of the database. That suits seeds and synthetic payloads, not real customer data (D-123).
+- One shared bearer token; there are no user accounts or roles, so every approver is recorded as `demo-approver`.
 - Schedule triggers are accepted at publish but never fire.
 - A run that fails after a side effect doesn't undo it: there's no compensation node in the catalog. A sent email stays sent.
 - Templated values that land in a URL are percent-encoded (D-059). A templated `order_action.order_id` always is, so `ord_1/../admin` stays one path segment, and a templated value of `.` or `..` fails the step. In an `http_request.url`, a value placed after the host is encoded, while a value that builds the scheme, userinfo, host or port, or that starts right where the host ends, is sent as is: template the whole base URL only from a source you trust. A literal `order_id` in the definition is sent as written.
 - `http_request` fails the step on any non-2xx, so a workflow can't branch on the status, and a resolved URL that isn't `http` or `https` fails with `invalid_url`.
+- The add-ons (support-triage injection corpus, NL workflow compiler, Prism-lite) aren't built yet; they come after the `v1.0-graded` gate (D-011).
 
 ## Glossary
 
