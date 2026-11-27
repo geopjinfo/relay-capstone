@@ -651,3 +651,16 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - The placeholder is `[Redacted]` in logs and responses alike. This closes the SAD section 17 row "Redaction placeholder". A unit test logs every seed one and two levels deep, plus request headers and an http node's headers, through the real `createLogger`, and finds no secret (REQ-021).
 - **Why:** REQ-045 and REQ-021, plus SAD sections 7 and 11. Without the keep-stored rule, a client that edits a workflow it read would replace its webhook secret with `[Redacted]`, and every webhook caller would start getting 403.
 - **Trade-off:** a secret whose real value is `[Redacted]` can't be set. That's acceptable for a placeholder nobody would pick.
+
+## D-133 API docs
+- **Date:** 2026-11-27
+- **Decision:**
+  - `@fastify/swagger` 9.9.5 builds an OpenAPI 3.1 document from the route schemas through `fastify-type-provider-zod`'s transform. `@fastify/swagger-ui` 6.1.5 (an approved pin, SAD section 15) serves it at `/docs`, with the JSON at `/docs/json`. Neither needs auth (REQ-047, SAD 5.9).
+    - Each operation declares how it authenticates: `bearer` for platform routes, `relaySecret` (the `X-Relay-Secret` header) for `/hooks/{workflowId}`, and none for `/health`, `/ready` and `/docs`.
+    - The contract's `JsonObject` is a `z.custom`, because it has to reject an own `__proto__` key. It renders as `{type: object, additionalProperties: true}` through the transform's `override`. Any other schema JSON Schema can't express (another `z.custom`, a date, a map, a bigint and the like) throws, so the document fails to build rather than show `{}`. This closes the T-API-00 nit.
+    - The document's version is `apps/api/package.json`'s, read by `readApiVersion()` in `src/version.ts`, which main.ts and the test harness share.
+  - Docs and public routes register inside their own plugin, after the docs plugin, so its `onRoute` hook sees every route.
+  - Every `/docs` response carries its own policy, set by the plugin's `staticCSP`: `default-src 'self'`, `script-src 'self'`, `style-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'` and the rest in `DOCS_CSP`, plus `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. Checked in Chromium: the UI loads and lists every operation. Swagger UI applies one inline style, which the policy blocks without visible effect. That is better than allowing `'unsafe-inline'`. The api-wide headers stay with REQ-083 (T-API-09), which must keep this policy on `/docs`.
+  - Request ids are D-120's, already on main. This branch adds nothing to them.
+- **Why:** REQ-047, plus SAD sections 5.9 and 12. Generating the document from the same Zod schemas that validate requests and responses means the docs can't drift from the behaviour.
+- **Trade-off:** `/docs` is public. It shows shapes only, never data, and every data route still needs its credential.
