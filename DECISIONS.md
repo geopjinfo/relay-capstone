@@ -385,8 +385,8 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - `FakeAiProvider` lives in `packages/engine/src/testing/` and is exported only at the `@relay/engine/testing` subpath. The engine root doesn't export it, and no `AI_PROVIDER` value selects it, so production config can't reach it. It records every request in `calls`.
   - Modes:
     - `canned` returns `text`, by default `CANNED_TRIAGE`, a valid `wf_support_triage` answer.
-    - `malformed` returns prose for the first `malformedCalls` calls (default: every call), then the canned answer, so one fake covers both "repair succeeds" and "repair fails".
-    - `injection_echo` acts as a model that obeys the payload: the last user message comes back as a schema-valid `refund_request` at `high` priority, with the message as `summary` (cut to the schema's 300 characters).
+    - `malformed` returns `malformedText` (default prose; JSON that breaks the schema drives the Ajv repair path) for the first `malformedCalls` calls (default: every call), then the canned answer, so one fake covers both "repair succeeds" and "repair fails".
+    - `injection_echo` acts as a model that obeys the payload: the untrusted part of the last user message (between the `---` fences the triage prompt uses, or the whole message) comes back as `summary` of a schema-valid answer. The category and priority default to `refund_request` and `high` and can be set, so `pay_inject_002` can take the `notify_support` route with the injected text in the summary. The summary is cut to 300 code points, as Ajv counts them, so it never ends in a lone surrogate.
     - `slow` waits `delayMs`, or until aborted when unset, and throws `upstream_timeout` (transient) on abort.
   - Usage is a deterministic estimate (four characters a token, per message), the model echoes the request's, and `finishReason` is `stop`.
   - Closes the SAD section 17 row "Offline AI happy path": the fake proves the happy path offline, the mock LLM's prose proves the failure path, and the demo uses `direct`.

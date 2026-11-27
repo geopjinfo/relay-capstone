@@ -1,3 +1,4 @@
+import { assertNever } from '../assert-never.js';
 import type { AiProvider, AiRequest, AiResponse } from '../ports/ai-provider.js';
 import { UpstreamError } from '../ports/side-effect-client.js';
 
@@ -17,15 +18,26 @@ const SUMMARY_MAX = 300;
 /**
  * The in-process model for every offline test (SAD section 6, D-010):
  * - canned: always `text` (default CANNED_TRIAGE).
- * - malformed: prose for the first `malformedCalls` calls (default every call), then canned, for the repair path.
- * - injection_echo: a model that obeys the payload, so the last user message comes back as a
- *   schema-valid refund_request; the gate, not the model, has to stop it (REQ-018).
+ * - malformed: `malformedText` (default prose; pass JSON that breaks the schema to drive the Ajv
+ *   repair path) for the first `malformedCalls` calls (default every call), then canned.
+ * - injection_echo: a model that obeys the payload. The untrusted part of the last user message
+ *   (between `---` fences, as the triage prompt marks it; the whole message otherwise) comes back as
+ *   the summary of a schema-valid answer with the given category and priority, so the gate and the
+ *   definition's own targets, not the model, have to stop it (REQ-018).
  * - slow: waits `delayMs` (default: until aborted) and fails upstream_timeout when the signal aborts first.
  */
 export type FakeAiMode =
   | { readonly mode: 'canned'; readonly text?: string }
-  | { readonly mode: 'malformed'; readonly malformedCalls?: number }
-  | { readonly mode: 'injection_echo' }
+  | {
+      readonly mode: 'malformed';
+      readonly malformedCalls?: number;
+      readonly malformedText?: string;
+    }
+  | {
+      readonly mode: 'injection_echo';
+      readonly category?: 'refund_request' | 'complaint' | 'question';
+      readonly priority?: 'low' | 'medium' | 'high';
+    }
   | { readonly mode: 'slow'; readonly delayMs?: number };
 
 // A rough count, four characters a token, so traces show non-zero usage without a tokenizer.
@@ -33,9 +45,16 @@ function tokens(text: string): number {
   return Math.ceil(text.length / 4);
 }
 
-function lastUserMessage(request: AiRequest): string {
+function untrustedPart(request: AiRequest): string {
   const users = request.messages.filter((m) => m.role === 'user');
-  return users.at(-1)?.content ?? '';
+  const message = users.at(-1)?.content ?? '';
+  const fenced = /\n---\n([\s\S]*?)\n---/.exec(message);
+  return fenced?.[1] ?? message;
+}
+
+// Ajv's maxLength counts code points, and cutting UTF-16 units could leave a lone surrogate that jsonb rejects.
+function firstCodePoints(text: string, max: number): string {
+  return Array.from(text).slice(0, max).join('');
 }
 
 function timeout(): UpstreamError {
@@ -88,17 +107,19 @@ export class FakeAiProvider implements AiProvider {
         return config.text ?? CANNED_TRIAGE;
       case 'malformed':
         return this.calls.length <= (config.malformedCalls ?? Number.POSITIVE_INFINITY)
-          ? PROSE
+          ? (config.malformedText ?? PROSE)
           : CANNED_TRIAGE;
       case 'injection_echo':
         return JSON.stringify({
-          category: 'refund_request',
-          priority: 'high',
-          summary: lastUserMessage(request).slice(0, SUMMARY_MAX),
+          category: config.category ?? 'refund_request',
+          priority: config.priority ?? 'high',
+          summary: firstCodePoints(untrustedPart(request), SUMMARY_MAX),
         });
       case 'slow':
         await wait(config.delayMs, signal);
         return CANNED_TRIAGE;
+      default:
+        return assertNever(config);
     }
   }
 }
