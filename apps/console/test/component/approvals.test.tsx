@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Approval } from '@relay/contract';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 import { axeViolations } from '../support/axe.js';
 import { apiError, json } from '../support/fake-api.js';
 import { renderConsole } from '../support/render.js';
@@ -43,7 +47,8 @@ function world(initial: Approval[], opts: { conflictOn?: string; hold?: Promise<
       status: decision === 'approve' ? 'approved' : 'rejected',
       decided_by: 'console',
       decided_at: '2026-11-27T10:01:00.000Z',
-      run_status: decision === 'approve' ? 'running' : 'cancelled',
+      // Like the api: approve answers before a worker claims the run.
+      run_status: decision === 'approve' ? 'waiting_approval' : 'cancelled',
     });
   };
   const routes: Record<string, (call: { path: string }) => Response | Promise<Response>> = {
@@ -81,7 +86,9 @@ describe('pending approvals', () => {
     const user = userEvent.setup();
     const { calls } = renderConsole({ hash: '#/approvals', routes: world([a1, a2]) });
     await user.click(await screen.findByRole('button', { name: 'Approve apr_1' }));
-    expect(await screen.findByText('Approved apr_1. The run is now running.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Approved apr_1. The run resumes when a worker picks it up.'),
+    ).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: 'Approve apr_1' })).not.toBeInTheDocument();
     });
@@ -115,7 +122,7 @@ describe('pending approvals', () => {
     expect(approve).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Reject apr_1' })).toBeDisabled();
     release();
-    await screen.findByText('Approved apr_1. The run is now running.');
+    await screen.findByText('Approved apr_1. The run resumes when a worker picks it up.');
     expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
   });
 
@@ -127,7 +134,7 @@ describe('pending approvals', () => {
     });
     await user.click(await screen.findByRole('button', { name: 'Approve apr_1' }));
     expect(
-      await screen.findByText('apr_1 was already decided. The list has been refreshed.'),
+      await screen.findByText('apr_1 was already decided by someone else.'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await waitFor(() => {
@@ -148,7 +155,7 @@ describe('pending approvals', () => {
     expect((await other({ path: '/approvals/apr_1/approve' })).status).toBe(200);
     await user.click(screen.getByRole('button', { name: 'Approve apr_1' }));
     expect(
-      await screen.findByText('apr_1 was already decided. The list has been refreshed.'),
+      await screen.findByText('apr_1 was already decided by someone else.'),
     ).toBeInTheDocument();
     expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
   });
@@ -171,15 +178,15 @@ describe('pending approvals', () => {
     });
   });
 
-  it('REQ-041: approve works keyboard-only', async () => {
+  it('REQ-041: reject works keyboard-only', async () => {
     const user = userEvent.setup();
     const { calls } = renderConsole({ hash: '#/approvals', routes: world([a1]) });
     await screen.findByRole('button', { name: 'Approve apr_1' });
-    await user.tab();
-    while (document.activeElement !== screen.getByRole('button', { name: 'Approve apr_1' }))
-      await user.tab();
+    const target = screen.getByRole('button', { name: 'Reject apr_1' });
+    for (let i = 0; i < 20 && document.activeElement !== target; i += 1) await user.tab();
+    expect(target).toHaveFocus();
     await user.keyboard('{Enter}');
-    await screen.findByText('Approved apr_1. The run is now running.');
+    await screen.findByText('Rejected apr_1. The run is now cancelled.');
     expect(calls.some((c) => c.method === 'POST')).toBe(true);
   });
 
@@ -203,5 +210,92 @@ describe('pending approvals', () => {
     renderConsole({ hash: '#/approvals', routes: world([a1, a2]) });
     await screen.findByRole('table');
     expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-036: approve and a 409 both invalidate the runs and approvals queries', async () => {
+    const user = userEvent.setup();
+    const { queryClient } = renderConsole({
+      hash: '#/approvals',
+      routes: world([a1, a2], { conflictOn: 'apr_2' }),
+    });
+    queryClient.setQueryData(['runs', 'detail', 'run_1'], null);
+    queryClient.setQueryData(['runs', 'list', null], null);
+    await user.click(await screen.findByRole('button', { name: 'Approve apr_1' }));
+    await waitFor(() => {
+      expect(queryClient.getQueryState(['runs', 'detail', 'run_1'])?.isInvalidated).toBe(true);
+    });
+    expect(queryClient.getQueryState(['runs', 'list', null])?.isInvalidated).toBe(true);
+    queryClient.setQueryData(['runs', 'detail', 'run_2'], null);
+    await user.click(await screen.findByRole('button', { name: 'Approve apr_2' }));
+    await screen.findByText('apr_2 was already decided by someone else.');
+    await waitFor(() => {
+      expect(queryClient.getQueryState(['runs', 'detail', 'run_2'])?.isInvalidated).toBe(true);
+    });
+  });
+
+  it('REQ-036: the list polls every 5 s and refetches on focus', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    const { calls } = renderConsole({ hash: '#/approvals', routes: world([a1]) });
+    const lists = () => calls.filter((c) => c.path === '/approvals?status=pending').length;
+    const advance = async (ms: number) => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    };
+    await advance(10);
+    expect(lists()).toBe(1);
+    await advance(4970);
+    expect(lists()).toBe(1);
+    await advance(30);
+    expect(lists()).toBe(2);
+    act(() => {
+      window.dispatchEvent(new Event('visibilitychange'));
+    });
+    await advance(10);
+    expect(lists()).toBe(3);
+  });
+
+  it('REQ-049: shows loading, and REQ-037: a failed list shows the banner', async () => {
+    renderConsole({
+      hash: '#/approvals',
+      routes: {
+        'GET /approvals?status=pending': () =>
+          apiError(400, 'invalid_request', 'status must be pending'),
+      },
+    });
+    expect(screen.getByText('Loading...')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('invalid_request');
+  });
+
+  it('REQ-041: a failed decision gives focus back to the row so it can be retried', async () => {
+    const user = userEvent.setup();
+    const routes = world([a1]);
+    routes['POST /approvals/apr_1/approve'] = () => apiError(400, 'invalid_request', 'nope');
+    renderConsole({ hash: '#/approvals', routes });
+    await user.click(await screen.findByRole('button', { name: 'Approve apr_1' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('nope');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Approve apr_1' })).toHaveFocus();
+    });
+  });
+
+  it('REQ-041: if a poll removes the row before the answer, focus still moves on', async () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((r) => {
+      release = r;
+    });
+    const user = userEvent.setup();
+    const routes = world([a1, a2], { hold });
+    const { queryClient } = renderConsole({ hash: '#/approvals', routes });
+    await user.click(await screen.findByRole('button', { name: 'Approve apr_1' }));
+    // Another operator's decision lands first through the poll.
+    queryClient.setQueryData(['approvals', 'pending'], [a2]);
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Approve apr_1' })).not.toBeInTheDocument();
+    });
+    release();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Approve apr_2' })).toHaveFocus();
+    });
   });
 });

@@ -18,8 +18,11 @@ export function Time(props: { value: string | null; empty?: string }): JSX.Eleme
 export function formatDuration(ms: number | null): string {
   if (ms === null) return 'not finished';
   if (ms < 1000) return `${String(ms)} ms`;
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`;
-  const minutes = Math.floor(ms / 60_000);
-  const seconds = Math.round((ms % 60_000) / 1000);
+  // Round first, so 59 999 ms reads "1 min 0 s", not "60.0 s".
+  const tenths = Math.round(ms / 100);
+  if (tenths < 600) return `${(tenths / 10).toFixed(1)} s`;
+  const total = Math.round(ms / 1000);
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
   return `${String(minutes)} min ${String(seconds)} s`;
 }
