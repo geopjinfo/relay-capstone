@@ -30,7 +30,12 @@ export interface SideEffectClient {
 }
 
 export type UpstreamErrorCode =
-  'upstream_timeout' | 'upstream_network' | 'upstream_http' | 'response_too_large';
+  | 'upstream_timeout'
+  | 'upstream_network'
+  | 'upstream_http'
+  | 'response_too_large'
+  // A 2xx the client can't use: JSON that doesn't parse, or a model reply missing its fields.
+  | 'upstream_invalid_response';
 
 export interface UpstreamErrorDetails extends ErrorOptions {
   /** The HTTP status, for upstream_http. */

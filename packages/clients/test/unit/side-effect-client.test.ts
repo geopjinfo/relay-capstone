@@ -1,0 +1,180 @@
+import { UpstreamError } from '@relay/engine';
+import { MockAgent } from 'undici';
+import { afterEach, describe, expect, it } from 'vitest';
+import { HttpSideEffectClient } from '../../src/http/side-effect-client.js';
+
+const signal = new AbortController().signal;
+const json = { headers: { 'content-type': 'application/json; charset=utf-8' } };
+let agent: MockAgent;
+
+function client(overrides: { timeoutMs?: number; maxResponseBytes?: number } = {}) {
+  agent = new MockAgent();
+  agent.disableNetConnect();
+  return {
+    pool: agent.get('http://world.test'),
+    http: new HttpSideEffectClient({
+      timeoutMs: 1000,
+      maxResponseBytes: 1024,
+      dispatcher: agent,
+      ...overrides,
+    }),
+  };
+}
+
+afterEach(async () => {
+  await agent.close();
+});
+
+describe('HttpSideEffectClient', () => {
+  it('REQ-009: a POST sends the JSON body and the step key, and parses a JSON reply', async () => {
+    const { pool, http } = client();
+    let seen: { headers: unknown; body: unknown } | undefined;
+    pool.intercept({ path: '/chat/message', method: 'POST' }).reply((opts) => {
+      seen = { headers: opts.headers, body: opts.body };
+      return { statusCode: 200, data: { delivered: true }, responseOptions: json };
+    });
+    const res = await http.send(
+      {
+        method: 'POST',
+        url: 'http://world.test/chat/message',
+        headers: { 'x-trace': 't1' },
+        body: { channel: '#support', message: 'hi' },
+        idempotencyKey: 'run_1:3',
+      },
+      signal,
+    );
+    expect(res).toEqual({ status: 200, body: { delivered: true }, replayed: false });
+    expect(seen?.headers).toMatchObject({
+      'idempotency-key': 'run_1:3',
+      'content-type': 'application/json',
+      'x-trace': 't1',
+    });
+    expect(JSON.parse(String(seen?.body))).toEqual({ channel: '#support', message: 'hi' });
+  });
+
+  it('REQ-009: x-mockworld-replayed: true is reported as a replay', async () => {
+    const { pool, http } = client();
+    pool
+      .intercept({ path: '/orders/ord_1/refund', method: 'POST' })
+      .reply(200, { ok: true }, { headers: { ...json.headers, 'x-mockworld-replayed': 'true' } });
+    const res = await http.send(
+      {
+        method: 'POST',
+        url: 'http://world.test/orders/ord_1/refund',
+        headers: {},
+        body: {},
+        idempotencyKey: 'k',
+      },
+      signal,
+    );
+    expect(res.replayed).toBe(true);
+  });
+
+  it('REQ-010: a GET sends no body and no key, and a non-JSON reply stays text', async () => {
+    const { pool, http } = client();
+    let seen: { headers: unknown; body: unknown } | undefined;
+    pool.intercept({ path: '/status', method: 'GET' }).reply((opts) => {
+      seen = { headers: opts.headers, body: opts.body };
+      return {
+        statusCode: 200,
+        data: 'fine',
+        responseOptions: { headers: { 'content-type': 'text/plain' } },
+      };
+    });
+    const res = await http.send(
+      { method: 'GET', url: 'http://world.test/status', headers: {}, body: { x: 1 } },
+      signal,
+    );
+    expect(res.body).toBe('fine');
+    expect(seen?.body).toBeUndefined();
+    expect(seen?.headers).not.toHaveProperty('idempotency-key');
+  });
+
+  it.each([
+    [500, 'transient'],
+    [503, 'transient'],
+    [408, 'transient'],
+    [429, 'transient'],
+    [400, 'permanent'],
+    [404, 'permanent'],
+    [409, 'permanent'],
+  ] as const)(
+    'REQ-054: a %i throws upstream_http, %s, with status and body',
+    async (status, errorClass) => {
+      const { pool, http } = client();
+      pool.intercept({ path: '/x', method: 'POST' }).reply(status, { error: 'nope' }, json);
+      const err = await http
+        .send({ method: 'POST', url: 'http://world.test/x', headers: {}, body: {} }, signal)
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(UpstreamError);
+      expect(err).toMatchObject({
+        code: 'upstream_http',
+        class: errorClass,
+        status,
+        body: { error: 'nope' },
+      });
+    },
+  );
+
+  it('REQ-054: a redirect is not followed; it fails permanent like any other non-2xx', async () => {
+    const { pool, http } = client();
+    pool
+      .intercept({ path: '/x', method: 'GET' })
+      .reply(302, '', { headers: { location: 'http://evil.test/' } });
+    await expect(
+      http.send({ method: 'GET', url: 'http://world.test/x', headers: {} }, signal),
+    ).rejects.toMatchObject({ code: 'upstream_http', class: 'permanent', status: 302 });
+  });
+
+  it('REQ-054: a connection error is upstream_network, transient', async () => {
+    const { pool, http } = client();
+    pool.intercept({ path: '/x', method: 'GET' }).replyWithError(new Error('ECONNREFUSED'));
+    await expect(
+      http.send({ method: 'GET', url: 'http://world.test/x', headers: {} }, signal),
+    ).rejects.toMatchObject({ code: 'upstream_network', class: 'transient' });
+  });
+
+  it('REQ-054: a call past its timeout is upstream_timeout, transient', async () => {
+    const { pool, http } = client({ timeoutMs: 20 });
+    pool.intercept({ path: '/x', method: 'GET' }).reply(200, {}, json).delay(500);
+    await expect(
+      http.send({ method: 'GET', url: 'http://world.test/x', headers: {} }, signal),
+    ).rejects.toMatchObject({ code: 'upstream_timeout', class: 'transient' });
+  });
+
+  it('REQ-054: an abort from the caller (lease loss) ends the call as upstream_timeout', async () => {
+    const { pool, http } = client();
+    pool.intercept({ path: '/x', method: 'GET' }).reply(200, {}, json).delay(500);
+    const controller = new AbortController();
+    const pending = http.send(
+      { method: 'GET', url: 'http://world.test/x', headers: {} },
+      controller.signal,
+    );
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ code: 'upstream_timeout', class: 'transient' });
+  });
+
+  it('REQ-076: a body over the cap fails response_too_large, permanent, by length or by stream', async () => {
+    const { pool, http } = client({ maxResponseBytes: 16 });
+    pool.intercept({ path: '/big', method: 'GET' }).reply(200, 'x'.repeat(17), {
+      headers: { 'content-type': 'text/plain' },
+    });
+    pool.intercept({ path: '/big', method: 'GET' }).reply(200, 'x'.repeat(16), {
+      headers: { 'content-type': 'text/plain' },
+    });
+    await expect(
+      http.send({ method: 'GET', url: 'http://world.test/big', headers: {} }, signal),
+    ).rejects.toMatchObject({ code: 'response_too_large', class: 'permanent' });
+    expect(
+      (await http.send({ method: 'GET', url: 'http://world.test/big', headers: {} }, signal)).body,
+    ).toBe('x'.repeat(16));
+  });
+
+  it('REQ-076: a 2xx JSON body that does not parse is upstream_invalid_response, permanent', async () => {
+    const { pool, http } = client();
+    pool.intercept({ path: '/x', method: 'GET' }).reply(200, '{"half":', json);
+    await expect(
+      http.send({ method: 'GET', url: 'http://world.test/x', headers: {} }, signal),
+    ).rejects.toMatchObject({ code: 'upstream_invalid_response', class: 'permanent' });
+  });
+});
