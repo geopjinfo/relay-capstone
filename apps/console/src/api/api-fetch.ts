@@ -1,0 +1,161 @@
+import type { TokenStore } from './token-store.js';
+
+/** One constant, not env: the console has no config surface (SAD 5.3). */
+export const API_TIMEOUT_MS = 10_000;
+
+export type ApiErrorKind = 'http' | 'network' | 'timeout';
+
+/** Every failed call becomes one of these, so pages render one banner shape (REQ-037). */
+export class ApiError extends Error {
+  override readonly name = 'ApiError';
+  readonly kind: ApiErrorKind;
+  /** HTTP status; null for network errors and timeouts. */
+  readonly status: number | null;
+  /** The contract `error.code`; null when the body wasn't a contract error. */
+  readonly code: string | null;
+  readonly requestId: string;
+  /** From `Retry-After`, in ms, when the api sent one. */
+  readonly retryAfterMs: number | null;
+
+  constructor(init: {
+    kind: ApiErrorKind;
+    message: string;
+    requestId: string;
+    status?: number | null;
+    code?: string | null;
+    retryAfterMs?: number | null;
+  }) {
+    super(init.message);
+    this.kind = init.kind;
+    this.status = init.status ?? null;
+    this.code = init.code ?? null;
+    this.requestId = init.requestId;
+    this.retryAfterMs = init.retryAfterMs ?? null;
+  }
+}
+
+export interface ApiClientDeps {
+  fetch: typeof fetch;
+  tokens: TokenStore;
+  newRequestId?: () => string;
+  timeoutMs?: number;
+}
+
+export interface RequestOptions {
+  method?: 'GET' | 'POST';
+  body?: unknown;
+  signal?: AbortSignal;
+}
+
+/** The answer and its status; cancel tells 200 from 202 by it (REQ-035). */
+export interface ApiResponse<T> {
+  status: number;
+  body: T;
+}
+
+export interface ApiClient {
+  request<T>(path: string, options?: RequestOptions): Promise<ApiResponse<T>>;
+}
+
+function contractError(body: unknown): { code: string; message: string } | null {
+  if (typeof body !== 'object' || body === null || !('error' in body)) return null;
+  const error: unknown = body.error;
+  if (typeof error !== 'object' || error === null) return null;
+  if (!('code' in error) || !('message' in error)) return null;
+  const { code, message } = error;
+  return typeof code === 'string' && typeof message === 'string' ? { code, message } : null;
+}
+
+// Capped, so a proxy's `Retry-After: 3600` can't hold a page on "Loading..." for an hour.
+const MAX_RETRY_AFTER_MS = 10_000;
+
+function retryAfterMs(header: string | null): number | null {
+  if (header === null || !/^[0-9]{1,4}$/.test(header.trim())) return null;
+  return Math.min(Number(header.trim()) * 1000, MAX_RETRY_AFTER_MS);
+}
+
+type Parsed = { kind: 'empty' } | { kind: 'json'; value: unknown } | { kind: 'not_json' };
+
+function parseBody(text: string): Parsed {
+  if (text === '') return { kind: 'empty' };
+  try {
+    return { kind: 'json', value: JSON.parse(text) };
+  } catch {
+    return { kind: 'not_json' };
+  }
+}
+
+export function createApiClient(deps: ApiClientDeps): ApiClient {
+  const newRequestId = deps.newRequestId ?? (() => crypto.randomUUID());
+  const timeoutMs = deps.timeoutMs ?? API_TIMEOUT_MS;
+
+  return {
+    async request<T>(path: string, options: RequestOptions = {}): Promise<ApiResponse<T>> {
+      const requestId = newRequestId();
+      const headers: Record<string, string> = {
+        accept: 'application/json',
+        'x-request-id': requestId,
+      };
+      const token = deps.tokens.get();
+      if (token !== null) headers.authorization = `Bearer ${token}`;
+      if (options.body !== undefined) headers['content-type'] = 'application/json';
+
+      const timeout = AbortSignal.timeout(timeoutMs);
+      const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+
+      // The timeout can fire while the body streams too, so both waits share one classification.
+      let response: Response;
+      let text: string;
+      try {
+        response = await deps.fetch(path, {
+          method: options.method ?? 'GET',
+          headers,
+          signal,
+          ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+        });
+        text = await response.text();
+      } catch (cause) {
+        // A caller abort (query cancelled, page left) is not an error to show; let it through.
+        if (options.signal?.aborted === true) throw cause;
+        if (timeout.aborted) {
+          throw new ApiError({
+            kind: 'timeout',
+            message: `The api didn't answer within ${String(timeoutMs / 1000)} s.`,
+            requestId,
+          });
+        }
+        throw new ApiError({
+          kind: 'network',
+          message: "Couldn't reach the api. Check that it's running.",
+          requestId,
+        });
+      }
+
+      const shownId = response.headers.get('x-request-id') ?? requestId;
+      const body = parseBody(text);
+      if (response.ok && body.kind !== 'not_json') {
+        const value = body.kind === 'json' ? body.value : undefined;
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the console imports contract types only, so this is the one place a body takes its contract type; the api's contract tests (REQ-085) hold the shape.
+        return { status: response.status, body: value as T };
+      }
+
+      // Only the token this request sent is cleared; a late 401 mustn't wipe a newer one.
+      if (response.status === 401 && token !== null && deps.tokens.get() === token) {
+        deps.tokens.clear();
+      }
+      const parsed = body.kind === 'json' ? contractError(body.value) : null;
+      const fallback = response.ok
+        ? `The api answered ${String(response.status)} with a body that isn't JSON.`
+        : `The api answered ${String(response.status)} without details.`;
+      throw new ApiError({
+        kind: 'http',
+        status: response.status,
+        // A body that isn't a contract error is never shown; it could be a proxy page.
+        code: parsed?.code ?? null,
+        message: parsed?.message ?? fallback,
+        requestId: shownId,
+        retryAfterMs: retryAfterMs(response.headers.get('retry-after')),
+      });
+    },
+  };
+}
