@@ -28,7 +28,7 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Setup:** the commit that adds these drills, on main a1c4d64, the product worker with its defaults (`HTTP_MAX_RETRIES=5`, `RETRY_BASE_MS=2000`, `RETRY_CAP_MS=30000`, equal jitter), lease 5 s, `postgres:16-alpine`, the pack's `mock_world.py`, 4 vCPU and 15 GB RAM Linux container.
 - **Command:** `pnpm vitest run --project root:e2e test/e2e/mock-world-drills.e2e.test.ts -t "mode down outage"`
 - **Result:** three runs, every one `succeeded` with one email executed and 0 duplicates. Success came 25.9 s, 23.0 s and 44.0 s after the first try, on attempt 5, 5 and 6 of 6. The earlier attempts each recorded a 503 `upstream_http`.
-- **Against target:** met. By D-012's arithmetic the sixth attempt can't start sooner than 30 s after the first (the fixed halves 1 + 2 + 4 + 8 + 15 s), so a 20 s outage always leaves at least one attempt after it. Attempt 5 can't come before 15 s either, so the run clears on attempt 5 or 6. The worst case for a 20 s outage is about 50 s: attempt 5 just under 20 s, then at most 30 s to attempt 6.
+- **Against target:** met. By D-012's arithmetic the sixth attempt can't start sooner than 30 s after the first (the fixed halves 1 + 2 + 4 + 8 + 15 s), so a 20 s outage always leaves at least one attempt after it. Attempt 4 starts at most 14 s in (2 + 4 + 8 s of base delay), so the run clears on attempt 5 or 6. The worst case for a 20 s outage is about 50 s: attempt 5 just under 20 s, then at most 30 s to attempt 6.
 - **Decision:** keep D-012. Two numbers for the demo script: a 20 s outage can take up to about 50 s to clear, and an outage over 30 s may exhaust the budget (D-182).
 
 ## E-008 Completion under `fail_rate: 0.3`
@@ -37,7 +37,7 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Setup:** as E-002, but with `HTTP_MAX_RETRIES=10`, base 200 ms and cap 2 s for this drill (D-182).
 - **Command:** `pnpm vitest run --project root:e2e test/e2e/mock-world-drills.e2e.test.ts -t "fail_rate 0.3"`
 - **Result:** all 23 runs `succeeded` in three runs, with 10, 10 and 12 retries. Every send kept its `{run_id}:{step_seq}` key, and its attempt history holds one 500 per retry and a final 2xx. `duplication_check.py`: 29 executed, 0 duplicates, 0 replays (the world answers injected failures before its key cache).
-- **Against target:** met for the drill. With the product default of 6 attempts, a single call is exhausted with probability 0.3^6 = 0.073%, so the SAD section 2 target of 100% completion at `fail_rate: 0.3` is a probability, not a guarantee. Load scenario 3 (about 2,400 single-send runs) expects about 1.7 failed runs at the defaults. That measurement goes in E-003, and the target is revisited there (D-182).
+- **Against target:** met for the drill. With the product default of 6 attempts, a single call is exhausted with probability 0.3^6 = 0.073%, so 100% completion at `fail_rate: 0.3` is a probability, not a guarantee, and SAD section 2 now asks for at least 99.7% of sends at volume (D-182). Load scenario 3 (about 2,400 single-send runs) expects about 1.7 failed runs at the defaults. That measurement goes in E-003.
 - **Decision:** keep the defaults until load scenario 3 measures it.
 
 ## Planned

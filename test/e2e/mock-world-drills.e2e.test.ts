@@ -280,8 +280,8 @@ describe('flaky and down mock world drills', { timeout: DRILL_TIMEOUT_MS }, () =
     }>(`SELECT attempt, attempts FROM steps WHERE run_id = $1 AND node_type = 'notify'`, [runId]);
     const row = step.rows[0];
     if (row === undefined) throw new Error('no notify step');
-    // Equal jitter's fixed halves put attempt 5 at 15 s at the earliest, so it can't clear a
-    // 20 s outage on an earlier one; full jitter (no floor) would fail this.
+    // Attempt 4 starts at most 2 + 4 + 8 = 14 s in, inside the outage, so only attempt 5 or 6
+    // can succeed. Equal jitter's floor itself is pinned by the engine's retry tests.
     expect(row.attempt).toBeGreaterThanOrEqual(5);
     expect(row.attempts.slice(0, -1).every((a) => a.status === 503)).toBe(true);
     expect(row.attempts.at(-1)?.status).toBe(200);
