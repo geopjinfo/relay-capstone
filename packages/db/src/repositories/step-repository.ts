@@ -83,6 +83,12 @@ export interface StepRepository {
    * rewritten. `inserted` tells the caller to count the step once (D-023).
    */
   write(lease: Lease, step: StepWrite): Promise<StepWriteOutcome>;
+  /**
+   * The api's reject and cancel of a run no worker holds: `waiting` and `retry_wait` rows go
+   * `cancelled`. A `dispatching` row is never touched, since its call may have landed and only a
+   * re-send may close it (SAD 9h). Call after `jobs.lockForUpdate` and `jobs.endUnleased`.
+   */
+  cancelUnleasedWaits(runId: string, error: StepError): Promise<number>;
   /** Ends any open row when the run ends `failed` or `cancelled`; returns how many. */
   closeOpen(lease: Lease, status: 'failed' | 'cancelled', error: StepError | null): Promise<number>;
   /**
@@ -293,6 +299,22 @@ export function createStepRepository(db: Kysely<Database>): StepRepository {
         .where('node_type', 'in', nodeTypes)
         .executeTakeFirst();
       return row?.seq ?? null;
+    },
+
+    async cancelUnleasedWaits(runId, error) {
+      const res = await db
+        .updateTable('steps')
+        .set({
+          status: 'cancelled',
+          error: toJson(error),
+          next_attempt_at: null,
+          finished_at: sql<Date>`now()`,
+          duration_ms: sql<number>`(extract(epoch FROM now() - started_at) * 1000)::integer`,
+        })
+        .where('run_id', '=', runId)
+        .where('status', 'in', ['waiting', 'retry_wait'])
+        .executeTakeFirst();
+      return Number(res.numUpdatedRows);
     },
 
     // 0 rows is ambiguous here (no open row, or the lease is gone); only call it after the fence.
