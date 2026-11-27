@@ -45,6 +45,29 @@ describe('URL encoding of templated values (D-059)', () => {
     }
   });
 
+  it('REQ-018: a substituted . or .. fails the step, since URL parsing would drop a path segment', () => {
+    for (const v of ['.', '..']) {
+      for (const node of [
+        { type: 'order_action', params: { action: 'refund', order_id: '{{trigger.body.v}}' } },
+        {
+          type: 'http_request',
+          params: { method: 'POST', url: 'http://w/orders/{{trigger.body.v}}/cancel', body: {} },
+        },
+      ]) {
+        expect(plannedNode(node, { v }).result).toMatchObject({
+          kind: 'failed',
+          error: { code: 'template_unresolved' },
+        });
+      }
+    }
+    // Dots inside a longer value are one ordinary segment.
+    const ok = plannedNode(
+      { type: 'http_request', params: { method: 'GET', url: 'http://w/f/{{trigger.body.v}}' } },
+      { v: '..a.json' },
+    );
+    expect(ok.input['url']).toBe('http://w/f/..a.json');
+  });
+
   it('REQ-018: only URL params are encoded; a notify message keeps its text', () => {
     const step = plannedNode(
       { type: 'notify', params: { channel: 'chat', to: '#x', message: '{{trigger.body.m}}' } },

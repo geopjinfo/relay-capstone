@@ -28,8 +28,9 @@ function stringHeaders(value: unknown): Record<string, string> {
 function httpUrl(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const url = URL.parse(value);
+  // The checked string itself is sent, so the request matches the URL the trace records.
   return url !== null && (url.protocol === 'http:' || url.protocol === 'https:')
-    ? url.href
+    ? value
     : undefined;
 }
 
