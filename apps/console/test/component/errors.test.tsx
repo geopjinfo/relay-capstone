@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
 import { readFileSync } from 'node:fs';
-import { screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installGlobalErrorLogging } from '../../src/app/global-errors.js';
+import { PageErrorBoundary } from '../../src/components/error-boundary.js';
 import { apiError, json } from '../support/fake-api.js';
 import { runOf, stepOf, workflowFor } from '../support/fixtures.js';
 import { renderConsole } from '../support/render.js';
@@ -62,6 +63,7 @@ describe('error banner', () => {
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('The api answered 500 without details.');
     expect(alert.textContent).not.toMatch(/Bearer|test-token|Authorization|trace/);
+    expect(document.body.textContent).not.toMatch(/test-token/);
   });
 
   it('REQ-037: a network failure gets its own message', async () => {
@@ -107,6 +109,22 @@ describe('error boundary', () => {
     // The shell survives: navigation still works and the next page renders.
     await user.click(screen.getByRole('link', { name: 'Workflows' }));
     expect(await screen.findByText('No workflows yet.')).toBeInTheDocument();
+  });
+
+  it('REQ-049: the reload button calls the reload it was given', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    const onReload = vi.fn();
+    function Broken(): never {
+      throw new Error('render failed');
+    }
+    render(
+      <PageErrorBoundary onReload={onReload}>
+        <Broken />
+      </PageErrorBoundary>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Reload the page' }));
+    expect(onReload).toHaveBeenCalledTimes(1);
   });
 
   it('REQ-049: unhandled rejections are logged to the browser console', () => {
