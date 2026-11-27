@@ -53,18 +53,20 @@ export function createWorkflowService(deps: {
         return ok(res.workflow);
       }),
 
-    update: (id, definition, log) =>
-      uow.transaction(async (repos) => {
-        if (definition.id !== id) {
-          return fail('invalid_request', `Body id ${definition.id} does not match path id ${id}`, [
-            { code: 'invalid_request', path: 'body.id', message: 'must equal the path id' },
-          ]);
-        }
+    update: async (id, definition, log) => {
+      // A pure input check, so it costs no transaction or pool connection.
+      if (definition.id !== id) {
+        return fail('invalid_request', `Body id ${definition.id} does not match path id ${id}`, [
+          { code: 'invalid_request', path: 'body.id', message: 'must equal the path id' },
+        ]);
+      }
+      return uow.transaction(async (repos) => {
         const res = await repos.workflows.update(id, definition);
         if (res.kind === 'not_found') return notFound(id);
         log.info({ workflow_id: id }, 'workflow updated');
         return ok(res.workflow);
-      }),
+      });
+    },
 
     publish: (id, log) =>
       uow.transaction(async (repos) => {
