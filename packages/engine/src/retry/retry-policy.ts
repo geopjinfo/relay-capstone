@@ -72,7 +72,9 @@ export function decideRetry(
   attempt: number,
   policy: RetryPolicy,
 ): RetryDecision {
-  if (result.class === 'permanent' || ALWAYS_PERMANENT.has(result.error.code))
+  if (!Number.isInteger(attempt) || attempt < 1)
+    throw new RangeError('attempt must be an integer of at least 1');
+  if (result.class === 'permanent' || CODE_CLASS[result.error.code] === 'permanent')
     return { kind: 'give_up' };
   if (attempt >= policy.maxAttempts) return { kind: 'give_up' };
   return { kind: 'retry', nextAttempt: attempt + 1, baseDelayMs: baseDelayMs(attempt, policy) };
