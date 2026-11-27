@@ -226,7 +226,7 @@ The window the key scheme exists for: the call landed, its checkpoint didn't. Ti
 `test/e2e/mock-world-drills.e2e.test.ts` runs all three N in a loop, with the delay kill and the two-worker test, in one file because `wf_slow_fulfillment` pins the mock world to port 9210 (D-190).
 
 #### Two-worker test (REQ-007, REQ-104)
-Run two workers against one database, trigger a batch of runs, and check every run finishes once with no duplicate side effects in the ledger. Planned as an integration test once the worker exists.
+Run two workers against one database, trigger a batch of runs, and check every run finishes once with no duplicate side effects in the ledger. `test/e2e/mock-world-drills.e2e.test.ts` does this with two product workers and the 20 runs REQ-104 names, then runs `duplication_check.py`; the stalled-worker fence case is in `apps/worker/test/integration/two-workers.int.test.ts`.
 
 #### Flaky world drill (REQ-012)
 `POST /admin/reset`, then `POST /admin/config {"fail_rate": 0.3}` on the mock world, run each seed once (or with a fresh payload per run), and confirm runs complete and `duplication_check.py` finds no duplicates. Replays may be 0: injected failures happen before the mock's key cache (`pack/scripts/mock_world.py:103-115`), so replays come from the crash-after-call drill (REQ-086) and from timeout retries, not from `fail_rate` or the delay kill ([SAD.md 9c](architecture/SAD.md#9c-side-effect-crash-window-reclaim-the-exactly-once-recovery-approach), "Mock world state"). Also try `{"mode": "down"}` mid-run, then restore: steps should retry with backoff and finish. Record how long the outage lasted; whether the run finishes depends on the retry delays ([SAD.md section 10](architecture/SAD.md#10-concurrency-and-durability)).

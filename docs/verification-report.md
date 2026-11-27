@@ -35,7 +35,7 @@ Procedure: [PLAYBOOK.md section 4](PLAYBOOK.md#kill--9-drill-req-008-req-009-req
 | Run | Stack | Where the worker was killed | Exit code | Duplicates | Replays absorbed | Time to resume |
 |---|---|---|---|---|---|---|
 | Delay kill | Test harness: product worker processes, pack mock world on 9210, Postgres 16 (`test/e2e/mock-world-drills.e2e.test.ts`). TODO: live compose (`docker kill`) | During the 20 s delay of `wf_slow_fulfillment` (`pack_delay` waiting) | 0 | 0 | 0 | At `resume_at`: the parked job holds no lease, so no reclaim |
-| Second crash window, N = 1 (confirmation email) | Test harness, as above, with `test/harness/crash-after-call-worker.ts` | Right after call 1 returned, before its checkpoint | 0 | 0 | 1 | One lease TTL (3 s in the drill), then a reclaim |
+| Second crash window, N = 1 (confirmation email) | Test harness, as above, with `test/harness/crash-after-call-worker.ts` | Right after call 1 returned, before its checkpoint | 0 | 0 | 1 | One lease TTL (5 s in the drill), then a reclaim |
 | Second crash window, N = 2 (shipment) | As above | Right after call 2 returned | 0 | 0 | 1 | One lease TTL |
 | Second crash window, N = 3 (shipped email) | As above | Right after call 3 returned | 0 | 0 | 1 | One lease TTL |
 | Two workers, 20 runs (REQ-104) | As above, two product workers | No kill | 0 | 0 | 0 | n/a |

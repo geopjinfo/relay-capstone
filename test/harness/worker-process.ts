@@ -13,6 +13,8 @@ export interface WorkerProcess {
   kill(): Promise<void>;
   /** SIGTERM, then wait for the exit code. */
   stop(): Promise<number | null>;
+  /** Waits for the process to end on its own, with the signal that ended it, if any. */
+  ended(): Promise<{ readonly code: number | null; readonly signal: NodeJS.Signals | null }>;
 }
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -83,11 +85,12 @@ export function spawnWorker(
       );
     }
   });
-  const exited = new Promise<number | null>((resolve) =>
-    child.once('exit', (code) => {
-      resolve(code);
+  const exit = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) =>
+    child.once('exit', (code, signal) => {
+      resolve({ code, signal });
     }),
   );
+  const exited = exit.then((e) => e.code);
 
   return {
     pid,
@@ -129,6 +132,7 @@ export function spawnWorker(
       child.kill('SIGTERM');
       return exited;
     },
+    ended: () => exit,
   };
 }
 

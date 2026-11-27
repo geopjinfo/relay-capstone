@@ -1,7 +1,4 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // The pack's mock world as a real process, for the drills that run duplication_check.py (SAD 13).
@@ -34,81 +31,75 @@ async function healthy(url: string): Promise<boolean> {
   }
 }
 
-// One lock per machine, since worktrees and parallel gates share port 9210.
-const LOCK_DIR = join(tmpdir(), `relay-mock-world-${String(MOCK_WORLD_PORT)}.lock`);
-const LOCK_WAIT_MS = 10 * 60_000;
+/** How long a drill waits for another run to free port 9210; callers' beforeAll needs more. */
+export const LOCK_WAIT_MS = 5 * 60_000;
+// Printed by mock_world.py only after its socket is bound (pack/scripts/mock_world.py main()).
+const BOUND_BANNER = 'Mock world on http://localhost:';
 
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
+type Start = { readonly kind: 'bound'; readonly child: ChildProcess } | { readonly kind: 'in_use' };
 
-/** mkdir is atomic, so one holder at a time; a lock whose holder died is taken over. */
-async function acquirePortLock(): Promise<() => void> {
-  const deadline = Date.now() + LOCK_WAIT_MS;
-  for (;;) {
-    try {
-      mkdirSync(LOCK_DIR);
-      writeFileSync(join(LOCK_DIR, 'pid'), String(process.pid));
-      return () => {
-        rmSync(LOCK_DIR, { recursive: true, force: true });
-      };
-    } catch {
-      let holder = Number.NaN;
-      try {
-        holder = Number(readFileSync(join(LOCK_DIR, 'pid'), 'utf8'));
-      } catch {
-        // The holder is between mkdir and writing its pid; wait for it.
+/**
+ * Starts python on 9210, or reports the port taken. The port itself is the lock: bind is
+ * atomic, so two runs can't both own it, and a dead run leaves nothing to clean up. Ownership
+ * is proven by our child's banner, never by a health check another server could answer.
+ */
+function tryStart(timeoutMs: number): Promise<Start> {
+  // -u: unbuffered, so the banner arrives as soon as it is printed.
+  const child = spawn(
+    'python3',
+    ['-I', '-u', 'pack/scripts/mock_world.py', '--port', String(MOCK_WORLD_PORT)],
+    { cwd: REPO_ROOT, stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  return new Promise((resolve, reject) => {
+    let out = '';
+    let err = '';
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      reject(new Error(`mock world did not bind in ${String(timeoutMs)} ms\n${err}`));
+    }, timeoutMs);
+    child.stdout.on('data', (b: Buffer) => {
+      // Request logs keep coming; the buffer only matters until the banner.
+      if (out.length < 4096) out += b.toString('utf8');
+      if (out.includes(BOUND_BANNER)) {
+        clearTimeout(timer);
+        resolve({ kind: 'bound', child });
       }
-      if (Number.isInteger(holder) && !alive(holder)) {
-        rmSync(LOCK_DIR, { recursive: true, force: true });
-        continue;
-      }
-    }
-    if (Date.now() > deadline) throw new Error(`waited too long for ${LOCK_DIR}`);
-    await new Promise((r) => setTimeout(r, 500));
-  }
+    });
+    child.stderr.on('data', (b: Buffer) => {
+      if (err.length < 4096) err += b.toString('utf8');
+    });
+    child.once('exit', () => {
+      clearTimeout(timer);
+      if (out.includes(BOUND_BANNER)) return;
+      if (err.includes('Address already in use')) resolve({ kind: 'in_use' });
+      else reject(new Error(`mock world exited before binding\n${err}`));
+    });
+  });
 }
 
 export async function startMockWorld(timeoutMs = 10_000): Promise<MockWorld> {
-  const release = await acquirePortLock();
-  try {
-    return await spawnMockWorld(timeoutMs, release);
-  } catch (err) {
-    release();
-    throw err;
-  }
-}
-
-async function spawnMockWorld(timeoutMs: number, release: () => void): Promise<MockWorld> {
-  // A server here without the lock is someone's dev mock world: don't drill against its state.
-  if (await healthy(MOCK_WORLD_URL)) {
-    throw new Error(
-      `port ${String(MOCK_WORLD_PORT)} is already serving; stop the other mock world`,
-    );
-  }
-  // -I: isolated mode, so nothing on the path or in the cwd is imported by accident.
-  const child: ChildProcess = spawn(
-    'python3',
-    ['-I', 'pack/scripts/mock_world.py', '--port', String(MOCK_WORLD_PORT)],
-    { cwd: REPO_ROOT, stdio: 'ignore' },
-  );
-  const exited = new Promise<void>((resolve) =>
-    child.once('exit', () => {
-      resolve();
-    }),
-  );
-  const deadline = Date.now() + timeoutMs;
-  while (!(await healthy(MOCK_WORLD_URL))) {
-    if (Date.now() > deadline || child.exitCode !== null) {
-      child.kill('SIGKILL');
-      throw new Error('mock world did not become healthy');
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  let started = await tryStart(timeoutMs);
+  while (started.kind === 'in_use') {
+    if (Date.now() > deadline) {
+      throw new Error(
+        `port ${String(MOCK_WORLD_PORT)} stayed in use for ${String(LOCK_WAIT_MS)} ms; a killed test run can leave a mock world behind (pkill -f mock_world.py)`,
+      );
     }
-    await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 1_000));
+    started = await tryStart(timeoutMs);
+  }
+  const { child } = started;
+  const exited = new Promise<void>((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) resolve();
+    else
+      child.once('exit', () => {
+        resolve();
+      });
+  });
+  if (!(await healthy(MOCK_WORLD_URL))) {
+    child.kill('SIGKILL');
+    throw new Error('mock world bound but does not answer /health');
   }
   return {
     url: MOCK_WORLD_URL,
@@ -119,7 +110,6 @@ async function spawnMockWorld(timeoutMs: number, release: () => void): Promise<M
     stop: async () => {
       child.kill('SIGTERM');
       await exited;
-      release();
     },
   };
 }

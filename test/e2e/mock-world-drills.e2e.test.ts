@@ -9,7 +9,12 @@ import {
 } from '@relay/db';
 import { loadSeedWorkflows, type WorkflowDefinition } from '@relay/engine';
 import { newRunId } from '../harness/builders.js';
-import { runDuplicationCheck, startMockWorld, type MockWorld } from '../harness/mock-world.js';
+import {
+  LOCK_WAIT_MS,
+  runDuplicationCheck,
+  startMockWorld,
+  type MockWorld,
+} from '../harness/mock-world.js';
 import { createTestDatabase, type TestDatabase } from '../harness/test-db.js';
 import { isMsg, spawnWorker, type WorkerProcess } from '../harness/worker-process.js';
 
@@ -19,9 +24,11 @@ const PRODUCT_WORKER = '../../apps/worker/src/main.ts';
 const CRASH_WORKER = './crash-after-call-worker.ts';
 const SEEDS_URL = new URL('../../pack/data/seed_workflows.json', import.meta.url);
 const PAY_201 = { order_id: 'ord_2003', customer_email: 'lena@example.com' };
-// Short, so a reclaim after a crash costs seconds; the 20 s delay is the pack's, unchanged.
-const LEASE_MS = 3_000;
-const DRILL_TIMEOUT_MS = 120_000;
+// Short, so a reclaim after a crash costs seconds, with room for a slow event loop on a busy
+// box; the 20 s delay is the pack's, unchanged.
+const LEASE_MS = 5_000;
+// Above the sum of each test's own waits, so a slow run fails with the log tail.
+const DRILL_TIMEOUT_MS = 180_000;
 
 let db: TestDatabase;
 let world: MockWorld;
@@ -64,7 +71,7 @@ beforeAll(async () => {
   };
   slow = seed('wf_slow_fulfillment');
   expense = seed('wf_expense_approval');
-});
+}, LOCK_WAIT_MS + 60_000);
 beforeEach(async () => {
   // Each drill starts clean, since duplication_check groups by action and payload, and a
   // crash worker counts every call it makes, so no earlier run may still be claimable.
@@ -115,7 +122,8 @@ describe('mock world drills on wf_slow_fulfillment', { timeout: DRILL_TIMEOUT_MS
       started.push(crash);
       const landed = await crash.waitFor(isMsg('crashing after call'), 60_000);
       expect(landed).toMatchObject({ call: n, key: `${runId}:${String(seq)}` });
-      expect(await crash.stop()).toBeNull();
+      // It killed itself: no signal was sent from here.
+      expect(await crash.ended()).toEqual({ code: null, signal: 'SIGKILL' });
 
       const open = await db.pool.query<{ step_seq: number; status: string }>(
         `SELECT step_seq, status FROM steps WHERE run_id = $1 AND status = 'dispatching'`,
@@ -186,7 +194,7 @@ describe('mock world drills on wf_slow_fulfillment', { timeout: DRILL_TIMEOUT_MS
     record('two workers, 20 runs', check.output);
     expect(check.code, check.output).toBe(0);
     // 3 per fulfillment run and 1 per auto-approved expense.
-    expect(check).toMatchObject({ keyless: false, executed: 26 });
+    expect(check).toMatchObject({ keyless: false, executed: 26, replayed: 0 });
   });
 });
 

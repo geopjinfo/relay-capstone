@@ -24,11 +24,15 @@ const { logger, shutdown } = composeWorker(loadWorkerConfig(process.env), {
       if (calls === crashAfter) {
         // pino writes stdout asynchronously, so this line goes out with a blocking write
         // first; anything pino still holds is lost with the kill, as in a real crash.
-        writeSync(
-          1,
-          `${JSON.stringify({ msg: 'crashing after call', call: calls, url: request.url, key: request.idempotencyKey })}\n`,
-        );
-        process.kill(process.pid, 'SIGKILL');
+        try {
+          writeSync(
+            1,
+            `${JSON.stringify({ msg: 'crashing after call', call: calls, url: request.url, key: request.idempotencyKey })}\n`,
+          );
+        } finally {
+          // The crash is the point; a failed log write must not turn it into a retry.
+          process.kill(process.pid, 'SIGKILL');
+        }
         // Never hand the result back, even if the signal is slow to land.
         await new Promise<never>(() => undefined);
       }
