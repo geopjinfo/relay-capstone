@@ -6,6 +6,7 @@ import {
   createPool,
   createRepositories,
   createUnitOfWork,
+  RepositoryError,
   type Repositories,
   type UnitOfWork,
 } from '@relay/db';
@@ -94,7 +95,9 @@ describe('workflow repository', () => {
       workflow: { status: 'draft', publishedAt: null },
     });
     expect((await run((r) => r.workflows.get(def.id)))?.definition.limits.max_steps).toBe(9);
-    expect(await run((r) => r.workflows.update('wf_missing', next))).toEqual({ kind: 'not_found' });
+    expect(
+      await run((r) => r.workflows.update('wf_missing', { ...next, id: 'wf_missing' })),
+    ).toEqual({ kind: 'not_found' });
   });
 
   it('REQ-001: insertPublishedIfAbsent publishes a new id and never overwrites an existing one', async () => {
@@ -110,8 +113,41 @@ describe('workflow repository', () => {
   });
 
   it('REQ-002: list returns every workflow, newest first, and get misses return null', async () => {
+    const older = definition();
+    const newer = definition();
+    await run((r) => r.workflows.create(older));
+    await new Promise((res) => setTimeout(res, 5));
+    await run((r) => r.workflows.create(newer));
     const ids = (await run((r) => r.workflows.list())).map((w) => w.id);
-    expect(ids.length).toBeGreaterThanOrEqual(4);
+    expect(ids.indexOf(newer.id)).toBeLessThan(ids.indexOf(older.id));
+    expect(ids.indexOf(newer.id)).toBeGreaterThanOrEqual(0);
     expect(await run((r) => r.workflows.get('wf_nope'))).toBeNull();
+  });
+
+  it('REQ-002: publish matches the stored draft whatever the key order of the validated copy (D-064)', async () => {
+    const def = definition();
+    await run((r) => r.workflows.create(def));
+    // Same content, keys inserted in reverse: jsonb equality is structural.
+    const reordered: WorkflowDefinition = {
+      nodes: def.nodes,
+      limits: def.limits,
+      entry: def.entry,
+      trigger: def.trigger,
+      name: def.name,
+      id: def.id,
+    };
+    expect(JSON.stringify(reordered)).not.toBe(JSON.stringify(def));
+    expect(await run((r) => r.workflows.publish(def.id, reordered))).toMatchObject({
+      kind: 'published',
+    });
+  });
+
+  it('REQ-002: update refuses a definition whose id is not the row it updates', async () => {
+    const def = definition();
+    await run((r) => r.workflows.create(def));
+    await expect(run((r) => r.workflows.update(def.id, definition()))).rejects.toBeInstanceOf(
+      RepositoryError,
+    );
+    expect(await run((r) => r.workflows.get(def.id))).toMatchObject({ definition: def });
   });
 });

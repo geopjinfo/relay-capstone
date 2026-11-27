@@ -121,7 +121,7 @@ describe('run repository', () => {
     expect(loaded.run?.snapshot).toEqual(def);
   });
 
-  it('REQ-002: a run is refused for a draft, or when the definition changed since the caller read it', async () => {
+  it('REQ-002: a run is refused for a draft, and reported changed when the definition moved since the caller read it', async () => {
     const def = await publishedWorkflow();
     await uow.transaction(async (r) => {
       await r.workflows.update(def.id, { ...def, name: 'Now a draft' });
@@ -131,7 +131,7 @@ describe('run repository', () => {
     expect((await trigger(run)).outcome).toEqual({ kind: 'not_published' });
     const other = await publishedWorkflow();
     const stale = newRun(other, { snapshot: { ...other, name: 'Not what is stored' } });
-    expect((await trigger(stale)).outcome).toEqual({ kind: 'not_published' });
+    expect((await trigger(stale)).outcome).toEqual({ kind: 'changed' });
     const rows = await db.pool.query('SELECT 1 FROM runs WHERE id = ANY($1)', [
       [run.runId, stale.runId],
     ]);
@@ -147,7 +147,7 @@ describe('run repository', () => {
     for (const id of [a.runId, b.runId]) expect((await readJob(db.pool, id)).state).toBe('ready');
   });
 
-  it('REQ-008: load returns null for an unknown run', async () => {
+  it('load returns null for an unknown run', async () => {
     const loaded = await uow.transaction(async (r) => ({
       ok: true,
       run: await r.runs.load('run_missing'),

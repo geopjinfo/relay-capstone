@@ -1,8 +1,8 @@
-import { sql, type Kysely, type Selectable } from 'kysely';
+import { sql, type Kysely, type Selectable, type SqlBool } from 'kysely';
 import type { Lease } from '@relay/engine';
 import { RepositoryError } from '../errors.js';
 import type { Database, StepsTable, StepStatusColumn } from '../schema/tables.js';
-import { leaseHeld, requireLeasedRow, toSafeInt } from './lease-guard.js';
+import { leaseHeld, requireLease, toSafeInt } from './lease-guard.js';
 
 export type StepStatus = StepStatusColumn;
 export type OpenStepStatus = 'dispatching' | 'retry_wait' | 'waiting';
@@ -239,28 +239,39 @@ export function createStepRepository(db: Kysely<Database>): StepRepository {
               duration_ms: sql<number | null>`CASE WHEN excluded.finished_at IS NULL THEN NULL
                 ELSE (extract(epoch FROM excluded.finished_at - steps.started_at) * 1000)::integer END`,
             })
-            .where('steps.status', 'in', OPEN),
+            .where('steps.status', 'in', OPEN)
+            // The open row must be this node's: a planner bug can't finish another node's step.
+            .where(sql<SqlBool>`steps.node_id = excluded.node_id`)
+            .where(sql<SqlBool>`steps.node_type = excluded.node_type`),
         )
+        // xmax is 0 on a freshly inserted tuple and holds our xid on an ON CONFLICT update
+        // (PG 16), so this tells the D-023 count which path ran. Pinned by the REQ-053 tests.
         .returning(sql<boolean>`(xmax = 0)`.as('inserted'))
         .executeTakeFirst();
       if (row !== undefined) return row.inserted ? 'inserted' : 'updated';
 
+      // The lease first: a stale holder must see LeaseLostError, whatever the new owner wrote.
+      await requireLease(db, lease);
       const existing = await db
         .selectFrom('steps')
-        .select('status')
+        .select(['status', 'node_id', 'node_type'])
         .where('run_id', '=', lease.runId)
         .where('step_seq', '=', step.stepSeq)
         .executeTakeFirst();
-      if (existing !== undefined && !isOpen(existing.status)) {
-        throw new RepositoryError(
-          'unexpected_row',
-          `step ${String(step.stepSeq)} of ${lease.runId} is already ${existing.status}`,
-        );
+      const label = `step ${String(step.stepSeq)} of ${lease.runId}`;
+      if (existing === undefined) {
+        throw new RepositoryError('unexpected_row', `${label} was neither inserted nor found`);
       }
-      requireLeasedRow(0, lease);
-      return 'updated';
+      if (!isOpen(existing.status)) {
+        throw new RepositoryError('unexpected_row', `${label} is already ${existing.status}`);
+      }
+      throw new RepositoryError(
+        'unexpected_row',
+        `${label} is open for ${existing.node_id} (${existing.node_type}), not ${step.nodeId} (${step.nodeType})`,
+      );
     },
 
+    // 0 rows is ambiguous here (no open row, or the lease is gone); only call it after the fence.
     async closeOpen(lease, status, error) {
       const res = await db
         .updateTable('steps')
