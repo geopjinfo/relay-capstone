@@ -440,7 +440,7 @@ All of this lives in `packages/engine` (planned), except where a row says otherw
 | `state-machine` | Allowed run and step transitions (section 8) as a table, so illegal transitions throw and the README diagram can be generated from it |
 | `templates` | Path lookup over `{trigger: {body}, nodes: {<id>: {output}}}` (D-008). Each path segment is looked up with `Object.hasOwn` on the current value, so `__proto__`, `constructor` or `toString` never walk the prototype chain; an inherited or missing key is unresolvable. Single pass: a resolved value is never re-scanned, so a payload containing `{{...}}` stays literal text. Unresolvable path fails the step with `template_unresolved`. In a loop, `nodes.<id>.output` is the latest execution of that node. Values that land in a URL are percent-encoded per D-059: a templated `order_action.order_id`, and a value placed after the authority of an `http_request.url`; a value that can't be encoded (a lone surrogate, or a whole `.` or `..`) fails with `template_unresolved`. Rendering is below the executor notes |
 | `executors/*` | One `NodeExecutor` per catalog type: `http_request`, `condition`, `delay`, `notify`, `ai`, `approval`, `order_action` |
-| `gate` | Before any `requires_approval` node at step S, takes the most recent approval gate this run passed before S (read by the worker's step service through `ApprovalRepository`), and allows the node only if that gate's approval is `approved` (D-006, binding in 9d). Otherwise the step fails with `approval_required` and nothing is sent. A gate refusal is a step: it takes the next `step_seq`, writes one `failed` row for the sensitive node with `error.code = 'approval_required'` and no key, and bumps `steps_executed`, so the trace shows it (REQ-017) |
+| `gate` | Before any `requires_approval` node at step S, takes the most recent approval gate this run passed before S (read by the worker's step service through `ApprovalRepository`), and allows the node only if that gate's approval is `approved` and no sensitive step ran since it, so one approval covers one sensitive step (D-006, D-081, binding in 9d). Otherwise the step fails with `approval_required` and nothing is sent. A gate refusal is a step: it takes the next `step_seq`, writes one `failed` row for the sensitive node with `error.code = 'approval_required'` and no key, and bumps `steps_executed`, so the trace shows it (REQ-017) |
 | `step-cap` | Before each new `step_seq` is allocated: `steps_executed >= min(limits.max_steps, engine ceiling)` ends the run `failed` with `max_steps_exceeded`, no retry (D-009). Counts one per `step_seq`: loop repeats count, retry attempts and resumes of an open row don't (9g). The engine-wide ceiling is a proposal (section 17) |
 | `ai` | Prompt assembly over the `AiProvider` port, JSON parse, Ajv 2020-12 validation, one repair retry (D-007). Records the provider's `finish_reason` per attempt, so a reply cut off at `length` is visible in the trace. Proposal (REQ-075, REQ-078): every call sends `maxTokens` from config, and each attempt records the engine's `PROMPT_VERSION` plus the requested and returned model |
 | `retry` | Classifies every error as `transient` (timeouts, connection errors, 5xx, 408, 429) or `permanent` (everything else, including any other 4xx, `template_unresolved`, `approval_required`, `response_too_large` and `ai_output_invalid` after the repair retry). `AiProvider` errors map the same way. Computes the capped exponential base delay; `maxAttempts` comes from engine config (`HTTP_MAX_RETRIES + 1`, so 6 with `HTTP_MAX_RETRIES=5`, D-012). Base `RETRY_BASE_MS` (2 s) and cap `RETRY_CAP_MS` (30 s) come from config too. Equal jitter (D-012) is applied by the worker's `attempt-runner.ts` when it computes `next_attempt_at`, so the engine stays deterministic. A retry is persisted, never slept in-process (9b). Exhausted attempts end the run `failed` |
@@ -532,6 +532,8 @@ export interface StepRepository {
   findOpen(runId: string): Promise<OpenStep | null>;                    // dispatching, retry_wait or waiting
   beginSideEffect(lease: Lease, planned: PlannedStep): Promise<void>;   // status 'dispatching' + key; reuses an open row
   complete(lease: Lease, planned: PlannedStep, result: StepResult): Promise<void>;  // upsert on (run_id, step_seq), fenced
+  // step_seq of the last row before beforeSeq whose node_type is in sensitiveNodeTypes(catalog), or null (D-081).
+  latestSensitiveStepBefore(runId: string, beforeSeq: number, nodeTypes: readonly string[]): Promise<number | null>;
 }
 export interface JobRepository {
   // One transaction: SKIP LOCKED claim, run set 'running', reclaim_count bump and reclaim cap (jobs, then runs).
@@ -545,7 +547,7 @@ export interface ApprovalRepository {
   // The most recent approvals row for this run with step_seq < beforeSeq, or null.
   // The engine allows the sensitive node only if it exists and status === 'approved'.
   latestGateBefore(runId: string, beforeSeq: number):
-    Promise<{ approvalId: string; nodeId: string; stepSeq: number; status: ApprovalStatus } | null>;
+    Promise<{ approvalId: string; runId: string; nodeId: string; stepSeq: number; status: ApprovalStatus } | null>;
 }
 ```
 
@@ -949,15 +951,23 @@ Nothing else writes the table, and no row is ever moved out of `approved` or `re
 
 ```sql
 -- packages/db, ApprovalRepository.latestGateBefore (planned)
-SELECT id, node_id, step_seq, status
+SELECT id, run_id, node_id, step_seq, status
 FROM approvals
 WHERE run_id = $1 AND step_seq < $2
 ORDER BY step_seq DESC
 LIMIT 1;
--- engine: allow only if a row came back and status = 'approved'
+
+-- packages/db, StepRepository.latestSensitiveStepBefore (planned, D-081)
+SELECT max(step_seq)
+FROM steps
+WHERE run_id = $1 AND step_seq < $2 AND node_type = ANY($3);
+-- engine (gateAllows): allow only if the gate row came back, belongs to this run, is 'approved',
+-- and sits after the last sensitive step (or none ran yet)
 ```
 
-So in a loop that passes the gate on every iteration, iteration 1's approval doesn't cover the sensitive node in iteration 3: iteration 3 passed a newer gate, and that one has to be approved. The UNIQUE `(run_id, step_seq)` index serves the query. The catalog's wording is looser (an approval "satisfies requires_approval checks for the rest of the run"); the project rule is stricter on purpose, because the looser rule lets one human decision authorise every later refund in a looping run. All four seeds behave the same under both rules. The rule is D-021.
+One approval covers one sensitive step (D-081). A loop that runs the sensitive node again without passing back through an approval node is refused at the second run, because the last sensitive step now sits after the gate.
+
+So in a loop that passes the gate on every iteration, iteration 1's approval doesn't cover the sensitive node in iteration 3: iteration 3 passed a newer gate, and that one has to be approved. In a loop that skips the gate, the second sensitive step is refused with `approval_required`. The UNIQUE `(run_id, step_seq)` index serves the query. The catalog's wording is looser (an approval "satisfies requires_approval checks for the rest of the run"); the project rule is stricter on purpose, because the looser rule lets one human decision authorise every later refund in a looping run. All four seeds behave the same under both rules. The rule is D-021, amended by D-081 so one approval covers one sensitive step.
 
 ### 9e. AI node with schema check and one repair
 

@@ -2,6 +2,7 @@ import type { Catalog, NodeSpec, NodeType } from '../catalog/catalog.js';
 import { isNodeType } from '../catalog/catalog.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import { DomainError } from '../errors.js';
+import { gateAllows, type GateRow } from '../gate/gate.js';
 import { keyFor } from '../idempotency/key-for.js';
 import type { StepStatus } from '../state-machine/state-machine.js';
 import { resolveParams, type TemplateScope } from '../templates/resolve.js';
@@ -29,6 +30,13 @@ export interface PlanInput {
   readonly currentNodeId: string | null;
   readonly openStep: OpenStep | null;
   readonly scope: TemplateScope;
+  /**
+   * latestGateBefore(runId, steps_executed + 1). Read only when the next node requires approval;
+   * the worker may pass null otherwise, since the planner ignores it there.
+   */
+  readonly latestGate: GateRow | null;
+  /** latestSensitiveStepBefore(runId, steps_executed + 1), under the same rule as latestGate (D-081). */
+  readonly lastSensitiveStepSeq: number | null;
 }
 
 export interface PlannedStep {
@@ -115,6 +123,31 @@ function resume(input: PlanInput, open: OpenStep): PlanOutcome {
   return { kind: 'resume', planned: built.planned, open };
 }
 
+/** A step whose failure is known before any I/O: never dispatched, so not a side effect and no key. */
+function refused(
+  input: PlanInput,
+  node: NodeDef,
+  nodeType: NodeType,
+  stepSeq: number,
+  params: Readonly<Record<string, unknown>>,
+  error: StepError,
+): PlanOutcome {
+  return {
+    kind: 'step',
+    planned: {
+      runId: input.runId,
+      stepSeq,
+      node,
+      nodeType,
+      spec: input.catalog.node(nodeType),
+      input: params,
+      isSideEffect: false,
+      idempotencyKey: null,
+      result: { kind: 'failed', class: 'permanent', error },
+    },
+  };
+}
+
 /**
  * Plans the run's next step without any I/O (SAD section 6, planner). An open row is resumed with
  * its step_seq and key. Otherwise the cap is checked before a step_seq is allocated, so a refusal
@@ -142,28 +175,26 @@ export function planNextStep(input: PlanInput): PlanOutcome {
   }
 
   const stepSeq = input.stepsExecuted + 1;
+  const spec = input.catalog.node(node.type);
+  const gateCheck = {
+    runId: input.runId,
+    stepSeq,
+    lastSensitiveStepSeq: input.lastSensitiveStepSeq,
+  };
+  if (spec.requiresApproval && !gateAllows(input.latestGate, gateCheck)) {
+    // A gate refusal is a step: it takes its step_seq and one failed row, with no key and nothing sent (SAD 6 gate, REQ-017).
+    return refused(input, node, node.type, stepSeq, node.params ?? {}, {
+      code: 'approval_required',
+      message: `${node.type} "${node.id}" needs an approved approval after the last sensitive step in this run`,
+    });
+  }
   const built = buildStep(input, node, node.type, stepSeq);
   if (!built.ok) {
-    // The step still takes its step_seq and is written failed with the unresolved params (D-057). Nothing is sent, so no key.
-    const spec = input.catalog.node(node.type);
-    return {
-      kind: 'step',
-      planned: {
-        runId: input.runId,
-        stepSeq,
-        node,
-        nodeType: node.type,
-        spec,
-        input: built.params,
-        isSideEffect: false,
-        idempotencyKey: null,
-        result: {
-          kind: 'failed',
-          class: 'permanent',
-          error: { code: 'template_unresolved', message: built.message },
-        },
-      },
-    };
+    // The step still takes its step_seq and is written failed with the unresolved params (D-057).
+    return refused(input, node, node.type, stepSeq, built.params, {
+      code: 'template_unresolved',
+      message: built.message,
+    });
   }
   return { kind: 'step', planned: built.planned };
 }

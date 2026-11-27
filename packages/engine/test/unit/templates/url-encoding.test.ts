@@ -1,11 +1,22 @@
 import { describe, expect, it } from 'vitest';
+import type { GateRow } from '../../../src/gate/gate.js';
 import { plannedNode } from '../../support/plan.js';
+
+// order_action needs an approved gate before it plans (D-021); these tests are about encoding.
+const approved: GateRow = {
+  approvalId: 'apr_1',
+  runId: 'run_1',
+  nodeId: 'gate',
+  stepSeq: 0,
+  status: 'approved',
+};
 
 describe('URL encoding of templated values (D-059)', () => {
   it('REQ-018: order_action encodes a templated order_id as one path segment', () => {
     const step = plannedNode(
       { type: 'order_action', params: { action: 'refund', order_id: '{{trigger.body.order_id}}' } },
       { order_id: 'ord_1/../../admin' },
+      approved,
     );
     expect(step.input['order_id']).toBe('ord_1%2F..%2F..%2Fadmin');
   });
@@ -36,7 +47,7 @@ describe('URL encoding of templated values (D-059)', () => {
       { type: 'order_action', params: { action: 'refund', order_id: '{{trigger.body.v}}' } },
       { type: 'http_request', params: { method: 'GET', url: 'http://w/o/{{trigger.body.v}}' } },
     ]) {
-      const step = plannedNode(node, { v: '\ud800' });
+      const step = plannedNode(node, { v: '\ud800' }, approved);
       expect(step.result).toMatchObject({
         kind: 'failed',
         class: 'permanent',
@@ -54,7 +65,7 @@ describe('URL encoding of templated values (D-059)', () => {
           params: { method: 'POST', url: 'http://w/orders/{{trigger.body.v}}/cancel', body: {} },
         },
       ]) {
-        expect(plannedNode(node, { v }).result).toMatchObject({
+        expect(plannedNode(node, { v }, approved).result).toMatchObject({
           kind: 'failed',
           error: { code: 'template_unresolved' },
         });
