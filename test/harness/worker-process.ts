@@ -44,7 +44,11 @@ export function spawnWorker(
   }
 
   const lines: LogLine[] = [];
-  const waiters = new Set<{ match: (l: LogLine) => boolean; resolve: (l: LogLine) => void }>();
+  const waiters = new Set<{
+    match: (l: LogLine) => boolean;
+    resolve: (l: LogLine) => void;
+    reject: (e: Error) => void;
+  }>();
   const errText: string[] = [];
   createInterface({ input: stdout }).on('line', (text) => {
     let line: LogLine;
@@ -64,6 +68,21 @@ export function spawnWorker(
   });
   createInterface({ input: stderr }).on('line', (text) => errText.push(text));
 
+  const tail = (): string =>
+    [...lines.slice(-10).map((l) => JSON.stringify(l)), ...errText.slice(-10)].join('\n');
+  // 'close' comes after the last stdout line, so a waiter still open then can never match.
+  let closed = false;
+  child.once('close', (code, signal) => {
+    closed = true;
+    for (const w of waiters) {
+      waiters.delete(w);
+      w.reject(
+        new Error(
+          `worker ${String(pid)} ended (${String(code ?? signal)}) before a matching log line\n${tail()}`,
+        ),
+      );
+    }
+  });
   const exited = new Promise<number | null>((resolve) =>
     child.once('exit', (code) => {
       resolve(code);
@@ -76,20 +95,28 @@ export function spawnWorker(
     waitFor: (match, timeoutMs = 20_000) => {
       const seen = lines.find(match);
       if (seen !== undefined) return Promise.resolve(seen);
+      if (closed) {
+        return Promise.reject(new Error(`worker ${String(pid)} already ended\n${tail()}`));
+      }
       return new Promise((resolve, reject) => {
-        const waiter = { match, resolve };
         const timer = setTimeout(() => {
           waiters.delete(waiter);
-          const tail = [...lines.slice(-10).map((l) => JSON.stringify(l)), ...errText.slice(-10)];
           reject(
             new Error(
-              `worker ${String(pid)}: no matching log line in ${String(timeoutMs)} ms\n${tail.join('\n')}`,
+              `worker ${String(pid)}: no matching log line in ${String(timeoutMs)} ms\n${tail()}`,
             ),
           );
         }, timeoutMs);
-        waiter.resolve = (l) => {
-          clearTimeout(timer);
-          resolve(l);
+        const waiter = {
+          match,
+          resolve: (l: LogLine) => {
+            clearTimeout(timer);
+            resolve(l);
+          },
+          reject: (e: Error) => {
+            clearTimeout(timer);
+            reject(e);
+          },
         };
         waiters.add(waiter);
       });

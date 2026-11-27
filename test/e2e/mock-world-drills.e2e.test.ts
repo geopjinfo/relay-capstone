@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createDb, createPool, createRepositories, createUnitOfWork } from '@relay/db';
+import {
+  createDb,
+  createPool,
+  createRepositories,
+  createUnitOfWork,
+  type TriggerType,
+} from '@relay/db';
 import { loadSeedWorkflows, type WorkflowDefinition } from '@relay/engine';
 import { newRunId } from '../harness/builders.js';
 import { runDuplicationCheck, startMockWorld, type MockWorld } from '../harness/mock-world.js';
@@ -20,6 +26,7 @@ const DRILL_TIMEOUT_MS = 120_000;
 let db: TestDatabase;
 let world: MockWorld;
 let slow: WorkflowDefinition;
+let expense: WorkflowDefinition;
 const started: WorkerProcess[] = [];
 
 function workerEnv(id: string): Record<string, string> {
@@ -47,9 +54,13 @@ beforeAll(async () => {
   db = await createTestDatabase();
   world = await startMockWorld();
   const seeds = loadSeedWorkflows(JSON.parse(readFileSync(SEEDS_URL, 'utf8')));
-  const found = seeds.find((s) => s.id === 'wf_slow_fulfillment');
-  if (found === undefined) throw new Error('wf_slow_fulfillment missing from the pack');
-  slow = found;
+  const seed = (id: string): WorkflowDefinition => {
+    const found = seeds.find((s) => s.id === id);
+    if (found === undefined) throw new Error(`${id} missing from the pack`);
+    return found;
+  };
+  slow = seed('wf_slow_fulfillment');
+  expense = seed('wf_expense_approval');
 });
 beforeEach(async () => {
   // Each drill starts clean, since duplication_check groups by action and payload, and a
@@ -131,6 +142,48 @@ describe('mock world drills on wf_slow_fulfillment', { timeout: DRILL_TIMEOUT_MS
       expect(check).toMatchObject({ keyless: false, executed: 3, replayed: 1 });
     },
   );
+
+  it('REQ-104: two workers finish 20 queued runs, each succeeded exactly once, and duplication_check exits 0', async () => {
+    // Fresh bodies per run, since the check groups by action and payload (REQ-104).
+    const runIds: string[] = [];
+    for (const order of ['ord_2001', 'ord_2002', 'ord_2003']) {
+      runIds.push(await trigger({ ...PAY_201, order_id: order }));
+    }
+    for (let i = 1; i <= 17; i += 1) {
+      const body = {
+        employee_email: `dev${String(i)}@example.com`,
+        amount_usd: 40,
+        description: `Team lunch ${String(i)}`,
+      };
+      runIds.push(await trigger(body, expense, 'webhook'));
+    }
+    const workers = [startProduct('worker-p1'), startProduct('worker-p2')];
+    await Promise.all(runIds.map((id) => waitForRun(id, 'succeeded', 90_000)));
+
+    const runs = await db.pool.query<{ status: string; reclaim_count: number }>(
+      'SELECT status, reclaim_count FROM runs WHERE id = ANY($1)',
+      [runIds],
+    );
+    expect(runs.rows).toHaveLength(20);
+    expect(runs.rows.every((r) => r.status === 'succeeded' && r.reclaim_count === 0)).toBe(true);
+    // No step_seq skipped: each run's rows are 1..n (UNIQUE (run_id, step_seq) rules out two).
+    const gaps = await db.pool.query<{ run_id: string }>(
+      `SELECT run_id FROM steps WHERE run_id = ANY($1)
+        GROUP BY run_id HAVING max(step_seq) <> count(*)`,
+      [runIds],
+    );
+    expect(gaps.rows).toEqual([]);
+    // Both workers took part, so this is two workers sharing the queue, not one doing it all.
+    for (const w of workers) {
+      expect(w.lines.filter(isMsg('run claimed')).length).toBeGreaterThan(0);
+    }
+
+    const check = await runDuplicationCheck(world.url);
+    record('two workers, 20 runs', check.output);
+    expect(check.code, check.output).toBe(0);
+    // 3 per fulfillment run and 1 per auto-approved expense.
+    expect(check).toMatchObject({ keyless: false, executed: 26 });
+  });
 });
 
 /** Prints the verifier's output, so the drill record (duplicates, replays) is in the test log. */
@@ -185,8 +238,12 @@ async function waitForStep(runId: string, nodeId: string, status: string): Promi
   }
 }
 
-/** Publishes the pack's wf_slow_fulfillment and queues one run of it, as the api would. */
-async function trigger(input: Record<string, unknown>): Promise<string> {
+/** Publishes a pack seed (wf_slow_fulfillment by default) and queues one run, as the api would. */
+async function trigger(
+  input: Record<string, unknown>,
+  def: WorkflowDefinition = slow,
+  triggerType: TriggerType = 'manual',
+): Promise<string> {
   const pool = createPool(
     {
       connectionString: db.url,
@@ -201,12 +258,12 @@ async function trigger(input: Record<string, unknown>): Promise<string> {
   const runId = newRunId();
   try {
     await uow.transaction(async (r) => {
-      await r.workflows.insertPublishedIfAbsent(slow);
+      await r.workflows.insertPublishedIfAbsent(def);
       const created = await r.runs.createQueued({
         runId,
-        workflowId: slow.id,
-        snapshot: slow,
-        triggerType: 'manual',
+        workflowId: def.id,
+        snapshot: def,
+        triggerType,
         input,
         traceId: 'd'.repeat(32),
         traceParent: null,

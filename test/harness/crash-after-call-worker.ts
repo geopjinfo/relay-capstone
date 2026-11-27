@@ -3,6 +3,7 @@
 // and its step stays dispatching (REQ-086, SAD 13 test strategy). N comes from the command
 // line; only this file and the drill that spawns it know about it, and no config value or env
 // var of the product selects it.
+import { writeSync } from 'node:fs';
 import type { SideEffectClient } from '@relay/engine';
 import { composeWorker } from '../../apps/worker/src/compose.js';
 import { loadWorkerConfig } from '../../apps/worker/src/config.js';
@@ -21,16 +22,12 @@ const { logger, shutdown } = composeWorker(loadWorkerConfig(process.env), {
       const response = await inner.send(request, signal);
       calls += 1;
       if (calls === crashAfter) {
-        // pino's stdout writes are async, so flush before the kill or the line is lost.
-        logger.info(
-          { call: calls, url: request.url, key: request.idempotencyKey },
-          'crashing after call',
+        // pino writes stdout asynchronously, so this line goes out with a blocking write
+        // first; anything pino still holds is lost with the kill, as in a real crash.
+        writeSync(
+          1,
+          `${JSON.stringify({ msg: 'crashing after call', call: calls, url: request.url, key: request.idempotencyKey })}\n`,
         );
-        await new Promise<void>((resolve) => {
-          logger.flush(() => {
-            resolve();
-          });
-        });
         process.kill(process.pid, 'SIGKILL');
         // Never hand the result back, even if the signal is slow to land.
         await new Promise<never>(() => undefined);
