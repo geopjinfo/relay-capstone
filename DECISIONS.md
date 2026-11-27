@@ -563,3 +563,26 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - One `QueryClient` policy: queries retry only network errors, timeouts and 503, at most twice, waiting `Retry-After` when sent and otherwise 1 s then 2 s, with `Retry-After` capped at 10 s; never a 4xx or 5xx other than 503. Mutations have `retry: 0`. `staleTime` 0.
 - **Why:** SAD 5.1 to 5.5 and REQ-036 to REQ-038 and REQ-050 name each of these behaviours; putting them in one client and one QueryClient means no page can forget one. Injected `fetch` keeps tests honest without MSW (SAD 15 says no to it).
 - **Trade-off:** the console trusts the api's shapes at runtime instead of parsing them with Zod, which would pull Zod into the bundle. The api's contract tests are what keep the cast true. A 500 isn't retried: it's more likely a bug than a blip, and a retry would only delay the banner.
+
+## D-151 Console pages: show what's held, mask a leaked secret, strict axe
+- **Date:** 2026-11-27
+- **Decision:**
+  - A page renders its data whenever the query holds some, with the error banner above it, so a failed background refetch doesn't hide a page that loaded.
+  - Workflow detail replaces any `trigger.secret` that isn't `[Redacted]` before rendering. The api's `RedactedDefinition` already guarantees it (REQ-045); this is a second line so a regression there can't put a webhook secret on screen (REQ-039).
+  - The node table shows every edge a node carries (`next`, `on_true`, `on_false`), not the ones its type should have, so a draft with a misplaced edge shows it.
+  - The component tests' axe helper fails on axe's `incomplete` results as well as `violations`. Colour contrast is off under jsdom (no layout) and stays a manual check (SAD 5.6).
+  - Test fixtures parse `pack/data/seed_workflows.json` with the contract's `WorkflowDefinition` schema. Only console `src` is held to type-only contract imports; tests may run the schemas.
+- **Why:** reviewer findings on T-CON-02. Each one is a cheap guard against a failure that would otherwise pass every test.
+- **Trade-off:** treating `incomplete` as failure can flag a rule axe can't settle under jsdom; such a rule gets disabled in the helper by name, with a comment, rather than ignored wholesale.
+
+## D-152 Run history and run detail: first-page polling, frozen older pages, status in a live region
+- **Date:** 2026-11-27
+- **Decision:**
+  - Run history is two queries. The first page (`GET /runs`, optional `workflowId`) polls every 5 s and refetches on focus. "Load more" freezes the first page's `next_cursor` at that moment and loads older pages from it with `useInfiniteQuery`, never polled. Rows from both are de-duplicated by `run_id`, first page first. TanStack Query 5 refetches every loaded page of an infinite query, so one infinite query couldn't meet "the poll refetches the first page only" (REQ-036).
+  - Run detail polls `GET /runs/{id}` every 2 s through `refetchInterval`, which returns `false` once the status is `succeeded`, `failed` or `cancelled`. The status sits in a visually hidden `aria-live="polite"` paragraph (REQ-041).
+  - Each trace row's step number is a real button (`aria-pressed`) that opens the step below the table; selection is local `useState`. Hidden text makes its name "Show step N, node_id" while the visible text stays the number.
+  - Send attempts show number, HTTP status, error code and `replayed`. The contract's `http_call` record has no duration, so the step's own `duration_ms` is the only timing shown; adding one per attempt is a contract change for the api lane.
+  - A condition's outcome is read from its `output.result` and the run's own snapshot (`on_true`/`on_false`), never the live workflow.
+  - Times render through one `Time` component: local time via `Intl.DateTimeFormat`, the wire value in `dateTime` and on hover (REQ-081). Durations format from `_ms` as ms, s or min and s.
+- **Why:** SAD 5.2, 5.3 and 5.6. The snapshot is what the run executed (REQ-004), so it's the only correct source for where a condition went.
+- **Trade-off:** a row that moves from the first page into the frozen older range during polling shows once, in its newer position; its status there is the older query's last answer until the user reloads.

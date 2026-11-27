@@ -31,12 +31,12 @@ export function StepTraceTable(props: {
               <button
                 type="button"
                 aria-pressed={props.selected === step.step_seq}
-                aria-label={`Show step ${String(step.step_seq)}, ${step.node_id}`}
                 onClick={() => {
                   props.onSelect(step.step_seq);
                 }}
               >
-                {step.step_seq}
+                <span className="visually-hidden">Show step</span> {step.step_seq}
+                <span className="visually-hidden">, {step.node_id}</span>
               </button>
             </th>
             <td>{step.node_id}</td>

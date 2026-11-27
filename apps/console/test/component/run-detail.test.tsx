@@ -55,9 +55,14 @@ describe('run detail', () => {
     renderConsole(at(expense));
     const table = await screen.findByRole('table', { name: 'Step trace' });
     const rows = within(table).getAllByRole('row').slice(1);
-    expect(rows.map((r) => r.textContent)).toEqual([
-      expect.stringContaining('1is_largeconditionsucceeded1'),
-      expect.stringContaining('2finance_gateapprovalwaiting1'),
+    const cells = rows.map((r) =>
+      within(r)
+        .getAllByRole('cell')
+        .map((c) => c.textContent),
+    );
+    expect(cells.map((c) => c.slice(0, 4))).toEqual([
+      ['is_large', 'condition', 'succeeded', '1'],
+      ['finance_gate', 'approval', 'waiting', '1'],
     ]);
     expect(rows[0]).toHaveTextContent('12 ms');
     expect(rows[1]).toHaveTextContent('not finished');

@@ -4,7 +4,8 @@ import type { JSX } from 'react';
 export function JsonView(props: { value: unknown; label: string }): JSX.Element {
   const text = props.value === undefined ? 'none' : JSON.stringify(props.value, null, 2);
   return (
-    <pre aria-label={props.label} tabIndex={0}>
+    // A named, focusable group (not a landmark, since a run page has many), so a keyboard user can scroll a long body and hear what it is.
+    <pre role="group" aria-label={props.label} tabIndex={0}>
       {text}
     </pre>
   );

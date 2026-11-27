@@ -52,6 +52,24 @@ describe('workflow list', () => {
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
+  it('REQ-037: a failed list call shows the banner with code and request id', async () => {
+    renderConsole({
+      hash: '#/workflows',
+      routes: {
+        'GET /workflows': () =>
+          json(
+            500,
+            { error: { code: 'internal_error', message: 'Something broke' } },
+            { 'x-request-id': 'srv-2' },
+          ),
+      },
+    });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Something broke');
+    expect(alert).toHaveTextContent('internal_error');
+    expect(alert).toHaveTextContent('srv-2');
+  });
+
   it('REQ-049: shows loading, then a named empty state', async () => {
     renderConsole({ hash: '#/workflows', routes: { 'GET /workflows': () => json(200, []) } });
     expect(screen.getByRole('status')).toHaveTextContent('Loading...');
@@ -76,7 +94,7 @@ describe('workflow detail', () => {
     expect(fact('AI token cap')).toBe('10000');
     const route = screen.getByRole('row', { name: /route condition/ });
     expect(route).toHaveTextContent('true: refund_gate, false: notify_support');
-    expect(screen.getByRole('row', { name: /classify ai/ })).toHaveTextContent('route');
+    expect(screen.getByRole('row', { name: /classify ai/ })).toHaveTextContent('next: route');
     expect(screen.getByLabelText('Workflow definition')).toHaveTextContent('"entry": "classify"');
     expect(calls[0]?.path).toBe('/workflows/wf_support_triage');
   });
@@ -95,11 +113,32 @@ describe('workflow detail', () => {
     expect(within(page).queryAllByRole('textbox')).toEqual([]);
   });
 
-  it('REQ-029: the secret shows only as the redacted value', async () => {
+  it('REQ-029: the secret shows only as the redacted value, and the token never shows', async () => {
     const { container } = renderConsole({ hash: '#/workflows/wf_support_triage', routes });
     await screen.findByRole('heading', { name: 'Support ticket triage' });
     expect(container).toHaveTextContent('[Redacted]');
     for (const secret of SEED_SECRETS) expect(container.innerHTML).not.toContain(secret);
+    expect(document.body.innerHTML).not.toContain('test-token');
+  });
+
+  it('REQ-039: a secret the api failed to redact is still masked on screen', async () => {
+    const good = workflowFor('wf_support_triage');
+    const leaky = {
+      ...good,
+      definition: { ...good.definition, trigger: { type: 'webhook', secret: 'whsec_triage_501' } },
+    };
+    const { container } = renderConsole({
+      hash: '#/workflows/wf_support_triage',
+      routes: { 'GET /workflows/wf_support_triage': () => json(200, leaky) },
+    });
+    await screen.findByRole('heading', { name: 'Support ticket triage' });
+    expect(container.innerHTML).not.toContain('whsec_triage_501');
+    expect(container).toHaveTextContent('[Redacted]');
+  });
+
+  it('REQ-049: shows loading while the detail request is pending', () => {
+    renderConsole({ hash: '#/workflows/wf_support_triage', routes });
+    expect(screen.getByRole('status')).toHaveTextContent('Loading...');
   });
 
   it('REQ-029: an unknown id shows the api 404 in the banner', async () => {

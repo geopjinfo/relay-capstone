@@ -12,8 +12,8 @@ export function WorkflowsPage(): JSX.Element {
       <h2 id="workflows-title">Workflows</h2>
       {workflows.isPending && <Loading />}
       {workflows.isError && <ErrorBanner error={workflows.error} />}
-      {workflows.isSuccess && workflows.data.length === 0 && <p>No workflows yet.</p>}
-      {workflows.isSuccess && workflows.data.length > 0 && (
+      {workflows.data !== undefined && workflows.data.length === 0 && <p>No workflows yet.</p>}
+      {workflows.data !== undefined && workflows.data.length > 0 && (
         <table>
           <thead>
             <tr>
@@ -36,11 +36,8 @@ export function WorkflowsPage(): JSX.Element {
                 </td>
                 <td>{w.trigger_type}</td>
                 <td>
-                  <a
-                    href={hrefFor({ name: 'runs', workflowId: w.id })}
-                    aria-label={`Runs of ${w.id}`}
-                  >
-                    Runs
+                  <a href={hrefFor({ name: 'runs', workflowId: w.id })}>
+                    Runs <span className="visually-hidden">of {w.id}</span>
                   </a>
                 </td>
               </tr>

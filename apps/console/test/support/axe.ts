@@ -6,5 +6,8 @@ import axe from 'axe-core';
  */
 export async function axeViolations(root: Element): Promise<string[]> {
   const result = await axe.run(root, { rules: { 'color-contrast': { enabled: false } } });
-  return result.violations.map((v) => `${v.id}: ${v.help} (${String(v.nodes.length)})`);
+  // "Incomplete" is axe saying it couldn't decide; treat it as a failure so nothing slips by.
+  return [...result.violations, ...result.incomplete].map(
+    (v) => `${v.id}: ${v.help} (${String(v.nodes.length)})`,
+  );
 }
