@@ -196,3 +196,12 @@ D-013 to D-015, D-019 and D-025 to D-036 are drafts still waiting on a decision.
   - Lint and format run over named folders (`apps packages test scripts examples .github` and root files), not `.`, so local tool folders a developer keeps in the clone are never linted.
   - Root config files that need types (`vitest.config.ts`) are covered by `tsconfig.tools.json`, referenced from the solution `tsconfig.json`.
 - **Why:** each of these is a choice the scaffolding had to make, and installing the whole list up front would put unused packages in every workspace's lockfile entry, which D-040 says not to do.
+
+## D-048 Per-package build and test layout
+- **Date:** 2026-11-27
+- **Decision:**
+  - Each workspace's `tsconfig.json` covers `src` only, emits to `dist`, and keeps its `tsBuildInfoFile` inside `dist`, so deleting `dist` always forces a rebuild.
+  - A workspace's tests get their own `test/tsconfig.json` (composite, `noEmit`, referencing `..`), added to the root solution with the first test, so `pnpm typecheck` covers tests without them landing in `dist`.
+  - `customConditions: ["@relay/source"]` sits in `tsconfig.base.json`, so every project gets it.
+  - The import boundaries use the core-equivalent `@typescript-eslint/no-restricted-imports` with one block per folder; no boundary plugin (CODING_STANDARDS §4 item 5 stays a candidate).
+- **Why:** with the build info next to `tsconfig.json`, a deleted `dist` looked up to date and `tsc -b` failed with TS6305 until the info file was removed by hand.

@@ -243,7 +243,7 @@ Patterns we avoid: active record (rows with `.save()`), service locator (fetchin
 | `apps/console` | `packages/contract` with `import type` only | `packages/engine`, `packages/db`, `packages/clients`, any Node module |
 | Any package | another package's `index.ts` (or a declared subpath like `./testing` from tests) | deep imports into another package's `src/` |
 
-Enforcement (planned, lands with the scaffolding PR):
+Enforcement, in `eslint.config.js` (items 1 to 4 are live; `test/unit/tooling/lint-boundaries.test.ts` checks a row of the table per case):
 
 1. ESLint flat config with `@typescript-eslint/no-restricted-imports` (from typescript-eslint, already requested), one `files` block per folder (`apps/*/src/routes/**`, `apps/*/src/services/**`, `packages/engine/src/**`, ...), each listing the forbidden paths and packages from the table. Use `allowTypeImports: true` where the table allows types only (services on `packages/db`, controllers on engine types, the console on `packages/contract`). No new dependency.
 2. Core `no-restricted-syntax` bans `process.env` outside `config.ts` and `dangerouslySetInnerHTML` in the console.
