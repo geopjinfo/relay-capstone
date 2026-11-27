@@ -271,3 +271,19 @@ D-013 to D-015, D-019 and D-025 to D-036 are drafts still waiting on a decision.
   - The engine declares its own `RUN_STATUSES` instead of importing `@relay/contract`, and a test keeps the two lists equal. The engine stays free of package dependencies on our other workspaces (CODING_STANDARDS section 4), and the contract stays the api's boundary.
 - **Why:** the plan asks for illegal transitions to throw and for the README diagram to be generated (SAD section 6, `state-machine`). The status set is fixed by the contract (D-009), so a status outside it can't be expressed at all.
 - **Trade-off:** the "written by" column is documentation; the table can't stop the api writing a worker-owned transition. The repositories' guarded `WHERE status = ...` updates are what enforce ownership at run time (SAD 13.1.2).
+
+## D-057 The cap refuses before allocating, and a template failure counts
+- **Date:** 2026-11-27
+- **Decision:** builds on D-023 (one count per `step_seq`, at insert). The planner checks `steps_executed >= limits.max_steps` before allocating a `step_seq`; a refusal returns `cap_exceeded` with the refused node and `max_steps_exceeded` ("Run exceeded limits.max_steps (12)"), writes no step row and isn't counted. A resume is never refused by the cap, because it allocates nothing. A step whose templates don't resolve still takes its `step_seq` and is written as a `failed` row with `template_unresolved` and the unresolved params, so it counts and the trace shows why.
+- **Why:** REQ-019 needs `wf_runaway` to end with `steps_executed = 12` and 12 rows, which holds only if the refusal writes nothing (SAD 9g). A template failure is a step that ran and failed, like a gate refusal, so it belongs in the trace.
+- **Trade-off:** a run that resumes an open row when the count already equals the cap finishes that row before the next plan refuses. That's intended: the row was allocated inside the cap.
+
+## D-058 Planner contract: durations, re-resolve on resume, snapshot guard
+- **Date:** 2026-11-27
+- **Decision:**
+  - `planNextStep` returns `finished`, `step` (new `step_seq = steps_executed + 1` and `keyFor(run_id, step_seq)`), `resume` (the open row's `step_seq` and key), `cap_exceeded` or `snapshot_mismatch`. A `PlannedStep` carries the node, its catalog spec, the resolved input, `isSideEffect` (catalog `side_effect`, and for `http_request` only when `method` isn't `GET`), the key, and a preset `result` when the outcome is known without the executor.
+  - On resume the planner re-resolves the input from the snapshot and scope instead of reading the stored input, which is redacted (SAD section 7). The open row is the run's latest step, so the scope is the one it was first planned with and the input comes out the same.
+  - Before reusing an open row the planner checks its `node_id` and `node_type` against the snapshot; a mismatch returns `snapshot_mismatch` and nothing is sent (REQ-060, T-ENG-12).
+  - `StepResult` `wait_until` carries `delayMs`, a duration, instead of a `resumeAt` time. The checkpoint writes `resume_at = now() + delayMs` in SQL, and retries hand back a delay the same way. The SAD section 6 sketch and 9f now say so.
+- **Why:** time must come from the database clock, never a worker's (CODING_STANDARDS section 9, SAD 9b), and a duration is the only thing the engine can compute without a clock. Re-resolving keeps the redaction rule intact without a second, unredacted copy of the input in the database. `runs.current_node_id` is set to `entry` at trigger and to each committed step's `next`, which the db thread's schema already does.
+- **Trade-off:** a resumed `dispatching` re-send rebuilds its body from templates; if template rules ever change between a crash and a resume, the body could differ while the key stays the same. Rule 11 (no engine semantics change after `v1.0-graded` without the full suite) covers it.

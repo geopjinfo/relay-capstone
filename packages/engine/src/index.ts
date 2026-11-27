@@ -59,3 +59,12 @@ export {
   type RunTransition,
   type StepStatus,
 } from './state-machine/state-machine.js';
+export { keyFor } from './idempotency/key-for.js';
+export {
+  planNextStep,
+  type OpenStep,
+  type PlanInput,
+  type PlannedStep,
+  type PlanOutcome,
+} from './planner/plan-next-step.js';
+export type { ErrorClass, StepError, StepErrorCode, StepResult } from './types.js';
