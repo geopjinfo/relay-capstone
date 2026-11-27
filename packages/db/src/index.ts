@@ -1,2 +1,57 @@
-// The public API. Repositories and clients are exported here as they land.
-export {};
+export { createDb } from './datasource/kysely.js';
+export {
+  CONNECTION_TIMEOUT_MS,
+  createPool,
+  QUERY_TIMEOUT_MS,
+  type DatabasePoolConfig,
+  type PoolHooks,
+} from './datasource/pool.js';
+export {
+  CommitFailedError,
+  createUnitOfWork,
+  type Outcome,
+  type UnitOfWork,
+  type UnitOfWorkHooks,
+} from './datasource/unit-of-work.js';
+export { RepositoryError, sqlState, type RepositoryErrorCode } from './errors.js';
+export {
+  createJobRepository,
+  type ClaimOutcome,
+  type JobRepository,
+} from './repositories/job-repository.js';
+export { createRepositories, type Repositories } from './repositories/repositories.js';
+export {
+  createRunRepository,
+  type CreateRunOutcome,
+  type NewRun,
+  type RunChange,
+  type RunError,
+  type RunRepository,
+  type RunState,
+  type RunStatus,
+  type TriggerType,
+} from './repositories/run-repository.js';
+export {
+  createStepRepository,
+  type FinalStepStatus,
+  type OpenStep,
+  type OpenStepStatus,
+  type StepError,
+  type StepRecord,
+  type StepRepository,
+  type StepStatus,
+  type StepWrite,
+  type StepWriteOutcome,
+} from './repositories/step-repository.js';
+export {
+  createWorkflowRepository,
+  type CreateOutcome,
+  type PublishOutcome,
+  type UpdateOutcome,
+  type WorkflowRecord,
+  type WorkflowRepository,
+  type WorkflowStatus,
+} from './repositories/workflow-repository.js';
+export { migrate, MIGRATIONS_DIR, type MigrateOptions } from './migrate.js';
+export type { Database } from './schema/tables.js';
+export { loadSeeds, SeedError, type SeedInput, type SeedResult } from './seed/load-seeds.js';

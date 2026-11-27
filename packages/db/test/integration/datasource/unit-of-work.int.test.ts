@@ -1,0 +1,246 @@
+import { sql, type Kysely } from 'kysely';
+import type pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  createDb,
+  createPool,
+  createUnitOfWork,
+  type Database,
+  type DatabasePoolConfig,
+} from '@relay/db';
+import { insertQueuedRun, insertWorkflow, readJob } from '../../../../../test/harness/builders.js';
+import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
+
+let db: TestDatabase;
+const pools: pg.Pool[] = [];
+const idleErrors: Error[] = [];
+
+function config(overrides: Partial<DatabasePoolConfig> = {}): DatabasePoolConfig {
+  return {
+    connectionString: db.url,
+    max: 4,
+    applicationName: 'relay-worker:test',
+    statementTimeoutMs: 5_000,
+    idleInTransactionTimeoutMs: 15_000,
+    ...overrides,
+  };
+}
+
+function open(overrides: Partial<DatabasePoolConfig> = {}): {
+  pool: pg.Pool;
+  kdb: Kysely<Database>;
+} {
+  const pool = createPool(config(overrides), { onIdleClientError: (e) => idleErrors.push(e) });
+  pools.push(pool);
+  return { pool, kdb: createDb(pool) };
+}
+
+// The tests use the transaction itself as their "repositories".
+const asExecutor = (trx: Kysely<Database>): Kysely<Database> => trx;
+
+async function show(trx: Kysely<Database>, setting: string): Promise<string> {
+  const res = await sql<{ value: string }>`SELECT current_setting(${setting}) AS value`.execute(
+    trx,
+  );
+  return res.rows[0]?.value ?? '';
+}
+
+beforeAll(async () => {
+  db = await createTestDatabase();
+  // A database default the unit of work must override (D-037).
+  await db.pool.query(
+    `ALTER DATABASE ${db.name} SET default_transaction_isolation = 'serializable'`,
+  );
+});
+afterAll(async () => {
+  await Promise.all(pools.map((p) => p.end()));
+  await db.drop();
+});
+
+describe('unit of work', () => {
+  it('REQ-065: every transaction runs at READ COMMITTED even when the database default is stricter', async () => {
+    const { kdb } = open();
+    const uow = createUnitOfWork(kdb, asExecutor);
+    const level = await uow.transaction(async (trx) => ({
+      ok: true,
+      level: await show(trx, 'transaction_isolation'),
+    }));
+    expect(level.level).toBe('read committed');
+    // Outside the unit of work the database default still applies.
+    expect(await show(kdb, 'transaction_isolation')).toBe('serializable');
+  });
+
+  it('REQ-065: commits on ok, rolls back on a failed outcome and on a throw', async () => {
+    const { kdb } = open();
+    const uow = createUnitOfWork(kdb, asExecutor);
+    const wf = await insertWorkflow(db.pool);
+    const rename = (name: string) => (trx: Kysely<Database>) =>
+      trx.updateTable('workflows').set({ name }).where('id', '=', wf).execute();
+    const nameNow = async (): Promise<string | undefined> =>
+      (await kdb.selectFrom('workflows').select('name').where('id', '=', wf).executeTakeFirst())
+        ?.name;
+
+    await uow.transaction(async (trx) => {
+      await rename('committed')(trx);
+      return { ok: true };
+    });
+    expect(await nameNow()).toBe('committed');
+
+    const failed = await uow.transaction(async (trx) => {
+      await rename('rolled back')(trx);
+      return { ok: false, error: 'not_pending' };
+    });
+    expect(failed).toEqual({ ok: false, error: 'not_pending' });
+    expect(await nameNow()).toBe('committed');
+
+    await expect(
+      uow.transaction(async (trx) => {
+        await rename('thrown')(trx);
+        throw new Error('boom');
+      }),
+    ).rejects.toThrow('boom');
+    expect(await nameNow()).toBe('committed');
+  });
+
+  it('REQ-065: a real deadlock (40P01) is retried once and then succeeds', async () => {
+    const { kdb } = open();
+    const retried: unknown[] = [];
+    const uow = createUnitOfWork(kdb, asExecutor, { onDeadlockRetry: (e) => retried.push(e) });
+    const wf = await insertWorkflow(db.pool);
+    const a = await insertQueuedRun(db.pool, { workflowId: wf });
+    const b = await insertQueuedRun(db.pool, { workflowId: wf });
+
+    let bothLocked = 0;
+    let release = (): void => undefined;
+    const gate = new Promise<void>((r) => (release = r));
+    // Each callback locks its first job, waits until the other has too, then wants the other's.
+    const lockBoth = (first: string, second: string) => async (trx: Kysely<Database>) => {
+      await trx
+        .selectFrom('jobs')
+        .select('run_id')
+        .where('run_id', '=', first)
+        .forUpdate()
+        .execute();
+      bothLocked += 1;
+      if (bothLocked === 2) release();
+      await gate;
+      await trx
+        .selectFrom('jobs')
+        .select('run_id')
+        .where('run_id', '=', second)
+        .forUpdate()
+        .execute();
+      return { ok: true };
+    };
+    const results = await Promise.all([
+      uow.transaction(lockBoth(a, b)),
+      uow.transaction(lockBoth(b, a)),
+    ]);
+    expect(results).toEqual([{ ok: true }, { ok: true }]);
+    expect(retried).toHaveLength(1);
+    expect(retried[0]).toMatchObject({ code: '40P01' });
+  });
+
+  it('REQ-065: a serialization failure (40001) surfaces with no retry', async () => {
+    const { kdb } = open();
+    const uow = createUnitOfWork(kdb, asExecutor);
+    let calls = 0;
+    await expect(
+      uow.transaction(async (trx) => {
+        calls += 1;
+        await sql`SELECT 1`.execute(trx);
+        throw Object.assign(new Error('could not serialize access'), { code: '40001' });
+      }),
+    ).rejects.toMatchObject({ code: '40001' });
+    expect(calls).toBe(1);
+  });
+
+  it('REQ-065: a failed COMMIT surfaces once, is not retried, and gives its connection back', async () => {
+    const { kdb } = open({ max: 1, connectionTimeoutMs: 500 });
+    await sql`CREATE TABLE commit_probe (k int UNIQUE DEFERRABLE INITIALLY DEFERRED)`.execute(kdb);
+    const uow = createUnitOfWork(kdb, asExecutor);
+    let calls = 0;
+    // The deferred unique check runs at COMMIT, so the callback itself succeeds.
+    await expect(
+      uow.transaction(async (trx) => {
+        calls += 1;
+        await sql`INSERT INTO commit_probe VALUES (1), (1)`.execute(trx);
+        return { ok: true };
+      }),
+    ).rejects.toMatchObject({ name: 'CommitFailedError', cause: { code: '23505' } });
+    expect(calls).toBe(1);
+    // The pool's only connection is free again.
+    const after = await uow.transaction(async (trx) => ({
+      ok: true,
+      rows: (await sql<{ n: string }>`SELECT count(*) AS n FROM commit_probe`.execute(trx)).rows,
+    }));
+    expect(after.rows).toEqual([{ n: '0' }]);
+  });
+
+  it('REQ-074: an idle pool client killed by the server is reported, not thrown', async () => {
+    const { kdb } = open();
+    const before = idleErrors.length;
+    const pid = (await sql<{ pid: number }>`SELECT pg_backend_pid() AS pid`.execute(kdb)).rows[0]
+      ?.pid;
+    await db.pool.query('SELECT pg_terminate_backend($1)', [pid]);
+    await expect.poll(() => idleErrors.length, { timeout: 2_000 }).toBe(before + 1);
+    // The pool replaces the dropped client.
+    expect(await show(kdb, 'application_name')).toBe('relay-worker:test');
+  });
+
+  it('REQ-074: every pool connection carries the session guards from config', async () => {
+    const { kdb } = open({ applicationName: 'relay-api', lockTimeoutMs: 2_000 });
+    const uow = createUnitOfWork(kdb, asExecutor);
+    const settings = await uow.transaction(async (trx) => ({
+      ok: true,
+      statement: await show(trx, 'statement_timeout'),
+      idle: await show(trx, 'idle_in_transaction_session_timeout'),
+      lock: await show(trx, 'lock_timeout'),
+      app: await show(trx, 'application_name'),
+    }));
+    expect(settings).toMatchObject({ statement: '5s', idle: '15s', lock: '2s', app: 'relay-api' });
+
+    const worker = open().kdb;
+    const workerLock = await createUnitOfWork(worker, asExecutor).transaction(async (trx) => ({
+      ok: true,
+      lock: await show(trx, 'lock_timeout'),
+    }));
+    expect(workerLock.lock).toBe('0');
+  });
+
+  it('REQ-074: a transaction left idle past the timeout is ended and its job row lock freed', async () => {
+    const { pool } = open({ idleInTransactionTimeoutMs: 300 });
+    const wf = await insertWorkflow(db.pool);
+    const runId = await insertQueuedRun(db.pool, { workflowId: wf });
+    const hung = await pool.connect();
+    hung.on('error', () => undefined);
+    await hung.query('BEGIN');
+    await hung.query('SELECT 1 FROM jobs WHERE run_id = $1 FOR UPDATE', [runId]);
+    await new Promise((r) => setTimeout(r, 800));
+    await expect(hung.query('SELECT 1')).rejects.toThrow();
+    hung.release(true);
+
+    // Another session can lock and write the row right away.
+    const other = open({ lockTimeoutMs: 500 }).kdb;
+    await createUnitOfWork(other, asExecutor).transaction(async (trx) => {
+      await trx.updateTable('jobs').set({ claims: 7 }).where('run_id', '=', runId).execute();
+      return { ok: true };
+    });
+    expect((await readJob(db.pool, runId)).claims).toBe(7);
+  });
+
+  it('REQ-074: the client-side query timeout ends a wait the server does not', async () => {
+    const { kdb } = open({ statementTimeoutMs: 10_000, queryTimeoutMs: 300 });
+    await expect(sql`SELECT pg_sleep(2)`.execute(kdb)).rejects.toThrow(/timeout/i);
+  });
+
+  it('REQ-074: a caller that gets no pool connection in time fails instead of hanging', async () => {
+    const { pool } = open({ max: 1, connectionTimeoutMs: 200 });
+    const held = await pool.connect();
+    try {
+      await expect(pool.connect()).rejects.toThrow(/timeout/i);
+    } finally {
+      held.release();
+    }
+  });
+});

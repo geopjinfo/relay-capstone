@@ -1,4 +1,5 @@
 import { existsSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { defaultClientConditions, defaultServerConditions } from 'vite';
 import { defineConfig, type TestProjectInlineConfiguration } from 'vitest/config';
 
@@ -34,6 +35,12 @@ export const LEVELS = {
 } as const;
 const NOT_UNIT = ['**/*.int.test.ts', '**/*.e2e.test.ts'];
 
+// Levels that talk to Postgres get one container per project, migrated once (SAD 13).
+const POSTGRES_SETUP = fileURLToPath(
+  new URL('./test/harness/postgres-global-setup.ts', import.meta.url),
+);
+const NEEDS_POSTGRES = new Set(['int', 'e2e', 'adversarial']);
+
 const workspaces = ['apps', 'packages'].flatMap((group) =>
   existsSync(group)
     ? readdirSync(group, { withFileTypes: true })
@@ -55,6 +62,7 @@ function projectsFor(
         name: `${name}:${level}`,
         root,
         include: [...include],
+        globalSetup: NEEDS_POSTGRES.has(level) ? [POSTGRES_SETUP] : [],
         exclude: [
           '**/node_modules/**',
           '**/dist/**',

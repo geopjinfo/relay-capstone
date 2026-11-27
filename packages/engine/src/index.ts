@@ -1,4 +1,5 @@
 export { assertNever } from './assert-never.js';
+export { LeaseLostError, type Lease } from './lease.js';
 export { DomainError, type DomainErrorCode } from './errors.js';
 export type { ParseIssue } from './parse-issues.js';
 export {

@@ -1,0 +1,56 @@
+import { loadCatalog, loadSeedWorkflows, validateDefinition } from '@relay/engine';
+import type { UnitOfWork } from '../datasource/unit-of-work.js';
+import type { Repositories } from '../repositories/repositories.js';
+
+export interface SeedInput {
+  /** Parsed `pack/data/node_catalog.json`; the caller reads the file. */
+  readonly catalog: unknown;
+  /** Parsed `pack/data/seed_workflows.json`. */
+  readonly seeds: unknown;
+}
+
+export interface SeedResult {
+  readonly inserted: readonly string[];
+  /** Ids already present; never overwritten, so an edit made through the API survives. */
+  readonly existing: readonly string[];
+}
+
+export class SeedError extends Error {
+  override readonly name = 'SeedError';
+  constructor(
+    readonly workflowId: string,
+    readonly codes: readonly string[],
+  ) {
+    super(`seed ${workflowId} fails publish validation: ${codes.join(', ')}`);
+  }
+}
+
+/**
+ * Publishes the pack's seeds with their original ids, inserting only ids that don't exist yet,
+ * all in one transaction (D-026). Every seed must pass publish validation first.
+ */
+export async function loadSeeds(
+  uow: UnitOfWork<Repositories>,
+  input: SeedInput,
+): Promise<SeedResult> {
+  const catalog = loadCatalog(input.catalog);
+  const seeds = loadSeedWorkflows(input.seeds);
+  for (const seed of seeds) {
+    const result = validateDefinition(seed, catalog);
+    if (!result.ok)
+      throw new SeedError(
+        seed.id,
+        result.errors.map((e) => e.code),
+      );
+  }
+  const { inserted, existing } = await uow.transaction(async (repos) => {
+    const inserted: string[] = [];
+    const existing: string[] = [];
+    for (const seed of seeds) {
+      if (await repos.workflows.insertPublishedIfAbsent(seed)) inserted.push(seed.id);
+      else existing.push(seed.id);
+    }
+    return { ok: true, inserted, existing };
+  });
+  return { inserted, existing };
+}

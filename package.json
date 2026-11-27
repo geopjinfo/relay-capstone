@@ -24,7 +24,9 @@
     "verify:dup": "python3 pack/scripts/duplication_check.py --url http://localhost:9210",
     "mock:world": "python3 pack/scripts/mock_world.py --port 9210",
     "mock:llm": "python3 pack/scripts/mock_provider.py --port 9001 --name alpha",
-    "ci:local": "bash scripts/ci-local.sh"
+    "ci:local": "bash scripts/ci-local.sh",
+    "db:migrate": "node --conditions=@relay/source --import tsx scripts/db-migrate.mjs",
+    "db:seed": "node --conditions=@relay/source --import tsx scripts/db-seed.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -32,11 +34,14 @@
     "@relay/contract": "workspace:*",
     "@relay/db": "workspace:*",
     "@relay/engine": "workspace:*",
+    "@testcontainers/postgresql": "12.2.2",
     "@types/node": "22.20.7",
+    "@types/pg": "8.23.1",
     "@vitest/coverage-v8": "5.1.2",
     "eslint": "10.15.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.14.0",
+    "pg": "8.23.1",
     "prettier": "3.10.1",
     "tsx": "4.23.15",
     "typescript": "6.0.3",

@@ -1,0 +1,23 @@
+/** A worker's claim on one run. Every leased write fences on `leaseVersion` (D-003). */
+export interface Lease {
+  readonly runId: string;
+  /** The fencing token: +1 on every claim. */
+  readonly leaseVersion: number;
+  readonly owner: string;
+  readonly leaseMs: number;
+  /** True when this claim took over an expired lease. */
+  readonly reclaimed: boolean;
+}
+
+/** A leased write matched no row: another claim owns the run now, or the job was released. */
+export class LeaseLostError extends Error {
+  override readonly name = 'LeaseLostError';
+  readonly code = 'lease_lost';
+  constructor(
+    readonly runId: string,
+    readonly leaseVersion: number,
+    options?: ErrorOptions,
+  ) {
+    super(`lease on ${runId} at version ${String(leaseVersion)} is no longer held`, options);
+  }
+}
