@@ -465,7 +465,7 @@ Template rendering, on top of the path lookup in the `templates` row:
 - In an object param (`http_request` `headers` and `body`), each string value is resolved, at any depth; keys are never resolved (`seed_workflows.json:148`).
 - Every `{{path}}` in a string is replaced in place. Text outside `{{...}}` is literal, including a `$` right before it (`seed_workflows.json:90`, `:100`).
 - Values are interpolated into strings (`pack/docs/IMPLEMENTATION_GUIDE.md:119`): a string goes in as is, a number or boolean through `String()`, even when the template is the whole value. The contract's trace shows `amount_usd: 250` resolved as `"left": "250"` (`pack/docs/API_CONTRACT.md:94`, `seed_workflows.json:83`).
-- What a resolved object, array or `null` renders as is open (section 17); no seed needs it.
+- A resolved object, array or `null` renders as its JSON text (D-055).
 
 ### Planned interfaces (sketches)
 
@@ -2098,7 +2098,7 @@ Not graded. Each has a lean or is waiting on George.
 | Redaction placeholder | `"[Redacted]"` (pino's default `censor`), or another fixed string, shared by logs and API responses | Proposal: `"[Redacted]"` (section 11); REQ-045's test uses the decided value | Webhook work | proposed | - |
 | Metric names | The older PLAYBOOK list (`relay_runs_total`, unlabelled queue depth), or the list in section 12, which now includes `relay_step_retries_total{node_type}` and `relay_ai_fallbacks_total{provider}` | Section 12 list; PLAYBOOK section 7 now matches it. REQ-027 takes its names from this D-entry | Worker and api scaffolding | proposed | - |
 | AI deadline header | `x-prism-timeout-ms`, or a Relay-named header Prism-lite also reads | Proposal: `x-prism-timeout-ms`, sent on every call and ignored by targets that don't know it (section 6) | AI node work | proposed | - |
-| Rendering a resolved object, array or `null` inside a template | `JSON.stringify` it, or fail the step with a distinct code | Not decided. The pack only says values are "interpolated into strings" (`pack/docs/IMPLEMENTATION_GUIDE.md:119`) and no seed needs it (section 6, template rendering) | Template work | open | - |
+| Rendering a resolved object, array or `null` inside a template | `JSON.stringify` it, or fail the step with a distinct code | Decided: `JSON.stringify`; a value with no JSON form fails with `template_unresolved`. The pack only says values are "interpolated into strings" (`pack/docs/IMPLEMENTATION_GUIDE.md:119`) | Template work | decided ([D-055](../../DECISIONS.md)) | - |
 | `http_request` non-2xx | Fail the step per the `retry` row (today's design), or return `{status, body}` so a `condition` can branch on the status, as `nl_002` in `pack/data/nl_eval.jsonl` describes | Not decided. Today's design fails it; the catalog output has `status` either way (`node_catalog.json:32`) | `http_request` executor work | open | - |
 | REQ-104 priority | Keep S, or raise to M, since the M1 milestone and the project rule for engine, db and worker PRs need the two-worker test | Not decided; the criteria are written either way (REQ-104) | Before M1 | open | - |
 | Templated values in URL segments | A path-only resolver doesn't URL-encode, so a value with `/`, `?` or `&` reshapes an `http_request` or `order_action` URL. Encode, reject, or pass through | Encode: `order_action` always encodes `order_id` with `encodeURIComponent`, `http_request` encodes a value that lands in the URL path; document it in the README | `http_request` and `order_action` executor work | proposed | - |

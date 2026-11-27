@@ -37,3 +37,10 @@ export {
   type PublishWarningCode,
   type ValidationResult,
 } from './validate/validate-definition.js';
+export {
+  renderTemplate,
+  resolveParams,
+  type ResolveResult,
+  type TemplateError,
+  type TemplateScope,
+} from './templates/resolve.js';
