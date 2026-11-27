@@ -25,6 +25,16 @@ describe('console build', () => {
     expect(existsSync(join(outDir, 'assets'))).toBe(true);
   }, 60_000);
 
+  it('REQ-042: pnpm build typechecks before it runs vite build', () => {
+    const root: unknown = JSON.parse(readFileSync(join(consoleDir, '../../package.json'), 'utf8'));
+    const build =
+      typeof root === 'object' && root !== null && 'scripts' in root
+        ? JSON.stringify(root.scripts)
+        : '';
+    // tsc -b catches the type errors vite build would skip, so it has to come first.
+    expect(build).toMatch(/"build":"tsc -b && pnpm --filter @relay\/console build"/);
+  });
+
   it('REQ-042: dev server proxies the contract routes to the api unchanged', () => {
     const proxy: Record<string, string | ProxyOptions> = consoleConfig.server?.proxy ?? {};
     expect(Object.keys(proxy).sort()).toEqual(['/approvals', '/hooks', '/runs', '/workflows']);
