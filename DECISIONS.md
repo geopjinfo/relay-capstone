@@ -586,3 +586,13 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - Times render through one `Time` component: local time via `Intl.DateTimeFormat`, the wire value in `dateTime` and on hover (REQ-081). Durations format from `_ms` as ms, s or min and s.
 - **Why:** SAD 5.2, 5.3 and 5.6. The snapshot is what the run executed (REQ-004), so it's the only correct source for where a condition went.
 - **Trade-off:** a row that moves from the first page into the frozen older range during polling shows once, in its newer position; its status there is the older query's last answer until the user reloads.
+
+## D-153 Console decisions: one mutation per row, 409 as an outcome, focus to the next row
+- **Date:** 2026-11-27
+- **Decision:**
+  - Each approval row owns its `useMutation`, so only that row's buttons are disabled while its request is in flight (REQ-034). Approve and reject send no body and no content type; the contract's `NoBody` accepts that.
+  - A 409 (`approval_already_decided`) is reported in the page's `role="status"` line as "already decided", not in `ErrorBanner`. Any other failure shows the banner. Every outcome, success, 409 or failure, invalidates the `approvals` and `runs` query prefixes, so the list, the history and any open run page refetch (REQ-036).
+  - Success reads `run_status` from the `DecisionResponse` and says where the run went ("The run is now running").
+  - After a decision, once the refreshed list no longer has the row, focus moves to the approve button now at the same position, or the last one, or the page heading when the list is empty (REQ-041). The pending target is a ref, not state, so the effect never sets state.
+- **Why:** SAD 5.3 and 5.6. A double click and a second operator both end at the same place: one 2xx and the other side told it was already decided.
+- **Trade-off:** mutation callbacks live on the hook, not on `mutate`, so an outcome still lands after its row unmounts; the page owns the message, so it survives the row leaving.

@@ -2,6 +2,7 @@ import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type JSX } from 'react';
 import { ApiProvider, useApi, type ApiServices } from '../api/api-context.js';
 import { useToken } from '../hooks/use-token.js';
+import { ApprovalsPage } from '../routes/approvals-page.js';
 import { RunDetailPage } from '../routes/run-detail-page.js';
 import { RunsPage } from '../routes/runs-page.js';
 import { TokenPage } from '../routes/token-page.js';
@@ -21,7 +22,7 @@ function Page(props: { route: Route }): JSX.Element {
     case 'run':
       return <RunDetailPage key={route.runId} runId={route.runId} />;
     case 'approvals':
-      return <h2>Pending approvals</h2>;
+      return <ApprovalsPage />;
     case 'not_found':
       return (
         <section>

@@ -1,4 +1,11 @@
-import type { Run, RunList, Workflow, WorkflowList } from '@relay/contract';
+import type {
+  ApprovalList,
+  DecisionResponse,
+  Run,
+  RunList,
+  Workflow,
+  WorkflowList,
+} from '@relay/contract';
 import type { ApiClient } from './api-fetch.js';
 
 // One function per route, so paths are spelled once and pages never build URLs (REQ-042).
@@ -41,4 +48,27 @@ export async function listRuns(
 
 export async function getRun(client: ApiClient, runId: string, signal?: AbortSignal): Promise<Run> {
   return (await client.request<Run>(`/runs/${seg(runId)}`, signal ? { signal } : {})).body;
+}
+
+export async function listPendingApprovals(
+  client: ApiClient,
+  signal?: AbortSignal,
+): Promise<ApprovalList> {
+  return (await client.request<ApprovalList>('/approvals?status=pending', signal ? { signal } : {}))
+    .body;
+}
+
+export type Decision = 'approve' | 'reject';
+
+/** No body: the contract's decision routes take none (NoBody). */
+export async function decideApproval(
+  client: ApiClient,
+  approvalId: string,
+  decision: Decision,
+): Promise<DecisionResponse> {
+  return (
+    await client.request<DecisionResponse>(`/approvals/${seg(approvalId)}/${decision}`, {
+      method: 'POST',
+    })
+  ).body;
 }
