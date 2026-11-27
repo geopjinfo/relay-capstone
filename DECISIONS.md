@@ -775,3 +775,14 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** REQ-085 and SAD sections 13 and 13.1.8. A generated catalogue can't drift from the code, and a snapshot makes an accidental contract change fail before review.
 - **Trade-off:** the snapshot is about 300 KB of JSON, because every route repeats its error schemas. Review it as a diff, not by reading the whole file. `$ref` components would shrink it, at the cost of a less readable `/docs`.
 
+## D-170 Run list keys keep Postgres's microseconds
+- **Date:** 2026-11-27
+- **Decision:** `RunRepository.listPage` pages newest first by `(created_at, id)` descending with a row comparison, `(created_at, id) < ($createdAt::timestamptz, $id)`. The page key it returns carries `created_at` as UTC text with six fractional digits (`to_char(... 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`), never a JS `Date`. It reads `limit + 1` rows so the last page's `next` is null. `toRunPageKey(createdAt, id)` checks a decoded cursor's parts (exact format, a real calendar time, a `run_` id) and returns null for anything else; `listPage` throws `DomainError('invalid_argument')` for a bad key or a limit outside 1 to `RUN_PAGE_MAX` (200). Cursor encoding stays in the api.
+- **Why:** `timestamptz` stores microseconds and a `Date` keeps milliseconds. A key cut to the millisecond would skip every run created later in that same millisecond, and runs triggered in one transaction share `now()` exactly, so the id tie-break matters too. A test proves the millisecond key loses a run (SAD 13.1.8, REQ-077).
+- **Trade-off:** the key is a string the api must not reformat; it goes into the cursor as is.
+
+## D-171 Index for the unfiltered run list is `runs (created_at DESC, id DESC)`
+- **Date:** 2026-11-27
+- **Decision:** migration `0002_runs_list_index.sql` adds `runs_created_id_idx ON runs (created_at DESC, id DESC)`. The workflow-filtered list keeps using `runs_workflow_created_idx (workflow_id, created_at DESC)`. Closes the SAD section 17 row "Index for unfiltered run history".
+- **Why:** the SAD proposed `(created_at desc, id)`, which mixes directions and can't serve `ORDER BY created_at DESC, id DESC` without a sort. Both columns descending serves the row comparison as an index condition and the order with no Sort node, which the integration test checks with `EXPLAIN`. A filtered page has at most one workflow's runs, so it doesn't need `id` in its index at this scale.
+- **Trade-off:** one more index to maintain on every run insert; runs are inserted once and never change `created_at`, so it costs little. The plain `CREATE INDEX` blocks run inserts while it builds, which is nothing at demo scale; a migration against a large table needs `CREATE INDEX CONCURRENTLY` in a migration that opts out of the transaction.
