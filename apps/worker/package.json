@@ -7,6 +7,11 @@
     "dev": "tsx watch --conditions=@relay/source src/main.ts"
   },
   "dependencies": {
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/auto-instrumentations-node": "0.83.1",
+    "@opentelemetry/core": "3.1.1",
+    "@opentelemetry/exporter-trace-otlp-http": "0.301.2",
+    "@opentelemetry/sdk-node": "0.301.2",
     "@relay/clients": "workspace:*",
     "@relay/db": "workspace:*",
     "@relay/engine": "workspace:*",

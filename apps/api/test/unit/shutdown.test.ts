@@ -72,4 +72,18 @@ describe('api shutdown', () => {
     await createShutdown(deps)('SIGTERM');
     expect(events).toEqual(['exit 1']);
   });
+
+  it('REQ-073: a resource that fails to close still lets the later ones close, then exits 1', async () => {
+    const { events, deps } = setup({
+      closeResources: [
+        () => Promise.reject(new Error('pool')),
+        () => {
+          events.push('flush traces');
+          return Promise.resolve();
+        },
+      ],
+    });
+    await createShutdown(deps)('SIGTERM');
+    expect(events).toEqual(['close server, draining=true', 'flush traces', 'exit 1']);
+  });
 });

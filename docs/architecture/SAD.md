@@ -1211,7 +1211,7 @@ Proposed additions: `relay_idempotent_replays_total` (count of `x-mockworld-repl
 
 **Dashboards (deferred).** The lighter equivalent now is `curl` of each `/metrics` and the SQL snippets in [docs/RUNBOOK.md](../RUNBOOK.md). Prometheus and Grafana under `--profile addons` with one dashboard is the deferred design (two new images, needs George's OK). Trigger: a hosted deploy, or a load test that needs graphs over time.
 
-**Tracing.** OpenTelemetry, off unless `OTEL_ENABLED=true`, exporting OTLP to Jaeger (addons profile). Spans: the api request, `run.trigger`, `worker.claim`, one `step.attempt` span per attempt (attributes `node_type`, `step_seq`, `attempt`, `error.class`, `replayed`), so a retried step shows each try and the wait between them, `ai.complete`, plus undici and pg auto-instrumentation. The trigger stores `traceparent` on the run. Each worker claim starts its own trace whose `worker.claim` root span carries a span link to the trigger span, not a parent, because a run can wait hours and be claimed many times (13.1.1). Every log line of the run carries the trigger's `trace_id`, so logs correlate across claims. When tracing is off, `trace_id` is still generated at trigger time and logged, so logs correlate either way. Nothing graded depends on tracing.
+**Tracing.** OpenTelemetry, off unless `OTEL_ENABLED=true`, exporting OTLP to Jaeger (addons profile). Spans: the api request, `run.trigger`, `worker.claim`, one `step.attempt` span per attempt (attributes `node_type`, `step_seq`, `attempt`, `relay.error_class`, `replayed`; a thrown error's class as `error.type`), so a retried step shows each try and the wait between them, `ai.complete`, plus undici auto-instrumentation with the url reduced to its origin (pg needs a loader hook under ESM, deferred in D-122). The api request span is a root span; an incoming `traceparent` becomes a span link. The trigger stores `traceparent` on the run. Each worker claim starts its own trace whose `worker.claim` root span carries a span link to the trigger span, not a parent, because a run can wait hours and be claimed many times (13.1.1). Every log line of the run carries the trigger's `trace_id`, so logs correlate across claims. When tracing is off, `trace_id` is still generated at trigger time and logged, so logs correlate either way. Nothing graded depends on tracing.
 
 **Sampling.** Parent-based, always on when `OTEL_ENABLED=true`, set through the standard `OTEL_TRACES_SAMPLER=parentbased_always_on`. Ratio or tail sampling is deferred, because volume is a few runs at a time. Trigger: real traffic volume. Logs are never sampled.
 
@@ -1262,7 +1262,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `ENGINE_MAX_STEPS_CEILING` | int, above 50 (the largest seed cap) | 1000 (D-082) | no | worker | default |
 | `OTEL_ENABLED` | boolean | `false` | no | api, worker | `false`; `true` with `--profile addons` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | url | `http://localhost:4318` | no | api, worker | `http://jaeger:4318` |
-| `OTEL_TRACES_SAMPLER` | not in the Zod schema; the OpenTelemetry SDK reads it | `parentbased_always_on`, proposal (§17 "Trace sampling") | no | api, worker (SDK) | default |
+| `OTEL_TRACES_SAMPLER` | not in the Zod schema; the OpenTelemetry SDK reads it | `parentbased_always_on` ([D-122](../../DECISIONS.md)) | no | api, worker (SDK) | default |
 
 Not in the schema:
 
@@ -2158,7 +2158,7 @@ Not graded. Each has a lean or is waiting on George.
 | API and resource metrics | Queue and step metrics only, or add RED, default process metrics and pool gauges | Add them (section 12, REQ-082) | Api and worker scaffolding | decided ([D-121](../../DECISIONS.md)) | - |
 | Log level semantics | Per developer, or the table in section 12 | Table in section 12 | Scaffolding PR | decided ([D-120](../../DECISIONS.md)) | - |
 | Alert rules and dashboards | Deploy Prometheus and Grafana, or write the rules only | Write only; deploy deferred (section 12) | After v1.0 | proposed | - |
-| Trace sampling | Unstated, or `parentbased_always_on` through `OTEL_TRACES_SAMPLER` | Always on when tracing is on; ratio sampling deferred (section 12) | Tracing work | proposed | - |
+| Trace sampling | Unstated, or `parentbased_always_on` through `OTEL_TRACES_SAMPLER` | Always on when tracing is on; ratio sampling deferred (section 12) | Tracing work | decided ([D-122](../../DECISIONS.md)) | - |
 | Webhook secret rotation | Edit and republish on the same id (D-024), a new workflow with a new URL, or a separate secret column | Follows D-024: edit plus republish on the same id, URL unchanged. A new workflow changes the URL, so it isn't rotation. A column would need its own D-entry (13.1.7) | After v1.0 | open | - |
 | Role model | One token, or the role matrix in 13.1.7 | One token for v1.0; matrix designed for the Good To Have split | After v1.0 | proposed | - |
 | Compose baseline | Today's compose, or loopback ports, pinned images, Jaeger v2, mock healthchecks and json-file log rotation | Adopt (section 13, REQ-091) | Before api and worker go in compose | proposed | - |
