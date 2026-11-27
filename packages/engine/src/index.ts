@@ -68,6 +68,20 @@ export {
   type PlanOutcome,
 } from './planner/plan-next-step.js';
 export type { ErrorClass, StepError, StepErrorCode, StepResult } from './types.js';
+export { conditionExecutor, runCondition } from './executors/condition.js';
+export { delayExecutor, resumeDelay, runDelay } from './executors/delay.js';
+export { nextOf, type ExecutionContext, type NodeExecutor } from './executors/executor.js';
+export { httpRequestExecutor } from './executors/http-request.js';
+export { notifyExecutor } from './executors/notify.js';
+export {
+  UpstreamError,
+  type OutboundRequest,
+  type OutboundResponse,
+  type SideEffectClient,
+  type UpstreamErrorCode,
+} from './ports/side-effect-client.js';
+export { urlEncodersFor } from './templates/url-encoding.js';
+export type { ValueEncoder } from './templates/resolve.js';
 export {
   baseDelayMs,
   classifyHttpStatus,

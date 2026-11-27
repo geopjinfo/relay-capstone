@@ -1,0 +1,20 @@
+import type { NodeType } from '../catalog/catalog.js';
+import type { PlannedStep } from '../planner/plan-next-step.js';
+import type { StepResult } from '../types.js';
+
+export interface ExecutionContext {
+  /** 1-based; a re-send of a dispatching row keeps its attempt (SAD section 8). */
+  readonly attempt: number;
+  /** Aborted on lease loss or shutdown; every outbound call passes it on. */
+  readonly signal: AbortSignal;
+}
+
+export interface NodeExecutor {
+  readonly type: NodeType;
+  execute(step: PlannedStep, ctx: ExecutionContext): Promise<StepResult>;
+}
+
+/** The static next edge, for every node type except condition. */
+export function nextOf(step: PlannedStep): string | null {
+  return step.node.next ?? null;
+}
