@@ -1,0 +1,83 @@
+import type { ErrorClass, StepErrorCode, StepResult } from '../types.js';
+
+export interface RetryPolicy {
+  /** HTTP_MAX_RETRIES + 1: the first attempt plus the retries. */
+  readonly maxAttempts: number;
+  readonly baseMs: number;
+  readonly capMs: number;
+}
+
+export function retryPolicy(config: {
+  readonly httpMaxRetries: number;
+  readonly retryBaseMs: number;
+  readonly retryCapMs: number;
+}): RetryPolicy {
+  const { httpMaxRetries, retryBaseMs, retryCapMs } = config;
+  // The env schema validates these too; this keeps the engine honest when it's called directly.
+  if (!Number.isInteger(httpMaxRetries) || httpMaxRetries < 0)
+    throw new RangeError('httpMaxRetries must be an integer >= 0');
+  if (!(retryBaseMs > 0) || !(retryCapMs >= retryBaseMs))
+    throw new RangeError('need 0 < retryBaseMs <= retryCapMs');
+  return Object.freeze({ maxAttempts: httpMaxRetries + 1, baseMs: retryBaseMs, capMs: retryCapMs });
+}
+
+/** Timeouts and connection errors are transient by code; for an HTTP status, only 5xx, 408 and 429 are (REQ-054). */
+export function classifyHttpStatus(status: number): ErrorClass {
+  return (status >= 500 && status <= 599) || status === 408 || status === 429
+    ? 'transient'
+    : 'permanent';
+}
+
+// Every step code, classified. `permanent` describes the request or the run, not the upstream's
+// health, so retrying can't help whatever class a caller set. `caller` trusts the class the client
+// gave its UpstreamError. A new code is a compile error here until it's classified.
+const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
+  max_steps_exceeded: 'permanent',
+  snapshot_mismatch: 'permanent',
+  template_unresolved: 'permanent',
+  approval_required: 'permanent',
+  ai_output_invalid: 'permanent',
+  response_too_large: 'permanent',
+  upstream_invalid_response: 'permanent',
+  invalid_comparison: 'permanent',
+  upstream_timeout: 'caller',
+  upstream_network: 'caller',
+  upstream_http: 'caller',
+};
+
+/** Capped exponential: base * 2^(attempt - 1), at most cap. `attempt` is the one that just failed. */
+export function baseDelayMs(attempt: number, policy: RetryPolicy): number {
+  // Past 2^31 the product is far beyond any cap; stop the exponent before it overflows to Infinity.
+  const exponent = Math.min(Math.max(attempt - 1, 0), 31);
+  return Math.min(policy.capMs, policy.baseMs * 2 ** exponent);
+}
+
+/**
+ * Equal jitter (D-012): half the delay fixed, half random. `unit` is a random number in [0, 1)
+ * that the worker supplies, so the engine stays deterministic.
+ */
+export function equalJitterMs(baseMs: number, unit: number): number {
+  if (!(unit >= 0 && unit < 1)) throw new RangeError('unit must be in [0, 1)');
+  return Math.floor(baseMs / 2 + (unit * baseMs) / 2);
+}
+
+export type RetryDecision =
+  | { readonly kind: 'retry'; readonly nextAttempt: number; readonly baseDelayMs: number }
+  | { readonly kind: 'give_up' };
+
+/**
+ * After a failed attempt: retry a transient failure while attempts are left, else give up and end
+ * the run failed with this error. The retry is persisted as retry_wait; nothing sleeps (SAD 9b).
+ */
+export function decideRetry(
+  result: Extract<StepResult, { kind: 'failed' }>,
+  attempt: number,
+  policy: RetryPolicy,
+): RetryDecision {
+  if (!Number.isInteger(attempt) || attempt < 1)
+    throw new RangeError('attempt must be an integer of at least 1');
+  if (result.class === 'permanent' || CODE_CLASS[result.error.code] === 'permanent')
+    return { kind: 'give_up' };
+  if (attempt >= policy.maxAttempts) return { kind: 'give_up' };
+  return { kind: 'retry', nextAttempt: attempt + 1, baseDelayMs: baseDelayMs(attempt, policy) };
+}

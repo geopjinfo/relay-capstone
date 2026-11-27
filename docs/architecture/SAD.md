@@ -24,6 +24,14 @@ This is how Relay will be built: the processes, the modules inside them, the tab
 
 **How to read it.** Sections 2 to 4 are the big picture. Section 5 is the console. Sections 6 to 10 are the engine, data and durability; read them before touching `packages/engine`, `packages/db` or `apps/worker`. Section 13.1 covers the cross-cutting concerns: context propagation, transactions and isolation, idempotency end to end, resilience, scale, deployment, security practices, API conventions and consumption bounds. The measurable quality targets are in section 2, data governance in section 7, and the test strategy in section 13. Section 15 is the dependency list in full, section 17 lists the decisions that still need a D-entry with their status, and section 18 holds the risk register, the deferred designs with their triggers, and what we deliberately don't build.
 
+**HLD and LLD.** This is one doc, not two. If you're looking for the high-level and low-level design, this is where each lives.
+
+| Level | Sections | What you get |
+|---|---|---|
+| High-level design | [2](#2-context), [3](#3-constraints), [4](#4-containers-and-components), [11](#11-security), [12](#12-observability), [13](#13-configuration-and-deployment) (deployment view, test strategy, [13.1.4](#1314-resilience) to [13.1.7](#1317-security-practices), [13.1.9](#1319-consumption-bounds)), [14](#14-add-ons), [18](#18-risks-and-known-limitations) | Context, actors and quality targets, constraints, containers and components, the security, observability and deployment views, resilience and scale, add-ons, risks |
+| Low-level design | [5](#5-console-frontend), [6](#6-engine-internals), [7](#7-data-model), [8](#8-run-state-machine), [9](#9-key-flows), [10](#10-concurrency-and-durability), [13](#13-configuration-and-deployment) (env schema, [13.1.1](#1311-context-propagation) to [13.1.3](#1313-idempotency-end-to-end), [13.1.8](#1318-api-conventions-and-compatibility)) | Console screens and state, engine modules and interfaces, tables, state transitions, step-by-step flows with crash windows, locking and fencing, isolation, idempotency, API conventions |
+| Both | [15](#15-technology-and-dependencies-full-scope), [16](#16-architecture-decisions), [17](#17-open-decisions-each-needs-a-d-entry) | Pinned dependencies, and the decisions both levels rest on |
+
 **Contents.**
 
 - [1. Purpose, scope and how to read this](#1-purpose-scope-and-how-to-read-this)

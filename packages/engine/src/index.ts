@@ -82,3 +82,12 @@ export {
 } from './ports/side-effect-client.js';
 export { urlEncodersFor } from './templates/url-encoding.js';
 export type { ValueEncoder } from './templates/resolve.js';
+export {
+  baseDelayMs,
+  classifyHttpStatus,
+  decideRetry,
+  equalJitterMs,
+  retryPolicy,
+  type RetryDecision,
+  type RetryPolicy,
+} from './retry/retry-policy.js';
