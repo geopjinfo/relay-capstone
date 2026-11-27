@@ -1,147 +1,225 @@
+import { builtinModules } from 'node:module';
 import js from '@eslint/js';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 // CODING_STANDARDS §4. Flat config replaces a rule's options per block instead of merging,
-// so each folder's block repeats the shared lists.
+// so every block below carries the full list for its folder: the shared bans, the app or
+// package row, and the layer row. More specific folders come later and win.
 const SQL_RAW = {
-  selector: "CallExpression[callee.object.name='sql'][callee.property.name='raw']",
+  selector:
+    "CallExpression[callee.object.name='sql']:matches([callee.property.name='raw'], [callee.property.value='raw'])",
   message: 'sql.raw is banned under src/; use bound parameters (CODING_STANDARDS §9).',
 };
-const PROCESS_ENV = {
-  selector: "MemberExpression[object.name='process'][property.name='env']",
-  message: 'Read env only in config.ts, through its Zod schema.',
+const PROCESS_ENV = [
+  {
+    selector:
+      "MemberExpression[object.name='process']:matches([property.name='env'], [property.value='env'])",
+    message: 'Read env only in an app config.ts, through its Zod schema.',
+  },
+  {
+    selector: "VariableDeclarator[init.name='process'] > ObjectPattern",
+    message: 'Read env only in an app config.ts, through its Zod schema.',
+  },
+];
+const DYNAMIC_IMPORT = {
+  selector: 'ImportExpression',
+  message: 'Static imports only, so the boundary rules can see every edge.',
 };
-const INNER_HTML = {
-  selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
-  message: 'No dangerouslySetInnerHTML; model output is untrusted.',
-};
+const INNER_HTML = [
+  {
+    selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
+    message: 'No dangerouslySetInnerHTML; model output is untrusted (REQ-040).',
+  },
+  {
+    selector: "Property[key.name='dangerouslySetInnerHTML']",
+    message: 'No dangerouslySetInnerHTML; model output is untrusted (REQ-040).',
+  },
+];
 
 const ban = (group, message, allowTypeImports = false) => ({ group, message, allowTypeImports });
-const COMMON = [
+const BASE = [
   ban(['@relay/*/**'], 'Import another package through its index only.'),
   ban(['**/packages/**', '**/apps/**'], 'Import another workspace by its @relay name.'),
   ban(['**/examples/**', '**/test/**'], 'src never imports examples or tests.'),
   ban(
-    ['@relay/api', '@relay/worker', '@relay/console', '@relay/mcp-server'],
+    ['@relay/api', '@relay/worker', '@relay/console', '@relay/mcp-server', '@relay/prism-lite'],
     'Apps are not libraries.',
   ),
 ];
+const NO_NL = ban(
+  ['@relay/nl-compiler'],
+  'Only api compile-* files and main.ts import the compiler.',
+);
 const IO = [
   'fs',
   'fs/*',
-  'node:fs',
-  'node:fs/*',
   'net',
-  'node:net',
   'http',
-  'node:http',
   'https',
-  'node:https',
+  'http2',
+  'tls',
   'child_process',
-  'node:child_process',
+  'cluster',
   'dgram',
-  'node:dgram',
   'dns',
-  'node:dns',
-];
+  'dns/*',
+  'worker_threads',
+  'process',
+  'inspector',
+  'v8',
+  'vm',
+  'repl',
+].flatMap((m) => [m, `node:${m}`]);
+const NODE_BUILTINS = [...builtinModules, 'node:*'];
+const IO_CLIENTS = ['fastify', '@fastify/*', 'pg', 'kysely', 'undici'];
 
-const LAYERS = [
-  [
-    'apps/*/src/routes/**',
-    [
-      ban(['**/services/**', '**/repositories/**'], 'Routes call controllers only.'),
-      ban(['@relay/db', '@relay/clients'], 'Routes call controllers only.'),
-    ],
+// Layers inside the api and worker (and any app built the same way).
+const LAYERS = {
+  routes: [
+    ban(['**/services/**', '**/repositories/**'], 'Routes call controllers only.'),
+    ban(['@relay/db', '@relay/clients'], 'Routes call controllers only.'),
   ],
-  [
-    'apps/*/src/controllers/**',
-    [
-      ban(['fastify', '@fastify/*'], 'Controllers use fastify types only.', true),
-      ban(['@relay/db', '@relay/clients'], 'Controllers call services only.'),
-    ],
+  controllers: [
+    ban(['fastify', '@fastify/*'], 'Controllers use fastify types only.', true),
+    ban(
+      ['@relay/engine', '@relay/contract'],
+      'Controllers use engine and contract types only.',
+      true,
+    ),
+    ban(['@relay/db', '@relay/clients'], 'Controllers call services only.'),
   ],
-  [
-    'apps/*/src/services/**',
-    [
-      ban(['@relay/db'], 'Services take repository interfaces as types; main.ts wires them.', true),
+  services: [
+    ban(['@relay/db'], 'Services take repository interfaces as types; main.ts wires them.', true),
+    ban(
+      ['fastify', '@fastify/*', 'pg', 'kysely', 'undici', '@relay/clients'],
+      'Services reach I/O through ports and repositories.',
+    ),
+  ],
+};
+
+// One row per workspace: the bans that apply to every file in its src.
+const ROWS = {
+  'apps/api': { bans: [], layered: true },
+  'apps/worker': {
+    bans: [ban(['@relay/nl-compiler'], 'The compiler is an api route only.')],
+    layered: true,
+  },
+  'apps/mcp-server': {
+    bans: [
       ban(
-        ['fastify', '@fastify/*', 'pg', 'kysely', 'undici', '@relay/clients'],
-        'Services reach I/O through ports and repositories.',
+        ['@relay/engine', '@relay/db', '@relay/clients', 'fastify', '@fastify/*'],
+        'The MCP server only talks to the public api (addons.md §4).',
       ),
     ],
-  ],
-  ['apps/worker/src/**', [ban(['@relay/nl-compiler'], 'The compiler is an api route only.')]],
-  [
-    'packages/engine/src/**',
-    [
+    layered: false,
+  },
+  'apps/prism-lite': {
+    bans: [
       ban(
-        [
-          '@relay/db',
-          '@relay/clients',
-          '@relay/nl-compiler',
-          'fastify',
-          '@fastify/*',
-          'pg',
-          'kysely',
-          'undici',
-          ...IO,
-        ],
-        'The engine does no I/O.',
+        ['@relay/engine', '@relay/db', '@relay/clients'],
+        'Prism-lite stands alone (addons.md §3).',
       ),
     ],
-  ],
-  [
-    'packages/db/src/**',
-    [
-      ban(
-        ['@relay/clients', 'fastify', '@fastify/*', '**/services/**'],
-        'Repositories only reach Postgres.',
-      ),
-    ],
-  ],
-  [
-    'packages/clients/src/**',
-    [
-      ban(
-        ['@relay/db', 'fastify', '@fastify/*', '**/services/**'],
-        'Clients only make outbound calls.',
-      ),
-    ],
-  ],
-  [
-    'apps/console/src/**',
-    [
+    layered: true,
+  },
+  'apps/console': {
+    bans: [
       ban(['@relay/contract'], 'The console imports contract types only.', true),
       ban(
         ['@relay/engine', '@relay/db', '@relay/clients'],
         'The console talks to the api over HTTP.',
       ),
-      ban(['node:*', ...IO, 'path', 'os', 'crypto'], 'The console runs in the browser.'),
+      ban(NODE_BUILTINS, 'The console runs in the browser.'),
     ],
-  ],
-];
+    layered: false,
+  },
+  'packages/engine': {
+    bans: [ban(['@relay/db', '@relay/clients', ...IO_CLIENTS, ...IO], 'The engine does no I/O.')],
+    layered: false,
+  },
+  'packages/db': {
+    bans: [
+      ban(
+        ['@relay/clients', 'fastify', '@fastify/*', '**/services/**'],
+        'Repositories only reach Postgres.',
+      ),
+    ],
+    layered: false,
+  },
+  'packages/clients': {
+    bans: [
+      ban(
+        ['@relay/db', 'fastify', '@fastify/*', '**/services/**'],
+        'Clients only make outbound calls.',
+      ),
+    ],
+    layered: false,
+  },
+  'packages/contract': {
+    bans: [
+      ban(
+        ['@relay/engine', '@relay/db', '@relay/clients', ...IO_CLIENTS, ...NODE_BUILTINS],
+        'The contract is schemas only; the console bundles it.',
+      ),
+    ],
+    layered: false,
+  },
+  'packages/nl-compiler': {
+    bans: [
+      ban(
+        ['@relay/db', '@relay/clients', 'fastify', '@fastify/*'],
+        'The compiler uses the engine only.',
+      ),
+    ],
+    layered: false,
+  },
+};
 
 function boundaryBlocks() {
-  const SRC = ['apps/*/src/**/*.{ts,tsx}', 'packages/*/src/**/*.{ts,tsx}'];
-  // main.ts is the composition root: it may see every layer, so only the shared bans apply.
-  const imports = (extra) => ({
-    '@typescript-eslint/no-restricted-imports': ['error', { patterns: [...COMMON, ...extra] }],
+  const imports = (patterns) => ({
+    '@typescript-eslint/no-restricted-imports': ['error', { patterns }],
   });
-  return [
+  const syntax = (...extra) => ({
+    'no-restricted-syntax': ['error', SQL_RAW, DYNAMIC_IMPORT, ...extra],
+  });
+  const blocks = [
     {
       files: ['**/src/**/*.{ts,tsx}'],
-      rules: { 'no-restricted-syntax': ['error', SQL_RAW, PROCESS_ENV] },
+      rules: { ...syntax(...PROCESS_ENV), ...imports([...BASE, NO_NL]) },
     },
-    { files: ['**/src/**/config.ts'], rules: { 'no-restricted-syntax': ['error', SQL_RAW] } },
-    {
-      files: ['apps/console/src/**/*.{ts,tsx}'],
-      rules: { 'no-restricted-syntax': ['error', SQL_RAW, PROCESS_ENV, INNER_HTML] },
-    },
-    { files: SRC, rules: imports([]) },
-    ...LAYERS.map(([dir, extra]) => ({ files: [`${dir}/*.{ts,tsx}`], rules: imports(extra) })),
+    // Only an app's config.ts reads env; a package never does.
+    { files: ['apps/*/src/config.ts'], rules: syntax() },
+    { files: ['apps/console/src/**/*.{ts,tsx}'], rules: syntax(...PROCESS_ENV, ...INNER_HTML) },
   ];
+  for (const [dir, row] of Object.entries(ROWS)) {
+    blocks.push({
+      files: [`${dir}/src/**/*.{ts,tsx}`],
+      rules: imports([...BASE, NO_NL, ...row.bans]),
+    });
+    if (!row.layered) continue;
+    for (const [layer, bans] of Object.entries(LAYERS)) {
+      blocks.push({
+        files: [`${dir}/src/${layer}/**/*.{ts,tsx}`],
+        rules: imports([...BASE, NO_NL, ...row.bans, ...bans]),
+      });
+    }
+  }
+  // The composition root sees every layer, and only the api's compile files and main.ts see
+  // the compiler (CODING_STANDARDS §4).
+  for (const [dir, row] of Object.entries(ROWS)) {
+    if (!dir.startsWith('apps/') || dir === 'apps/console') continue;
+    const nl = dir === 'apps/api' ? [] : [NO_NL];
+    blocks.push({ files: [`${dir}/src/main.ts`], rules: imports([...BASE, ...nl, ...row.bans]) });
+  }
+  blocks.push(
+    ...Object.entries(LAYERS).map(([layer, bans]) => ({
+      files: [`apps/api/src/${layer}/compile-*.ts`],
+      rules: imports([...BASE, ...bans]),
+    })),
+  );
+  return blocks;
 }
 
 export default tseslint.config(
@@ -190,7 +268,8 @@ export default tseslint.config(
       '@typescript-eslint/only-throw-error': 'error',
       '@typescript-eslint/switch-exhaustiveness-check': [
         'error',
-        { considerDefaultExhaustiveForUnions: true, requireDefaultForNonUnion: true },
+        // A default doesn't count, so a new variant fails lint until it's handled (CODING_STANDARDS §5).
+        { considerDefaultExhaustiveForUnions: false, requireDefaultForNonUnion: true },
       ],
       '@typescript-eslint/consistent-type-imports': 'error',
       '@typescript-eslint/prefer-readonly': 'error',
