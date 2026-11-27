@@ -203,5 +203,6 @@ D-013 to D-015, D-019 and D-025 to D-036 are drafts still waiting on a decision.
   - Each workspace's `tsconfig.json` covers `src` only, emits to `dist`, and keeps its `tsBuildInfoFile` inside `dist`, so deleting `dist` always forces a rebuild.
   - A workspace's tests get their own `test/tsconfig.json` (composite, `noEmit`, referencing `..`), added to the root solution with the first test, so `pnpm typecheck` covers tests without them landing in `dist`.
   - `customConditions: ["@relay/source"]` sits in `tsconfig.base.json`, so every project gets it.
-  - The import boundaries use the core-equivalent `@typescript-eslint/no-restricted-imports` with one block per folder; no boundary plugin (CODING_STANDARDS §4 item 5 stays a candidate).
+  - The import boundaries use `@typescript-eslint/no-restricted-imports`, with blocks generated per workspace row and per layer. Flat config replaces a rule's options instead of merging them, so each block carries the full list for its folder (shared bans, then the workspace row, then the layer row). Rows for the add-on workspaces are in place before they exist. Dynamic `import()` is banned under `src/`, so no edge hides from the rule. No boundary plugin (CODING_STANDARDS §4 item 5 stays a candidate).
+  - The api and worker `dev` scripts run `tsx watch --conditions=@relay/source`, the third place ADR-0001 says the condition must be set.
 - **Why:** with the build info next to `tsconfig.json`, a deleted `dist` looked up to date and `tsc -b` failed with TS6305 until the info file was removed by hand.
