@@ -249,4 +249,40 @@ describe('job repository', () => {
     );
     expect(await readJob(db.pool, runId)).toMatchObject({ state: 'leased' });
   });
+  it('REQ-043: the api ends a parked or ready job with lease_version + 1, and never a leased one', async () => {
+    const parkedRun = await insertQueuedRun(db.pool, { workflowId: wf });
+    const parked = await claimLease();
+    await inTx((r) => r.jobs.park(parked));
+    const readyRun = await insertQueuedRun(db.pool, { workflowId: wf, runAtOffsetMs: 60_000 });
+    const before = {
+      parked: await readJob(db.pool, parkedRun),
+      ready: await readJob(db.pool, readyRun),
+    };
+    const ended = await uow.transaction(async (r) => {
+      await r.jobs.lockForUpdate(parkedRun);
+      const a = await r.jobs.endUnleased(parkedRun);
+      await r.jobs.lockForUpdate(readyRun);
+      return { ok: true, a, b: await r.jobs.endUnleased(readyRun) };
+    });
+    expect(ended).toMatchObject({ a: true, b: true });
+    expect(await readJob(db.pool, parkedRun)).toMatchObject({
+      state: 'done',
+      leaseVersion: before.parked.leaseVersion + 1,
+    });
+    expect(await readJob(db.pool, readyRun)).toMatchObject({
+      state: 'done',
+      leaseVersion: before.ready.leaseVersion + 1,
+    });
+    // A done job stays as it is, and so does a leased one: that run takes the flag path.
+    const leasedRun = await insertQueuedRun(db.pool, { workflowId: wf });
+    await claimLease();
+    const leasedBefore = await readJob(db.pool, leasedRun);
+    const again = await uow.transaction(async (r) => ({
+      ok: true,
+      done: await r.jobs.endUnleased(parkedRun),
+      leased: await r.jobs.endUnleased(leasedRun),
+    }));
+    expect(again).toMatchObject({ done: false, leased: false });
+    expect(await readJob(db.pool, leasedRun)).toEqual(leasedBefore);
+  });
 });

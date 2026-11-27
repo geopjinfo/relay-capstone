@@ -205,4 +205,31 @@ describe('run repository', () => {
     });
     expect(await readRun(db.pool, run.runId)).toMatchObject({ reclaimCount: 1 });
   });
+  it('REQ-059: requestCancel takes the job row lock itself, so it waits for a checkpoint to commit', async () => {
+    const def = await publishedWorkflow();
+    const run = newRun(def);
+    await trigger(run);
+    const worker = await db.pool.connect();
+    try {
+      await worker.query('BEGIN');
+      await worker.query('SELECT 1 FROM jobs WHERE run_id = $1 FOR UPDATE', [run.runId]);
+      let landed = false;
+      const cancel = uow
+        .transaction(async (r) => ({ ok: true, out: await r.runs.requestCancel(run.runId) }))
+        .then((x) => {
+          landed = true;
+          return x.out;
+        });
+      await new Promise((res) => setTimeout(res, 200));
+      const during = await worker.query<{ t: Date | null }>(
+        'SELECT cancel_requested_at AS t FROM runs WHERE id = $1',
+        [run.runId],
+      );
+      expect({ landed, flag: during.rows[0]?.t ?? null }).toEqual({ landed: false, flag: null });
+      await worker.query('COMMIT');
+      expect(await cancel).toBe('requested');
+    } finally {
+      worker.release();
+    }
+  });
 });

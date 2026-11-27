@@ -24,7 +24,10 @@ export interface LeaseService {
   claim(): Promise<Lease | null>;
   /** Throws LeaseLostError when another claim owns the run or the job was released. */
   heartbeat(lease: Lease): Promise<void>;
-  /** Hands the run back, due again after `delayMs`; used on drain and for poison runs. */
+  /**
+   * Hands the run back, due again after `delayMs`, on drain or stop. Keeps `jobs.last_error`:
+   * a release is not a successful checkpoint. Poison runs use their own release (T-WRK-11).
+   */
   release(lease: Lease, delayMs: number): Promise<void>;
 }
 
@@ -77,8 +80,8 @@ export function createLeaseService(
       });
     },
     async release(lease, delayMs) {
+      // No fence: release has the same lease guard, and the fence would clear last_error.
       await uow.transaction(async (repos) => {
-        await repos.jobs.fence(lease);
         await repos.jobs.release(lease, delayMs);
         return { ok: true };
       });

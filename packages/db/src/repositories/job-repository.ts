@@ -53,6 +53,12 @@ export interface JobRepository {
    * can write. False when the job isn't parked.
    */
   markReady(runId: string): Promise<boolean>;
+  /**
+   * Reject and cancel of a job no worker holds (`parked` or `ready`): `done` with
+   * `lease_version + 1`, after `lockForUpdate`. False for a leased or done job; a leased run
+   * takes the cancel flag path instead (SAD 9h).
+   */
+  endUnleased(runId: string): Promise<boolean>;
 }
 
 export function createJobRepository(db: Kysely<Database>): JobRepository {
@@ -191,6 +197,20 @@ export function createJobRepository(db: Kysely<Database>): JobRepository {
         })
         .where('run_id', '=', runId)
         .where('state', '=', 'parked')
+        .executeTakeFirst();
+      return Number(res.numUpdatedRows) === 1;
+    },
+
+    async endUnleased(runId) {
+      const res = await db
+        .updateTable('jobs')
+        .set({
+          state: 'done',
+          lease_version: sql<string>`lease_version + 1`,
+          updated_at: sql<Date>`now()`,
+        })
+        .where('run_id', '=', runId)
+        .where('state', 'in', ['parked', 'ready'])
         .executeTakeFirst();
       return Number(res.numUpdatedRows) === 1;
     },
