@@ -53,7 +53,7 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Against target:** met for the drill. With the product default of 6 attempts, a single call is exhausted with probability 0.3^6 = 0.073%, so 100% completion at `fail_rate: 0.3` is a probability, not a guarantee, and SAD section 2 now asks for at least 99.7% of sends at volume (D-182). Load scenario 3 (about 2,400 single-send runs) expects about 1.7 failed runs at the defaults. That measurement goes in E-003.
 - **Decision:** keep the defaults until load scenario 3 measures it.
 
-## E-008 Re-deadlock rate of an immediate versus a jittered deadlock retry
+## E-009 Re-deadlock rate of an immediate versus a jittered deadlock retry
 - **Question:** when `uow.transaction` retries a `40P01` right away, how often does the retry deadlock again with the same partner, and does a 10 to 50 ms pause bring that down (D-200, D-202)?
 - **Setup:** main 61c9395, `postgres:16-alpine` (Testcontainers), 4 vCPU Linux container with 6 busy-loop processes for CPU load. Each arm runs pairs of transactions through the real unit of work, on one pool. Each pair locks two `jobs` rows in crossed order, so every pair deadlocks once. One arm retries at once (`deadlockRetryDelayMs: () => 0`), the other with the default 10 to 50 ms. A re-deadlock is a pair where a second `40P01` surfaces or both sides get retried. `deadlock_timeout` is set on the test database.
 - **Command:** an uncommitted vitest file under `packages/db/test/integration/`, run with `DT=1s N=300 pnpm vitest run --project db:int <file>`. It isn't in the suite, since one 300-pair arm at 1 s takes about 5 minutes. To rerun, copy the REQ-065 crossed-lock test into a loop over the two arms and count as above.
