@@ -1,4 +1,4 @@
-import { ErrorBody, Run, RunParams } from '@relay/contract';
+import { ErrorBody, Run, RunList, RunListQuery, RunParams } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { RunController } from '../controllers/run-controller.js';
 import { sendResult } from './send-result.js';
@@ -8,6 +8,31 @@ const always = { 401: ErrorBody, 500: ErrorBody, 503: ErrorBody };
 /** Run reads (AC §3, REQ-022). Platform routes: behind the Bearer check. */
 export function runRoutes(controller: RunController): RouteRegistrar {
   return (app) => {
+    // Newest first, keyset paged (REQ-030, REQ-077, SAD 13.1.8).
+    app.get(
+      '/runs',
+      {
+        schema: {
+          tags: ['runs'],
+          description:
+            'Runs, newest first, keyset paged on (created_at, id). Follow next_cursor until it ' +
+            'is null; a cursor this api did not issue is a 400. Rows carry no input or snapshot.',
+          querystring: RunListQuery,
+          response: { 200: RunList, 400: ErrorBody, ...always },
+        },
+      },
+      async (req, reply) => {
+        const { workflowId, limit, cursor } = req.query;
+        return sendResult(
+          reply,
+          await controller.list({
+            limit,
+            ...(workflowId === undefined ? {} : { workflowId }),
+            ...(cursor === undefined ? {} : { cursor }),
+          }),
+        );
+      },
+    );
     app.get(
       '/runs/:runId',
       {
