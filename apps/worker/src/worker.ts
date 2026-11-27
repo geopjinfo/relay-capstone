@@ -1,4 +1,4 @@
-import { retryPolicy } from '@relay/engine';
+import { retryPolicy, type RetryPolicy } from '@relay/engine';
 import type { WorkerConfig } from './config.js';
 import type { Logger } from './observability/logger.js';
 import { startPollLoop } from './runner/poll-loop.js';
@@ -9,11 +9,22 @@ export interface WorkerDeps {
   readonly leases: LeaseService;
   readonly runHandler: RunHandler;
   readonly logger: Logger;
+  /** The step service's policy, so a poison release backs off with the same numbers (D-071). */
+  readonly retry: RetryPolicy;
 }
 
 export interface RunningWorker {
-  /** Stops claiming and waits for held runs to settle. Never ends the pool; main.ts does. */
+  /** Drains: stops claiming, waits up to WORKER_DRAIN_MS, releases the rest. Never ends the pool. */
   stop(): Promise<void>;
+}
+
+/** The one retry policy from HTTP_MAX_RETRIES, RETRY_BASE_MS and RETRY_CAP_MS (D-012, D-080). */
+export function workerRetryPolicy(config: WorkerConfig): RetryPolicy {
+  return retryPolicy({
+    httpMaxRetries: config.engine.maxAttempts - 1,
+    retryBaseMs: config.engine.retryBaseMs,
+    retryCapMs: config.engine.retryCapMs,
+  });
 }
 
 /** Starts the runner on already-built dependencies; main.ts and the test harness call it. */
@@ -22,11 +33,7 @@ export function startWorker(config: WorkerConfig, deps: WorkerDeps): RunningWork
     {
       pollMs: config.runner.pollMs,
       concurrency: config.runner.concurrency,
-      retry: retryPolicy({
-        httpMaxRetries: config.engine.maxAttempts - 1,
-        retryBaseMs: config.engine.retryBaseMs,
-        retryCapMs: config.engine.retryCapMs,
-      }),
+      retry: deps.retry,
     },
     deps,
   );
@@ -41,7 +48,7 @@ export function startWorker(config: WorkerConfig, deps: WorkerDeps): RunningWork
   let stopped: Promise<void> | undefined;
   return {
     stop: () => {
-      stopped ??= loop.stop().then(() => {
+      stopped ??= loop.stop(config.runner.drainMs).then(() => {
         deps.logger.info('worker stopped');
       });
       return stopped;

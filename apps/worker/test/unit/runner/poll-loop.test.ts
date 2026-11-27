@@ -2,7 +2,7 @@ import { CommitFailedError } from '@relay/db';
 import { LeaseLostError, retryPolicy, type Lease } from '@relay/engine';
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
-import { startPollLoop } from '../../../src/runner/poll-loop.js';
+import { DrainDeadlineError, startPollLoop } from '../../../src/runner/poll-loop.js';
 import type { LeaseService } from '../../../src/services/lease-service.js';
 
 const log = pino({ level: 'silent' });
@@ -270,6 +270,50 @@ describe('poll loop', () => {
   it('REQ-072: a long error message is cut so last_error stays readable', async () => {
     const { leases } = await failWith(new Error('y'.repeat(2_000)));
     expect(leases.poisoned[0]?.message).toHaveLength(500);
+  });
+
+  it('REQ-066: stop waits for a run that ends before the drain deadline and releases nothing', async () => {
+    const leases = fakeLeases([lease('run_quick')]);
+    let finished = false;
+    const loop = startPollLoop(
+      { pollMs: 5, concurrency: 1, retry },
+      {
+        leases,
+        logger: log,
+        runHandler: async (_l, ctx) => {
+          await tick(40);
+          finished = !ctx.signal.aborted;
+        },
+      },
+    );
+    await tick(10);
+    await loop.stop(1_000);
+    expect({ finished, released: leases.released }).toEqual({ finished: true, released: [] });
+  });
+
+  it('REQ-066: at the drain deadline a held run is aborted and its lease handed back due now', async () => {
+    const leases = fakeLeases([lease('run_slow')]);
+    const reasons: unknown[] = [];
+    const loop = startPollLoop(
+      { pollMs: 5, concurrency: 1, retry },
+      {
+        leases,
+        logger: log,
+        runHandler: (_l, ctx) =>
+          new Promise<void>((r) => {
+            ctx.signal.addEventListener('abort', () => {
+              reasons.push(ctx.signal.reason);
+              r();
+            });
+          }),
+      },
+    );
+    await tick(10);
+    const started = Date.now();
+    await loop.stop(50);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(45);
+    expect(reasons[0]).toBeInstanceOf(DrainDeadlineError);
+    expect(leases.released).toEqual(['run_slow']);
   });
 
   it('REQ-072: an HTTP client socket error outside a transaction is a poison run, not a database failure', async () => {
