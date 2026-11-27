@@ -1,0 +1,32 @@
+# syntax=docker/dockerfile:1
+# Build from the repo root: docker build -f apps/api/Dockerfile .
+# Base pinned by version and digest so every build starts from the same bytes (D-172).
+ARG NODE_IMAGE=node:22.23.5-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
+
+FROM ${NODE_IMAGE} AS build
+ENV CI=true
+RUN corepack enable
+WORKDIR /src
+COPY . .
+# extra_ca is optional: a build behind a TLS-intercepting proxy passes its CA as a build secret.
+RUN --mount=type=secret,id=extra_ca,required=false \
+    --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
+    if [ -f /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi; \
+    pnpm install --frozen-lockfile --filter @relay/api...
+RUN pnpm exec tsc -b apps/api
+RUN --mount=type=secret,id=extra_ca,required=false \
+    --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
+    if [ -f /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi; \
+    pnpm --filter @relay/api deploy --prod /out/apps/api
+
+FROM ${NODE_IMAGE}
+ENV NODE_ENV=production
+WORKDIR /relay/apps/api
+# Root owns the files, so the node user can read but never change them.
+COPY --from=build /out/apps/api ./
+USER node
+EXPOSE 8080
+# Liveness only; compose waits on /ready instead (SAD 13.1.6).
+HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:' + (process.env.RELAY_API_PORT ?? '8080') + '/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+CMD ["node", "dist/main.js"]
