@@ -1,0 +1,46 @@
+import type { Kysely } from 'kysely';
+import { createRepositories, createUnitOfWork, pingDatabase, type Database } from '@relay/db';
+import type { Catalog } from '@relay/engine';
+import type { ApiDeps } from './app.js';
+import { createOpsController } from './controllers/ops-controller.js';
+import { createWorkflowController } from './controllers/workflow-controller.js';
+import type { Logger } from './observability/logger.js';
+import { opsRoutes } from './routes/ops-routes.js';
+import { workflowRoutes } from './routes/workflow-routes.js';
+import { createReadinessService, type DrainState } from './services/readiness-service.js';
+import { createWorkflowService } from './services/workflow-service.js';
+
+/** /ready must answer well inside a probe's usual 1 to 5 s timeout. */
+export const READY_PING_TIMEOUT_MS = 1_000;
+
+export interface Wiring {
+  readonly db: Kysely<Database>;
+  readonly catalog: Catalog;
+  readonly logger: Logger;
+  readonly state: DrainState;
+}
+
+/**
+ * Services, controllers and routes over one data source. main.ts and the in-process test
+ * harness (D-018) both build the api through this, so tests run the production wiring.
+ */
+export function wireApi(w: Wiring): ApiDeps {
+  const uow = createUnitOfWork(w.db, createRepositories, {
+    onRollbackError: (err) => {
+      w.logger.warn({ err }, 'rollback failed');
+    },
+    onDeadlockRetry: (err) => {
+      w.logger.warn({ err }, 'deadlock, retrying the transaction once');
+    },
+  });
+  const readiness = createReadinessService({
+    state: w.state,
+    ping: () => pingDatabase(w.db, READY_PING_TIMEOUT_MS),
+  });
+  const workflows = createWorkflowService({ uow, catalog: w.catalog });
+  return {
+    logger: w.logger,
+    publicRoutes: [opsRoutes(createOpsController(readiness))],
+    platformRoutes: [workflowRoutes(createWorkflowController(workflows))],
+  };
+}
