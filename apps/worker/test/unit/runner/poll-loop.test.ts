@@ -22,7 +22,7 @@ interface FakeLeases extends LeaseService {
 function fakeLeases(queue: (Lease | Error)[]): FakeLeases {
   const released: string[] = [];
   const fake: FakeLeases = {
-    settings: { owner: 'w', leaseMs: 1_000, heartbeatMs: 1_000 },
+    settings: { owner: 'w', leaseMs: 1_000, heartbeatMs: 1_000, maxReclaims: 10 },
     claims: 0,
     released,
     claim: () => {
