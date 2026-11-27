@@ -11,6 +11,7 @@ import { createTestDatabase, type TestDatabase } from '../../../../test/harness/
 const FINISHED_RUNS = 10_000;
 const STEPS_PER_FINISHED_RUN = 5;
 const TRACE_STEPS = 50;
+const PENDING_APPROVALS = 20;
 const CLAIM_BUDGET_MS = 10;
 const SEED_TIMEOUT_MS = 60_000;
 
@@ -129,8 +130,8 @@ async function seed(): Promise<void> {
     `INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, trace_id,
                        started_at)
      SELECT 'run_wait_' || g, w.id, w.definition, 'waiting_approval', 'manual', md5('w' || g),
-            now() FROM generate_series(1, 20) g, workflows w WHERE w.id = $1`,
-    [wf],
+            now() FROM generate_series(1, $2) g, workflows w WHERE w.id = $1`,
+    [wf, PENDING_APPROVALS],
   );
   await db.pool.query(
     `INSERT INTO jobs (run_id, state, lease_version) SELECT id, 'parked', 1 FROM runs
@@ -235,5 +236,19 @@ describe('query plans at 10,000 finished runs', () => {
     const found = plans.flatMap((p) => scans(p.Plan));
     expect(found.filter((s) => s.node === 'Seq Scan')).toEqual([]);
     expect(indexNames(found)).toEqual(expect.arrayContaining(['runs_pkey', 'steps_run_seq_key']));
+  });
+
+  it('REQ-088: the pending-approvals list reads approvals through its partial index', async () => {
+    const queries = await capture(async (repos) => {
+      const pending = await repos.approvals.list('pending');
+      expect(pending).toHaveLength(PENDING_APPROVALS);
+    });
+    expect(queries).toHaveLength(1);
+
+    const [query] = queries;
+    if (query === undefined) throw new Error('list sent no statement');
+    const found = scans((await explain(query)).Plan);
+    expect(found.filter((s) => s.node === 'Seq Scan')).toEqual([]);
+    expect(indexNames(found)).toEqual(expect.arrayContaining(['approvals_pending_idx']));
   });
 });
