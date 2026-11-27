@@ -1942,7 +1942,7 @@ Versions were approved by George on 2026-11-26 (D-040) and are pinned exactly on
 |---|---|---|---|
 | actions/checkout | v4 | Checkout | in use |
 | pnpm/action-setup | v4 | pnpm from `packageManager` | in use |
-| actions/setup-node | v4 | Node 22, pnpm cache | in use |
+| actions/setup-node | v4 | Node from `.node-version`, pnpm cache | in use |
 | gitleaks/gitleaks-action | v2 | Secret scan | in use |
 | Service image postgres | 16 | DB for tests | in use; proposal: exact `16.x` tag |
 
