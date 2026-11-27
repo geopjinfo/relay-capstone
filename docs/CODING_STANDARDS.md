@@ -467,8 +467,8 @@ Beyond the table (design in [SAD.md section 13, test strategy](architecture/SAD.
 - **Test data.** Integration files get their own clone of a migrated template database from `test/harness/test-db.ts`. Build rows with `test/harness/builders.ts` and state only the fields the test cares about. Every `run_` id is a fresh UUID. Unit tests use the fake `Clock`; integration tests assert order, never wall time.
 - **Crash harness.** `test/harness/crash-after-call-worker.ts` is the only code that kills a worker mid-step. It lives under `test/`, isn't built into any image, and nothing in config selects it.
 - **Contract tests.** Responses of the fixed routes parse with the contract schemas; the committed `openapi.json` must match the generated one.
-- **Property tests** (if `fast-check` is approved). One `fc.assert` per property, titled with its REQ id. Keep the generator next to the test, and record a failing seed in the test file when one is found.
-- **Coverage** (if `@vitest/coverage-v8` is approved). A threshold on `packages/engine` only; other packages report and don't gate.
+- **Coverage** (D-083). `pnpm coverage:engine` holds `packages/engine/src` at 90% lines and branches, and `pnpm ci:local` runs it; other packages report and don't gate.
+- **Property tests** (D-083). Engine invariants get a `fast-check` property in `test/unit/property/`: one `fc.assert` per property, titled with its REQ id, generator next to the test, and a failing seed recorded as a fixed case when one is found. Take the oracle from the spec (a D-entry, the contract), not from the code under test. Before trusting a new property, break the code it guards and see the property itself fail, not only the example tests.
 - **Accessibility** (if the axe package is approved). Each page's component test runs one axe check on its data state.
 
 ## 14. Comments, formatting, lint

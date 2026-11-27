@@ -307,7 +307,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     lease: Lease,
     ctx: RunHandlerContext,
   ): Promise<Checkpointed | null> {
-    // A plain read first, so the common case costs no fence; the checkpoint reads it again.
+    // A plain read is enough: nothing clears the flag, and only this worker ends a leased run.
     const read = await uow.transaction(async (repos) => ({
       ok: true,
       requested: await repos.runs.cancelRequested(lease),

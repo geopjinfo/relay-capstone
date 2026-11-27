@@ -25,9 +25,47 @@ export interface StepError {
   readonly body?: unknown;
 }
 
+export interface TokenUsage {
+  readonly prompt: number;
+  readonly completion: number;
+}
+
+/** One model call inside an `ai` attempt: call 1 is the first, call 2 the repair (D-007, D-085). */
+export interface AiCallRecord {
+  readonly kind: 'ai_call';
+  readonly call: 1 | 2;
+  readonly promptVersion: string;
+  readonly modelRequested: string;
+  readonly modelReturned: string;
+  /** Exactly what was sent, wrapper and resolved prompt included; personal data (SAD section 7). */
+  readonly messages: readonly { readonly role: string; readonly content: string }[];
+  readonly rawText: string;
+  /** Empty when the reply parsed and matched output_schema. */
+  readonly validationErrors: readonly string[];
+  readonly tokens: TokenUsage;
+  readonly finishReason: string;
+  readonly meta?: Readonly<Record<string, string>>;
+}
+
+/** Per-attempt detail stored in steps.attempts; HTTP records join this union when the worker records them. */
+export type AttemptRecord = AiCallRecord;
+
 export type StepResult =
-  | { readonly kind: 'succeeded'; readonly output: unknown; readonly next: string | null }
+  | {
+      readonly kind: 'succeeded';
+      readonly output: unknown;
+      readonly next: string | null;
+      readonly tokens?: TokenUsage;
+      readonly attempts?: readonly AttemptRecord[];
+    }
   // A duration, not a time: the checkpoint computes resume_at from the database clock (SAD 9f).
   | { readonly kind: 'wait_until'; readonly delayMs: number }
   | { readonly kind: 'wait_approval'; readonly message: string }
-  | { readonly kind: 'failed'; readonly error: StepError; readonly class: ErrorClass };
+  | {
+      readonly kind: 'failed';
+      readonly error: StepError;
+      readonly class: ErrorClass;
+      /** Tokens spent before the failure still count toward the run total (REQ-014). */
+      readonly tokens?: TokenUsage;
+      readonly attempts?: readonly AttemptRecord[];
+    };

@@ -12,3 +12,26 @@ export function asArray(value: unknown): unknown[] {
   const items: unknown[] = value;
   return items;
 }
+
+/** One parsed JSON value per non-empty line of a pack .jsonl file. */
+export function readPackLines(name: 'sample_payloads.jsonl'): unknown[] {
+  const url = new URL(`../../../../pack/data/${name}`, import.meta.url);
+  return readFileSync(url, 'utf8')
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .map((line): unknown => JSON.parse(line));
+}
+
+/** The repo's .env.example as key/value pairs, comments and blank lines left out. */
+export function readEnvExample(): Map<string, string> {
+  const url = new URL('../../../../.env.example', import.meta.url);
+  const pairs = readFileSync(url, 'utf8')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '' && !line.startsWith('#') && line.includes('='))
+    .map((line): [string, string] => [
+      line.slice(0, line.indexOf('=')),
+      line.slice(line.indexOf('=') + 1),
+    ]);
+  return new Map(pairs);
+}

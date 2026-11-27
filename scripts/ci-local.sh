@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The merge gate while the repo has no remote (D-041). Runs the steps of ci.yml's
-# check job on a clean checkout of HEAD. ci.yml's gitleaks job isn't run here.
+# check job on a clean checkout of HEAD, plus the engine coverage floor (D-083), which
+# ci.yml doesn't run yet. ci.yml's gitleaks job isn't run here.
 # Usage: scripts/ci-local.sh [base-branch]   (default base: main)
 set -euo pipefail
 repo=$(git rev-parse --show-toplevel)
@@ -45,6 +46,8 @@ for s in lint typecheck test; do
 done
 
 run "req:coverage" node scripts/req-coverage.mjs
+# The engine coverage floor (D-083); the include path is relative to the engine project root.
+if has_script "coverage:engine"; then run "coverage:engine" pnpm run --silent coverage:engine; fi
 run "hygiene-check --all" bash scripts/hygiene-check.sh --all
 run "verify:pack" python3 pack/scripts/validate_pack.py
 
