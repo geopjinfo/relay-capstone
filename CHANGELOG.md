@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-26 -->
+<!-- doc: vetted 2026-11-27 -->
 # Changelog
 
 All notable changes are listed here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [SemVer](https://semver.org/).

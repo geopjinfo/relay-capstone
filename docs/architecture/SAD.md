@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-26 -->
+<!-- doc: vetted 2026-11-27 -->
 # Relay software architecture
 
 This is how Relay will be built: the processes, the modules inside them, the tables, the crash windows and why each one is safe. **Nothing here is built yet.** The repo has docs, scripts, a PR template and empty `src` folders under `apps/*` and `packages/*`. Read every "does" below as "will do". Code sketches are planned interfaces, not copies of real files.
@@ -1739,27 +1739,30 @@ The contract fixes routes, the definition shape and the error shape, and leaves 
 
 **Errors.** Always the contract shape, `{"error": {"message", "code"}}`. We don't adopt RFC 9457 `application/problem+json`, because it conflicts with that shape. Publish validation may add an optional `error.details` array, so every problem in a definition comes back at once (the contract allows extra fields); `error.code` stays the first problem's code, so smoke [3] and REQ-003 still see a distinct code.
 
-**Error catalogue.** Generated from `apps/api/src/controllers/error-map.ts` into the OpenAPI description at `/docs` ([D-135](../../DECISIONS.md)); a contract test checks that every code in the contract's union has a status and a row (REQ-085). The code is the source; this table keeps the owners and the codes not built yet. "Proposed name" marks codes no doc has named yet.
+**Error catalogue.** Generated from `apps/api/src/controllers/error-map.ts` into the OpenAPI description at `/docs` ([D-135](../../DECISIONS.md)); a contract test checks that every code in the contract's union has a status and a row (REQ-085). The code is the source; this table adds each code's owner, and lists the codes not built yet (`forbidden_route`, `rate_limited`, `queue_full`). "Proposed name" marks codes no doc has named yet.
 
 | `error.code` | Status | Owner | Note |
 |---|---|---|---|
 | `unauthorized` | 401 | REQ-025 | Missing or wrong Bearer token |
 | `forbidden_route` (add-on) | 403 | REQ-136 | The run-scoped MCP token used on a route outside its four |
-| Webhook secret missing, wrong (proposed names `webhook_secret_missing`, `webhook_secret_invalid`) | 401, 403 | REQ-005 | 401 vs 403 open (section 17) |
+| `webhook_secret_missing`, `webhook_secret_invalid` | 401, 403 | REQ-005 | Missing or empty header 401, wrong secret 403 (D-094) |
 | `not_found` | 404 | REQ-024 | Unknown workflow, run or approval id |
 | `invalid_node_type` | 422 | REQ-003 | D-051 |
 | The other publish codes: `missing_required_param`, `unknown_param`, `invalid_param_type`, `invalid_enum_value`, `invalid_edge`, `duplicate_node_id`, `dangling_reference`, `dangling_entry`, `invalid_trigger_type`, `missing_trigger_config`, `unknown_trigger_config`, `invalid_cron` | 422 | REQ-003 | D-051, all listed in `error.details` |
 | `invalid_output_schema` | 422 | REQ-003 | D-054 |
-| Unknown key in a strict body (proposed name `invalid_request`) | 400 | REQ-071 | |
-| Body over the limit (proposed name `payload_too_large`) | 413 | REQ-071 | |
-| `limit` over the maximum (proposed name `invalid_request`) | 400 | REQ-077 | |
-| `workflow_not_published` | 409 (lean) or 400 | REQ-002 | Open (section 17) |
+| `invalid_request` | 400 | REQ-071 | Unknown key in a strict body, bad params or query, a NUL (D-093) |
+| `payload_too_large` | 413 | REQ-071 | Body over 1 MiB |
+| `unsupported_media_type` | 415 | REQ-071 | A body that isn't `application/json` |
+| `limit` over the maximum (`invalid_request`) | 400 | REQ-077 | |
+| `workflow_not_published` | 409 | REQ-002 | Trigger of a draft (D-094) |
+| `workflow_already_exists` | 409 | REQ-002 | Create with a taken id (D-093) |
+| `workflow_changed` | 409 | REQ-002 | An edit landed during publish or trigger; retry (D-093, D-094) |
 | `approval_already_decided` | 409 | REQ-016 | |
 | `run_already_terminal` | 409 | REQ-043 | |
 | Rate limited (proposed name `rate_limited`) | 429 | Section 11 | Only if the `/hooks` limit is adopted |
 | `database_unavailable` | 503 | REQ-069 | Postgres down or paused (client timeout), or the pool exhausted |
-| `draining` (proposed name) | 503 | REQ-073 | `/ready` once the api has started its graceful shutdown |
-| `database_busy` (proposed name) | 503 | REQ-074 | `lock_timeout` on `lockForUpdate`; `Retry-After: 1` |
+| `draining` | 503 | REQ-073 | `/ready` once the api has started its graceful shutdown |
+| `database_busy` | 503 | REQ-074 | `lock_timeout` on `lockForUpdate`; `Retry-After: 1` |
 | `queue_full` (proposed name) | 503 | 13.1.4 | Designed, deferred |
 | `internal_error` | 500 | REQ-024 | Anything unexpected, logged once |
 

@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-26 -->
+<!-- doc: vetted 2026-11-27 -->
 # Relay
 
 Relay is a durable workflow engine with AI decision nodes. You define a workflow as typed nodes, start it from a webhook or the API, and a worker runs it step by step. Every step is saved, so a killed worker resumes without repeating side effects. AI steps must return schema-valid JSON, and sensitive actions wait for a human approval that the engine enforces.
@@ -40,7 +40,7 @@ The fixed routes come from the provided contract, [API_CONTRACT.md](pack/docs/AP
 
 - Auth: `Authorization: Bearer <demo-token>` on every route except the webhook. Webhooks use `X-Relay-Secret`.
 - Errors: always `{"error": {"message", "code"}}`. The code catalogue is generated from `error-map.ts` into `/docs`, with owners in [SAD.md 13.1.8](docs/architecture/SAD.md#1318-api-conventions-and-compatibility).
-- Docs: Swagger UI at [`/docs`](http://localhost:8080/docs) and the OpenAPI JSON at `/docs/json`, generated from the route schemas and served without auth (REQ-047). The committed snapshot is [`apps/api/openapi.json`](apps/api/openapi.json); after a route change, run `pnpm openapi:update` and commit the diff (REQ-085). Every response carries `x-request-id`; send your own to correlate logs (REQ-050).
+- Docs: Swagger UI at [`/docs`](http://localhost:8080/docs) and the OpenAPI JSON at `/docs/json`, generated from the route schemas and served without auth (REQ-047). The committed snapshot is [`apps/api/openapi.json`](apps/api/openapi.json); after a route change, run `pnpm openapi:update` (it needs Docker for the test database, and a POSIX shell) and commit the diff (REQ-085). Every response carries `x-request-id`; send your own to correlate logs (REQ-050).
 
 ## Architecture
 

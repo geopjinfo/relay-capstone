@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { format, resolveConfig } from 'prettier';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -14,7 +15,7 @@ import {
   WorkflowDefinition,
   WorkflowList,
 } from '@relay/contract';
-import { ERROR_STATUS } from '../../src/controllers/error-map.js';
+import { ERROR_DESCRIPTIONS, ERROR_STATUS } from '../../src/controllers/error-map.js';
 import { AUTH, seedsJson, startApi, type ApiHarness } from '../support/api-harness.js';
 import { pauseAtApproval } from '../support/pause.js';
 
@@ -55,18 +56,45 @@ async function expenseRun(amount: number): Promise<string> {
 
 async function openApiText(): Promise<string> {
   const doc = JSON.stringify(h.app.swagger());
-  const options = await resolveConfig(SNAPSHOT.pathname);
+  // A file path, not a URL path, so a checkout under a path with spaces finds the config too.
+  const options = await resolveConfig(fileURLToPath(SNAPSHOT), { editorconfig: true });
+  if (options === null) throw new Error('no Prettier config found for openapi.json');
   return format(doc, { ...options, parser: 'json' });
 }
 
 describe('contract', () => {
   it('REQ-085: the committed openapi.json matches the generated document', async () => {
     const generated = await openApiText();
-    if (process.env['UPDATE_OPENAPI'] === '1') writeFileSync(SNAPSHOT, generated);
+    if (process.env['UPDATE_OPENAPI'] === '1') {
+      // Update mode would make this test always pass, so CI may never run it.
+      expect(process.env['CI'], 'UPDATE_OPENAPI is for a local run only').toBeUndefined();
+      writeFileSync(SNAPSHOT, generated);
+    }
     expect(existsSync(SNAPSHOT), 'run pnpm openapi:update').toBe(true);
     expect(generated, 'routes changed: run pnpm openapi:update and commit openapi.json').toBe(
       readFileSync(SNAPSHOT, 'utf8'),
     );
+  });
+
+  it('REQ-085: the document lists every fixed route from the contract', () => {
+    // pack/docs/API_CONTRACT.md "Fixed routes", plus cancel (its own section).
+    const fixed = [
+      ['get', '/workflows'],
+      ['post', '/workflows'],
+      ['post', '/workflows/{workflowId}/publish'],
+      ['post', '/workflows/{workflowId}/trigger'],
+      ['post', '/hooks/{workflowId}'],
+      ['get', '/runs/{runId}'],
+      ['get', '/approvals'],
+      ['post', '/approvals/{approvalId}/approve'],
+      ['post', '/runs/{runId}/cancel'],
+    ] as const;
+    const { paths } = z
+      .object({ paths: z.record(z.string(), z.record(z.string(), z.unknown())) })
+      .parse(h.app.swagger());
+    for (const [method, path] of fixed) {
+      expect(paths[path]?.[method], `${method} ${path}`).toBeDefined();
+    }
   });
 
   it('REQ-085: every error code has a status in error-map.ts and a row in the catalogue', () => {
@@ -74,8 +102,12 @@ describe('contract', () => {
       .object({ info: z.object({ description: z.string() }) })
       .parse(h.app.swagger()).info.description;
     for (const code of API_ERROR_CODES) {
-      expect(description, code).toContain(`| \`${code}\` | ${String(ERROR_STATUS[code])} |`);
+      expect(ERROR_DESCRIPTIONS[code], code).not.toBe('');
+      expect(description, code).toContain(
+        `| \`${code}\` | ${String(ERROR_STATUS[code])} | ${ERROR_DESCRIPTIONS[code]} |`,
+      );
     }
+    expect(description.match(/^\| `[a-z_]+` \| \d{3} \|/gm)).toHaveLength(API_ERROR_CODES.length);
     expect(Object.keys(ERROR_STATUS).sort()).toEqual([...API_ERROR_CODES].sort());
   });
 
@@ -91,7 +123,7 @@ describe('contract', () => {
         def.trigger.secret === undefined
           ? def
           : { ...def, trigger: { ...def.trigger, secret: '[Redacted]' } };
-      expect(read.definition).toEqual(expected);
+      expect(read.definition).toStrictEqual(expected);
     }
   });
 
@@ -114,7 +146,9 @@ describe('contract', () => {
         },
       ],
     };
-    parsed(Workflow, await call('POST', '/workflows', JSON.stringify(def)));
+    const created = await call('POST', '/workflows', JSON.stringify(def));
+    expect(created.statusCode).toBe(201);
+    parsed(Workflow, created);
     parsed(Workflow, await call('POST', `/workflows/${def.id}/publish`));
     const run = parsed(
       TriggerResponse,
@@ -134,9 +168,17 @@ describe('contract', () => {
     });
     expect(wrong.statusCode).toBe(403);
     ErrorBody.parse(JSON.parse(wrong.body));
+    const none = await call('POST', '/hooks/wf_expense_approval', '{}', {
+      'content-type': 'application/json',
+    });
+    expect(none.statusCode).toBe(401);
+    ErrorBody.parse(JSON.parse(none.body));
     // [5] approvals: list, approve
     const runId = await expenseRun(250);
     await pauseAtApproval(h.db, runId, { approvalId: 'apr_contract_1' });
+    // A trace with a step row, so the strict Step schema checks a real step.
+    const paused = parsed(Run, await call('GET', `/runs/${runId}`));
+    expect(paused.steps.length).toBeGreaterThan(0);
     const pending = parsed(ApprovalList, await call('GET', '/approvals?status=pending'));
     expect(pending.map((a) => a.id)).toContain('apr_contract_1');
     parsed(DecisionResponse, await call('POST', '/approvals/apr_contract_1/approve'));
@@ -172,8 +214,9 @@ describe('contract', () => {
       '/approvals/apr_contract_3/reject',
       `/runs/${c}/cancel`,
     ]) {
-      // `call` sends Content-Type: application/json on a POST, here with no body at all.
-      const res = await call('POST', url);
+      // `call` sends Content-Type: application/json on a POST, here with an empty body.
+      // smoke_test.py's urllib sends Content-Length: 0 on a bodyless POST.
+      const res = await call('POST', url, undefined, { 'content-length': '0' });
       expect(res.statusCode, `${url}: ${res.body}`).toBeGreaterThanOrEqual(200);
       expect(res.statusCode, `${url}: ${res.body}`).toBeLessThan(300);
     }
