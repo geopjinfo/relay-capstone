@@ -76,7 +76,8 @@ const STEP_NEXT: ReadonlyMap<StepStatus | null, ReadonlySet<StepStatus>> = new M
   [null, new Set(['dispatching', 'waiting', 'retry_wait', 'succeeded', 'failed'])],
   ['dispatching', new Set(['succeeded', 'failed', 'retry_wait', 'cancelled'])],
   ['retry_wait', new Set(['dispatching', 'succeeded', 'failed', 'retry_wait', 'cancelled'])],
-  ['waiting', new Set(['succeeded', 'cancelled'])],
+  // failed: the run fails with this row open (reclaim cap, snapshot mismatch), SAD 9g and section 10.
+  ['waiting', new Set(['succeeded', 'cancelled', 'failed'])],
 ]);
 
 const RUN_NEXT: ReadonlySet<string> = new Set(

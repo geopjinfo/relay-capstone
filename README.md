@@ -129,7 +129,7 @@ stateDiagram-v2
   waiting_approval --> running: approve (api enqueues, worker resumes)
   waiting_approval --> cancelled: reject or cancel (api)
   running --> succeeded: last node done
-  running --> failed: step failed, retries out, gate refused, cap hit
+  running --> failed: step failed, retries out, gate refused, cap hit, reclaim cap, snapshot mismatch
   running --> cancelled: cancel seen between steps (worker)
   running --> cancelled: cancel during a delay or retry wait (api)
   succeeded --> [*]

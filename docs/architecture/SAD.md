@@ -762,7 +762,7 @@ During a `delay` or a retry wait the run stays `running`; the job is `ready` wit
 | (new row) | `dispatching` (side effect), `waiting` (delay, approval), `retry_wait` (pure step whose first attempt failed transiently), `succeeded`, `failed` | worker |
 | `dispatching` | `succeeded`, `failed`, `retry_wait`, `cancelled` | worker only. The api never closes a `dispatching` row: a cancel with one open takes the flag path and the worker re-sends first (9h), and a reject can't meet one, because a `waiting_approval` run's open row is `waiting` |
 | `retry_wait` | `dispatching` (side effect), or `succeeded`, `failed`, `retry_wait` (pure step), or `cancelled` | worker; the api on a direct cancel |
-| `waiting` | `succeeded` (resume), `cancelled` | worker on resume; the api on reject or cancel |
+| `waiting` | `succeeded` (resume), `cancelled`, `failed` (the run fails while the row is open: reclaim cap, snapshot mismatch) | worker on resume; the api on reject or cancel |
 
 `succeeded`, `failed` and `cancelled` are final. **When `attempt` goes up:** in the checkpoint that starts an attempt, so the `dispatching` checkpoint for a side effect and the result checkpoint for a pure step. The first attempt is 1. A reclaim re-send of an existing `dispatching` row is the same attempt: `attempt` stays, and the attempt record gets `replayed: true` when the receiver says so (9c). So crashes don't use up `maxAttempts`; only failed attempts do.
 

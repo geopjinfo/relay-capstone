@@ -77,12 +77,12 @@ describe('run state machine', () => {
     );
   });
 
-  it('REQ-020: the SAD section 8 diagram is generated from the table', () => {
-    const sad = readFileSync(
-      new URL('../../../../../docs/architecture/SAD.md', import.meta.url),
-      'utf8',
-    );
-    const section = sad.slice(sad.indexOf('## 8. Run state machine'));
+  it.each([
+    ['docs/architecture/SAD.md', '## 8. Run state machine'],
+    ['README.md', '```mermaid\nstateDiagram-v2'],
+  ])('REQ-020: the run diagram in %s is the one generated from the table', (file, anchor) => {
+    const doc = readFileSync(new URL(`../../../../../${file}`, import.meta.url), 'utf8');
+    const section = doc.slice(doc.indexOf(anchor));
     const block = /```mermaid\n([\s\S]*?)```/.exec(section)?.[1];
     expect(block).toBe(runStateDiagram());
   });
@@ -109,13 +109,14 @@ describe('step state machine', () => {
     expect(canTransitionStep('retry_wait', 'dispatching')).toBe(true);
     expect(canTransitionStep('retry_wait', 'retry_wait')).toBe(true);
     expect(canTransitionStep('waiting', 'succeeded')).toBe(true);
-    expect(canTransitionStep('waiting', 'failed')).toBe(false);
+    expect(canTransitionStep('waiting', 'failed')).toBe(true);
+    expect(canTransitionStep('waiting', 'dispatching')).toBe(false);
     for (const final of ['succeeded', 'failed', 'cancelled'] as const) {
       for (const to of STEP_STATUSES) expect(canTransitionStep(final, to)).toBe(false);
     }
   });
 
-  it('throws illegal_transition on a refused step transition', () => {
+  it('REQ-020: throws illegal_transition on a refused step transition', () => {
     expect(() => {
       assertStepTransition('succeeded', 'dispatching');
     }).toThrow(
