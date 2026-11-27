@@ -1,5 +1,11 @@
 import { sql, type Kysely } from 'kysely';
-import { createRepositories, createUnitOfWork, type Database, type Repositories } from '@relay/db';
+import {
+  createRepositories,
+  createUnitOfWork,
+  type Database,
+  type Repositories,
+  type StepWrite,
+} from '@relay/db';
 import type { Lease } from '@relay/engine';
 
 /**
@@ -34,6 +40,13 @@ export function worker(db: Kysely<Database>) {
       }
       return lease;
     },
+
+    /** Any step row, counted, then the lease released due now: for trace reads. */
+    step: (lease: Lease, step: StepWrite, addTokens = 0) =>
+      checkpoint(lease, async (r) => {
+        await r.steps.write(lease, step);
+        await r.runs.advance(lease, { countStep: true, currentNodeId: step.nodeId, addTokens });
+      }),
 
     /** The approval pause (SAD 9d): waiting gate step, pending approval, parked job. */
     pause: (lease: Lease, approvalId: string, nodeId = 'finance_gate', stepSeq = 1) =>
