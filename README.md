@@ -16,7 +16,7 @@ set -a; . ./.env; set +a          # export RELAY_DEMO_TOKEN for the next command
 pnpm verify:smoke                 # the pack's smoke test against the api on 8080
 ```
 
-Until setup exists, `docker compose up -d` starts Postgres, the mock world and the mock LLM only. The api and worker services come with the scaffolding. The api image will run with `NODE_ENV=production`, which refuses `RELAY_DEMO_TOKEN=change-me`, so set a strong token in `.env` first (`openssl rand -base64 32`).
+`docker compose up -d --build --wait` starts Postgres, the mock world, the mock LLM, a one-shot `migrate` step (migrations and seeds), the api on `127.0.0.1:8080` and the worker, all offline on the mock LLM. The api image runs with `NODE_ENV=production`, which refuses `RELAY_DEMO_TOKEN=change-me`, so set a strong token in `.env` first (`openssl rand -base64 32`); compose reads it from there.
 
 Then open the console at `http://localhost:8080/console/` (planned; the serving option is still open).
 

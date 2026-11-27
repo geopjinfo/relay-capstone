@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ConfigError, loadWorkerConfig, WORKER_ENV_SCHEMA } from '../../src/config.js';
+import {
+  ConfigError,
+  loadWorkerConfig,
+  MIGRATE_ENV_SCHEMA,
+  WORKER_ENV_SCHEMA,
+} from '../../src/config.js';
 
 const BASE = {
   DATABASE_URL: 'postgres://relay:relay@localhost:5432/relay',
@@ -81,5 +86,21 @@ describe('worker config', () => {
     const keys = new Set([...example.matchAll(/^#? ?([A-Z][A-Z0-9_]*)=/gm)].map((m) => m[1]));
     const missing = Object.keys(WORKER_ENV_SCHEMA.shape).filter((k) => !keys.has(k));
     expect(missing).toEqual([]);
+  });
+
+  it('D-016: WORKER_LOOPBACK_TARGET is off by default and parses host:port when set', () => {
+    expect(loadWorkerConfig(BASE).loopbackTarget).toBeNull();
+    expect(
+      loadWorkerConfig({ ...BASE, WORKER_LOOPBACK_TARGET: 'mock-world:9210' }).loopbackTarget,
+    ).toEqual({ host: 'mock-world', port: 9210 });
+    for (const bad of ['mock-world', 'mock-world:0', 'mock-world:70000', 'http://x:1', ':9210'])
+      expect(errorFor({ ...BASE, WORKER_LOOPBACK_TARGET: bad }).variables, bad).toEqual([
+        'WORKER_LOOPBACK_TARGET',
+      ]);
+  });
+
+  it('REQ-067: the migrate step reads only DATABASE_URL', () => {
+    expect(Object.keys(MIGRATE_ENV_SCHEMA.shape)).toEqual(['DATABASE_URL']);
+    expect(MIGRATE_ENV_SCHEMA.safeParse({ DATABASE_URL: 'mysql://x/y' }).success).toBe(false);
   });
 });
