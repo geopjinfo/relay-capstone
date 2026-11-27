@@ -632,7 +632,7 @@ erDiagram
 | `ai_tokens_used` | int default 0 | Run total (REQ-014) |
 | `error` | jsonb null | `{code, message, node_id?}` |
 | `cancel_requested_at` | timestamptz null | **Added**: cooperative cancel of a run a worker is holding (AC §5). The worker reads it at the next fence (9h) |
-| `reclaim_count` | int default 0 | **Added** (proposal, section 17): claims that took an expired lease, plus releases after an unexpected runner error (poison-run rule, 9g). Over 10 ends the run `failed` with `max_reclaims_exceeded` (9g) |
+| `reclaim_count` | int default 0 | **Added** (D-082): claims that took an expired lease, plus releases after an unexpected runner error (poison-run rule, 9g). Over 10 ends the run `failed` with `max_reclaims_exceeded` (9g) |
 | `trace_id`, `trace_parent` | text null | **Added**: the trigger's trace id, logged on every line of the run, and its `traceparent`, which the worker's spans link to (section 12, 13.1.1) |
 | `created_at`, `started_at`, `finished_at` | timestamptz | `created_at` **added** for ordering run history and for queued runs that haven't started; the other two are the pack's |
 
@@ -825,7 +825,7 @@ RETURNING j.run_id, j.lease_version, next.reclaimed;
 --  WHERE id = $run_id RETURNING reclaim_count;
 ```
 
-`claimNext` is one transaction in `JobRepository`. The claim takes only due jobs (`run_at <= now()`) whose run isn't terminal, and an expired lease counts as claimable, so recovery is the normal claim (crash-only design). The run filter is `NOT IN` the terminal statuses rather than `IN ('queued', 'running')`, because an approved run is still `waiting_approval` when its job goes `ready`; the claim is what moves it to `running`. The job state and due time do the real filtering: a `parked` or `done` job is never claimed. The `SELECT` locks only the job row; the `runs` join is a plain read. The same transaction then updates the run: status `running`, and, when `reclaimed` is true, `reclaim_count + 1` with the reclaim cap applied (9g). Lock order stays jobs, then runs. All times come from the database clock (`now()`), never the worker's.
+`claimNext` is one transaction in `JobRepository`. The claim takes only due jobs (`run_at <= now()`) whose run isn't terminal, and an expired lease counts as claimable, so recovery is the normal claim (crash-only design). The run filter is `NOT IN` the terminal statuses rather than `IN ('queued', 'running')`, because an approved run is still `waiting_approval` when its job goes `ready`; the claim is what moves it to `running`. The job state and due time do the real filtering: a `parked` or `done` job is never claimed. The `SELECT` locks only the job row; the `runs` join is a plain read. The same transaction then updates the run: status `running`, and, when `reclaimed` is true, `reclaim_count + 1`; then, on every claim whether or not it bumped, the reclaim cap is applied to the current count (9g), because a poison release bumps the count itself and the next claim of that `ready` job is not a reclaim. Lock order stays jobs, then runs. All times come from the database clock (`now()`), never the worker's.
 
 ```mermaid
 sequenceDiagram
@@ -1001,14 +1001,14 @@ Before every new `step_seq`: if `steps_executed >= limits.max_steps`, the run en
 Two more caps, both decided in D-082:
 
 - **Engine-wide ceiling.** The effective cap is `min(limits.max_steps, ceiling)`, so a definition with a huge `max_steps` can't run unbounded. Same error code; the message names the ceiling instead of `limits.max_steps` when the ceiling is the one that bit. `ENGINE_MAX_STEPS_CEILING` is 1000, far above every seed's cap (the largest is 50). The planner takes it as `PlanInput.stepCeiling`.
-- **Reclaim cap.** A claim that takes an expired lease bumps `runs.reclaim_count` in the claim transaction. Over 10, that transaction ends the run `failed` with `max_reclaims_exceeded` (open step row `failed`, job `done`) instead of running it, so a run that crashes its worker every time stops crashing workers. The kill -9 drill reclaims once or twice, far below 10. The engine's `reclaimCapExceeded(reclaim_count, MAX_RECLAIMS)` is the check, `maxReclaimsError` builds `runs.error` with the last error appended, and `reclaimBackoffMs` gives the poison-release delay below.
+- **Reclaim cap.** A claim that takes an expired lease bumps `runs.reclaim_count` in the claim transaction, and a poison release (below) bumps it when it releases the job. Every claim, after any bump of its own, checks the count; over 10, that transaction ends the run `failed` with `max_reclaims_exceeded` (open step row `failed`, job `done`) instead of running it, so a run that crashes its worker every time stops crashing workers. The kill -9 drill reclaims once or twice, far below 10. The engine's `reclaimCapExceeded(reclaim_count, MAX_RECLAIMS)` is the check, `maxReclaimsError` builds `runs.error` with the last error appended, and `reclaimBackoffMs` gives the poison-release delay below.
 
-**Poison run (proposal, REQ-072).** Goal: a run that hits a bug in the worker ends `failed` with a readable reason, instead of churning through lease timeouts. Without this rule, an unexpected exception that doesn't crash the process (a bug, not `LeaseLostError` and not a step failure the engine returned) leaves the lease to lapse, and the run is reclaimed every TTL until the cap: about 10 × 20 s of churn and no clear error.
+**Poison run (D-082, REQ-072).** Goal: a run that hits a bug in the worker ends `failed` with a readable reason, instead of churning through lease timeouts. Without this rule, an unexpected exception that doesn't crash the process (a bug, not `LeaseLostError` and not a step failure the engine returned) leaves the lease to lapse, and the run is reclaimed every TTL until the cap: about 10 × 20 s of churn and no clear error.
 
 1. `runner/poll-loop.ts` catches any error from the step service other than `LeaseLostError` and other than a database error on a checkpoint (connection lost, `57014`, client `query_timeout`, any error on COMMIT), which follows 9b instead and is never a poison run. It aborts the run's signal and stops its heartbeat.
 2. It logs once at `error` with `run_id`, `step_seq`, `lease_version` and the error chain (`cause` included).
-3. In one fenced transaction it releases the job with `run_at = now() + backoff` (capped exponential on `reclaim_count`, same shape and numbers as step retries), bumps `runs.reclaim_count`, and writes the message to `jobs.last_error`.
-4. The next claim applies the reclaim cap as usual. Over 10, the run ends `failed` with `error.code = 'max_reclaims_exceeded'` and a message that ends with the last error (`last error: internal_error: ...`), so an operator reads the cause without digging through logs.
+3. In one fenced transaction it releases the job with `run_at = now() + backoff` (`reclaimBackoffMs` on the bumped `reclaim_count` plus the worker's equal jitter, same shape and numbers as step retries), bumps `runs.reclaim_count`, and writes the message to `jobs.last_error`.
+4. The next claim applies the reclaim cap as usual (every claim checks it, not only reclaims). Over 10, the run ends `failed` with `error.code = 'max_reclaims_exceeded'` and a message that ends with the last error (`last error: internal_error: ...`), so an operator reads the cause without digging through logs.
 
 One exit code for both paths keeps the cap the only place a run dies of repeated trouble. Edge cases:
 
@@ -1110,7 +1110,7 @@ The test version pauses A with a held promise past the TTL instead of a real sta
 | Dies after the checkpoint | Resume at the next node | The commit is the ack |
 | Dies during a delay | Claimed again at `resume_at` | Deadline persisted; no lease held |
 | Dies during a retry wait | Claimed again at `next_attempt_at`, same `step_seq` and key | Wait persisted; no lease held |
-| A run that kills its worker every time | `reclaim_count` passes 10, run ends `failed` with `max_reclaims_exceeded` | Reclaim cap (9g, proposal) |
+| A run that kills its worker every time | `reclaim_count` passes 10, run ends `failed` with `max_reclaims_exceeded` | Reclaim cap (9g, D-082) |
 | Deadlock (`40P01`) in a transaction | Rolled back, retried once | No I/O inside a transaction, so the retry repeats only SQL |
 | Open step row doesn't match the snapshot | Run ends `failed` with `snapshot_mismatch` | Checked before any resume (9b) |
 | Dies while waiting for approval | Nothing to recover | Job parked; the decision enqueues it |
@@ -1121,7 +1121,7 @@ The test version pauses A with a held promise past the TTL instead of a real sta
 | Postgres down | Claims fail, worker backs off and retries; api returns 503 `database_unavailable` | No in-memory state to lose |
 | A checkpoint fails on a database error (connection lost, `57014`, client `query_timeout`), including a COMMIT whose outcome is unknown | The worker ends its hold on the run: it aborts the run's signal, stops the heartbeat, drops its in-memory state and goes back to claiming. It doesn't retry the checkpoint, doesn't re-run the attempt from memory, doesn't release, and doesn't count it as a poison run. The lease lapses, a fresh claim reloads the run from the database and resumes the open row with the persisted key (9b, Resume) | If the COMMIT landed, the reload sees it; if not, the open row is re-sent with the same key and the receiver replays. Same path as a lost lease (section 10) |
 | Two approve clicks at once | One conditional update wins, the other gets 409 | `WHERE status = 'pending'` |
-| Unexpected exception in the worker's run path (a bug) | Job released with backoff, `reclaim_count` bumped, `jobs.last_error` set; over the cap the run ends `failed` naming the last error | Poison-run rule (9g, proposal) |
+| Unexpected exception in the worker's run path (a bug) | Job released with backoff, `reclaim_count` bumped, `jobs.last_error` set; over the cap the run ends `failed` naming the last error | Poison-run rule (9g, D-082) |
 | Upstream response bigger than the cap | Step fails `response_too_large`, permanent | Never truncated, so no wrong data reaches a template (section 6) |
 | A process hangs with a transaction open | `idle_in_transaction_session_timeout` ends the session; the transaction rolls back and the job row lock is freed | Session guards (13.1.2, proposal) |
 | The api waits too long for a job row lock | `lock_timeout` fires; 503 `database_busy` with `Retry-After` | Session guards (13.1.2, proposal) |
@@ -1515,7 +1515,7 @@ Most of this is designed elsewhere. This table links it instead of repeating it.
 | Retries | 9b | Persisted as `retry_wait` with `next_attempt_at`, equal jitter (D-012) applied in `attempt-runner.ts`, lease released while waiting, `maxAttempts = HTTP_MAX_RETRIES + 1`. Base 2 s, cap 30 s (`RETRY_BASE_MS`, `RETRY_CAP_MS`) |
 | Deadline header | Section 6 | `x-prism-timeout-ms`, the time left on the call's own timeout (proposal) |
 | Gateway retries | [addons.md section 3](addons.md#3-prism-lite-gateway-req-120) | Prism-lite makes one pass over its chain; only Relay retries |
-| Dead letter | 9g | The reclaim cap: over 10 reclaims, the run ends `failed` with `max_reclaims_exceeded`. That run is the dead letter. There's no separate table; operators find these runs by `error.code`, and nothing retries them automatically. The poison-run rule (9g, proposal) routes unexpected runner errors to the same cap, with the last error in the message |
+| Dead letter | 9g | The reclaim cap: over 10 reclaims, the run ends `failed` with `max_reclaims_exceeded`. That run is the dead letter. There's no separate table; operators find these runs by `error.code`, and nothing retries them automatically. The poison-run rule (9g, D-082) routes unexpected runner errors to the same cap, with the last error in the message |
 | Runaway runs | 9g | Step cap, plus the proposed engine-wide ceiling |
 
 Not designed yet: the api's own server timeouts. Proposal (section 17): set Fastify's request and keep-alive timeouts explicitly in `app.ts` instead of relying on defaults. Values not decided.

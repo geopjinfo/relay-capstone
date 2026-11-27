@@ -1,15 +1,19 @@
+import { DomainError } from '../errors.js';
 import type { StepError } from '../types.js';
 import { baseDelayMs, type RetryPolicy } from '../retry/retry-policy.js';
 
 function checkCount(name: string, value: number, min: number): void {
   if (!Number.isInteger(value) || value < min) {
-    throw new RangeError(`${name} must be an integer of at least ${String(min)}`);
+    throw new DomainError(
+      'invalid_argument',
+      `${name} must be an integer of at least ${String(min)}`,
+    );
   }
 }
 
 /**
- * The claim transaction asks this after bumping runs.reclaim_count (SAD 9g, D-082). Over the cap,
- * it ends the run failed instead of running it, so a run that kills its worker every time stops.
+ * Every claim asks this, after any bump of its own: a poison release bumps reclaim_count too, and
+ * the claim after it isn't a reclaim (SAD 9g, D-082). Over the cap the claim ends the run failed.
  */
 export function reclaimCapExceeded(reclaimCount: number, maxReclaims: number): boolean {
   checkCount('reclaimCount', reclaimCount, 0);
@@ -27,8 +31,8 @@ export function maxReclaimsError(maxReclaims: number, lastError: string | null):
 }
 
 /**
- * Delay before a poison-released job is claimable again: the step-retry shape on the bumped
- * reclaim_count (SAD 9g step 3). Jitter, if any, is the worker's, as for retries.
+ * Base delay before a poison-released job is claimable again: the step-retry shape on the bumped
+ * reclaim_count. The worker adds equalJitterMs on top, as for a step retry (SAD 9g step 3).
  */
 export function reclaimBackoffMs(reclaimCount: number, policy: RetryPolicy): number {
   checkCount('reclaimCount', reclaimCount, 1);

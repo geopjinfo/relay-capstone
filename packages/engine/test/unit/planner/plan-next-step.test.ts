@@ -144,6 +144,10 @@ describe('planNextStep', () => {
     expect(
       plan({ definition: runaway, stepsExecuted: 12, currentNodeId: 'hold', stepCeiling: 20 }),
     ).toMatchObject({ error: { message: 'Run exceeded limits.max_steps (12)' } });
+    // On a tie, raising max_steps wouldn't help, so the ceiling is the one named.
+    expect(
+      plan({ definition: runaway, stepsExecuted: 12, currentNodeId: 'hold', stepCeiling: 12 }),
+    ).toMatchObject({ error: { message: 'Run exceeded the engine step ceiling (12)' } });
   });
 
   it('REQ-058: a ceiling that is not a positive integer is a wiring bug and throws', () => {

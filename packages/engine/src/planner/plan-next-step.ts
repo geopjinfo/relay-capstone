@@ -160,14 +160,14 @@ export function planNextStep(input: PlanInput): PlanOutcome {
   }
 
   if (!Number.isInteger(input.stepCeiling) || input.stepCeiling < 1) {
-    throw new RangeError('stepCeiling must be a positive integer');
+    throw new DomainError('invalid_argument', 'stepCeiling must be a positive integer');
   }
   const ownCap = input.definition.limits.max_steps;
   const maxSteps = Math.min(ownCap, input.stepCeiling);
   if (input.stepsExecuted >= maxSteps) {
     // Name the cap that bit, so the author knows whether to raise max_steps or that it won't help.
     const which =
-      maxSteps < ownCap
+      input.stepCeiling <= ownCap
         ? `the engine step ceiling (${String(maxSteps)})`
         : `limits.max_steps (${String(maxSteps)})`;
     return {

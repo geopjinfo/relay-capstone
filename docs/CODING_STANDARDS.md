@@ -105,7 +105,7 @@ packages/engine/
     types.ts, errors.ts          domain types, DomainError and its codes
     catalog/                     load-catalog.ts (parsed JSON in from main.ts, typed lookups out)
     definition/  validate/  state-machine/  templates/
-    gate/  step-cap/  idempotency/  retry/  ai/
+    gate/  reclaim/  idempotency/  retry/  ai/     (the step cap and ceiling live in planner/)
     executors/                   http-request.ts, condition.ts, delay.ts, notify.ts, ai.ts, approval.ts,
                                  order-action.ts, registry.ts
     planner/                     plan-next-step.ts (pick node, cap, gate, resolve input and key; returns a PlannedStep, no I/O)

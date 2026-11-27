@@ -1,3 +1,4 @@
+import { DomainError } from '../errors.js';
 import type { ErrorClass, StepErrorCode, StepResult } from '../types.js';
 
 export interface RetryPolicy {
@@ -15,9 +16,9 @@ export function retryPolicy(config: {
   const { httpMaxRetries, retryBaseMs, retryCapMs } = config;
   // The env schema validates these too; this keeps the engine honest when it's called directly.
   if (!Number.isInteger(httpMaxRetries) || httpMaxRetries < 0)
-    throw new RangeError('httpMaxRetries must be an integer >= 0');
+    throw new DomainError('invalid_argument', 'httpMaxRetries must be an integer >= 0');
   if (!(retryBaseMs > 0) || !(retryCapMs >= retryBaseMs))
-    throw new RangeError('need 0 < retryBaseMs <= retryCapMs');
+    throw new DomainError('invalid_argument', 'need 0 < retryBaseMs <= retryCapMs');
   return Object.freeze({ maxAttempts: httpMaxRetries + 1, baseMs: retryBaseMs, capMs: retryCapMs });
 }
 
@@ -59,7 +60,7 @@ export function baseDelayMs(attempt: number, policy: RetryPolicy): number {
  * that the worker supplies, so the engine stays deterministic.
  */
 export function equalJitterMs(baseMs: number, unit: number): number {
-  if (!(unit >= 0 && unit < 1)) throw new RangeError('unit must be in [0, 1)');
+  if (!(unit >= 0 && unit < 1)) throw new DomainError('invalid_argument', 'unit must be in [0, 1)');
   return Math.floor(baseMs / 2 + (unit * baseMs) / 2);
 }
 
@@ -77,7 +78,7 @@ export function decideRetry(
   policy: RetryPolicy,
 ): RetryDecision {
   if (!Number.isInteger(attempt) || attempt < 1)
-    throw new RangeError('attempt must be an integer of at least 1');
+    throw new DomainError('invalid_argument', 'attempt must be an integer of at least 1');
   if (result.class === 'permanent' || CODE_CLASS[result.error.code] === 'permanent')
     return { kind: 'give_up' };
   if (attempt >= policy.maxAttempts) return { kind: 'give_up' };

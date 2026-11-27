@@ -1,3 +1,4 @@
+import { DomainError } from '../../../src/errors.js';
 import { describe, expect, it } from 'vitest';
 import {
   baseDelayMs,
@@ -69,7 +70,7 @@ describe('retry policy', () => {
   it('REQ-054: rejects an attempt number that is not a whole number from 1', () => {
     const f = failed('upstream_http', 'transient');
     for (const attempt of [0, -1, 2.5, Number.NaN])
-      expect(() => decideRetry(f, attempt, policy), String(attempt)).toThrow(RangeError);
+      expect(() => decideRetry(f, attempt, policy), String(attempt)).toThrow(DomainError);
   });
 
   it('REQ-054: never retries a permanent failure, nor a code that is always permanent', () => {

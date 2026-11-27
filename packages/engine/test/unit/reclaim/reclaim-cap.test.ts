@@ -1,3 +1,4 @@
+import { DomainError } from '../../../src/errors.js';
 import { describe, expect, it } from 'vitest';
 import {
   maxReclaimsError,
@@ -16,9 +17,9 @@ describe('reclaim cap', () => {
   });
 
   it('REQ-058: refuses a count or cap that is not a whole number in range', () => {
-    expect(() => reclaimCapExceeded(-1, 10)).toThrow(RangeError);
-    expect(() => reclaimCapExceeded(1.5, 10)).toThrow(RangeError);
-    expect(() => reclaimCapExceeded(1, 0)).toThrow(RangeError);
+    expect(() => reclaimCapExceeded(-1, 10)).toThrow(DomainError);
+    expect(() => reclaimCapExceeded(1.5, 10)).toThrow(DomainError);
+    expect(() => reclaimCapExceeded(1, 0)).toThrow(DomainError);
   });
 
   it('REQ-072: the error names the cap and ends with the last runner error when there is one', () => {
