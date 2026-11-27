@@ -12,6 +12,7 @@ import {
 import { loadCatalog } from '@relay/engine';
 import { buildApi, type RelayFastify } from '../../src/app.js';
 import { loadApiConfig } from '../../src/config.js';
+import type { Logger } from '../../src/observability/logger.js';
 import { createApiMetrics, type ApiMetrics } from '../../src/observability/metrics.js';
 import { readApiVersion } from '../../src/version.js';
 import { wireApi } from '../../src/wiring.js';
@@ -39,7 +40,7 @@ export interface ApiHarness {
 }
 
 /** The api in-process on a fresh test database, wired exactly like main.ts (D-018). */
-export async function startApi(): Promise<ApiHarness> {
+export async function startApi(opts: { readonly logger?: Logger } = {}): Promise<ApiHarness> {
   const tdb = await createTestDatabase();
   const config = loadApiConfig({
     NODE_ENV: 'test',
@@ -55,7 +56,7 @@ export async function startApi(): Promise<ApiHarness> {
     ...wireApi({
       db,
       catalog: loadCatalog(catalogJson),
-      logger: pino({ level: 'silent' }),
+      logger: opts.logger ?? pino({ level: 'silent' }),
       state: { draining: false },
       metrics,
     }),
