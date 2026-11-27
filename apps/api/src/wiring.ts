@@ -3,11 +3,14 @@ import { createRepositories, createUnitOfWork, pingDatabase, type Database } fro
 import type { Catalog } from '@relay/engine';
 import type { ApiDeps } from './app.js';
 import { createOpsController } from './controllers/ops-controller.js';
+import { createTriggerController } from './controllers/trigger-controller.js';
 import { createWorkflowController } from './controllers/workflow-controller.js';
 import type { Logger } from './observability/logger.js';
 import { opsRoutes } from './routes/ops-routes.js';
+import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
 import { workflowRoutes } from './routes/workflow-routes.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
+import { createTriggerService } from './services/trigger-service.js';
 import { createWorkflowService } from './services/workflow-service.js';
 
 /** /ready must answer well inside a probe's usual 1 to 5 s timeout. */
@@ -39,9 +42,13 @@ export function wireApi(w: Wiring): ApiDeps {
     timeoutMs: READY_PING_TIMEOUT_MS,
   });
   const workflows = createWorkflowService({ uow, catalog: w.catalog });
+  const triggers = createTriggerController(createTriggerService({ uow }));
   return {
     logger: w.logger,
-    publicRoutes: [opsRoutes(createOpsController(readiness))],
-    platformRoutes: [workflowRoutes(createWorkflowController(workflows))],
+    publicRoutes: [opsRoutes(createOpsController(readiness)), webhookRoutes(triggers)],
+    platformRoutes: [
+      workflowRoutes(createWorkflowController(workflows)),
+      manualTriggerRoutes(triggers),
+    ],
   };
 }

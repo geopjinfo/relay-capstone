@@ -1,6 +1,14 @@
 import { readFileSync } from 'node:fs';
+import type { Kysely } from 'kysely';
 import { pino } from 'pino';
-import { createDb, createPool, createRepositories, createUnitOfWork, loadSeeds } from '@relay/db';
+import {
+  createDb,
+  createPool,
+  createRepositories,
+  createUnitOfWork,
+  loadSeeds,
+  type Database,
+} from '@relay/db';
 import { loadCatalog } from '@relay/engine';
 import { buildApi, type RelayFastify } from '../../src/app.js';
 import { loadApiConfig } from '../../src/config.js';
@@ -19,6 +27,8 @@ export const seedsJson = readPack('seed_workflows.json');
 export interface ApiHarness {
   readonly app: RelayFastify;
   readonly tdb: TestDatabase;
+  /** For assertions on rows the api wrote. */
+  readonly db: Kysely<Database>;
   /** Publishes the pack's four seeds, as the migrate step does (D-026). */
   seed(): Promise<void>;
   close(): Promise<void>;
@@ -47,6 +57,7 @@ export async function startApi(): Promise<ApiHarness> {
   return {
     app,
     tdb,
+    db,
     seed: async () => {
       await loadSeeds(createUnitOfWork(db, createRepositories), {
         catalog: catalogJson,
