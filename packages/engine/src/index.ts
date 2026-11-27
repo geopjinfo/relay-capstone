@@ -68,7 +68,16 @@ export {
   type PlannedStep,
   type PlanOutcome,
 } from './planner/plan-next-step.js';
-export type { ErrorClass, StepError, StepErrorCode, StepResult } from './types.js';
+export type {
+  AiCallRecord,
+  AttemptRecord,
+  ErrorClass,
+  StepError,
+  StepErrorCode,
+  StepResult,
+  TokenUsage,
+} from './types.js';
+export { aiExecutor, aiMessages, PROMPT_VERSION, type AiExecutorDeps } from './executors/ai.js';
 export { conditionExecutor, runCondition } from './executors/condition.js';
 export { delayExecutor, resumeDelay, runDelay } from './executors/delay.js';
 export { nextOf, type ExecutionContext, type NodeExecutor } from './executors/executor.js';
