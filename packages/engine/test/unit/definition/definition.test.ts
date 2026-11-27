@@ -52,10 +52,20 @@ describe('parseDefinition', () => {
     expect(parseDefinition(raw).ok).toBe(true);
   });
 
+  it('REQ-071: lets an unknown type, an empty ref, missing params and no nodes reach validation', () => {
+    const cases = [
+      { ...minimal, nodes: [{ id: 'n1', type: 'teleport', next: null }] },
+      { ...minimal, nodes: [{ id: 'n1', type: 'notify', next: null }] },
+      { ...minimal, nodes: [{ id: 'n1', type: '', params: {}, next: '' }] },
+      { ...minimal, trigger: { type: '' }, entry: '', nodes: [] },
+    ];
+    for (const raw of cases) expect(parseDefinition(raw)).toEqual({ ok: true, definition: raw });
+  });
+
   it.each([
     ['not an object', 'x', ''],
     ['missing entry', { ...minimal, entry: undefined }, 'entry'],
-    ['empty node list', { ...minimal, nodes: [] }, 'nodes'],
+    ['nodes not an array', { ...minimal, nodes: {} }, 'nodes'],
     ['non-integer max_steps', { ...minimal, limits: { max_steps: 1.5 } }, 'limits.max_steps'],
     ['zero max_steps', { ...minimal, limits: { max_steps: 0 } }, 'limits.max_steps'],
     [
@@ -71,9 +81,17 @@ describe('parseDefinition', () => {
       },
       'nodes.0.params',
     ],
-    ['unknown top-level key', { ...minimal, owner: 'me' }, ''],
-    ['unknown node key', { ...minimal, nodes: [{ ...minimal.nodes[0], retries: 3 }] }, 'nodes.0'],
-    ['unknown limits key', { ...minimal, limits: { max_steps: 5, max_cost: 1 } }, 'limits'],
+    ['REQ-071: unknown top-level key', { ...minimal, owner: 'me' }, ''],
+    [
+      'REQ-071: unknown node key',
+      { ...minimal, nodes: [{ ...minimal.nodes[0], retries: 3 }] },
+      'nodes.0',
+    ],
+    [
+      'REQ-071: unknown limits key',
+      { ...minimal, limits: { max_steps: 5, max_cost: 1 } },
+      'limits',
+    ],
   ])('reports an issue with its path: %s', (_label, raw, path) => {
     const result = parseDefinition(raw);
     expect(result.ok).toBe(false);

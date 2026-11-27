@@ -128,6 +128,8 @@ describe('loadCatalog', () => {
       { type: 'email', config: {} },
     ];
     expectCatalogInvalid(raw, /unknown trigger type email/);
+    raw['triggers'] = [{ type: 'manual', config: {} }];
+    expectCatalogInvalid(raw, /missing trigger type webhook, schedule/);
   });
 
   it('rejects an enum on a param that is not a string', () => {

@@ -4,11 +4,13 @@ import { toParseIssues, type ParseIssue } from '../parse-issues.js';
 // Shape only (CODING_STANDARDS §7). Node types, trigger types, required params and
 // references are publish validation's job, so each keeps its own error code (REQ-003).
 // Objects are strict and nothing has a default, so a parsed definition equals its input.
-const nodeRef = z.string().min(1);
+// Types, refs and params are loose here on purpose: an empty type, an empty ref, a missing
+// params object or an empty node list must still reach validate and get its own code.
+const nodeRef = z.string();
 const edge = nodeRef.nullable().optional();
 
 const triggerSchema = z.strictObject({
-  type: z.string().min(1),
+  type: z.string(),
   secret: z.string().optional(),
   cron: z.string().optional(),
 });
@@ -30,8 +32,8 @@ const paramsSchema = z
 
 const nodeSchema = z.strictObject({
   id: z.string().min(1),
-  type: z.string().min(1),
-  params: paramsSchema,
+  type: z.string(),
+  params: paramsSchema.optional(),
   next: edge,
   on_true: edge,
   on_false: edge,
@@ -44,7 +46,7 @@ const definitionSchema = z.strictObject({
   trigger: triggerSchema,
   entry: nodeRef,
   limits: limitsSchema,
-  nodes: z.array(nodeSchema).min(1),
+  nodes: z.array(nodeSchema),
 });
 
 export type TriggerDef = Readonly<z.infer<typeof triggerSchema>>;
