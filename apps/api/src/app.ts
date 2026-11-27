@@ -102,6 +102,11 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
   const app = fastify({
     loggerInstance: deps.logger,
     bodyLimit: BODY_LIMIT_BYTES,
+    // A malformed URL is answered before routing and skips setErrorHandler; keep it in the
+    // contract shape, without echoing the path.
+    frameworkErrors: (_err, _req, reply) => {
+      void send(reply, { code: 'invalid_request', message: 'Malformed URL' });
+    },
   }).withTypeProvider<ZodTypeProvider>();
 
   app.setValidatorCompiler(validatorCompiler);
