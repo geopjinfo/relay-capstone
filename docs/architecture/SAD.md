@@ -36,7 +36,7 @@ This is how Relay will be built: the processes, the modules inside them, the tab
 
 - [1. Purpose, scope and how to read this](#1-purpose-scope-and-how-to-read-this)
 - [2. Context](#2-context)
-  - [Quality targets (proposal, not measured yet)](#quality-targets-proposal-not-measured-yet)
+  - [Quality targets](#quality-targets)
 - [3. Constraints](#3-constraints)
 - [4. Containers and components](#4-containers-and-components)
 - [5. Console (frontend)](#5-console-frontend)
@@ -133,7 +133,7 @@ When two goals pull against each other, the higher one wins.
 
 ### Quality scenarios
 
-Each goal above as a testable scenario (arc42 section 10). The measure is what a drill or test checks. None of this has been run yet.
+Each goal above as a testable scenario (arc42 section 10). The measure is what a drill or test checks. The durability drills and the load scenarios have been run, with results in [EXPERIMENTS.md](../../EXPERIMENTS.md) and the verification report; the others are checked by their tests.
 
 | Goal | Stimulus | Environment | Response | Measure |
 |---|---|---|---|---|
@@ -144,9 +144,9 @@ Each goal above as a testable scenario (arc42 section 10). The measure is what a
 | 5. Observability | An operator has the `run_id` of a failed run | Logs on stdout, tracing off | They find why it failed | `GET /runs/{id}` shows the failing step's `error.code` and attempts; one query on the run's `trace_id` returns every log line of the run (REQ-027) |
 | 6. Simplicity | A change proposes a new service or broker | Design review | It needs a D-entry first | Core compose stays Postgres, mock world, mock LLM, api, worker and the one-shot `migrate` |
 
-### Quality targets (proposal, not measured yet)
+### Quality targets
 
-Targets are measured by the drills and the load test below, not by alerting. There's no production traffic to alert on. Status: proposal, needs George's OK and a first measurement (section 17, "Quality targets"). REQ-087 and REQ-088 hold them.
+Targets are measured by the drills and the load test below, not by alerting. There's no production traffic to alert on. Status: adopted and measured on core compose (EXPERIMENTS.md E-002 to E-004 and E-008, D-181, D-182). REQ-087 and REQ-088 hold them.
 
 **Service level objectives.**
 
@@ -169,7 +169,7 @@ Targets are measured by the drills and the load test below, not by alerting. The
 
 **Error budget policy (lightweight).** An SLO miss in a drill or a load run is treated like a red test: feature work stops until it's fixed or the target is changed by a D-entry with the measurement attached. Burn-rate alerting is deferred, because there's no traffic to burn a budget. Trigger: a hosted deploy with real users.
 
-**Load-test plan (planned, not built).** A short undici script (planned as `scripts/load.mjs`, no new dependency) drives four fixed scenarios against core compose with `AI_PROVIDER=mock`. `autocannon` is an optional extra, only if we want its latency histograms, and it needs George's OK.
+**Load-test plan.** A short script on Node's built-in fetch, which is undici (`scripts/load.mjs`, `pnpm load --scenario N`, no new dependency, D-181) drives four fixed scenarios against core compose with `AI_PROVIDER=mock`. `autocannon` is an optional extra, only if we want its latency histograms, and it needs George's OK.
 
 1. 20 requests a second of manual triggers of `wf_expense_approval` with `amount_usd: 40` for 2 minutes, with one worker and then two.
 2. Enqueue 500 runs with the worker stopped, then start it. Measure drain time and schedule-to-start.
@@ -2147,7 +2147,7 @@ Not graded. Each has a lean or is waiting on George.
 | Dependency policy | Lockfile + frozen install only, or also `save-exact`, `pnpm audit --prod` in CI, Renovate or Dependabot, `pnpm.onlyBuiltDependencies` | All of them, plus `pnpm audit --prod --audit-level high`, Dependabot for npm and actions, and SHA-pinned actions; the CI steps and the update bot need George's OK (13.1.7, REQ-090) | Scaffolding PR | proposed | - |
 | Unknown keys in node `params` | Ignore them, or reject at publish with a distinct `error.code` | Decided: reject with `unknown_param`. The definition envelope and node objects are strict too ([CODING_STANDARDS.md section 7](../CODING_STANDARDS.md#7-validation)) | Publish work | decided ([D-052](../../DECISIONS.md)) | - |
 | Branded ids | Plain `string` ids, or branded `RunId`, `WorkflowId`, `ApprovalId` types | Branded, type-only, so the wire format doesn't change ([CODING_STANDARDS.md section 5](../CODING_STANDARDS.md#5-typescript)) | Scaffolding PR | proposed | - |
-| Quality targets | The SLOs and budgets in section 2, or no numeric targets | Adopt section 2's numbers; confirm with the first load test and drills (REQ-087, REQ-088) | Before v1.0 | proposed | - |
+| Quality targets | The SLOs and budgets in section 2, or no numeric targets | Adopted section 2's numbers, with the completion bound changed by D-182; all met in the first load test and drills (REQ-087, REQ-088) | Before v1.0 | decided ([D-181](../../DECISIONS.md)) | - |
 | Poison-run handling | Let the lease lapse and reclaim, or catch, release with backoff and count toward the reclaim cap | Decided: catch and release (9g), `jobs.last_error`, exit code stays `max_reclaims_exceeded` with the last error in the message (REQ-072); the engine gives the backoff and the error text | Worker work | decided ([D-082](../../DECISIONS.md), [D-068](../../DECISIONS.md), [D-071](../../DECISIONS.md)) | - |
 | Api graceful shutdown | Fastify defaults, or an explicit drain with `API_DRAIN_MS` | Decided: drain flag first, then `fastify.close()` and the pool, under `API_DRAIN_MS` 8 s; a second signal or an overrun exits 1 (REQ-073) | Api scaffolding | decided ([D-092](../../DECISIONS.md)) | - |
 | Tokens per model call | No `max_tokens`, or `AI_MAX_TOKENS` on every call | Decided: every call, `AI_MAX_TOKENS=1024`, about eight times the largest seed answer (section 6, REQ-075) | AI node work | decided ([D-085](../../DECISIONS.md)) | - |

@@ -3,7 +3,7 @@
 
 Results of the pack's verification, in the order [EVALUATION_GUIDE.md](../pack/docs/EVALUATION_GUIDE.md) "What to Include in Your Verification Report" lists them. The REQs each part proves are in [traceability.md section 4](traceability.md#4-reverse-map-what-gets-graded-or-checked-and-which-reqs-it-proves).
 
-**Status: recorded on the mocks, before the tag.** Every result below was pasted from a run; nothing is typed by hand. The live runs are on core `docker compose up` at commit `2e14db0` on 2026-11-27. The harness drills in section 2 are from `feature/kill-drill`, which is on main. Three things are still open: the real-model sections (no model is pinned yet), the load scenarios (the load script is in review), and re-running this report on the commit George tags `v1.0-graded`.
+**Status: recorded on the mocks, before the tag.** Every result below was pasted from a run; nothing is typed by hand. The live runs are on core `docker compose up` at commit `2e14db0` on 2026-11-27. The harness drills in section 2 are from `feature/kill-drill`, which is on main. Two things are still open: the real-model sections (no model is pinned yet) and re-running this report on the commit George tags `v1.0-graded`. The load scenarios ran on core compose at commit `94adf1b` (EXPERIMENTS.md E-003).
 
 ## Run details
 
@@ -109,7 +109,7 @@ PASS: every side effect executed exactly once.
 dup_exit=0
 ```
 
-The parked delay holds no lease, so there's nothing to reclaim (`reclaim_count=0`): the restarted worker claims the job at `resume_at`, and the run ended 18.1 s after the kill. The confirmation email's result had committed before the kill, so nothing was re-sent and replays absorbed is 0.
+The parked delay holds no lease, so there's nothing to reclaim (`reclaim_count=0`): the restarted worker claims the job at `resume_at`, and the run ended 18.1 s after the kill. The confirmation email's result had committed before the kill, so nothing was re-sent and replays absorbed is 0. A second live delay kill, on commit `1e6e05d` with `docker compose start worker`, gave the same result: `succeeded` 20.8 s after the kill at `resume_at`, `reclaim_count` 0, and `pnpm verify:dup` 3 executed, 0 replays, exit 0.
 
 ### Live: kill with a side-effect call in flight
 
@@ -142,7 +142,7 @@ The same drills in `test/e2e/mock-world-drills.e2e.test.ts`, which runs product 
 
 | Run | Stack | Where the worker was killed | Exit code | Duplicates | Replays absorbed | Time to resume |
 |---|---|---|---|---|---|---|
-| Delay kill | Test harness: product worker processes, pack mock world on 9210, Postgres 16 (`test/e2e/mock-world-drills.e2e.test.ts`). TODO: live compose (`docker kill`) | During the 20 s delay of `wf_slow_fulfillment` (`pack_delay` waiting) | 0 | 0 | 0 | At `resume_at`: the parked job holds no lease, so no reclaim |
+| Delay kill | Test harness: product worker processes, pack mock world on 9210, Postgres 16 (`test/e2e/mock-world-drills.e2e.test.ts`). The live runs are above | During the 20 s delay of `wf_slow_fulfillment` (`pack_delay` waiting) | 0 | 0 | 0 | At `resume_at`: the parked job holds no lease, so no reclaim |
 | Second crash window, N = 1 (confirmation email) | Test harness, as above, with `test/harness/crash-after-call-worker.ts` | Right after call 1 returned, before its checkpoint | 0 | 0 | 1 | One lease TTL (5 s in the drill), then a reclaim |
 | Second crash window, N = 2 (shipment) | As above | Right after call 2 returned | 0 | 0 | 1 | One lease TTL |
 | Second crash window, N = 3 (shipped email) | As above | Right after call 3 returned | 0 | 0 | 1 | One lease TTL |
@@ -237,7 +237,7 @@ Evidence: the live in-flight kill in section 2 (`replays absorbed: 1`, step 3's 
 | Drill | Result | Recorded in |
 |---|---|---|
 | Mock world `mode: down` mid-run, then restore | Down for 26.3 s from the confirmation email, the first 20 s inside the delay, so `create_shipment` saw about 6 s of outage: three 503 `upstream_http` attempts, then 201 on the fourth, all with one key, 11.7 s for the step. The run ended `succeeded`; `duplication_check.py` exit 0 with 3 executed. The harness outage drill holds `mode: down` for 20 s from the first attempt: every run succeeded on attempt 5 or 6 of 6, 23 to 44 s after the first try (section 2) | [DEMO.md scene 10](DEMO.md#10-mock-world-outage), EXPERIMENTS.md E-002 |
-| Mock world `fail_rate: 0.3` | 9 of 9 runs `succeeded` (1 `wf_slow_fulfillment`, 8 `wf_expense_approval` with fresh payloads); sends took up to 3 attempts; 11 executed, 0 duplicates, 0 replays. The harness drill ran 23 runs with a raised retry budget: 23 succeeded, 0 duplicates (section 2, D-182). Replays are 0 by design here, because injected failures come before the mock's key cache; the replay evidence is section 5. TODO(REQ-012): the ratio at the default budget, load scenario 3 | [DEMO.md scene 11](DEMO.md#11-flaky-world), EXPERIMENTS.md E-008 |
+| Mock world `fail_rate: 0.3` | 9 of 9 runs `succeeded` (1 `wf_slow_fulfillment`, 8 `wf_expense_approval` with fresh payloads); sends took up to 3 attempts; 11 executed, 0 duplicates, 0 replays. The harness drill ran 23 runs with a raised retry budget: 23 succeeded, 0 duplicates (section 2, D-182). Replays are 0 by design here, because injected failures come before the mock's key cache; the replay evidence is section 5. At volume and the default budget, load scenario 3 completed 2,397 of 2,400 runs (99.875%); the 3 failures each exhausted 6 attempts with `upstream_http`, and `duplication_check.py` exited 0 (E-003) | [DEMO.md scene 11](DEMO.md#11-flaky-world), EXPERIMENTS.md E-008 |
 | Two-worker test | Live: 20 runs, 20 `succeeded`, 0 duplicate step rows, `duplication_check.py` exit 0 with 26 executed, 0 reclaims. Harness: same counts (section 2) | here |
 | Step cap on `wf_runaway` | `failed` after 12 steps in 4,267 ms: `{"code": "max_steps_exceeded", "message": "Run exceeded limits.max_steps (12)", "node_id": "check_order"}` | here |
 | Schema enforcement, both attempts in the trace | On the mock LLM, `pay_001` ended `failed` in 86 ms with `ai_output_invalid` ("reply failed output_schema after one repair (not JSON)"). The `classify` step holds call 1 (91 prompt and 27 completion tokens) and the repair call 2 (147 and 27), each with its raw prose reply and `reply is not JSON` | [DEMO.md scene 12](DEMO.md#12-schema-enforcement) |
@@ -254,11 +254,11 @@ Evidence: the live in-flight kill in section 2 (`replays absorbed: 1`, step 3's 
 |---|---|---|
 | Recovery after `kill -9`: under 25 s from kill to the next claim | 19.7 s with the lease held (live in-flight kill); a kill during a delay waits only for `resume_at` (18.1 s to `succeeded`) | yes |
 | 0 duplicate side effects per drill | 0 in every drill above, live and harness | yes |
-| At least 99.7% of sends complete under `fail_rate: 0.3` at volume (D-182) | 9 of 9 runs live at the default budget; 23 of 23 in the harness with a raised budget (E-008). The volume ratio at the default budget is load scenario 3 | not yet measured at volume; TODO: E-003 |
+| At least 99.7% of sends complete under `fail_rate: 0.3` at volume (D-182) | 2,397 of 2,400 runs (99.875%) in load scenario 3 at the default budget, 0 duplicates (E-003); 9 of 9 runs live; 23 of 23 in the harness with a raised budget (E-008) | yes |
 | Clone to green smoke test under 15 minutes | 87 s | yes |
 | Claim query under 10 ms at 10,000 `done` jobs | 0.370 ms (E-004) | yes |
-| Console initial JavaScript under 200 KB gzipped | 85.7 KB (`index-*.js`, `gzip -9`, the only script `index.html` loads) | yes |
-| Trigger p99 under 150 ms at 20 rps, schedule-to-start p95 under 2 s, trace read p95 under 100 ms | TODO(REQ-087, REQ-088): load scenarios 1 to 4 (E-003), once the load script lands | not yet measured |
+| Console initial JavaScript under 200 KB gzipped | 85.7 KB (`index-*.js`, `gzip -9`, the only script `index.html` loads); `pnpm check:bundle` at commit `94adf1b` reports 83.9 KB at its default gzip level | yes |
+| Trigger p99 under 150 ms at 20 rps, schedule-to-start p95 under 2 s, trace read p95 under 100 ms | Scenario 1 on one worker: trigger p50, p95 and p99 8.0, 12.0 and 19.6 ms, schedule-to-start p95 482 ms; on two workers trigger p99 15.9 ms. Scenario 4: trace read p95 8.2 ms of a 50-step run under scenario 1's load. Scenario 2: 500 queued runs drained in 15.3 s, about 33 runs/s (E-003) | yes |
 
 ## 7. Known limitations
 

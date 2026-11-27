@@ -22,6 +22,39 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Against target:** met or missed, by how much
 - **Decision:** keep the target, change it with a D-entry, or file a `fix/` task
 
+## E-003 Load scenarios 1 to 4 on core compose
+- **Question:** do the SAD section 2 SLOs hold under the four load scenarios? The targets are trigger p99 under 150 ms at 20 rps, schedule-to-start p95 under 2 s with an idle worker, completion at `fail_rate: 0.3` of at least 99.7% of sends with 0 duplicates, and trace read p95 under 100 ms for a 50-step run (REQ-087, REQ-088).
+- **Scenario:** 1 to 4 from SAD section 2, as `scripts/load.mjs` runs them.
+- **Setup:**
+  - Commit 94adf1b, which is main 1e6e05d plus the load script.
+  - Core `docker compose up` (Postgres 16.16, mock world, mock LLM, migrate, api, worker), `AI_PROVIDER=mock`, images built from that commit.
+  - Worker defaults: `WORKER_CONCURRENCY=1`, `WORKER_POLL_MS=500`, lease 20 s, `HTTP_MAX_RETRIES=5`, base 2 s, cap 30 s. One worker unless stated.
+  - The mock world was reset before each scenario. The database starts empty and keeps each scenario's runs, about 10,000 by the last one.
+  - The load generator ran on the same 4 vCPU, 15 GB RAM Linux host.
+- **Command:**
+  - `node scripts/load.mjs --scenario N`, which is the same as `pnpm load --scenario N`. Defaults are `--rps 20 --seconds 120`, and `--count 500` for scenario 2.
+  - Trigger latency runs from each request's due time and covers accepted responses only.
+  - Schedule-to-start is each run's `started_at - created_at` from `GET /runs/{id}`. That's the first claim only; the metric `relay_step_schedule_to_start_seconds` also counts claims after a retry wait.
+  - Settling reads at most 8 runs at a time.
+- **Result:**
+
+| Scenario | Triggers | Trigger p50 / p95 / p99 ms | Runs | Schedule-to-start p50 / p95 / p99 ms | Drain |
+|---|---|---|---|---|---|
+| 1, one worker | 2,400, all 202 | 8.0 / 12.0 / 19.6 | 2,400 succeeded | 255 / 482 / 500 | Kept pace: the last run finished 119.8 s after the first started |
+| 1, two workers | 2,400, all 202 | 7.2 / 10.8 / 15.9 | 2,400 succeeded | 241 / 455 / 489 | As above (120.2 s) |
+| 2, 500 queued with the worker stopped, then started | 500, all 202 | n/a | 500 succeeded | 12,205 / 17,414 / 17,860, which is mostly the queue wait the scenario creates | 15.3 s for 500 runs, about 33 runs a second on one worker. The first claim was 2.4 s after `docker compose start worker`, read from the database by hand |
+| 3, scenario 1 at `fail_rate: 0.3` | 2,400, all 202 | 6.8 / 9.6 / 18.5 | 2,397 succeeded, 3 failed | 250 / 484 / 503 | 159.1 s, retries included |
+| 4, trace reads during scenario 1's triggers | 2,135 reads of a finished 50-step run, all 200 | Trace read 5.6 / 8.2 / 12.1; background triggers 6.5 / 9.6 / 14.1 | 2,400 background runs succeeded | n/a | n/a |
+
+  - In scenario 3 the script lists the three failed runs: each ended `upstream_http` after 6 attempts, as D-012 allows. `duplication_check.py` found 2,397 executed, 0 duplicates and 0 replays, and exited 0. A first run on the commit before the script fixes gave 2 failures out of 2,400. The raw JSON summaries of these runs are kept with the project files, outside the repo.
+- **Against target:** all met.
+  - Trigger p99: 19.6 ms against 150 ms.
+  - Schedule-to-start p95: 482 ms against 2 s. It's set by the 500 ms poll.
+  - Completion at `fail_rate: 0.3`: 99.875% against 99.7%, with 0 duplicates. Three failures fits 0.3^6, which predicts 1.75 (P(3 or more) is about 26%).
+  - Trace read p95: 8.2 ms against 100 ms.
+  - Scenario 2 drained at about 33 runs a second. SAD section 2 claims no throughput target.
+- **Decision:** keep the targets and defaults (D-181). The claim's visit to every due job (E-004 "Watch") didn't show with 500 queued.
+
 ## E-004 Query plans at 10,000 finished runs (claim, trace read, pending approvals)
 - **Question:** with 10,000 finished runs, do the claim, the trace read and the pending-approvals list stay on their indexes, and does the claim run in under 10 ms (REQ-088, SAD section 2 budget)?
 - **Scenario:** a fixed table mix, not a load scenario: 10,000 `succeeded` runs with `done` jobs and 5 steps each (50,000 steps), 2,000 decided approvals, 20 `waiting_approval` runs with parked jobs and pending approvals, 50 due `ready` jobs, 5 live leases, and one finished 50-step run as the trace target. `ANALYZE` after seeding.
@@ -81,6 +114,5 @@ Not run yet. Each gets a full entry when it is.
 
 | Id | Question | Feeds |
 |---|---|---|
-| E-003 | Load scenarios 1 to 4 against the SLOs and budgets | REQ-087, REQ-088 |
 | E-006 | Mutation score of the engine's gate, templates and step cap (one Stryker run, if approved) | Test quality, SAD section 13 |
 | E-007 | Eval rerun after any model id, provider or `PROMPT_VERSION` change; a drop of two or more cases is a regression to explain | REQ-078, REQ-101, REQ-116 |
