@@ -11,7 +11,7 @@ import { loadWorkerConfig } from '../../apps/worker/src/config.js';
 import { createLogger } from '../../apps/worker/src/observability/logger.js';
 import { onShutdownSignals } from '../../apps/worker/src/runner/shutdown.js';
 import { createLeaseService } from '../../apps/worker/src/services/lease-service.js';
-import { startWorker } from '../../apps/worker/src/worker.js';
+import { startWorker, workerRetryPolicy } from '../../apps/worker/src/worker.js';
 
 const hold = new Set((process.env['HOLD_RUN_IDS'] ?? '').split(',').filter((s) => s !== ''));
 const holdForMs = Number(process.env['HOLD_FOR_MS'] ?? '3600000');
@@ -35,6 +35,7 @@ const leases = createLeaseService(uow, config.lease, { log: logger });
 const worker = startWorker(config, {
   leases,
   logger,
+  retry: workerRetryPolicy(config),
   runHandler: async (lease, ctx) => {
     if (hold.has(lease.runId) && !lease.reclaimed) {
       ctx.log.info('holding run');

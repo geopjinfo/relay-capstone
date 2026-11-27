@@ -1533,12 +1533,12 @@ Most of this is designed elsewhere. This table links it instead of repeating it.
 
 Not designed yet: the api's own server timeouts. Proposal (section 17): set Fastify's request and keep-alive timeouts explicitly in `app.ts` instead of relying on defaults. Values not decided.
 
-**Graceful SIGTERM drain (planned, REQ-066).** Goal: a planned restart loses no work and isn't counted as a reclaim.
+**Graceful SIGTERM drain (REQ-066, [D-072](../../DECISIONS.md)).** Goal: a planned restart loses no work and isn't counted as a reclaim.
 
 1. On SIGTERM or SIGINT, `runner/shutdown.ts` stops the poll loop. No new claims.
 2. The in-flight attempt runs to the end and commits its result checkpoint, up to a drain deadline (proposal: `WORKER_DRAIN_MS`, section 17).
 3. At the deadline, the runner aborts each run's `AbortController` and commits nothing for the aborted attempt.
-4. For every lease still held, `JobRepository.release(lease, now())` (fenced) sets the job `ready`, and the heartbeat stops.
+4. For every lease still held, the heartbeat stops and then `JobRepository.release(lease, 0)` sets the job `ready`, due now. The release is lease-guarded (`state = 'leased' AND lease_version`) but takes no fence, so `jobs.last_error` is kept.
 5. The worker closes its metrics listener, ends the pg pool, shuts down the OTel SDK (which flushes spans) and exits 0.
 
 Edge cases:

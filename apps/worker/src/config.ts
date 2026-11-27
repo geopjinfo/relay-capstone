@@ -170,3 +170,8 @@ export function loadWorkerConfig(env: Readonly<Record<string, string | undefined
     otel: { enabled: e.OTEL_ENABLED, endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT },
   });
 }
+
+/** The process's own env: the only place outside tests that reads process.env (CODING_STANDARDS 4). */
+export function loadWorkerConfigFromProcess(): WorkerConfig {
+  return loadWorkerConfig(process.env);
+}

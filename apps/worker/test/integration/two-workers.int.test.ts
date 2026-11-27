@@ -21,7 +21,7 @@ import {
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import { loadWorkerConfig, type WorkerConfig } from '../../src/config.js';
 import { createLeaseService, type LeaseService } from '../../src/services/lease-service.js';
-import { startWorker } from '../../src/worker.js';
+import { startWorker, workerRetryPolicy } from '../../src/worker.js';
 
 let db: TestDatabase;
 let pools: { end(): Promise<void> }[] = [];
@@ -77,6 +77,7 @@ describe('two workers on one database', { timeout: 30_000 }, () => {
       return startWorker(config, {
         leases,
         logger: silent,
+        retry: workerRetryPolicy(config),
         runHandler: async (lease) => {
           claimedBy.set(lease.runId, [...(claimedBy.get(lease.runId) ?? []), id]);
           // Hold briefly so both workers are inside a claim at the same time.

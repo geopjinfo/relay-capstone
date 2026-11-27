@@ -35,7 +35,7 @@ export interface PollLoop {
   /**
    * Stops claiming and lets held runs finish for up to `drainMs` (REQ-066). At the deadline it
    * aborts the rest, which commit nothing and hand their lease back due now. Resolves once every
-   * handler and release has settled.
+   * handler and release has settled. The default, 0, aborts at once: held runs still release.
    */
   stop(drainMs?: number): Promise<void>;
 }

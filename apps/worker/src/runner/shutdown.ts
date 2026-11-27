@@ -25,8 +25,9 @@ const processHost: SignalHost = {
 };
 
 /**
- * On the first SIGTERM or SIGINT, drains and closes, then lets the process exit 0 (SAD 13.1.4).
- * A second signal exits 1 at once, for an operator who won't wait for the drain.
+ * On the first SIGTERM or SIGINT, drains and closes, then exits 0 (SAD 13.1.4). A failed drain
+ * still closes and exits 1. Exiting explicitly means a stray handle (a keep-alive socket, a
+ * timer) can't hold the process past Docker's grace period. A second signal exits 1 at once.
  */
 export function onShutdownSignals(
   target: ShutdownTarget,
@@ -42,18 +43,24 @@ export function onShutdownSignals(
     }
     draining = true;
     log.info({ signal }, 'shutdown signal, draining');
-    void target
-      .stop()
-      .then(() => target.close())
-      .then(
-        () => {
-          host.setExitCode(0);
-        },
-        (err: unknown) => {
-          log.error({ err }, 'shutdown failed');
-          host.setExitCode(1);
-        },
-      );
+    void (async () => {
+      let code = 0;
+      try {
+        await target.stop();
+      } catch (err) {
+        log.error({ err }, 'drain failed');
+        code = 1;
+      }
+      try {
+        await target.close();
+      } catch (err) {
+        log.error({ err }, 'close failed');
+        code = 1;
+      }
+      log.info({ exit_code: code }, 'worker exiting');
+      host.setExitCode(code);
+      host.exitNow(code);
+    })();
   };
   host.onSignal('SIGTERM', handle);
   host.onSignal('SIGINT', handle);
