@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { act, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Run, RunList } from '@relay/contract';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
-import { json } from '../support/fake-api.js';
+import { apiError, json } from '../support/fake-api.js';
 import { runOf, summaryOf } from '../support/fixtures.js';
 import { renderConsole } from '../support/render.js';
 
@@ -100,31 +100,92 @@ describe('run history', () => {
     expect(calls.map((c) => c.path)).toContain('/runs?cursor=c1');
   });
 
-  it('REQ-036: the list polls the first page every 5 s and never the older pages', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
-    let polls = 0;
+  it('REQ-036: polls the first page every 5 s and on focus, never the older pages, and loses no row', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    // A keyset api over a newest-first list, two per page; the cursor is the last row's id.
+    const db = [r1, r2, r3, runOf('wf_runaway', { run_id: 'run_oldest' })];
+    const pageFrom = (cursor: string | null) => {
+      const start = cursor === null ? 0 : db.findIndex((r) => r.run_id === cursor) + 1;
+      const rows = db.slice(start, start + 2);
+      const last = rows.at(-1);
+      return json(200, page(rows, start + 2 < db.length && last ? last.run_id : null));
+    };
     const { calls } = renderConsole({
       hash: '#/runs',
       routes: {
-        'GET /runs': () => {
-          polls += 1;
-          // A new run arrives on the second poll; the overlap with older pages is de-duplicated.
-          return json(200, polls === 1 ? page([r1, r2], 'c1') : page([r3, r1], 'c2'));
-        },
-        'GET /runs?cursor=c1': () => json(200, page([r2], null)),
+        'GET /runs': () => pageFrom(null),
+        'GET /runs?cursor=run_old': () => pageFrom('run_old'),
+      },
+    });
+    const firstPolls = () => calls.filter((c) => c.path === '/runs').length;
+    const settle = async () => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10);
+      });
+    };
+    await settle();
+    // fireEvent, since user-event waits on timers this test holds still.
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await settle();
+    expect(screen.getByRole('link', { name: 'run_older' })).toBeInTheDocument();
+    expect(firstPolls()).toBe(1);
+
+    // Two new runs push run_new and run_old off the live first page.
+    db.unshift(runOf('wf_runaway', { run_id: 'run_b' }), runOf('wf_runaway', { run_id: 'run_a' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4970);
+    });
+    expect(firstPolls()).toBe(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(firstPolls()).toBe(2);
+    await settle();
+    expect(bodyRows().map((r) => r.querySelector('a')?.textContent)).toEqual([
+      'run_b',
+      'run_a',
+      'run_new',
+      'run_old',
+      'run_older',
+      'run_oldest',
+    ]);
+    expect(calls.filter((c) => c.path === '/runs?cursor=run_old')).toHaveLength(1);
+
+    act(() => {
+      window.dispatchEvent(new Event('visibilitychange'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(firstPolls()).toBe(3);
+    expect(calls.filter((c) => c.path === '/runs?cursor=run_old')).toHaveLength(1);
+  });
+
+  it('REQ-037: a failed list call shows the banner', async () => {
+    renderConsole({
+      hash: '#/runs',
+      routes: { 'GET /runs': () => apiError(400, 'invalid_request', 'cursor does not decode') },
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('invalid_request');
+  });
+
+  it('REQ-030: a failed "Load more" shows the banner and keeps the button to retry', async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    renderConsole({
+      hash: '#/runs',
+      routes: {
+        'GET /runs': () => json(200, page([r1, r2], 'c1')),
+        'GET /runs?cursor=c1': () =>
+          fail ? apiError(400, 'invalid_request', 'bad cursor') : json(200, page([r3], null)),
       },
     });
     await user.click(await screen.findByRole('button', { name: 'Load more' }));
-    await screen.findByRole('link', { name: 'run_old' });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(5000);
-    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('bad cursor');
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
     expect(await screen.findByRole('link', { name: 'run_older' })).toBeInTheDocument();
-    expect(calls.filter((c) => c.path === '/runs?cursor=c1')).toHaveLength(1);
-    expect(polls).toBeGreaterThanOrEqual(2);
-    const ids = bodyRows().map((r) => r.querySelector('a')?.textContent);
-    expect(new Set(ids).size).toBe(ids.length);
   });
 
   it('REQ-049: shows loading, then a named empty state', async () => {
