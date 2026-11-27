@@ -21,3 +21,13 @@ export class LeaseLostError extends Error {
     super(`lease on ${runId} at version ${String(leaseVersion)} is no longer held`, options);
   }
 }
+
+/**
+ * The database or the connection to it failed: lost, timed out, deadlocked, or a COMMIT whose
+ * outcome is unknown. Raised only at the unit-of-work boundary, so an HTTP socket error can't
+ * pass for one. The worker lets the lease lapse instead of counting a poison run (SAD 9b, 9g).
+ */
+export class DatabaseFailureError extends Error {
+  override readonly name: string = 'DatabaseFailureError';
+  readonly code: string = 'database_failure';
+}

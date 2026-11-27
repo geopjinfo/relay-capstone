@@ -22,8 +22,9 @@ export interface LeaseServiceDeps {
 
 /** What a poison release did, for the one error log line (REQ-072). */
 export interface PoisonRelease {
-  /** The open step's seq, or null when no row was open. */
-  readonly stepSeq: number | null;
+  /** The open step's seq, or the next one's when no row was open. */
+  readonly stepSeq: number;
+  readonly stepOpen: boolean;
   /** After this release's bump. */
   readonly reclaimCount: number;
   readonly delayMs: number;
@@ -119,7 +120,13 @@ export function createLeaseService(
           await repos.jobs.releaseAfterError(lease, delayMs, message);
           return {
             ok: true,
-            released: { stepSeq: open?.stepSeq ?? null, reclaimCount: run.reclaimCount, delayMs },
+            released: {
+              // No open row: the error came while planning or running the next step.
+              stepSeq: open?.stepSeq ?? run.stepsExecuted + 1,
+              stepOpen: open !== null,
+              reclaimCount: run.reclaimCount,
+              delayMs,
+            },
           };
         });
         return res.released;

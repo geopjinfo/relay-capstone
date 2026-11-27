@@ -1,6 +1,7 @@
 import { sql, type Kysely } from 'kysely';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { LeaseLostError } from '@relay/engine';
 import {
   createDb,
   createPool,
@@ -151,7 +152,7 @@ describe('unit of work', () => {
         await sql`SELECT 1`.execute(trx);
         throw Object.assign(new Error('could not serialize access'), { code: '40001' });
       }),
-    ).rejects.toMatchObject({ code: '40001' });
+    ).rejects.toMatchObject({ name: 'DatabaseFailureError', cause: { code: '40001' } });
     expect(calls).toBe(1);
   });
 
@@ -242,5 +243,21 @@ describe('unit of work', () => {
     } finally {
       held.release();
     }
+  });
+
+  it('D-071: a database failure is tagged at the boundary; a bug and a lost lease pass through as is', async () => {
+    const { kdb } = open();
+    const uow = createUnitOfWork(kdb, asExecutor);
+    await expect(
+      uow.transaction(async (trx) => {
+        await sql`SET LOCAL statement_timeout = 10`.execute(trx);
+        await sql`SELECT pg_sleep(1)`.execute(trx);
+        return { ok: true };
+      }),
+    ).rejects.toMatchObject({ name: 'DatabaseFailureError', cause: { code: '57014' } });
+    const bug = new TypeError('x is undefined');
+    await expect(uow.transaction(() => Promise.reject(bug))).rejects.toBe(bug);
+    const lost = new LeaseLostError('run_1', 1);
+    await expect(uow.transaction(() => Promise.reject(lost))).rejects.toBe(lost);
   });
 });

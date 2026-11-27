@@ -158,7 +158,7 @@ describe('poison run', () => {
     const lease = await leases.claim();
     if (lease?.runId !== runId) throw new Error('claimed the wrong run');
     const released = await leases.releasePoisoned(lease, 'internal_error: boom', (n) => n * 5_000);
-    expect(released).toEqual({ stepSeq: null, reclaimCount: 1, delayMs: 5_000 });
+    expect(released).toEqual({ stepSeq: 1, stepOpen: false, reclaimCount: 1, delayMs: 5_000 });
 
     const job = await db.pool.query<{ state: string; last_error: string | null; due_ms: number }>(
       `SELECT state, last_error,
