@@ -2072,7 +2072,7 @@ Rows a grader's run depends on. Most have a lean and a design. Editing a publish
 | Decision | Options | Lean | Decide by | Status | Graded |
 |---|---|---|---|---|---|
 | Status for triggering a draft | 400 or 409 | Decided: 409 `workflow_not_published`, after the secret check on webhooks | Trigger work | decided ([D-094](../../DECISIONS.md)) | yes |
-| Wrong vs missing webhook secret | 401 for both, or 401 missing / 403 wrong | 401 missing, 403 wrong, distinct codes | Webhook work | proposed | yes |
+| Wrong vs missing webhook secret | 401 for both, or 401 missing / 403 wrong | Decided: 401 `webhook_secret_missing`, 403 `webhook_secret_invalid` | Webhook work | decided ([D-094](../../DECISIONS.md)) | yes |
 | Invalid definition | 400 or 422 | Decided: 422 with the validator's code; a body that fails the shape parse is 400 `invalid_request` | Publish work | decided ([D-051](../../DECISIONS.md)) | yes |
 | Editing a published workflow | REQ-002 says published can't be updated, but the EG snapshot check edits and republishes during a paused run | Decided: `PUT` on a published workflow replaces the definition and moves it back to `draft`; REQ-004 is tested with it. This also allows webhook secret rotation (13.1.7) | Publish work | decided ([D-024](../../DECISIONS.md)) | yes |
 | Who ends a rejected run | api directly (section 9d) or worker on next claim | api directly | Approvals work | proposed | yes |

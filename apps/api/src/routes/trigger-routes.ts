@@ -18,9 +18,12 @@ const errors = {
   415: ErrorBody,
 };
 
-/** A repeated header arrives as an array; that is not one secret, so it can't match. */
+/**
+ * Node joins a repeated custom header into one `a, b` string, which can't match one secret.
+ * The array case is only the declared type; it gets the same join so it can't match either.
+ */
 function secretHeader(value: string | string[] | undefined): string | undefined {
-  if (Array.isArray(value)) return value.length === 0 ? undefined : value.join(',');
+  if (Array.isArray(value)) return value.length === 0 ? undefined : value.join(', ');
   return value;
 }
 

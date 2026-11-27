@@ -61,7 +61,7 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   invalid_edge: 'Publish: an edge key the node type does not take',
   dangling_reference: 'Publish: next, on_true or on_false names no node',
   workflow_already_exists: 'Create with an id that is taken',
-  workflow_changed: 'Publish lost a race with an edit; publish again',
+  workflow_changed: 'An edit landed while publishing or triggering; retry the same call',
   workflow_not_published: 'Trigger of a draft or unknown-to-publish workflow',
   approval_already_decided: 'Approve or reject of an approval that is not pending',
   run_already_terminal: 'Cancel of a succeeded, failed or cancelled run',
