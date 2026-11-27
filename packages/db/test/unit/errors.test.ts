@@ -30,6 +30,7 @@ describe('isDatabaseFailure', () => {
     ['a plain bug', new TypeError("Cannot read properties of undefined (reading 'id')")],
     ['a unique violation', pgError('23505')],
     ['a check violation', pgError('23514')],
+    ['a serialization failure at READ COMMITTED', pgError('40001')],
     ['an unexpected row', new RepositoryError('unexpected_row', 'run run_1 not found')],
     ['a non-error value', 'boom'],
   ])('REQ-072: %s is not a database failure', (_name, err) => {

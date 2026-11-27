@@ -152,7 +152,7 @@ describe('unit of work', () => {
         await sql`SELECT 1`.execute(trx);
         throw Object.assign(new Error('could not serialize access'), { code: '40001' });
       }),
-    ).rejects.toMatchObject({ name: 'DatabaseFailureError', cause: { code: '40001' } });
+    ).rejects.toMatchObject({ code: '40001' });
     expect(calls).toBe(1);
   });
 

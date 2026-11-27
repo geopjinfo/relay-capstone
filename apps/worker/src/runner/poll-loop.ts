@@ -40,7 +40,7 @@ const DEFAULT_MAX_BACKOFF_MS = 5_000;
 // jobs.last_error and runs.error stay readable, whatever the thrown message holds.
 const MAX_ERROR_MESSAGE = 500;
 
-function describe(err: unknown): { type: string; message: string } {
+function errorSummary(err: unknown): { type: string; message: string } {
   return err instanceof Error
     ? { type: err.name, message: err.message }
     : { type: typeof err, message: String(err) };
@@ -122,7 +122,7 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
       // Usually the lease lapses and the next claim counts a reclaim; a COMMIT that landed
       // despite the error already released it. pino serializes only `err`, so flatten this one.
       log.error(
-        { err, release_err: describe(releaseErr), step_seq: null, released: false },
+        { err, release_err: errorSummary(releaseErr), step_seq: null, released: false },
         'run handler failed',
       );
     }

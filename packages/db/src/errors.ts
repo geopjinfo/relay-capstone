@@ -27,6 +27,8 @@ export function sqlState(err: unknown): string | undefined {
 const TRANSIENT_CLASSES = new Set(['08', '40', '53', '57', '58', 'XX']);
 // The session guard ending an idle transaction (D-062).
 const TRANSIENT_STATES = new Set(['25P03']);
+// At READ COMMITTED a serialization failure means a stricter level slipped in: a bug to surface.
+const BUG_STATES = new Set(['40001']);
 // pg and pg-pool raise these as plain errors with no SQLSTATE.
 const CLIENT_FAILURES = [
   'Connection terminated',
@@ -50,6 +52,7 @@ export function isDatabaseFailure(err: unknown): boolean {
     const state = sqlState(e);
     if (
       state !== undefined &&
+      !BUG_STATES.has(state) &&
       (TRANSIENT_CLASSES.has(state.slice(0, 2)) || TRANSIENT_STATES.has(state))
     )
       return true;
