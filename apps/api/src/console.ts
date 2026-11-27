@@ -1,6 +1,8 @@
 import { existsSync } from 'node:fs';
 import fastifyStatic from '@fastify/static';
+import type { FastifyError } from 'fastify';
 import type { RelayFastify } from './app.js';
+import { errorBody } from './controllers/http-result.js';
 import type { Logger } from './observability/logger.js';
 
 /**
@@ -27,12 +29,24 @@ export function registerConsole(app: RelayFastify, dir: string, log: Logger): vo
     return;
   }
   app.get('/console', { schema: { hide: true } }, (_req, reply) =>
-    reply.redirect('/console/', 301),
+    reply.header('content-security-policy', CONSOLE_CSP).redirect('/console/', 301),
   );
   void app.register((scope: RelayFastify, _opts, done) => {
     scope.addHook('onSend', (_req, reply, _payload, next) => {
       void reply.header('content-security-policy', CONSOLE_CSP);
       next();
+    });
+    // `send` refuses some paths (an encoded backslash, `//`) with a 403 or 400 error. That is a
+    // client asking for a file that isn't there, not a server fault: answer the contract 404
+    // instead of letting the root handler log an error and answer 500.
+    scope.setErrorHandler((err: FastifyError, _req, reply) => {
+      const status = err.statusCode ?? 500;
+      if (status >= 400 && status < 500) {
+        return reply
+          .code(404)
+          .send(errorBody({ code: 'not_found', message: 'No such console file' }));
+      }
+      throw err;
     });
     void scope.register(fastifyStatic, {
       root: dir,
@@ -41,12 +55,15 @@ export function registerConsole(app: RelayFastify, dir: string, log: Logger): vo
       wildcard: true,
       index: ['index.html'],
       dotfiles: 'ignore',
+      // Source maps hold the console's source; the build keeps them, the api doesn't serve them.
+      allowedPath: (pathName) => !pathName.endsWith('.map'),
       // Vite fingerprints assets; index.html must be re-read on every deploy.
       cacheControl: false,
       setHeaders: (res, path) => {
+        // Only Vite's fingerprinted assets are immutable; index.html and public/ files are not.
         void res.header(
           'cache-control',
-          path.endsWith('index.html') ? 'no-cache' : 'public, max-age=31536000, immutable',
+          /[\\/]assets[\\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache',
         );
       },
       schemaHide: true,

@@ -28,6 +28,8 @@ beforeAll(() => {
   mkdirSync(join(dist, 'assets'), { recursive: true });
   writeFileSync(join(dist, 'index.html'), '<!doctype html><title>Relay</title>');
   writeFileSync(join(dist, 'assets', 'app-1a2b.js'), 'console.log(1)');
+  writeFileSync(join(dist, 'assets', 'app-1a2b.js.map'), '{"sourcesContent":["MAP-SOURCE-9c"]}');
+  writeFileSync(join(dist, 'favicon.svg'), '<svg/>');
   writeFileSync(join(dist, '.env'), 'SECRET=1');
   writeFileSync(join(root, 'outside.txt'), 'OUTSIDE-CONTENT-7f');
 });
@@ -68,6 +70,10 @@ describe('console serving', () => {
     expect(asset.statusCode).toBe(200);
     expect(asset.headers['content-security-policy']).toBe(CONSOLE_CSP);
     expect(asset.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+    // A public/ file isn't fingerprinted, so it must not be cached as immutable.
+    const icon = await api.inject({ method: 'GET', url: '/console/favicon.svg' });
+    expect(icon.statusCode).toBe(200);
+    expect(icon.headers['cache-control']).toBe('no-cache');
     // The build carries no data; the data routes still need the token.
     expect((await api.inject({ method: 'GET', url: '/workflows' })).statusCode).toBe(401);
   });
@@ -76,22 +82,36 @@ describe('console serving', () => {
     const res = await build(dist).inject({ method: 'GET', url: '/console' });
     expect(res.statusCode).toBe(301);
     expect(res.headers['location']).toBe('/console/');
+    expect(res.headers['content-security-policy']).toBe(CONSOLE_CSP);
+    const query = await build(dist).inject({ method: 'GET', url: '/console?next=//evil.example' });
+    expect(query.headers['location']).toBe('/console/');
   });
 
-  it('REQ-048: no SPA fallback, no dotfiles and nothing outside the build', async () => {
-    const api = build(dist);
+  it('REQ-048: no SPA fallback, no dotfiles, no source maps and nothing outside the build', async () => {
+    const lines: string[] = [];
+    const api = build(dist, lines);
+    // The encoded forms reach @fastify/static; a refused path is the contract 404, never a
+    // logged 500 an unauthenticated caller could repeat.
     for (const url of [
       '/console/runs/run_1',
       '/console/.env',
+      '/console/assets/app-1a2b.js.map',
       '/console/../outside.txt',
       '/console/%2e%2e/outside.txt',
+      '/console/..%2foutside.txt',
+      '/console/%2e%2e%2foutside.txt',
+      '/console/..%5coutside.txt',
+      '/console//index.html',
       '/console/assets/../../outside.txt',
     ]) {
       const res = await api.inject({ method: 'GET', url });
       expect(res.statusCode, url).toBe(404);
       expect(res.body, url).not.toContain('SECRET');
       expect(res.body, url).not.toContain('OUTSIDE-CONTENT-7f');
+      expect(res.body, url).not.toContain('MAP-SOURCE-9c');
     }
+    const errors = lines.filter((l) => /"level":(50|60)/.test(l));
+    expect(errors, errors.join('\n')).toEqual([]);
   });
 
   it('REQ-048: a missing build boots, warns once and answers 404', async () => {
