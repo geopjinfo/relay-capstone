@@ -35,7 +35,8 @@ export function wireApi(w: Wiring): ApiDeps {
   });
   const readiness = createReadinessService({
     state: w.state,
-    ping: () => pingDatabase(w.db, READY_PING_TIMEOUT_MS),
+    ping: () => pingDatabase(w.db),
+    timeoutMs: READY_PING_TIMEOUT_MS,
   });
   const workflows = createWorkflowService({ uow, catalog: w.catalog });
   return {
