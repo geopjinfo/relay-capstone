@@ -88,8 +88,9 @@ export interface RunRepository {
   requestCancel(runId: string): Promise<CancelRequestOutcome>;
   /**
    * The api ends a run no worker holds (reject, and cancel of an unleased run): `cancelled` with
-   * `error` and `finished_at`. Call after `jobs.lockForUpdate` and `jobs.endUnleased`. False when
-   * the run is already terminal or missing.
+   * `error` and `finished_at`. Call after `jobs.lockForUpdate` and `jobs.endUnleased`, and only
+   * once the caller has seen the job `parked`, or `ready` with no open `dispatching` row (that
+   * case takes the flag path, SAD 9h). False when the run is already terminal or missing.
    */
   cancelUnleased(runId: string, error: RunError): Promise<boolean>;
 }

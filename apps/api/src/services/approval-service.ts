@@ -63,12 +63,17 @@ export function createApprovalService(deps: {
         // A plain read first, so the job row can be locked before approvals (D-067, SAD 9d).
         const runId = await repos.approvals.findRunId(id);
         if (runId === null) return fail('not_found', `Approval ${id} not found`);
-        await repos.jobs.lockForUpdate(runId);
+        const job = await repos.jobs.lockForUpdate(runId);
         const decided = await repos.approvals.decidePending(id, decision, DEMO_DECIDER);
         if (decided.kind === 'not_pending') {
           return decided.exists
             ? fail('approval_already_decided', `Approval ${id} is no longer pending`)
             : fail('not_found', `Approval ${id} not found`);
+        }
+        // Checked after the decide, so a second click on an approved (ready) job is still a 409.
+        // Reject must not end a ready job: one with an open dispatching row needs its re-send.
+        if (job?.state !== 'parked') {
+          throw new ApprovalInvariantError(`approval ${id} was pending but its job is not parked`);
         }
         if (decision === 'approved') {
           if (!(await repos.jobs.markReady(runId))) {
