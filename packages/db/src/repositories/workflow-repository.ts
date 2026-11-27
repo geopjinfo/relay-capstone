@@ -134,6 +134,10 @@ export function createWorkflowRepository(db: Kysely<Database>): WorkflowReposito
     },
 
     async update(id, definition) {
+      // Same invariant as create: a row stores only the definition with its own id.
+      if (definition.id !== id) {
+        throw new RepositoryError('unexpected_row', `definition ${definition.id} given for ${id}`);
+      }
       const row = await db
         .updateTable('workflows')
         .set({

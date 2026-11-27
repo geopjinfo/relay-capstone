@@ -11,7 +11,12 @@ import {
   type StepWrite,
   type UnitOfWork,
 } from '@relay/db';
-import { insertQueuedRun, insertWorkflow, readRun } from '../../../../../test/harness/builders.js';
+import {
+  insertQueuedRun,
+  insertWorkflow,
+  readRun,
+  waitUntilLeaseExpired,
+} from '../../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
 
 let db: TestDatabase;
@@ -40,16 +45,27 @@ afterAll(async () => {
 });
 
 /** A queued run claimed by this test, so its lease is live. */
-async function claimedRun(): Promise<Lease> {
+async function claimedRun(leaseMs = 30_000): Promise<Lease> {
   await db.pool.query(
     `UPDATE jobs SET state = 'done', lease_owner = NULL, lease_expires_at = NULL`,
   );
   const runId = await insertQueuedRun(db.pool, { workflowId: wf });
   const c = await uow.transaction(async (r) => ({
     ok: true,
-    c: await r.jobs.claimNext('w1', 30_000),
+    c: await r.jobs.claimNext('w1', leaseMs),
   }));
   if (c.c?.lease.runId !== runId) throw new Error('claimed the wrong run');
+  return c.c.lease;
+}
+
+/** Lets `stale` lapse and has a second worker claim the run at lease_version + 1. */
+async function reclaimFrom(stale: Lease): Promise<Lease> {
+  await waitUntilLeaseExpired(db.pool, stale.runId);
+  const c = await uow.transaction(async (r) => ({
+    ok: true,
+    c: await r.jobs.claimNext('w2', 30_000),
+  }));
+  if (c.c?.lease.runId !== stale.runId) throw new Error('reclaimed the wrong run');
   return c.c.lease;
 }
 
@@ -193,9 +209,13 @@ describe('step repository', () => {
     expect(rows.s[0]).toMatchObject({ status: 'succeeded', output: { n: 1 } });
   });
 
-  it('REQ-051: a write under a stale lease_version throws LeaseLostError and writes nothing', async () => {
-    const lease = await claimedRun();
-    const stale = { ...lease, leaseVersion: lease.leaseVersion + 5 };
+  it('REQ-051: a worker whose lease was reclaimed fails its whole checkpoint and writes nothing', async () => {
+    const stale = await claimedRun(300);
+    await reclaimFrom(stale);
+    await expect(
+      checkpoint(stale, notify(stale, 1, { status: 'dispatching' })),
+    ).rejects.toBeInstanceOf(LeaseLostError);
+    // The guard on each write holds even for a caller that skips the fence.
     await expect(
       uow.transaction(async (r) => {
         await r.steps.write(stale, notify(stale, 1, { status: 'dispatching' }));
@@ -208,9 +228,57 @@ describe('step repository', () => {
         return { ok: true };
       }),
     ).rejects.toBeInstanceOf(LeaseLostError);
-    const rows = await db.pool.query('SELECT 1 FROM steps WHERE run_id = $1', [lease.runId]);
+    const rows = await db.pool.query('SELECT 1 FROM steps WHERE run_id = $1', [stale.runId]);
     expect(rows.rowCount).toBe(0);
-    expect((await readRun(db.pool, lease.runId)).status).toBe('running');
+    expect((await readRun(db.pool, stale.runId)).status).toBe('running');
+    const count = await db.pool.query<{ n: number }>(
+      'SELECT steps_executed AS n FROM runs WHERE id = $1',
+      [stale.runId],
+    );
+    expect(count.rows[0]?.n).toBe(0);
+  });
+
+  it('REQ-051: a stale holder that finds the step already finished by the new owner gets LeaseLostError', async () => {
+    const stale = await claimedRun(300);
+    const fresh = await reclaimFrom(stale);
+    await checkpoint(fresh, notify(fresh, 1, { status: 'succeeded' }));
+    await expect(
+      uow.transaction(async (r) => {
+        await r.steps.write(stale, notify(stale, 1, { status: 'succeeded' }));
+        return { ok: true };
+      }),
+    ).rejects.toBeInstanceOf(LeaseLostError);
+    await uow.transaction(async (r) => {
+      await r.jobs.fence(fresh);
+      await r.runs.advance(fresh, { status: 'succeeded' });
+      return { ok: true };
+    });
+    await expect(
+      uow.transaction(async (r) => {
+        await r.runs.advance(stale, { status: 'failed' });
+        return { ok: true };
+      }),
+    ).rejects.toBeInstanceOf(LeaseLostError);
+  });
+
+  it('D-065: a write for another node never finishes the open row of this step_seq', async () => {
+    const lease = await claimedRun();
+    await checkpoint(lease, {
+      stepSeq: 1,
+      nodeId: 'ship',
+      nodeType: 'order_action',
+      status: 'dispatching',
+      attempt: 1,
+      idempotencyKey: `${lease.runId}:1`,
+    });
+    await expect(
+      checkpoint(lease, notify(lease, 1, { status: 'succeeded' })),
+    ).rejects.toBeInstanceOf(RepositoryError);
+    const open = await uow.transaction(async (r) => ({
+      ok: true,
+      s: await r.steps.findOpen(lease.runId),
+    }));
+    expect(open.s).toMatchObject({ stepSeq: 1, nodeId: 'ship', status: 'dispatching' });
   });
 
   it('REQ-014: an AI step records its tokens and the run keeps the total', async () => {
@@ -280,6 +348,40 @@ describe('step repository', () => {
     expect((await read()).flag).toBe(false);
     await db.pool.query('UPDATE runs SET cancel_requested_at = now() WHERE id = $1', [lease.runId]);
     expect((await read()).flag).toBe(true);
+  });
+
+  it('REQ-059: an api cancel that arrives during a checkpoint waits on the job lock and lands after it commits', async () => {
+    const lease = await claimedRun();
+    const api = await db.pool.connect();
+    try {
+      let apiDone = false;
+      let cancel: Promise<unknown> = Promise.resolve();
+      const seen = await uow.transaction(async (r) => {
+        await r.jobs.fence(lease);
+        // The api's cancel, in its lock order: the job row first, so it queues behind the fence.
+        cancel = (async () => {
+          await api.query('BEGIN');
+          await api.query('SELECT 1 FROM jobs WHERE run_id = $1 FOR UPDATE', [lease.runId]);
+          await api.query(
+            'UPDATE runs SET cancel_requested_at = coalesce(cancel_requested_at, now()) WHERE id = $1',
+            [lease.runId],
+          );
+          await api.query('COMMIT');
+          apiDone = true;
+        })();
+        await new Promise((res) => setTimeout(res, 200));
+        return { ok: true, flag: await r.runs.cancelRequested(lease), apiDone };
+      });
+      expect(seen).toMatchObject({ flag: false, apiDone: false });
+      await cancel;
+      const next = await uow.transaction(async (r) => {
+        await r.jobs.fence(lease);
+        return { ok: true, flag: await r.runs.cancelRequested(lease) };
+      });
+      expect(next.flag).toBe(true);
+    } finally {
+      api.release();
+    }
   });
 
   it('REQ-020: a run that is already terminal is never advanced again', async () => {
