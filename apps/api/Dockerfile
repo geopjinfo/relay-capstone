@@ -12,8 +12,10 @@ COPY . .
 RUN --mount=type=secret,id=extra_ca,required=false \
     --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
     if [ -f /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi; \
-    pnpm install --frozen-lockfile --filter @relay/api...
+    pnpm install --frozen-lockfile --filter @relay/api... --filter @relay/console...
 RUN pnpm exec tsc -b apps/api
+# The api serves the console's static build at /console/ (D-136).
+RUN pnpm --filter @relay/console build
 RUN --mount=type=secret,id=extra_ca,required=false \
     --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
     if [ -f /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi; \
@@ -26,6 +28,8 @@ WORKDIR /relay/apps/api
 COPY --from=build /out/apps/api ./
 # dist/main.js reads ../../../pack/data (the catalog), so the pack sits where it does in the repo.
 COPY --from=build /src/pack/data /relay/pack/data
+# The api reads ../../console/dist from its own dist, so the bundle sits beside it.
+COPY --from=build /src/apps/console/dist /relay/apps/console/dist
 # Inside a container the api must listen beyond loopback; compose publishes it on 127.0.0.1.
 ENV RELAY_API_HOST=0.0.0.0
 USER node

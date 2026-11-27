@@ -16,6 +16,7 @@ inspect() { docker run --rm --entrypoint sh "$image" -c "$1"; }
 [[ -z $(inspect "ls /relay/apps/$app/node_modules/.pnpm | grep -E '^(vitest|typescript|eslint|prettier|fast-check|tsx|@testcontainers)[@+]' || true") ]] \
   || fail "contains dev tooling"
 inspect "test -f /relay/pack/data/node_catalog.json" || fail "pack data missing"
+if [[ $app == api ]]; then inspect "test -f /relay/apps/console/dist/index.html" || fail "console bundle missing"; fi
 inspect "test ! -w /relay/apps/$app/dist" || fail "node can write its own code"
 
 if [[ $app == api ]]; then

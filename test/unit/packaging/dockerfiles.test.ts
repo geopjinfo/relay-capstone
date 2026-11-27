@@ -31,7 +31,7 @@ describe.each(['api', 'worker'])('apps/%s/Dockerfile', (app) => {
     expect(lines.join('\n')).toMatch(new RegExp(`--filter @relay/${app} deploy --prod`));
     // The runtime stage copies only the deployed app (and the pack data the worker reads).
     for (const copy of runtime.filter((l) => l.startsWith('COPY ')))
-      expect(copy).toMatch(/--from=build \/(out|src\/pack\/data)/);
+      expect(copy).toMatch(/--from=build \/(out|src\/pack\/data|src\/apps\/console\/dist)/);
   });
 
   it('REQ-091: runs as node with NODE_ENV=production and starts node dist/main.js in exec form', () => {
@@ -56,5 +56,13 @@ describe('.dockerignore', () => {
       '**/test',
     ])
       expect(ignored).toContain(entry);
+  });
+});
+
+describe('apps/api/Dockerfile console bundle', () => {
+  it('REQ-042: builds the console and ships its dist beside the api', () => {
+    const lines = instructions(read('apps/api/Dockerfile'));
+    expect(lines).toContain('RUN pnpm --filter @relay/console build');
+    expect(lines).toContain('COPY --from=build /src/apps/console/dist /relay/apps/console/dist');
   });
 });
