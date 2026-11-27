@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import type { Run } from '@relay/contract';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
-import { json } from '../support/fake-api.js';
+import { apiError, json } from '../support/fake-api.js';
 import { runOf, stepOf } from '../support/fixtures.js';
 import { renderConsole } from '../support/render.js';
 
@@ -192,7 +192,7 @@ describe('run detail', () => {
   });
 
   it('REQ-036: polls every 2 s while active and stops once terminal; REQ-041: announces the change', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ shouldAdvanceTime: false });
     let n = 0;
     const { calls } = renderConsole({
       hash: '#/runs/run_1',
@@ -206,19 +206,50 @@ describe('run detail', () => {
         },
       },
     });
-    expect(await screen.findByText('Run status: running')).toBeInTheDocument();
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(2000);
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(screen.getByText('Run status: running')).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1980);
+    });
+    expect(n).toBe(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
     });
     expect(n).toBe(2);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
     });
-    expect(await screen.findByText('Run status: succeeded')).toHaveAttribute('aria-live', 'polite');
+    expect(screen.getByText('Run status: succeeded')).toHaveAttribute('aria-live', 'polite');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(calls).toHaveLength(3);
+  });
+
+  it('REQ-036: an unknown run shows the 404 and is not polled again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    const { calls } = renderConsole({
+      hash: '#/runs/run_typo',
+      routes: { 'GET /runs/run_typo': () => apiError(404, 'not_found', 'run run_typo not found') },
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('run run_typo not found');
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10_000);
     });
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('REQ-049: shows loading while the run is first fetched', () => {
+    renderConsole(at(expense));
+    expect(screen.getByRole('status')).toHaveTextContent('Loading...');
   });
 
   it('REQ-084: the run page with a step open has no axe violations', async () => {

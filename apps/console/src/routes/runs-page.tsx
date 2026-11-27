@@ -23,6 +23,7 @@ export function RunsPage(props: { workflowId: string | null }): JSX.Element {
       {first.isSuccess && history.rows.length === 0 && <p>No runs yet.</p>}
       {history.rows.length > 0 && (
         <table>
+          <caption className="visually-hidden">Run history</caption>
           <thead>
             <tr>
               <th scope="col">Run</th>
