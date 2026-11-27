@@ -210,4 +210,43 @@ describe('job repository', () => {
     expect(await readJob(db.pool, runId)).toMatchObject({ state: 'done', leaseOwner: null });
     expect(await claim()).toBeNull();
   });
+  it('REQ-072: a poison release sets last_error and backoff, the next claim reports it, and only a checkpoint fence clears it', async () => {
+    const runId = await insertQueuedRun(db.pool, { workflowId: wf });
+    const lease = await claimLease();
+    await inTx(async (r) => {
+      await r.jobs.fence(lease);
+      await r.jobs.releaseAfterError(lease, 0, 'internal_error: boom');
+    });
+    const job = await db.pool.query<{ state: string; last_error: string | null }>(
+      'SELECT state, last_error FROM jobs WHERE run_id = $1',
+      [runId],
+    );
+    expect(job.rows[0]).toEqual({ state: 'ready', last_error: 'internal_error: boom' });
+    const again = await claim();
+    expect(again).toMatchObject({ lastError: 'internal_error: boom', lease: { runId } });
+    if (again === null) throw new Error('nothing claimed');
+    // A heartbeat is not a checkpoint: the error stays until one commits.
+    await inTx((r) => r.jobs.heartbeat(again.lease));
+    const kept = await db.pool.query<{ e: string | null }>(
+      'SELECT last_error AS e FROM jobs WHERE run_id = $1',
+      [runId],
+    );
+    expect(kept.rows[0]?.e).toBe('internal_error: boom');
+    await inTx((r) => r.jobs.fence(again.lease));
+    const cleared = await db.pool.query<{ e: string | null }>(
+      'SELECT last_error AS e FROM jobs WHERE run_id = $1',
+      [runId],
+    );
+    expect(cleared.rows[0]?.e).toBeNull();
+  });
+
+  it('REQ-072: releaseAfterError under a lost lease writes nothing', async () => {
+    const runId = await insertQueuedRun(db.pool, { workflowId: wf });
+    const lease = await claimLease();
+    const stale = { ...lease, leaseVersion: lease.leaseVersion - 1 };
+    await expect(inTx((r) => r.jobs.releaseAfterError(stale, 0, 'x'))).rejects.toBeInstanceOf(
+      LeaseLostError,
+    );
+    expect(await readJob(db.pool, runId)).toMatchObject({ state: 'leased' });
+  });
 });

@@ -11,7 +11,7 @@ import {
   type Repositories,
   type UnitOfWork,
 } from '@relay/db';
-import { readJob } from '../../../../../test/harness/builders.js';
+import { readJob, readRun } from '../../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
 
 let db: TestDatabase;
@@ -153,5 +153,56 @@ describe('run repository', () => {
       run: await r.runs.load('run_missing'),
     }));
     expect(loaded.run).toBeNull();
+  });
+  it('REQ-059: requestCancel sets the flag once, keeps the first time, and refuses a terminal or unknown run', async () => {
+    const def = await publishedWorkflow();
+    const run = newRun(def);
+    await trigger(run);
+    const ask = () =>
+      uow.transaction(async (r) => {
+        await r.jobs.lockForUpdate(run.runId);
+        return { ok: true, out: await r.runs.requestCancel(run.runId) };
+      });
+    expect((await ask()).out).toBe('requested');
+    const first = await db.pool.query<{ t: Date }>(
+      'SELECT cancel_requested_at AS t FROM runs WHERE id = $1',
+      [run.runId],
+    );
+    await new Promise((res) => setTimeout(res, 10));
+    expect((await ask()).out).toBe('requested');
+    const second = await db.pool.query<{ t: Date }>(
+      'SELECT cancel_requested_at AS t FROM runs WHERE id = $1',
+      [run.runId],
+    );
+    expect(second.rows[0]?.t).toEqual(first.rows[0]?.t);
+    await db.pool.query(`UPDATE runs SET status = 'cancelled', finished_at = now() WHERE id = $1`, [
+      run.runId,
+    ]);
+    expect((await ask()).out).toBe('terminal');
+    const missing = await uow.transaction(async (r) => ({
+      ok: true,
+      out: await r.runs.requestCancel('run_missing'),
+    }));
+    expect(missing.out).toBe('not_found');
+  });
+
+  it('REQ-072: a fenced checkpoint can count a poison release toward the reclaim cap', async () => {
+    const def = await publishedWorkflow();
+    const run = newRun(def);
+    await trigger(run);
+    await db.pool.query(`UPDATE jobs SET state = 'done' WHERE run_id <> $1`, [run.runId]);
+    const c = await uow.transaction(async (r) => ({
+      ok: true,
+      c: await r.jobs.claimNext('w', 30_000),
+    }));
+    if (c.c?.lease.runId !== run.runId) throw new Error('claimed the wrong run');
+    const lease = c.c.lease;
+    await uow.transaction(async (r) => {
+      await r.jobs.fence(lease);
+      await r.jobs.releaseAfterError(lease, 1_000, 'internal_error: boom');
+      await r.runs.advance(lease, { countReclaim: true });
+      return { ok: true };
+    });
+    expect(await readRun(db.pool, run.runId)).toMatchObject({ reclaimCount: 1 });
   });
 });

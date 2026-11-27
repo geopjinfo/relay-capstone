@@ -32,6 +32,7 @@ export {
 } from './repositories/job-repository.js';
 export { createRepositories, type Repositories } from './repositories/repositories.js';
 export {
+  type CancelRequestOutcome,
   createRunRepository,
   type CreateRunOutcome,
   type NewRun,
