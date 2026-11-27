@@ -38,7 +38,7 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 ## E-002 Retry delays against a `mode: down` outage
 - **Question:** do the D-012 retry delays let a run finish after the 20 s `mode: down` outage we demo, and how long does it take?
 - **Scenario:** one `wf_expense_approval` run (`amount_usd: 40`, one email send) with the mock world down from before the first attempt until 20 s after it, then `mode: ok`.
-- **Setup:** the commit that adds these drills, on main a1c4d64, the product worker with its defaults (`HTTP_MAX_RETRIES=5`, `RETRY_BASE_MS=2000`, `RETRY_CAP_MS=30000`, equal jitter), lease 5 s, `postgres:16-alpine`, the pack's `mock_world.py`, 4 vCPU and 15 GB RAM Linux container.
+- **Setup:** the commit that adds these drills, on main e47ae45, the product worker with its defaults (`HTTP_MAX_RETRIES=5`, `RETRY_BASE_MS=2000`, `RETRY_CAP_MS=30000`, equal jitter), lease 5 s, `postgres:16-alpine`, the pack's `mock_world.py`, 4 vCPU and 15 GB RAM Linux container.
 - **Command:** `pnpm vitest run --project root:e2e test/e2e/mock-world-drills.e2e.test.ts -t "mode down outage"`
 - **Result:** three runs, every one `succeeded` with one email executed and 0 duplicates. Success came 25.9 s, 23.0 s and 44.0 s after the first try, on attempt 5, 5 and 6 of 6. The earlier attempts each recorded a 503 `upstream_http`.
 - **Against target:** met. By D-012's arithmetic the sixth attempt can't start sooner than 30 s after the first (the fixed halves 1 + 2 + 4 + 8 + 15 s), so a 20 s outage always leaves at least one attempt after it. Attempt 4 starts at most 14 s in (2 + 4 + 8 s of base delay), so the run clears on attempt 5 or 6. The worst case for a 20 s outage is about 50 s: attempt 5 just under 20 s, then at most 30 s to attempt 6.
