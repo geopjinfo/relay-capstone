@@ -597,3 +597,11 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - A 409 that follows this console's own success for the same approval (a second click that slipped through in the same tick) is dropped, so the first answer stays on screen. Approve usually answers `waiting_approval`, since the run waits for a worker; the console then says the run resumes when a worker picks it up.
 - **Why:** SAD 5.3 and 5.6. A double click and a second operator both end at the same place: one 2xx and the other side told it was already decided.
 - **Trade-off:** mutation callbacks live on the hook, not on `mutate`, so an outcome still lands after its row unmounts; the page owns the message, so it survives the row leaving.
+
+## D-154 Console under `/console/`, and the secret checks
+- **Date:** 2026-11-27
+- **Decision:**
+  - The console builds and serves in dev with Vite `base: '/console/'`, the console half of SAD 5.9 option 1 (the api serves `apps/console/dist` there, T-API-09). Routes stay hash routes, so the api needs no SPA fallback, and the dev server is at `http://localhost:5173/console/`.
+  - REQ-039 is checked two ways. Component tests render workflow detail, run detail with every step open, and approvals for each seed and assert that no seed webhook secret, the bearer token or the `.env.example` AI key reaches the DOM. The build test searches the built assets and the console's config files for database URLs, env variable names (`DATABASE_URL`, `AI_API_KEY`, `RELAY_DEMO_TOKEN`), `whsec_` secrets and key-shaped strings.
+- **Why:** one URL for the demo and no CORS (SAD 5.9). A secret test that renders real seeds catches a redaction regression in either the api or the console; a bundle search catches a value inlined at build time.
+- **Trade-off:** the bundle search matches names and patterns, so a secret with no recognisable shape would pass it; the rule that the console reads no env at all (the `import.meta.env` test) is what actually closes that door.
