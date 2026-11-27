@@ -19,7 +19,9 @@ function ConditionOutcome(props: {
   const result = conditionResult(props.step);
   if (result === null) return null;
   const node = props.definition.nodes.find((n) => n.id === props.step.node_id);
-  const target = (result ? node?.on_true : node?.on_false) ?? 'end of run';
+  if (node === undefined)
+    return <p>Result {String(result)}; its node isn't in the run's snapshot.</p>;
+  const target = (result ? node.on_true : node.on_false) ?? 'end of run';
   return (
     <p>
       Result <strong>{String(result)}</strong>, went to <code>{target}</code>.
