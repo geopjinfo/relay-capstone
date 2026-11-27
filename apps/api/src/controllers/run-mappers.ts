@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Run, Step } from '@relay/contract';
-import { redactDefinition } from '../lib/redact.js';
+import { redactDefinition, redactHeadersIn } from '../lib/redact.js';
 import type { RunTrace } from '../services/run-service.js';
 
 const iso = (d: Date): string => d.toISOString();
@@ -112,7 +112,8 @@ export function toRun(t: RunTrace): Run {
       type: s.nodeType,
       status: s.status,
       attempt: s.attempt,
-      input: s.resolvedInput,
+      // The worker stores it redacted already; redacting again keeps an old or hand-written row safe.
+      input: redactHeadersIn(s.resolvedInput),
       output: s.output,
       error: toStepError(s.error),
       attempts: (storedAttempts.parse(s.attempts ?? null) ?? []).map(toAttempt),

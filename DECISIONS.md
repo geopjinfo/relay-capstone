@@ -590,3 +590,23 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - Two more api-only, additive repository methods: `StepRepository.hasOpenDispatching` and `JobRepository.makeDueNow`. This closes the SAD section 17 row "Repeat cancel on a leased run".
 - **Why:** AC section 5 and REQ-020 and REQ-043. Locking the job row first serialises cancel with a claim, a checkpoint or an approval decision, so a cancel racing an approve settles on one outcome: either order ends the run `cancelled`. Setting the flag on every path leaves an audit time even when the api ends the run itself.
 - **Trade-off:** a released `dispatching` run doesn't end at once. It waits for the next claim (due immediately) because sending again is the only way to know what the call did.
+
+## D-132 Run trace read and redaction on every read
+- **Date:** 2026-11-27
+- **Decision:**
+  - `GET /runs/{runId}` (Bearer) returns the run, its snapshot as `definition`, and every step in `step_seq` order, read in one transaction. Steps are read before the run, so a checkpoint landing between the reads can only make the run look slightly ahead of its trace.
+    - Attempts are stored camelCase (D-085, D-087) and mapped to the contract's snake_case. A stored row that doesn't match its shape is a writer bug, so the read throws (a logged 500) rather than show half a trace.
+    - An approval step carries the `approval_id` of the approval it created.
+    - `duration_ms` is the run's `finished_at - started_at`.
+    - `max_steps` comes from the snapshot's limits.
+  - Every response that shows a definition (workflow create, read, update and publish, plus the run snapshot) shows `[Redacted]` for these values, and so does each step's `input`:
+    - `trigger.secret`;
+    - any credential header in a node's `params.headers`;
+    - any credential header in `input.headers` on a step.
+  - Credential headers are matched case-insensitively from the worker's list: `authorization`, `proxy-authorization`, `cookie`, `x-relay-secret`, `x-api-key`, `api-key`. The worker already stores inputs redacted. The api redacts again on read, so an old or hand-written row stays safe.
+  - A GET-then-PUT round trip works. In a `PUT` body, `[Redacted]` means "keep the stored value", both for `trigger.secret` and for a credential header of the node with the same id.
+    - The placeholder with nothing stored behind it, including on create, is 400 `invalid_request` with the field's path. The literal string `[Redacted]` can therefore never become a secret.
+    - A real new value replaces the stored one, which is how a secret rotates (SAD section 11).
+  - The placeholder is `[Redacted]` in logs and responses alike. This closes the SAD section 17 row "Redaction placeholder". A unit test logs every seed one and two levels deep, plus request headers, and finds no seed secret (REQ-021).
+- **Why:** REQ-045 and REQ-021, plus SAD sections 7 and 11. Without the keep-stored rule, a client that edits a workflow it read would replace its webhook secret with `[Redacted]`, and every webhook caller would start getting 403.
+- **Trade-off:** a secret whose real value is `[Redacted]` can't be set. That's acceptable for a placeholder nobody would pick.
