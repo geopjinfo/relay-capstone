@@ -28,15 +28,20 @@ export function classifyHttpStatus(status: number): ErrorClass {
     : 'permanent';
 }
 
-// These describe the request or the run, not the upstream's health, so retrying can't help whatever class a caller set.
-const ALWAYS_PERMANENT: ReadonlySet<StepErrorCode> = new Set([
-  'max_steps_exceeded',
-  'snapshot_mismatch',
-  'template_unresolved',
-  'approval_required',
-  'ai_output_invalid',
-  'response_too_large',
-]);
+// Every step code, classified. `permanent` describes the request or the run, not the upstream's
+// health, so retrying can't help whatever class a caller set. `caller` trusts the class the client
+// gave its UpstreamError. A new code is a compile error here until it's classified.
+const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
+  max_steps_exceeded: 'permanent',
+  snapshot_mismatch: 'permanent',
+  template_unresolved: 'permanent',
+  approval_required: 'permanent',
+  ai_output_invalid: 'permanent',
+  response_too_large: 'permanent',
+  upstream_timeout: 'caller',
+  upstream_network: 'caller',
+  upstream_http: 'caller',
+};
 
 /** Capped exponential: base * 2^(attempt - 1), at most cap. `attempt` is the one that just failed. */
 export function baseDelayMs(attempt: number, policy: RetryPolicy): number {

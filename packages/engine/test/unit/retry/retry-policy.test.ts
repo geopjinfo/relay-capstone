@@ -66,6 +66,12 @@ describe('retry policy', () => {
     expect(decideRetry(f, 6, policy)).toEqual({ kind: 'give_up' });
   });
 
+  it('REQ-054: rejects an attempt number that is not a whole number from 1', () => {
+    const f = failed('upstream_http', 'transient');
+    for (const attempt of [0, -1, 2.5, Number.NaN])
+      expect(() => decideRetry(f, attempt, policy), String(attempt)).toThrow(RangeError);
+  });
+
   it('REQ-054: never retries a permanent failure, nor a code that is always permanent', () => {
     expect(decideRetry(failed('upstream_http', 'permanent'), 1, policy)).toEqual({
       kind: 'give_up',
