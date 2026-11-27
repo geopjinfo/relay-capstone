@@ -1,5 +1,5 @@
 import { pino } from 'pino';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { PingOutcome } from '@relay/db';
 import { createReadinessService } from '../../../src/services/readiness-service.js';
 
@@ -35,5 +35,33 @@ describe('readiness service', () => {
     const res = await svc.check(log);
     expect(res.ok ? null : res.error.code).toBe('draining');
     expect(pinged).toBe(0);
+  });
+});
+
+describe('readiness single flight', () => {
+  it('REQ-069: concurrent checks share one ping', async () => {
+    let pings = 0;
+    let answer: () => void = () => undefined;
+    const svc = createReadinessService({
+      state: { draining: false },
+      ping: () => {
+        pings += 1;
+        if (pings > 1) return Promise.resolve({ ok: true });
+        return new Promise((resolve) => {
+          answer = () => {
+            resolve({ ok: true });
+          };
+        });
+      },
+    });
+    const checks = Promise.all([svc.check(log), svc.check(log), svc.check(log)]);
+    await vi.waitFor(() => {
+      expect(pings).toBe(1);
+    });
+    answer();
+    expect((await checks).every((r) => r.ok)).toBe(true);
+    expect(pings).toBe(1);
+    await svc.check(log);
+    expect(pings).toBe(2);
   });
 });

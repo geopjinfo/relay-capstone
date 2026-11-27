@@ -382,7 +382,7 @@ Design and threat model: [SAD.md section 11](architecture/SAD.md#11-security) an
 
 ## 9. Database code
 
-- SQL lives in repositories only, through Kysely. Raw `sql` template tags are fine there and are still parameterized: every `${value}` becomes a bind parameter. Never build SQL by string concatenation or template-literal interpolation outside the `sql` tag.
+- SQL lives in repositories only, through Kysely. The one exception is the readiness ping, `datasource/ping.ts` (`select 1`, D-092), which reads no table. Raw `sql` template tags are fine there and are still parameterized: every `${value}` becomes a bind parameter. Never build SQL by string concatenation or template-literal interpolation outside the `sql` tag.
 - `sql.raw(...)` is banned by lint (section 4) everywhere under `src/`, because it splices a string into the statement unescaped. Migrations are plain `.sql` files run by node-pg-migrate, so they don't need it either. An identifier that really must be dynamic uses `sql.ref` or `sql.table` from a fixed allowlist.
 - Transactions run at READ COMMITTED, set explicitly by `uow.transaction`. Correctness comes from row locks, guarded UPDATEs and unique constraints, never from a stricter level. Why, and what that means for reads inside a transaction: [SAD.md 13.1.2](architecture/SAD.md#1312-transactions-acid-and-isolation).
 - Transactions are opened by services through the unit of work. `createUnitOfWork(db, createRepositories)` is called in `main.ts`; `uow.transaction(fn)` opens a Kysely transaction, builds the repositories on it with the injected factory, and commits when `fn` returns `ok`, rolling back when it returns a failed `Result` or throws. `datasource/` never imports `repositories/`.

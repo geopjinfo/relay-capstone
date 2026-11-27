@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, createPool, pingDatabase } from '@relay/db';
-import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
+import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
 
 let tdb: TestDatabase;
 beforeAll(async () => {
