@@ -53,9 +53,23 @@ describe('workflow routes', () => {
     expect(res.body).not.toContain('whsec_');
   });
 
-  it('REQ-025: workflow routes need the token', async () => {
-    const res = await h.app.inject({ method: 'GET', url: '/workflows' });
-    expect(res.statusCode).toBe(401);
+  it('REQ-025: every workflow route needs the token', async () => {
+    const routes = [
+      ['GET', '/workflows'],
+      ['GET', '/workflows/wf_runaway'],
+      ['POST', '/workflows'],
+      ['PUT', '/workflows/wf_runaway'],
+      ['POST', '/workflows/wf_runaway/publish'],
+    ] as const;
+    for (const [method, url] of routes) {
+      const res = await h.app.inject({
+        method,
+        url,
+        headers: { 'content-type': 'application/json' },
+      });
+      expect(res.statusCode, `${method} ${url}`).toBe(401);
+      expect(errorOf(res.body).code).toBe('unauthorized');
+    }
   });
 
   it('REQ-002: create makes a draft, publish with an empty JSON body freezes it', async () => {
@@ -153,16 +167,94 @@ describe('workflow routes', () => {
     expect(errorOf(res.body).code).toBe('invalid_request');
     const node = await post('/workflows', draft('wf_t_strict2', [{ ...hello(), when: 'now' }]));
     expect(node.statusCode).toBe(400);
+    expect(errorOf(node.body).code).toBe('invalid_request');
   });
 
-  it('REQ-045: a workflow read returns the trigger secret redacted', async () => {
-    const res = await h.app.inject({
-      method: 'GET',
-      url: '/workflows/wf_expense_approval',
-      headers: AUTH,
+  it('REQ-045: every seed read returns the trigger secret redacted', async () => {
+    const seeds: readonly (readonly [string, string])[] = [
+      ['wf_expense_approval', 'whsec_expense_774'],
+      ['wf_support_triage', 'whsec_triage_501'],
+    ];
+    for (const [id, secret] of seeds) {
+      const res = await h.app.inject({ method: 'GET', url: `/workflows/${id}`, headers: AUTH });
+      const wf = Workflow.parse(JSON.parse(res.body));
+      expect(wf.definition.trigger.secret).toBe('[Redacted]');
+      expect(res.body).not.toContain(secret);
+    }
+    const list = await h.app.inject({ method: 'GET', url: '/workflows', headers: AUTH });
+    expect(list.body).not.toContain('whsec_');
+  });
+
+  it('REQ-045: create, update, publish and get all redact a created webhook secret', async () => {
+    const secret = 'whsec_created_9f3';
+    const def = { ...draft('wf_t_hook'), trigger: { type: 'webhook', secret } };
+    const created = await post('/workflows', def);
+    const updated = await h.app.inject({
+      method: 'PUT',
+      url: '/workflows/wf_t_hook',
+      headers: JSON_HEADERS,
+      payload: JSON.stringify({ ...def, name: 'Renamed' }),
     });
-    const wf = Workflow.parse(JSON.parse(res.body));
-    expect(wf.definition.trigger.secret).toBe('[Redacted]');
-    expect(res.body).not.toContain('whsec_expense_774');
+    const published = await post('/workflows/wf_t_hook/publish');
+    const read = await h.app.inject({ method: 'GET', url: '/workflows/wf_t_hook', headers: AUTH });
+    for (const res of [created, updated, published, read]) {
+      expect(res.statusCode).toBeLessThan(300);
+      expect(Workflow.parse(JSON.parse(res.body)).definition.trigger.secret).toBe('[Redacted]');
+      expect(res.body).not.toContain(secret);
+    }
+  });
+
+  it('REQ-003: publish lists every error in details, not only the first', async () => {
+    const nodes = [
+      { id: 'hello', type: 'teleport', params: {}, next: 'ghost' },
+      { id: 'two', type: 'notify', params: { channel: 'chat' }, next: null },
+    ];
+    await post('/workflows', draft('wf_t_many', nodes));
+    const res = await post('/workflows/wf_t_many/publish');
+    expect(res.statusCode).toBe(422);
+    const codes = (errorOf(res.body).details ?? []).map((d) => d.code);
+    expect(codes).toEqual(expect.arrayContaining(['invalid_node_type', 'missing_required_param']));
+    expect(codes.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('REQ-003: a sensitive node with no approval before it publishes with a warning', async () => {
+    const nodes = [
+      {
+        id: 'hello',
+        type: 'order_action',
+        params: { action: 'refund', order_id: 'o1' },
+        next: null,
+      },
+    ];
+    await post('/workflows', draft('wf_t_warn', nodes));
+    const res = await post('/workflows/wf_t_warn/publish');
+    expect(res.statusCode).toBe(200);
+    expect(Workflow.parse(JSON.parse(res.body)).warnings?.length).toBeGreaterThan(0);
+  });
+
+  it('REQ-071: unknown keys in trigger and limits, and a publish body, are 400', async () => {
+    const base = draft('wf_t_strict3');
+    for (const body of [
+      { ...base, trigger: { type: 'manual', extra: 1 } },
+      { ...base, limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0, extra: 1 } },
+    ]) {
+      const res = await post('/workflows', body);
+      expect(res.statusCode).toBe(400);
+      expect(errorOf(res.body).code).toBe('invalid_request');
+    }
+    const pub = await post('/workflows/wf_runaway/publish', { force: true });
+    expect(pub.statusCode).toBe(400);
+    expect(errorOf(pub.body).code).toBe('invalid_request');
+  });
+
+  it('REQ-024: a NUL in a definition is a 400, not a database 500', async () => {
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/workflows',
+      headers: JSON_HEADERS,
+      payload: JSON.stringify(draft('wf_t_nul')).replace('"hi"', '"h\\u0000i"'),
+    });
+    expect(res.statusCode).toBe(400);
+    expect(errorOf(res.body).code).toBe('invalid_request');
   });
 });
