@@ -1,0 +1,43 @@
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { inject } from 'vitest';
+import { TEMPLATE_DATABASE, withDatabase } from './database-url.js';
+
+export interface TestDatabase {
+  readonly name: string;
+  readonly url: string;
+  /** A plain pool for fixtures and assertions; ended by drop(). */
+  readonly pool: pg.Pool;
+  drop(): Promise<void>;
+}
+
+async function withAdmin<T>(fn: (client: pg.Client) => Promise<T>): Promise<T> {
+  const client = new pg.Client({ connectionString: inject('relayPgAdminUrl') });
+  await client.connect();
+  try {
+    return await fn(client);
+  } finally {
+    await client.end();
+  }
+}
+
+/** A fresh database cloned from the migrated template, so test files never share rows. */
+export async function createTestDatabase(): Promise<TestDatabase> {
+  const name = `relay_test_${randomUUID().replaceAll('-', '')}`;
+  await withAdmin((c) =>
+    c.query(
+      `CREATE DATABASE ${c.escapeIdentifier(name)} TEMPLATE ${c.escapeIdentifier(TEMPLATE_DATABASE)}`,
+    ),
+  );
+  const url = withDatabase(inject('relayPgAdminUrl'), name);
+  const pool = new pg.Pool({ connectionString: url, max: 4 });
+  return {
+    name,
+    url,
+    pool,
+    drop: async () => {
+      await pool.end();
+      await withAdmin((c) => c.query(`DROP DATABASE ${c.escapeIdentifier(name)} WITH (FORCE)`));
+    },
+  };
+}
