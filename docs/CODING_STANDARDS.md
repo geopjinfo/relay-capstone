@@ -468,7 +468,8 @@ Beyond the table (design in [SAD.md section 13, test strategy](architecture/SAD.
 - **Crash harness.** `test/harness/crash-after-call-worker.ts` is the only code that kills a worker mid-step. It lives under `test/`, isn't built into any image, and nothing in config selects it.
 - **Contract tests.** Responses of the fixed routes parse with the contract schemas; the committed `openapi.json` must match the generated one.
 - **Property tests** (if `fast-check` is approved). One `fc.assert` per property, titled with its REQ id. Keep the generator next to the test, and record a failing seed in the test file when one is found.
-- **Coverage** (if `@vitest/coverage-v8` is approved). A threshold on `packages/engine` only; other packages report and don't gate.
+- **Coverage** (D-083). `pnpm coverage:engine` holds `packages/engine/src` at 90% lines and branches, and `pnpm ci:local` runs it; other packages report and don't gate.
+- **Properties** (D-083). Engine invariants get a `fast-check` property in `test/unit/property/`, named with its REQ. Before trusting a new property, break the code it guards once and see it fail.
 - **Accessibility** (if the axe package is approved). Each page's component test runs one axe check on its data state.
 
 ## 14. Comments, formatting, lint

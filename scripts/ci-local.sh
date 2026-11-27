@@ -45,6 +45,8 @@ for s in lint typecheck test; do
 done
 
 run "req:coverage" node scripts/req-coverage.mjs
+# The engine coverage floor (D-083); the include path is relative to the engine project root.
+if has_script "coverage:engine"; then run "coverage:engine" pnpm run --silent coverage:engine; fi
 run "hygiene-check --all" bash scripts/hygiene-check.sh --all
 run "verify:pack" python3 pack/scripts/validate_pack.py
 

@@ -1389,7 +1389,7 @@ Edge case: if the crash lands before the mock world stored its response (it stor
 
 Pact or another contract framework is deferred: there's one consumer and the pack owns the contract.
 
-**Property-based tests (proposal, needs `fast-check` approved).** Properties, each named with its REQ:
+**Property-based tests (D-083).** `fast-check` 4.11.0 in `packages/engine/test/unit/property/`. Properties, each named with its REQ:
 
 | Property | REQ |
 |---|---|
@@ -1399,8 +1399,9 @@ Pact or another contract framework is deferred: there's one consumer and the pac
 | `keyFor` is injective over `(runId, stepSeq)` | REQ-009 |
 | Backoff with equal jitter (D-012) stays inside `[floor, cap]` for every attempt, where the floor is half the capped delay | REQ-054 |
 | The step count equals the number of distinct `step_seq` values for random runs with retries and resumes | REQ-019, REQ-057 |
+| A sensitive step is allowed exactly when the gate row is this run's, `approved`, before the step and after the last sensitive step | REQ-017 |
 
-Without `fast-check`, the same properties are hand-written table cases.
+Each property was checked by breaking the code it guards (a `>=` in the gate, a key without its separator, an `in` lookup in the resolver) and seeing it fail; generators are narrowed where a boundary would otherwise be rare.
 
 **Infrastructure faults.** Beyond the mock world's `mode` and `fail_rate`: stop Postgres mid-run (`docker compose stop postgres`, then start) and pause it for 10 s (`docker compose pause postgres`). Expect 503 `database_unavailable` from the api while it's stopped or paused: on a stop the connection fails at once, on a pause the client-side `query_timeout` (6 s) or `connectionTimeoutMillis` (2 s) fires (13.1.2). No lost or duplicated step, and every run resuming. Toxiproxy is deferred (section 18).
 
@@ -1412,7 +1413,7 @@ Without `fast-check`, the same properties are hand-written table cases.
 - `run_` ids are always fresh random UUIDs. The mock world caches keys until `/admin/reset` or a restart (9c), so a reused id would replay instead of execute.
 - Files that use the mock world on 9210 run serially and reset it first (the harness above).
 
-**Coverage floor (proposal, needs `@vitest/coverage-v8` approved).** A threshold on `packages/engine` only, proposal 90% lines and branches. Other packages report coverage but don't gate on it, because a global number rewards testing glue.
+**Coverage floor (D-083).** A threshold on `packages/engine` only: 90% lines and branches over every file in `src`, loaded or not. `pnpm coverage:engine` runs it and `pnpm ci:local` gates on it. Other packages report coverage but don't gate on it, because a global number rewards testing glue.
 
 **Mutation testing (deferred).** One Stryker run over the engine's gate, templates and step cap, recorded in EXPERIMENTS.md as a check on test quality. Never a CI gate, because it's slow and noisy at this size. Needs George's OK. Trigger: the suite keeps missing bugs a review finds.
 
@@ -2159,8 +2160,8 @@ Not graded. Each has a lean or is waiting on George.
 | Compose baseline | Today's compose, or loopback ports, pinned images, Jaeger v2, mock healthchecks and json-file log rotation | Adopt (section 13, REQ-091) | Before api and worker go in compose | proposed | - |
 | Second crash-window drill | Manual timing, or a test-only entrypoint that kills after the Nth call | Test-only entrypoint under `test/harness/` (section 13, REQ-086) | Worker work | proposed | - |
 | Test database strategy | Migrate per file, or one template database cloned per file | Template clone (section 13, test strategy) | `packages/db` | proposed | - |
-| Property-based tests | Table cases, or `fast-check` | `fast-check` (approved in section 15) | Engine work | proposed | - |
-| Coverage floor | None, global, or engine only | `packages/engine` only, 90% lines and branches (section 13) | Engine work | proposed | - |
+| Property-based tests | Table cases, or `fast-check` | `fast-check` (approved in section 15) | Engine work | decided ([D-083](../../DECISIONS.md)) | - |
+| Coverage floor | None, global, or engine only | `packages/engine` only, 90% lines and branches (section 13) | Engine work | decided ([D-083](../../DECISIONS.md)) | - |
 | Console accessibility target | Basics (REQ-041), or WCAG 2.2 AA with an automated axe pass | WCAG 2.2 AA with `axe-core` (approved in section 15; 5.6, REQ-084) | Console work | proposed | - |
 | Load-test tooling | An undici script, or `autocannon` | undici script under `scripts/`, no new dependency (section 2) | Before v1.0 | proposed | - |
 | Backups and restore | None, `pg_dump` plus a restore drill, or point-in-time recovery | `pg_dump` and one drill before the demo; PITR not built (section 7) | Before the demo | proposed | - |
