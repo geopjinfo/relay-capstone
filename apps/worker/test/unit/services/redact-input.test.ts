@@ -25,6 +25,10 @@ describe('redactInput', () => {
       ...contractNames.map((n) => n.toUpperCase()),
       'accept',
       'x-trace',
+      // Credential-looking names outside the list: the api shows these on read, so storing them
+      // redacted would mean the worker and the api no longer agree.
+      'x-auth-token',
+      'x-secret',
     ];
     const headers = Object.fromEntries(names.map((n) => [n, 'v']));
     const expected = Object.fromEntries(

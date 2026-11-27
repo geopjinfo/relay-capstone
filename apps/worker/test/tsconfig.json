@@ -9,6 +9,7 @@
   "include": ["**/*.ts", "../../../test/harness/**/*.ts"],
   "references": [
     { "path": ".." },
+    { "path": "../../../packages/contract" },
     { "path": "../../../packages/db" },
     { "path": "../../../packages/engine" }
   ]
