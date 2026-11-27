@@ -3,15 +3,17 @@ import { useState, type JSX } from 'react';
 import { ApiProvider, useApi, type ApiServices } from '../api/api-context.js';
 import { useToken } from '../hooks/use-token.js';
 import { TokenPage } from '../routes/token-page.js';
+import { WorkflowDetailPage } from '../routes/workflow-detail-page.js';
+import { WorkflowsPage } from '../routes/workflows-page.js';
 import { hrefFor, useRoute, type Route } from './router.js';
 
 function Page(props: { route: Route }): JSX.Element {
   const { route } = props;
   switch (route.name) {
     case 'workflows':
-      return <h2>Workflows</h2>;
+      return <WorkflowsPage />;
     case 'workflow':
-      return <h2>Workflow {route.workflowId}</h2>;
+      return <WorkflowDetailPage key={route.workflowId} workflowId={route.workflowId} />;
     case 'runs':
       return <h2>Runs</h2>;
     case 'run':
