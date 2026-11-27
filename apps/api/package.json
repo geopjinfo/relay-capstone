@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@fastify/swagger": "9.9.5",
+    "@fastify/swagger-ui": "6.1.5",
     "@relay/clients": "workspace:*",
     "@relay/contract": "workspace:*",
     "@relay/db": "workspace:*",

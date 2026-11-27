@@ -1,5 +1,6 @@
 import {
   fastify,
+  LogController,
   type FastifyError,
   type FastifyInstance,
   type FastifyReply,
@@ -16,7 +17,9 @@ import {
 } from 'fastify-type-provider-zod';
 import type { ErrorDetail } from '@relay/contract';
 import { DatabaseFailureError } from '@relay/engine';
+import { randomUUID } from 'node:crypto';
 import type { ApiConfig } from './config.js';
+import { registerDocs } from './docs.js';
 import { errorBody } from './controllers/http-result.js';
 import { ERROR_STATUS } from './controllers/error-map.js';
 import type { Logger } from './observability/logger.js';
@@ -40,6 +43,8 @@ export interface ApiDeps {
   readonly platformRoutes: readonly RouteRegistrar[];
   /** Routes without the token: `/hooks` (its own secret), `/health`, `/ready`, `/docs`. */
   readonly publicRoutes: readonly RouteRegistrar[];
+  /** Shown in the OpenAPI document; the package version in main.ts. */
+  readonly version?: string;
 }
 
 /** Fastify's default, set explicitly so the 413 rule is visible here (SAD 11, REQ-071). */
@@ -78,6 +83,14 @@ export function containsNul(value: unknown): boolean {
     }
   }
   return false;
+}
+
+/** An incoming `x-request-id` we keep; anything else (too long, odd bytes) gets a fresh id. */
+const REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+
+function requestId(req: RawRequestDefaultExpression): string {
+  const given = req.headers['x-request-id'];
+  return typeof given === 'string' && REQUEST_ID.test(given) ? given : randomUUID();
 }
 
 function send(reply: FastifyReply, failure: ServiceFailure): FastifyReply {
@@ -139,6 +152,9 @@ function handleError(err: FastifyError, req: FastifyRequest, reply: FastifyReply
 export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
   const app = fastify({
     loggerInstance: deps.logger,
+    // REQ-050: take a well-formed x-request-id or make one, log it as request_id, echo it back.
+    genReqId: requestId,
+    logController: new LogController({ requestIdLogLabel: 'request_id' }),
     bodyLimit: BODY_LIMIT_BYTES,
     requestTimeout: REQUEST_TIMEOUT_MS,
     keepAliveTimeout: KEEP_ALIVE_TIMEOUT_MS,
@@ -201,7 +217,19 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
     }),
   );
 
-  for (const register of deps.publicRoutes) register(app);
+  app.addHook('onSend', (req, reply, _payload, done) => {
+    void reply.header('x-request-id', req.id);
+    done();
+  });
+
+  registerDocs(app, deps.version ?? '0.0.0');
+
+  // In a plugin, like the platform group, so both register after the docs plugin has loaded
+  // and its onRoute hook sees every route.
+  void app.register((open: RelayFastify, _opts, done) => {
+    for (const register of deps.publicRoutes) register(open);
+    done();
+  });
 
   const requireToken = createRequireToken(config.auth.relayDemoToken);
   void app.register((platform: RelayFastify, _opts, done) => {

@@ -194,6 +194,29 @@ describe('api shell', () => {
     expect(plain.statusCode).toBe(404);
   });
 
+  it('REQ-050: a well-formed x-request-id is echoed; a missing or odd one gets a fresh UUID', async () => {
+    const api = build();
+    const kept = await api.inject({
+      method: 'GET',
+      url: '/nope',
+      headers: { 'x-request-id': 'console-1234.abc' },
+    });
+    expect(kept.headers['x-request-id']).toBe('console-1234.abc');
+    for (const headers of [
+      {},
+      { 'x-request-id': 'a\u0007b' },
+      { 'x-request-id': 'x'.repeat(200) },
+    ]) {
+      const res = await api.inject({
+        method: 'GET',
+        url: '/boom',
+        headers: { ...AUTH, ...headers },
+      });
+      expect(res.statusCode).toBe(500);
+      expect(res.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
+    }
+  });
+
   it('REQ-071: a deeply nested body is walked without overflowing the stack', () => {
     let deep: unknown = 'leaf';
     for (let i = 0; i < 200_000; i += 1) deep = [deep];

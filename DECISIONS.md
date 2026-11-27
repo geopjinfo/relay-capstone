@@ -601,3 +601,18 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - Two more api-only, additive repository methods: `StepRepository.hasOpenDispatching` and `JobRepository.makeDueNow`. This closes the SAD section 17 row "Repeat cancel on a leased run".
 - **Why:** AC section 5 and REQ-020 and REQ-043. Locking the job row first serialises cancel with a claim, a checkpoint or an approval decision, so a cancel racing an approve settles on one outcome: either order ends the run `cancelled`. Setting the flag on every path leaves an audit time even when the api ends the run itself.
 - **Trade-off:** a released `dispatching` run doesn't end at once. It waits for the next claim (due immediately) because sending again is the only way to know what the call did.
+
+## D-133 API docs and request ids
+- **Date:** 2026-11-27
+- **Decision:**
+  - `@fastify/swagger` 9.9.5 builds an OpenAPI 3.1 document from the route schemas through `fastify-type-provider-zod`'s transform. `@fastify/swagger-ui` 6.1.5 (an approved pin, SAD section 15) serves it at `/docs`, with the JSON at `/docs/json`. Neither needs auth.
+    - Each operation declares how it authenticates: `bearer` for platform routes, `relaySecret` (the `X-Relay-Secret` header) for `/hooks/{workflowId}`, and none for `/health`, `/ready` and `/docs`.
+    - The contract's `JsonObject` is a `z.custom`, because it has to reject an own `__proto__` key. It renders as `{type: object, additionalProperties: true}` through the transform's `override`. This closes the T-API-00 nit.
+    - The document's version is `apps/api/package.json`'s.
+  - Docs and public routes register inside their own plugin, after the docs plugin, so its `onRoute` hook sees every route.
+  - REQ-050:
+    - An incoming `x-request-id` matching `^[A-Za-z0-9._:-]{1,128}$` is kept. Anything else (missing, too long, control bytes) gets a fresh `crypto.randomUUID()`, so a header can't inject into logs.
+    - The id is logged as `request_id` (`LogController`, since `requestIdLogLabel` is deprecated in Fastify 5).
+    - It is echoed on every response, errors and 404s included.
+- **Why:** REQ-047 and REQ-050, plus SAD sections 5.9 and 12. Generating the document from the same Zod schemas that validate requests and responses means the docs can't drift from the behaviour.
+- **Trade-off:** `/docs` is public. It shows shapes only, never data, and every data route still needs its credential.

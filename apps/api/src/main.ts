@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { z } from 'zod';
 import { createDb, createPool } from '@relay/db';
 import { loadCatalog } from '@relay/engine';
 import { buildApi } from './app.js';
@@ -33,7 +34,10 @@ const pool = createPool(config.database, {
 });
 const db = createDb(pool);
 const state: DrainState = { draining: false };
-const app = buildApi(config, wireApi({ db, catalog, logger, state }));
+const pkg = z
+  .object({ version: z.string() })
+  .parse(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')));
+const app = buildApi(config, { ...wireApi({ db, catalog, logger, state }), version: pkg.version });
 
 const shutdown = createShutdown({
   state,
