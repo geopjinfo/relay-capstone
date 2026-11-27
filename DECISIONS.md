@@ -495,7 +495,7 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** REQ-014 says tokens spent on a failed or repaired call still count. REQ-051 needs `replayed: true` per attempt in the trace. A retry rewrites the same row and its `error`, so without appending, the trace would lose every attempt but the last. Adding per attempt, never the row's total, means a retry never double-counts the run total.
 - **Trade-off:** `attempts` grows by one record per call, or two per `ai` attempt with a repair. The cap is `HTTP_MAX_RETRIES + 1` attempts per step, so the row stays small.
 
-## D-074 Mock world drills: one e2e file, a shared composition root, a crash worker chosen on its command line
+## D-190 Mock world drills: one e2e file, a shared composition root, a crash worker chosen on its command line
 - **Date:** 2026-11-27
 - **Decision:**
   - The delay kill (REQ-009), the crash-after-call drill for N = 1, 2, 3 (REQ-086) and the two-worker 20-run test (REQ-104) live in one file, `test/e2e/mock-world-drills.e2e.test.ts`, run in order against one mock world process. `wf_slow_fulfillment` hardcodes `http://localhost:9210/shipments`, so only one mock world can serve it at a time, and Vitest runs files in parallel. The pack's workflow stays unchanged.

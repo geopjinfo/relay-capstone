@@ -223,7 +223,7 @@ The window the key scheme exists for: the call landed, its checkpoint didn't. Ti
 4. Start a normal worker and let the run finish.
 5. Run `pnpm verify:dup`. Expect exit 0, no missing-key warnings, and replays absorbed greater than 0. Record N, the exit code and the counts.
 
-`test/e2e/mock-world-drills.e2e.test.ts` runs all three N in a loop, with the delay kill and the two-worker test, in one file because `wf_slow_fulfillment` pins the mock world to port 9210 (D-074).
+`test/e2e/mock-world-drills.e2e.test.ts` runs all three N in a loop, with the delay kill and the two-worker test, in one file because `wf_slow_fulfillment` pins the mock world to port 9210 (D-190).
 
 #### Two-worker test (REQ-007, REQ-104)
 Run two workers against one database, trigger a batch of runs, and check every run finishes once with no duplicate side effects in the ledger. Planned as an integration test once the worker exists.
