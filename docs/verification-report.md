@@ -269,6 +269,29 @@ The user-facing list is the README's [Known limitations](../README.md#known-limi
 
 TODO: copy the README list here at tag time.
 
-## 8. Exceptions to the readiness checklist
+## 8. Security self-assessment (OWASP ASVS 5.0, Level 1)
+
+The table SAD [13.1.7](architecture/SAD.md#1317-security-practices) asks for at the gate, one row per ASVS 5.0 chapter. "Met" means every Level 1 requirement in the chapter that applies to Relay has a control and, where one exists, a test. It's a self-assessment against the code on main, not an audit.
+
+| Chapter | Level 1 | Controls and evidence | Gap |
+|---|---|---|---|
+| V1 Encoding and sanitization | Met | Templates are path lookups only, no expression eval (D-008, REQ-062). SQL goes through Kysely parameters; the three raw `sql` fragments in `packages/db` carry no request values. Templated URL values are percent-encoded (D-059). The console renders text through React, never as HTML or markdown | None |
+| V2 Validation and business logic | Met | Zod `.strict()` on every request body we own; the definition goes through publish validation (REQ-003). The approval gate is a database check that model output can't satisfy (D-006, REQ-018), and every run is bounded by its step cap and the engine ceiling (REQ-019, D-082) | No rate limit on `/hooks` (SAD 17, proposed) |
+| V3 Web frontend security | Met | `/console/` sends `default-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'`; every response sends `nosniff` and `no-referrer` (REQ-083). No inline script, no third-party origin | None |
+| V4 API and web service | Met | 1 MiB body limit, 15 s request timeout, `GET /runs` `limit` at most 200 (REQ-077). Error bodies carry a code and a message, never a stack or the input. OpenAPI at `/docs` lists every route (REQ-047) | None |
+| V5 File handling | n/a | Relay accepts no files | |
+| V6 Authentication | Met, with one stated exception | One Bearer token on platform routes and `X-Relay-Secret` on webhooks, both compared with sha256 plus `timingSafeEqual` (`apps/api/src/lib/secret-compare.ts`). Outside development the token must be at least 43 characters and not `change-me` (REQ-079) | No lockout after failed attempts. A 32-byte random token is out of reach of guessing, so the control is token strength, not a counter |
+| V7 Session management | n/a | No server sessions. The console keeps the token in `sessionStorage`, so it's gone when the tab closes | |
+| V8 Authorization | Accepted exception | One token covers every role, which the pack's contract allows (SAD 13.1.7, API1 and API5). The approval gate is enforced in the database, not by who calls | Roles are Good To Have; the matrix is designed in SAD 13.1.7 |
+| V9 Self-contained tokens, V10 OAuth and OIDC | n/a | No JWTs, no OAuth | |
+| V11 Cryptography | Met | Node's `crypto` only: `randomUUID` for run ids, sha256 and `timingSafeEqual` for secret checks. No custom crypto, nothing encrypted at rest by Relay | None |
+| V12 Secure communication | Exception for local use | Every compose port binds `127.0.0.1` (D-173, REQ-091). There's no TLS: the stack runs on one machine | TLS at a proxy is required before any hosted deploy (SAD 13, deployment view) |
+| V13 Configuration | Met | Config is a validated env schema in each app; secrets come only from env and are placeholders in `.env.example`. `/metrics` listens on an internal port (D-121), `/docs` holds no data. Images pinned by digest, run read-only with `cap_drop: [ALL]` (REQ-091). `.npmrc` has `save-exact=true` | None |
+| V14 Data protection | Met | The seed webhook secret reads back as `[Redacted]` on every API read (D-132, REQ-045), and the live check in section 6 found no secret in logs, responses or the console. Data classes and their handling are in SAD section 7 (D-123) | Nothing is purged (README known limitations) |
+| V15 Secure coding and architecture | Met | Lockfile with exact pins and `pnpm install --frozen-lockfile` in CI. `pnpm audit --prod` on the gate commit: 0 critical, 0 high, 4 moderate (transitive `glob` and `minimatch` under `apps/api`, which never receive request input) | `pnpm audit` isn't a CI step yet (D-220) |
+| V16 Security logging and error handling | Met | pino JSON logs with `request_id`, `run_id` and `step_seq`; the logger redacts credential headers and secret paths with the same placeholder (D-120, D-132). Errors go through one error map (D-135), and an unexpected one is logged and answered as `internal_error` | None |
+| V17 WebRTC | n/a | | |
+
+## 9. Exceptions to the readiness checklist
 
 TODO: any box in the [v1.0 readiness checklist](PLAYBOOK.md#v10-readiness-checklist) that George accepts unticked at the tag, with the reason. "None" if there are none.
