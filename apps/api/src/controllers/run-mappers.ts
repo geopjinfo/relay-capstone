@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import type { Run, Step } from '@relay/contract';
+import type { Run, RunList, Step } from '@relay/contract';
 import { redactDefinition, redactHeadersIn } from '../lib/redact.js';
-import type { RunTrace } from '../services/run-service.js';
+import type { RunListPage, RunTrace } from '../services/run-service.js';
 
 const iso = (d: Date): string => d.toISOString();
 const isoOrNull = (d: Date | null): string | null => (d === null ? null : iso(d));
@@ -130,4 +130,31 @@ export function toRun(t: RunTrace): Run {
       duration_ms: s.durationMs,
     })),
   };
+}
+
+type RunSummaryRow = RunListPage['runs'][number];
+
+/** A run list row: no snapshot and no input, so nothing to redact (REQ-044). */
+function toRunSummary(r: RunSummaryRow): RunList['runs'][number] {
+  return {
+    run_id: r.id,
+    workflow_id: r.workflowId,
+    status: r.status,
+    trigger_type: r.triggerType,
+    error:
+      r.error === null
+        ? null
+        : {
+            code: r.error.code,
+            message: r.error.message,
+            ...(r.error.node_id === undefined ? {} : { node_id: r.error.node_id }),
+          },
+    created_at: iso(r.createdAt),
+    started_at: isoOrNull(r.startedAt),
+    finished_at: isoOrNull(r.finishedAt),
+  };
+}
+
+export function toRunList(page: RunListPage): RunList {
+  return { runs: page.runs.map(toRunSummary), next_cursor: page.nextCursor };
 }
