@@ -5,6 +5,7 @@ import { createOpsController } from './controllers/ops-controller.js';
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
+import { startTracing } from './observability/tracing.js';
 import { opsRoutes } from './routes/ops-routes.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
 import { createShutdown } from './shutdown.js';
@@ -26,6 +27,7 @@ function configOrExit(): ApiConfig {
 
 const config = configOrExit();
 const logger = createLogger(config.log);
+const tracing = await startTracing({ ...config.otel, serviceName: 'relay-api' });
 const pool = createPool(config.database, {
   onIdleClientError: (err) => {
     logger.warn({ err }, 'idle database client lost');
@@ -56,7 +58,8 @@ const shutdown = createShutdown({
   drainMs: config.http.drainMs,
   logger,
   closeServer: () => app.close(),
-  closeResources: [() => db.destroy(), () => metricsServer.close()],
+  // Tracing last, so the drain's spans are flushed.
+  closeResources: [() => db.destroy(), () => metricsServer.close(), () => tracing.shutdown()],
   exit: (code) => process.exit(code),
 });
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {

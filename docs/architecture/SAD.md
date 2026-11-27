@@ -1262,7 +1262,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `ENGINE_MAX_STEPS_CEILING` | int, above 50 (the largest seed cap) | 1000 (D-082) | no | worker | default |
 | `OTEL_ENABLED` | boolean | `false` | no | api, worker | `false`; `true` with `--profile addons` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | url | `http://localhost:4318` | no | api, worker | `http://jaeger:4318` |
-| `OTEL_TRACES_SAMPLER` | not in the Zod schema; the OpenTelemetry SDK reads it | `parentbased_always_on`, proposal (§17 "Trace sampling") | no | api, worker (SDK) | default |
+| `OTEL_TRACES_SAMPLER` | not in the Zod schema; the OpenTelemetry SDK reads it | `parentbased_always_on` ([D-122](../../DECISIONS.md)) | no | api, worker (SDK) | default |
 
 Not in the schema:
 
@@ -2158,7 +2158,7 @@ Not graded. Each has a lean or is waiting on George.
 | API and resource metrics | Queue and step metrics only, or add RED, default process metrics and pool gauges | Add them (section 12, REQ-082) | Api and worker scaffolding | decided ([D-121](../../DECISIONS.md)) | - |
 | Log level semantics | Per developer, or the table in section 12 | Table in section 12 | Scaffolding PR | decided ([D-120](../../DECISIONS.md)) | - |
 | Alert rules and dashboards | Deploy Prometheus and Grafana, or write the rules only | Write only; deploy deferred (section 12) | After v1.0 | proposed | - |
-| Trace sampling | Unstated, or `parentbased_always_on` through `OTEL_TRACES_SAMPLER` | Always on when tracing is on; ratio sampling deferred (section 12) | Tracing work | proposed | - |
+| Trace sampling | Unstated, or `parentbased_always_on` through `OTEL_TRACES_SAMPLER` | Always on when tracing is on; ratio sampling deferred (section 12) | Tracing work | decided ([D-122](../../DECISIONS.md)) | - |
 | Webhook secret rotation | Edit and republish on the same id (D-024), a new workflow with a new URL, or a separate secret column | Follows D-024: edit plus republish on the same id, URL unchanged. A new workflow changes the URL, so it isn't rotation. A column would need its own D-entry (13.1.7) | After v1.0 | open | - |
 | Role model | One token, or the role matrix in 13.1.7 | One token for v1.0; matrix designed for the Good To Have split | After v1.0 | proposed | - |
 | Compose baseline | Today's compose, or loopback ports, pinned images, Jaeger v2, mock healthchecks and json-file log rotation | Adopt (section 13, REQ-091) | Before api and worker go in compose | proposed | - |

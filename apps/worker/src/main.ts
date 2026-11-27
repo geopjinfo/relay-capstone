@@ -17,6 +17,7 @@ import { ConfigError, loadWorkerConfigFromProcess, type WorkerConfig } from './c
 import { createLogger } from './observability/logger.js';
 import { createWorkerMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
+import { startTracing, tracedAiProvider } from './observability/tracing.js';
 import { onShutdownSignals } from './runner/shutdown.js';
 import { createLeaseService } from './services/lease-service.js';
 import { createStepService, type ExecutorRegistry } from './services/step-service.js';
@@ -40,6 +41,8 @@ function loadConfig(): WorkerConfig {
 
 const config = loadConfig();
 const logger = createLogger(config.log);
+// Off by default; on, the SDK loads here, before the first claim (SAD 12).
+const tracing = await startTracing({ ...config.otel, serviceName: 'relay-worker' });
 
 const pool = createPool(config.database, {
   onIdleClientError: (err) => {
@@ -70,11 +73,13 @@ const client = new HttpSideEffectClient({
   maxResponseBytes: config.mockWorld.maxResponseBytes,
 });
 // mock, direct and prism all speak the OpenAI chat API; only the base URL and key differ.
-const provider = new OpenAiCompatibleProvider({
-  baseUrl: config.ai.baseUrl,
-  apiKey: config.ai.apiKey,
-  maxResponseBytes: config.ai.maxResponseBytes,
-});
+const provider = tracedAiProvider(
+  new OpenAiCompatibleProvider({
+    baseUrl: config.ai.baseUrl,
+    apiKey: config.ai.apiKey,
+    maxResponseBytes: config.ai.maxResponseBytes,
+  }),
+);
 const executors = {
   http_request: httpRequestExecutor({ client }),
   notify: notifyExecutor({ client, mockWorldUrl: config.mockWorld.baseUrl }),
@@ -114,6 +119,10 @@ onShutdownSignals(
     stop: () => worker.stop(),
     close: async () => {
       await Promise.all([pool.end(), metricsServer.close()]);
+      // Last, so spans from the drain are flushed.
+      await tracing.shutdown().catch((err: unknown) => {
+        logger.warn({ err }, 'trace flush failed');
+      });
     },
   },
   logger,
