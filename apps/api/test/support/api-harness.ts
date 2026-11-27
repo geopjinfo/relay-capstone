@@ -13,6 +13,7 @@ import { loadCatalog } from '@relay/engine';
 import { buildApi, type RelayFastify } from '../../src/app.js';
 import { loadApiConfig } from '../../src/config.js';
 import { createApiMetrics, type ApiMetrics } from '../../src/observability/metrics.js';
+import { readApiVersion } from '../../src/version.js';
 import { wireApi } from '../../src/wiring.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 
@@ -59,6 +60,7 @@ export async function startApi(): Promise<ApiHarness> {
       metrics,
     }),
     metrics,
+    version: readApiVersion(),
   });
   await app.ready();
   return {

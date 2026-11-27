@@ -84,7 +84,17 @@ const stub: RunState = {
 };
 
 let n = 0;
-const ids = { runId: () => `run_${String((n += 1))}`, traceId: () => 't'.repeat(32) };
+let ended = 0;
+const ids = {
+  runId: () => `run_${String((n += 1))}`,
+  runTrace: () => ({
+    traceId: 't'.repeat(32),
+    traceParent: `00-${'t'.repeat(32)}-${'s'.repeat(16)}-01`,
+    end: () => {
+      ended += 1;
+    },
+  }),
+};
 
 describe('trigger service', () => {
   it('D-094: a definition that changed under the trigger is read again once', async () => {
@@ -117,6 +127,24 @@ describe('trigger service', () => {
     await svc.manual('wf_a', { a: 2 }, log);
     expect(f.created.map((r) => r.snapshot)).toEqual([workflow.definition, workflow.definition]);
     expect(new Set(f.created.map((r) => r.runId)).size).toBe(2);
+  });
+
+  it('REQ-061: each run stores its run.trigger trace and the span ends with the attempt', async () => {
+    const f = fakeUow(['changed', 'created']);
+    const before = ended;
+    await createTriggerService({ uow: f.uow, ...ids }).manual('wf_a', {}, log);
+    expect(f.created.map((r) => [r.traceId, r.traceParent])).toEqual([
+      ['t'.repeat(32), `00-${'t'.repeat(32)}-${'s'.repeat(16)}-01`],
+      ['t'.repeat(32), `00-${'t'.repeat(32)}-${'s'.repeat(16)}-01`],
+    ]);
+    // One span per attempt, each ended, whether the attempt committed or not.
+    expect(ended - before).toBe(2);
+  });
+
+  it('REQ-061: with tracing off the default still gives a 32-hex trace id and no traceparent', async () => {
+    const f = fakeUow([]);
+    await createTriggerService({ uow: f.uow, runId: ids.runId }).manual('wf_a', {}, log);
+    expect(f.created[0]?.traceId).toMatch(/^[0-9a-f]{32}$/);
     expect(f.created[0]?.traceParent).toBeNull();
   });
 });

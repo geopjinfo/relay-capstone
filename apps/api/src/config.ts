@@ -27,6 +27,8 @@ export const API_ENV_SCHEMA = z
     API_DRAIN_MS: int().default(8_000),
     RELAY_DEMO_TOKEN: z.string().min(1),
     NL_COMPILER_ENABLED: bool.default(false),
+    OTEL_ENABLED: bool.default(false),
+    OTEL_EXPORTER_OTLP_ENDPOINT: z.url().default('http://localhost:4318'),
   })
   .superRefine((env, ctx) => {
     if (env.API_METRICS_PORT === env.RELAY_API_PORT) {
@@ -62,6 +64,7 @@ export interface ApiConfig {
   readonly metrics: { readonly host: string; readonly port: number };
   readonly auth: { readonly relayDemoToken: string };
   readonly nlCompilerEnabled: boolean;
+  readonly otel: { readonly enabled: boolean; readonly endpoint: string };
 }
 
 export class ConfigError extends Error {
@@ -99,6 +102,7 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
     metrics: { host: e.METRICS_HOST, port: e.API_METRICS_PORT },
     auth: { relayDemoToken: e.RELAY_DEMO_TOKEN },
     nlCompilerEnabled: e.NL_COMPILER_ENABLED,
+    otel: { enabled: e.OTEL_ENABLED, endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT },
   });
 }
 
