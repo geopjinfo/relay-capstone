@@ -185,6 +185,15 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
   });
 
   app.setErrorHandler(handleError);
+  // A %00 in the path or query decodes to U+0000, which Postgres refuses as a 500 (22021).
+  // Checked on the raw URL before routing and auth, so every route, public or not, answers 400.
+  app.addHook('onRequest', (req, reply, done) => {
+    if (/%00/i.test(req.url)) {
+      void send(reply, { code: 'invalid_request', message: 'URL contains a NUL (%00)' });
+      return;
+    }
+    done();
+  });
   app.setNotFoundHandler((req, reply) =>
     send(reply, {
       code: 'not_found',

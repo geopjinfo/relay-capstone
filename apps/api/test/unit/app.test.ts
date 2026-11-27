@@ -183,6 +183,17 @@ describe('api shell', () => {
     expect(ok.statusCode).toBe(200);
   });
 
+  it('REQ-024: a %00 in the path or query is a 400 before auth, while %2500 is plain text', async () => {
+    const api = build();
+    for (const url of ['/echo%00', '/open/a%00b', '/nope?x=%00']) {
+      const res = await api.inject({ method: 'GET', url });
+      expect(res.statusCode, url).toBe(400);
+      expect(errorOf(res.body).code).toBe('invalid_request');
+    }
+    const plain = await api.inject({ method: 'GET', url: '/nope?x=%2500' });
+    expect(plain.statusCode).toBe(404);
+  });
+
   it('REQ-071: a deeply nested body is walked without overflowing the stack', () => {
     let deep: unknown = 'leaf';
     for (let i = 0; i < 200_000; i += 1) deep = [deep];

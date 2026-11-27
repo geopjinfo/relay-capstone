@@ -247,6 +247,12 @@ describe('workflow routes', () => {
     expect(errorOf(pub.body).code).toBe('invalid_request');
   });
 
+  it('REQ-024: a NUL in a workflow id path is a 400, not a database 500', async () => {
+    const res = await h.app.inject({ method: 'GET', url: '/workflows/a%00b', headers: AUTH });
+    expect(res.statusCode).toBe(400);
+    expect(errorOf(res.body).code).toBe('invalid_request');
+  });
+
   it('REQ-024: a NUL in a definition is a 400, not a database 500', async () => {
     const res = await h.app.inject({
       method: 'POST',
