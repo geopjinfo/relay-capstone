@@ -7,6 +7,7 @@ import { createApiClient } from '../../src/api/api-fetch.js';
 import { createTokenStore } from '../../src/api/token-store.js';
 import { App } from '../../src/app/app.js';
 import { createQueryClient } from '../../src/app/query-client.js';
+import { axeViolations } from '../support/axe.js';
 import { apiError, fakeFetch, type Responder } from '../support/fake-api.js';
 
 function renderApp(routes: Record<string, Responder> = {}) {
@@ -22,6 +23,11 @@ describe('console shell', () => {
     renderApp();
     expect(screen.getByLabelText('API token')).toHaveAttribute('type', 'password');
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+  });
+
+  it('REQ-084: the token prompt has no axe violations', async () => {
+    renderApp();
+    expect(await axeViolations(document.body)).toEqual([]);
   });
 
   it('REQ-084: the token field is a labelled password input that accepts paste', async () => {
@@ -57,7 +63,7 @@ describe('console shell', () => {
     expect(window.sessionStorage.getItem('relay.token')).toBeNull();
   });
 
-  it('REQ-042: hash changes switch the page', async () => {
+  it('REQ-023: hash changes switch the page', async () => {
     window.sessionStorage.setItem('relay.token', 't');
     renderApp();
     window.location.hash = '#/approvals';

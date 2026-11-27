@@ -3,6 +3,7 @@ export interface Recorded {
   path: string;
   headers: Headers;
   body: string | null;
+  signal: AbortSignal | null;
 }
 
 export type Responder = (call: Recorded) => Response | Promise<Response>;
@@ -45,6 +46,7 @@ export function fakeFetch(routes: Record<string, Responder>): {
       path,
       headers: new Headers(init?.headers),
       body: typeof init?.body === 'string' ? init.body : null,
+      signal: init?.signal ?? null,
     };
     calls.push(call);
     const signal = init?.signal;

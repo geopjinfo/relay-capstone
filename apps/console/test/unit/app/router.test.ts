@@ -11,18 +11,18 @@ describe('hash router', () => {
     ['#/runs?workflowId=wf_runaway', { name: 'runs', workflowId: 'wf_runaway' }],
     ['#/runs/run_123', { name: 'run', runId: 'run_123' }],
     ['#/approvals', { name: 'approvals' }],
-  ])('REQ-042: %s parses to its route', (hash, route) => {
+  ])('REQ-023: %s parses to its route', (hash, route) => {
     expect(parseHash(hash)).toEqual(route);
   });
 
   it.each(['#/nope', '#/approvals/x', '#/runs/a/b', '#/workflows/%E0%A4%A'])(
-    'REQ-042: %s is not found',
+    'REQ-023: %s is not found',
     (hash) => {
       expect(parseHash(hash)).toEqual({ name: 'not_found', hash });
     },
   );
 
-  it('REQ-042: hrefFor and parseHash round-trip, ids with reserved characters included', () => {
+  it('REQ-023: hrefFor and parseHash round-trip, ids with reserved characters included', () => {
     const routes: Exclude<Route, { name: 'not_found' }>[] = [
       { name: 'workflows' },
       { name: 'workflow', workflowId: 'wf a/b?c' },

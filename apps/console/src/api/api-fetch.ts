@@ -66,18 +66,22 @@ function contractError(body: unknown): { code: string; message: string } | null 
   return typeof code === 'string' && typeof message === 'string' ? { code, message } : null;
 }
 
+// Capped, so a proxy's `Retry-After: 3600` can't hold a page on "Loading..." for an hour.
+const MAX_RETRY_AFTER_MS = 10_000;
+
 function retryAfterMs(header: string | null): number | null {
   if (header === null || !/^[0-9]{1,4}$/.test(header.trim())) return null;
-  return Number(header.trim()) * 1000;
+  return Math.min(Number(header.trim()) * 1000, MAX_RETRY_AFTER_MS);
 }
 
-async function readJson(response: Response): Promise<unknown> {
-  const text = await response.text();
-  if (text === '') return undefined;
+type Parsed = { kind: 'empty' } | { kind: 'json'; value: unknown } | { kind: 'not_json' };
+
+function parseBody(text: string): Parsed {
+  if (text === '') return { kind: 'empty' };
   try {
-    return JSON.parse(text);
+    return { kind: 'json', value: JSON.parse(text) };
   } catch {
-    return undefined;
+    return { kind: 'not_json' };
   }
 }
 
@@ -99,7 +103,9 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
       const timeout = AbortSignal.timeout(timeoutMs);
       const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
 
+      // The timeout can fire while the body streams too, so both waits share one classification.
       let response: Response;
+      let text: string;
       try {
         response = await deps.fetch(path, {
           method: options.method ?? 'GET',
@@ -107,6 +113,7 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
           signal,
           ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
         });
+        text = await response.text();
       } catch (cause) {
         // A caller abort (query cancelled, page left) is not an error to show; let it through.
         if (options.signal?.aborted === true) throw cause;
@@ -125,20 +132,27 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
       }
 
       const shownId = response.headers.get('x-request-id') ?? requestId;
-      const body = await readJson(response);
-      if (response.ok) {
+      const body = parseBody(text);
+      if (response.ok && body.kind !== 'not_json') {
+        const value = body.kind === 'json' ? body.value : undefined;
         // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the console imports contract types only, so this is the one place a body takes its contract type; the api's contract tests (REQ-085) hold the shape.
-        return { status: response.status, body: body as T };
+        return { status: response.status, body: value as T };
       }
 
-      if (response.status === 401) deps.tokens.clear();
-      const parsed = contractError(body);
+      // Only the token this request sent is cleared; a late 401 mustn't wipe a newer one.
+      if (response.status === 401 && token !== null && deps.tokens.get() === token) {
+        deps.tokens.clear();
+      }
+      const parsed = body.kind === 'json' ? contractError(body.value) : null;
+      const fallback = response.ok
+        ? `The api answered ${String(response.status)} with a body that isn't JSON.`
+        : `The api answered ${String(response.status)} without details.`;
       throw new ApiError({
         kind: 'http',
         status: response.status,
         // A body that isn't a contract error is never shown; it could be a proxy page.
         code: parsed?.code ?? null,
-        message: parsed?.message ?? `The api answered ${String(response.status)} without details.`,
+        message: parsed?.message ?? fallback,
         requestId: shownId,
         retryAfterMs: retryAfterMs(response.headers.get('retry-after')),
       });
