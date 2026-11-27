@@ -24,6 +24,8 @@ export {
   createApprovalRepository,
   type Approval,
   type ApprovalRepository,
+  APPROVAL_LIST_LIMIT,
+  type ListedApproval,
   type ApprovalStatus,
   type DecideOutcome,
   type Decision,

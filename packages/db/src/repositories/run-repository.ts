@@ -86,6 +86,13 @@ export interface RunRepository {
    * first request time, so a second click changes nothing.
    */
   requestCancel(runId: string): Promise<CancelRequestOutcome>;
+  /**
+   * The api ends a run no worker holds (reject, and cancel of an unleased run): `cancelled` with
+   * `error` and `finished_at`. Call after `jobs.lockForUpdate` and `jobs.endUnleased`, and only
+   * once the caller has seen the job `parked`, or `ready` with no open `dispatching` row (that
+   * case takes the flag path, SAD 9h). False when the run is already terminal or missing.
+   */
+  cancelUnleased(runId: string, error: RunError): Promise<boolean>;
 }
 
 const TERMINAL: readonly RunStatus[] = ['succeeded', 'failed', 'cancelled'];
@@ -246,6 +253,16 @@ export function createRunRepository(db: Kysely<Database>): RunRepository {
           ? `run ${lease.runId} not found`
           : `run ${lease.runId} is already ${run.status}`,
       );
+    },
+
+    async cancelUnleased(runId, error) {
+      const res = await db
+        .updateTable('runs')
+        .set({ status: 'cancelled', error: JSON.stringify(error), finished_at: sql<Date>`now()` })
+        .where('id', '=', runId)
+        .where('status', 'not in', TERMINAL)
+        .executeTakeFirst();
+      return Number(res.numUpdatedRows) === 1;
     },
 
     async requestCancel(runId) {

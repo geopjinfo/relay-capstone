@@ -329,4 +329,65 @@ describe('approval repository', () => {
     expect(await read(2, ['order_action'])).toBeNull();
     expect(await read(4, [])).toBeNull();
   });
+
+  it('REQ-016: the api list joins the workflow id, filters by status, pending oldest first', async () => {
+    const first = await pause(await claimedRun(), 1);
+    const second = await pause(await claimedRun(), 1);
+    const list = await uow.transaction(async (r) => ({
+      ok: true,
+      v: await r.approvals.list('pending'),
+    }));
+    const ids = list.v.map((a) => a.id);
+    expect(ids.indexOf(first.approvalId)).toBeLessThan(ids.indexOf(second.approvalId));
+    expect(list.v.every((a) => a.status === 'pending' && a.workflowId === wf)).toBe(true);
+    const closed = await uow.transaction(async (r) => ({
+      ok: true,
+      v: await r.approvals.list('closed'),
+    }));
+    expect(closed.v.some((a) => a.id === first.approvalId)).toBe(false);
+  });
+
+  it('REQ-020: the unleased cancel closes waits but never a dispatching row (SAD 9h)', async () => {
+    const lease = await claimedRun();
+    await uow.transaction(async (r) => {
+      await r.jobs.fence(lease);
+      await r.steps.write(lease, {
+        stepSeq: 1,
+        nodeId: 'send',
+        nodeType: 'notify',
+        status: 'dispatching',
+        attempt: 1,
+        idempotencyKey: `${lease.runId}:1`,
+      });
+      await r.runs.advance(lease, { countStep: true });
+      await r.jobs.release(lease, 0);
+      return { ok: true };
+    });
+    const res = await uow.transaction(async (r) => {
+      await r.jobs.lockForUpdate(lease.runId);
+      return {
+        ok: true,
+        closed: await r.steps.cancelUnleasedWaits(lease.runId, { code: 'cancelled', message: 'x' }),
+      };
+    });
+    expect(res.closed).toBe(0);
+    const { rows } = await db.pool.query<{ status: string }>(
+      'SELECT status FROM steps WHERE run_id = $1',
+      [lease.runId],
+    );
+    expect(rows).toEqual([{ status: 'dispatching' }]);
+  });
+
+  it('REQ-016: cancelUnleased ends a live run once and refuses a terminal one', async () => {
+    const lease = await claimedRun();
+    await pause(lease, 1);
+    const end = () =>
+      uow.transaction(async (r) => ({
+        ok: true,
+        v: await r.runs.cancelUnleased(lease.runId, { code: 'approval_rejected', message: 'no' }),
+      }));
+    expect((await end()).v).toBe(true);
+    expect(await readRun(db.pool, lease.runId)).toMatchObject({ status: 'cancelled' });
+    expect((await end()).v).toBe(false);
+  });
 });
