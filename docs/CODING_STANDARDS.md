@@ -627,7 +627,7 @@ type StepOutcome = Result<RunProgress, StepFailure>;   // StepFailure: 'lease_lo
 
 async function runOneStep(lease: Lease, state: RunState, ctx: RunContext): Promise<StepOutcome> {
   try {
-    const outcome = planNextStep(toPlanInput(state, await deps.approvals.latestGateBefore(lease.runId, state.nextSeq)));
+    const outcome = planNextStep(toPlanInput(state, await gateReads(lease.runId, state.nextSeq)));   // latestGateBefore + latestSensitiveStepBefore (D-081)
     if (outcome.kind === 'finished') return await succeedRun(lease);
     if (outcome.kind === 'cap_exceeded') return await failRun(lease, outcome.error);    // cap refusal: no step row, no bump (SAD 9g)
     if (outcome.kind === 'snapshot_mismatch') return await failRun(lease, outcome.error);

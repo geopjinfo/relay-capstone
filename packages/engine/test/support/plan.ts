@@ -12,6 +12,7 @@ export function plannedNode(
   node: Record<string, unknown>,
   body: unknown = {},
   latestGate: GateRow | null = null,
+  lastSensitiveStepSeq: number | null = null,
 ): PlannedStep {
   const parsed = parseDefinition({
     id: 'wf_t',
@@ -32,6 +33,7 @@ export function plannedNode(
     openStep: null,
     scope,
     latestGate,
+    lastSensitiveStepSeq,
   });
   if (outcome.kind !== 'step') throw new Error(`unexpected plan ${outcome.kind}`);
   return outcome.planned;
