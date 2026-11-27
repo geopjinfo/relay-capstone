@@ -27,10 +27,13 @@ describe('redactInput', () => {
       'x-trace',
     ];
     const headers = Object.fromEntries(names.map((n) => [n, 'v']));
-    const out = redactInput({ headers }).headers as Record<string, unknown>;
-    for (const name of names) {
-      expect([name, out[name]]).toEqual([name, CREDENTIAL_HEADER.test(name) ? REDACTED : 'v']);
-    }
+    const expected = Object.fromEntries(
+      names.map((n) => [n, CREDENTIAL_HEADER.test(n) ? REDACTED : 'v']),
+    );
+    expect(redactInput({ headers })).toEqual({ headers: expected });
+    expect(Object.values(expected).filter((v) => v === REDACTED)).toHaveLength(
+      contractNames.length * 2,
+    );
   });
 
   it('REQ-021: leaves lookalike header names alone', () => {

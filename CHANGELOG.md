@@ -80,6 +80,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Dependency list approved and pinned to exact versions in SAD section 15: TypeScript 6.0.3 and Node 22.23.5, undici moved from `packages/engine` to `packages/clients`, new `packages/contract` and `apps/worker` rows, and the coverage, property-test, console test, lint and static-serving packages; PROJECT_PROFILE.md stack versions to match.
 
 ### Fixed
+- The worker's stored-input redaction uses `CREDENTIAL_HEADER` from `@relay/contract` instead of its own copy, so the headers it redacts can't drift from the ones the api redacts on read (REQ-021, D-201). `@relay/contract` is now a workspace dependency of `apps/worker`.
 - The hygiene check now blocks local tool config and output at any depth, including inside allowlisted folders such as `apps/*`. File names are matched whole, so product files that only start with one of them still pass.
 - Decided rows in SAD section 17 and the traceability matrix now state the decision instead of the earlier lean, the TypeScript risk is closed, `.node-version` and `engines` pin Node 22.23.5 exactly (D-038), the ADR uses `pnpm run setup` like the other docs, and the remaining proposal values in `.env.example` are marked as proposals.
 - Docs no longer call `packages/clients` proposed or the console test packages unrequested, now that ADR-0001 and D-040 settle both.
