@@ -1,0 +1,283 @@
+import { describe, expect, it } from 'vitest';
+import { loadCatalog } from '../../../src/catalog/load-catalog.js';
+import { loadSeedWorkflows } from '../../../src/definition/seed-workflows.js';
+import type { WorkflowDefinition } from '../../../src/definition/definition.js';
+import {
+  planNextStep,
+  type OpenStep,
+  type PlanInput,
+  type PlanOutcome,
+} from '../../../src/planner/plan-next-step.js';
+import type { TemplateScope } from '../../../src/templates/resolve.js';
+import { readPackJson } from '../../support/pack-data.js';
+
+const catalog = loadCatalog(readPackJson('node_catalog.json'));
+const seeds = loadSeedWorkflows(readPackJson('seed_workflows.json'));
+
+function seed(id: string): WorkflowDefinition {
+  const found = seeds.find((s) => s.id === id);
+  if (found === undefined) throw new Error(`no seed ${id}`);
+  return found;
+}
+
+const emptyScope: TemplateScope = { trigger: { body: {} }, nodes: {} };
+
+function plan(overrides: Partial<PlanInput> & { definition: WorkflowDefinition }): PlanOutcome {
+  return planNextStep({
+    runId: 'run_1',
+    catalog,
+    stepsExecuted: 0,
+    currentNodeId: overrides.definition.entry,
+    openStep: null,
+    scope: emptyScope,
+    ...overrides,
+  });
+}
+
+describe('planNextStep', () => {
+  it('REQ-057: allocates step_seq = steps_executed + 1 for a new step; a GET gets no key', () => {
+    const outcome = plan({
+      definition: seed('wf_runaway'),
+      stepsExecuted: 4,
+      currentNodeId: 'check_order',
+    });
+    expect(outcome.kind).toBe('step');
+    if (outcome.kind !== 'step') return;
+    expect(outcome.planned).toMatchObject({
+      runId: 'run_1',
+      stepSeq: 5,
+      nodeType: 'http_request',
+      idempotencyKey: null,
+      isSideEffect: false,
+    });
+    expect(outcome.planned.input['method']).toBe('GET');
+    expect(String(outcome.planned.input['url'])).toContain('/orders/');
+    expect(outcome.planned.node.id).toBe('check_order');
+    expect(outcome.planned.result).toBeUndefined();
+  });
+
+  it('REQ-009: marks notify, order_action and non-GET http_request as side effects', () => {
+    const fulfil = seed('wf_slow_fulfillment');
+    const scope: TemplateScope = {
+      trigger: { body: { order_id: 'ord_1', customer_email: 'a@example.com' } },
+      nodes: {},
+    };
+    const confirm = plan({ definition: fulfil, currentNodeId: 'confirm', scope });
+    const shipment = plan({
+      definition: fulfil,
+      currentNodeId: 'create_shipment',
+      scope,
+      stepsExecuted: 2,
+    });
+    const pause = plan({
+      definition: fulfil,
+      currentNodeId: 'pack_delay',
+      scope,
+      stepsExecuted: 1,
+    });
+    expect(confirm.kind === 'step' && confirm.planned.isSideEffect).toBe(true);
+    expect(shipment.kind === 'step' && shipment.planned).toMatchObject({
+      isSideEffect: true,
+      idempotencyKey: 'run_1:3',
+    });
+    expect(pause.kind === 'step' && pause.planned.isSideEffect).toBe(false);
+  });
+
+  it('REQ-011: resolves the input from the scope before the step runs', () => {
+    const outcome = plan({
+      definition: seed('wf_slow_fulfillment'),
+      currentNodeId: 'confirm',
+      scope: {
+        trigger: { body: { order_id: 'ord_9', customer_email: 'c@example.com' } },
+        nodes: {},
+      },
+    });
+    expect(outcome.kind === 'step' && outcome.planned.input['to']).toBe('c@example.com');
+  });
+
+  it('REQ-011: an unresolvable template still takes a step_seq and comes back as a failed result', () => {
+    const outcome = plan({
+      definition: seed('wf_slow_fulfillment'),
+      currentNodeId: 'confirm',
+      stepsExecuted: 0,
+    });
+    expect(outcome.kind).toBe('step');
+    if (outcome.kind !== 'step') return;
+    expect(outcome.planned.stepSeq).toBe(1);
+    expect(outcome.planned.result).toMatchObject({
+      kind: 'failed',
+      class: 'permanent',
+      error: { code: 'template_unresolved' },
+    });
+    // A preset failure is never dispatched, so it carries no key and isn't a side effect.
+    expect(outcome.planned).toMatchObject({ isSideEffect: false, idempotencyKey: null });
+  });
+
+  it('REQ-019: refuses a new step once steps_executed reaches max_steps, naming the cap', () => {
+    const runaway = seed('wf_runaway');
+    expect(plan({ definition: runaway, stepsExecuted: 11, currentNodeId: 'hold' }).kind).toBe(
+      'step',
+    );
+    const outcome = plan({ definition: runaway, stepsExecuted: 12, currentNodeId: 'hold' });
+    expect(outcome).toEqual({
+      kind: 'cap_exceeded',
+      nodeId: 'hold',
+      error: { code: 'max_steps_exceeded', message: 'Run exceeded limits.max_steps (12)' },
+    });
+  });
+
+  it('REQ-019: counts loop repeats, so wf_runaway is stopped after its 12th execution', () => {
+    const runaway = seed('wf_runaway');
+    const loop = ['check_order', 'is_shipped', 'hold'];
+    const executed: string[] = [];
+    let stepsExecuted = 0;
+    for (;;) {
+      const nodeId = loop[stepsExecuted % loop.length] ?? 'check_order';
+      const outcome = plan({ definition: runaway, stepsExecuted, currentNodeId: nodeId });
+      if (outcome.kind !== 'step') {
+        expect(outcome.kind).toBe('cap_exceeded');
+        break;
+      }
+      executed.push(outcome.planned.node.id);
+      stepsExecuted = outcome.planned.stepSeq;
+    }
+    expect(executed).toHaveLength(12);
+    expect(stepsExecuted).toBe(12);
+  });
+
+  const openRow: OpenStep = {
+    stepSeq: 3,
+    nodeId: 'create_shipment',
+    nodeType: 'http_request',
+    status: 'dispatching',
+    idempotencyKey: 'run_1:3',
+    attempt: 1,
+  };
+
+  it('REQ-053: resumes an open row with its step_seq and key, re-resolving the same input, without allocating', () => {
+    const scope: TemplateScope = { trigger: { body: { order_id: 'ord_1' } }, nodes: {} };
+    const fresh = plan({
+      definition: seed('wf_slow_fulfillment'),
+      stepsExecuted: 2,
+      currentNodeId: 'create_shipment',
+      scope,
+    });
+    const outcome = plan({
+      definition: seed('wf_slow_fulfillment'),
+      stepsExecuted: 3,
+      currentNodeId: 'create_shipment',
+      openStep: openRow,
+      scope,
+    });
+    expect(outcome.kind).toBe('resume');
+    if (outcome.kind !== 'resume' || fresh.kind !== 'step') return;
+    expect(outcome.planned).toMatchObject({
+      stepSeq: 3,
+      idempotencyKey: 'run_1:3',
+      isSideEffect: true,
+    });
+    expect(outcome.planned.input).toEqual(fresh.planned.input);
+    expect(outcome.open).toBe(openRow);
+  });
+
+  it('REQ-053: a resume is never refused by the cap, since it does not take a new step_seq', () => {
+    const runaway = seed('wf_runaway');
+    const outcome = plan({
+      definition: runaway,
+      stepsExecuted: 12,
+      currentNodeId: 'hold',
+      openStep: {
+        stepSeq: 12,
+        nodeId: 'hold',
+        nodeType: 'delay',
+        status: 'waiting',
+        idempotencyKey: null,
+        attempt: 1,
+      },
+    });
+    expect(outcome.kind).toBe('resume');
+  });
+
+  it('REQ-053: resumes a retry_wait row and a waiting delay row; a pure row has no key', () => {
+    const scope: TemplateScope = { trigger: { body: { order_id: 'ord_1' } }, nodes: {} };
+    const retry = plan({
+      definition: seed('wf_slow_fulfillment'),
+      openStep: { ...openRow, status: 'retry_wait', attempt: 2 },
+      scope,
+    });
+    expect(retry).toMatchObject({
+      kind: 'resume',
+      planned: { stepSeq: 3, idempotencyKey: 'run_1:3' },
+    });
+    const delay = plan({
+      definition: seed('wf_slow_fulfillment'),
+      openStep: {
+        stepSeq: 2,
+        nodeId: 'pack_delay',
+        nodeType: 'delay',
+        status: 'waiting',
+        idempotencyKey: null,
+        attempt: 1,
+      },
+      scope,
+    });
+    expect(delay).toMatchObject({
+      kind: 'resume',
+      planned: { stepSeq: 2, isSideEffect: false, idempotencyKey: null },
+    });
+  });
+
+  it('REQ-060: fails the run when a stored key is not the one for its step_seq', () => {
+    const scope: TemplateScope = { trigger: { body: { order_id: 'ord_1' } }, nodes: {} };
+    for (const idempotencyKey of ['run_1:3:2', 'run_other:3', null]) {
+      expect(
+        plan({
+          definition: seed('wf_slow_fulfillment'),
+          openStep: { ...openRow, idempotencyKey },
+          scope,
+        }),
+      ).toMatchObject({
+        kind: 'snapshot_mismatch',
+      });
+    }
+  });
+
+  it('REQ-060: a resume whose input no longer resolves fails the run instead of reporting a step that never ran', () => {
+    const outcome = plan({
+      definition: seed('wf_slow_fulfillment'),
+      openStep: openRow,
+      scope: emptyScope,
+    });
+    expect(outcome).toMatchObject({
+      kind: 'snapshot_mismatch',
+      error: { code: 'snapshot_mismatch' },
+    });
+    if (outcome.kind === 'snapshot_mismatch')
+      expect(outcome.error.message).toContain('no longer resolves');
+  });
+
+  it('REQ-060: fails the run when the open row does not match the snapshot node', () => {
+    const fulfil = seed('wf_slow_fulfillment');
+    expect(
+      plan({ definition: fulfil, openStep: { ...openRow, nodeType: 'notify' } }),
+    ).toMatchObject({
+      kind: 'snapshot_mismatch',
+      error: { code: 'snapshot_mismatch' },
+    });
+    expect(plan({ definition: fulfil, openStep: { ...openRow, nodeId: 'ghost' } })).toMatchObject({
+      kind: 'snapshot_mismatch',
+    });
+  });
+
+  it('returns finished when there is no node left to run', () => {
+    expect(plan({ definition: seed('wf_runaway'), currentNodeId: null, stepsExecuted: 3 })).toEqual(
+      { kind: 'finished' },
+    );
+  });
+
+  it('throws on a current node the snapshot does not have, since a validated snapshot cannot', () => {
+    expect(() => plan({ definition: seed('wf_runaway'), currentNodeId: 'ghost' })).toThrow(
+      expect.objectContaining({ code: 'unreachable' }),
+    );
+  });
+});

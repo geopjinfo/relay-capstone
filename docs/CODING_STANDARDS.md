@@ -46,7 +46,7 @@ Outbound HTTP clients (mock world, AI providers) are data sources. Services reac
 
 - Pure where it can be. Functions take values and return values or a `StepResult`. The gate check takes the latest gate row as an argument; it doesn't read it.
 - The catalog is data passed in. `main.ts` reads `pack/data/node_catalog.json` and hands the parsed JSON to `loadCatalog(json)`; the engine never opens a file.
-- The planner never does I/O. `planNextStep(state, catalog, latestGate)` returns a `PlannedStep`: the node, its resolved input, `isSideEffect`, the idempotency key (side effects only), and, for nodes that need no I/O (`condition`, `delay`, `approval`, a gate refusal), the finished `StepResult`. A cap refusal returns `capExceeded` instead, with no `StepResult`, and never goes through `commit` (SAD 9g).
+- The planner never does I/O. `planNextStep(input)` returns a `PlanOutcome` (D-058): `finished`, `step` or `resume` with a `PlannedStep` (the node, its resolved input, `isSideEffect`, the idempotency key for side effects only, and a preset `result` for a template failure or a gate refusal), `cap_exceeded`, which never goes through `commit` (SAD 9g), or `snapshot_mismatch`. Every other step gets its `StepResult` from its executor, including the pure ones (`condition`, `delay`, `approval`).
 - Executors that do I/O (`http_request`, `notify`, `order_action`, `ai`) call ports (`SideEffectClient`, `AiProvider`, `Clock`), which the service injects. Only the worker's step service invokes them, through `attempt-runner.ts` and outside any transaction. They never import `packages/clients`, `packages/db`, undici, pg or Fastify.
 - No SQL, no `process.env`, no logger construction. A logger arrives already bound, through `RunContext`.
 - Repositories and clients import engine types (`Run`, `Step`, `AiProvider`). The engine imports neither. That's dependency inversion, and it's checked by lint (section 4).
@@ -627,12 +627,15 @@ type StepOutcome = Result<RunProgress, StepFailure>;   // StepFailure: 'lease_lo
 
 async function runOneStep(lease: Lease, state: RunState, ctx: RunContext): Promise<StepOutcome> {
   try {
-    const planned = planNextStep(state, deps.catalog, await deps.approvals.latestGateBefore(lease.runId, state.nextSeq));
-    if (planned.capExceeded) return await failRun(lease, planned.capExceeded); // cap refusal: no step row, no bump (SAD 9g)
-    if (planned.result) return await commit(lease, planned, planned.result);   // condition, delay, approval, gate refusal (one failed row)
+    const outcome = planNextStep(toPlanInput(state, await deps.approvals.latestGateBefore(lease.runId, state.nextSeq)));
+    if (outcome.kind === 'finished') return await succeedRun(lease);
+    if (outcome.kind === 'cap_exceeded') return await failRun(lease, outcome.error);    // cap refusal: no step row, no bump (SAD 9g)
+    if (outcome.kind === 'snapshot_mismatch') return await failRun(lease, outcome.error);
+    const planned = outcome.planned;
+    if (planned.result) return await commit(lease, planned, planned.result);   // template failure or gate refusal (one failed row, no key)
 
     // A reclaimed 'dispatching' row skips this: it's re-sent first, and the result checkpoint honours a cancel.
-    if (planned.isSideEffect && planned.openStatus !== 'dispatching') {
+    if (planned.isSideEffect && !(outcome.kind === 'resume' && outcome.open.status === 'dispatching')) {
       const persisted: Result<void, StepFailure> = await deps.uow.transaction(async (repos) => {
         await repos.jobs.fence(lease);                                         // 1. persist the key first
         if (await repos.runs.cancelRequested(lease)) {                         // flag read right after every fence
