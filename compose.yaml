@@ -142,8 +142,8 @@ services:
       migrate: { condition: service_completed_successfully }
       mock-world: { condition: service_healthy }
       mock-llm: { condition: service_healthy }
-    # Above WORKER_DRAIN_MS (30 s), so `docker compose stop worker` lets the drain finish.
-    stop_grace_period: 35s
+    # Above WORKER_DRAIN_MS (30 s), so `docker compose stop worker` lets the drain finish (13.1.4).
+    stop_grace_period: 40s
 
   jaeger:
     # Jaeger v2 (v1 lost support on 2025-12-31); OTLP HTTP on 4318, UI on 16686.
