@@ -47,9 +47,15 @@ export {
   type NewRun,
   type RunChange,
   type RunError,
+  RUN_PAGE_MAX,
+  type RunPage,
+  type RunPageKey,
+  type RunPageQuery,
   type RunRepository,
   type RunState,
   type RunStatus,
+  type RunSummary,
+  toRunPageKey,
   type TriggerType,
 } from './repositories/run-repository.js';
 export {
