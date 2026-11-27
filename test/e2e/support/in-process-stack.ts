@@ -16,6 +16,7 @@ import { startMetricsServer } from '../../../apps/worker/src/observability/metri
 // (REQ-026, D-134). What differs from main.ts, on purpose:
 // - the api has no metrics listener (API_METRICS_PORT can't be 0) and no signal handlers;
 // - the worker drains for 2 s, not 30, so a failed run can't outlast the test's teardown;
+// - neither starts tracing, which is off unless OTEL_ENABLED is set;
 // - the worker polls every 100 ms; AI_BASE_URL is the default, which nothing here serves,
 //   because no smoke check runs an ai node.
 
