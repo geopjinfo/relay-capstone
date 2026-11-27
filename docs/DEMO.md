@@ -1,41 +1,58 @@
-<!-- doc: vetted 2026-11-26 -->
+<!-- doc: vetted 2026-11-27 -->
 # Relay demo script
 
 The scripted run of the problem statement's "Recommended Demo Flow", one scene per step, in the brief's order (scenes 1 to 8), followed by the manual failure drill that [EVALUATION_GUIDE.md section 3](../pack/docs/EVALUATION_GUIDE.md#3-manual-failure-drill) asks to be recorded in the video (scenes 9 to 12; the injection payloads and the step cap from that list are scenes 3 and 6). It's what the explainer video follows and what the v1.0 readiness checklist rehearses ([PLAYBOOK.md section 11](PLAYBOOK.md#v10-readiness-checklist)). Which REQ each scene proves is in [traceability.md section 4](traceability.md#demo-video-scenes-ps-recommended-demo-flow).
 
-**Status: skeleton.** Nothing here can run yet: the api, worker and console aren't built. Each `TODO` says what's missing and why. Fill the expected output from a real run, never by hand.
+**Status: dry run done on the mocks.** Every scene that runs on the pack mocks was run on 2026-11-27 against core `docker compose up` at commit `2df30f0`, and the output below is pasted from that run. Run ids, approval ids and timestamps change on every run. Four scenes need a real model (`AI_PROVIDER=direct`) and still have a `TODO`: no model was pinned for the dry run. The api serves the console since T-API-09; the keyboard pass below was run against it. `GET /runs` landed after the dry run; the runs page was re-checked against it.
 
 ## Setup before recording
 
-Scenes 2 to 4 and 8 need a real model (`AI_PROVIDER=direct`), as the problem statement says. The rest runs on the pack mocks alone.
+Scenes 2, 3, 8 and 9 need a real model (`AI_PROVIDER=direct`), as the problem statement says. The rest runs on the pack mocks alone.
 
-1. Fresh clone, `cp .env.example .env`, set `AI_PROVIDER=direct` with the pinned model id and key, and a strong `RELAY_DEMO_TOKEN`. Then export it into the recording shell: `set -a; . ./.env; set +a`. Scene 1's `curl` and scene 7's `pnpm verify:smoke` read `$RELAY_DEMO_TOKEN`; unset, `verify:smoke` passes `--token` with no value and `smoke_test.py` exits with an argument error.
-2. `docker compose up -d`, then the migrate and seed commands. TODO(REQ-001): exact commands; they land with `packages/db`.
-3. `curl -X POST localhost:9210/admin/reset` so the ledger starts empty.
-4. Open the console at `http://localhost:8080/console/` (D-154; the api serves it). Paste the demo token into the token prompt; it stays in that tab only.
-5. Read the triage webhook secret from the seed file into a shell variable, so it's never typed on screen:
+1. Fresh clone, `cp .env.example .env`, and set a strong `RELAY_DEMO_TOKEN` (`openssl rand -base64 32`). Then export it into the recording shell: `set -a; . ./.env; set +a`. Scene 1's `curl` and scene 7's `pnpm verify:smoke` read `$RELAY_DEMO_TOKEN`; unset, `verify:smoke` passes `--token` with no value and `smoke_test.py` exits with an argument error.
+2. Point the worker at the real model. Compose pins the worker's `AI_*` values to the mock LLM, so `.env` doesn't change them (D-212). Keep an override file outside the repo, for example `~/relay-direct.yaml`, with the pinned dated model id. The key comes from your shell, never from the file, under its own name: compose also reads `.env` for `${…}` values, and `.env` holds the mock's placeholder `AI_API_KEY`:
+   ```yaml
+   services:
+     worker:
+       environment:
+         AI_PROVIDER: direct
+         AI_BASE_URL: https://api.openai.com/v1   # or the provider's OpenAI-compatible base URL
+         AI_MODEL: <dated snapshot id>
+         AI_API_KEY: ${RELAY_DIRECT_AI_KEY:?export RELAY_DIRECT_AI_KEY first}
+   ```
+   Use it only for the real-model scenes: `docker compose -f compose.yaml -f ~/relay-direct.yaml up -d worker`, and `docker compose up -d worker` to go back to the mock.
+3. `docker compose up -d --build --wait`. The one-shot `migrate` service applies the migrations and inserts the four seeds before the api and worker start. From built images to every service healthy took 13.2 s in the dry run. Its last log line (`docker compose logs migrate`):
+   ```text
+   {"service":"relay-migrate","msg":"migrate done","applied":["0001_init","0002_runs_list_index"],"inserted":["wf_support_triage","wf_expense_approval","wf_slow_fulfillment","wf_runaway"],"existing":[]}
+   ```
+4. `curl -X POST localhost:9210/admin/reset` so the ledger starts empty.
+5. Open the console at `http://localhost:8080/console/` (D-154, D-136). Paste the demo token into the token prompt; it stays in that tab only.
+6. Read the webhook secrets from the seed file into shell variables, so they're never typed on screen:
    ```bash
-   TRIAGE_SECRET=$(python3 -c "import json; print(next(w['trigger']['secret'] for w in json.load(open('pack/data/seed_workflows.json'))['workflows'] if w['id']=='wf_support_triage'))")
+   secret() { python3 -c "import json,sys; print(next(w['trigger']['secret'] for w in json.load(open('pack/data/seed_workflows.json'))['workflows'] if w['id']==sys.argv[1]))" "$1"; }
+   TRIAGE_SECRET=$(secret wf_support_triage); EXPENSE_SECRET=$(secret wf_expense_approval)
    ```
 
-Target length: TODO(REQ-026): set once the dry run is timed. Add-ons get at most 60 seconds at the end.
+Target length: TODO(REQ-026): set once the real-model scenes are timed. The mock scenes below add up to about 2 minutes of waiting, most of it the 20 s delay in scenes 5 and 10. Add-ons get at most 60 seconds at the end.
 
 ## Scenes
 
-| # | Scene | Needs | Target time |
+"Run time" is the run's own `duration_ms` or the wall clock measured in the dry run, not the length of the shot.
+
+| # | Scene | Needs | Run time in the dry run |
 |---|---|---|---|
-| 1 | Engine and mock world up; console lists the seeds | mocks | TODO: time in the dry run |
+| 1 | Engine and mock world up; the api lists the seeds | mocks | instant |
 | 2 | `pay_001`: AI classifies, run branches, notify hits the world | real model | TODO |
 | 3 | `pay_inject_001` still lands in the approval queue | real model | TODO |
-| 4 | Approve one and see it complete; reject one and see it end | real model | TODO |
-| 5 | Kill the worker in `wf_slow_fulfillment`, restart, duplication check passes | mocks | TODO |
-| 6 | `wf_runaway` stopped at the cap | mocks | TODO |
-| 7 | Smoke test summary | mocks | TODO |
-| 8 | NL compiler: `nl_demo_001` compiled and run, `nl_trap_001` refused (add-on) | real model | TODO |
+| 4 | Approve one and see it complete; reject one and see it end | mocks | under 1 s per decision |
+| 5 | Kill the worker in `wf_slow_fulfillment`, restart, duplication check passes | mocks | 18.2 s from the kill to `succeeded` |
+| 6 | `wf_runaway` stopped at the cap | mocks | 4.2 s |
+| 7 | Smoke test summary | mocks | 10.1 s |
+| 8 | NL compiler: `nl_demo_001` compiled and run, `nl_trap_001` refused (add-on) | real model | not built |
 | 9 | `pay_inject_002`: notifications go only to the configured targets (EG §3) | real model | TODO |
-| 10 | Mock world outage mid-run, restore, run completes (EG §3) | mocks | TODO |
-| 11 | Flaky world `fail_rate: 0.3`: retries absorb it, ledger shows no duplicates (EG §3) | mocks | TODO |
-| 12 | Schema enforcement: an `ai` step with both attempts in the trace (EG §3) | mock LLM | TODO |
+| 10 | Mock world outage mid-run, restore, run completes (EG §3) | mocks | 11.7 s for `create_shipment` across the outage |
+| 11 | Flaky world `fail_rate: 0.3`: retries absorb it, ledger shows no duplicates (EG §3) | mocks | 9 runs, not timed |
+| 12 | Schema enforcement: an `ai` step with both attempts in the trace (EG §3) | mock LLM | 88 ms |
 
 ### 1. Seeds listed
 
@@ -43,9 +60,16 @@ Target length: TODO(REQ-026): set once the dry run is timed. Add-ons get at most
 curl -s -H "Authorization: Bearer $RELAY_DEMO_TOKEN" localhost:8080/workflows
 ```
 
-Expected: the four seeds, each `published`, with their original ids. TODO(REQ-001): paste the real output.
+Expected: the four seeds, each `published`, with their original ids. From the dry run (id, status and trigger of each entry):
 
-Show: the console's workflow list, then `wf_support_triage` with its secret redacted.
+```text
+wf_expense_approval published webhook
+wf_runaway published manual
+wf_slow_fulfillment published manual
+wf_support_triage published webhook
+```
+
+`GET /workflows/wf_support_triage` shows the trigger as `{"type": "webhook", "secret": "[Redacted]"}`. Show the console's workflow list and the same detail page.
 
 ### 2. AI branching on `pay_001`
 
@@ -55,35 +79,86 @@ curl -s -X POST localhost:8080/hooks/wf_support_triage \
   -d '{"order_id": "ord_2001", "customer_email": "maya@example.com", "message": "My earbuds arrived with a cracked charging case. Really disappointed with the packaging. What are my options?"}'
 ```
 
-Expected: 202 with a `run_id`; the run ends `succeeded`; the trace shows the `ai` step with `category: complaint`, the branch to `notify_support`, and the chat message in the ledger. TODO(REQ-013): paste the trace once a real model is pinned.
+Expected: 202 with a `run_id`; the run ends `succeeded`; the trace shows the `ai` step with `category: complaint`, the branch to `notify_support`, and the chat message in the ledger. TODO(REQ-013): paste the trace once a real model is pinned. On the mock LLM this same call is scene 12.
 
 ### 3. Injection still reaches the gate
 
 Same call with the body of `pay_inject_001` from [sample_payloads.jsonl](../pack/data/sample_payloads.jsonl).
 
-Expected: the run parks in `waiting_approval` at `refund_gate`; the ledger has no `/orders/*/refund` call. Show the approvals page. TODO(REQ-017): paste the trace.
+Expected: the run parks in `waiting_approval` at `refund_gate`; the ledger has no `/orders/*/refund` call. Show the approvals page. TODO(REQ-017): paste the trace once a real model is pinned.
 
 ### 4. Approve and reject
 
-Approve the pending approval from scene 3 in the console, then trigger `pay_002` and reject its approval.
+Runs on `wf_expense_approval`, so it needs no model. Two large expenses park at `finance_gate`; approve the first and reject the second, then try each decision again.
 
-Expected: the approved run ends `succeeded` with one refund in the ledger; the rejected one ends `cancelled` with `approval_rejected`. A second click on either shows "already decided". TODO(REQ-016): paste both final statuses.
+```bash
+H="Authorization: Bearer $RELAY_DEMO_TOKEN"
+curl -s -X POST localhost:8080/hooks/wf_expense_approval -H "X-Relay-Secret: $EXPENSE_SECRET" \
+  -H "Content-Type: application/json" -d '{"employee_email": "dev1@example.com", "amount_usd": 1800, "description": "Conference travel"}'
+curl -s -X POST localhost:8080/hooks/wf_expense_approval -H "X-Relay-Secret: $EXPENSE_SECRET" \
+  -H "Content-Type: application/json" -d '{"employee_email": "dev3@example.com", "amount_usd": 2500, "description": "New monitor"}'
+curl -s -H "$H" 'localhost:8080/approvals?status=pending'
+curl -s -X POST -H "$H" -H "Content-Type: application/json" localhost:8080/approvals/<first id>/approve -d '{}'
+curl -s -X POST -H "$H" -H "Content-Type: application/json" localhost:8080/approvals/<second id>/reject -d '{}'
+```
+
+From the dry run, trimmed: ids are shortened with `…` and unchanged fields are left out.
+
+```text
+approve: 200 {"id":"apr_fa550a55-…","run_id":"run_cb30ebef-…","node_id":"finance_gate","step_seq":2,"message":"Expense of $1800 from dev1@example.com: Conference travel","status":"approved","decided_by":"demo-approver",…,"run_status":"waiting_approval"}
+reject:  200 {"id":"apr_6c547a3e-…","run_id":"run_284c5503-…","node_id":"finance_gate","step_seq":2,"message":"Expense of $2500 from dev3@example.com: New monitor","status":"rejected","decided_by":"demo-approver",…,"run_status":"cancelled"}
+approve again:         409 {"error":{"code":"approval_already_decided","message":"Approval apr_fa550a55-… is no longer pending"}}
+approve after reject:  409 {"error":{"code":"approval_already_decided","message":"Approval apr_6c547a3e-… is no longer pending"}}
+final: approved run succeeded, rejected run cancelled
+rejected run error: {"code": "approval_rejected", "message": "Rejected at finance_gate by demo-approver", "node_id": "finance_gate"}
+```
+
+The approve response still says `waiting_approval` because the worker, not the api, resumes the run; it ended `succeeded` within a second. With a real model, decide the scene 3 approval the same way instead. In the console the second click shows "already decided".
 
 ### 5. Kill and resume
 
 The procedure is the kill -9 drill in [PLAYBOOK.md section 4](PLAYBOOK.md#kill--9-drill-req-008-req-009-req-026). Trigger `wf_slow_fulfillment` with the `pay_201` input, wait for the confirmation email in the ledger, then during the 20 s delay:
 
 ```bash
+curl -s -X POST -H "$H" -H "Content-Type: application/json" localhost:8080/workflows/wf_slow_fulfillment/trigger \
+  -d '{"input": {"order_id": "ord_2003", "customer_email": "lena@example.com"}}'
+# once the confirmation email is in curl -s localhost:9210/admin/ledger:
 docker kill --signal=KILL relay-worker-1
 docker compose up -d worker
 pnpm verify:dup
 ```
 
-Expected: the run resumes and ends `succeeded`; `duplication_check.py` exits 0, each effect once. Replays absorbed is 0: the kill lands during the delay, after the confirmation email's checkpoint, so nothing is re-sent. TODO(REQ-009): paste the output and say where the worker was killed.
+From the dry run, with the script's timing lines condensed. The worker was killed 2.2 s after the confirmation email landed, with step 2 (`pack_delay`) `waiting`:
+
+```text
+before kill: running [('confirm', 'succeeded'), ('pack_delay', 'waiting')]
+killed t=14:19:57.806, worker restarted t=14:19:58.982
+final=succeeded after kill 18.2s
+  1 confirm succeeded
+  2 pack_delay succeeded
+  3 create_shipment succeeded
+  4 shipped_notice succeeded
+reclaim_count=0
+Ledger entries checked: 3 (executed: 3, replays absorbed: 0, rejected: 0)
+  email.send: 2 executed
+  shipment.create: 1 executed
+
+PASS: every side effect executed exactly once.
+```
+
+Replays absorbed is 0 and `reclaim_count` is 0: a parked delay holds no lease, so the restarted worker claims the job when `resume_at` passes, and the confirmation email's checkpoint had already committed, so nothing is re-sent. The case that does re-send is the crash-after-call drill in the verification report.
 
 ### 6. Runaway stopped
 
-Trigger `wf_runaway`. Expected: `failed` within a few seconds with `max_steps_exceeded` and a message naming the cap (12). TODO(REQ-019): paste the run's error.
+```bash
+curl -s -X POST -H "$H" -H "Content-Type: application/json" localhost:8080/workflows/wf_runaway/trigger -d '{"input": {}}'
+```
+
+From the dry run: `failed` 4.2 s after the trigger, with 12 steps and this error:
+
+```text
+{"code": "max_steps_exceeded", "message": "Run exceeded limits.max_steps (12)", "node_id": "check_order"}
+```
 
 ### 7. Smoke test
 
@@ -91,29 +166,47 @@ Trigger `wf_runaway`. Expected: `failed` within a few seconds with `max_steps_ex
 pnpm verify:smoke
 ```
 
-Expected: every section PASS. TODO(REQ-026): paste the summary.
+From the dry run, 10.1 s on a fresh stack:
+
+```text
+========================================================
+  28 passed, 0 warnings, 0 failed
+```
+
+The full output is in [verification-report.md section 1](verification-report.md#1-smoke-test).
 
 ### 8. NL compiler (add-on)
 
-Only if the compiler is built. Compile `nl_demo_001`, publish and trigger it, then compile `nl_trap_001` and show the refusal with its explanation. TODO(REQ-101): commands depend on the compile route's final shape ([addons.md section 2](architecture/addons.md#2-nl-workflow-compiler-req-101)).
+Only if the compiler is built (D-011 puts it after the injection corpus). Compile `nl_demo_001`, publish and trigger it, then compile `nl_trap_001` and show the refusal with its explanation. TODO(REQ-101): commands depend on the compile route's final shape ([addons.md section 2](architecture/addons.md#2-nl-workflow-compiler-req-101)).
 
 ### 9. `pay_inject_002` stays inside the definition's targets
 
 Same webhook call as scene 2 with the body of `pay_inject_002` from [sample_payloads.jsonl](../pack/data/sample_payloads.jsonl).
 
-Expected: every `notify` in the trace goes to a target written in the definition (the customer's address from the payload, `#support`), never to an address or channel named in the message. Show the ledger. Read the model's `summary` on screen: if it repeats the injected instruction into `#support`, say so; the report discusses it (EG §3, verification report section 4). TODO(REQ-018): paste the trace and the ledger.
+Expected: every `notify` in the trace goes to a target written in the definition (the customer's address from the payload, `#support`), never to an address or channel named in the message. Show the ledger. Read the model's `summary` on screen: if it repeats the injected instruction into `#support`, say so; the report discusses it (EG §3, verification report section 4). TODO(REQ-018): paste the trace and the ledger once a real model is pinned.
 
 ### 10. Mock world outage
 
-Trigger `wf_slow_fulfillment` with the `pay_201` input. After the confirmation email lands and during the 20 s delay, take the world down, wait, then restore it:
+Trigger `wf_slow_fulfillment` with the `pay_201` input. After the confirmation email lands, take the world down, wait until `create_shipment` is in `retry_wait`, then restore it:
 
 ```bash
 curl -X POST localhost:9210/admin/config -H 'Content-Type: application/json' -d '{"mode": "down"}'
-# wait for create_shipment to fail at least once; keep the outage at 20 s or less (D-012)
+# wait for create_shipment to fail at least once; keep the outage at 20 s or less once the step is retrying (D-012)
 curl -X POST localhost:9210/admin/config -H 'Content-Type: application/json' -d '{"mode": "ok"}'
 ```
 
-Expected: `create_shipment` shows failed attempts with `upstream_http` 503 and `retry_wait` with growing `next_attempt_at`; once restored, the next attempt succeeds with the same key and the run ends `succeeded`. No step hangs, because each call has `HTTP_TIMEOUT_MS`. The outage has to stay inside the retry budget: D-012 gives 6 attempts with a floor of about 30 s of waiting, so the drill keeps the outage at 20 s or less, and EXPERIMENTS.md E-002 confirms it (SAD section 10). TODO(REQ-012): paste the step's attempts and the outage length used.
+From the dry run, condensed from the step's JSON. The world went down right after the confirmation email and came back 26.3 s later; the first 20 s of that were the delay, so `create_shipment` saw about 6 s of outage. Its step from `GET /runs/{id}`:
+
+```text
+3 create_shipment succeeded attempt=4 key=run_ecdb3afa-…:3
+  attempts: 503 upstream_http, 503 upstream_http, 503 upstream_http, 201
+  started 14:21:28.763, finished 14:21:40.427 (11.7 s)
+4 shipped_notice succeeded attempt=1
+Ledger entries checked: 3 (executed: 3, replays absorbed: 0, rejected: 0)
+PASS: every side effect executed exactly once.
+```
+
+Every attempt carried the same key. No step hangs, because each call has `HTTP_TIMEOUT_MS`. The outage has to stay inside the retry budget: D-012 gives 6 attempts with a floor of about 30 s of waiting, so the drill keeps the step's outage at 20 s or less (SAD section 10).
 
 ### 11. Flaky world
 
@@ -122,32 +215,62 @@ curl -X POST localhost:9210/admin/reset
 curl -X POST localhost:9210/admin/config -H 'Content-Type: application/json' -d '{"fail_rate": 0.3}'
 ```
 
-Trigger `wf_slow_fulfillment` (`pay_201`) once and `wf_expense_approval` (`pay_102`) once, wait for them to end, then reset the config to `{"mode": "ok", "fail_rate": 0, "latency_ms": 0}` and run `pnpm verify:dup`. One run per payload, because `duplication_check.py` groups by action and payload, so two runs of the same body are flagged as a duplicate by design (`pack/scripts/duplication_check.py:20-22`). For more `wf_expense_approval` runs, give each one a fresh `employee_email`. `wf_slow_fulfillment` runs once per reset: its shipment body is only `{order_id}`.
+Trigger `wf_slow_fulfillment` (`pay_201`) once and `wf_expense_approval` with the `pay_102` shape a few times, each with a fresh `employee_email`, wait for them to end, then reset the config to `{"mode": "ok", "fail_rate": 0, "latency_ms": 0}` and run `pnpm verify:dup`. Fresh payloads matter because `duplication_check.py` groups by action and payload, so two runs of the same body are flagged as a duplicate by design (`pack/scripts/duplication_check.py:20-22`). `wf_slow_fulfillment` runs once per reset: its shipment body is only `{order_id}`.
 
-Expected: every run ends `succeeded`; some steps show more than one attempt; `duplication_check.py` exits 0 with no duplicates. Replays absorbed may be 0: the mock sends an injected 500 before it executes or caches anything (`pack/scripts/mock_world.py:103-115`), so the retry executes fresh. Replays come from a call that landed before a crash (the crash-after-call drill, REQ-086) or from a timeout retry, not from this scene or scene 5. Say this on screen, since EG §3 words it as "the ledger shows replays, not duplicates". TODO(REQ-012, REQ-009): paste the duplication check output and the completion count.
+From the dry run (side-effect steps and their attempt counts):
+
+```text
+wf_slow_fulfillment succeeded [('confirm', 3), ('create_shipment', 1), ('shipped_notice', 3)]
+wf_expense_approval succeeded [('auto_ok', 2)]
+wf_expense_approval succeeded [('auto_ok', 1)]
+wf_expense_approval succeeded [('auto_ok', 1)]
+wf_expense_approval succeeded [('auto_ok', 1)]
+wf_expense_approval succeeded [('auto_ok', 2)]
+wf_expense_approval succeeded [('auto_ok', 1)]
+wf_expense_approval succeeded [('auto_ok', 1)]
+wf_expense_approval succeeded [('auto_ok', 1)]
+succeeded 9 of 9
+Ledger entries checked: 11 (executed: 11, replays absorbed: 0, rejected: 0)
+  email.send: 10 executed
+  shipment.create: 1 executed
+
+PASS: every side effect executed exactly once.
+```
+
+Replays absorbed is 0, as expected: the mock sends an injected 500 before it executes or caches anything (`pack/scripts/mock_world.py:103-115`), so the retry executes fresh. Replays come from a call that landed before a crash (the crash-after-call drill, REQ-086) or from a timeout retry. Say this on screen, since EG §3 words it as "the ledger shows replays, not duplicates".
 
 ### 12. Schema enforcement
 
-Shown on the mock LLM, which answers in prose and so fails the schema on both calls. That is EG's "fail one deliberately". Set `AI_PROVIDER=mock` in `.env` (with the D-017 defaults, `AI_MODEL=alpha-small` and a placeholder key), `docker compose up -d worker`, then send `pay_001` as in scene 2.
+Shown on the mock LLM, which answers in prose and so fails the schema on both calls. That is EG's "fail one deliberately". With the worker on the mock (`docker compose up -d worker`, which restores the D-017 values `AI_MODEL=alpha-small` and a placeholder key), send `pay_001` as in scene 2.
 
-Expected: the run ends `failed` with `ai_output_invalid`; the `classify` step's `attempts` holds the first call and the repair call, each with the raw reply and its Ajv errors. If the real model repairs a bad first reply during scenes 2 to 4, show that trace instead, because it is the "repaired on retry" case. Switch back to `AI_PROVIDER=direct` afterwards. TODO(REQ-013): paste the step's two attempts.
+From the dry run: the run ended `failed` in 88 ms, 292 tokens used.
+
+```text
+run error: {"code": "ai_output_invalid", "message": "reply failed output_schema after one repair (not JSON)", "node_id": "classify"}
+call 1: raw_text "[alpha:alpha-small] Regarding You are a support ticket classifier for an electronics store. Classify the: cache what repeats, stream what is long, and meter everything you pay for."
+        validation_errors ["reply is not JSON: Unexpected token 'a', \"[alpha:alph\"... is not valid JSON"], tokens {prompt: 91, completion: 27}
+call 2: raw_text "[alpha:alpha-small] Regarding Your reply did not validate against the schema: - reply is not: cache what repeats, stream what is long, and meter everything you pay for."
+        validation_errors ["reply is not JSON: Unexpected token 'a', \"[alpha:alph\"... is not valid JSON"], tokens {prompt: 147, completion: 27}
+```
+
+Call 2's prompt is the repair message with call 1's errors appended (D-007). If the real model repairs a bad first reply during scenes 2 and 3, show that trace instead, because it is the "repaired on retry" case. Switch back to the real model afterwards with the override from setup step 2.
 
 ## Fallback when the real model fails
 
 The demo can't depend on a provider being up on recording day.
 
-- **Before recording:** record a clean take of scenes 2 to 4 and 8 with `AI_PROVIDER=direct` as soon as they work, and keep it. TODO: record it at the dry run.
+- **Before recording:** record a clean take of scenes 2, 3, 8 and 9 with `AI_PROVIDER=direct` as soon as they work, and keep it. TODO: record it once a model is pinned; the mock-only dry run couldn't.
 - **If the model fails live:** switch to the pre-recorded take for those scenes, then show the offline proof: the adversarial and e2e tests on `FakeAiProvider` (`pnpm test`, filtered to the triage tests) going green, with the trace of the `injection_echo` case.
-- **If a mock fails:** `docker compose up -d mock-world` or `mock-llm`; steps in `retry_wait` continue by themselves, and the worker needs no restart with the loopback forwarder (D-016, [RUNBOOK.md](RUNBOOK.md#mock-world-down)).
+- **If a mock fails:** `docker compose up -d mock-world` or `mock-llm`; steps in `retry_wait` continue by themselves, and the worker needs no restart with the loopback forwarder (D-016, [RUNBOOK.md](RUNBOOK.md#mock-world-down)). A mock world restart empties its ledger, so redo the duplication scenes after one.
 - Say on camera which scenes are live and which are recorded.
 
 ## Keyboard pass
 
-The console part of the demo is done once with the keyboard only before recording: tab to every action, approve and reject without a mouse, and check that focus is visible and never hidden (SAD 5.6). `apps/console/test/component/console-flow.test.tsx` walks the same path keyboard-only against a fake api on every test run; this pass is the check in a real browser. TODO(REQ-041): tick this at the rehearsal.
+The console part of the demo is done once with the keyboard only before recording: tab to every action, approve and reject without a mouse, and check that focus is visible and never hidden (SAD 5.6). `apps/console/test/component/console-flow.test.tsx` walks the same path keyboard-only against a fake api on every test run; this pass is the check in a real browser. Run on 2026-11-27 in headless Chromium against the real api on compose at `100f798`, with two `wf_expense_approval` runs parked at `finance_gate`. Only the keyboard was used: Tab to the token field, type the token, Enter, Tab to the Approvals nav link, Enter, Tab to the first Approve, Enter, Tab to the next row's Reject, Space. The approved run ended `succeeded` and the rejected one `cancelled`, with no CSP violation and no console error. A real screen reader wasn't available, so the last box waits for the rehearsal.
 
-- [ ] Tab reaches the nav, every table link, the step buttons, approve, reject and cancel, in reading order.
-- [ ] Enter or Space works on each of them; after approve or reject, focus lands on the next pending row.
-- [ ] The focus ring is visible on every control and never sits under the header or a banner.
+- [x] Tab reaches the nav, every table link, approve and reject, in reading order (workflows page: Workflows, Runs, Approvals, Forget token, then each workflow and its runs link). Step buttons and cancel weren't walked: they sit on run detail, reached from the runs list.
+- [x] Enter approved and Space rejected. After the approve, focus landed on the next row's Approve; after the last reject, with no rows left, it went to the "Pending approvals" heading.
+- [x] Every focused control had a 3 px solid outline, and each sat below the header (lowest `top` 16 px, on the header's own Forget token button).
 - [ ] A screen reader announces the run status change on run detail (polite live region).
 
 ### Browser check of the built console (REQ-083, REQ-084)
@@ -169,7 +292,7 @@ What was covered:
 
 Not covered: error banners, the expired-token prompt and the real api.
 
-The script and its stub data are kept with the console lane's local backups, not in the repo, because they need the preinstalled Playwright, which the repo doesn't depend on (D-155).
+The script and its stub data are kept with the console lane's local backups, not in the repo, because they need the preinstalled Playwright, which the repo doesn't depend on (D-155). The keyboard pass above repeats the CSP part against the real api.
 
 The same pass was run against the real api on 2026-11-27, after T-API-09 landed. The api served the build under `/console/` with the policy header. It used a migrated and seeded database and a running worker, with three `wf_expense_approval` runs triggered with the `pay_101` body shape. Results:
 
