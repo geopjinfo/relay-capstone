@@ -506,6 +506,12 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** the drills must use the pack's own workflow and the product worker, not a copy. A shared composition root means the crash drill differs from production only in the wrapped client.
 - **Trade-off:** the file takes about two minutes and runs serially. Moving the shipment URL to a template would let drills run on any port, but it would change the pack's seed.
 
+## D-191 The worker's runner is a lint layer
+- **Date:** 2026-11-27
+- **Decision:** `eslint.config.js` gets a `runner` row in `LAYERS`, so `apps/*/src/runner/**` may not import `@relay/db` (values or types), `@relay/clients`, pg, kysely, undici or fastify. It may import `services/` only with `import type`, and may not import the composition root (`compose.ts`, `worker.ts`, `main.ts`), which would be a way around the ban. The runner already met this rule, so no source changes. `test/unit/tooling/lint-boundaries.test.ts` pins the rejects (db values and types, clients, pg, services by value, compose, and the base nl-compiler ban carried into the layer) and two allows. CODING_STANDARDS §4 gets the table row.
+- **Why:** CODING_STANDARDS §1.2 gives `src/runner/` the controller role: it drives the lease and step services that `compose.ts` builds. D-071 left the "no db import in the runner" rule to review until this config change. The runner now tells database failures apart through `DatabaseFailureError` from `@relay/engine`, so it has no reason to reach `packages/db`. D-071's condition, approval of this config change, is met under George's autonomous-mode instruction (2026-11-27 09:01, decide and log), since this is lint config, not CI, a dependency or a version bump.
+- **Trade-off:** none beyond the usual rule that a new runner need goes through a service or an engine type.
+
 ## D-090 Wire contract: snake_case schemas in `packages/contract`, mirrored from the engine
 - **Date:** 2026-11-27
 - **Decision:**
