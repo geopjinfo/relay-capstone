@@ -1,9 +1,15 @@
 import { readFileSync } from 'node:fs';
+import { z } from 'zod';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApi, type RelayFastify, type RouteRegistrar } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { withLogFields } from '../../../src/observability/log-context.js';
 import { createLogger, REDACTED, type Logger } from '../../../src/observability/logger.js';
+
+const LINE = z.record(z.string(), z.unknown());
+const SEEDS = z.object({
+  workflows: z.array(z.looseObject({ trigger: z.looseObject({ secret: z.string().optional() }) })),
+});
 
 const TOKEN = 't'.repeat(43);
 const config = loadApiConfig({
@@ -19,7 +25,7 @@ function capture(level: 'debug' | 'info' = 'info'): { logger: Logger; lines: Lin
   const lines: Line[] = [];
   const logger = createLogger(
     { level },
-    { write: (chunk: string) => void lines.push(JSON.parse(chunk) as Line) },
+    { write: (chunk: string) => void lines.push(LINE.parse(JSON.parse(chunk))) },
   );
   return { logger, lines };
 }
@@ -114,9 +120,7 @@ describe('log context', () => {
 describe('redaction', () => {
   it('REQ-021: seed definitions logged two levels deep at debug leak no secret', () => {
     const { logger, lines } = capture('debug');
-    const seeds = JSON.parse(readFileSync(SEEDS_URL, 'utf8')) as {
-      workflows: { trigger: { secret?: string } }[];
-    };
+    const seeds = SEEDS.parse(JSON.parse(readFileSync(SEEDS_URL, 'utf8')));
     const secrets = seeds.workflows.flatMap((w) =>
       w.trigger.secret === undefined ? [] : [w.trigger.secret],
     );

@@ -1,8 +1,14 @@
 import { readFileSync } from 'node:fs';
+import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
 import { withLogFields } from '../../../src/observability/log-context.js';
 import { createLogger, type Logger } from '../../../src/observability/logger.js';
-import { REDACTED } from '../../../src/services/redact-input.js';
+import { REDACTED } from '../../../src/observability/logger.js';
+
+const LINE = z.record(z.string(), z.unknown());
+const SEEDS = z.object({
+  workflows: z.array(z.looseObject({ trigger: z.looseObject({ secret: z.string().optional() }) })),
+});
 
 const SEEDS_URL = new URL('../../../../../pack/data/seed_workflows.json', import.meta.url);
 
@@ -18,9 +24,7 @@ function capture(): { logger: Logger; raw: string[] } {
 describe('worker logger', () => {
   it('REQ-021: seed definitions logged two levels deep at debug leak no secret', () => {
     const { logger, raw } = capture();
-    const seeds = JSON.parse(readFileSync(SEEDS_URL, 'utf8')) as {
-      workflows: { trigger: { secret?: string } }[];
-    };
+    const seeds = SEEDS.parse(JSON.parse(readFileSync(SEEDS_URL, 'utf8')));
     const secrets = seeds.workflows.flatMap((w) =>
       w.trigger.secret === undefined ? [] : [w.trigger.secret],
     );
@@ -55,7 +59,7 @@ describe('worker logger', () => {
       logger.info('outer');
     });
     logger.info('outside');
-    const [nested, outer, outside] = raw.map((r) => JSON.parse(r) as Record<string, unknown>);
+    const [nested, outer, outside] = raw.map((r) => LINE.parse(JSON.parse(r)));
     expect(nested).toMatchObject({ run_id: 'run_bound', trace_id: 't-call', step_seq: 2 });
     expect(raw[0]?.split('"run_id":').length).toBe(2);
     expect(raw[0]?.split('"trace_id":').length).toBe(2);

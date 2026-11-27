@@ -305,30 +305,35 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
 
   /** Ends the run in one final checkpoint: open row closed, run terminal, job done. */
   function endRun(lease: Lease, ctx: RunHandlerContext, end: RunEnding): Promise<Checkpointed> {
-    return ctx.exclusive(
-      () =>
-        uow.transaction(async (repos) => {
-          await repos.jobs.fence(lease);
-          if (end.honourCancel && (await repos.runs.cancelRequested(lease))) {
-            await endCancelled(repos, lease, false);
-            return { ok: true, done: true };
-          }
-          if (end.status === 'failed' && end.error !== null) {
-            await repos.steps.closeOpen(lease, 'failed', {
-              code: end.error.code,
-              message: end.error.message,
+    return ctx
+      .exclusive(
+        () =>
+          uow.transaction(async (repos) => {
+            await repos.jobs.fence(lease);
+            if (end.honourCancel && (await repos.runs.cancelRequested(lease))) {
+              await endCancelled(repos, lease, false);
+              return { ok: true, done: true, ended: 'cancelled' as const };
+            }
+            if (end.status === 'failed' && end.error !== null) {
+              await repos.steps.closeOpen(lease, 'failed', {
+                code: end.error.code,
+                message: end.error.message,
+              });
+            }
+            await repos.runs.advance(lease, {
+              status: end.status,
+              error: end.error,
+              currentNodeId: end.currentNodeId,
             });
-          }
-          await repos.runs.advance(lease, {
-            status: end.status,
-            error: end.error,
-            currentNodeId: end.currentNodeId,
-          });
-          await repos.jobs.finish(lease);
-          return { ok: true, done: true };
-        }),
-      { final: true },
-    );
+            await repos.jobs.finish(lease);
+            return { ok: true, done: true, ended: end.status };
+          }),
+        { final: true },
+      )
+      .then(({ ended }) => {
+        logRunEnded(ctx, ended, end.error?.code);
+        return { done: true };
+      });
   }
 
   /** A cancel seen before a node with no dispatching checkpoint: the node never runs (SAD 9h). */
@@ -342,7 +347,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       requested: await repos.runs.cancelRequested(lease),
     }));
     if (!read.requested) return null;
-    return ctx.exclusive(
+    const ended = await ctx.exclusive(
       () =>
         uow.transaction(async (repos) => {
           await repos.jobs.fence(lease);
@@ -351,6 +356,8 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         }),
       { final: true },
     );
+    logRunEnded(ctx, 'cancelled');
+    return ended;
   }
 
   /** Checkpoint 1 of a side effect: the dispatching row and its key commit before any call (D-022). */
@@ -381,7 +388,10 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         await repos.runs.advance(lease, { countStep: outcome === 'inserted' });
         return { ok: true, cancelled: false, inserted: outcome === 'inserted' };
       });
-      if (res.cancelled) return { done: true };
+      if (res.cancelled) {
+        logRunEnded(ctx, 'cancelled');
+        return { done: true };
+      }
       if (res.inserted) p.stepsExecuted += 1;
       p.openStep = {
         stepSeq: planned.stepSeq,
@@ -459,9 +469,12 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       { final: (r) => r.done },
     );
     if (res.inserted) p.stepsExecuted += 1;
-    if (res.cancelled) ctx.log.info({ status: 'cancelled' }, 'step committed, run cancelled');
+    if (res.cancelled) logRunEnded(ctx, 'cancelled');
     else if (result.kind !== 'failed') {
-      ctx.log.info({ status: result.kind, elapsed_ms: Math.round(elapsedMs) }, 'step committed');
+      // `waiting` is the row's status for both pauses, as the trace API shows it.
+      const status = result.kind === 'succeeded' ? 'succeeded' : 'waiting';
+      ctx.log.info({ status, elapsed_ms: Math.round(elapsedMs) }, 'step committed');
+      if (result.kind === 'succeeded' && result.next === null) logRunEnded(ctx, 'succeeded');
     } else if (retryDelayMs !== null) {
       ctx.log.warn(
         {
@@ -472,10 +485,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         'step retry scheduled',
       );
     } else {
-      ctx.log.warn(
-        { error_code: result.error.code, elapsed_ms: Math.round(elapsedMs) },
-        'step failed',
-      );
+      logRunEnded(ctx, 'failed', result.error.code);
     }
     if (!res.done && result.kind === 'succeeded') {
       p.currentNodeId = result.next;
@@ -636,6 +646,16 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
   }
 
   return { runHandler };
+}
+
+/** One line per run end; a failed run is the line a person must read, so error (SAD 12). */
+function logRunEnded(
+  ctx: RunHandlerContext,
+  status: 'succeeded' | 'failed' | 'cancelled',
+  errorCode?: string,
+): void {
+  if (status === 'failed') ctx.log.error({ status, error_code: errorCode }, 'run ended');
+  else ctx.log.info({ status }, 'run ended');
 }
 
 /** The step's fields on every line of this attempt (CODING_STANDARDS 11). */

@@ -1,9 +1,11 @@
 import { pino, type DestinationStream, type Logger } from 'pino';
 import type { LogLevel } from '../config.js';
-import { REDACTED } from '../services/redact-input.js';
 import { logContextMixin } from './log-context.js';
 
 export type { Logger } from 'pino';
+
+/** The placeholder in logs and API responses alike (SAD 11, REQ-021). */
+export const REDACTED = '[Redacted]';
 
 // SAD section 11, the same list as the api's. A pino `*` matches exactly one level, hence the
 // nested paths.
