@@ -6,8 +6,10 @@ import { ConfigError, loadApiConfigFromProcess, type ApiConfig } from './config.
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
+import { startTracing } from './observability/tracing.js';
 import type { DrainState } from './services/readiness-service.js';
 import { createShutdown } from './shutdown.js';
+import { readApiVersion } from './version.js';
 import { wireApi } from './wiring.js';
 
 // Same depth from src/ and dist/, so dev and the built image both find the pack.
@@ -27,6 +29,7 @@ function configOrExit(): ApiConfig {
 
 const config = configOrExit();
 const logger = createLogger(config.log);
+const tracing = startTracing({ ...config.otel, serviceName: 'relay-api' });
 const catalog = loadCatalog(JSON.parse(readFileSync(CATALOG_URL, 'utf8')));
 const pool = createPool(config.database, {
   onIdleClientError: (err) => {
@@ -38,7 +41,11 @@ const state: DrainState = { draining: false };
 const metrics = createApiMetrics({
   pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
 });
-const app = buildApi(config, { ...wireApi({ db, catalog, logger, state, metrics }), metrics });
+const app = buildApi(config, {
+  ...wireApi({ db, catalog, logger, state, metrics }),
+  metrics,
+  version: readApiVersion(),
+});
 // Its own listener, before the api's, so a port clash fails the start (SAD 11).
 const metricsServer = await startMetricsServer(metrics.registry, config.metrics, logger);
 
@@ -47,7 +54,16 @@ const shutdown = createShutdown({
   drainMs: config.http.drainMs,
   logger,
   closeServer: () => app.close(),
-  closeResources: [() => db.destroy(), () => metricsServer.close()],
+  // Tracing last, so the drain's spans are flushed.
+  closeResources: [
+    () => db.destroy(),
+    () => metricsServer.close(),
+    // Bounded and never rejects: a collector that is down costs a warning, not exit 1.
+    async () => {
+      const outcome = await tracing.shutdown();
+      if (outcome !== 'flushed') logger.warn({ outcome }, 'trace flush incomplete');
+    },
+  ],
   exit: (code) => process.exit(code),
 });
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {

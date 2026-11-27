@@ -15,15 +15,18 @@ import {
   validatorCompiler,
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
+import { context, type Span } from '@opentelemetry/api';
 import type { ErrorDetail } from '@relay/contract';
 import { DatabaseFailureError } from '@relay/engine';
 import type { ApiConfig } from './config.js';
+import { registerDocs } from './docs.js';
 import { errorBody } from './controllers/http-result.js';
 import { ERROR_STATUS } from './controllers/error-map.js';
 import { withLogFields } from './observability/log-context.js';
 import type { Logger } from './observability/logger.js';
 import type { ApiMetrics } from './observability/metrics.js';
 import { REQUEST_ID_HEADER, requestIdFor } from './observability/request-id.js';
+import { abortRequestSpan, endRequestSpan, startRequestSpan } from './observability/tracing.js';
 import { createRequireToken } from './routes/auth-prehandler.js';
 import type { ServiceFailure } from './services/result.js';
 
@@ -44,6 +47,8 @@ export interface ApiDeps {
   readonly platformRoutes: readonly RouteRegistrar[];
   /** Routes without the token: `/hooks` (its own secret), `/health`, `/ready`, `/docs`. */
   readonly publicRoutes: readonly RouteRegistrar[];
+  /** Shown in the OpenAPI document; the package version in main.ts. */
+  readonly version?: string;
   /** RED metrics per route template; absent in tests that don't read them. */
   readonly metrics?: Pick<ApiMetrics, 'observeRequest'>;
 }
@@ -168,9 +173,32 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
   }).withTypeProvider<ZodTypeProvider>();
 
   // First hook, at the root, so every response carries the id, 401s and 404s included.
+  // A no-op span unless tracing is on; the context carries it into the handler.
+  const spans = new WeakMap<FastifyRequest, Span>();
   app.addHook('onRequest', (req, reply, done) => {
     void reply.header(REQUEST_ID_HEADER, req.id);
-    withLogFields({ request_id: req.id }, done);
+    const { span, context: ctx } = startRequestSpan(
+      req.headers,
+      req.method,
+      req.routeOptions.url ?? 'unmatched',
+    );
+    spans.set(req, span);
+    context.with(ctx, () => {
+      withLogFields({ request_id: req.id }, done);
+    });
+  });
+  app.addHook('onResponse', (req, reply, done) => {
+    const span = spans.get(req);
+    spans.delete(req);
+    if (span !== undefined) endRequestSpan(span, reply.statusCode);
+    done();
+  });
+  // A client that hangs up mid-request gets no onResponse; the span still ends.
+  app.addHook('onRequestAbort', (req, done) => {
+    const span = spans.get(req);
+    spans.delete(req);
+    if (span !== undefined) abortRequestSpan(span);
+    done();
   });
   const { metrics } = deps;
   if (metrics !== undefined) {
@@ -226,7 +254,14 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
     }),
   );
 
-  for (const register of deps.publicRoutes) register(app);
+  registerDocs(app, deps.version ?? '0.0.0');
+
+  // In a plugin, like the platform group, so both register after the docs plugin has loaded
+  // and its onRoute hook sees every route.
+  void app.register((open: RelayFastify, _opts, done) => {
+    for (const register of deps.publicRoutes) register(open);
+    done();
+  });
 
   const requireToken = createRequireToken(config.auth.relayDemoToken);
   void app.register((platform: RelayFastify, _opts, done) => {
