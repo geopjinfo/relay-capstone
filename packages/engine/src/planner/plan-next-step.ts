@@ -5,6 +5,7 @@ import { DomainError } from '../errors.js';
 import { keyFor } from '../idempotency/key-for.js';
 import type { StepStatus } from '../state-machine/state-machine.js';
 import { resolveParams, type TemplateScope } from '../templates/resolve.js';
+import { urlEncodersFor } from '../templates/url-encoding.js';
 import type { StepError, StepResult } from '../types.js';
 
 /** The run's one open step row (dispatching, retry_wait or waiting), as the step repository reads it. */
@@ -70,7 +71,7 @@ function buildStep(
 ): PlannedStep {
   const spec = input.catalog.node(nodeType);
   const params = node.params ?? {};
-  const resolved = resolveParams(params, spec, input.scope);
+  const resolved = resolveParams(params, spec, input.scope, urlEncodersFor(nodeType));
   const base = { runId: input.runId, stepSeq, node, nodeType, spec, idempotencyKey };
   if (!resolved.ok) {
     // The step still runs, as a failed row with the unresolved params, so the trace shows why (REQ-011).

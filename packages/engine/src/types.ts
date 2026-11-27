@@ -10,7 +10,9 @@ export type StepErrorCode =
   | 'response_too_large'
   | 'upstream_timeout'
   | 'upstream_network'
-  | 'upstream_http';
+  | 'upstream_http'
+  | 'upstream_invalid_response'
+  | 'invalid_comparison';
 
 export interface StepError {
   readonly code: StepErrorCode;
