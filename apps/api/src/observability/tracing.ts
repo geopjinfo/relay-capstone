@@ -8,7 +8,9 @@ import {
   type Context,
   type Span,
 } from '@opentelemetry/api';
-import type { NodeSDKConfiguration } from '@opentelemetry/sdk-node';
+import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
+import { NodeSDK, type NodeSDKConfiguration } from '@opentelemetry/sdk-node';
 
 const TRACER = 'relay-api';
 
@@ -24,14 +26,9 @@ export interface TracingOptions {
   readonly spanProcessor?: NonNullable<NodeSDKConfiguration['spanProcessors']>[number];
 }
 
-/** Same rule as the worker: the SDK loads only when OTEL_ENABLED=true (SAD 12). */
-export async function startTracing(options: TracingOptions): Promise<Tracing> {
+/** Same rule as the worker: the SDK starts only when OTEL_ENABLED=true (SAD 12). */
+export function startTracing(options: TracingOptions): Tracing {
   if (!options.enabled) return { shutdown: () => Promise.resolve() };
-  const [{ NodeSDK }, { OTLPTraceExporter }, { getNodeAutoInstrumentations }] = await Promise.all([
-    import('@opentelemetry/sdk-node'),
-    import('@opentelemetry/exporter-trace-otlp-http'),
-    import('@opentelemetry/auto-instrumentations-node'),
-  ]);
   const sdk = new NodeSDK({
     serviceName: options.serviceName,
     ...(options.spanProcessor === undefined

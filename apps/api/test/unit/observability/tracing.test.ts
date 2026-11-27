@@ -14,8 +14,8 @@ const config = loadApiConfig({
 const collected = spanCollector();
 let tracing: Tracing;
 
-beforeAll(async () => {
-  tracing = await startTracing({
+beforeAll(() => {
+  tracing = startTracing({
     enabled: true,
     endpoint: 'http://localhost:4318',
     serviceName: 'relay-api-test',

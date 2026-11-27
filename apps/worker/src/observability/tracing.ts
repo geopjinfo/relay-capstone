@@ -8,7 +8,9 @@ import {
   type Link,
   type Span,
 } from '@opentelemetry/api';
-import type { NodeSDKConfiguration } from '@opentelemetry/sdk-node';
+import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
+import { NodeSDK, type NodeSDKConfiguration } from '@opentelemetry/sdk-node';
 import type { AiProvider, AttemptRecord, StepResult } from '@relay/engine';
 
 const TRACER = 'relay-worker';
@@ -28,16 +30,12 @@ export interface TracingOptions {
 }
 
 /**
- * Starts the OTel SDK only when OTEL_ENABLED=true; off, the SDK isn't even loaded and the API's
- * no-op tracer makes every span below free. The sampler comes from OTEL_TRACES_SAMPLER (SAD 12).
+ * Starts the OTel SDK only when OTEL_ENABLED=true; off, nothing is registered and the API's
+ * no-op tracer makes every span below free. Imports are static (CODING_STANDARDS boundary rule),
+ * so the SDK modules load either way; only start() patches anything. The sampler comes from OTEL_TRACES_SAMPLER (SAD 12).
  */
-export async function startTracing(options: TracingOptions): Promise<Tracing> {
+export function startTracing(options: TracingOptions): Tracing {
   if (!options.enabled) return { shutdown: () => Promise.resolve() };
-  const [{ NodeSDK }, { OTLPTraceExporter }, { getNodeAutoInstrumentations }] = await Promise.all([
-    import('@opentelemetry/sdk-node'),
-    import('@opentelemetry/exporter-trace-otlp-http'),
-    import('@opentelemetry/auto-instrumentations-node'),
-  ]);
   const sdk = new NodeSDK({
     serviceName: options.serviceName,
     ...(options.spanProcessor === undefined

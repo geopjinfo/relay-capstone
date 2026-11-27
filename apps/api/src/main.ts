@@ -28,7 +28,7 @@ function configOrExit(): ApiConfig {
 
 const config = configOrExit();
 const logger = createLogger(config.log);
-const tracing = await startTracing({ ...config.otel, serviceName: 'relay-api' });
+const tracing = startTracing({ ...config.otel, serviceName: 'relay-api' });
 const catalog = loadCatalog(JSON.parse(readFileSync(CATALOG_URL, 'utf8')));
 const pool = createPool(config.database, {
   onIdleClientError: (err) => {

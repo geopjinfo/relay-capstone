@@ -3,7 +3,7 @@ import { startRunTrace, startTracing } from '../../../src/observability/tracing.
 
 describe('api tracing off', () => {
   it('REQ-027: with OTEL_ENABLED=false a run still gets a trace_id for its logs, and no traceparent', async () => {
-    const tracing = await startTracing({
+    const tracing = startTracing({
       enabled: false,
       endpoint: 'http://localhost:4318',
       serviceName: 'relay-api-test',

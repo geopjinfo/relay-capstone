@@ -20,7 +20,7 @@ function loadConfig(): WorkerConfig {
 
 const config = loadConfig();
 // Off by default; on, the SDK loads here, before compose builds anything that is traced (SAD 12).
-const tracing = await startTracing({ ...config.otel, serviceName: 'relay-worker' });
+const tracing = startTracing({ ...config.otel, serviceName: 'relay-worker' });
 const { logger, shutdown, metrics } = composeWorker(config);
 // A metrics port clash is a failed start: drain what was claimed, then exit 1.
 const metricsServer = await startMetricsServer(metrics.registry, config.metrics, logger).catch(

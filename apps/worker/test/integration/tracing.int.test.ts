@@ -43,7 +43,7 @@ let uow: UnitOfWork<Repositories>;
 let leases: LeaseService;
 
 beforeAll(async () => {
-  tracing = await startTracing({
+  tracing = startTracing({
     enabled: true,
     endpoint: 'http://localhost:4318',
     serviceName: 'relay-worker-test',
