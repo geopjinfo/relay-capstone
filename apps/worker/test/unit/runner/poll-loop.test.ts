@@ -1,10 +1,12 @@
-import { LeaseLostError, type Lease } from '@relay/engine';
+import { CommitFailedError } from '@relay/db';
+import { LeaseLostError, retryPolicy, type Lease } from '@relay/engine';
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
 import { startPollLoop } from '../../../src/runner/poll-loop.js';
 import type { LeaseService } from '../../../src/services/lease-service.js';
 
 const log = pino({ level: 'silent' });
+const retry = retryPolicy({ httpMaxRetries: 2, retryBaseMs: 2_000, retryCapMs: 30_000 });
 const tick = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const lease = (runId: string): Lease => ({
   runId,
@@ -17,20 +19,38 @@ const lease = (runId: string): Lease => ({
 interface FakeLeases extends LeaseService {
   claims: number;
   readonly released: string[];
+  /** Each poison release: run, message, and the backoff for reclaim counts 1 and 3. */
+  readonly poisoned: { runId: string; message: string; backoff: [number, number] }[];
+  /** 'beat' and 'release' in the order they happened. */
+  readonly events: string[];
+  failRelease?: Error;
 }
 
 function fakeLeases(queue: (Lease | Error)[]): FakeLeases {
   const released: string[] = [];
+  const poisoned: FakeLeases['poisoned'] = [];
   const fake: FakeLeases = {
     settings: { owner: 'w', leaseMs: 1_000, heartbeatMs: 1_000, maxReclaims: 10 },
     claims: 0,
     released,
+    poisoned,
+    events: [],
+    releasePoisoned: (l, message, backoffMs) => {
+      poisoned.push({ runId: l.runId, message, backoff: [backoffMs(1), backoffMs(3)] });
+      fake.events.push('release');
+      return fake.failRelease === undefined
+        ? Promise.resolve({ stepSeq: 2, stepOpen: true, reclaimCount: 1, delayMs: backoffMs(1) })
+        : Promise.reject(fake.failRelease);
+    },
     claim: () => {
       fake.claims += 1;
       const next = queue.shift();
       return next instanceof Error ? Promise.reject(next) : Promise.resolve(next ?? null);
     },
-    heartbeat: () => Promise.resolve(),
+    heartbeat: () => {
+      fake.events.push('beat');
+      return Promise.resolve();
+    },
     release: (l: Lease) => {
       released.push(l.runId);
       return Promise.resolve();
@@ -46,7 +66,7 @@ describe('poll loop', () => {
     let peak = 0;
     const seen: string[] = [];
     const loop = startPollLoop(
-      { pollMs: 5, concurrency: 2 },
+      { pollMs: 5, concurrency: 2, retry },
       {
         leases,
         logger: log,
@@ -73,7 +93,7 @@ describe('poll loop', () => {
     ]);
     const seen: string[] = [];
     const loop = startPollLoop(
-      { pollMs: 10, concurrency: 1, maxBackoffMs: 40 },
+      { pollMs: 10, concurrency: 1, maxBackoffMs: 40, retry },
       {
         leases,
         logger: log,
@@ -94,7 +114,7 @@ describe('poll loop', () => {
     const leases = fakeLeases([lease('run_lost'), lease('run_next')]);
     const seen: string[] = [];
     const loop = startPollLoop(
-      { pollMs: 5, concurrency: 1 },
+      { pollMs: 5, concurrency: 1, retry },
       {
         leases,
         logger: log,
@@ -116,7 +136,7 @@ describe('poll loop', () => {
     let aborted = false;
     let settled = false;
     const loop = startPollLoop(
-      { pollMs: 5, concurrency: 1 },
+      { pollMs: 5, concurrency: 1, retry },
       {
         leases,
         logger: log,
@@ -149,7 +169,7 @@ describe('poll loop', () => {
     let finishAgain = (): void => undefined;
     const seen: string[] = [];
     const loop = startPollLoop(
-      { pollMs: 5, concurrency: 2 },
+      { pollMs: 5, concurrency: 2, retry },
       {
         leases,
         logger: log,
@@ -172,5 +192,117 @@ describe('poll loop', () => {
     expect(loop.active()).toBe(1);
     finishAgain();
     await loop.stop();
+  });
+
+  function isLogLine(v: unknown): v is { level: number; msg: string; step_seq?: number | null } {
+    return typeof v === 'object' && v !== null && 'level' in v && 'msg' in v;
+  }
+
+  /** Runs one claimed lease through a handler that throws `err`; returns the fake and logs. */
+  async function failWith(
+    err: Error,
+    opts: { failRelease?: Error; abortFirst?: boolean; heartbeatMs?: number } = {},
+  ) {
+    const leases = fakeLeases([lease('run_bad')]);
+    if (opts.failRelease !== undefined) leases.failRelease = opts.failRelease;
+    if (opts.heartbeatMs !== undefined) {
+      Object.assign(leases, { settings: { ...leases.settings, heartbeatMs: opts.heartbeatMs } });
+    }
+    const lines: { level: number; msg: string; step_seq?: number | null }[] = [];
+    const logger = pino(
+      { level: 'info' },
+      {
+        write: (line: string) => {
+          const parsed: unknown = JSON.parse(line);
+          if (isLogLine(parsed)) lines.push(parsed);
+        },
+      },
+    );
+    const loop = startPollLoop(
+      { pollMs: 5, concurrency: 1, retry },
+      {
+        leases,
+        logger,
+        random: () => 0.5,
+        runHandler: async (_l, ctx) => {
+          if (opts.abortFirst === true) {
+            await new Promise((r) => {
+              ctx.signal.addEventListener('abort', r);
+            });
+          } else if (opts.heartbeatMs !== undefined) {
+            await tick(opts.heartbeatMs * 4);
+          }
+          throw err;
+        },
+      },
+    );
+    await tick(opts.heartbeatMs === undefined ? 30 : opts.heartbeatMs * 8);
+    await loop.stop();
+    return { leases, lines, errors: lines.filter((l) => l.level >= 50) };
+  }
+
+  it('REQ-072: an unexpected runner error is logged once and released with backoff', async () => {
+    const { leases, errors } = await failWith(new TypeError('x is undefined'));
+    // Base delay 2 s at count 1 and 8 s at count 3, with the middle of the jitter range.
+    expect(leases.poisoned).toEqual([
+      {
+        runId: 'run_bad',
+        message: 'internal_error: TypeError: x is undefined',
+        backoff: [1_500, 6_000],
+      },
+    ]);
+    expect(errors).toMatchObject([{ msg: 'run handler failed', step_seq: 2 }]);
+  });
+
+  it('REQ-072: a database failure on a checkpoint is not a poison run', async () => {
+    const { leases, errors } = await failWith(new CommitFailedError(new Error('reset')));
+    expect(leases.poisoned).toEqual([]);
+    expect(leases.released).toEqual([]);
+    expect(errors).toMatchObject([{ msg: 'checkpoint failed on a database error' }]);
+  });
+
+  it('REQ-072: a lost lease is not a poison run', async () => {
+    const { leases, errors } = await failWith(new LeaseLostError('run_bad', 1));
+    expect(leases.poisoned).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it('REQ-072: a long error message is cut so last_error stays readable', async () => {
+    const { leases } = await failWith(new Error('y'.repeat(2_000)));
+    expect(leases.poisoned[0]?.message).toHaveLength(500);
+  });
+
+  it('REQ-072: an HTTP client socket error outside a transaction is a poison run, not a database failure', async () => {
+    const socket = Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+    const { leases } = await failWith(new TypeError('fetch failed', { cause: socket }));
+    expect(leases.poisoned.map((p) => p.message)).toEqual([
+      'internal_error: TypeError: fetch failed',
+    ]);
+  });
+
+  it('REQ-072: an error while a stop abort unwinds is not counted as poison', async () => {
+    const { leases, errors } = await failWith(new Error('aborted'), { abortFirst: true });
+    expect(leases.poisoned).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it('REQ-072: a failed poison release still logs exactly one error line, with its cause', async () => {
+    const { errors } = await failWith(new Error('bug'), { failRelease: new Error('commit lost') });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({
+      msg: 'run handler failed',
+      release_err: { type: 'Error', message: 'commit lost' },
+    });
+  });
+
+  it('REQ-072: no heartbeat runs once the poison release has started', async () => {
+    const { leases } = await failWith(new Error('bug'), { heartbeatMs: 5 });
+    expect(leases.events).toContain('beat');
+    expect(leases.events.at(-1)).toBe('release');
+  });
+
+  it('REQ-072: a NUL in the error message is dropped so last_error can be stored', async () => {
+    const { leases } = await failWith(new Error('bad\u0000byte'));
+    expect(leases.poisoned[0]?.message).toBe('internal_error: Error: badbyte');
   });
 });

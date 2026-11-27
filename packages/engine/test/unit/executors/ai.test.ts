@@ -29,7 +29,11 @@ function aiStep(prompt = 'Classify: {{trigger.body.message}}', schema: object = 
 
 function calls(result: StepResult): readonly AiCallRecord[] {
   if (result.kind !== 'succeeded' && result.kind !== 'failed') throw new Error(result.kind);
-  return result.attempts ?? [];
+  const records = result.attempts ?? [];
+  const ai = records.flatMap((r) => (r.kind === 'ai_call' ? [r] : []));
+  // The AI node records only its own calls.
+  expect(ai).toHaveLength(records.length);
+  return ai;
 }
 
 /** Answers each call with the next scripted reply, recording the requests. */

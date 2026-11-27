@@ -31,6 +31,7 @@ describe('notify', () => {
       kind: 'succeeded',
       output: { delivered: true, notification_id: 'msg_1' },
       next: 'after',
+      attempts: [{ kind: 'http_call', status: 200, replayed: false }],
     });
     expect(client.requests).toEqual([
       {
@@ -100,6 +101,7 @@ describe('notify', () => {
       kind: 'failed',
       class: 'transient',
       error: { code: 'upstream_http', message: 'POST /chat/message: 503', status: 503 },
+      attempts: [{ kind: 'http_call', status: 503, replayed: false, errorCode: 'upstream_http' }],
     });
     const odd = new FakeSideEffectClient().answer({ status: 200, body: 'ok', replayed: false });
     expect(
@@ -139,6 +141,7 @@ describe('http_request', () => {
       kind: 'succeeded',
       output: { status: 200, body: { status: 'processing' } },
       next: null,
+      attempts: [{ kind: 'http_call', status: 200, replayed: false }],
     });
     expect(client.requests).toEqual([{ method: 'GET', url: 'http://w/orders/ord_1', headers: {} }]);
   });
@@ -193,6 +196,7 @@ describe('http_request', () => {
         status: 404,
         body: { error: 'not_found' },
       },
+      attempts: [{ kind: 'http_call', status: 404, replayed: false, errorCode: 'upstream_http' }],
     });
   });
 

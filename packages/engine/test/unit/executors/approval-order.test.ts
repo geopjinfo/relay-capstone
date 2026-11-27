@@ -255,6 +255,7 @@ describe('order_action executor', () => {
       kind: 'succeeded',
       output: { status: 'refunded', reference_id: 'ref_1' },
       next: null,
+      attempts: [{ kind: 'http_call', status: 200, replayed: false }],
     });
     expect(client.requests).toEqual([
       {

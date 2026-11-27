@@ -2,7 +2,7 @@ import type { PlannedStep } from '../planner/plan-next-step.js';
 import type { OutboundRequest, SideEffectClient } from '../ports/side-effect-client.js';
 import type { StepResult } from '../types.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
-import { upstreamFailure } from './upstream-failure.js';
+import { sendFailure, sentRecord } from './http-call.js';
 
 const METHODS = new Set<string>(['GET', 'POST', 'PUT', 'DELETE']);
 
@@ -76,9 +76,10 @@ export function httpRequestExecutor(deps: { client: SideEffectClient }): NodeExe
           kind: 'succeeded',
           output: { status: response.status, body: response.body },
           next: nextOf(step),
+          attempts: [sentRecord(response)],
         };
       } catch (err) {
-        return upstreamFailure(err);
+        return sendFailure(err);
       }
     },
   };
