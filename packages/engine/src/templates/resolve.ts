@@ -61,6 +61,12 @@ function fail(message: string, param: string): { ok: false; error: TemplateError
 }
 
 /**
+ * Rewrites a substituted value before it's inserted, given the text rendered so far (URL encoding,
+ * D-059). Returns undefined when the value can't be encoded, which fails the template.
+ */
+export type ValueEncoder = (text: string, renderedBefore: string) => string | undefined;
+
+/**
  * Replaces every `{{path}}` in one pass. A resolved value is never scanned again, so a payload
  * that contains `{{...}}` stays literal text (REQ-018).
  */
@@ -68,6 +74,7 @@ export function renderTemplate(
   template: string,
   scope: TemplateScope,
   param = '',
+  encode?: ValueEncoder,
 ): ResolveResult<string> {
   let out = '';
   let last = 0;
@@ -81,7 +88,14 @@ export function renderTemplate(
     const text = toText(hit.value);
     if (text === undefined)
       return fail(`template {{${path}}} did not resolve: the value has no JSON form`, param);
-    out += template.slice(last, match.index) + text;
+    out += template.slice(last, match.index);
+    const encoded = encode === undefined ? text : encode(text, out);
+    if (encoded === undefined)
+      return fail(
+        `template {{${path}}} did not resolve: the value can't be URL-encoded (a lone surrogate, or a whole . or .. segment)`,
+        param,
+      );
+    out += encoded;
     last = match.index + raw.length;
   }
   return { ok: true, value: out + template.slice(last) };
@@ -120,6 +134,7 @@ export function resolveParams(
   params: Readonly<Record<string, unknown>>,
   spec: NodeSpec,
   scope: TemplateScope,
+  encoders: Readonly<Partial<Record<string, ValueEncoder>>> = {},
 ): ResolveResult<Record<string, unknown>> {
   const templatable = new Set(spec.templatableParams);
   const entries: [string, unknown][] = [];
@@ -128,7 +143,11 @@ export function resolveParams(
       entries.push([name, value]);
       continue;
     }
-    const r = resolveDeep(value, scope, name);
+    const encode = Object.hasOwn(encoders, name) ? encoders[name] : undefined;
+    const r =
+      encode !== undefined && typeof value === 'string'
+        ? renderTemplate(value, scope, name, encode)
+        : resolveDeep(value, scope, name);
     if (!r.ok) return r;
     entries.push([name, r.value]);
   }

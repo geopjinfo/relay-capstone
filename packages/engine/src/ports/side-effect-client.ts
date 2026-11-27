@@ -1,0 +1,59 @@
+import type { ErrorClass } from '../types.js';
+
+export interface OutboundRequest {
+  readonly method: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  readonly url: string;
+  readonly headers: Readonly<Record<string, string>>;
+  /** Sent as JSON; omitted on GET. */
+  readonly body?: unknown;
+  /**
+   * Sent as the Idempotency-Key header; set only for side effects (D-004). `headers` never
+   * carries one: the executor drops any the definition sets, so this value is the only key.
+   */
+  readonly idempotencyKey?: string;
+}
+
+export interface OutboundResponse {
+  readonly status: number;
+  /** Parsed JSON when the response is application/json, the text otherwise. */
+  readonly body: unknown;
+  /** The receiver answered from its idempotency cache (x-mockworld-replayed: true). */
+  readonly replayed: boolean;
+}
+
+/**
+ * The engine's port for every outbound HTTP call (packages/clients implements it with undici).
+ * Resolves only for a 2xx. Everything else throws UpstreamError with its class.
+ */
+export interface SideEffectClient {
+  send(request: OutboundRequest, signal: AbortSignal): Promise<OutboundResponse>;
+}
+
+export type UpstreamErrorCode =
+  'upstream_timeout' | 'upstream_network' | 'upstream_http' | 'response_too_large';
+
+export interface UpstreamErrorDetails extends ErrorOptions {
+  /** The HTTP status, for upstream_http. */
+  readonly status?: number;
+  /** The response body as parsed (JSON or text), for upstream_http. */
+  readonly body?: unknown;
+}
+
+export class UpstreamError extends Error {
+  override readonly name = 'UpstreamError';
+  readonly class: ErrorClass;
+  readonly status: number | undefined;
+  readonly body: unknown;
+
+  constructor(
+    readonly code: UpstreamErrorCode,
+    errorClass: ErrorClass,
+    message: string,
+    details: UpstreamErrorDetails = {},
+  ) {
+    super(message, details.cause === undefined ? undefined : { cause: details.cause });
+    this.class = errorClass;
+    this.status = details.status;
+    this.body = details.body;
+  }
+}

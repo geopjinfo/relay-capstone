@@ -60,3 +60,44 @@ export {
   type RunTransition,
   type StepStatus,
 } from './state-machine/state-machine.js';
+export { keyFor } from './idempotency/key-for.js';
+export {
+  planNextStep,
+  type OpenStep,
+  type PlanInput,
+  type PlannedStep,
+  type PlanOutcome,
+} from './planner/plan-next-step.js';
+export type { ErrorClass, StepError, StepErrorCode, StepResult } from './types.js';
+export { conditionExecutor, runCondition } from './executors/condition.js';
+export { delayExecutor, resumeDelay, runDelay } from './executors/delay.js';
+export { nextOf, type ExecutionContext, type NodeExecutor } from './executors/executor.js';
+export { httpRequestExecutor } from './executors/http-request.js';
+export { notifyExecutor } from './executors/notify.js';
+export {
+  UpstreamError,
+  type OutboundRequest,
+  type OutboundResponse,
+  type SideEffectClient,
+  type UpstreamErrorCode,
+} from './ports/side-effect-client.js';
+export { urlEncodersFor } from './templates/url-encoding.js';
+export type { ValueEncoder } from './templates/resolve.js';
+export { approvalExecutor, resumeApproval, runApproval } from './executors/approval.js';
+export { orderActionExecutor } from './executors/order-action.js';
+export {
+  gateAllows,
+  sensitiveNodeTypes,
+  type ApprovalStatus,
+  type GateCheck,
+  type GateRow,
+} from './gate/gate.js';
+export {
+  baseDelayMs,
+  classifyHttpStatus,
+  decideRetry,
+  equalJitterMs,
+  retryPolicy,
+  type RetryDecision,
+  type RetryPolicy,
+} from './retry/retry-policy.js';

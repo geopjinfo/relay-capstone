@@ -1,0 +1,200 @@
+import type { Catalog, NodeSpec, NodeType } from '../catalog/catalog.js';
+import { isNodeType } from '../catalog/catalog.js';
+import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
+import { DomainError } from '../errors.js';
+import { gateAllows, type GateRow } from '../gate/gate.js';
+import { keyFor } from '../idempotency/key-for.js';
+import type { StepStatus } from '../state-machine/state-machine.js';
+import { resolveParams, type TemplateScope } from '../templates/resolve.js';
+import { urlEncodersFor } from '../templates/url-encoding.js';
+import type { StepError, StepResult } from '../types.js';
+
+/** The run's one open step row (dispatching, retry_wait or waiting), as the step repository reads it. */
+export interface OpenStep {
+  readonly stepSeq: number;
+  readonly nodeId: string;
+  readonly nodeType: string;
+  readonly status: Extract<StepStatus, 'dispatching' | 'retry_wait' | 'waiting'>;
+  /** steps.idempotency_key: set on side-effect rows only (SAD section 7). */
+  readonly idempotencyKey: string | null;
+  readonly attempt: number;
+}
+
+export interface PlanInput {
+  readonly runId: string;
+  /** The run's snapshot, already validated at publish. */
+  readonly definition: WorkflowDefinition;
+  readonly catalog: Catalog;
+  readonly stepsExecuted: number;
+  /** runs.current_node_id: the node to run next, null once the run has nothing left. */
+  readonly currentNodeId: string | null;
+  readonly openStep: OpenStep | null;
+  readonly scope: TemplateScope;
+  /**
+   * latestGateBefore(runId, steps_executed + 1). Read only when the next node requires approval;
+   * the worker may pass null otherwise, since the planner ignores it there.
+   */
+  readonly latestGate: GateRow | null;
+  /** latestSensitiveStepBefore(runId, steps_executed + 1), under the same rule as latestGate (D-081). */
+  readonly lastSensitiveStepSeq: number | null;
+}
+
+export interface PlannedStep {
+  readonly runId: string;
+  readonly stepSeq: number;
+  readonly node: NodeDef;
+  readonly nodeType: NodeType;
+  readonly spec: NodeSpec;
+  /** Params after template resolution; what the executor sends and the trace records. */
+  readonly input: Readonly<Record<string, unknown>>;
+  /** Only then is the key sent and a dispatching row written first. False whenever `result` is preset. */
+  readonly isSideEffect: boolean;
+  /** `{run_id}:{step_seq}` for a side effect, null otherwise (D-004). */
+  readonly idempotencyKey: string | null;
+  /** Set when the outcome is known without running the executor; such a step is never dispatched. */
+  readonly result?: StepResult;
+}
+
+export type PlanOutcome =
+  | { readonly kind: 'finished' }
+  | { readonly kind: 'step'; readonly planned: PlannedStep }
+  | { readonly kind: 'resume'; readonly planned: PlannedStep; readonly open: OpenStep }
+  | { readonly kind: 'cap_exceeded'; readonly nodeId: string; readonly error: StepError }
+  | { readonly kind: 'snapshot_mismatch'; readonly error: StepError };
+
+function snapshotNode(definition: WorkflowDefinition, nodeId: string): NodeDef | undefined {
+  return definition.nodes.find((n) => n.id === nodeId);
+}
+
+function isSideEffect(spec: NodeSpec, input: Readonly<Record<string, unknown>>): boolean {
+  // A GET is a read; the catalog marks http_request as a side effect only for mutating methods.
+  if (spec.type === 'http_request') return input['method'] !== 'GET';
+  return spec.sideEffect;
+}
+
+type Built =
+  | { ok: true; planned: PlannedStep }
+  | { ok: false; params: Readonly<Record<string, unknown>>; message: string };
+
+function buildStep(input: PlanInput, node: NodeDef, nodeType: NodeType, stepSeq: number): Built {
+  const spec = input.catalog.node(nodeType);
+  const params = node.params ?? {};
+  const resolved = resolveParams(params, spec, input.scope, urlEncodersFor(nodeType));
+  if (!resolved.ok) return { ok: false, params, message: resolved.error.message };
+  const sideEffect = isSideEffect(spec, resolved.value);
+  return {
+    ok: true,
+    planned: {
+      runId: input.runId,
+      stepSeq,
+      node,
+      nodeType,
+      spec,
+      input: resolved.value,
+      isSideEffect: sideEffect,
+      idempotencyKey: sideEffect ? keyFor(input.runId, stepSeq) : null,
+    },
+  };
+}
+
+function mismatch(message: string): PlanOutcome {
+  return { kind: 'snapshot_mismatch', error: { code: 'snapshot_mismatch', message } };
+}
+
+function resume(input: PlanInput, open: OpenStep): PlanOutcome {
+  const node = snapshotNode(input.definition, open.nodeId);
+  const label = `open step ${String(open.stepSeq)} (${open.nodeType} "${open.nodeId}")`;
+  // The snapshot never changes, so these only fire on a bug; they stop a resume running the wrong node under an old key.
+  if (node === undefined || node.type !== open.nodeType || !isNodeType(node.type)) {
+    return mismatch(`${label} is not in the run's snapshot`);
+  }
+  // Re-resolve rather than read the stored input, which is redacted; the scope hasn't moved since the row opened.
+  const built = buildStep(input, node, node.type, open.stepSeq);
+  if (!built.ok) {
+    // It resolved when the row was opened, so a failure now means the rebuilt scope is wrong; never report it as a step that didn't run.
+    return mismatch(`${label} no longer resolves: ${built.message}`);
+  }
+  const expectedKey = built.planned.idempotencyKey;
+  if (open.idempotencyKey !== expectedKey) {
+    return mismatch(
+      `${label} has key ${String(open.idempotencyKey)}, expected ${String(expectedKey)}`,
+    );
+  }
+  return { kind: 'resume', planned: built.planned, open };
+}
+
+/** A step whose failure is known before any I/O: never dispatched, so not a side effect and no key. */
+function refused(
+  input: PlanInput,
+  node: NodeDef,
+  nodeType: NodeType,
+  stepSeq: number,
+  params: Readonly<Record<string, unknown>>,
+  error: StepError,
+): PlanOutcome {
+  return {
+    kind: 'step',
+    planned: {
+      runId: input.runId,
+      stepSeq,
+      node,
+      nodeType,
+      spec: input.catalog.node(nodeType),
+      input: params,
+      isSideEffect: false,
+      idempotencyKey: null,
+      result: { kind: 'failed', class: 'permanent', error },
+    },
+  };
+}
+
+/**
+ * Plans the run's next step without any I/O (SAD section 6, planner). An open row is resumed with
+ * its step_seq and key. Otherwise the cap is checked before a step_seq is allocated, so a refusal
+ * writes no row and isn't counted (D-057).
+ */
+export function planNextStep(input: PlanInput): PlanOutcome {
+  if (input.openStep !== null) return resume(input, input.openStep);
+  if (input.currentNodeId === null) return { kind: 'finished' };
+
+  const node = snapshotNode(input.definition, input.currentNodeId);
+  if (node === undefined || !isNodeType(node.type)) {
+    throw new DomainError('unreachable', `snapshot has no runnable node "${input.currentNodeId}"`);
+  }
+
+  const maxSteps = input.definition.limits.max_steps;
+  if (input.stepsExecuted >= maxSteps) {
+    return {
+      kind: 'cap_exceeded',
+      nodeId: node.id,
+      error: {
+        code: 'max_steps_exceeded',
+        message: `Run exceeded limits.max_steps (${String(maxSteps)})`,
+      },
+    };
+  }
+
+  const stepSeq = input.stepsExecuted + 1;
+  const spec = input.catalog.node(node.type);
+  const gateCheck = {
+    runId: input.runId,
+    stepSeq,
+    lastSensitiveStepSeq: input.lastSensitiveStepSeq,
+  };
+  if (spec.requiresApproval && !gateAllows(input.latestGate, gateCheck)) {
+    // A gate refusal is a step: it takes its step_seq and one failed row, with no key and nothing sent (SAD 6 gate, REQ-017).
+    return refused(input, node, node.type, stepSeq, node.params ?? {}, {
+      code: 'approval_required',
+      message: `${node.type} "${node.id}" needs an approved approval after the last sensitive step in this run`,
+    });
+  }
+  const built = buildStep(input, node, node.type, stepSeq);
+  if (!built.ok) {
+    // The step still takes its step_seq and is written failed with the unresolved params (D-057).
+    return refused(input, node, node.type, stepSeq, built.params, {
+      code: 'template_unresolved',
+      message: built.message,
+    });
+  }
+  return { kind: 'step', planned: built.planned };
+}
