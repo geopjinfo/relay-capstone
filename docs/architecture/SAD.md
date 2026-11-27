@@ -1339,19 +1339,19 @@ Seed URLs inside compose ([D-016](../../DECISIONS.md)): `wf_slow_fulfillment` an
 
 **CI** (`.github/workflows/ci.yml`). Job `check`: Postgres 16 service, `AI_PROVIDER=mock`, then `pnpm install --frozen-lockfile`, `lint`, `typecheck`, `build` (D-176), `test`, `req:coverage`, `coverage:engine` (the D-083 floor), `hygiene-check.sh --all`. Job `secret-scan`: gitleaks. Add-ons absent. Integration tests use Testcontainers locally; in CI they can use the service container or Testcontainers (Docker is available on the runner), not decided. `pnpm build` runs before the tests (D-176).
 
-**CI gates (proposal, needs George's OK, REQ-089).** These guard deliverables the grade depends on. None of them is in `ci.yml`; each lands as its own CI-change PR that George approves.
+**CI gates (REQ-089, approved by George 2026-11-27).** These guard deliverables the grade depends on. Each lands as its own CI-change branch; the rows that name a D-entry are in `ci.yml`.
 
 | Gate | Where | Why |
 |---|---|---|
-| `pnpm build` (includes `vite build`) | `check`, every PR | A broken bundle or compile error would otherwise pass CI (REQ-042) |
+| `pnpm build` (includes `vite build`), in `ci.yml` (D-176) | `check`, every PR | A broken bundle or compile error would otherwise pass CI (REQ-042) |
 | Migrate an empty database, then migrate again and expect no change | `check`, every PR, against the service Postgres | Proves migrations apply from scratch and are idempotent (REQ-067) |
 | OpenAPI snapshot diff | `check`, every PR | The committed `openapi.json` must match what the routes generate (REQ-085) |
 | Bundle budget script over `apps/console/dist` | `check`, after the build | Initial JS under 200 KB gzipped (section 2) |
 | `pnpm audit --prod --audit-level high` | `check`, every PR | Known vulnerabilities in production dependencies (13.1.7) |
 | `pack-verification` job: migrate, start api, worker and the mock world, run `smoke_test.py` | Push to `main` and nightly, not every PR | It's slow; it's the contract check a grader runs (REQ-026) |
 | Nightly drill job: scripted kill -9 drill, second crash-window drill, flaky-world drill, uploading the `duplication_check.py` output | Nightly | Timing regressions a PR run is too short to show (REQ-086) |
-| `timeout-minutes: 15` per job, `concurrency: ci-${{ github.ref }}` with `cancel-in-progress: true` | All jobs | A hung job can't burn an hour; a new push cancels the stale run |
-| Actions pinned to full commit SHAs with the tag in a comment; the service image pinned to an exact `postgres:16.x` | All jobs | A moved tag can't change what runs (OpenSSF Scorecard Pinned-Dependencies) |
+| `timeout-minutes` per job (20 and 10), a `concurrency` group with `cancel-in-progress: true`, in `ci.yml` (D-177) | All jobs | A hung job can't burn an hour; a new push cancels the stale run |
+| Actions pinned to full commit SHAs with the tag in a comment; the service image pinned by digest, in `ci.yml` (D-177) | All jobs | A moved tag can't change what runs (OpenSSF Scorecard Pinned-Dependencies) |
 | `pnpm req:coverage --strict` | `check`, once the core is built | Stops a Must Have losing its test |
 | gitleaks CLI in a plain step instead of `gitleaks-action` | `secret-scan`, only if the repo moves to an organization account | The action needs a license key there |
 
