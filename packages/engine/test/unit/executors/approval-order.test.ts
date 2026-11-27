@@ -159,7 +159,17 @@ describe('order_action executor', () => {
     ]);
   });
 
-  it('refuses to run a step without a key, which only a planner bug could produce', async () => {
+  it('REQ-017: an action outside the catalog enum throws instead of defaulting to a refund', async () => {
+    const planned = plannedNode(refund, { order_id: 'o1' }, approvedAt(0));
+    const odd = { ...planned, input: { ...planned.input, action: 'chargeback' } };
+    const client = new FakeSideEffectClient();
+    await expect(
+      orderActionExecutor({ client, mockWorldUrl: 'http://w' }).execute(odd, ctx),
+    ).rejects.toThrow(/not in the catalog/);
+    expect(client.requests).toEqual([]);
+  });
+
+  it('REQ-009: refuses to run a step without a key, which only a planner bug could produce', async () => {
     const refused = plannedNode(refund, { order_id: 'o1' });
     await expect(
       orderActionExecutor({ client: new FakeSideEffectClient(), mockWorldUrl: 'http://w' }).execute(

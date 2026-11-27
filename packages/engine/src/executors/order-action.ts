@@ -26,7 +26,14 @@ export function orderActionExecutor(deps: {
           `order_action step ${String(step.stepSeq)} has no idempotency key`,
         );
       }
-      const action = step.input['action'] === 'replacement' ? 'replacement' : 'refund';
+      const action = step.input['action'];
+      // Publish checks the enum and action isn't templatable, so anything else is a bug; never default to a refund.
+      if (action !== 'refund' && action !== 'replacement') {
+        throw new DomainError(
+          'unreachable',
+          `order_action action ${String(action)} is not in the catalog`,
+        );
+      }
       const amount = step.input['amount_usd'];
       // Full refund when amount_usd is omitted (mock_world.py:234); replacement takes no body.
       const body = action === 'refund' && typeof amount === 'number' ? { amount_usd: amount } : {};
