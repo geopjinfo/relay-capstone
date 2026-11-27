@@ -90,4 +90,42 @@ describe('console build', () => {
     }
     expect(consoleConfig.server?.port).toBe(5173);
   });
+  it('REQ-083: the built index.html has no inline script, style or event handler', () => {
+    const html = readFileSync(join(outDir, 'index.html'), 'utf8');
+    const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
+    expect(scripts.length).toBeGreaterThan(0);
+    for (const [, attrs, body] of scripts) {
+      expect(attrs).toMatch(/\bsrc="\/console\/assets\//);
+      expect(body?.trim()).toBe('');
+    }
+    expect(html).not.toMatch(/<style\b/);
+    expect(html).not.toMatch(/\sstyle=/);
+    expect(html).not.toMatch(/\son[a-z]+=/);
+    // Styles arrive as a same-origin file, which default-src 'self' allows.
+    expect(html).toMatch(/<link rel="stylesheet"[^>]+href="\/console\/assets\/[^"]+\.css"/);
+    // Every URL the page loads is under /console/, never another origin.
+    for (const [, url] of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
+      expect(url).toMatch(/^\/console\//);
+    }
+  });
+
+  it('REQ-083: the bundle needs no eval and injects no style tag', () => {
+    const js = readdirSync(join(outDir, 'assets'))
+      .filter((f) => f.endsWith('.js'))
+      .map((f) => readFileSync(join(outDir, 'assets', f), 'utf8'))
+      .join('\n');
+    expect(js).not.toMatch(/\beval\(|new Function\(/);
+    // A runtime createElement('style') would need style-src 'unsafe-inline'.
+    expect(js).not.toMatch(/createElement\(\s*["']style["']/);
+  });
+
+  it('REQ-083: no console source uses inline style props or raw HTML', () => {
+    const sources = readdirSync(join(consoleDir, 'src'), { recursive: true, encoding: 'utf8' })
+      .filter((f) => /\.tsx?$/.test(f))
+      .map((f) => readFileSync(join(consoleDir, 'src', f), 'utf8'));
+    for (const source of sources) {
+      expect(source).not.toMatch(/\bstyle=\{/);
+      expect(source).not.toMatch(/dangerouslySetInnerHTML|innerHTML\s*=/);
+    }
+  });
 });

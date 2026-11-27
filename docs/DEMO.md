@@ -148,4 +148,14 @@ The console part of the demo is done once with the keyboard only before recordin
 - [ ] Tab reaches the nav, every table link, the step buttons, approve, reject and cancel, in reading order.
 - [ ] Enter or Space works on each of them; after approve or reject, focus lands on the next pending row.
 - [ ] The focus ring is visible on every control and never sits under the header or a banner.
+
+### Browser check of the built console (REQ-083, REQ-084)
+
+Run on 2026-11-27 against `vite build` output in headless Chromium, served under `/console/` with the REQ-083 policy `default-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'` and the api answered by a local stub:
+
+- Token page, workflows, workflow detail, runs, run detail and approvals all loaded under the policy with no `securitypolicyviolation` event. The only console error was a 404 from the stub, which had no workflow-detail route.
+- axe-core 4.14.1 with the `wcag2a`, `wcag2aa`, `wcag21aa` and `wcag22aa` tags, colour contrast included, found no violations on any of those six pages.
+- Every button, field, nav link and table link measured at least 24 by 24 CSS px.
+
+Contrast pairs, the 24 px floor, the focus ring and the rule against sticky or fixed elements are checked from `global.css` by `apps/console/test/unit/styles.test.ts` on every run. The built `index.html` is checked for inline script, style and handlers by `build.test.ts`. Repeat this browser pass against the real api once it serves `/console/` (T-API-09).
 - [ ] A screen reader announces the run status change on run detail (polite live region).
