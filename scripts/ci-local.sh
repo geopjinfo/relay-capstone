@@ -40,16 +40,16 @@ else
 fi
 
 # Before scaffolding these scripts don't exist; once defined they're required.
-for s in lint typecheck test; do
+for s in lint typecheck build test; do
   if has_script "$s"; then run "$s" pnpm run --silent "$s"
   else results+=("n/a   $s: not defined yet (scaffolding adds it)"); fi
 done
 
-run "req:coverage" node scripts/req-coverage.mjs
+run "req:coverage" pnpm run --silent req:coverage
 # The engine coverage floor (D-083); the include path is relative to the engine project root.
 if has_script "coverage:engine"; then run "coverage:engine" pnpm run --silent coverage:engine; fi
 run "hygiene-check --all" bash scripts/hygiene-check.sh --all
-run "verify:pack" python3 pack/scripts/validate_pack.py
+run "verify:pack" pnpm run --silent verify:pack
 
 # The same script GitHub CI runs, so both gates check commits the same way.
 run "hygiene per commit since $base" bash scripts/check-commits.sh hygiene "$base"
