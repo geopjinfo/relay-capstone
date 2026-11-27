@@ -14,6 +14,7 @@ import {
   httpRequestExecutor,
   loadCatalog,
   notifyExecutor,
+  retryPolicy,
   UpstreamError,
   validateDefinition,
   type Lease,
@@ -76,11 +77,14 @@ function messageOf(req: OutboundRequest): unknown {
   return typeof body === 'object' && body !== null && 'message' in body ? body.message : undefined;
 }
 
-function service() {
+function service(retries = 2) {
   return createStepService({
     uow,
     catalog,
     stepCeiling: 1_000,
+    retry: retryPolicy({ httpMaxRetries: retries, retryBaseMs: 2_000, retryCapMs: 30_000 }),
+    // The top of the jitter range: the full base delay.
+    random: () => 0.999_999,
     executors: {
       notify: notifyExecutor({ client, mockWorldUrl: WORLD }),
       http_request: httpRequestExecutor({ client }),
@@ -390,5 +394,71 @@ describe('step service', () => {
     const s = await readState(runId);
     expect(s.steps).toMatchObject([{ step_seq: 1, status: 'dispatching' }]);
     expect(s.run).toMatchObject({ steps_executed: 1, status: 'running' });
+  });
+
+  it('REQ-012: a transient failure parks the step in retry_wait, releases the lease and never sleeps', async () => {
+    const runId = await trigger(definition([say('only', 'hi')]));
+    client.respond = () =>
+      Promise.reject(new UpstreamError('upstream_timeout', 'transient', 'no answer in 5000 ms'));
+    const started = Date.now();
+    await service().runHandler(await claim(runId), ctx());
+    expect(Date.now() - started).toBeLessThan(1_500);
+
+    const s = await readState(runId);
+    expect(s.run).toMatchObject({ status: 'running', steps_executed: 1 });
+    expect(s.steps).toMatchObject([
+      { step_seq: 1, status: 'retry_wait', attempt: 1, error: { code: 'upstream_timeout' } },
+    ]);
+    expect(s.job).toMatchObject({ state: 'ready', leaseOwner: null });
+    // The job and the row agree on when the next attempt is due, about one base delay out.
+    const due = await db.pool.query<{ same: boolean; ms: number }>(
+      `SELECT j.run_at = s.next_attempt_at AS same,
+              (extract(epoch FROM s.next_attempt_at - now()) * 1000)::float8 AS ms
+         FROM jobs j JOIN steps s ON s.run_id = j.run_id WHERE j.run_id = $1`,
+      [runId],
+    );
+    expect(due.rows[0]?.same).toBe(true);
+    expect(due.rows[0]?.ms).toBeGreaterThan(1_500);
+    // Not claimable before it's due.
+    expect(await leases.claim()).toBeNull();
+  });
+
+  it('REQ-054: the next attempt reuses the step_seq and key, and the step is counted once', async () => {
+    const runId = await trigger(definition([say('only', 'hi')]));
+    let calls = 0;
+    const base = client.respond;
+    client.respond = (req) => {
+      calls += 1;
+      return calls === 1
+        ? Promise.reject(new UpstreamError('upstream_http', 'transient', '503', { status: 503 }))
+        : base(req);
+    };
+    await service().runHandler(await claim(runId), ctx());
+    await db.pool.query('UPDATE jobs SET run_at = now() WHERE run_id = $1', [runId]);
+    await service().runHandler(await claim(runId), ctx());
+
+    const s = await readState(runId);
+    expect(client.sent.map((r) => r.idempotencyKey)).toEqual([`${runId}:1`, `${runId}:1`]);
+    expect(s.run).toMatchObject({ status: 'succeeded', steps_executed: 1 });
+    expect(s.steps).toMatchObject([{ step_seq: 1, status: 'succeeded', attempt: 2, error: null }]);
+  });
+
+  it('REQ-012: the last allowed attempt failing transiently ends the run failed', async () => {
+    const runId = await trigger(definition([say('only', 'hi')]));
+    client.respond = () =>
+      Promise.reject(new UpstreamError('upstream_network', 'transient', 'ECONNREFUSED'));
+    // One retry: two attempts in all.
+    await service(1).runHandler(await claim(runId), ctx());
+    await db.pool.query('UPDATE jobs SET run_at = now() WHERE run_id = $1', [runId]);
+    await service(1).runHandler(await claim(runId), ctx());
+
+    const s = await readState(runId);
+    expect(client.sent).toHaveLength(2);
+    expect(s.run).toMatchObject({
+      status: 'failed',
+      error: { code: 'upstream_network', node_id: 'only' },
+    });
+    expect(s.steps).toMatchObject([{ status: 'failed', attempt: 2 }]);
+    expect(s.job).toMatchObject({ state: 'done' });
   });
 });

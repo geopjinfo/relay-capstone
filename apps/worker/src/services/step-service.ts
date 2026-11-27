@@ -1,6 +1,8 @@
 import type { Repositories, RunError, RunState, StepRecord, UnitOfWork } from '@relay/db';
 import {
+  decideRetry,
   DomainError,
+  equalJitterMs,
   isNodeType,
   planNextStep,
   type Catalog,
@@ -10,6 +12,7 @@ import {
   type NodeType,
   type OpenStep,
   type PlannedStep,
+  type RetryPolicy,
   type StepError,
   type StepResult,
   type TemplateScope,
@@ -25,8 +28,12 @@ export interface StepServiceDeps {
   readonly executors: ExecutorRegistry;
   /** ENGINE_MAX_STEPS_CEILING (D-082). */
   readonly stepCeiling: number;
+  /** From HTTP_MAX_RETRIES, RETRY_BASE_MS and RETRY_CAP_MS (D-012, D-080). */
+  readonly retry: RetryPolicy;
   /** Milliseconds since some fixed point, for attempt durations; injectable for tests. */
   readonly now?: () => number;
+  /** A number in [0, 1) for retry jitter; injectable for tests. */
+  readonly random?: () => number;
 }
 
 /** A step result the worker can't checkpoint yet; the runner treats it as a bug (SAD 9g). */
@@ -59,6 +66,7 @@ type Checkpointed = { readonly done: boolean };
 export function createStepService(deps: StepServiceDeps): { readonly runHandler: RunHandler } {
   const { uow, catalog, executors, stepCeiling } = deps;
   const now = deps.now ?? (() => performance.now());
+  const random = deps.random ?? Math.random;
 
   async function load(runId: string): Promise<Progress> {
     const loaded = await uow.transaction(async (repos) => ({
@@ -219,7 +227,28 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         return { done: finished };
       });
     }
-    // TODO(REQ-012): a transient failure with attempts left goes retry_wait (T-WRK-04).
+    const decision = decideRetry(result, attempt, deps.retry);
+    if (decision.kind === 'retry') {
+      // Persisted, never slept: the row waits in retry_wait and the job is due again at the same
+      // time, so any worker takes the next attempt with the same key (SAD 9b).
+      const delayMs = equalJitterMs(decision.baseDelayMs, random());
+      return ctx.exclusive(
+        () =>
+          uow.transaction(async (repos) => {
+            await repos.jobs.fence(lease);
+            const outcome = await repos.steps.write(lease, {
+              ...base,
+              status: 'retry_wait',
+              error: result.error,
+              nextAttemptAfterMs: delayMs,
+            });
+            await repos.runs.advance(lease, { countStep: outcome === 'inserted' });
+            await repos.jobs.release(lease, delayMs);
+            return { ok: true, done: true };
+          }),
+        { final: true },
+      );
+    }
     const error = toRunError(result.error, planned.node.id);
     return ctx.exclusive(
       () =>
@@ -283,16 +312,15 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       case 'resume': {
         const { planned } = outcome;
         const open = outcome.kind === 'resume' ? outcome.open : null;
-        if (open !== null && open.status !== 'dispatching') {
-          // TODO(REQ-012, REQ-055, REQ-056): retry_wait and waiting rows resume in T-WRK-04/07/08.
-          throw new DomainError(
-            'unreachable',
-            `resuming a ${open.status} row lands with T-WRK-04, T-WRK-07 and T-WRK-08`,
-          );
+        if (open?.status === 'waiting') {
+          // TODO(REQ-055, REQ-056): waiting rows resume in T-WRK-07 and T-WRK-08.
+          throw new DomainError('unreachable', 'resuming a waiting row lands with T-WRK-07/08');
         }
-        const attempt = open?.attempt ?? 1;
+        // A dispatching row is re-sent as the same attempt; retry_wait starts the next one.
+        const attempt =
+          open === null ? 1 : open.status === 'retry_wait' ? open.attempt + 1 : open.attempt;
         // A reclaimed dispatching row is re-sent with its stored key; no second dispatching write.
-        if (planned.isSideEffect && open === null) {
+        if (planned.isSideEffect && open?.status !== 'dispatching') {
           await persistDispatch(lease, ctx, p, planned, attempt);
         }
         if (ctx.signal.aborted) return { done: true };
