@@ -1,0 +1,73 @@
+import { readFileSync } from 'node:fs';
+import type { Kysely } from 'kysely';
+import { pino } from 'pino';
+import {
+  createDb,
+  createPool,
+  createRepositories,
+  createUnitOfWork,
+  loadSeeds,
+  type Database,
+} from '@relay/db';
+import { loadCatalog } from '@relay/engine';
+import { buildApi, type RelayFastify } from '../../src/app.js';
+import { loadApiConfig } from '../../src/config.js';
+import { wireApi } from '../../src/wiring.js';
+import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
+
+export const TOKEN = 'test-token-'.padEnd(43, 'x');
+export const AUTH = { authorization: `Bearer ${TOKEN}` };
+
+const readPack = (name: string): unknown =>
+  JSON.parse(readFileSync(new URL(`../../../../pack/data/${name}`, import.meta.url), 'utf8'));
+
+export const catalogJson = readPack('node_catalog.json');
+export const seedsJson = readPack('seed_workflows.json');
+
+export interface ApiHarness {
+  readonly app: RelayFastify;
+  readonly tdb: TestDatabase;
+  /** For assertions on rows the api wrote. */
+  readonly db: Kysely<Database>;
+  /** Publishes the pack's four seeds, as the migrate step does (D-026). */
+  seed(): Promise<void>;
+  close(): Promise<void>;
+}
+
+/** The api in-process on a fresh test database, wired exactly like main.ts (D-018). */
+export async function startApi(): Promise<ApiHarness> {
+  const tdb = await createTestDatabase();
+  const config = loadApiConfig({
+    NODE_ENV: 'test',
+    DATABASE_URL: tdb.url,
+    RELAY_DEMO_TOKEN: TOKEN,
+  });
+  const pool = createPool(config.database, { onIdleClientError: () => undefined });
+  const db = createDb(pool);
+  const app = buildApi(
+    config,
+    wireApi({
+      db,
+      catalog: loadCatalog(catalogJson),
+      logger: pino({ level: 'silent' }),
+      state: { draining: false },
+    }),
+  );
+  await app.ready();
+  return {
+    app,
+    tdb,
+    db,
+    seed: async () => {
+      await loadSeeds(createUnitOfWork(db, createRepositories), {
+        catalog: catalogJson,
+        seeds: seedsJson,
+      });
+    },
+    close: async () => {
+      await app.close();
+      await db.destroy();
+      await tdb.drop();
+    },
+  };
+}

@@ -6,6 +6,7 @@ import { DatabaseFailureError } from '@relay/engine';
 import {
   BODY_LIMIT_BYTES,
   buildApi,
+  containsNul,
   type RelayFastify,
   type RouteRegistrar,
 } from '../../src/app.js';
@@ -162,6 +163,41 @@ describe('api shell', () => {
     });
     expect(text.statusCode).toBe(415);
     expect(errorOf(text.body).code).toBe('unsupported_media_type');
+  });
+
+  it('REQ-024: a NUL anywhere in a JSON body is a 400, since Postgres would refuse it as a 500', async () => {
+    const api = build();
+    const headers = { 'content-type': 'application/json' };
+    for (const payload of ['{"a":"x\\u0000y"}', '{"a\\u0000":1}', '{"a":[{"b":["\\u0000"]}]}']) {
+      const res = await api.inject({ method: 'POST', url: '/open', headers, payload });
+      expect(res.statusCode).toBe(400);
+      expect(errorOf(res.body).code).toBe('invalid_request');
+    }
+    // An escaped backslash before "u0000" is ordinary text.
+    const ok = await api.inject({
+      method: 'POST',
+      url: '/open',
+      headers,
+      payload: '{"a":"\\\\u0000"}',
+    });
+    expect(ok.statusCode).toBe(200);
+  });
+
+  it('REQ-024: a %00 in the path or query is a 400 before auth, while %2500 is plain text', async () => {
+    const api = build();
+    for (const url of ['/echo%00', '/open/a%00b', '/nope?x=%00']) {
+      const res = await api.inject({ method: 'GET', url });
+      expect(res.statusCode, url).toBe(400);
+      expect(errorOf(res.body).code).toBe('invalid_request');
+    }
+    const plain = await api.inject({ method: 'GET', url: '/nope?x=%2500' });
+    expect(plain.statusCode).toBe(404);
+  });
+
+  it('REQ-071: a deeply nested body is walked without overflowing the stack', () => {
+    let deep: unknown = 'leaf';
+    for (let i = 0; i < 200_000; i += 1) deep = [deep];
+    expect(containsNul(deep)).toBe(false);
   });
 
   it('REQ-024: unknown routes, unexpected errors and database failures keep the shape', async () => {

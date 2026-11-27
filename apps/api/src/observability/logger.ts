@@ -19,6 +19,8 @@ export const REDACT_PATHS = [
   '*.aiApiKey',
   'relayDemoToken',
   '*.relayDemoToken',
+  // Postgres puts up to ~30 characters of the offending JSON in an error's `where`.
+  'err.where',
 ];
 
 /** The process's one root logger; Fastify derives a child per request. */

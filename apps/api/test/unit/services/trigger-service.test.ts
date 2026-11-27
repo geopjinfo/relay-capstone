@@ -1,0 +1,122 @@
+import { pino } from 'pino';
+import { describe, expect, it } from 'vitest';
+import type { CreateRunOutcome, NewRun, RunState, WorkflowRecord } from '@relay/db';
+import {
+  createTriggerService,
+  type TriggerRepositories,
+} from '../../../src/services/trigger-service.js';
+
+const log = pino({ level: 'silent' });
+
+const workflow: WorkflowRecord = {
+  id: 'wf_a',
+  name: 'A',
+  description: null,
+  status: 'published',
+  definition: {
+    id: 'wf_a',
+    name: 'A',
+    trigger: { type: 'manual' },
+    entry: 'n',
+    limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
+    nodes: [{ id: 'n', type: 'notify', params: {}, next: null }],
+  },
+  createdAt: new Date(0),
+  updatedAt: new Date(0),
+  publishedAt: new Date(0),
+};
+
+/** Fake repositories: createQueued answers from `outcomes` in order; commits are recorded. */
+function fakeUow(outcomes: CreateRunOutcome['kind'][]) {
+  const committed: string[] = [];
+  const created: NewRun[] = [];
+  let reads = 0;
+  const repos: TriggerRepositories = {
+    workflows: {
+      get: () => {
+        reads += 1;
+        return Promise.resolve(workflow);
+      },
+    },
+    runs: {
+      createQueued: (run) => {
+        created.push(run);
+        const kind = outcomes.shift() ?? 'created';
+        if (kind === 'created') {
+          return Promise.resolve({ kind, run: { ...stub, id: run.runId } });
+        }
+        return Promise.resolve({ kind });
+      },
+    },
+    jobs: {
+      enqueue: (runId) => {
+        committed.push(runId);
+        return Promise.resolve();
+      },
+    },
+  };
+  return {
+    uow: { transaction: <T>(fn: (r: TriggerRepositories) => Promise<T>) => fn(repos) },
+    committed,
+    created,
+    reads: () => reads,
+  };
+}
+
+const stub: RunState = {
+  id: '',
+  workflowId: 'wf_a',
+  status: 'queued',
+  snapshot: workflow.definition,
+  triggerType: 'manual',
+  input: {},
+  currentNodeId: 'n',
+  stepsExecuted: 0,
+  aiTokensUsed: 0,
+  error: null,
+  cancelRequestedAt: null,
+  reclaimCount: 0,
+  traceId: null,
+  traceParent: null,
+  createdAt: new Date(0),
+  startedAt: null,
+  finishedAt: null,
+};
+
+let n = 0;
+const ids = { runId: () => `run_${String((n += 1))}`, traceId: () => 't'.repeat(32) };
+
+describe('trigger service', () => {
+  it('D-094: a definition that changed under the trigger is read again once', async () => {
+    const f = fakeUow(['changed', 'created']);
+    const res = await createTriggerService({ uow: f.uow, ...ids }).manual('wf_a', {}, log);
+    expect(res.ok).toBe(true);
+    expect(f.reads()).toBe(2);
+    expect(f.committed).toHaveLength(1);
+  });
+
+  it('D-094: two changes in a row give up with 409 workflow_changed', async () => {
+    const f = fakeUow(['changed', 'changed', 'created']);
+    const res = await createTriggerService({ uow: f.uow, ...ids }).manual('wf_a', {}, log);
+    expect(res.ok ? null : res.error.code).toBe('workflow_changed');
+    expect(f.reads()).toBe(2);
+    expect(f.committed).toHaveLength(0);
+  });
+
+  it('REQ-002: unpublished between read and insert is 409 workflow_not_published, no retry', async () => {
+    const f = fakeUow(['not_published']);
+    const res = await createTriggerService({ uow: f.uow, ...ids }).manual('wf_a', {}, log);
+    expect(res.ok ? null : res.error.code).toBe('workflow_not_published');
+    expect(f.reads()).toBe(1);
+  });
+
+  it('REQ-004: the run is created from the definition as read, with a fresh run and trace id', async () => {
+    const f = fakeUow([]);
+    const svc = createTriggerService({ uow: f.uow, ...ids });
+    await svc.manual('wf_a', { a: 1 }, log);
+    await svc.manual('wf_a', { a: 2 }, log);
+    expect(f.created.map((r) => r.snapshot)).toEqual([workflow.definition, workflow.definition]);
+    expect(new Set(f.created.map((r) => r.runId)).size).toBe(2);
+    expect(f.created[0]?.traceParent).toBeNull();
+  });
+});
