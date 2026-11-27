@@ -1,0 +1,87 @@
+import { LeaseLostError, type Lease } from '@relay/engine';
+import { pino } from 'pino';
+import { describe, expect, it } from 'vitest';
+import { startHeartbeat } from '../../../src/runner/heartbeat.js';
+
+const lease: Lease = {
+  runId: 'run_1',
+  leaseVersion: 3,
+  owner: 'w',
+  leaseMs: 100,
+  reclaimed: false,
+};
+const log = pino({ level: 'silent' });
+const tick = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+describe('heartbeat', () => {
+  it('REQ-007: renews the lease on its interval until stopped', async () => {
+    let beats = 0;
+    const hb = startHeartbeat(lease, 10, {
+      beat: () => {
+        beats += 1;
+        return Promise.resolve();
+      },
+      onLost: () => undefined,
+      log,
+    });
+    await tick(65);
+    await hb.stop();
+    const after = beats;
+    expect(after).toBeGreaterThanOrEqual(3);
+    await tick(40);
+    expect(beats).toBe(after);
+  });
+
+  it('REQ-104: a lost lease stops the beat and reports it once', async () => {
+    const lost: LeaseLostError[] = [];
+    let beats = 0;
+    const hb = startHeartbeat(lease, 5, {
+      beat: () => {
+        beats += 1;
+        return Promise.reject(new LeaseLostError(lease.runId, lease.leaseVersion));
+      },
+      onLost: (e) => lost.push(e),
+      log,
+    });
+    await tick(50);
+    expect(beats).toBe(1);
+    expect(lost).toHaveLength(1);
+    await hb.stop();
+  });
+
+  it('REQ-065: a database error does not stop the beat', async () => {
+    let beats = 0;
+    const hb = startHeartbeat(lease, 5, {
+      beat: () => {
+        beats += 1;
+        return beats === 1 ? Promise.reject(new Error('connection reset')) : Promise.resolve();
+      },
+      onLost: () => undefined,
+      log,
+    });
+    await tick(40);
+    await hb.stop();
+    expect(beats).toBeGreaterThanOrEqual(2);
+  });
+
+  it('REQ-065: no beat runs while an exclusive checkpoint is open', async () => {
+    const events: string[] = [];
+    const hb = startHeartbeat(lease, 2, {
+      beat: () => {
+        events.push('beat');
+        return Promise.resolve();
+      },
+      onLost: () => undefined,
+      log,
+    });
+    await tick(10);
+    await hb.exclusive(async () => {
+      events.push('checkpoint:start');
+      await tick(30);
+      events.push('checkpoint:end');
+    });
+    await hb.stop();
+    const start = events.indexOf('checkpoint:start');
+    expect(events[start + 1]).toBe('checkpoint:end');
+  });
+});

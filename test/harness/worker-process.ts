@@ -60,7 +60,9 @@ export function spawnWorker(entry: string, env: Readonly<Record<string, string>>
   createInterface({ input: stderr }).on('line', (text) => errText.push(text));
 
   const exited = new Promise<number | null>((resolve) =>
-    child.once('exit', (code) => resolve(code)),
+    child.once('exit', (code) => {
+      resolve(code);
+    }),
   );
 
   return {

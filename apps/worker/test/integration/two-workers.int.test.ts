@@ -35,6 +35,8 @@ function configFor(id: string, leaseMs = 2_000): WorkerConfig {
     WORKER_LEASE_MS: String(leaseMs),
     WORKER_HEARTBEAT_MS: String(Math.floor(leaseMs / 4)),
     WORKER_POLL_MS: '50',
+    AI_MODEL: 'alpha-small',
+    AI_API_KEY: 'mock-key',
   });
 }
 
@@ -62,7 +64,7 @@ afterAll(async () => {
   await db.drop();
 });
 
-describe('two workers on one database', () => {
+describe('two workers on one database', { timeout: 30_000 }, () => {
   it('REQ-104: two polling workers claim disjoint runs and each queued run is claimed exactly once', async () => {
     const wf = await insertWorkflow(db.pool);
     const runIds = await Promise.all(

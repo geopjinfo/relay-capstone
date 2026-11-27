@@ -1,4 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+
+// Real processes and a real lease TTL: each test waits out at least one lease.
+const DRILL_TIMEOUT_MS = 40_000;
 import {
   insertQueuedRun,
   insertWorkflow,
@@ -23,6 +26,8 @@ function workerEnv(id: string, extra: Record<string, string> = {}): Record<strin
     WORKER_LEASE_MS: String(LEASE_MS),
     WORKER_HEARTBEAT_MS: '400',
     WORKER_POLL_MS: '100',
+    AI_MODEL: 'alpha-small',
+    AI_API_KEY: 'mock-key',
     ...extra,
   };
 }
@@ -57,7 +62,7 @@ afterAll(async () => {
   await db.drop();
 });
 
-describe('kill -9 and reclaim', () => {
+describe('kill -9 and reclaim', { timeout: DRILL_TIMEOUT_MS }, () => {
   it('REQ-007: a SIGKILLed worker lease expires and a new worker reclaims the run and finishes every queued run', async () => {
     const wf = await insertWorkflow(db.pool);
     const held = await insertQueuedRun(db.pool, { workflowId: wf, runAtOffsetMs: -1_000 });

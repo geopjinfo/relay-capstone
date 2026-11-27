@@ -60,7 +60,7 @@ Short entries, newest last. Larger choices get an ADR in `docs/adr/` and a one-l
 - **Trade-off:** we lose some gateway and concurrency learning (atomic budget reservation, failover) if time runs out. The compiler's eval needs a real model, so its numbers are only as stable as the pinned model at temperature 0.
 - **Guardrails:** the compiler sees `description` only, never `assertions` or `note`. Its output must pass publish validation and must never contain a type outside the catalog. Off by default behind `NL_COMPILER_ENABLED`.
 
-D-013 to D-015, D-019 and D-025 to D-036 are drafts still waiting on a decision. Their numbers stay reserved, so the accepted entries below keep the numbers they were drafted under.
+D-013 to D-015, D-019 and D-026 to D-036 are drafts still waiting on a decision. Their numbers stay reserved, so the accepted entries below keep the numbers they were drafted under.
 
 ## D-012 Retry delays sized to outlast the demo outage
 - **Date:** 2026-11-26
@@ -224,3 +224,14 @@ D-013 to D-015, D-019 and D-025 to D-036 are drafts still waiting on a decision.
 - **Decision:** `createPool` sets `statement_timeout` (`DATABASE_STATEMENT_TIMEOUT_MS`, 5 s), `idle_in_transaction_session_timeout` (`DATABASE_IDLE_TX_TIMEOUT_MS`, 15 s) and `application_name` on every connection, `lock_timeout` (`DATABASE_LOCK_TIMEOUT_MS`, 2 s) on the api pool only, and the node-postgres client-side `query_timeout` of 6 s and `connectionTimeoutMillis` of 2 s as constants in `datasource/pool.ts`. `uow.transaction` opens every transaction with `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` through Kysely's controlled transaction, commits on `ok: true`, rolls back on `ok: false` or a throw, retries a deadlock (`40P01`) once and lets a serialization failure (`40001`) surface. A failed COMMIT is never retried.
 - **Why:** these are the SAD 13.1.2 rows "Server and database timeouts" and "Client-side database timeouts", whose leans match REQ-074. The integration tests prove each guard on a real server: an idle transaction is ended and its job row lock freed, a paused-style wait is cut by the client timeout, and an exhausted pool fails fast. Setting the isolation per transaction is tested against a database whose default is SERIALIZABLE, which is the "nobody changes it by accident" case D-037 names.
 - **Trade-off:** the values are starting points; the load test (REQ-088) confirms or changes them with a new entry.
+
+## D-025 Lease timing on the database clock
+- **Date:** 2026-11-27
+- **Decision:** lease TTL 20 s and heartbeat 5 s, both computed and compared with Postgres `now()`. `.env.example` and the worker config defaults change to `WORKER_LEASE_MS=20000` and `WORKER_HEARTBEAT_MS=5000`. Config refuses a heartbeat at or above half the lease.
+- **Why:** three heartbeats can fail before a lease lapses, and a killed worker's run is claimed again in about 20.5 s, inside the 25 s recovery target (REQ-063) and far inside the smoke test's waits. Each call has its own timeout, so a slow call never needs a longer lease. Temporal splits liveness heartbeats from per-attempt timeouts the same way (SAD 10, prior art). The kill -9 test runs the same code with a 2 s lease and sees the reclaim inside one TTL plus polling.
+
+## D-063 The runner serialises heartbeats with checkpoints
+- **Date:** 2026-11-27
+- **Decision:** each held run has one heartbeat chain. A checkpoint runs inside `ctx.exclusive(fn)`, which waits for a beat in flight and holds the next one until the checkpoint commits, so a beat never queues on the job row behind a checkpoint that releases the job and then reads as a lost lease. A beat that fails with `LeaseLostError` stops the chain and aborts the run's signal; any other beat error is logged at warn and the chain keeps going, since a lasting outage lets the lease lapse and the next leased write fails the normal way. A failed claim backs the poll loop off exponentially from `WORKER_POLL_MS`, capped at 5 s, and a lease claimed while the worker is stopping is released at once.
+- **Why:** this is the SAD 13.1.2 edge-case proposal ("the runner never sends a heartbeat while that run's checkpoint is open"). Serialising per run also keeps the pool budget at `WORKER_CONCURRENCY + 1` connections (SAD 13.1.5), since a run's beat and its checkpoint never hold two connections at once.
+- **Trade-off:** a checkpoint that waits on a slow beat starts a few milliseconds later. Beats are one indexed UPDATE.
