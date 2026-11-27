@@ -3,22 +3,58 @@
 
 Results of the pack's verification, in the order [EVALUATION_GUIDE.md](../pack/docs/EVALUATION_GUIDE.md) "What to Include in Your Verification Report" lists them. The REQs each part proves are in [traceability.md section 4](traceability.md#4-reverse-map-what-gets-graded-or-checked-and-which-reqs-it-proves).
 
-**Status: recorded on the mocks, before the tag.** Every result below was pasted from a run; nothing is typed by hand. The live runs are on core `docker compose up` at commit `2e14db0` on 2026-11-27. The harness drills in section 2 are from `feature/kill-drill`, which is on main. Two things are still open: the real-model sections (no model is pinned yet) and re-running this report on the commit George tags `v1.0-graded`. The load scenarios ran on core compose at commit `94adf1b` (EXPERIMENTS.md E-003).
+**Status: recorded on the mocks, before the tag.** Every result below was pasted from a run; nothing is typed by hand. The live runs are on core `docker compose up` at commit `2e14db0` on 2026-11-27. The harness drills in section 2 are from `feature/kill-drill`, which is on main. The gate re-run below repeats the smoke test, both live kills and the two-worker run on the gate branch. The real-model sections are still open (no model is pinned yet); section 9 lists them as exceptions. The load scenarios ran on core compose at commit `94adf1b` (EXPERIMENTS.md E-003).
 
 ## Run details
 
 | Field | Value |
 |---|---|
-| Commit | `2e14db0` (local main, 2026-11-27). TODO: re-run on the commit tagged `v1.0-graded` |
+| Commit | `2e14db0` (local main, 2026-11-27) for sections 1 to 6; the gate re-run is on `2919800` |
 | Date | 2026-11-27, UTC |
 | Host | Linux container, 4 vCPU, Docker 29.9.3 with Compose |
 | Stack | Core `docker compose up`, `AI_PROVIDER=mock` (compose pins the worker to the mock LLM) |
-| Model for real-model sections | None yet. TODO: the dated snapshot id at temperature 0, once pinned (SAD section 6) |
+| Model for real-model sections | None pinned at the gate (section 9). The dated snapshot id at temperature 0 goes here once pinned (SAD section 6) |
 | Lease and heartbeat | `WORKER_LEASE_MS=20000`, `WORKER_HEARTBEAT_MS=5000`, `WORKER_POLL_MS=500` (the defaults, D-025). The harness drills use a 5 s lease |
 | Retries | `HTTP_MAX_RETRIES=5` (6 attempts), `RETRY_BASE_MS=2000`, `RETRY_CAP_MS=30000`, equal jitter (D-012); `HTTP_TIMEOUT_MS=5000` |
 | Workers | 1, except the two-worker rows (2, `docker compose up -d --scale worker=2`) |
 | Mock world | One process per drill, reset with `POST /admin/reset` before each, never restarted mid-drill; a restart voids the duplication result (SAD 9c, "Mock world state") |
 | Fresh clone to green smoke | 87 s: clone and both image builds with no build cache 64 s, `up --wait` and the smoke test 23 s (base images already pulled) |
+
+### Gate re-run
+
+On `2919800`, the head of `fix/gate-nits`, 2026-11-27. The commits after it on the way to the tagged commit change docs and one test title; the gate-branch `ci:local` row below covers them. Fresh volume, images built from that commit, core `docker compose up -d --wait` in 15.7 s, `AI_PROVIDER=mock`.
+
+| Check | Result |
+|---|---|
+| `pnpm ci:local` | Passed on `738969c` (main before the gate branch): 114 files, 978 tests; console 23 files, 189 tests; engine coverage 97.45% lines, 94.11% branches. Its `req:coverage` found REQ-055 with no test; the gate branch adds one |
+| `pnpm test:graded` | On `53adb0d`, with the REQ-055 drill: 114 files, 978 tests passed |
+| `pnpm ci:local` on the gate branch | Passed on `596950a`, every step: 114 files, 978 tests; console 23 files, 189 tests; engine coverage 97.45% lines, 94.11% branches; `req:coverage` 53 of 53 Must Haves. The one commit after it changes two sentences of docs |
+| Smoke test | 28 passed, 0 warnings, 0 failed; `duplication_check.py` 3 executed, exit 0 |
+| Live kill during the delay | Worker down 4.2 s; `resume_at` unchanged, the delay finished 134 ms after it; `succeeded` 20.0 s after the kill, `reclaim_count` 0; 3 executed, 0 replays, exit 0 |
+| Live kill with the shipment call in flight | Reclaimed 18.9 s after the kill (REQ-063 bound 25 s); `succeeded`, `reclaim_count` 1; 4 entries, 3 executed, 1 replay absorbed, exit 0 |
+| Two workers, 20 runs | 20 `succeeded`, 0 duplicate step rows, 0 reclaims, the second worker claimed 11 times; 26 executed, exit 0 |
+| Secrets in logs and responses | 0 hits for either seed webhook secret, the demo token or the AI key across 579 log lines and `GET /workflows`, both seed details, `GET /runs?limit=100` and pending approvals; the secrets read back as `[Redacted]` |
+| gitleaks 8.24.3, `git` mode over main's history | 301 commits, no leaks with `.gitleaksignore` (D-221); without it, the 5 known demo values |
+| `pnpm audit --prod` | 0 critical, 0 high, 4 moderate (section 8, V15) |
+
+```text
+Kill during the delay:
+before kill: pack_delay waiting, resume_at=2026-11-27 18:20:49.427312+00
+killed 18:20:30.182690827
+worker restarted 18:20:34.341608868
+final=succeeded after kill 20.0s
+resume_at unchanged=true finished_minus_resume_ms=134
+reclaim_count=0
+Ledger entries checked: 3 (executed: 3, replays absorbed: 0, rejected: 0)
+PASS: every side effect executed exactly once.
+
+Kill with the shipment call in flight (mock world latency_ms 3000):
+before kill: create_shipment dispatching, job leased lease_version=2
+killed 18:21:15.958264845, reclaimed 18:21:34.870
+final=succeeded, reclaim_count=1
+Ledger entries checked: 4 (executed: 3, replays absorbed: 1, rejected: 0)
+PASS: every side effect executed exactly once.
+```
 
 ## 1. Smoke test
 
@@ -267,8 +303,58 @@ The user-facing list is the README's [Known limitations](../README.md#known-limi
 - The model's free-text `summary` can repeat injected text into the one channel the definition names (section 4).
 - Under compose, real-model scenes need an override file for the worker, because compose sets its AI values (D-212).
 
-TODO: copy the README list here at tag time.
+The README's list at the gate:
 
-## 8. Exceptions to the readiness checklist
+- One api process, and the console polls instead of getting pushed updates.
+- After a `kill -9`, a run waits up to one lease TTL (20 s) before another worker picks it up. A graceful stop releases it at once.
+- An `ai` step that was in flight during a crash runs again, so its tokens are spent twice.
+- The provided mock world keeps its key cache and ledger in memory: a restart mid-drill can repeat a landed effect and voids the duplication result, so drills use `mode: down`, never a restart.
+- The provided mock world checks its key cache before executing and stores the response after. Two requests with the same key in flight at once can both execute; backoff and timeouts make that rare, and the duplication check would show it.
+- The provided mock LLM answers in prose, so offline every `ai` step fails its schema and the AI happy path is proved only in tests on the in-process fake. The live AI scenes need a real model, and under compose that takes an override file for the worker ([DEMO.md setup](DEMO.md#setup-before-recording), D-212).
+- A model can be talked into echoing injected text in its free-text `summary`. It can't change where a message goes or skip a gate, but the text reaches the channel the definition names.
+- With a real model or Prism-lite, payload text, which can include customer emails and messages, is sent to the model provider. The mock keeps everything local.
+- Under `fail_rate: 0.3`, about 0.07% of calls exhaust the six attempts and fail their run (E-008).
+- Nothing is purged: runs, steps (with the full prompt and model reply of every AI call) and approvals are kept for the life of the database. That suits seeds and synthetic payloads, not real customer data (D-123).
+- One shared bearer token; there are no user accounts or roles, so every approver is recorded as `demo-approver`.
+- Schedule triggers are accepted at publish but never fire.
+- A run that fails after a side effect doesn't undo it: there's no compensation node in the catalog. A sent email stays sent.
+- Templated values that land in a URL are percent-encoded (D-059). A templated `order_action.order_id` always is, so `ord_1/../admin` stays one path segment, and a templated value of `.` or `..` fails the step. In an `http_request.url`, a value placed after the host is encoded, while a value that builds the scheme, userinfo, host or port, or that starts right where the host ends, is sent as is: template the whole base URL only from a source you trust. A literal `order_id` in the definition is sent as written.
+- `http_request` fails the step on any non-2xx, so a workflow can't branch on the status, and a resolved URL that isn't `http` or `https` fails with `invalid_url`.
+- The add-ons (support-triage injection corpus, NL workflow compiler, Prism-lite) aren't built yet; they come after the `v1.0-graded` gate (D-011).
 
-TODO: any box in the [v1.0 readiness checklist](PLAYBOOK.md#v10-readiness-checklist) that George accepts unticked at the tag, with the reason. "None" if there are none.
+## 8. Security self-assessment (OWASP ASVS 5.0, Level 1)
+
+The table SAD [13.1.7](architecture/SAD.md#1317-security-practices) asks for at the gate, one row per ASVS 5.0 chapter. "Met" means every Level 1 requirement in the chapter that applies to Relay has a control and, where one exists, a test. It's a self-assessment against the code on main, not an audit. SAD 13.1.7 also targets Level 2 for the risk chapters; that pass isn't done yet (section 9).
+
+| Chapter | Level 1 | Controls and evidence | Gap |
+|---|---|---|---|
+| V1 Encoding and sanitization | Met | Templates are path lookups only, no expression eval (D-008, REQ-062). SQL goes through Kysely: every value interpolated into its `sql` template, payload-derived ones included, is a bound parameter, and `packages/db` has no `sql.raw` or `sql.lit`. Templated URL values are percent-encoded (D-059). The console renders text through React, never as HTML or markdown | None |
+| V2 Validation and business logic | Met | Zod `.strict()` on every request body we own; the definition goes through publish validation (REQ-003). The approval gate is a database check that model output can't satisfy (D-006, REQ-018), and every run is bounded by its step cap and the engine ceiling (REQ-019, D-082) | No rate limit on `/hooks` (SAD 17, proposed) |
+| V3 Web frontend security | Met | `/console/` sends `default-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'`; every response sends `nosniff` and `no-referrer` (REQ-083). No inline script, no third-party origin | None |
+| V4 API and web service | Met | 1 MiB body limit, 15 s request timeout, `GET /runs` `limit` at most 200 (REQ-077). Error bodies carry a code and a message, never a stack or the input. OpenAPI at `/docs` lists every route (REQ-047) | None |
+| V5 File handling | n/a | Relay accepts no files | |
+| V6 Authentication | Met, with one stated exception | One Bearer token on platform routes and `X-Relay-Secret` on webhooks, both compared with sha256 plus `timingSafeEqual` (`apps/api/src/lib/secret-compare.ts`). Outside development the token must be at least 43 characters and not `change-me` (REQ-079) | No lockout after failed attempts. A 32-byte random token is out of reach of guessing, so the control is token strength, not a counter |
+| V7 Session management | n/a | No server sessions. The console keeps the token in `sessionStorage`, so it's gone when the tab closes | |
+| V8 Authorization | Accepted exception | One token covers every role, which the pack's contract allows (SAD 13.1.7, API1 and API5). The approval gate is enforced in the database, not by who calls | Roles are Good To Have; the matrix is designed in SAD 13.1.7 |
+| V9 Self-contained tokens, V10 OAuth and OIDC | n/a | No JWTs, no OAuth | |
+| V11 Cryptography | Met | Node's `crypto` only: `randomUUID` for run ids, sha256 and `timingSafeEqual` for secret checks. No custom crypto, nothing encrypted at rest by Relay | None |
+| V12 Secure communication | Exception for local use | Every compose port binds `127.0.0.1` (D-173, REQ-091). There's no TLS: the stack runs on one machine | TLS at a proxy is required before any hosted deploy (SAD 13, deployment view) |
+| V13 Configuration | Met | Config is a validated env schema in each app; secrets come only from env and are placeholders in `.env.example`. `/metrics` listens on an internal port (D-121), `/docs` holds no data. Images pinned by digest, run read-only with `cap_drop: [ALL]` (REQ-091). `.npmrc` has `save-exact=true` | None |
+| V14 Data protection | Met | The seed webhook secret reads back as `[Redacted]` on every API read (D-132, REQ-045), and the live check in section 6 found no secret in logs, responses or the console. Data classes and their handling are in SAD section 7 (D-123) | Nothing is purged (README known limitations) |
+| V15 Secure coding and architecture | Met | Lockfile with exact pins and `pnpm install --frozen-lockfile` in CI. `pnpm audit --prod` on the gate commit: 0 critical, 0 high, 4 moderate (transitive `glob` and `minimatch` under `apps/api`, which never receive request input) | `pnpm audit` isn't a CI step yet (D-220) |
+| V16 Security logging and error handling | Met | pino JSON logs with `request_id`, `run_id` and `step_seq`; the logger redacts credential headers and secret paths with the same placeholder (D-120, D-132). Errors go through one error map (D-135), and an unexpected one is logged and answered as `internal_error` | None |
+| V17 WebRTC | n/a | | |
+
+## 9. Exceptions to the readiness checklist
+
+Boxes in the [v1.0 readiness checklist](PLAYBOOK.md#v10-readiness-checklist) that aren't fully ticked at the gate. Each needs George's OK at the tag.
+
+| Box | What's missing | Why it can wait |
+|---|---|---|
+| Architecture reviewed: SAD sections 2 to 13 match what was built | Every graded section 17 row has its D-entry (D-220), and the lease defaults, seeding and migrations rows now match the code. Sections 2 to 13 still label other built pieces "proposal" or "planned" (headers, timeouts, drain, response cap and others) | The labels are stale, not wrong designs: the code and D-entries are the source. A status sweep of the SAD is a docs-only change, so it can land after the tag without touching engine semantics |
+| Injection payloads run and their traces described | The live real-model run of `pay_inject_001` and `pay_inject_002` (section 4) | Both are proved offline on every `pnpm test` with a fake that obeys the injection (section 4). Engine rule 1: every graded behaviour reproduces on the mock. The live run needs a pinned model and a key |
+| DEMO.md rehearsed end to end, fallback take recorded | Scenes 2, 3 and 9 and the real-model fallback take | Every mock scene was rehearsed with output pasted (DEMO.md). The real-model scenes and their take wait for a pinned model (D-212, D-220) |
+| ASVS self-assessment (SAD 13.1.7 target) | Level 1 is done (section 8); the Level 2 verdicts for V1, V2, V4, V6, V13, V14 and V16 aren't | The PLAYBOOK box asks for Level 1. Level 2 for the risk chapters is a SAD target, not a gate box |
+| Rollback tested: the previous tag runs on the current schema | There's no previous tag | `v1.0-graded` is the first tag, so it becomes the rollback target for the next one |
+
+Two more things in the M3 scope aren't checklist boxes: the dry-run video is George's to record, and the ASVS gaps in section 8 (no TLS on the local stack, no lockout, one role) are accepted as stated there.

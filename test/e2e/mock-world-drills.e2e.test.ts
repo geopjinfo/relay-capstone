@@ -27,6 +27,8 @@ const PAY_201 = { order_id: 'ord_2003', customer_email: 'lena@example.com' };
 // Short, so a reclaim after a crash costs seconds, with room for a slow event loop on a busy
 // box; the 20 s delay is the pack's, unchanged.
 const LEASE_MS = 5_000;
+const RESTART_GAP_MS = 3_000;
+const RESUME_SLACK_MS = 1_500;
 // Above the sum of each test's own waits, so a slow run fails with the log tail.
 const DRILL_TIMEOUT_MS = 180_000;
 
@@ -91,17 +93,26 @@ afterAll(async () => {
 });
 
 describe('mock world drills on wf_slow_fulfillment', { timeout: DRILL_TIMEOUT_MS }, () => {
-  it('REQ-009: a worker killed during pack_delay is replaced, the run succeeds, and duplication_check exits 0', async () => {
+  it('REQ-009, REQ-055: a worker killed during pack_delay is replaced, the delay ends at its first resume_at, the run succeeds, and duplication_check exits 0', async () => {
     const runId = await trigger(PAY_201);
     const a = startProduct('worker-k1');
     await waitForStep(runId, 'pack_delay', 'waiting');
+    const before = await delayTimes(runId);
     await a.kill();
+    // Stay down long enough that a resume_at recomputed on restart would land seconds late.
+    await new Promise((res) => setTimeout(res, RESTART_GAP_MS));
 
     const b = startProduct('worker-k2');
     // The delay parked the job with no lease (SAD 9c), so the kill costs no reclaim.
     const claim = await b.waitFor(isMsg('run claimed', { run_id: runId }), 30_000);
     expect(claim).toMatchObject({ reclaimed: false });
     await waitForRun(runId, 'succeeded', 45_000);
+
+    const after = await delayTimes(runId);
+    expect(after.resume_at).toEqual(before.resume_at);
+    if (after.finished_at === null) throw new Error('pack_delay has no finished_at');
+    // One 100 ms poll plus the claim and checkpoint; a recompute would be RESTART_GAP_MS late.
+    expect(after.finished_at.getTime() - before.resume_at.getTime()).toBeLessThan(RESUME_SLACK_MS);
 
     await expectSucceededOnce(runId, 0);
     const check = await runDuplicationCheck(world.url);
@@ -392,6 +403,17 @@ async function waitForRun(runId: string, status: string, timeoutMs: number): Pro
     }
     await new Promise((res) => setTimeout(res, 200));
   }
+}
+
+/** REQ-055: the delay step's deadline and when it finished, both on the database clock. */
+async function delayTimes(runId: string): Promise<{ resume_at: Date; finished_at: Date | null }> {
+  const r = await db.pool.query<{ resume_at: Date | null; finished_at: Date | null }>(
+    `SELECT resume_at, finished_at FROM steps WHERE run_id = $1 AND node_id = 'pack_delay'`,
+    [runId],
+  );
+  const row = r.rows[0];
+  if (row?.resume_at == null) throw new Error('pack_delay has no resume_at');
+  return { resume_at: row.resume_at, finished_at: row.finished_at };
 }
 
 async function waitForStep(runId: string, nodeId: string, status: string): Promise<void> {

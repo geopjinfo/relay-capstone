@@ -535,7 +535,7 @@ describe('step service', () => {
     expect(s.job).toMatchObject({ state: 'done' });
   });
 
-  it('REQ-010: a delay writes resume_at once, parks in the job run_at, and resumes without counting again', async () => {
+  it('REQ-010, REQ-055: a delay writes resume_at once, parks in the job run_at, and resumes without counting again', async () => {
     const runId = await trigger(
       definition([
         { id: 'wait', type: 'delay', params: { seconds: 20 }, next: 'after' },

@@ -1,0 +1,6 @@
+# Demo values, not secrets: the pack's seed webhook secret and test fixtures built on it (D-221).
+e8d50bd1bfd7da7967072cd6570cf236b828095b:pack/data/seed_workflows.json:generic-api-key:8
+8079ea3afad379f3d0f0c73a542883538c4e6c84:apps/api/test/integration/routes/redaction.int.test.ts:generic-api-key:16
+f5ba9c0e6c4cfebcffa264b764f4a665bd127f96:apps/console/test/component/workflows.test.tsx:generic-api-key:128
+66c95c505c2b49e55346b292b8799436a6a712a8:apps/api/test/integration/routes/trigger-routes.int.test.ts:generic-api-key:111
+d0c1d93f06933bceeadc6c5e593adf882d7471bf:packages/engine/test/unit/executors/ai-prompt-secrets.test.ts:generic-api-key:38
