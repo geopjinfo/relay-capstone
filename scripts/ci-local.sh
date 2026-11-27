@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# The merge gate while the repo has no remote (D-041). Runs the ci.yml check
-# steps on a clean checkout of HEAD, plus pack verification, a per-commit
-# hygiene check and the commit-message check. ci.yml's gitleaks job isn't run here.
+# The merge gate while the repo has no remote (D-041). Runs the steps of ci.yml's
+# check job on a clean checkout of HEAD. ci.yml's gitleaks job isn't run here.
 # Usage: scripts/ci-local.sh [base-branch]   (default base: main)
 set -euo pipefail
 repo=$(git rev-parse --show-toplevel)
@@ -49,35 +48,9 @@ run "req:coverage" node scripts/req-coverage.mjs
 run "hygiene-check --all" bash scripts/hygiene-check.sh --all
 run "verify:pack" python3 pack/scripts/validate_pack.py
 
-revs=$(git rev-list --reverse "$base"..HEAD)
-
-# HEAD's tree can be clean while an earlier commit added a blocked file; history
-# can't be rewritten without the owner, so every commit is checked.
-check_commits() {
-  local bad=0 c
-  for c in $revs; do
-    if ! bash scripts/hygiene-check.sh --commit "$c" >/dev/null; then
-      echo "commit $(git log -1 --format='%h %s' "$c") fails the hygiene check:"
-      bash scripts/hygiene-check.sh --commit "$c" | sed 's/^/    /' || true; bad=1
-    fi
-  done
-  return $bad
-}
-
-check_messages() {
-  local bad=0 c msg
-  msg=$(mktemp)
-  for c in $revs; do
-    git log -1 --format=%B "$c" > "$msg"
-    if ! bash scripts/commit-msg-check.sh "$msg" >/dev/null; then
-      echo "commit $(git log -1 --format='%h %s' "$c") fails the message check"; bad=1
-    fi
-  done
-  rm -f "$msg"
-  return $bad
-}
-run "hygiene per commit since $base ($(wc -w <<< "$revs" | tr -d ' ') commits)" check_commits
-run "commit messages since $base" check_messages
+# The same script GitHub CI runs, so both gates check commits the same way.
+run "hygiene per commit since $base" bash scripts/check-commits.sh hygiene "$base"
+run "commit messages since $base" bash scripts/check-commits.sh messages "$base"
 
 echo
 echo "ci:local results for $(git log -1 --format='%h %s')"
