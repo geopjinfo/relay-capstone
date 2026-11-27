@@ -26,6 +26,12 @@
       "path": "./packages/engine/test"
     },
     {
+      "path": "./apps/console"
+    },
+    {
+      "path": "./apps/console/test"
+    },
+    {
       "path": "./test"
     }
   ]

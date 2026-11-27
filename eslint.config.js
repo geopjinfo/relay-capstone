@@ -1,4 +1,5 @@
 import js from '@eslint/js';
+import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
@@ -198,6 +199,11 @@ export default tseslint.config(
     },
   },
   ...boundaryBlocks(),
+  {
+    ...reactHooks.configs.flat.recommended,
+    files: ['apps/console/src/**/*.{ts,tsx}'],
+    languageOptions: { globals: globals.browser },
+  },
   {
     files: ['packages/*/src/**/*.ts'],
     rules: { '@typescript-eslint/explicit-module-boundary-types': 'error' },
