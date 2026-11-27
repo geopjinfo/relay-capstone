@@ -1,40 +1,156 @@
 # Core services run by default. Add-ons need `--profile addons`.
-# The api and worker services are added with the workspace scaffolding.
+# `docker compose up` starts the whole graded stack offline on the mock LLM (REQ-067).
+# Ports publish on 127.0.0.1 only, and every image is pinned by tag and digest (REQ-091, D-173).
 name: relay
+
+x-logging: &logging # Docker's json-file driver never rotates by default; cap each service at 30 MB.
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-app:
+  &app # The images run read-only, with no Linux capabilities, under tini (REQ-091, SAD 13.1.6).
+  read_only: true
+  tmpfs: ["/tmp"]
+  cap_drop: [ALL]
+  init: true
+  security_opt: ["no-new-privileges:true"]
+  logging: *logging
+
+x-worker-image: &worker-image
+  build:
+    context: .
+    dockerfile: apps/worker/Dockerfile
+  image: relay-worker:local
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     environment:
       POSTGRES_USER: relay
       POSTGRES_PASSWORD: relay
       POSTGRES_DB: relay
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5432:5432"]
     volumes: ["pgdata:/var/lib/postgresql/data"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U relay"]
       interval: 5s
       timeout: 5s
       retries: 10
+    logging: *logging
 
   mock-world:
-    image: python:3.12-slim
+    image: python:3.12.16-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
     command: ["python3", "/pack/scripts/mock_world.py", "--port", "9210"]
     volumes: ["./pack:/pack:ro"]
-    ports: ["9210:9210"]
+    ports: ["127.0.0.1:9210:9210"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9210/health', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    logging: *logging
 
   mock-llm:
-    image: python:3.12-slim
+    image: python:3.12.16-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
     command: ["python3", "/pack/scripts/mock_provider.py", "--port", "9001", "--name", "alpha"]
     volumes: ["./pack:/pack:ro"]
-    ports: ["9001:9001"]
+    ports: ["127.0.0.1:9001:9001"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9001/health', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    logging: *logging
+
+  # One-shot: migrations, then the insert-if-absent seed loader (REQ-067, D-026). The api and
+  # worker start only after it exits 0.
+  migrate:
+    <<: [*app, *worker-image]
+    command: ["node", "dist/migrate.js"]
+    environment:
+      DATABASE_URL: postgres://relay:relay@postgres:5432/relay
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    <<: *app
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    image: relay-api:local
+    environment:
+      DATABASE_URL: postgres://relay:relay@postgres:5432/relay
+      RELAY_API_HOST: 0.0.0.0
+      RELAY_API_PORT: "8080"
+      # The image runs production, which refuses a weak token (REQ-079).
+      # Unset, the api exits naming the variable; compose reads it from .env.
+      RELAY_DEMO_TOKEN: ${RELAY_DEMO_TOKEN:-}
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      # Metrics (9465) stay unpublished; only containers on this network can scrape them.
+      METRICS_HOST: 0.0.0.0
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    # /ready, not the image's /health, so `up --wait` returns once the api can serve.
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      start_period: 10s
+      retries: 10
+    stop_grace_period: 10s
+
+  worker:
+    <<: [*app, *worker-image]
+    environment:
+      DATABASE_URL: postgres://relay:relay@postgres:5432/relay
+      MOCK_WORLD_URL: http://mock-world:9210
+      WORKER_LOOPBACK_TARGET: mock-world:9210
+      AI_PROVIDER: mock
+      AI_BASE_URL: http://mock-llm:9001/v1
+      AI_MODEL: alpha-small
+      AI_API_KEY: mock-key
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      # Metrics (9464) stay unpublished; only containers on this network can scrape them.
+      METRICS_HOST: 0.0.0.0
+    depends_on:
+      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+      mock-world: { condition: service_healthy }
+      mock-llm: { condition: service_healthy }
+    # Above WORKER_DRAIN_MS (30 s), so `docker compose stop worker` lets the drain finish (13.1.4).
+    stop_grace_period: 40s
 
   jaeger:
-    image: jaegertracing/all-in-one:1
+    # Jaeger v2 (v1 lost support on 2025-12-31); OTLP HTTP on 4318, UI on 16686.
+    image: jaegertracing/jaeger:2.23.0@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e
     profiles: ["addons"]
-    environment:
-      COLLECTOR_OTLP_ENABLED: "true"
-    ports: ["16686:16686", "4318:4318"]
+    ports: ["127.0.0.1:16686:16686", "127.0.0.1:4318:4318"]
+    logging: *logging
 
 volumes:
   pgdata:

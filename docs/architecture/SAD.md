@@ -1278,7 +1278,7 @@ Not in the schema:
 
 **Schema test.** A unit test in each app (REQ-070) asserts that every key in its Zod config schema appears in `.env.example` as a `KEY=` line, or `# KEY=` for one left unset. A new variable without a line there fails the test.
 
-**Compose** (`compose.yaml`). Core: `postgres` (16-alpine, 5432), `mock-world` (9210) and `mock-llm` (9001), both `python:3.12-slim` running the pack scripts read-only. The api and worker services come with the workspace scaffolding. `--profile addons` adds `jaeger` (16686, 4318) now and Prism-lite (8090) later. Ports are in [PROJECT_PROFILE.md](../../PROJECT_PROFILE.md).
+**Compose** (`compose.yaml`). Core: `postgres` (16-alpine, 5432), `mock-world` (9210) and `mock-llm` (9001), both `python:3.12-slim` running the pack scripts read-only. `migrate` (one-shot), `api` (8080) and `worker` run from the repo's images (D-174). `--profile addons` adds `jaeger` (16686, 4318) now and Prism-lite (8090) later. Ports are in [PROJECT_PROFILE.md](../../PROJECT_PROFILE.md).
 
 Compose baseline (proposal, REQ-091, a compose change for George):
 
@@ -1337,21 +1337,21 @@ The dotted line from the worker to `localhost:9210` goes through the loopback fo
 
 Seed URLs inside compose ([D-016](../../DECISIONS.md)): `wf_slow_fulfillment` and `wf_runaway` hard-code `http://localhost:9210` in their `http_request` URLs, and `pack/` can't change. In compose only, the worker's entrypoint starts a TCP forwarder on `127.0.0.1:9210` to `mock-world:9210` (Node's built-in `net`), then `exec`s the worker. No URL is rewritten, and `MOCK_WORLD_URL` stays `http://mock-world:9210` for the client's own calls. Outside compose the forwarder doesn't start, because the mock world really is on localhost.
 
-**CI** (`.github/workflows/ci.yml`). Job `check`: Postgres 16 service, `AI_PROVIDER=mock`, then `pnpm install --frozen-lockfile`, `lint`, `typecheck`, `test`, `req:coverage`, `coverage:engine` (the D-083 floor), `hygiene-check.sh --all`. Job `secret-scan`: gitleaks. Add-ons absent. Integration tests use Testcontainers locally; in CI they can use the service container or Testcontainers (Docker is available on the runner), not decided. CI has no build step today; adding one is a CI change for George.
+**CI** (`.github/workflows/ci.yml`). Job `check`: Postgres 16 service, `AI_PROVIDER=mock`, then `pnpm install --frozen-lockfile`, `lint`, `typecheck`, `build` (D-176), `test`, `req:coverage`, `coverage:engine` (the D-083 floor), `hygiene-check.sh --all`. Job `secret-scan`: gitleaks. Add-ons absent. Integration tests use Testcontainers locally; in CI they can use the service container or Testcontainers (Docker is available on the runner), not decided. `pnpm build` runs before the tests (D-176).
 
-**CI gates (proposal, needs George's OK, REQ-089).** These guard deliverables the grade depends on. None of them is in `ci.yml`; each lands as its own CI-change PR that George approves.
+**CI gates (REQ-089, approved by George 2026-11-27).** These guard deliverables the grade depends on. Each lands as its own CI-change branch; the rows that name a D-entry are in `ci.yml`.
 
 | Gate | Where | Why |
 |---|---|---|
-| `pnpm build` (includes `vite build`) | `check`, every PR | A broken bundle or compile error would otherwise pass CI (REQ-042) |
+| `pnpm build` (includes `vite build`), in `ci.yml` (D-176) | `check`, every PR | A broken bundle or compile error would otherwise pass CI (REQ-042) |
 | Migrate an empty database, then migrate again and expect no change | `check`, every PR, against the service Postgres | Proves migrations apply from scratch and are idempotent (REQ-067) |
 | OpenAPI snapshot diff | `check`, every PR | The committed `openapi.json` must match what the routes generate (REQ-085) |
 | Bundle budget script over `apps/console/dist` | `check`, after the build | Initial JS under 200 KB gzipped (section 2) |
 | `pnpm audit --prod --audit-level high` | `check`, every PR | Known vulnerabilities in production dependencies (13.1.7) |
 | `pack-verification` job: migrate, start api, worker and the mock world, run `smoke_test.py` | Push to `main` and nightly, not every PR | It's slow; it's the contract check a grader runs (REQ-026) |
 | Nightly drill job: scripted kill -9 drill, second crash-window drill, flaky-world drill, uploading the `duplication_check.py` output | Nightly | Timing regressions a PR run is too short to show (REQ-086) |
-| `timeout-minutes: 15` per job, `concurrency: ci-${{ github.ref }}` with `cancel-in-progress: true` | All jobs | A hung job can't burn an hour; a new push cancels the stale run |
-| Actions pinned to full commit SHAs with the tag in a comment; the service image pinned to an exact `postgres:16.x` | All jobs | A moved tag can't change what runs (OpenSSF Scorecard Pinned-Dependencies) |
+| `timeout-minutes` per job (20 and 10), a `concurrency` group with `cancel-in-progress: true`, in `ci.yml` (D-177) | All jobs | A hung job can't burn an hour; a new push cancels the stale run |
+| Actions pinned to full commit SHAs with the tag in a comment; the service image pinned by digest, in `ci.yml` (D-177) | All jobs | A moved tag can't change what runs (OpenSSF Scorecard Pinned-Dependencies) |
 | `pnpm req:coverage --strict` | `check`, once the core is built | Stops a Must Have losing its test |
 | gitleaks CLI in a plain step instead of `gitleaks-action` | `secret-scan`, only if the repo moves to an organization account | The action needs a license key there |
 
@@ -1978,10 +1978,10 @@ Proposal: pin each action to its full commit SHA with the tag in a comment (sect
 
 | Service | Image | Status |
 |---|---|---|
-| postgres | postgres:16-alpine; proposal: pinned by digest (section 13) | in use |
-| mock-world, mock-llm | python:3.12-slim + `pack/scripts` | in use |
-| jaeger (addons) | jaegertracing/all-in-one:1 today. Jaeger v1 reached end of support on 2025-12-31. Proposal: the Jaeger v2 image, exact tag pinned on approval (section 13) | in use; the replacement needs George's OK |
-| api, worker | node:22 base, variant TBD | not yet written |
+| postgres | postgres:16.16-alpine pinned by digest (D-173) | in use |
+| mock-world, mock-llm | python:3.12.16-slim pinned by digest + `pack/scripts` (D-173) | in use |
+| jaeger (addons) | jaegertracing/jaeger:2.23.0 pinned by digest (D-173); v1 reached end of support on 2025-12-31 | in use |
+| api, worker | node:22.23.5-slim pinned by digest, `apps/<app>/Dockerfile` (D-172) | images built; compose services in T-REPO-07 |
 | console static (if separate) | TBD | open decision (5.9) |
 | prism-lite, mock-llm-beta (addons) | TBD | not yet written |
 
@@ -2092,7 +2092,7 @@ Rows a grader's run depends on. Most have a lean and a design. Editing a publish
 | List pagination for `GET /runs` | limit/offset, cursor, or none | Keyset on `(created_at, id)` descending, `limit` default 50 and maximum 200, opaque `next_cursor` (13.1.8, REQ-077) | Runs API work | proposed | yes |
 | Lease numbers | Keep 30 s TTL / 10 s heartbeat from `.env.example`, or 20 s TTL / 5 s heartbeat on the database clock | Proposal: 20 s / 5 s, and change `.env.example` to `WORKER_LEASE_MS=20000`, `WORKER_HEARTBEAT_MS=5000` in the same PR (section 10). Draft D-025, pending | Worker work | proposed | yes |
 | Inbound idempotency | None, or an opt-in `Idempotency-Key` header on the manual trigger, stored per workflow with a window. Webhooks are never deduplicated (EG webhook replay) | None for v1.0; manual-trigger key designed and deferred (13.1.3, 13.1.8). Requests without the header keep making a new run each time (REQ-005) | After v1.0 | proposed | yes |
-| How migrations run in deploy | A one-shot `migrate` compose service, or the api migrating at boot | One-shot service that api and worker depend on; expand/contract only (13.1.6, REQ-067) | Before api/worker go in compose | proposed | yes |
+| How migrations run in deploy | A one-shot `migrate` compose service, or the api migrating at boot | One-shot service from the worker image that api and worker depend on; expand/contract only (D-174, REQ-067) | Before api/worker go in compose | decided | yes |
 | Data classification and personal data | Undocumented, or four classes with handling rules | Adopt section 7, Data governance (REQ-080) | AI node work | proposed | yes |
 | Error-code names | Pick per route, or the catalogue in 13.1.8 | Decided: the catalogue in 13.1.8, generated from `error-map.ts` into the OpenAPI description (REQ-085) | With each route | decided ([D-135](../../DECISIONS.md)) | - |
 | CI gates | Today's `ci.yml`, or the gates in section 13 (build, migrate twice, OpenAPI diff, audit, pack verification, nightly drills, timeouts, concurrency, SHA pins) | Add them, each as its own CI-change PR (REQ-089) | Scaffolding PR, then before v1.0 | proposed | yes |
@@ -2141,7 +2141,7 @@ Not graded. Each has a lean or is waiting on George.
 | List bounds | No cap, or a hard maximum page size on `GET /runs` | Maximum 200, a 400 above it; `GET /approvals?status=pending` stays a plain list (13.1.5, REQ-077) | Runs API work | proposed | - |
 | Index for unfiltered run history | None, or `runs (created_at desc, id)` | `runs (created_at desc, id desc)` (D-171) | Runs API work | decided | - |
 | Readiness endpoint | `/health` only, or also `/ready` checking the database | Decided: `/ready` runs `select 1` within 1 s: 200, 503 `database_unavailable`, or 503 `draining` once the drain starts; no auth. `/health` stays liveness (REQ-069) | Api scaffolding | decided ([D-092](../../DECISIONS.md)) | - |
-| Node base image | `node:22` variant (slim, alpine) and tag-vs-digest pinning | `node:22-slim` or distroless Node 22, pinned by digest; compose adds `read_only`, `cap_drop: [ALL]`, `init: true` (13.1.6, REQ-091) | Before api/worker go in compose | proposed | - |
+| Node base image | `node:22` variant (slim, alpine) and tag-vs-digest pinning | `node:22.23.5-slim` pinned by digest (D-172); compose adds `read_only`, `cap_drop: [ALL]`, `init: true` (13.1.6, REQ-091) | Before api/worker go in compose | decided | - |
 | Security headers | Hand-set in an `onSend` hook, or `@fastify/helmet` (needs George's OK); CSP for `/console/` | Decided: hand-set; `nosniff` and `no-referrer` on every response, the REQ-083 CSP on `/console/`, a policy of its own on `/docs` (5.9, REQ-083) | Console serving work | decided ([D-136](../../DECISIONS.md)) | - |
 | Rate limiting | None, `@fastify/rate-limit` on `/hooks` only (needs George's OK), or on every route | `/hooks` only, per IP, limit value not decided (11) | Webhook work | proposed | - |
 | Dependency policy | Lockfile + frozen install only, or also `save-exact`, `pnpm audit --prod` in CI, Renovate or Dependabot, `pnpm.onlyBuiltDependencies` | All of them, plus `pnpm audit --prod --audit-level high`, Dependabot for npm and actions, and SHA-pinned actions; the CI steps and the update bot need George's OK (13.1.7, REQ-090) | Scaffolding PR | proposed | - |
@@ -2164,7 +2164,7 @@ Not graded. Each has a lean or is waiting on George.
 | Trace sampling | Unstated, or `parentbased_always_on` through `OTEL_TRACES_SAMPLER` | Always on when tracing is on; ratio sampling deferred (section 12) | Tracing work | decided ([D-122](../../DECISIONS.md)) | - |
 | Webhook secret rotation | Edit and republish on the same id (D-024), a new workflow with a new URL, or a separate secret column | Follows D-024: edit plus republish on the same id, URL unchanged. A new workflow changes the URL, so it isn't rotation. A column would need its own D-entry (13.1.7) | After v1.0 | open | - |
 | Role model | One token, or the role matrix in 13.1.7 | One token for v1.0; matrix designed for the Good To Have split | After v1.0 | proposed | - |
-| Compose baseline | Today's compose, or loopback ports, pinned images, Jaeger v2, mock healthchecks and json-file log rotation | Adopt (section 13, REQ-091) | Before api and worker go in compose | proposed | - |
+| Compose baseline | Today's compose, or loopback ports, pinned images, Jaeger v2, mock healthchecks and json-file log rotation | Adopted (D-173, REQ-091) | Before api and worker go in compose | decided | - |
 | Second crash-window drill | Manual timing, or a test-only entrypoint that kills after the Nth call | Test-only entrypoint under `test/harness/` (section 13, REQ-086) | Worker work | proposed | - |
 | Test database strategy | Migrate per file, or one template database cloned per file | Template clone (section 13, test strategy) | `packages/db` | proposed | - |
 | Property-based tests | Table cases, or `fast-check` | `fast-check` (approved in section 15) | Engine work | decided ([D-083](../../DECISIONS.md)) | - |

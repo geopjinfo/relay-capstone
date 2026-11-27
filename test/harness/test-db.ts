@@ -21,13 +21,17 @@ async function withAdmin<T>(fn: (client: pg.Client) => Promise<T>): Promise<T> {
   }
 }
 
-/** A fresh database cloned from the migrated template, so test files never share rows. */
-export async function createTestDatabase(): Promise<TestDatabase> {
+/**
+ * A fresh database cloned from the migrated template, so test files never share rows. `empty`
+ * gives one with no schema at all, for tests of the migrate step itself.
+ */
+export async function createTestDatabase(
+  options: { readonly empty?: boolean } = {},
+): Promise<TestDatabase> {
   const name = `relay_test_${randomUUID().replaceAll('-', '')}`;
+  const template = options.empty === true ? 'template0' : TEMPLATE_DATABASE;
   await withAdmin((c) =>
-    c.query(
-      `CREATE DATABASE ${c.escapeIdentifier(name)} TEMPLATE ${c.escapeIdentifier(TEMPLATE_DATABASE)}`,
-    ),
+    c.query(`CREATE DATABASE ${c.escapeIdentifier(name)} TEMPLATE ${c.escapeIdentifier(template)}`),
   );
   const url = withDatabase(inject('relayPgAdminUrl'), name);
   const pool = new pg.Pool({ connectionString: url, max: 4 });
