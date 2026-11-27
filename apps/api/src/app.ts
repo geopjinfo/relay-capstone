@@ -19,6 +19,7 @@ import { context, type Span } from '@opentelemetry/api';
 import type { ErrorDetail } from '@relay/contract';
 import { DatabaseFailureError } from '@relay/engine';
 import type { ApiConfig } from './config.js';
+import { registerConsole } from './console.js';
 import { registerDocs } from './docs.js';
 import { errorBody } from './controllers/http-result.js';
 import { ERROR_STATUS } from './controllers/error-map.js';
@@ -51,6 +52,8 @@ export interface ApiDeps {
   readonly version?: string;
   /** RED metrics per route template; absent in tests that don't read them. */
   readonly metrics?: Pick<ApiMetrics, 'observeRequest'>;
+  /** The console build to serve under `/console/`; absent means no console (REQ-048). */
+  readonly consoleDir?: string;
 }
 
 /** Fastify's default, set explicitly so the 413 rule is visible here (SAD 11, REQ-071). */
@@ -161,8 +164,10 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
     // A malformed URL is answered before routing and skips setErrorHandler; keep it in the
     // contract shape, without echoing the path.
     frameworkErrors: (err, req, reply) => {
-      // Hooks don't run for these, so the id header is set here too.
+      // Hooks don't run for these, so the id and REQ-083 headers are set here too.
       void reply.header(REQUEST_ID_HEADER, req.id);
+      void reply.header('x-content-type-options', 'nosniff');
+      void reply.header('referrer-policy', 'no-referrer');
       if (err.code === 'FST_ERR_BAD_URL') {
         void send(reply, { code: 'invalid_request', message: 'Malformed URL' });
         return;
@@ -177,6 +182,9 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
   const spans = new WeakMap<FastifyRequest, Span>();
   app.addHook('onRequest', (req, reply, done) => {
     void reply.header(REQUEST_ID_HEADER, req.id);
+    // REQ-083: on every response, set here so errors and 404s carry them too.
+    void reply.header('x-content-type-options', 'nosniff');
+    void reply.header('referrer-policy', 'no-referrer');
     const { span, context: ctx } = startRequestSpan(
       req.headers,
       req.method,
@@ -255,6 +263,7 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
   );
 
   registerDocs(app, deps.version ?? '0.0.0');
+  if (deps.consoleDir !== undefined) registerConsole(app, deps.consoleDir, deps.logger);
 
   // In a plugin, like the platform group, so both register after the docs plugin has loaded
   // and its onRoute hook sees every route.
