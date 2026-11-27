@@ -27,7 +27,7 @@ const uow = createUnitOfWork(createDb(pool), createRepositories, {
     logger.warn({ err }, 'deadlock, retrying transaction');
   },
 });
-const leases = createLeaseService(uow, config.lease);
+const leases = createLeaseService(uow, config.lease, { log: logger });
 
 const worker = startWorker(config, {
   leases,

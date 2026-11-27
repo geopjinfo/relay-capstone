@@ -83,6 +83,15 @@ export interface StepRepository {
   write(lease: Lease, step: StepWrite): Promise<StepWriteOutcome>;
   /** Ends any open row when the run ends `failed` or `cancelled`; returns how many. */
   closeOpen(lease: Lease, status: 'failed' | 'cancelled', error: StepError | null): Promise<number>;
+  /**
+   * The highest step_seq before `beforeSeq` whose node type is sensitive, or null. With
+   * `approvals.latestGateBefore`, it tells the gate whether that approval was already used (D-081).
+   */
+  latestSensitiveStepBefore(
+    runId: string,
+    beforeSeq: number,
+    nodeTypes: readonly string[],
+  ): Promise<number | null>;
 }
 
 const OPEN: readonly OpenStepStatus[] = ['dispatching', 'retry_wait', 'waiting'];
@@ -269,6 +278,19 @@ export function createStepRepository(db: Kysely<Database>): StepRepository {
         'unexpected_row',
         `${label} is open for ${existing.node_id} (${existing.node_type}), not ${step.nodeId} (${step.nodeType})`,
       );
+    },
+
+    async latestSensitiveStepBefore(runId, beforeSeq, nodeTypes) {
+      if (nodeTypes.length === 0) return null;
+      // Served by the UNIQUE (run_id, step_seq) index.
+      const row = await db
+        .selectFrom('steps')
+        .select((eb) => eb.fn.max('step_seq').as('seq'))
+        .where('run_id', '=', runId)
+        .where('step_seq', '<', beforeSeq)
+        .where('node_type', 'in', nodeTypes)
+        .executeTakeFirst();
+      return row?.seq ?? null;
     },
 
     // 0 rows is ambiguous here (no open row, or the lease is gone); only call it after the fence.

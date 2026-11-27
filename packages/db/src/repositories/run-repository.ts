@@ -54,12 +54,16 @@ export type CreateRunOutcome =
   /** Still published, but its definition changed since the caller read it; read again. */
   | { readonly kind: 'changed' };
 
+export type CancelRequestOutcome = 'requested' | 'terminal' | 'not_found';
+
 /** What one checkpoint changes on the run. Omitted fields stay as they are. */
 export interface RunChange {
   readonly currentNodeId?: string | null;
   /** True only in the checkpoint that first inserts a step_seq's row (D-023). */
   readonly countStep?: boolean;
   readonly addTokens?: number;
+  /** A poison-run release counts toward the reclaim cap like an expired lease (SAD 9g). */
+  readonly countReclaim?: boolean;
   readonly status?: Exclude<RunStatus, 'queued'>;
   readonly error?: RunError | null;
 }
@@ -76,6 +80,12 @@ export interface RunRepository {
   advance(lease: Lease, change: RunChange): Promise<void>;
   /** Read right after the fence, so the flag can't change before commit (SAD 9b). */
   cancelRequested(lease: Lease): Promise<boolean>;
+  /**
+   * The api's flag path (SAD 9h). Takes the job row lock itself first (a no-op if the caller
+   * already holds it), so the flag can't land between a worker's fence and its commit. Keeps the
+   * first request time, so a second click changes nothing.
+   */
+  requestCancel(runId: string): Promise<CancelRequestOutcome>;
 }
 
 const TERMINAL: readonly RunStatus[] = ['succeeded', 'failed', 'cancelled'];
@@ -214,6 +224,9 @@ export function createRunRepository(db: Kysely<Database>): RunRepository {
           ...(terminal ? { finished_at: sql<Date>`now()` } : {}),
           steps_executed: sql<number>`steps_executed + ${change.countStep === true ? 1 : 0}`,
           ai_tokens_used: sql<number>`ai_tokens_used + ${change.addTokens ?? 0}`,
+          ...(change.countReclaim === true
+            ? { reclaim_count: sql<number>`reclaim_count + 1` }
+            : {}),
         })
         .where('id', '=', lease.runId)
         .where('status', 'not in', TERMINAL)
@@ -233,6 +246,29 @@ export function createRunRepository(db: Kysely<Database>): RunRepository {
           ? `run ${lease.runId} not found`
           : `run ${lease.runId} is already ${run.status}`,
       );
+    },
+
+    async requestCancel(runId) {
+      // Jobs first (D-067): waits out a checkpoint in progress.
+      await db
+        .selectFrom('jobs')
+        .select('run_id')
+        .where('run_id', '=', runId)
+        .forUpdate()
+        .execute();
+      const res = await db
+        .updateTable('runs')
+        .set({ cancel_requested_at: sql<Date>`coalesce(cancel_requested_at, now())` })
+        .where('id', '=', runId)
+        .where('status', 'not in', TERMINAL)
+        .executeTakeFirst();
+      if (Number(res.numUpdatedRows) === 1) return 'requested';
+      const run = await db
+        .selectFrom('runs')
+        .select('id')
+        .where('id', '=', runId)
+        .executeTakeFirst();
+      return run === undefined ? 'not_found' : 'terminal';
     },
 
     async cancelRequested(lease) {
