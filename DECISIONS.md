@@ -923,3 +923,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** besides the harness's crash-after-call worker (REQ-086), the verification report records one live run of the second crash window: `latency_ms: 3000` on the mock world, then `docker kill --signal=KILL` of the worker while `create_shipment` is `dispatching`, and `docker compose up -d worker`.
 - **Why:** EG asks for the duplication count after a live kill-and-resume, and a kill during the delay never reaches the crash window, since that step's result is already committed (SAD 9c). The pack's mock world sleeps for `latency_ms` before it executes and finishes the request after the client is gone (`pack/scripts/mock_world.py:107-108`), so the call lands after the worker dies, the next owner re-sends the same key, and the ledger shows the replay. No test-only code goes into the product image.
 - **Trade-off:** the timing is manual and needs the kill inside the 3 s window; the harness drill stays the repeatable proof on every `pnpm test`.
+
+## D-214 Setup is `docker compose up`; there is no `pnpm run setup`
+- **Date:** 2026-11-27
+- **Decision:** the README's setup is `cp .env.example .env`, a strong `RELAY_DEMO_TOKEN`, then `docker compose up -d --build --wait`, which runs migrations and seeds in its one-shot `migrate` service (D-174). The planned `pnpm run setup` script is dropped; `pnpm install --frozen-lockfile` is only for host runs and the checks.
+- **Why:** compose already does install, build, migrate and seed in one command, and a wrapper would add a second path to keep working. The brief grades setup on `docker compose up` with the mock world, and the fresh-clone run took 87 s with it.
+- **Trade-off:** someone running on the host without Docker images runs `pnpm db:migrate` and `pnpm db:seed` themselves.
