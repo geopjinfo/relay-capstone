@@ -101,4 +101,26 @@ describe('heartbeat', () => {
     await hb.stop();
     expect({ beats, lost: lost.length }).toEqual({ beats: 0, lost: 0 });
   });
+
+  it('REQ-059: a final predicate stops the beats only for the result that ends the lease', async () => {
+    let beats = 0;
+    const hb = startHeartbeat(lease, 2, {
+      beat: () => {
+        beats += 1;
+        return Promise.resolve();
+      },
+      onLost: () => undefined,
+      log,
+    });
+    const final = (r: { done: boolean }) => r.done;
+    await hb.exclusive(() => Promise.resolve({ done: false }), { final });
+    await tick(20);
+    const kept = beats;
+    await hb.exclusive(() => Promise.resolve({ done: true }), { final });
+    const atEnd = beats;
+    await tick(20);
+    await hb.stop();
+    expect(kept).toBeGreaterThan(0);
+    expect(beats).toBe(atEnd);
+  });
 });

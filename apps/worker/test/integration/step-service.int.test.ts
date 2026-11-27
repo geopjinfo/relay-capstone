@@ -561,3 +561,112 @@ describe('step service', () => {
     ]);
   });
 });
+
+describe('cooperative cancel at the fence', () => {
+  /** The api's flag path (SAD 9h): the job row lock first, then the flag. */
+  async function requestCancel(runId: string): Promise<void> {
+    const res = await uow.transaction(async (r) => ({
+      ok: true,
+      outcome: await r.runs.requestCancel(runId),
+    }));
+    expect(res.outcome).toBe('requested');
+  }
+
+  it('REQ-059: a flag set before a fresh dispatching checkpoint means nothing is sent', async () => {
+    const runId = await trigger(definition([say('only', 'hi')]));
+    const lease = await claim(runId);
+    await requestCancel(runId);
+    await service().runHandler(lease, ctx());
+
+    const s = await readState(runId);
+    expect(client.sent).toHaveLength(0);
+    expect(s.steps).toEqual([]);
+    expect(s.run).toMatchObject({
+      status: 'cancelled',
+      steps_executed: 0,
+      current_node_id: null,
+      error: { code: 'cancelled' },
+    });
+    expect(s.job).toMatchObject({ state: 'done', leaseOwner: null });
+  });
+
+  it('REQ-059: a flag set during the call records the result and no further node runs', async () => {
+    const runId = await trigger(definition([say('first', 'one', 'second'), say('second', 'two')]));
+    const base = client.respond;
+    client.respond = async (req) => {
+      await requestCancel(runId);
+      return base(req);
+    };
+    await service().runHandler(await claim(runId), ctx());
+
+    const s = await readState(runId);
+    expect(client.sent.map((r) => r.idempotencyKey)).toEqual([`${runId}:1`]);
+    expect(s.steps).toMatchObject([{ step_seq: 1, status: 'succeeded', error: null }]);
+    expect(s.run).toMatchObject({
+      status: 'cancelled',
+      steps_executed: 1,
+      error: { code: 'cancelled' },
+    });
+    expect(s.job).toMatchObject({ state: 'done' });
+  });
+
+  it('REQ-059: a cancelled result checkpoint never schedules a retry', async () => {
+    const runId = await trigger(definition([say('only', 'hi')]));
+    client.respond = async () => {
+      await requestCancel(runId);
+      throw new UpstreamError('upstream_http', 'transient', '503', { status: 503 });
+    };
+    await service().runHandler(await claim(runId), ctx());
+
+    const s = await readState(runId);
+    expect(client.sent).toHaveLength(1);
+    expect(s.steps).toMatchObject([
+      { step_seq: 1, status: 'failed', attempt: 1, error: { code: 'upstream_http' } },
+    ]);
+    expect(s.run).toMatchObject({ status: 'cancelled', error: { code: 'cancelled' } });
+    expect(s.job).toMatchObject({ state: 'done' });
+  });
+
+  it('REQ-059: a reclaimed dispatching row is re-sent with its key first, then the run ends cancelled', async () => {
+    const runId = await trigger(definition([say('first', 'one', 'second'), say('second', 'two')]));
+    const crashed = await claim(runId);
+    client.respond = () => Promise.reject(new Error('worker killed mid-call'));
+    await expect(service().runHandler(crashed, ctx())).rejects.toThrow('worker killed mid-call');
+    await requestCancel(runId);
+    await db.pool.query(
+      `UPDATE jobs SET lease_expires_at = now() - interval '1 second' WHERE run_id = $1`,
+      [runId],
+    );
+
+    client = fakeClient();
+    await service().runHandler(await claim(runId), ctx());
+    const s = await readState(runId);
+    expect(client.sent.map((r) => r.idempotencyKey)).toEqual([`${runId}:1`]);
+    expect(s.steps).toMatchObject([{ step_seq: 1, status: 'succeeded', attempt: 1 }]);
+    expect(s.run).toMatchObject({
+      status: 'cancelled',
+      steps_executed: 1,
+      error: { code: 'cancelled' },
+    });
+  });
+
+  it('REQ-059: a delay that would park is recorded cancelled and its job ends done', async () => {
+    const runId = await trigger(
+      definition([
+        { id: 'wait', type: 'delay', params: { seconds: 20 }, next: 'after' },
+        say('after', 'shipped'),
+      ]),
+    );
+    const lease = await claim(runId);
+    await requestCancel(runId);
+    await service().runHandler(lease, ctx());
+
+    const s = await readState(runId);
+    expect(client.sent).toHaveLength(0);
+    expect(s.steps).toMatchObject([
+      { step_seq: 1, node_id: 'wait', status: 'cancelled', error: { code: 'cancelled' } },
+    ]);
+    expect(s.run).toMatchObject({ status: 'cancelled', steps_executed: 1 });
+    expect(s.job).toMatchObject({ state: 'done' });
+  });
+});

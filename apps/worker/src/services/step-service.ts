@@ -1,5 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import type { Repositories, RunError, RunState, StepRecord, UnitOfWork } from '@relay/db';
+import type {
+  Repositories,
+  RunError,
+  RunState,
+  StepRecord,
+  StepWrite,
+  UnitOfWork,
+} from '@relay/db';
 import {
   decideRetry,
   DomainError,
@@ -61,6 +68,151 @@ interface Progress {
 
 /** Was the run ended (or its job handed back) by this checkpoint? Then the loop stops. */
 type Checkpointed = { readonly done: boolean };
+
+const CANCELLED = { code: 'cancelled', message: 'run cancelled' } as const satisfies RunError;
+
+/**
+ * Ends the run `cancelled` inside a checkpoint that already fenced and read the flag (SAD 9h):
+ * any open row goes `cancelled`, the run records `error.code='cancelled'`, the job is done.
+ */
+async function endCancelled(repos: Repositories, lease: Lease, countStep: boolean): Promise<void> {
+  await repos.steps.closeOpen(lease, 'cancelled', CANCELLED);
+  await repos.runs.advance(lease, {
+    countStep,
+    status: 'cancelled',
+    error: CANCELLED,
+    currentNodeId: null,
+  });
+  await repos.jobs.finish(lease);
+}
+
+/** What a result checkpoint did: `done` ends the loop, `inserted` counts the step (D-023). */
+interface Committed {
+  readonly done: boolean;
+  readonly inserted: boolean;
+}
+
+/** The fields every result write shares. */
+type BaseRow = Omit<StepWrite, 'status'>;
+
+/** The delay parks in the job's run_at; resume_at is written once (REQ-010, SAD 9f). */
+async function parkDelay(
+  repos: Repositories,
+  lease: Lease,
+  planned: PlannedStep,
+  base: BaseRow,
+  delayMs: number,
+): Promise<Committed> {
+  const outcome = await repos.steps.write(lease, {
+    ...base,
+    status: 'waiting',
+    resumeAfterMs: delayMs,
+  });
+  if (outcome !== 'inserted') {
+    throw new DomainError('unreachable', `delay step ${String(planned.stepSeq)} parked twice`);
+  }
+  await repos.runs.advance(lease, { countStep: true });
+  await repos.jobs.release(lease, delayMs);
+  return { done: true, inserted: true };
+}
+
+/** One checkpoint: waiting step, pending approval, run waiting_approval, job parked (SAD 9d). */
+async function parkApproval(
+  repos: Repositories,
+  lease: Lease,
+  planned: PlannedStep,
+  base: BaseRow,
+  message: string,
+): Promise<Committed> {
+  const outcome = await repos.steps.write(lease, { ...base, status: 'waiting' });
+  if (outcome !== 'inserted') {
+    throw new DomainError('unreachable', `approval step ${String(planned.stepSeq)} parked twice`);
+  }
+  await repos.approvals.insertPending(lease, {
+    id: `apr_${randomUUID()}`,
+    nodeId: planned.node.id,
+    stepSeq: planned.stepSeq,
+    message,
+  });
+  await repos.runs.advance(lease, { countStep: true, status: 'waiting_approval' });
+  await repos.jobs.park(lease);
+  return { done: true, inserted: true };
+}
+
+/** Records the output and moves to the next node; the last node ends the run (D-069). */
+async function recordSuccess(
+  repos: Repositories,
+  lease: Lease,
+  base: BaseRow,
+  result: Extract<StepResult, { kind: 'succeeded' }>,
+): Promise<Committed> {
+  const finished = result.next === null;
+  const outcome = await repos.steps.write(lease, {
+    ...base,
+    status: 'succeeded',
+    output: result.output,
+    error: null,
+  });
+  await repos.runs.advance(lease, {
+    countStep: outcome === 'inserted',
+    currentNodeId: result.next,
+    ...(finished ? { status: 'succeeded', error: null } : {}),
+  });
+  if (finished) await repos.jobs.finish(lease);
+  return { done: finished, inserted: outcome === 'inserted' };
+}
+
+/**
+ * Persisted, never slept: the row waits in retry_wait and the job is due again at the same
+ * time, so any worker takes the next attempt with the same key (SAD 9b).
+ */
+async function scheduleRetry(
+  repos: Repositories,
+  lease: Lease,
+  base: BaseRow,
+  error: StepError,
+  delayMs: number,
+): Promise<Committed> {
+  const outcome = await repos.steps.write(lease, {
+    ...base,
+    status: 'retry_wait',
+    error,
+    nextAttemptAfterMs: delayMs,
+  });
+  await repos.runs.advance(lease, { countStep: outcome === 'inserted' });
+  await repos.jobs.release(lease, delayMs);
+  return { done: true, inserted: outcome === 'inserted' };
+}
+
+async function failRun(
+  repos: Repositories,
+  lease: Lease,
+  base: BaseRow,
+  error: StepError,
+  runError: RunError,
+): Promise<Committed> {
+  const outcome = await repos.steps.write(lease, { ...base, status: 'failed', error });
+  await repos.runs.advance(lease, {
+    countStep: outcome === 'inserted',
+    status: 'failed',
+    error: runError,
+  });
+  await repos.jobs.finish(lease);
+  return { done: true, inserted: outcome === 'inserted' };
+}
+
+/** How a result is recorded when the run is cancelled at its checkpoint. */
+function cancelledRow(result: StepResult): Pick<StepWrite, 'status' | 'output' | 'error'> {
+  switch (result.kind) {
+    case 'succeeded':
+      return { status: 'succeeded', output: result.output, error: null };
+    case 'failed':
+      return { status: 'failed', error: result.error };
+    case 'wait_until':
+    case 'wait_approval':
+      return { status: 'cancelled', error: CANCELLED };
+  }
+}
 
 /**
  * Drives one claimed run step by step (SAD 9b, CODING_STANDARDS 15.3). Every checkpoint is one
@@ -131,6 +283,10 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       () =>
         uow.transaction(async (repos) => {
           await repos.jobs.fence(lease);
+          if (await repos.runs.cancelRequested(lease)) {
+            await endCancelled(repos, lease, false);
+            return { ok: true, done: true };
+          }
           if (status === 'failed' && error !== null) {
             await repos.steps.closeOpen(lease, 'failed', {
               code: error.code,
@@ -152,10 +308,15 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     p: Progress,
     planned: PlannedStep,
     attempt: number,
-  ): Promise<void> {
-    return ctx.exclusive(async () => {
+  ): Promise<Checkpointed> {
+    const dispatch = async (): Promise<Checkpointed> => {
       const res = await uow.transaction(async (repos) => {
         await repos.jobs.fence(lease);
+        // A cancel seen here means the call is never sent (REQ-059).
+        if (await repos.runs.cancelRequested(lease)) {
+          await endCancelled(repos, lease, false);
+          return { ok: true, cancelled: true, inserted: false };
+        }
         const outcome = await repos.steps.write(lease, {
           stepSeq: planned.stepSeq,
           nodeId: planned.node.id,
@@ -166,8 +327,9 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
           resolvedInput: redactInput(planned.input),
         });
         await repos.runs.advance(lease, { countStep: outcome === 'inserted' });
-        return { ok: true, inserted: outcome === 'inserted' };
+        return { ok: true, cancelled: false, inserted: outcome === 'inserted' };
       });
+      if (res.cancelled) return { done: true };
       if (res.inserted) p.stepsExecuted += 1;
       p.openStep = {
         stepSeq: planned.stepSeq,
@@ -177,11 +339,13 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         idempotencyKey: planned.idempotencyKey,
         attempt,
       };
-    });
+      return { done: false };
+    };
+    return ctx.exclusive(dispatch, { final: (r) => r.done });
   }
 
   /** The result checkpoint: records the attempt and moves the run on, or ends it. */
-  function commitResult(
+  async function commitResult(
     lease: Lease,
     ctx: RunHandlerContext,
     p: Progress,
@@ -199,125 +363,44 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       resolvedInput: redactInput(planned.input),
       elapsedMs,
     };
-    if (result.kind === 'wait_until') {
-      // The delay parks in the job's run_at; resume_at is written once (REQ-010, SAD 9f).
-      return ctx.exclusive(
-        () =>
-          uow.transaction(async (repos) => {
-            await repos.jobs.fence(lease);
-            const outcome = await repos.steps.write(lease, {
-              ...base,
-              status: 'waiting',
-              resumeAfterMs: result.delayMs,
-            });
-            if (outcome !== 'inserted') {
-              throw new DomainError(
-                'unreachable',
-                `delay step ${String(planned.stepSeq)} parked twice`,
-              );
-            }
-            await repos.runs.advance(lease, { countStep: true });
-            await repos.jobs.release(lease, result.delayMs);
-            return { ok: true, done: true };
-          }),
-        { final: true },
-      );
-    }
-    if (result.kind === 'wait_approval') {
-      // One checkpoint: waiting step, pending approval, run waiting_approval, job parked (SAD 9d).
-      return ctx.exclusive(
-        () =>
-          uow.transaction(async (repos) => {
-            await repos.jobs.fence(lease);
-            const outcome = await repos.steps.write(lease, { ...base, status: 'waiting' });
-            if (outcome !== 'inserted') {
-              throw new DomainError(
-                'unreachable',
-                `approval step ${String(planned.stepSeq)} parked twice`,
-              );
-            }
-            await repos.approvals.insertPending(lease, {
-              id: `apr_${randomUUID()}`,
-              nodeId: planned.node.id,
-              stepSeq: planned.stepSeq,
-              message: result.message,
-            });
-            await repos.runs.advance(lease, { countStep: true, status: 'waiting_approval' });
-            await repos.jobs.park(lease);
-            return { ok: true, done: true };
-          }),
-        { final: true },
-      );
-    }
-    if (result.kind === 'succeeded') {
-      const finished = result.next === null;
-      const write = () =>
-        uow.transaction(async (repos) => {
-          await repos.jobs.fence(lease);
-          const outcome = await repos.steps.write(lease, {
-            ...base,
-            status: 'succeeded',
-            output: result.output,
-            error: null,
-          });
-          await repos.runs.advance(lease, {
-            countStep: outcome === 'inserted',
-            currentNodeId: result.next,
-            ...(finished ? { status: 'succeeded', error: null } : {}),
-          });
-          if (finished) await repos.jobs.finish(lease);
-          return { ok: true, inserted: outcome === 'inserted' };
-        });
-      return ctx.exclusive(write, { final: finished }).then((res) => {
-        if (res.inserted) p.stepsExecuted += 1;
-        p.currentNodeId = result.next;
-        p.openStep = null;
-        p.outputs[planned.node.id] = { output: result.output };
-        return { done: finished };
-      });
-    }
-    const decision = decideRetry(result, attempt, deps.retry);
-    if (decision.kind === 'retry') {
-      // Persisted, never slept: the row waits in retry_wait and the job is due again at the same
-      // time, so any worker takes the next attempt with the same key (SAD 9b).
-      const delayMs = equalJitterMs(decision.baseDelayMs, random());
-      return ctx.exclusive(
-        () =>
-          uow.transaction(async (repos) => {
-            await repos.jobs.fence(lease);
-            const outcome = await repos.steps.write(lease, {
-              ...base,
-              status: 'retry_wait',
-              error: result.error,
-              nextAttemptAfterMs: delayMs,
-            });
-            await repos.runs.advance(lease, { countStep: outcome === 'inserted' });
-            await repos.jobs.release(lease, delayMs);
-            return { ok: true, done: true };
-          }),
-        { final: true },
-      );
-    }
-    const error = toRunError(result.error, planned.node.id);
-    return ctx.exclusive(
+    // Jitter is drawn outside the transaction, so a 40P01 retry of the callback reuses it.
+    const decision = result.kind === 'failed' ? decideRetry(result, attempt, deps.retry) : null;
+    const retryDelayMs =
+      decision?.kind === 'retry' ? equalJitterMs(decision.baseDelayMs, random()) : null;
+
+    const checkpoint = (repos: Repositories): Promise<Committed> =>
+      result.kind === 'wait_until'
+        ? parkDelay(repos, lease, planned, base, result.delayMs)
+        : result.kind === 'wait_approval'
+          ? parkApproval(repos, lease, planned, base, result.message)
+          : result.kind === 'succeeded'
+            ? recordSuccess(repos, lease, base, result)
+            : retryDelayMs !== null
+              ? scheduleRetry(repos, lease, base, result.error, retryDelayMs)
+              : failRun(repos, lease, base, result.error, toRunError(result.error, planned.node.id));
+
+    const res = await ctx.exclusive(
       () =>
         uow.transaction(async (repos) => {
           await repos.jobs.fence(lease);
-          const outcome = await repos.steps.write(lease, {
-            ...base,
-            status: 'failed',
-            error: result.error,
-          });
-          await repos.runs.advance(lease, {
-            countStep: outcome === 'inserted',
-            status: 'failed',
-            error,
-          });
-          await repos.jobs.finish(lease);
-          return { ok: true, done: true };
+          // Read right after the fence (SAD 9h): the attempt is recorded as it ended, then the run
+          // ends cancelled; a wait never parks and a failure never retries.
+          if (await repos.runs.cancelRequested(lease)) {
+            const outcome = await repos.steps.write(lease, { ...base, ...cancelledRow(result) });
+            await endCancelled(repos, lease, outcome === 'inserted');
+            return { ok: true, done: true, inserted: outcome === 'inserted' };
+          }
+          return { ok: true, ...(await checkpoint(repos)) };
         }),
-      { final: true },
+      { final: (r) => r.done },
     );
+    if (res.inserted) p.stepsExecuted += 1;
+    if (!res.done && result.kind === 'succeeded') {
+      p.currentNodeId = result.next;
+      p.openStep = null;
+      p.outputs[planned.node.id] = { output: result.output };
+    }
+    return { done: res.done };
   }
 
   async function execute(
@@ -398,7 +481,8 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
           open === null ? 1 : open.status === 'retry_wait' ? open.attempt + 1 : open.attempt;
         // A reclaimed dispatching row is re-sent with its stored key; no second dispatching write.
         if (planned.isSideEffect && open?.status !== 'dispatching') {
-          await persistDispatch(lease, ctx, p, planned, attempt);
+          const dispatched = await persistDispatch(lease, ctx, p, planned, attempt);
+          if (dispatched.done) return dispatched;
         }
         if (ctx.signal.aborted) return { done: true };
         const { result, elapsedMs } = await execute(planned, attempt, ctx);
