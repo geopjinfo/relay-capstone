@@ -37,7 +37,7 @@ let slow: WorkflowDefinition;
 let expense: WorkflowDefinition;
 const started: WorkerProcess[] = [];
 
-function workerEnv(id: string): Record<string, string> {
+function workerEnv(id: string, extra: Record<string, string> = {}): Record<string, string> {
   return {
     NODE_ENV: 'test',
     LOG_LEVEL: 'info',
@@ -49,11 +49,12 @@ function workerEnv(id: string): Record<string, string> {
     MOCK_WORLD_URL: world.url,
     AI_MODEL: 'alpha-small',
     AI_API_KEY: 'mock-key',
+    ...extra,
   };
 }
 
-function startProduct(id: string): WorkerProcess {
-  const w = spawnWorker(PRODUCT_WORKER, workerEnv(id));
+function startProduct(id: string, extra?: Record<string, string>): WorkerProcess {
+  const w = spawnWorker(PRODUCT_WORKER, workerEnv(id, extra));
   started.push(w);
   return w;
 }
@@ -197,6 +198,162 @@ describe('mock world drills on wf_slow_fulfillment', { timeout: DRILL_TIMEOUT_MS
     expect(check).toMatchObject({ keyless: false, executed: 26, replayed: 0 });
   });
 });
+
+// The world answers injected failures before its ledger and idempotency cache
+// (pack/scripts/mock_world.py _inject_failure), so they leave no ledger entry and no replay.
+describe('flaky and down mock world drills', { timeout: DRILL_TIMEOUT_MS }, () => {
+  // Retry correctness, not the D-012 budget: with 6 attempts a call at fail_rate 0.3 is
+  // exhausted 0.3^6 = 0.07% of the time, which would make a 30-call drill fail about 2% of
+  // runs. 11 attempts make that 2e-6 per call; short delays keep the drill fast (D-182).
+  const FLAKY_RETRY = { HTTP_MAX_RETRIES: '10', RETRY_BASE_MS: '200', RETRY_CAP_MS: '2000' };
+
+  it('REQ-012: at fail_rate 0.3 every run succeeds, each retried step keeps its key and attempt history, and duplication_check exits 0', async () => {
+    await world.configure({ fail_rate: 0.3 });
+    const runIds: string[] = [];
+    for (const order of ['ord_2001', 'ord_2002', 'ord_2003']) {
+      runIds.push(await trigger({ ...PAY_201, order_id: order }));
+    }
+    for (let i = 1; i <= 20; i += 1) {
+      const body = {
+        employee_email: `flaky${String(i)}@example.com`,
+        amount_usd: 40,
+        description: `Flaky lunch ${String(i)}`,
+      };
+      runIds.push(await trigger(body, expense, 'webhook'));
+    }
+    startProduct('worker-flaky', FLAKY_RETRY);
+    await Promise.all(runIds.map((id) => waitForRun(id, 'succeeded', 120_000)));
+
+    const steps = await db.pool.query<{
+      run_id: string;
+      step_seq: number;
+      attempt: number;
+      idempotency_key: string | null;
+      attempts: readonly { status: number | null; errorCode?: string }[] | null;
+    }>(
+      `SELECT run_id, step_seq, attempt, idempotency_key, attempts FROM steps
+        WHERE run_id = ANY($1) AND node_type IN ('notify', 'http_request')`,
+      [runIds],
+    );
+    // 3 sends per fulfillment run, 1 per auto-approved expense.
+    expect(steps.rows).toHaveLength(29);
+    for (const row of steps.rows) {
+      expect(row.idempotency_key).toBe(`${row.run_id}:${String(row.step_seq)}`);
+      // One record per attempt: every earlier one is an injected 500, the last a 2xx.
+      const records = row.attempts ?? [];
+      expect(records).toHaveLength(row.attempt);
+      for (const failed of records.slice(0, -1)) {
+        expect(failed).toMatchObject({ status: 500, errorCode: 'upstream_http' });
+      }
+      expect(records.at(-1)?.status).toBeGreaterThanOrEqual(200);
+      expect(records.at(-1)?.status).toBeLessThan(300);
+    }
+    // 0.7^29 = 3e-5 that nothing failed, so the drill really exercised the retries.
+    const retried = steps.rows.reduce((n, r) => n + r.attempt - 1, 0);
+    expect(retried).toBeGreaterThan(0);
+
+    const check = await runDuplicationCheck(world.url);
+    record(`fail_rate 0.3, 23 runs, ${String(retried)} retries`, check.output);
+    expect(check.code, check.output).toBe(0);
+    expect(check).toMatchObject({ keyless: false, executed: 29 });
+  });
+
+  it('REQ-012: a 20 s mode down outage is outlasted by the D-012 retry budget and the run succeeds', async () => {
+    const OUTAGE_MS = 20_000;
+    await world.configure({ mode: 'down' });
+    const runId = await trigger(
+      { employee_email: 'outage@example.com', amount_usd: 40, description: 'Outage lunch' },
+      expense,
+      'webhook',
+    );
+    // The product defaults: base 2 s, cap 30 s, HTTP_MAX_RETRIES 5, equal jitter (D-012).
+    startProduct('worker-outage');
+    const firstTry = await waitForAttempt(runId, 1);
+    await new Promise((r) => setTimeout(r, Math.max(0, firstTry + OUTAGE_MS - Date.now())));
+    await world.configure({ mode: 'ok' });
+    await waitForRun(runId, 'succeeded', 60_000);
+    const doneAt = Date.now();
+
+    const step = await db.pool.query<{
+      attempt: number;
+      attempts: readonly { status: number | null; errorCode?: string }[];
+    }>(`SELECT attempt, attempts FROM steps WHERE run_id = $1 AND node_type = 'notify'`, [runId]);
+    const row = step.rows[0];
+    if (row === undefined) throw new Error('no notify step');
+    // Attempt 4 starts at most 2 + 4 + 8 = 14 s in, inside the outage, so only attempt 5 or 6
+    // can succeed. Equal jitter's floor itself is pinned by the engine's retry tests.
+    expect(row.attempt).toBeGreaterThanOrEqual(5);
+    expect(row.attempts.slice(0, -1).every((a) => a.status === 503)).toBe(true);
+    expect(row.attempts.at(-1)?.status).toBe(200);
+
+    const check = await runDuplicationCheck(world.url);
+    record(
+      `mode down ${String(OUTAGE_MS / 1000)} s: attempts ${String(row.attempt)}, first try to success ${String(Math.round((doneAt - firstTry) / 100) / 10)} s`,
+      check.output,
+    );
+    expect(check.code, check.output).toBe(0);
+    expect(check).toMatchObject({ keyless: false, executed: 1 });
+  });
+
+  it('REQ-012: when the world stays down, exhausted retries end the run failed with the upstream error', async () => {
+    await world.configure({ mode: 'down' });
+    const runId = await trigger(
+      { employee_email: 'down@example.com', amount_usd: 40, description: 'Down lunch' },
+      expense,
+      'webhook',
+    );
+    // 3 attempts with short delays; the exhaustion path, not the budget, is under test.
+    startProduct('worker-down', {
+      HTTP_MAX_RETRIES: '2',
+      RETRY_BASE_MS: '100',
+      RETRY_CAP_MS: '200',
+    });
+    await waitForRun(runId, 'failed', 30_000);
+
+    const run = await db.pool.query<{ error: { code: string } | null }>(
+      'SELECT error FROM runs WHERE id = $1',
+      [runId],
+    );
+    expect(run.rows[0]?.error).toMatchObject({ code: 'upstream_http' });
+    const step = await db.pool.query<{
+      status: string;
+      attempt: number;
+      attempts: readonly { status: number | null; errorCode?: string }[];
+    }>(`SELECT status, attempt, attempts FROM steps WHERE run_id = $1 AND node_type = 'notify'`, [
+      runId,
+    ]);
+    expect(step.rows).toHaveLength(1);
+    expect(step.rows[0]).toMatchObject({ status: 'failed', attempt: 3 });
+    expect(step.rows[0]?.attempts).toEqual(
+      Array.from({ length: 3 }, () => ({
+        kind: 'http_call',
+        status: 503,
+        replayed: false,
+        errorCode: 'upstream_http',
+      })),
+    );
+
+    const check = await runDuplicationCheck(world.url);
+    expect(check.code, check.output).toBe(0);
+    expect(check).toMatchObject({ executed: 0, replayed: 0 });
+  });
+});
+
+/** Resolves with the wall time at which the run's first send had been tried `n` times. */
+async function waitForAttempt(runId: string, n: number): Promise<number> {
+  // Same allowance as a first claim elsewhere in this file: a cold tsx start under load.
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    const r = await db.pool.query<{ n: number }>(
+      `SELECT coalesce(jsonb_array_length(attempts), 0)::int AS n FROM steps
+        WHERE run_id = $1 AND node_type = 'notify'`,
+      [runId],
+    );
+    if ((r.rows[0]?.n ?? 0) >= n) return Date.now();
+    if (Date.now() > deadline) throw new Error(`${runId} never made attempt ${String(n)}`);
+    await new Promise((res) => setTimeout(res, 50));
+  }
+}
 
 /** Prints the verifier's output, so the drill record (duplicates, replays) is in the test log. */
 function record(drill: string, output: string): void {
