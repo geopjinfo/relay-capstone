@@ -19,6 +19,8 @@ const UNREPRESENTABLE: ReadonlySet<string> = new Set([
   'undefined',
   'void',
   'nan',
+  'transform',
+  'promise',
 ]);
 
 /**
