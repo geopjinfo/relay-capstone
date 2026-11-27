@@ -60,11 +60,13 @@ interface Progress {
 
 /** Per-attempt history and token totals already stored on a step row (REQ-014, REQ-051). */
 interface Prior {
+  /** The row these belong to; null when no row is open. */
+  readonly stepSeq: number | null;
   readonly attempts: readonly unknown[];
   readonly tokens: TokenUsage | null;
 }
 
-const NO_PRIOR: Prior = { attempts: [], tokens: null };
+const NO_PRIOR: Prior = { stepSeq: null, attempts: [], tokens: null };
 
 /**
  * Was the run ended (or its job handed back) by this checkpoint? Then the loop stops.
@@ -404,7 +406,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     elapsedMs: number,
   ): Promise<Checkpointed> {
     // Only the open row of this step_seq carries earlier attempts; a fresh step starts empty.
-    const prior = p.openStep?.stepSeq === planned.stepSeq ? p.openPrior : NO_PRIOR;
+    const prior = p.openPrior.stepSeq === planned.stepSeq ? p.openPrior : NO_PRIOR;
     // This attempt's tokens only: earlier attempts already added theirs to the run (REQ-014).
     const spent = tokenTotal(result);
     const base = {
@@ -646,12 +648,21 @@ function isAborted(ctx: RunHandlerContext): boolean {
 function priorOf(steps: readonly StepRecord[], openSeq: number | undefined): Prior {
   const row = openSeq === undefined ? undefined : steps.find((r) => r.stepSeq === openSeq);
   if (row === undefined) return NO_PRIOR;
+  const { attempts, tokensPrompt, tokensCompletion } = row;
+  // Anything else would be silently overwritten by the next write, losing the history.
+  if (attempts !== null && !Array.isArray(attempts)) {
+    throw new DomainError('unreachable', `step ${String(row.stepSeq)} attempts is not an array`);
+  }
+  if ((tokensPrompt === null) !== (tokensCompletion === null)) {
+    throw new DomainError('unreachable', `step ${String(row.stepSeq)} has half its token counts`);
+  }
   return {
-    attempts: Array.isArray(row.attempts) ? row.attempts : [],
+    stepSeq: row.stepSeq,
+    attempts: attempts ?? [],
     tokens:
-      row.tokensPrompt === null || row.tokensCompletion === null
+      tokensPrompt === null || tokensCompletion === null
         ? null
-        : { prompt: row.tokensPrompt, completion: row.tokensCompletion },
+        : { prompt: tokensPrompt, completion: tokensCompletion },
   };
 }
 

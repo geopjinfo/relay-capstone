@@ -906,25 +906,51 @@ describe('step attempts and tokens', () => {
       },
     ]);
     const step = u.steps[0];
-    expect(u.run).toMatchObject({
-      status: 'failed',
-      ai_tokens_used: (step?.tokens_prompt ?? 0) + (step?.tokens_completion ?? 0),
-    });
+    // Both calls' tokens, not just the repair's: the row equals the sum of its call records.
+    const calls = await db.pool.query<{ total: number }>(
+      `SELECT sum((a->'tokens'->>'prompt')::int + (a->'tokens'->>'completion')::int)::int AS total
+         FROM steps, jsonb_array_elements(attempts) a WHERE run_id = $1`,
+      [runId],
+    );
+    const rowTotal = (step?.tokens_prompt ?? 0) + (step?.tokens_completion ?? 0);
+    expect(calls.rows[0]?.total).toBe(rowTotal);
+    expect(u.run).toMatchObject({ status: 'failed', ai_tokens_used: rowTotal });
   });
 
-  it('REQ-051: a retried step keeps earlier attempts and sums its tokens across claims', async () => {
-    const record = (call: 1 | 2): AttemptRecord => ({
-      kind: 'ai_call',
-      call,
-      promptVersion: 'v1',
-      modelRequested: 'alpha-small',
-      modelReturned: 'alpha-small',
-      messages: [],
-      rawText: '',
-      validationErrors: [],
-      tokens: { prompt: call, completion: call },
-      finishReason: 'stop',
-    });
+  const record = (call: 1 | 2): AttemptRecord => ({
+    kind: 'ai_call',
+    call,
+    promptVersion: 'v1',
+    modelRequested: 'alpha-small',
+    modelReturned: 'alpha-small',
+    messages: [],
+    rawText: '',
+    validationErrors: [],
+    tokens: { prompt: call, completion: call },
+    finishReason: 'stop',
+  });
+
+  /** An `ai` executor that returns `results` in order, one per call. */
+  function scripted(results: StepResult[]): NodeExecutor {
+    return {
+      type: 'ai',
+      execute: () => {
+        const next = results.shift();
+        if (next === undefined) throw new Error('called too often');
+        return Promise.resolve(next);
+      },
+    };
+  }
+
+  const transient: StepResult = {
+    kind: 'failed',
+    error: { code: 'upstream_timeout', message: 'no answer' },
+    class: 'transient',
+    tokens: { prompt: 1, completion: 2 },
+    attempts: [record(1)],
+  };
+
+  it('REQ-014: a retried step keeps earlier attempts and sums its tokens across claims', async () => {
     const results: StepResult[] = [
       {
         kind: 'failed',
@@ -941,18 +967,11 @@ describe('step attempts and tokens', () => {
         attempts: [record(2)],
       },
     ];
-    const scripted: NodeExecutor = {
-      type: 'ai',
-      execute: () => {
-        const next = results.shift();
-        if (next === undefined) throw new Error('called too often');
-        return Promise.resolve(next);
-      },
-    };
+    const ai = scripted(results);
     const runId = await trigger(definition([triage]), { message: 'hi' });
-    await service(2, { ai: scripted }).runHandler(await claim(runId), ctx());
+    await service(2, { ai }).runHandler(await claim(runId), ctx());
     await db.pool.query('UPDATE jobs SET run_at = now() WHERE run_id = $1', [runId]);
-    await service(2, { ai: scripted }).runHandler(await claim(runId), ctx());
+    await service(2, { ai }).runHandler(await claim(runId), ctx());
 
     const u = await usage(runId);
     expect(u.steps).toMatchObject([
@@ -964,5 +983,58 @@ describe('step attempts and tokens', () => {
       },
     ]);
     expect(u.run).toMatchObject({ status: 'succeeded', ai_tokens_used: 10 });
+  });
+
+  it('REQ-014: a transient failure then a permanent one on the next claim counts both attempts', async () => {
+    const ai = scripted([
+      transient,
+      {
+        kind: 'failed',
+        error: { code: 'ai_output_invalid', message: 'schema' },
+        class: 'permanent',
+        tokens: { prompt: 3, completion: 4 },
+        attempts: [record(2)],
+      },
+    ]);
+    const runId = await trigger(definition([triage]), { message: 'hi' });
+    await service(2, { ai }).runHandler(await claim(runId), ctx());
+    await db.pool.query('UPDATE jobs SET run_at = now() WHERE run_id = $1', [runId]);
+    await service(2, { ai }).runHandler(await claim(runId), ctx());
+
+    const u = await usage(runId);
+    expect(u.steps).toMatchObject([
+      {
+        status: 'failed',
+        attempts: [{ call: 1 }, { call: 2 }],
+        tokens_prompt: 4,
+        tokens_completion: 6,
+      },
+    ]);
+    expect(u.run).toMatchObject({ status: 'failed', ai_tokens_used: 10 });
+  });
+
+  it('REQ-014: an ai result recorded under a cancel still counts its tokens', async () => {
+    const runId = await trigger(definition([triage]), { message: 'hi' });
+    const ai: NodeExecutor = {
+      type: 'ai',
+      async execute() {
+        // The cancel lands while the model call is in flight.
+        await uow.transaction(async (r) => ({ ok: true, o: await r.runs.requestCancel(runId) }));
+        return {
+          kind: 'succeeded',
+          output: { category: 'question', priority: 'low', summary: 's' },
+          next: null,
+          tokens: { prompt: 5, completion: 6 },
+          attempts: [record(1)],
+        };
+      },
+    };
+    await service(2, { ai }).runHandler(await claim(runId), ctx());
+
+    const u = await usage(runId);
+    expect(u.steps).toMatchObject([
+      { status: 'succeeded', attempts: [{ call: 1 }], tokens_prompt: 5, tokens_completion: 6 },
+    ]);
+    expect(u.run).toMatchObject({ status: 'cancelled', ai_tokens_used: 11 });
   });
 });
