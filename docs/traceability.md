@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-26 -->
+<!-- doc: vetted 2026-11-27 -->
 # Requirements traceability
 
 Which design, module, test and demo step proves each REQ id in [specs/requirements.md](../specs/requirements.md). Every row is **planned**: the repo has docs, scripts and the PR template, and `apps/*` and `packages/*` are empty `src` folders. The test file names below are where the tests will go, not files that exist.
@@ -72,7 +72,7 @@ All 123 ids are planned. Must Have total is 53, which matches what `pnpm req:cov
 | REQ-009 | Idempotent side effects | M | Execution | PS §6, AC engine contract | SAD 6 idempotency, 9c; D-004 | packages/engine idempotency; apps/worker services/step-service; packages/db repositories/step-repository; packages/clients mock-world-client | unit, e2e, drill | packages/engine/test/unit/idempotency/*.test.ts, packages/clients/test/unit/mock-world-client.test.ts, test/e2e/mock-world-drills.e2e.test.ts | duplication_check.py exit 0; demo 5 | in progress |
 | REQ-010 | Deterministic nodes | M | Execution | PS §4 | SAD 6 executors, 9f | packages/engine executors; packages/clients mock-world-client | unit, e2e | packages/engine/test/unit/executors/*.test.ts, test/e2e/mock-world-drills.e2e.test.ts | demo 5 (delay survives kill) | planned |
 | REQ-011 | Template resolution | M | Execution | PS §4, FAQ | SAD 6 templates; D-008 | packages/engine templates | unit | packages/engine/test/unit/templates/*.test.ts | PS critical-logic tests | planned |
-| REQ-012 | Retries with backoff and timeouts | M | Execution | PS §7, AC | SAD 6 retry, 10 | packages/engine retry; apps/worker services/attempt-runner; packages/clients http | unit, e2e, drill | packages/engine/test/unit/retry/*.test.ts, apps/worker/test/unit/services/attempt-runner.test.ts, packages/clients/test/unit/http.test.ts, test/e2e/flaky-world.test.ts | EG §3 outage and flaky world; IG Scenario 4 | planned |
+| REQ-012 | Retries with backoff and timeouts | M | Execution | PS §7, AC | SAD 6 retry, 10 | packages/engine retry; apps/worker services/attempt-runner; packages/clients http | unit, e2e, drill | packages/engine/test/unit/retry/*.test.ts, apps/worker/test/unit/services/attempt-runner.test.ts, packages/clients/test/unit/http.test.ts, test/e2e/mock-world-drills.e2e.test.ts | EG §3 outage and flaky world; IG Scenario 4 | in progress |
 | REQ-013 | AI node with schema enforcement | M | AI | PS §5 | SAD 6 ai, 9e; D-007 | packages/engine ai, executors/ai; packages/clients openai-compatible-provider | unit, e2e | packages/engine/test/unit/executors/ai.test.ts, packages/engine/test/unit/executors/ai-schema-cache.test.ts, test/e2e/ai-schema.test.ts | EG §3 schema enforcement; PS critical-logic tests | in progress |
 | REQ-014 | Token accounting | M | AI | PS §5 | SAD 7 steps.tokens_prompt, steps.tokens_completion, runs.ai_tokens_used | packages/engine ai; packages/db repositories/step-repository, run-repository | unit, int | packages/engine/test/unit/executors/ai.test.ts, packages/db/test/integration/repositories/run-repository.int.test.ts | demo 2 (trace shows tokens) | in progress |
 | REQ-015 | AI provider adapter | M | AI | tech reqs | SAD 6 AiProvider; D-010 | packages/engine ports/ai-provider, testing/fake-ai-provider; packages/clients openai-compatible-provider | unit | packages/engine/test/unit/testing/fake-ai-provider.test.ts, packages/clients/test/unit/openai-compatible-provider.test.ts | CI runs offline with AI_PROVIDER=mock | in progress |
@@ -217,14 +217,14 @@ All 123 ids are planned. Must Have total is 53, which matches what `pnpm req:cov
 
 ### Demo video scenes (PS Recommended Demo Flow)
 
-Steps 2 to 4 and 8 need a real model (`AI_PROVIDER=direct`), as the PS says; the rest runs on the pack mocks. Tests prove the same behaviour offline on `FakeAiProvider`.
+Steps 2, 3, 8 and 9 need a real model (`AI_PROVIDER=direct`), as the PS says; the rest runs on the pack mocks. Tests prove the same behaviour offline on `FakeAiProvider`.
 
 | Step | Shows | REQ ids |
 |---|---|---|
 | 1 | Mock world and engine up, console lists the seeds | REQ-001, REQ-023, REQ-028, REQ-038, REQ-042, REQ-048 |
 | 2 | `pay_001` on `wf_support_triage`: AI classifies, run branches, notify hits the world (direct) | REQ-010, REQ-013, REQ-014, REQ-022, REQ-030, REQ-031, REQ-032 |
 | 3 | `pay_inject_001` still lands in the approval queue (direct) | REQ-017, REQ-018, REQ-033, REQ-040 |
-| 4 | Approve one and see it complete, reject one and see it end (direct) | REQ-016, REQ-033, REQ-034, REQ-036 |
+| 4 | Approve one and see it complete, reject one and see it end (`wf_expense_approval`, mocks, D-210) | REQ-016, REQ-033, REQ-034, REQ-036 |
 | 5 | Kill the worker in `wf_slow_fulfillment`, restart, duplication check passes | REQ-007, REQ-008, REQ-009, REQ-010, REQ-026, REQ-031, REQ-036 |
 | 6 | `wf_runaway` stopped at the cap | REQ-019, REQ-031 |
 | 7 | Smoke test summary | REQ-026 |

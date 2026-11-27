@@ -878,6 +878,17 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** REQ-088 asks for the plans and the 10 ms claim, and a one-off `EXPLAIN` in EXPERIMENTS.md goes stale the first time a migration or a repository query changes. Capturing the SQL from the repositories means the test follows the product query with no copy to keep in step. Plan shape is deterministic once statistics are fresh; latency isn't, which is why the only time check is the budget, with more than a 10x margin.
 - **Trade-off:** seeding 60,000 rows adds about 4 s to the db integration project.
 
+## D-182 Flaky and down world drills
+- **Date:** 2026-11-27
+- **Decision:**
+  - Three REQ-012 drills join `test/e2e/mock-world-drills.e2e.test.ts`, against the pack's `mock_world.py` and the product worker. `MockWorld.configure` posts `/admin/config`, and `reset()` clears it before each drill.
+  - `fail_rate: 0.3` over 23 runs: every run `succeeded`, every send keeps its key, its attempt history has one 500 per retry and a final 2xx, and `duplication_check.py` exits 0. The drill runs with `HTTP_MAX_RETRIES=10`, base 200 ms and cap 2 s. It tests retry correctness, not the budget. At the default 6 attempts, 29 sends would exhaust one about 2% of the time, which would make this a flaky test. With 11 attempts the chance per send is 2e-6.
+  - `mode: down` for 20 s from the first attempt, then `ok`, with the product defaults: the run succeeds on attempt 5 or 6. This is EXPERIMENTS.md E-002 and the check that D-012's budget outlasts the demo outage.
+  - `mode: down` throughout, with 3 attempts (base 100 ms, cap 200 ms, so waits of 50 to 100 ms, then 100 to 200 ms): the run ends `failed` with `upstream_http`, three 503 records and nothing executed.
+  - SAD section 2's completion target changes to match: at the D-012 numbers it's at least 99.7% of sends at volume (99.93% expected), measured by load scenario 3, with every failure naming `upstream_http` and 0 duplicates. 99.7% is the bound a correct budget misses 0.05% of the time over 2,400 sends (Binomial(2400, 0.3^6), at most 7 failures), so a miss is a real signal, not luck. The 100% figure stays for the drill, with its raised budget.
+- **Why:** REQ-012 asks for completion at `fail_rate 0.3`, no duplicates, and exhausted retries ending `failed`, and SAD section 10 asks E-002 to prove D-012 against the outage. The fail-rate drill uses a larger budget because its question is whether retries keep the key and the history, not whether 6 attempts suffice.
+- **Trade-off:** the drill no longer measures completion at the shipped retry budget, so that number now comes only from load scenario 3 (E-003). Raising `HTTP_MAX_RETRIES` instead would make the target hold more often, but it can't make it certain, and it would lengthen the time to fail against a world that stays down.
+
 ## D-200 The deadlock test's retry waits for the survivor
 - **Date:** 2026-11-27
 - **Decision:** in the REQ-065 deadlock test, the victim's retried callback waits until the surviving transaction has committed before it takes its first row lock, for at most 3 s so a regression that retries both sides fails instead of hanging. The unit of work keeps its immediate single retry (D-062: retry `40P01` once, then surface). A new test throws `40P01` from both attempts and checks the callback runs twice, the hook fires once with the `40P01` and the error surfaces as a `DatabaseFailureError` caused by it (REQ-052's "a second failure surfaces").
@@ -889,6 +900,23 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** `apps/worker/src/services/redact-input.ts` imports `CREDENTIAL_HEADER` from `@relay/contract` and drops its own regex. `@relay/contract` becomes a `workspace:*` dependency of `apps/worker`, with TypeScript project references from the worker and its test project. The CODING_STANDARDS layering table now lists `packages/contract` as an allowed edge for `services/`: its types, and shared constants such as this one. A unit test reads the names out of the contract's pattern and checks `redactInput` redacts exactly those, in either case, and leaves other names, credential-looking ones included, alone.
 - **Why:** D-132 redacts on read with the contract's list and the worker redacted on write with a copy. A name added to one and not the other would leave a credential in `steps.resolved_input` or in a response. One list closes that. The contract package is already the shared home for wire-level constants such as `REDACTED`, and it brings no new third-party package: its only dependency is `zod` 4.6.7, which the worker already pins.
 - **Trade-off:** the worker now builds after `packages/contract`. The test parses the pattern's source, so rewriting `CREDENTIAL_HEADER` in another regex shape fails the test loudly until the test is updated with it. The logger's own `REDACTED` constant stays as is; it equals the contract's and moving it is a separate change.
+## D-210 Demo scene 4 runs on `wf_expense_approval`, and the docs record dry-run output only
+- **Date:** 2026-11-27
+- **Decision:** DEMO.md scene 4 (approve one, reject one) uses two large `wf_expense_approval` expenses instead of triage runs, so it plays offline on the mocks. DEMO.md, RUNBOOK.md and the verification report carry output pasted from a run on core compose, marked "trimmed" or "condensed" where ids or fields were shortened; a scene that needs a real model keeps its `TODO` until one is pinned.
+- **Why:** the problem statement's demo flow needs approve and reject shown, not shown on a model-driven run, and EG §3 asks for scenes a grader can repeat with `docker compose up` alone (D-010). Output typed by hand would let the docs drift from the system.
+- **Trade-off:** the approval of the injected refund (scene 3) is shown only with a real model.
+
+## D-211 Runbook metrics commands use the default ports
+- **Date:** 2026-11-27
+- **Decision:** the RUNBOOK metrics commands fetch `127.0.0.1:9464` (worker) and `127.0.0.1:9465` (api) inside the container instead of reading `WORKER_METRICS_PORT` and `API_METRICS_PORT` from the container env.
+- **Why:** compose doesn't set either variable, so the env lookup produced `127.0.0.1:undefined` and printed nothing when the command was run against the built stack; the processes listen on the schema defaults (SAD section 13).
+- **Trade-off:** someone who overrides a metrics port in compose has to change the command too.
+
+## D-212 Real-model demo scenes use a compose override kept outside the repo
+- **Date:** 2026-11-27
+- **Decision:** compose keeps the worker's `AI_*` values pinned to the mock LLM. DEMO.md has the demo run the real-model scenes with `docker compose -f compose.yaml -f <override>` from a file outside the repo, whose key comes from `RELAY_DIRECT_AI_KEY` in the shell.
+- **Why:** the dry run showed that `AI_PROVIDER=direct` in `.env` never reaches the worker, because compose sets the value itself. Reading it from `.env` instead would break core `docker compose up`: `.env.example` holds host URLs such as `localhost:9001`, which don't resolve inside a container, and rule 1 needs core compose offline on the mock. A separate variable name stops `.env`'s placeholder `AI_API_KEY` from filling the real key silently, since compose interpolates from `.env` too.
+- **Trade-off:** one extra file and flag on recording day.
 
 ## D-202 Jittered pause before the deadlock retry (refines D-200's trade-off)
 - **Date:** 2026-11-27
