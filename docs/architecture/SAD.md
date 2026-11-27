@@ -1044,7 +1044,7 @@ sequenceDiagram
   Note over W: no further node runs
 ```
 
-The api takes the job row lock first, before touching `approvals` or `runs` (lock order jobs -> approvals -> runs, as in 9d), and without `SKIP LOCKED`, so if a worker is mid-claim the api waits for it and then sees `leased`. An expired lease still takes the flag path, so the next worker re-sends any `dispatching` step with the same key before the result checkpoint ends the run. Cancel never takes the lease away from a worker; the worker ends the run itself at a fence, which keeps the `202` case in REQ-043 true.
+The api takes the job row lock first, before touching `approvals` or `runs` (the job row lock comes first, as in 9d and [D-067](../../DECISIONS.md)), and without `SKIP LOCKED`, so if a worker is mid-claim the api waits for it and then sees `leased`. An expired lease still takes the flag path, so the next worker re-sends any `dispatching` step with the same key before the result checkpoint ends the run. Cancel never takes the lease away from a worker; the worker ends the run itself at a fence, which keeps the `202` case in REQ-043 true.
 
 ## 10. Concurrency and durability
 
@@ -1457,7 +1457,7 @@ The catch with READ COMMITTED: each statement takes its own snapshot, so two pla
 |---|---|
 | Atomicity | One `uow.transaction` per checkpoint, claim, trigger and decision. It commits when the callback returns `ok` and rolls back on a failed `Result` or a throw, `LeaseLostError` included. Step row, run and job commit together or not at all (9b) |
 | Consistency | CHECK constraints on every status column (the six run statuses among them), the `decided_by`/`decided_at` CHECK, the unique constraints above and the foreign keys (section 7). The engine's state-machine table rejects an illegal transition before any SQL runs. `steps_executed` is bumped only on a row's first insert |
-| Isolation | READ COMMITTED plus row locks, guarded UPDATEs and one lock order, jobs -> approvals -> runs (and steps), in api and worker alike. A deadlock (`40P01`) is retried once by `uow.transaction` (9b) |
+| Isolation | READ COMMITTED plus row locks, guarded UPDATEs and one lock rule, the job row first and the other tables in data order beneath it ([D-067](../../DECISIONS.md)), in api and worker alike. A deadlock (`40P01`) is retried once by `uow.transaction` (9b) |
 | Durability | A commit is the ack. `synchronous_commit` stays `on` (the default) and so does `fsync`; data lives on the `pgdata` volume. The api returns 202 only after the trigger commits, and the kill -9 drill and the failure table (section 10) assume a committed checkpoint survives any crash. With `synchronous_commit = off`, a Postgres crash could lose a run whose `run_id` was already returned |
 
 Rules:

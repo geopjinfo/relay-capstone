@@ -1,0 +1,77 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { ConfigError, loadWorkerConfig, WORKER_ENV_SCHEMA } from '../../src/config.js';
+
+const BASE = {
+  DATABASE_URL: 'postgres://relay:relay@localhost:5432/relay',
+  AI_MODEL: 'alpha-small',
+  AI_API_KEY: 'mock-key',
+};
+
+function errorFor(env: Record<string, string>): ConfigError {
+  try {
+    loadWorkerConfig(env);
+  } catch (err) {
+    if (err instanceof ConfigError) return err;
+    throw err;
+  }
+  throw new Error('config loaded');
+}
+
+describe('worker config', () => {
+  it('REQ-070: fills the SAD section 13 defaults, with the D-025 lease numbers', () => {
+    const c = loadWorkerConfig({ ...BASE, WORKER_ID: 'w1' });
+    expect(c.lease).toEqual({ owner: 'w1', leaseMs: 20_000, heartbeatMs: 5_000 });
+    expect(c.runner).toEqual({ pollMs: 500, concurrency: 1, drainMs: 30_000 });
+    expect(c.database).toMatchObject({
+      max: 10,
+      applicationName: 'relay-worker:w1',
+      statementTimeoutMs: 5_000,
+      idleInTransactionTimeoutMs: 15_000,
+    });
+    expect(c.database).not.toHaveProperty('lockTimeoutMs');
+    expect(c.engine).toEqual({
+      maxStepsCeiling: 1_000,
+      maxAttempts: 6,
+      retryBaseMs: 2_000,
+      retryCapMs: 30_000,
+    });
+    expect(c.maxReclaims).toBe(10);
+    expect(Object.isFrozen(c)).toBe(true);
+  });
+
+  it('REQ-070: without WORKER_ID the id is hostname:pid:random', () => {
+    const c = loadWorkerConfig(BASE);
+    expect(c.workerId).toMatch(new RegExp(`^.+:${String(process.pid)}:[0-9a-f]{6}$`));
+  });
+
+  it('REQ-070: a missing or invalid variable fails naming the variable', () => {
+    expect(errorFor({ AI_MODEL: 'm', AI_API_KEY: 'k' }).variables).toEqual(['DATABASE_URL']);
+    expect(errorFor({ ...BASE, DATABASE_URL: 'mysql://x/y' }).variables).toEqual(['DATABASE_URL']);
+    expect(errorFor({ ...BASE, WORKER_LEASE_MS: 'soon' }).message).toContain('WORKER_LEASE_MS');
+    expect(
+      errorFor({ ...BASE, WORKER_LEASE_MS: '10000', WORKER_HEARTBEAT_MS: '5000' }).variables,
+    ).toEqual(['WORKER_HEARTBEAT_MS']);
+    expect(
+      errorFor({ ...BASE, WORKER_CONCURRENCY: '4', DATABASE_POOL_MAX: '4' }).variables,
+    ).toEqual(['DATABASE_POOL_MAX']);
+    expect(errorFor({ ...BASE, ENGINE_MAX_STEPS_CEILING: '50' }).variables).toEqual([
+      'ENGINE_MAX_STEPS_CEILING',
+    ]);
+  });
+
+  it('REQ-079: with AI_PROVIDER=direct a -latest model alias is refused', () => {
+    const err = errorFor({ ...BASE, AI_PROVIDER: 'direct', AI_MODEL: 'gpt-x-latest' });
+    expect(err.variables).toEqual(['AI_MODEL']);
+    expect(
+      loadWorkerConfig({ ...BASE, AI_PROVIDER: 'direct', AI_MODEL: 'model-2026-01-01' }).ai.model,
+    ).toBe('model-2026-01-01');
+  });
+
+  it('REQ-070: every worker variable has a line in .env.example', () => {
+    const example = readFileSync(new URL('../../../../.env.example', import.meta.url), 'utf8');
+    const keys = new Set([...example.matchAll(/^#? ?([A-Z][A-Z0-9_]*)=/gm)].map((m) => m[1]));
+    const missing = Object.keys(WORKER_ENV_SCHEMA.shape).filter((k) => !keys.has(k));
+    expect(missing).toEqual([]);
+  });
+});
