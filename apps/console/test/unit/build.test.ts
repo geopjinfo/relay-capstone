@@ -21,7 +21,7 @@ describe('console build', () => {
       stdio: 'pipe',
     });
     const html = readFileSync(join(outDir, 'index.html'), 'utf8');
-    expect(html).toMatch(/<script type="module"[^>]+src="[^"]+\.js"/);
+    expect(html).toMatch(/<script type="module"[^>]+src="\/console\/assets\/[^"]+\.js"/);
     expect(existsSync(join(outDir, 'assets'))).toBe(true);
   }, 60_000);
 
@@ -52,6 +52,32 @@ describe('console build', () => {
         : '';
     // tsc -b catches the type errors vite build would skip, so it has to come first.
     expect(build).toMatch(/"build":"tsc -b && pnpm --filter @relay\/console build"/);
+  });
+
+  it('REQ-048: builds with base /console/, so the api can serve it there', () => {
+    expect(consoleConfig.base).toBe('/console/');
+  });
+
+  it('REQ-039: the bundle and console config hold no server secret or database URL', () => {
+    const files = readdirSync(join(outDir, 'assets')).map((f) =>
+      readFileSync(join(outDir, 'assets', f), 'utf8'),
+    );
+    const config = ['vite.config.ts', 'index.html', 'package.json', 'tsconfig.json'].map((f) =>
+      readFileSync(join(consoleDir, f), 'utf8'),
+    );
+    // The .env.example values, the seed webhook secrets and the shapes of real ones.
+    const banned = [
+      /postgres(ql)?:\/\//,
+      /DATABASE_URL/,
+      /AI_API_KEY/,
+      /mock-key/,
+      /RELAY_DEMO_TOKEN/,
+      /whsec_/,
+      /sk-[A-Za-z0-9]{16}/,
+    ];
+    for (const text of [...files, ...config]) {
+      for (const pattern of banned) expect(text).not.toMatch(pattern);
+    }
   });
 
   it('REQ-042: dev server proxies the contract routes to the api unchanged', () => {

@@ -6,6 +6,8 @@ export const CONTRACT_ROUTES = ['/workflows', '/runs', '/approvals', '/hooks'] a
 const API_ORIGIN = 'http://localhost:8080';
 
 export const consoleConfig: UserConfig = {
+  // The api serves the build under /console/ (SAD 5.9, REQ-048); dev uses the same base.
+  base: '/console/',
   plugins: [react()],
   server: {
     port: 5173,
