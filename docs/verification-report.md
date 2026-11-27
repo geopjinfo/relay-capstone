@@ -39,7 +39,7 @@ Procedure: [PLAYBOOK.md section 4](PLAYBOOK.md#kill--9-drill-req-008-req-009-req
 | Second crash window, N = 2 (shipment) | As above | Right after call 2 returned | 0 | 0 | 1 | One lease TTL |
 | Second crash window, N = 3 (shipped email) | As above | Right after call 3 returned | 0 | 0 | 1 | One lease TTL |
 | Two workers, 20 runs (REQ-104) | As above, two product workers | No kill | 0 | 0 | 0 | n/a |
-| Flaky world, `fail_rate: 0.3` (REQ-012) | As above, one product worker with `HTTP_MAX_RETRIES=10`, base 200 ms, cap 2 s (D-182) | No kill; 23 runs (3 `wf_slow_fulfillment`, 20 `wf_expense_approval` with distinct bodies) | 0 | 0 | 0 (injected 500s come before the key cache) | n/a; 10 and 12 retries in two runs, every run `succeeded` |
+| Flaky world, `fail_rate: 0.3` (REQ-012) | As above, one product worker with `HTTP_MAX_RETRIES=10`, base 200 ms, cap 2 s (D-182) | No kill; 23 runs (3 `wf_slow_fulfillment`, 20 `wf_expense_approval` with distinct bodies) | 0 | 0 | 0 (injected 500s come before the key cache) | n/a; 10, 10 and 12 retries in three runs, every run `succeeded`. The output below is the first |
 | Outage, `mode: down` for 20 s (REQ-012, E-002) | As above, product retry defaults (D-012) | No kill | 0 | 0 | 0 | Success 23 to 44 s after the first try, on attempt 5 or 6 of 6 |
 
 Recorded 2026-11-27 on branches `feature/kill-drill` and `feature/flaky-world-drills` (local). Each run starts from `POST /admin/reset`.
@@ -100,8 +100,8 @@ TODO(REQ-009): link the drill output that shows a replay for each side effect.
 
 | Drill | Result | Recorded in |
 |---|---|---|
-| Mock world `mode: down` mid-run, then restore | TODO(REQ-012): outage length, whether runs completed | EXPERIMENTS.md |
-| Mock world `fail_rate: 0.3` | TODO(REQ-012): completion ratio, duplicates (must be 0). Replays may be 0, because injected failures come before the mock's key cache; EG §3's "the ledger shows replays, not duplicates" is met by the second crash-window rows above (REQ-086); the delay kill expects 0 replays | EXPERIMENTS.md |
+| Mock world `mode: down` mid-run, then restore | Done: 20 s outage, the run succeeded on attempt 5 or 6 in three runs (section 2) | EXPERIMENTS.md E-002 |
+| Mock world `fail_rate: 0.3` | Done in the drill: 23 of 23 runs, 0 duplicates, with a raised retry budget (section 2, D-182). TODO(REQ-012): the completion ratio at the default budget from load scenario 3. Replays may be 0, because injected failures come before the mock's key cache; EG §3's "the ledger shows replays, not duplicates" is met by the second crash-window rows above (REQ-086); the delay kill expects 0 replays | EXPERIMENTS.md |
 | Two-worker test | TODO(REQ-104): runs, terminal count, duplicate step rows, `duplication_check.py` exit code, fence rejections | here |
 | Step cap on `wf_runaway` | TODO(REQ-019): time to `failed`, error message | here |
 | Schema enforcement, both attempts in the trace | TODO(REQ-013): the step's two attempts | here |
