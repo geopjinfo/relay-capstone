@@ -21,13 +21,17 @@ export interface UnitOfWorkHooks {
   /** A rollback that failed after another error; the original error is still thrown. */
   readonly onRollbackError?: (err: unknown) => void;
   readonly onDeadlockRetry?: (err: unknown) => void;
-  /** The pause before the deadlock retry, in ms; tests pin it. Defaults to `deadlockRetryDelayMs`. */
+  /**
+   * The pause before the deadlock retry, in ms, clamped to 0 to 1,000 (a non-finite value means
+   * 0); tests pin it. Defaults to `deadlockRetryDelayMs`.
+   */
   readonly deadlockRetryDelayMs?: () => number;
 }
 
 const DEADLOCK = '40P01';
 const RETRY_DELAY_MIN_MS = 10;
 const RETRY_DELAY_MAX_MS = 50;
+const RETRY_DELAY_CLAMP_MS = 1_000;
 
 /**
  * 10 to 50 ms, uniform (D-202). The surviving transaction is still waiting on the victim's
@@ -38,8 +42,11 @@ export function deadlockRetryDelayMs(random: () => number = Math.random): number
   return RETRY_DELAY_MIN_MS + random() * (RETRY_DELAY_MAX_MS - RETRY_DELAY_MIN_MS);
 }
 
+// setTimeout fires NaN, negative and over-2^31 delays after about 1 ms; clamp so a bad value
+// can't silently turn the pause off or stall a transaction for days.
 function pause(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+  const bounded = Number.isFinite(ms) ? Math.min(Math.max(ms, 0), RETRY_DELAY_CLAMP_MS) : 0;
+  return new Promise((resolve) => setTimeout(resolve, bounded));
 }
 
 /** COMMIT failed, so the outcome is unknown; wrapping it keeps a 40P01 here from being retried. */
