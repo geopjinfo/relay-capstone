@@ -2,12 +2,17 @@ import type { Lease } from '@relay/engine';
 import { LeaseLostError } from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
 
+export interface ExclusiveOptions {
+  /** The checkpoint ends the lease: once it succeeds, no queued beat may run. */
+  readonly final?: boolean;
+}
+
 export interface Heartbeat {
   /**
    * Runs `fn` with no beat in flight and none starting until it settles, so a checkpoint
    * that releases the job is never raced by a beat that would read as a lost lease.
    */
-  readonly exclusive: <T>(fn: () => Promise<T>) => Promise<T>;
+  readonly exclusive: <T>(fn: () => Promise<T>, options?: ExclusiveOptions) => Promise<T>;
   /** Stops beating and waits for a beat in flight. Safe to call twice. */
   stop(): Promise<void>;
 }
@@ -57,7 +62,13 @@ export function startHeartbeat(lease: Lease, intervalMs: number, deps: Heartbeat
   schedule();
 
   return {
-    exclusive: (fn) => enqueue(fn),
+    exclusive: (fn, options) =>
+      enqueue(async () => {
+        const result = await fn();
+        // Set inside the chain, so a beat queued behind this sees it and skips.
+        if (options?.final === true) stopped = true;
+        return result;
+      }),
     async stop() {
       stopped = true;
       if (timer !== undefined) clearTimeout(timer);

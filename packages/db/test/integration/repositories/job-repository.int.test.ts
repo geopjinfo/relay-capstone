@@ -26,13 +26,16 @@ let wf: string;
 
 beforeAll(async () => {
   db = await createTestDatabase();
-  pool = createPool({
-    connectionString: db.url,
-    max: 6,
-    applicationName: 'relay-worker:test',
-    statementTimeoutMs: 5_000,
-    idleInTransactionTimeoutMs: 15_000,
-  });
+  pool = createPool(
+    {
+      connectionString: db.url,
+      max: 6,
+      applicationName: 'relay-worker:test',
+      statementTimeoutMs: 5_000,
+      idleInTransactionTimeoutMs: 15_000,
+    },
+    { onIdleClientError: () => undefined },
+  );
   uow = createUnitOfWork(createDb(pool), createRepositories);
   wf = await insertWorkflow(db.pool);
 });
@@ -103,7 +106,7 @@ describe('job repository', () => {
     expect(new Set(leases.map((l) => l.runId))).toEqual(new Set(ids));
   });
 
-  it('REQ-055: only due jobs are claimed, and terminal runs never are', async () => {
+  it('REQ-052: only due jobs are claimed, and terminal runs never are', async () => {
     const later = await insertQueuedRun(db.pool, { workflowId: wf, runAtOffsetMs: 60_000 });
     const terminal = await insertQueuedRun(db.pool, { workflowId: wf });
     await db.pool.query(`UPDATE runs SET status = 'cancelled', finished_at = now() WHERE id = $1`, [
@@ -140,7 +143,7 @@ describe('job repository', () => {
     );
   });
 
-  it('REQ-012: release clears the lease and sets run_at on the database clock; the next claim waits for it', async () => {
+  it('REQ-052: release clears the lease and sets run_at on the database clock; the next claim waits for it', async () => {
     const runId = await insertQueuedRun(db.pool, { workflowId: wf });
     const lease = await claimLease();
     await inTx(async (r) => {

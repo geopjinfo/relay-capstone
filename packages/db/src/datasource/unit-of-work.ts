@@ -24,6 +24,15 @@ export interface UnitOfWorkHooks {
 
 const DEADLOCK = '40P01';
 
+/** COMMIT failed, so the outcome is unknown; wrapping it keeps a 40P01 here from being retried. */
+export class CommitFailedError extends Error {
+  override readonly name = 'CommitFailedError';
+  readonly code = 'commit_failed';
+  constructor(cause: unknown) {
+    super('COMMIT failed; the transaction outcome is unknown', { cause });
+  }
+}
+
 export function createUnitOfWork<R>(
   db: Kysely<Database>,
   createRepositories: (executor: Kysely<Database>) => R,
@@ -42,9 +51,21 @@ export function createUnitOfWork<R>(
         .catch((rollbackErr: unknown) => hooks.onRollbackError?.(rollbackErr));
       throw err;
     }
-    // A failed COMMIT has an unknown outcome; it is never retried here (SAD 9b).
-    if (result.ok) await trx.commit().execute();
-    else await trx.rollback().execute();
+    if (!result.ok) {
+      await trx.rollback().execute();
+      return result;
+    }
+    try {
+      await trx.commit().execute();
+    } catch (err) {
+      // Kysely keeps the connection after most COMMIT errors; ROLLBACK is what releases it.
+      await trx
+        .rollback()
+        .execute()
+        .catch((rollbackErr: unknown) => hooks.onRollbackError?.(rollbackErr));
+      // A failed COMMIT has an unknown outcome, so it is never retried here (SAD 9b).
+      throw new CommitFailedError(err);
+    }
     return result;
   }
 

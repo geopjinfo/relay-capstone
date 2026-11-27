@@ -66,12 +66,15 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
   }
 
   function track(lease: Lease): void {
+    // Keyed by version too: this worker can reclaim its own lapsed run while the old handler
+    // is still unwinding, and that handler's exit must not free the new claim's slot.
+    const key = `${lease.runId}:${String(lease.leaseVersion)}`;
     const controller = new AbortController();
     const done = runOne(lease, controller).finally(() => {
-      held.delete(lease.runId);
+      held.delete(key);
       wake.abort();
     });
-    held.set(lease.runId, { controller, done });
+    held.set(key, { controller, done });
   }
 
   async function idle(ms: number): Promise<void> {
