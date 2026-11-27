@@ -1,13 +1,14 @@
 import { sql, type Kysely } from 'kysely';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { LeaseLostError } from '@relay/engine';
+import { DatabaseFailureError, LeaseLostError } from '@relay/engine';
 import {
   createDb,
   createPool,
   createUnitOfWork,
   type Database,
   type DatabasePoolConfig,
+  type Outcome,
 } from '@relay/db';
 import { insertQueuedRun, insertWorkflow, readJob } from '../../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
@@ -38,6 +39,14 @@ function open(overrides: Partial<DatabasePoolConfig> = {}): {
 
 // The tests use the transaction itself as their "repositories".
 const asExecutor = (trx: Kysely<Database>): Kysely<Database> => trx;
+
+function rejectAfter(ms: number, message: string): Promise<never> {
+  return new Promise((_, reject) => {
+    setTimeout(() => {
+      reject(new Error(message));
+    }, ms).unref();
+  });
+}
 
 async function show(trx: Kysely<Database>, setting: string): Promise<string> {
   const res = await sql<{ value: string }>`SELECT current_setting(${setting}) AS value`.execute(
@@ -114,30 +123,64 @@ describe('unit of work', () => {
     let bothLocked = 0;
     let release = (): void => undefined;
     const gate = new Promise<void>((r) => (release = r));
+    const runs = new Map<string, number>();
     // Each callback locks its first job, waits until the other has too, then wants the other's.
-    const lockBoth = (first: string, second: string) => async (trx: Kysely<Database>) => {
-      await trx
-        .selectFrom('jobs')
-        .select('run_id')
-        .where('run_id', '=', first)
-        .forUpdate()
-        .execute();
-      bothLocked += 1;
-      if (bothLocked === 2) release();
-      await gate;
-      await trx
-        .selectFrom('jobs')
-        .select('run_id')
-        .where('run_id', '=', second)
-        .forUpdate()
-        .execute();
-      return { ok: true };
-    };
-    const results = await Promise.all([
-      uow.transaction(lockBoth(a, b)),
-      uow.transaction(lockBoth(b, a)),
-    ]);
+    // The victim's retry waits for the survivor to commit first. Postgres doesn't hand a freed row
+    // lock to the session already queued for it, so once the victim's transaction aborts, a retry
+    // that runs at once can retake its first row before the survivor wakes and deadlock again.
+    const lockBoth =
+      (first: string, second: string, survivor: () => Promise<unknown>) =>
+      async (trx: Kysely<Database>) => {
+        const run = (runs.get(first) ?? 0) + 1;
+        runs.set(first, run);
+        // Bounded, so a regression that retries both sides fails here instead of hanging.
+        if (run > 1)
+          await Promise.race([survivor(), rejectAfter(3_000, 'survivor never committed')]);
+        await trx
+          .selectFrom('jobs')
+          .select('run_id')
+          .where('run_id', '=', first)
+          .forUpdate()
+          .execute();
+        bothLocked += 1;
+        if (bothLocked === 2) release();
+        await gate;
+        await trx
+          .selectFrom('jobs')
+          .select('run_id')
+          .where('run_id', '=', second)
+          .forUpdate()
+          .execute();
+        return { ok: true };
+      };
+    const ab: Promise<Outcome> = uow.transaction(lockBoth(a, b, () => ba));
+    const ba: Promise<Outcome> = uow.transaction(lockBoth(b, a, () => ab));
+    const results = await Promise.all([ab, ba]);
     expect(results).toEqual([{ ok: true }, { ok: true }]);
+    // One callback ran once, the deadlock victim's ran twice.
+    expect([...runs.values()].sort()).toEqual([1, 2]);
+    expect(retried).toHaveLength(1);
+    expect(retried[0]).toMatchObject({ code: '40P01' });
+  });
+
+  it('REQ-052: a deadlock (40P01) on the retry surfaces after that one retry', async () => {
+    const { kdb } = open();
+    const retried: unknown[] = [];
+    const uow = createUnitOfWork(kdb, asExecutor, { onDeadlockRetry: (e) => retried.push(e) });
+    let calls = 0;
+    const err: unknown = await uow
+      .transaction(async (trx) => {
+        calls += 1;
+        await sql`SELECT 1`.execute(trx);
+        throw Object.assign(new Error('deadlock detected'), { code: '40P01' });
+      })
+      .then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+    expect(err).toBeInstanceOf(DatabaseFailureError);
+    expect(err).toMatchObject({ cause: { code: '40P01' } });
+    expect(calls).toBe(2);
     expect(retried).toHaveLength(1);
     expect(retried[0]).toMatchObject({ code: '40P01' });
   });

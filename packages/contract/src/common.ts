@@ -23,8 +23,7 @@ export const REDACTED = '[Redacted]';
 
 /**
  * Header names whose values are credentials, matched case-insensitively. The api redacts them on
- * every read (D-132). The worker's stored-input redaction keeps its own copy of the same names
- * (apps/worker/src/services/redact-input.ts) until it imports this one; change both together.
+ * every read (D-132), and the worker redacts them in the step input it stores.
  */
 export const CREDENTIAL_HEADER =
   /^(authorization|proxy-authorization|cookie|x-relay-secret|x-api-key|api-key)$/i;
