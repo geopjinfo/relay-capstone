@@ -1,4 +1,5 @@
 import { existsSync, readdirSync } from 'node:fs';
+import { defaultClientConditions, defaultServerConditions } from 'vite';
 import { defineConfig, type TestProjectInlineConfiguration } from 'vitest/config';
 
 // Add-on tests (priority A REQs) that `pnpm test:graded` leaves out. Kept here only (PLAYBOOK §4).
@@ -42,8 +43,10 @@ function projectsFor(root: string, name: string): TestProjectInlineConfiguration
 }
 
 export default defineConfig(({ mode }) => ({
-  resolve: { conditions: ['@relay/source'] },
-  ssr: { resolve: { conditions: ['@relay/source'] } },
+  // Workspace imports read src, so tests never need a build (ADR-0001). Node tests resolve
+  // through ssr, DOM tests through resolve; listing conditions replaces Vite's defaults.
+  resolve: { conditions: ['@relay/source', ...defaultClientConditions] },
+  ssr: { resolve: { conditions: ['@relay/source', ...defaultServerConditions] } },
   test: {
     passWithNoTests: true,
     exclude: mode === 'graded' ? ADDON_TESTS.map((g) => `**/${g}`) : [],

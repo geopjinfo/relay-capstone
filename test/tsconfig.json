@@ -1,6 +1,24 @@
 {
   "extends": "../tsconfig.base.json",
-  "compilerOptions": { "composite": true, "noEmit": true, "types": ["node"] },
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": true,
+    "types": ["node"]
+  },
   "include": ["**/*.ts"],
-  "exclude": ["unit/tooling/fixtures/**"]
+  "exclude": ["unit/tooling/fixtures/**"],
+  "references": [
+    {
+      "path": "../packages/engine"
+    },
+    {
+      "path": "../packages/contract"
+    },
+    {
+      "path": "../packages/db"
+    },
+    {
+      "path": "../packages/clients"
+    }
+  ]
 }

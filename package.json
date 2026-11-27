@@ -28,6 +28,10 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@relay/clients": "workspace:*",
+    "@relay/contract": "workspace:*",
+    "@relay/db": "workspace:*",
+    "@relay/engine": "workspace:*",
     "@types/node": "22.20.7",
     "@vitest/coverage-v8": "5.1.2",
     "eslint": "10.15.0",

@@ -1,4 +1,32 @@
 {
   "files": [],
-  "references": [{ "path": "./tsconfig.tools.json" }, { "path": "./test" }]
+  "references": [
+    {
+      "path": "./tsconfig.tools.json"
+    },
+    {
+      "path": "./packages/engine"
+    },
+    {
+      "path": "./packages/contract"
+    },
+    {
+      "path": "./packages/db"
+    },
+    {
+      "path": "./packages/clients"
+    },
+    {
+      "path": "./apps/api"
+    },
+    {
+      "path": "./apps/worker"
+    },
+    {
+      "path": "./packages/engine/test"
+    },
+    {
+      "path": "./test"
+    }
+  ]
 }
