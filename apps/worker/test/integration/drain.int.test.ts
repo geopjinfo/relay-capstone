@@ -112,35 +112,43 @@ describe('graceful drain on SIGTERM', { timeout: DRILL_TIMEOUT_MS }, () => {
     if (address === null || typeof address === 'string') throw new Error('no port');
     const world = `http://127.0.0.1:${String(address.port)}`;
 
-    const runId = await triggerNotifyRun();
-    const env = { MOCK_WORLD_URL: world, WORKER_DRAIN_MS: '500', HTTP_TIMEOUT_MS: '30000' };
-    const a = startProduct('worker-e', env);
-    await waitUntil(() => keys.length === 1);
-    expect(await a.stop()).toBe(0);
-    expect(await readJob(db.pool, runId)).toMatchObject({ state: 'ready', leaseOwner: null });
-    const open = await db.pool.query<{ status: string; idempotency_key: string }>(
-      'SELECT status, idempotency_key FROM steps WHERE run_id = $1',
-      [runId],
-    );
-    expect(open.rows).toEqual([{ status: 'dispatching', idempotency_key: `${runId}:1` }]);
-
-    const b = startProduct('worker-f', env);
-    await b.waitFor(isMsg('run checkpointed final', { run_id: runId }), 15_000);
-    expect(keys).toEqual([`${runId}:1`, `${runId}:1`]);
-    const run = await db.pool.query<{
-      status: string;
-      steps_executed: number;
-      reclaim_count: number;
-    }>('SELECT status, steps_executed, reclaim_count FROM runs WHERE id = $1', [runId]);
-    expect(run.rows[0]).toEqual({ status: 'succeeded', steps_executed: 1, reclaim_count: 0 });
-    first?.();
-    await new Promise<void>((r) =>
-      server.close(() => {
-        r();
-      }),
-    );
+    // Closed in finally, so a failed assertion doesn't leave the listener and held socket open.
+    try {
+      await drainMidCall(world, keys);
+    } finally {
+      first?.();
+      await new Promise<void>((r) =>
+        server.close(() => {
+          r();
+        }),
+      );
+    }
   });
 });
+
+async function drainMidCall(world: string, keys: readonly string[]): Promise<void> {
+  const runId = await triggerNotifyRun();
+  const env = { MOCK_WORLD_URL: world, WORKER_DRAIN_MS: '500', HTTP_TIMEOUT_MS: '30000' };
+  const a = startProduct('worker-e', env);
+  await waitUntil(() => keys.length === 1);
+  expect(await a.stop()).toBe(0);
+  expect(await readJob(db.pool, runId)).toMatchObject({ state: 'ready', leaseOwner: null });
+  const open = await db.pool.query<{ status: string; idempotency_key: string }>(
+    'SELECT status, idempotency_key FROM steps WHERE run_id = $1',
+    [runId],
+  );
+  expect(open.rows).toEqual([{ status: 'dispatching', idempotency_key: `${runId}:1` }]);
+
+  const b = startProduct('worker-f', env);
+  await b.waitFor(isMsg('run checkpointed final', { run_id: runId }), 15_000);
+  expect(keys).toEqual([`${runId}:1`, `${runId}:1`]);
+  const run = await db.pool.query<{
+    status: string;
+    steps_executed: number;
+    reclaim_count: number;
+  }>('SELECT status, steps_executed, reclaim_count FROM runs WHERE id = $1', [runId]);
+  expect(run.rows[0]).toEqual({ status: 'succeeded', steps_executed: 1, reclaim_count: 0 });
+}
 
 const PRODUCT_WORKER = '../../apps/worker/src/main.ts';
 
