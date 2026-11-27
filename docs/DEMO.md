@@ -3,7 +3,7 @@
 
 The scripted run of the problem statement's "Recommended Demo Flow", one scene per step, in the brief's order (scenes 1 to 8), followed by the manual failure drill that [EVALUATION_GUIDE.md section 3](../pack/docs/EVALUATION_GUIDE.md#3-manual-failure-drill) asks to be recorded in the video (scenes 9 to 12; the injection payloads and the step cap from that list are scenes 3 and 6). It's what the explainer video follows and what the v1.0 readiness checklist rehearses ([PLAYBOOK.md section 11](PLAYBOOK.md#v10-readiness-checklist)). Which REQ each scene proves is in [traceability.md section 4](traceability.md#demo-video-scenes-ps-recommended-demo-flow).
 
-**Status: dry run done on the mocks.** Every scene that runs on the pack mocks was run on 2026-11-27 against core `docker compose up` at commit `2df30f0`, and the output below is pasted from that run. Run ids, approval ids and timestamps change on every run. Four scenes need a real model (`AI_PROVIDER=direct`) and still have a `TODO`: no model was pinned for the dry run. The console isn't served by the api yet (T-API-09), so the console shots and the keyboard pass in a real browser wait for it.
+**Status: dry run done on the mocks.** Every scene that runs on the pack mocks was run on 2026-11-27 against core `docker compose up` at commit `2df30f0`, and the output below is pasted from that run. Run ids, approval ids and timestamps change on every run. Four scenes need a real model (`AI_PROVIDER=direct`) and still have a `TODO`: no model was pinned for the dry run. The api serves the console since T-API-09; the keyboard pass below was run against it. The runs list page waits for `GET /runs`, which isn't on main yet.
 
 ## Setup before recording
 
@@ -15,7 +15,7 @@ Scenes 2, 3, 8 and 9 need a real model (`AI_PROVIDER=direct`), as the problem st
    {"service":"relay-migrate","msg":"migrate done","applied":["0001_init","0002_runs_list_index"],"inserted":["wf_support_triage","wf_expense_approval","wf_slow_fulfillment","wf_runaway"],"existing":[]}
    ```
 3. `curl -X POST localhost:9210/admin/reset` so the ledger starts empty.
-4. Open the console at `http://localhost:8080/console/` (D-154; the api serves it once T-API-09 lands, and returns 404 there until then). Paste the demo token into the token prompt; it stays in that tab only.
+4. Open the console at `http://localhost:8080/console/` (D-154, D-136). Paste the demo token into the token prompt; it stays in that tab only.
 5. Read the webhook secrets from the seed file into shell variables, so they're never typed on screen:
    ```bash
    secret() { python3 -c "import json,sys; print(next(w['trigger']['secret'] for w in json.load(open('pack/data/seed_workflows.json'))['workflows'] if w['id']==sys.argv[1]))" "$1"; }
@@ -58,7 +58,7 @@ wf_slow_fulfillment published manual
 wf_support_triage published webhook
 ```
 
-`GET /workflows/wf_support_triage` shows the trigger as `{"type": "webhook", "secret": "[Redacted]"}`. Show the console's workflow list and the same detail page once the console is served.
+`GET /workflows/wf_support_triage` shows the trigger as `{"type": "webhook", "secret": "[Redacted]"}`. Show the console's workflow list and the same detail page.
 
 ### 2. AI branching on `pay_001`
 
@@ -255,11 +255,11 @@ The demo can't depend on a provider being up on recording day.
 
 ## Keyboard pass
 
-The console part of the demo is done once with the keyboard only before recording: tab to every action, approve and reject without a mouse, and check that focus is visible and never hidden (SAD 5.6). `apps/console/test/component/console-flow.test.tsx` walks the same path keyboard-only against a fake api on every test run; this pass is the check in a real browser. TODO(REQ-041): tick this at the rehearsal, once the api serves `/console/` (T-API-09).
+The console part of the demo is done once with the keyboard only before recording: tab to every action, approve and reject without a mouse, and check that focus is visible and never hidden (SAD 5.6). `apps/console/test/component/console-flow.test.tsx` walks the same path keyboard-only against a fake api on every test run; this pass is the check in a real browser. Run on 2026-11-27 in headless Chromium against the real api on compose at `100f798`, with two `wf_expense_approval` runs parked at `finance_gate`. Only the keyboard was used: Tab to the token field, type the token, Enter, Tab to the Approvals nav link, Enter, Tab to the first Approve, Enter, Tab to the next row's Reject, Space. The approved run ended `succeeded` and the rejected one `cancelled`, with no CSP violation and no console error. A real screen reader wasn't available, so the last box waits for the rehearsal.
 
-- [ ] Tab reaches the nav, every table link, the step buttons, approve, reject and cancel, in reading order.
-- [ ] Enter or Space works on each of them; after approve or reject, focus lands on the next pending row.
-- [ ] The focus ring is visible on every control and never sits under the header or a banner.
+- [x] Tab reaches the nav, every table link, approve and reject, in reading order (workflows page: Workflows, Runs, Approvals, Forget token, then each workflow and its runs link). Step buttons and cancel weren't walked: they sit on run detail, reached from the runs list.
+- [x] Enter approved and Space rejected. After the approve, focus landed on the next row's Approve; after the last reject, with no rows left, it went to the "Pending approvals" heading.
+- [x] Every focused control had a 3 px solid outline, and each sat below the header (lowest `top` 16 px, on the header's own Forget token button).
 - [ ] A screen reader announces the run status change on run detail (polite live region).
 
 ### Browser check of the built console (REQ-083, REQ-084)
@@ -281,7 +281,7 @@ What was covered:
 
 Not covered: error banners, the expired-token prompt and the real api.
 
-The script and its stub data are kept with the console lane's local backups, not in the repo, because they need the preinstalled Playwright, which the repo doesn't depend on (D-155). Repeat the pass against the real api once it serves `/console/` (T-API-09).
+The script and its stub data are kept with the console lane's local backups, not in the repo, because they need the preinstalled Playwright, which the repo doesn't depend on (D-155). The keyboard pass above repeats the CSP part against the real api.
 
 On every `pnpm test`, `apps/console/test/unit/styles.test.ts` checks `global.css` for these:
 
