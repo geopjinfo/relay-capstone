@@ -888,3 +888,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** the RUNBOOK metrics commands fetch `127.0.0.1:9464` (worker) and `127.0.0.1:9465` (api) inside the container instead of reading `WORKER_METRICS_PORT` and `API_METRICS_PORT` from the container env.
 - **Why:** compose doesn't set either variable, so the env lookup produced `127.0.0.1:undefined` and printed nothing when the command was run against the built stack; the processes listen on the schema defaults (SAD section 13).
 - **Trade-off:** someone who overrides a metrics port in compose has to change the command too.
+
+## D-212 Real-model demo scenes use a compose override kept outside the repo
+- **Date:** 2026-11-27
+- **Decision:** compose keeps the worker's `AI_*` values pinned to the mock LLM. DEMO.md has the demo run the real-model scenes with `docker compose -f compose.yaml -f <override>` from a file outside the repo, whose key comes from `RELAY_DIRECT_AI_KEY` in the shell.
+- **Why:** the dry run showed that `AI_PROVIDER=direct` in `.env` never reaches the worker, because compose sets the value itself. Reading it from `.env` instead would break core `docker compose up`: `.env.example` holds host URLs such as `localhost:9001`, which don't resolve inside a container, and rule 1 needs core compose offline on the mock. A separate variable name stops `.env`'s placeholder `AI_API_KEY` from filling the real key silently, since compose interpolates from `.env` too.
+- **Trade-off:** one extra file and flag on recording day.

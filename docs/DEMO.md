@@ -3,20 +3,31 @@
 
 The scripted run of the problem statement's "Recommended Demo Flow", one scene per step, in the brief's order (scenes 1 to 8), followed by the manual failure drill that [EVALUATION_GUIDE.md section 3](../pack/docs/EVALUATION_GUIDE.md#3-manual-failure-drill) asks to be recorded in the video (scenes 9 to 12; the injection payloads and the step cap from that list are scenes 3 and 6). It's what the explainer video follows and what the v1.0 readiness checklist rehearses ([PLAYBOOK.md section 11](PLAYBOOK.md#v10-readiness-checklist)). Which REQ each scene proves is in [traceability.md section 4](traceability.md#demo-video-scenes-ps-recommended-demo-flow).
 
-**Status: dry run done on the mocks.** Every scene that runs on the pack mocks was run on 2026-11-27 against core `docker compose up` at commit `2df30f0`, and the output below is pasted from that run. Run ids, approval ids and timestamps change on every run. Four scenes need a real model (`AI_PROVIDER=direct`) and still have a `TODO`: no model was pinned for the dry run. The api serves the console since T-API-09; the keyboard pass below was run against it. The runs list page waits for `GET /runs`, which isn't on main yet.
+**Status: dry run done on the mocks.** Every scene that runs on the pack mocks was run on 2026-11-27 against core `docker compose up` at commit `2df30f0`, and the output below is pasted from that run. Run ids, approval ids and timestamps change on every run. Four scenes need a real model (`AI_PROVIDER=direct`) and still have a `TODO`: no model was pinned for the dry run. The api serves the console since T-API-09; the keyboard pass below was run against it. `GET /runs` landed after the dry run; the runs page was re-checked against it.
 
 ## Setup before recording
 
 Scenes 2, 3, 8 and 9 need a real model (`AI_PROVIDER=direct`), as the problem statement says. The rest runs on the pack mocks alone.
 
-1. Fresh clone, `cp .env.example .env`, set `AI_PROVIDER=direct` with the pinned model id and key, and a strong `RELAY_DEMO_TOKEN` (`openssl rand -base64 32`). Then export it into the recording shell: `set -a; . ./.env; set +a`. Scene 1's `curl` and scene 7's `pnpm verify:smoke` read `$RELAY_DEMO_TOKEN`; unset, `verify:smoke` passes `--token` with no value and `smoke_test.py` exits with an argument error.
-2. `docker compose up -d --build --wait`. The one-shot `migrate` service applies the migrations and inserts the four seeds before the api and worker start. From built images to every service healthy took 13.2 s in the dry run. Its last log line (`docker compose logs migrate`):
+1. Fresh clone, `cp .env.example .env`, and set a strong `RELAY_DEMO_TOKEN` (`openssl rand -base64 32`). Then export it into the recording shell: `set -a; . ./.env; set +a`. Scene 1's `curl` and scene 7's `pnpm verify:smoke` read `$RELAY_DEMO_TOKEN`; unset, `verify:smoke` passes `--token` with no value and `smoke_test.py` exits with an argument error.
+2. Point the worker at the real model. Compose pins the worker's `AI_*` values to the mock LLM, so `.env` doesn't change them (D-212). Keep an override file outside the repo, for example `~/relay-direct.yaml`, with the pinned dated model id. The key comes from your shell, never from the file, under its own name: compose also reads `.env` for `${…}` values, and `.env` holds the mock's placeholder `AI_API_KEY`:
+   ```yaml
+   services:
+     worker:
+       environment:
+         AI_PROVIDER: direct
+         AI_BASE_URL: https://api.openai.com/v1   # or the provider's OpenAI-compatible base URL
+         AI_MODEL: <dated snapshot id>
+         AI_API_KEY: ${RELAY_DIRECT_AI_KEY:?export RELAY_DIRECT_AI_KEY first}
+   ```
+   Use it only for the real-model scenes: `docker compose -f compose.yaml -f ~/relay-direct.yaml up -d worker`, and `docker compose up -d worker` to go back to the mock.
+3. `docker compose up -d --build --wait`. The one-shot `migrate` service applies the migrations and inserts the four seeds before the api and worker start. From built images to every service healthy took 13.2 s in the dry run. Its last log line (`docker compose logs migrate`):
    ```text
    {"service":"relay-migrate","msg":"migrate done","applied":["0001_init","0002_runs_list_index"],"inserted":["wf_support_triage","wf_expense_approval","wf_slow_fulfillment","wf_runaway"],"existing":[]}
    ```
-3. `curl -X POST localhost:9210/admin/reset` so the ledger starts empty.
-4. Open the console at `http://localhost:8080/console/` (D-154, D-136). Paste the demo token into the token prompt; it stays in that tab only.
-5. Read the webhook secrets from the seed file into shell variables, so they're never typed on screen:
+4. `curl -X POST localhost:9210/admin/reset` so the ledger starts empty.
+5. Open the console at `http://localhost:8080/console/` (D-154, D-136). Paste the demo token into the token prompt; it stays in that tab only.
+6. Read the webhook secrets from the seed file into shell variables, so they're never typed on screen:
    ```bash
    secret() { python3 -c "import json,sys; print(next(w['trigger']['secret'] for w in json.load(open('pack/data/seed_workflows.json'))['workflows'] if w['id']==sys.argv[1]))" "$1"; }
    TRIAGE_SECRET=$(secret wf_support_triage); EXPENSE_SECRET=$(secret wf_expense_approval)
@@ -230,7 +241,7 @@ Replays absorbed is 0, as expected: the mock sends an injected 500 before it exe
 
 ### 12. Schema enforcement
 
-Shown on the mock LLM, which answers in prose and so fails the schema on both calls. That is EG's "fail one deliberately". With `AI_PROVIDER=mock` (the default, with the D-017 values `AI_MODEL=alpha-small` and a placeholder key), send `pay_001` as in scene 2.
+Shown on the mock LLM, which answers in prose and so fails the schema on both calls. That is EG's "fail one deliberately". With the worker on the mock (`docker compose up -d worker`, which restores the D-017 values `AI_MODEL=alpha-small` and a placeholder key), send `pay_001` as in scene 2.
 
 From the dry run: the run ended `failed` in 88 ms, 292 tokens used.
 
@@ -242,7 +253,7 @@ call 2: raw_text "[alpha:alpha-small] Regarding Your reply did not validate agai
         validation_errors ["reply is not JSON: Unexpected token 'a', \"[alpha:alph\"... is not valid JSON"], tokens {prompt: 147, completion: 27}
 ```
 
-Call 2's prompt is the repair message with call 1's errors appended (D-007). If the real model repairs a bad first reply during scenes 2 and 3, show that trace instead, because it is the "repaired on retry" case. Switch back to `AI_PROVIDER=direct` afterwards with `docker compose up -d worker`.
+Call 2's prompt is the repair message with call 1's errors appended (D-007). If the real model repairs a bad first reply during scenes 2 and 3, show that trace instead, because it is the "repaired on retry" case. Switch back to the real model afterwards with the override from setup step 2.
 
 ## Fallback when the real model fails
 
@@ -290,7 +301,7 @@ The same pass was run against the real api on 2026-11-27, after T-API-09 landed.
 - No target was under 24 px, and the focus ring was visible on every control.
 - An approve clicked under the policy went through.
 
-The one failure was the runs page: `GET /runs?workflowId=…` had no route yet, so the page showed the api's 404 in its error banner. Re-check that page once the run history route is served. TODO(REQ-030): tick this once the route is served.
+The one failure was the runs page: `GET /runs?workflowId=…` had no route yet, so the page showed the api's 404 in its error banner. After `GET /runs` landed, the runs page was loaded again against the real api: 6 rows, no error banner, no CSP violation and no console error.
 
 On every `pnpm test`, `apps/console/test/unit/styles.test.ts` checks `global.css` for these:
 
