@@ -104,4 +104,40 @@ describe('reclaim cap', () => {
     await db.pool.query('UPDATE runs SET reclaim_count = 9 WHERE id = $1', [runId]);
     expect(await leases.claim()).toMatchObject({ runId, reclaimed: true });
   });
+  it('REQ-072: a poison-released run past the cap is ended on a normal claim, not only on a reclaim', async () => {
+    const runId = await runAtCap('internal_error: boom');
+    // The poison path: the job was released ready and the release itself took the count past 10.
+    await db.pool.query(
+      `UPDATE jobs SET state = 'ready', lease_owner = NULL, lease_expires_at = NULL WHERE run_id = $1`,
+      [runId],
+    );
+    await db.pool.query('UPDATE runs SET reclaim_count = 11 WHERE id = $1', [runId]);
+    expect(await leases.claim()).toBeNull();
+    const after = await readFailed(runId);
+    expect(after.run).toMatchObject({ status: 'failed', reclaim_count: 11 });
+    expect(after.run?.error?.message).toMatch(/last error: internal_error: boom$/);
+  });
+
+  it('REQ-058: a capped run with no open step still ends failed with its job done', async () => {
+    const runId = await runAtCap(null);
+    await db.pool.query('DELETE FROM steps WHERE run_id = $1', [runId]);
+    expect(await leases.claim()).toBeNull();
+    const after = await readFailed(runId);
+    expect(after.run).toMatchObject({ status: 'failed', finished: true });
+    expect(after.step).toBeUndefined();
+    expect(after.job).toMatchObject({ state: 'done' });
+  });
+
+  it('REQ-072: a drain release hands the run back without wiping its last runner error', async () => {
+    const runId = await runAtCap('internal_error: boom');
+    await db.pool.query('UPDATE runs SET reclaim_count = 0 WHERE id = $1', [runId]);
+    const lease = await leases.claim();
+    if (lease?.runId !== runId) throw new Error('claimed the wrong run');
+    await leases.release(lease, 0);
+    const job = await db.pool.query<{ state: string; e: string | null }>(
+      'SELECT state, last_error AS e FROM jobs WHERE run_id = $1',
+      [runId],
+    );
+    expect(job.rows[0]).toEqual({ state: 'ready', e: 'internal_error: boom' });
+  });
 });

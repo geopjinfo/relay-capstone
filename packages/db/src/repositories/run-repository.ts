@@ -81,8 +81,9 @@ export interface RunRepository {
   /** Read right after the fence, so the flag can't change before commit (SAD 9b). */
   cancelRequested(lease: Lease): Promise<boolean>;
   /**
-   * The api's flag path (SAD 9h), after `jobs.lockForUpdate`. Keeps the first request time, so a
-   * second click changes nothing.
+   * The api's flag path (SAD 9h). Takes the job row lock itself first (a no-op if the caller
+   * already holds it), so the flag can't land between a worker's fence and its commit. Keeps the
+   * first request time, so a second click changes nothing.
    */
   requestCancel(runId: string): Promise<CancelRequestOutcome>;
 }
@@ -248,6 +249,13 @@ export function createRunRepository(db: Kysely<Database>): RunRepository {
     },
 
     async requestCancel(runId) {
+      // Jobs first (D-067): waits out a checkpoint in progress.
+      await db
+        .selectFrom('jobs')
+        .select('run_id')
+        .where('run_id', '=', runId)
+        .forUpdate()
+        .execute();
       const res = await db
         .updateTable('runs')
         .set({ cancel_requested_at: sql<Date>`coalesce(cancel_requested_at, now())` })
