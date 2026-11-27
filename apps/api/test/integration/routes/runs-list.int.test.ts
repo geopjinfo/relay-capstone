@@ -100,7 +100,8 @@ describe('run list', () => {
     ],
     [
       'an overlong but well-formed cursor',
-      `?cursor=${Buffer.from(JSON.stringify(['2026-11-27T10:00:00.000000Z', `run_${'a'.repeat(600)}`])).toString('base64url')}`,
+      // Padding keeps the pair valid, so only the length guard can refuse it.
+      `?cursor=${Buffer.from(`[${' '.repeat(600)}"2026-11-27T10:00:00.000000Z","run_a"]`).toString('base64url')}`,
     ],
     ['limit 0', '?limit=0'],
     ['limit over 200', '?limit=201'],
