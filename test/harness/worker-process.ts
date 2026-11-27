@@ -36,7 +36,8 @@ export function spawnWorker(
     ],
     {
       cwd: REPO_ROOT,
-      env: { PATH: process.env['PATH'] ?? '', ...env },
+      // A free metrics port unless the test sets one, so two workers can run side by side.
+      env: { PATH: process.env['PATH'] ?? '', WORKER_METRICS_PORT: '0', ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   );

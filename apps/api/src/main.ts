@@ -4,6 +4,8 @@ import { loadCatalog } from '@relay/engine';
 import { buildApi } from './app.js';
 import { ConfigError, loadApiConfigFromProcess, type ApiConfig } from './config.js';
 import { createLogger } from './observability/logger.js';
+import { createApiMetrics } from './observability/metrics.js';
+import { startMetricsServer } from './observability/metrics-server.js';
 import type { DrainState } from './services/readiness-service.js';
 import { createShutdown } from './shutdown.js';
 import { wireApi } from './wiring.js';
@@ -33,14 +35,19 @@ const pool = createPool(config.database, {
 });
 const db = createDb(pool);
 const state: DrainState = { draining: false };
-const app = buildApi(config, wireApi({ db, catalog, logger, state }));
+const metrics = createApiMetrics({
+  pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
+});
+const app = buildApi(config, { ...wireApi({ db, catalog, logger, state, metrics }), metrics });
+// Its own listener, before the api's, so a port clash fails the start (SAD 11).
+const metricsServer = await startMetricsServer(metrics.registry, config.metrics, logger);
 
 const shutdown = createShutdown({
   state,
   drainMs: config.http.drainMs,
   logger,
   closeServer: () => app.close(),
-  closeResources: [() => db.destroy()],
+  closeResources: [() => db.destroy(), () => metricsServer.close()],
   exit: (code) => process.exit(code),
 });
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {

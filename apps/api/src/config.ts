@@ -22,6 +22,8 @@ export const API_ENV_SCHEMA = z
     RELAY_API_HOST: z.string().min(1).default('127.0.0.1'),
     RELAY_API_PORT: int(1, 65_535).default(8_080),
     API_METRICS_PORT: int(1, 65_535).default(9_465),
+    // Loopback unless compose sets 0.0.0.0 inside its network; the port is never published.
+    METRICS_HOST: z.string().min(1).default('127.0.0.1'),
     API_DRAIN_MS: int().default(8_000),
     RELAY_DEMO_TOKEN: z.string().min(1),
     NL_COMPILER_ENABLED: bool.default(false),
@@ -57,7 +59,7 @@ export interface ApiConfig {
   readonly log: { readonly level: LogLevel };
   readonly database: DatabasePoolConfig;
   readonly http: { readonly host: string; readonly port: number; readonly drainMs: number };
-  readonly metricsPort: number;
+  readonly metrics: { readonly host: string; readonly port: number };
   readonly auth: { readonly relayDemoToken: string };
   readonly nlCompilerEnabled: boolean;
 }
@@ -94,7 +96,7 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
       lockTimeoutMs: e.DATABASE_LOCK_TIMEOUT_MS,
     },
     http: { host: e.RELAY_API_HOST, port: e.RELAY_API_PORT, drainMs: e.API_DRAIN_MS },
-    metricsPort: e.API_METRICS_PORT,
+    metrics: { host: e.METRICS_HOST, port: e.API_METRICS_PORT },
     auth: { relayDemoToken: e.RELAY_DEMO_TOKEN },
     nlCompilerEnabled: e.NL_COMPILER_ENABLED,
   });

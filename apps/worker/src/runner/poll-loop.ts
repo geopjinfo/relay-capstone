@@ -7,7 +7,9 @@ import {
   type Lease,
   type RetryPolicy,
 } from '@relay/engine';
+import { withLogFields } from '../observability/log-context.js';
 import type { Logger } from '../observability/logger.js';
+import type { WorkerMetrics } from '../observability/metrics.js';
 import type { LeaseService } from '../services/lease-service.js';
 import { startHeartbeat } from './heartbeat.js';
 import type { RunHandler } from './run-handler.js';
@@ -27,6 +29,7 @@ export interface PollLoopDeps {
   readonly logger: Logger;
   /** A number in [0, 1) for the poison-release jitter; injectable for tests. */
   readonly random?: () => number;
+  readonly metrics?: Pick<WorkerMetrics, 'runnerError'>;
 }
 
 export interface PollLoop {
@@ -90,7 +93,10 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
     let poison: { readonly err: unknown } | null = null;
     let lost = false;
     try {
-      await runHandler(lease, { signal: controller.signal, log, exclusive: heartbeat.exclusive });
+      // Lines from code that only has the root logger (the pool, the unit of work) get run_id too.
+      await withLogFields({ run_id: lease.runId }, () =>
+        runHandler(lease, { signal: controller.signal, log, exclusive: heartbeat.exclusive }),
+      );
     } catch (err) {
       if (err instanceof LeaseLostError) {
         lost = true;
@@ -103,6 +109,7 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
         log.error({ err }, 'checkpoint failed on a database error');
       } else {
         poison = { err };
+        deps.metrics?.runnerError();
       }
     } finally {
       controller.abort();

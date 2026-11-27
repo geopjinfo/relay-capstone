@@ -1,6 +1,7 @@
 import { retryPolicy, type RetryPolicy } from '@relay/engine';
 import type { WorkerConfig } from './config.js';
 import type { Logger } from './observability/logger.js';
+import type { WorkerMetrics } from './observability/metrics.js';
 import { startPollLoop } from './runner/poll-loop.js';
 import type { RunHandler } from './runner/run-handler.js';
 import type { LeaseService } from './services/lease-service.js';
@@ -11,6 +12,7 @@ export interface WorkerDeps {
   readonly logger: Logger;
   /** The step service's policy, so a poison release backs off with the same numbers (D-071). */
   readonly retry: RetryPolicy;
+  readonly metrics?: WorkerMetrics;
 }
 
 export interface RunningWorker {
