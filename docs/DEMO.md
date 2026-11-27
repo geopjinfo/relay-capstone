@@ -169,7 +169,16 @@ What was covered:
 
 Not covered: error banners, the expired-token prompt and the real api.
 
-The script and its stub data are kept with the console lane's local backups, not in the repo, because they need the preinstalled Playwright, which the repo doesn't depend on (D-155). Repeat the pass against the real api once it serves `/console/` (T-API-09).
+The script and its stub data are kept with the console lane's local backups, not in the repo, because they need the preinstalled Playwright, which the repo doesn't depend on (D-155).
+
+The same pass was run against the real api on 2026-11-27, after T-API-09 landed. The api served the build under `/console/` with the policy header. It used a migrated and seeded database and a running worker, with three `wf_expense_approval` runs triggered with the `pay_101` body shape. Results:
+
+- There were no `securitypolicyviolation` events.
+- axe found no violations on the token page, workflows, workflow detail, run detail (a waiting run and a failed run, step 1 opened) or approvals.
+- No target was under 24 px, and the focus ring was visible on every control.
+- An approve clicked under the policy went through.
+
+The one failure was the runs page: `GET /runs?workflowId=…` had no route yet, so the page showed the api's 404 in its error banner. Re-check that page once the run history route is served. TODO(REQ-030): tick this once the route is served.
 
 On every `pnpm test`, `apps/console/test/unit/styles.test.ts` checks `global.css` for these:
 
