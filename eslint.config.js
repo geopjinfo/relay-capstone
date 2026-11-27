@@ -19,7 +19,7 @@ const PROCESS_ENV = [
     message: 'Read env only in an app config.ts, through its Zod schema.',
   },
   {
-    selector: "VariableDeclarator[init.name='process'] > ObjectPattern",
+    selector: "VariableDeclarator[init.name='process'] > ObjectPattern > Property[key.name='env']",
     message: 'Read env only in an app config.ts, through its Zod schema.',
   },
 ];
@@ -191,7 +191,11 @@ function boundaryBlocks() {
     },
     // Only an app's config.ts reads env; a package never does.
     { files: ['apps/*/src/config.ts'], rules: syntax() },
-    { files: ['apps/console/src/**/*.{ts,tsx}'], rules: syntax(...PROCESS_ENV, ...INNER_HTML) },
+    // The console may lazy-load routes; its import ban covers the bundler's static graph.
+    {
+      files: ['apps/console/src/**/*.{ts,tsx}'],
+      rules: { 'no-restricted-syntax': ['error', SQL_RAW, ...PROCESS_ENV, ...INNER_HTML] },
+    },
   ];
   for (const [dir, row] of Object.entries(ROWS)) {
     blocks.push({
