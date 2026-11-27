@@ -63,6 +63,18 @@ describe('console shell', () => {
     expect(window.sessionStorage.getItem('relay.token')).toBeNull();
   });
 
+  it('REQ-038: losing the token empties the query cache', async () => {
+    window.sessionStorage.setItem('relay.token', 't');
+    const user = userEvent.setup();
+    const queryClient = createQueryClient();
+    const tokens = createTokenStore(window.sessionStorage);
+    const client = createApiClient({ fetch: fakeFetch({}).fetch, tokens });
+    render(<App services={{ client, tokens }} queryClient={queryClient} />);
+    queryClient.setQueryData(['workflows'], []);
+    await user.click(screen.getByRole('button', { name: 'Forget token' }));
+    expect(queryClient.getQueryCache().getAll()).toEqual([]);
+  });
+
   it('REQ-023: hash changes switch the page', async () => {
     window.sessionStorage.setItem('relay.token', 't');
     renderApp();
