@@ -330,7 +330,7 @@ describe('approval repository', () => {
     expect(await read(4, [])).toBeNull();
   });
 
-  it('REQ-016: the api list joins the workflow id, filters by status and is newest first', async () => {
+  it('REQ-016: the api list joins the workflow id, filters by status, pending oldest first', async () => {
     const first = await pause(await claimedRun(), 1);
     const second = await pause(await claimedRun(), 1);
     const list = await uow.transaction(async (r) => ({
@@ -338,7 +338,7 @@ describe('approval repository', () => {
       v: await r.approvals.list('pending'),
     }));
     const ids = list.v.map((a) => a.id);
-    expect(ids.indexOf(second.approvalId)).toBeLessThan(ids.indexOf(first.approvalId));
+    expect(ids.indexOf(first.approvalId)).toBeLessThan(ids.indexOf(second.approvalId));
     expect(list.v.every((a) => a.status === 'pending' && a.workflowId === wf)).toBe(true);
     const closed = await uow.transaction(async (r) => ({
       ok: true,
@@ -389,5 +389,18 @@ describe('approval repository', () => {
     expect((await end()).v).toBe(true);
     expect(await readRun(db.pool, lease.runId)).toMatchObject({ status: 'cancelled' });
     expect((await end()).v).toBe(false);
+  });
+
+  it('REQ-020: hasOpenDispatching and makeDueNow see only what the cancel flag path needs', async () => {
+    const lease = await claimedRun();
+    const read = <T>(fn: (r: Repositories) => Promise<T>) =>
+      uow.transaction(async (r) => ({ ok: true, v: await fn(r) })).then((x) => x.v);
+    expect(await read((r) => r.steps.hasOpenDispatching(lease.runId))).toBe(false);
+    // Leased: not ready, so it can't be made due.
+    expect(await read((r) => r.jobs.makeDueNow(lease.runId))).toBe(false);
+    await pause(lease, 1);
+    // Parked, with a waiting row: neither applies.
+    expect(await read((r) => r.steps.hasOpenDispatching(lease.runId))).toBe(false);
+    expect(await read((r) => r.jobs.makeDueNow(lease.runId))).toBe(false);
   });
 });

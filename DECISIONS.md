@@ -495,6 +495,17 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** REQ-014 says tokens spent on a failed or repaired call still count. REQ-051 needs `replayed: true` per attempt in the trace. A retry rewrites the same row and its `error`, so without appending, the trace would lose every attempt but the last. Adding per attempt, never the row's total, means a retry never double-counts the run total.
 - **Trade-off:** `attempts` grows by one record per call, or two per `ai` attempt with a repair. The cap is `HTTP_MAX_RETRIES + 1` attempts per step, so the row stays small.
 
+## D-190 Mock world drills: one e2e file, a shared composition root, a crash worker chosen on its command line
+- **Date:** 2026-11-27
+- **Decision:**
+  - The delay kill (REQ-009), the crash-after-call drill for N = 1, 2, 3 (REQ-086) and the two-worker 20-run test (REQ-104) live in one file, `test/e2e/mock-world-drills.e2e.test.ts`, run in order against one mock world process. `wf_slow_fulfillment` hardcodes `http://localhost:9210/shipments`, so only one mock world can serve it at a time, and Vitest runs files in parallel. The pack's workflow stays unchanged.
+  - `apps/worker/src/compose.ts` builds the worker's object graph once (`composeWorker`). `main.ts` is config, `composeWorker`, signals. Its one option, `wrapClient`, is used only by `test/harness/crash-after-call-worker.ts`, which takes N as its first argument. No env var or config value selects the crash behaviour (REQ-086, SAD 13).
+  - The crash worker writes its "crashing after call" line with a blocking `writeSync` before `SIGKILL`. pino's default stdout stream writes asynchronously, so a pino line written just before the kill can be lost, and the drill then waits on a line that never comes.
+  - The port is the lock between runs on one machine: `startMockWorld` starts python and owns the world only once its own child prints the banner `mock_world.py` prints after binding; on `Address already in use` it retries each second for up to 5 minutes. Bind is atomic and a dead run leaves no lock file behind. A health check alone can't prove ownership, since another run's server answers it too.
+  - Each drill resets the mock world and marks earlier jobs done, since the crash worker counts every call it makes and `duplication_check.py` groups by action and payload.
+- **Why:** the drills must use the pack's own workflow and the product worker, not a copy. A shared composition root means the crash drill differs from production only in the wrapped client.
+- **Trade-off:** the file takes about two minutes and runs serially. Moving the shipment URL to a template would let drills run on any port, but it would change the pack's seed.
+
 ## D-090 Wire contract: snake_case schemas in `packages/contract`, mirrored from the engine
 - **Date:** 2026-11-27
 - **Decision:**
@@ -557,14 +568,14 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 ## D-130 Approval routes on the api
 - **Date:** 2026-11-27
 - **Decision:**
-  - `GET /approvals` (optional `?status=`, an unknown value is 400) lists approvals newest first, each with its run's `workflow_id` from one join, capped at 200 rows. `POST /approvals/{id}/approve` and `/reject` take no body (empty or `{}`; anything else is 400) and answer 200 with the approval and `run_status`. All three sit behind the Bearer token.
+  - `GET /approvals` (optional `?status=`, an unknown value is 400) lists approvals, each with its run's `workflow_id` from one join, capped at 200 rows: `pending` oldest first, so no waiting approval drops off the end, and other statuses newest first. `POST /approvals/{id}/approve` and `/reject` take no body (empty or `{}`; anything else is 400) and answer 200 with the approval and `run_status`. All three sit behind the Bearer token.
   - A decision is one transaction in SAD 9d order:
     1. Read the approval's run id (404 when there is none).
     2. `jobs.lockForUpdate` (jobs first, D-067).
     3. The conditional `decidePending` (zero rows: 409 `approval_already_decided`, or 404 when the id vanished).
     4. Approve: the parked job goes `ready` with `lease_version + 1`, and the run stays `waiting_approval` until a worker's claim moves it to `running`, so `run_status` says `waiting_approval`.
     5. Reject: the job goes `done`, the gate step and any other `waiting` or `retry_wait` row go `cancelled`, and the run goes `cancelled` with `error {code: 'approval_rejected', node_id}`, in that order. This closes the SAD section 17 row "Who ends a rejected run".
-  - A pending approval whose job isn't parked is a broken invariant, since the pause and cancel each change both in one transaction. The service throws, so the decision rolls back and is logged as a 500, and nothing is half-decided.
+  - A pending approval whose job isn't parked is a broken invariant, since the pause and cancel each change both in one transaction. The check runs after the conditional update, so a second click on an already approved (now `ready`) job still gets 409. Reject never ends a `ready` job, which could hold an open `dispatching` row. The service throws, so the decision rolls back and is logged as a 500, and nothing is half-decided.
   - `decided_by` is the constant `demo-approver` while there is one demo token (AC section 4: the field must exist). A body can't set it.
   - New api-only repository methods, additive, agreed with the db/worker thread: `ApprovalRepository.list`, `StepRepository.cancelUnleasedWaits` and `RunRepository.cancelUnleased`. `cancelUnleasedWaits` never touches a `dispatching` row, because only a re-send may close one (SAD 9h); T-API-06's cancel reuses it.
 - **Why:** AC section 4 and REQ-016 and REQ-056. Ending a rejected run in the api means no worker has to wake for a run that will never execute again, and the lock order matches the worker's checkpoint, so a cancel and a decision queue on one row instead of deadlocking. The 200-row cap keeps the plain list the contract shows while bounding a list with no status filter (SAD section 17 "List bounds").

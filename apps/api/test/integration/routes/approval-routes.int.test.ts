@@ -94,8 +94,17 @@ describe('approvals', () => {
 
   it('REQ-016, REQ-056: reject ends the run cancelled with approval_rejected, the gate step cancelled and the job done', async () => {
     const { runId, approvalId } = await pausedRun();
-    const res = await decide(approvalId, 'reject', '');
+    const before = await state(runId);
+    const res = await decide(approvalId, 'reject', '{}');
     expect(res.statusCode).toBe(200);
+    const stored = await h.db
+      .selectFrom('approvals')
+      .select(['status', 'decided_by', 'decided_at'])
+      .where('id', '=', approvalId)
+      .executeTakeFirstOrThrow();
+    expect(stored).toMatchObject({ status: 'rejected', decided_by: 'demo-approver' });
+    expect(stored.decided_at).not.toBeNull();
+    expect(Number((await state(runId)).lease_version)).toBe(Number(before.lease_version) + 1);
     const body = DecisionResponse.parse(JSON.parse(res.body));
     expect(body).toMatchObject({ status: 'rejected', run_status: 'cancelled' });
     const after = await state(runId);
@@ -129,6 +138,22 @@ describe('approvals', () => {
     ]);
     const codes = results.map((r) => r.statusCode).sort();
     expect(codes).toEqual([200, 409, 409]);
+    // The stored rows agree with the one winner.
+    const winner = DecisionResponse.parse(
+      JSON.parse(results.find((r) => r.statusCode === 200)?.body ?? ''),
+    );
+    const row = await h.db
+      .selectFrom('approvals')
+      .select('status')
+      .where('id', '=', approvalId)
+      .executeTakeFirstOrThrow();
+    expect(row.status).toBe(winner.status);
+    const after = await state(winner.run_id);
+    if (winner.status === 'approved') {
+      expect(after).toMatchObject({ status: 'waiting_approval', state: 'ready' });
+    } else {
+      expect(after).toMatchObject({ status: 'cancelled', state: 'done' });
+    }
   });
 
   it('REQ-024: an unknown approval is 404 on both verbs', async () => {
@@ -176,5 +201,31 @@ describe('approvals', () => {
       headers: AUTH,
     });
     expect(bad.statusCode).toBe(400);
+  });
+
+  it('REQ-071: a non-JSON body is 415 and decides nothing', async () => {
+    const { approvalId } = await pausedRun();
+    const res = await h.app.inject({
+      method: 'POST',
+      url: `/approvals/${approvalId}/approve`,
+      headers: { ...AUTH, 'content-type': 'text/plain' },
+      payload: 'yes',
+    });
+    expect(res.statusCode).toBe(415);
+    expect((await listPending()).some((a) => a.id === approvalId)).toBe(true);
+  });
+
+  it('REQ-056: a pending approval whose job is not parked is refused whole, either verb', async () => {
+    for (const verb of ['approve', 'reject'] as const) {
+      const { runId, approvalId } = await pausedRun();
+      // A broken invariant: the job was released while its approval stayed pending.
+      await h.db.updateTable('jobs').set({ state: 'ready' }).where('run_id', '=', runId).execute();
+      const res = await decide(approvalId, verb);
+      expect(res.statusCode).toBe(500);
+      expect(errorOf(res.body)).toEqual({ code: 'internal_error', message: 'Internal error' });
+      // Rolled back: still pending, the run untouched, the job as it was.
+      expect((await listPending()).some((a) => a.id === approvalId)).toBe(true);
+      expect(await state(runId)).toMatchObject({ status: 'waiting_approval', state: 'ready' });
+    }
   });
 });

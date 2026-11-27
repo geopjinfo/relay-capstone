@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApprovalList, CancelResponse, ErrorBody, TriggerResponse } from '@relay/contract';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
@@ -132,11 +134,62 @@ describe('cancel', () => {
     expect(again.cancel_requested_at).toBe(body.cancel_requested_at);
   });
 
+  it('REQ-043: a leased run whose lease has expired is still the 202 flag path', async () => {
+    const runId = await queuedRun();
+    await w().claim(runId);
+    await h.db
+      .updateTable('jobs')
+      .set({ lease_expires_at: sql<Date>`now() - interval '1 minute'` })
+      .where('run_id', '=', runId)
+      .execute();
+    const res = await cancel(runId);
+    expect(res.statusCode).toBe(202);
+    expect((await rows(runId)).run).toMatchObject({ status: 'running', state: 'leased' });
+  });
+
+  it('D-067: a cancel arriving mid-claim waits for the claim to commit, then takes the flag path', async () => {
+    const runId = await queuedRun();
+    let pending: ReturnType<typeof cancel> | undefined;
+    await h.db.transaction().execute(async (trx) => {
+      // A claim in progress: the job row is locked and about to become leased.
+      await trx
+        .selectFrom('jobs')
+        .select('run_id')
+        .where('run_id', '=', runId)
+        .forUpdate()
+        .execute();
+      await trx
+        .updateTable('jobs')
+        .set({
+          state: 'leased',
+          lease_owner: 'w-race',
+          lease_expires_at: sql<Date>`now() + interval '30 seconds'`,
+        })
+        .where('run_id', '=', runId)
+        .execute();
+      await trx.updateTable('runs').set({ status: 'running' }).where('id', '=', runId).execute();
+      pending = cancel(runId);
+      // Give the cancel time to reach the lock; it must wait, not skip or fail.
+      await sleep(300);
+    });
+    const res = await pending;
+    expect(res?.statusCode).toBe(202);
+    expect((await rows(runId)).run).toMatchObject({ status: 'running', state: 'leased' });
+  });
+
   it('REQ-020: a released run with an open dispatching row takes the flag path and is due now', async () => {
     const runId = await queuedRun();
     await w().releasedDispatching(await w().claim(runId), 60_000);
     const res = await cancel(runId);
     expect(res.statusCode).toBe(202);
+    const body = CancelResponse.parse(JSON.parse(res.body));
+    expect(body).toMatchObject({ run_id: runId, status: 'running' });
+    expect(body.cancel_requested_at).not.toBeNull();
+    const again = await cancel(runId);
+    expect(again.statusCode).toBe(202);
+    expect(CancelResponse.parse(JSON.parse(again.body)).cancel_requested_at).toBe(
+      body.cancel_requested_at,
+    );
     const { run, steps } = await rows(runId);
     expect(run).toMatchObject({ status: 'running', state: 'ready' });
     expect(run.cancel_requested_at).not.toBeNull();
