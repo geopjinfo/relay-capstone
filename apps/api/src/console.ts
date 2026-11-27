@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { relative, sep } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import type { FastifyError } from 'fastify';
 import type { RelayFastify } from './app.js';
@@ -63,7 +64,9 @@ export function registerConsole(app: RelayFastify, dir: string, log: Logger): vo
         // Only Vite's fingerprinted assets are immutable; index.html and public/ files are not.
         void res.header(
           'cache-control',
-          /[\\/]assets[\\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache',
+          relative(dir, path).startsWith(`assets${sep}`)
+            ? 'public, max-age=31536000, immutable'
+            : 'no-cache',
         );
       },
       schemaHide: true,
