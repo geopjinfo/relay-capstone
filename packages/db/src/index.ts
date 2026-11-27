@@ -18,5 +18,14 @@ export {
   type JobRepository,
 } from './repositories/job-repository.js';
 export { createRepositories, type Repositories } from './repositories/repositories.js';
+export {
+  createWorkflowRepository,
+  type CreateOutcome,
+  type PublishOutcome,
+  type UpdateOutcome,
+  type WorkflowRecord,
+  type WorkflowRepository,
+  type WorkflowStatus,
+} from './repositories/workflow-repository.js';
 export { migrate, MIGRATIONS_DIR, type MigrateOptions } from './migrate.js';
 export type { Database } from './schema/tables.js';
