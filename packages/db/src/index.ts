@@ -15,12 +15,24 @@ export {
 } from './datasource/unit-of-work.js';
 export { RepositoryError, sqlState, type RepositoryErrorCode } from './errors.js';
 export {
+  createApprovalRepository,
+  type Approval,
+  type ApprovalRepository,
+  type ApprovalStatus,
+  type DecideOutcome,
+  type Decision,
+  type GateApproval,
+  type NewApproval,
+} from './repositories/approval-repository.js';
+export {
   createJobRepository,
   type ClaimOutcome,
   type JobRepository,
+  type LockedJob,
 } from './repositories/job-repository.js';
 export { createRepositories, type Repositories } from './repositories/repositories.js';
 export {
+  type CancelRequestOutcome,
   createRunRepository,
   type CreateRunOutcome,
   type NewRun,

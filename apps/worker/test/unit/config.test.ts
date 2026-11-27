@@ -21,7 +21,7 @@ function errorFor(env: Record<string, string>): ConfigError {
 describe('worker config', () => {
   it('REQ-070: fills the SAD section 13 defaults, with the D-025 lease numbers', () => {
     const c = loadWorkerConfig({ ...BASE, WORKER_ID: 'w1' });
-    expect(c.lease).toEqual({ owner: 'w1', leaseMs: 20_000, heartbeatMs: 5_000 });
+    expect(c.lease).toEqual({ owner: 'w1', leaseMs: 20_000, heartbeatMs: 5_000, maxReclaims: 10 });
     expect(c.runner).toEqual({ pollMs: 500, concurrency: 1, drainMs: 30_000 });
     expect(c.database).toMatchObject({
       max: 10,
@@ -36,7 +36,7 @@ describe('worker config', () => {
       retryBaseMs: 2_000,
       retryCapMs: 30_000,
     });
-    expect(c.maxReclaims).toBe(10);
+    expect(c.lease.maxReclaims).toBe(10);
     expect(Object.isFrozen(c)).toBe(true);
   });
 
