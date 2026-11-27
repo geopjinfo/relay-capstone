@@ -42,17 +42,23 @@ Cut order if scope must shrink, first cut first: the MCP server (D-043), then Pr
 
 ### Commands that work today
 
-`package.json` only defines a few scripts so far. The rest (`pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:unit`, `pnpm test:int`, `pnpm test:e2e`, `pnpm build`, `pnpm run setup`) are planned. They land with the workspace scaffolding, which is waiting on dependency approval.
+`pnpm run setup` and `pnpm dev` are still planned; they land with the api and worker.
 
 | Works now | Does |
 |---|---|
+| `pnpm lint` | ESLint with the type-safety rules (REQ-068), then a Prettier check |
+| `pnpm format` | Prettier, writing changes |
+| `pnpm typecheck` | `tsc -b` over the root solution `tsconfig.json` |
+| `pnpm build` | `tsc -b` |
+| `pnpm test`, `pnpm test:unit`, `pnpm test:int`, `pnpm test:e2e` | Vitest: every level, or one level across all workspaces (projects are named `<workspace>:<level>`) |
+| `pnpm test:graded` | Every test except the add-on ones; the exclude list is `ADDON_TESTS` in `vitest.config.ts` |
 | `bash scripts/hygiene-check.sh` (or `pnpm hygiene`) | Blocks tool files, build output and likely secrets in staged files |
 | `pnpm req:coverage` | Lists Must Have REQs that no test names (all of them, for now) |
 | `pnpm verify:pack` | Checks the provided pack is intact |
 | `pnpm verify:smoke`, `pnpm verify:dup` | Provided smoke test and duplication check. No, until the api and worker run |
 | `pnpm mock:world`, `pnpm mock:llm` | Start the mock world (9210) and mock LLM (9001) without compose |
 
-Until the scaffolding lands, the test gate for a change is: hygiene check, `pnpm req:coverage`, `pnpm verify:pack`, and reading your diff.
+The test gate for a change is `pnpm ci:local`, plus reading your diff.
 
 ## 2. Task lifecycle
 

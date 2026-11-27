@@ -51,10 +51,11 @@ Single source for stack, commands, paths and owners. Other docs link here instea
 |---|---|---|
 | Setup | `pnpm run setup` (install, compose up, migrate, seed). Not `pnpm setup`, which is a built-in pnpm command | planned |
 | Dev | `pnpm dev` | planned |
-| Test (all) | `pnpm test` | planned |
-| Unit / integration / e2e | `pnpm test:unit`, `pnpm test:int`, `pnpm test:e2e` | planned |
-| Lint, typecheck | `pnpm lint`, `pnpm typecheck` | planned |
-| Build | `pnpm build` | planned |
+| Test (all) | `pnpm test` | yes |
+| Unit / integration / e2e | `pnpm test:unit`, `pnpm test:int`, `pnpm test:e2e` | yes |
+| Graded suite (no add-on tests) | `pnpm test:graded` | yes |
+| Lint, format, typecheck | `pnpm lint`, `pnpm format`, `pnpm typecheck` | yes |
+| Build | `pnpm build` | yes |
 | Hygiene gate | `scripts/hygiene-check.sh` (`pnpm hygiene`) | yes |
 | REQ coverage | `pnpm req:coverage` | yes |
 | Pack check | `pnpm verify:pack` | yes |

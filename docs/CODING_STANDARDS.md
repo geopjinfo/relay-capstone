@@ -266,7 +266,7 @@ CI already runs `pnpm lint`, so once the config lands these rules fail the build
 
 Rules for third-party packages, as opposed to imports between our own layers. The process (ask George first) is in [PLAYBOOK.md section 11](PLAYBOOK.md#11-dependencies-ci-versions-and-tags); the planned policy is in [SAD.md 13.1.7](architecture/SAD.md#1317-security-practices).
 
-- Exact versions only, no `^` or `~`, in the package.json of the workspace that uses the package. Proposal: `save-exact=true` in an `.npmrc` so `pnpm add` does this by default.
+- Exact versions only, no `^` or `~`, in the package.json of the workspace that uses the package. The root `.npmrc` sets `save-exact=true`, so `pnpm add` does this by default.
 - A new dependency needs George's OK before it's installed, because every package is code that runs with the api's or the worker's access to the database and secrets, and it's hard to take out once code depends on it. Ask with: what it's for, why Node 22 or an existing package doesn't cover it, its size and maintenance, and whether it runs an install script.
 - `pnpm-lock.yaml` is committed and installs use `--frozen-lockfile` in CI. A PR that changes the lockfile without a package.json change is a finding.
 - Dev-only tools go in `devDependencies`, so `pnpm deploy --prod` leaves them out of images.
@@ -477,8 +477,8 @@ Beyond the table (design in [SAD.md section 13, test strategy](architecture/SAD.
 - TODOs carry a reason and a REQ or D id: `// TODO(REQ-103): enforce wall-clock cap once limits land`.
 - No banners, ASCII art or divider comments. No commented-out code.
 - TSDoc only on a package's public exports, one or two lines.
-- Formatting: Prettier (requested) over [.editorconfig](../.editorconfig): UTF-8, LF, 2-space indent, final newline. The `.prettierrc` isn't written yet; proposal: `singleQuote: true`, `printWidth: 100`, matching the samples here. No formatting rules in ESLint.
-- `pnpm lint` and `pnpm typecheck` (planned) must pass with zero warnings. Don't disable a rule inline without a comment saying why.
+- Formatting: Prettier (requested) over [.editorconfig](../.editorconfig): UTF-8, LF, 2-space indent, final newline. `.prettierrc.json` sets `singleQuote: true` (double quotes kept in YAML) and `printWidth: 100`, matching the samples here. No formatting rules in ESLint.
+- `pnpm lint` and `pnpm typecheck` must pass with zero warnings. Don't disable a rule inline without a comment saying why.
 
 ## 15. Examples (illustrative, not real files)
 
