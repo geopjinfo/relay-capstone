@@ -1,8 +1,10 @@
 // The worker's entrypoint: config, then the object graph from compose.ts, then signals.
 import { composeWorker } from './compose.js';
 import { ConfigError, loadWorkerConfigFromProcess, type WorkerConfig } from './config.js';
+import { createLogger } from './observability/logger.js';
 import { startMetricsServer } from './observability/metrics-server.js';
 import { startTracing } from './observability/tracing.js';
+import { FORWARDER_IDLE_MS, startLoopbackForwarder } from './runner/loopback-forwarder.js';
 import { onShutdownSignals } from './runner/shutdown.js';
 
 function loadConfig(): WorkerConfig {
@@ -19,6 +21,34 @@ function loadConfig(): WorkerConfig {
 }
 
 const config = loadConfig();
+
+// The seeds hard-code http://localhost:9210 (pack/data/seed_workflows.json).
+const SEED_LOOPBACK_PORT = 9210;
+// Before composeWorker starts claiming, so a seed's first localhost call finds the pipe (D-016).
+if (config.loopbackTarget !== null) {
+  const target = config.loopbackTarget;
+  const log = createLogger(config.log).child({ component: 'loopback-forwarder' });
+  const forwarder = await startLoopbackForwarder(SEED_LOOPBACK_PORT, target, {
+    idleMs: Math.max(FORWARDER_IDLE_MS, config.mockWorld.timeoutMs * 2),
+    onConnectionError: (err, side) => {
+      log.warn({ err, side, target }, 'loopback forwarder connection failed');
+    },
+  }).catch((err: unknown) => {
+    log.fatal({ err }, 'loopback forwarder did not start');
+    process.exit(1);
+  });
+  // An accept error (EMFILE) is transient; the server keeps listening, so log and carry on.
+  forwarder.on('error', (err) => {
+    log.error({ err }, 'loopback forwarder accept failed');
+  });
+  // If the listener itself goes away the worker exits, so a dead pipe is visible.
+  forwarder.on('close', () => {
+    log.fatal('loopback forwarder closed');
+    process.exit(1);
+  });
+  forwarder.unref();
+  log.info({ target }, 'loopback forwarder on 127.0.0.1:9210');
+}
 // Off by default; on, the SDK loads here, before compose builds anything that is traced (SAD 12).
 const tracing = startTracing({ ...config.otel, serviceName: 'relay-worker' });
 const { logger, shutdown, metrics } = composeWorker(config);

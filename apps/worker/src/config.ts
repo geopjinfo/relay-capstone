@@ -45,6 +45,15 @@ export const WORKER_ENV_SCHEMA = z
     AI_MAX_TOKENS: int().default(1_024),
     OTEL_ENABLED: bool.default(false),
     OTEL_EXPORTER_OTLP_ENDPOINT: url.default('http://localhost:4318'),
+    // Compose only (D-016): pipe 127.0.0.1:9210 to this host:port for the seeds' localhost URLs.
+    WORKER_LOOPBACK_TARGET: z
+      .string()
+      .regex(/^[A-Za-z0-9.-]+:\d{1,5}$/, 'must be host:port, e.g. mock-world:9210')
+      .refine((v) => {
+        const port = Number(v.slice(v.lastIndexOf(':') + 1));
+        return port >= 1 && port <= 65_535;
+      }, 'port must be 1 to 65535')
+      .optional(),
   })
   .superRefine((env, ctx) => {
     const issue = (path: string, message: string): void => {
@@ -104,6 +113,8 @@ export interface WorkerConfig {
     readonly maxResponseBytes: number;
   };
   readonly otel: { readonly enabled: boolean; readonly endpoint: string };
+  /** Set only in compose; null means no forwarder. */
+  readonly loopbackTarget: { readonly host: string; readonly port: number } | null;
 }
 
 export class ConfigError extends Error {
@@ -171,10 +182,30 @@ export function loadWorkerConfig(env: Readonly<Record<string, string | undefined
       maxResponseBytes: e.UPSTREAM_MAX_RESPONSE_BYTES,
     },
     otel: { enabled: e.OTEL_ENABLED, endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT },
+    loopbackTarget: toTarget(e.WORKER_LOOPBACK_TARGET),
   });
+}
+
+function toTarget(value: string | undefined): WorkerConfig['loopbackTarget'] {
+  if (value === undefined) return null;
+  const at = value.lastIndexOf(':');
+  return { host: value.slice(0, at), port: Number(value.slice(at + 1)) };
 }
 
 /** The process's own env: the only place outside tests that reads process.env (CODING_STANDARDS 4). */
 export function loadWorkerConfigFromProcess(): WorkerConfig {
   return loadWorkerConfig(process.env);
+}
+
+/** The `migrate` service reads DATABASE_URL and nothing else (SAD 13 deployment view). */
+export const MIGRATE_ENV_SCHEMA = z.object({ DATABASE_URL: WORKER_ENV_SCHEMA.shape.DATABASE_URL });
+
+export function loadMigrateConfigFromProcess(): { readonly databaseUrl: string } {
+  const parsed = MIGRATE_ENV_SCHEMA.safeParse(process.env);
+  if (!parsed.success)
+    throw new ConfigError(
+      ['DATABASE_URL'],
+      'invalid migrate config\n  DATABASE_URL: must be a postgres: URL',
+    );
+  return { databaseUrl: parsed.data.DATABASE_URL };
 }

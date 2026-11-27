@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { WORKER_ENV_SCHEMA } from '../../../apps/worker/src/config.js';
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 
@@ -95,5 +96,59 @@ describe('compose baseline', () => {
         `http://127.0.0.1:${String(port)}/health`,
       );
     }
+  });
+
+  const env = (name: string): Record<string, unknown> =>
+    record(config.services[name]?.raw.environment);
+  const dependsOn = (name: string): Record<string, unknown> =>
+    record(config.services[name]?.raw.depends_on);
+
+  it('REQ-067: api and worker start only after migrate exits 0, and migrate after Postgres is healthy', () => {
+    for (const name of ['api', 'worker']) {
+      expect(record(dependsOn(name).migrate).condition, name).toBe(
+        'service_completed_successfully',
+      );
+      expect(record(dependsOn(name).postgres).condition, name).toBe('service_healthy');
+    }
+    expect(record(dependsOn('migrate').postgres).condition).toBe('service_healthy');
+    expect(config.services.migrate?.raw.command).toEqual(['node', 'dist/migrate.js']);
+    expect(config.services.migrate?.raw.restart).toBe('no');
+  });
+
+  it('REQ-091: api, worker and migrate run read-only, with no capabilities, under init', () => {
+    for (const name of ['api', 'worker', 'migrate']) {
+      const raw = config.services[name]?.raw ?? {};
+      expect(raw.read_only, name).toBe(true);
+      expect(raw.cap_drop, name).toEqual(['ALL']);
+      expect(raw.init, name).toBe(true);
+    }
+  });
+
+  it('REQ-091: each container gets only its own config, and metrics ports stay unpublished', () => {
+    expect(Object.keys(env('migrate'))).toEqual(['DATABASE_URL']);
+    expect(env('worker')).not.toHaveProperty('RELAY_DEMO_TOKEN');
+    expect(env('api')).not.toHaveProperty('MOCK_WORLD_URL');
+    const published = services.flatMap(([, s]) => s.ports.map((p) => String(p.published)));
+    expect(published).not.toContain('9464');
+    expect(published).not.toContain('9465');
+    expect(published).toContain('8080');
+  });
+
+  it("D-016: the worker pipes the seeds' localhost:9210 to the mock world", () => {
+    expect(env('worker')).toMatchObject({
+      WORKER_LOOPBACK_TARGET: 'mock-world:9210',
+      MOCK_WORLD_URL: 'http://mock-world:9210',
+      AI_PROVIDER: 'mock',
+    });
+    for (const mock of ['mock-world', 'mock-llm'])
+      expect(record(dependsOn('worker')[mock]).condition, mock).toBe('service_healthy');
+  });
+
+  it('REQ-066: the worker gets longer than its drain to stop', () => {
+    const grace = /^(\d+)s$/.exec(String(config.services.worker?.raw.stop_grace_period));
+    const drainMs = Number(
+      env('worker').WORKER_DRAIN_MS ?? WORKER_ENV_SCHEMA.shape.WORKER_DRAIN_MS.parse(undefined),
+    );
+    expect(Number(grace?.[1]) * 1000).toBeGreaterThan(drainMs);
   });
 });

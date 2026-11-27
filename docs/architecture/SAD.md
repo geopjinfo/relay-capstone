@@ -1278,7 +1278,7 @@ Not in the schema:
 
 **Schema test.** A unit test in each app (REQ-070) asserts that every key in its Zod config schema appears in `.env.example` as a `KEY=` line, or `# KEY=` for one left unset. A new variable without a line there fails the test.
 
-**Compose** (`compose.yaml`). Core: `postgres` (16-alpine, 5432), `mock-world` (9210) and `mock-llm` (9001), both `python:3.12-slim` running the pack scripts read-only. The api and worker services come with the workspace scaffolding. `--profile addons` adds `jaeger` (16686, 4318) now and Prism-lite (8090) later. Ports are in [PROJECT_PROFILE.md](../../PROJECT_PROFILE.md).
+**Compose** (`compose.yaml`). Core: `postgres` (16-alpine, 5432), `mock-world` (9210) and `mock-llm` (9001), both `python:3.12-slim` running the pack scripts read-only. `migrate` (one-shot), `api` (8080) and `worker` run from the repo's images (D-174). `--profile addons` adds `jaeger` (16686, 4318) now and Prism-lite (8090) later. Ports are in [PROJECT_PROFILE.md](../../PROJECT_PROFILE.md).
 
 Compose baseline (proposal, REQ-091, a compose change for George):
 
@@ -2092,7 +2092,7 @@ Rows a grader's run depends on. Most have a lean and a design. Editing a publish
 | List pagination for `GET /runs` | limit/offset, cursor, or none | Keyset on `(created_at, id)` descending, `limit` default 50 and maximum 200, opaque `next_cursor` (13.1.8, REQ-077) | Runs API work | proposed | yes |
 | Lease numbers | Keep 30 s TTL / 10 s heartbeat from `.env.example`, or 20 s TTL / 5 s heartbeat on the database clock | Proposal: 20 s / 5 s, and change `.env.example` to `WORKER_LEASE_MS=20000`, `WORKER_HEARTBEAT_MS=5000` in the same PR (section 10). Draft D-025, pending | Worker work | proposed | yes |
 | Inbound idempotency | None, or an opt-in `Idempotency-Key` header on the manual trigger, stored per workflow with a window. Webhooks are never deduplicated (EG webhook replay) | None for v1.0; manual-trigger key designed and deferred (13.1.3, 13.1.8). Requests without the header keep making a new run each time (REQ-005) | After v1.0 | proposed | yes |
-| How migrations run in deploy | A one-shot `migrate` compose service, or the api migrating at boot | One-shot service that api and worker depend on; expand/contract only (13.1.6, REQ-067) | Before api/worker go in compose | proposed | yes |
+| How migrations run in deploy | A one-shot `migrate` compose service, or the api migrating at boot | One-shot service from the worker image that api and worker depend on; expand/contract only (D-174, REQ-067) | Before api/worker go in compose | decided | yes |
 | Data classification and personal data | Undocumented, or four classes with handling rules | Adopt section 7, Data governance (REQ-080) | AI node work | proposed | yes |
 | Error-code names | Pick per route, or the catalogue in 13.1.8 | Decided: the catalogue in 13.1.8, generated from `error-map.ts` into the OpenAPI description (REQ-085) | With each route | decided ([D-135](../../DECISIONS.md)) | - |
 | CI gates | Today's `ci.yml`, or the gates in section 13 (build, migrate twice, OpenAPI diff, audit, pack verification, nightly drills, timeouts, concurrency, SHA pins) | Add them, each as its own CI-change PR (REQ-089) | Scaffolding PR, then before v1.0 | proposed | yes |
