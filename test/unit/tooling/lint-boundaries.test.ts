@@ -43,6 +43,28 @@ describe('import boundaries', () => {
     ['apps/console/src/x.ts', "import { join } from 'node:path';"],
     ['apps/api/src/x.ts', "import { x } from '@relay/engine/src/assert-never.js';"],
     ['apps/api/src/x.ts', "import { x } from '../../../packages/db/src/index.js';"],
+    // A worker file is still in its layer: the worker row adds to the layer rows.
+    ['apps/worker/src/services/x.ts', "import pg from 'pg';"],
+    ['apps/worker/src/services/x.ts', "import { request } from 'undici';"],
+    ['apps/worker/src/services/x.ts', "import { createRepositories } from '@relay/db';"],
+    ['apps/worker/src/routes/x.ts', "import { createRepositories } from '@relay/db';"],
+    ['apps/worker/src/controllers/x.ts', "import Fastify from 'fastify';"],
+    ['apps/api/src/controllers/x.ts', "import { assertNever } from '@relay/engine';"],
+    ['apps/api/src/controllers/x.ts', "import { RUN_STATUSES } from '@relay/contract';"],
+    ['apps/api/src/routes/x.ts', "import { compile } from '@relay/nl-compiler';"],
+    ['apps/api/src/services/x.ts', "import { compile } from '@relay/nl-compiler';"],
+    ['packages/nl-compiler/src/x.ts', "import { createRepositories } from '@relay/db';"],
+    ['apps/prism-lite/src/x.ts', "import { createRepositories } from '@relay/db';"],
+    ['apps/prism-lite/src/x.ts', "import { assertNever } from '@relay/engine';"],
+    ['apps/mcp-server/src/tools/x.ts', "import { assertNever } from '@relay/engine';"],
+    ['apps/mcp-server/src/tools/x.ts', "import Fastify from 'fastify';"],
+    ['packages/engine/src/x.ts', "import { connect } from 'node:tls';"],
+    ['packages/engine/src/x.ts', "import { Worker } from 'node:worker_threads';"],
+    ['packages/engine/src/x.ts', "import { env } from 'node:process';"],
+    ['apps/console/src/x.ts', "import { inspect } from 'util';"],
+    ['apps/console/src/x.ts', "import { EventEmitter } from 'events';"],
+    ['apps/worker/src/main.ts', "import { compile } from '@relay/nl-compiler';"],
+    ['apps/mcp-server/src/main.ts', "import { createRepositories } from '@relay/db';"],
   ])('%s rejects %s', async (file, code) => {
     expect(await ruleIds(file, code)).toContain(IMPORT_RULE);
   });
@@ -54,6 +76,10 @@ describe('import boundaries', () => {
     ['apps/api/src/main.ts', "import { createRepositories } from '@relay/db';"],
     ['apps/api/src/routes/x.ts', "import { RUN_STATUSES } from '@relay/contract';"],
     ['packages/clients/src/x.ts', "import { request } from 'undici';"],
+    ['apps/api/src/controllers/x.ts', "import type { RunStatus } from '@relay/contract';"],
+    ['apps/api/src/routes/compile-routes.ts', "import { compile } from '@relay/nl-compiler';"],
+    ['apps/api/src/main.ts', "import { compile } from '@relay/nl-compiler';"],
+    ['packages/engine/src/x.ts', "import { createHash } from 'node:crypto';"],
   ])('%s allows %s', async (file, code) => {
     expect(await ruleIds(file, code)).toEqual([]);
   });
@@ -64,6 +90,25 @@ describe('restricted syntax under src', () => {
     expect(await ruleIds('apps/api/src/app.ts', 'export const p = process.env.PORT;')).toContain(
       SYNTAX_RULE,
     );
+  });
+
+  it.each([
+    'export const { env } = process;',
+    "export const p = process['env'];",
+    "export const m = import('node:fs');",
+  ])('rejects %s in the engine', async (code) => {
+    expect(await ruleIds('packages/engine/src/x.ts', code)).toContain(SYNTAX_RULE);
+  });
+
+  it('rejects process.env in a package config.ts', async () => {
+    const code = 'export const p = process.env.PORT;';
+    expect(await ruleIds('packages/engine/src/config.ts', code)).toContain(SYNTAX_RULE);
+  });
+
+  it('rejects dangerouslySetInnerHTML passed to createElement', async () => {
+    const code =
+      "import { createElement } from 'react';\nexport const X = (s: string) => createElement('div', { dangerouslySetInnerHTML: { __html: s } });";
+    expect(await ruleIds('apps/console/src/x.ts', code)).toContain(SYNTAX_RULE);
   });
 
   it('allows process.env in config.ts', async () => {
