@@ -34,7 +34,8 @@ Procedure: [PLAYBOOK.md section 4](PLAYBOOK.md#kill--9-drill-req-008-req-009-req
 
 | Run | Stack | Where the worker was killed | Exit code | Duplicates | Replays absorbed | Time to resume |
 |---|---|---|---|---|---|---|
-| Delay kill | Test harness: product worker processes, pack mock world on 9210, Postgres 16 (`test/e2e/mock-world-drills.e2e.test.ts`). TODO: live compose (`docker kill`) | During the 20 s delay of `wf_slow_fulfillment` (`pack_delay` waiting) | 0 | 0 | 0 | At `resume_at`: the parked job holds no lease, so no reclaim |
+| Delay kill, live compose | Core `docker compose up` on main 1e6e05d, one worker, default lease (20 s) | `docker kill` of the worker container during `pack_delay` (`waiting`, confirmation email already in the ledger), then `docker compose start worker` | 0 | 0 | 0 | No reclaim (`reclaim_count` 0): the run succeeded 20.8 s after the kill, at `resume_at` |
+| Delay kill | Test harness: product worker processes, pack mock world on 9210, Postgres 16 (`test/e2e/mock-world-drills.e2e.test.ts`) | During the 20 s delay of `wf_slow_fulfillment` (`pack_delay` waiting) | 0 | 0 | 0 | At `resume_at`: the parked job holds no lease, so no reclaim |
 | Second crash window, N = 1 (confirmation email) | Test harness, as above, with `test/harness/crash-after-call-worker.ts` | Right after call 1 returned, before its checkpoint | 0 | 0 | 1 | One lease TTL (5 s in the drill), then a reclaim |
 | Second crash window, N = 2 (shipment) | As above | Right after call 2 returned | 0 | 0 | 1 | One lease TTL |
 | Second crash window, N = 3 (shipped email) | As above | Right after call 3 returned | 0 | 0 | 1 | One lease TTL |
@@ -75,7 +76,15 @@ Ledger entries checked: 1 (executed: 1, replays absorbed: 0, rejected: 0)
 PASS: every side effect executed exactly once.
 ```
 
-TODO(REQ-009): repeat the delay kill on the live compose stack with `pnpm verify:dup` once the api can trigger runs.
+Live compose delay kill, `pnpm verify:dup` after the run succeeded (steps 1 to 4 `confirm`, `pack_delay`, `create_shipment`, `shipped_notice`, all `succeeded`):
+
+```text
+Ledger entries checked: 3 (executed: 3, replays absorbed: 0, rejected: 0)
+  email.send: 2 executed
+  shipment.create: 1 executed
+
+PASS: every side effect executed exactly once.
+```
 
 ## 3. NL compiler eval (Good To Have)
 
@@ -101,12 +110,12 @@ TODO(REQ-009): link the drill output that shows a replay for each side effect.
 | Drill | Result | Recorded in |
 |---|---|---|
 | Mock world `mode: down` mid-run, then restore | Done: 20 s outage, the run succeeded on attempt 5 or 6 in three runs (section 2) | EXPERIMENTS.md E-002 |
-| Mock world `fail_rate: 0.3` | Done in the drill: 23 of 23 runs, 0 duplicates, with a raised retry budget (section 2, D-182). TODO(REQ-012): the completion ratio at the default budget from load scenario 3. Replays may be 0, because injected failures come before the mock's key cache; EG §3's "the ledger shows replays, not duplicates" is met by the second crash-window rows above (REQ-086); the delay kill expects 0 replays | EXPERIMENTS.md |
+| Mock world `fail_rate: 0.3` | Done in the drill: 23 of 23 runs, 0 duplicates, with a raised retry budget (section 2, D-182). Load scenario 3 at the default budget: 2,398 of 2,400 runs (99.92%, target 99.7%), 0 duplicates (E-003). Replays are 0 in both. That is expected, because injected failures come before the mock's key cache; EG §3's "the ledger shows replays, not duplicates" is met by the second crash-window rows above (REQ-086); the delay kill expects 0 replays | EXPERIMENTS.md E-003, E-008 |
 | Two-worker test | TODO(REQ-104): runs, terminal count, duplicate step rows, `duplication_check.py` exit code, fence rejections | here |
 | Step cap on `wf_runaway` | TODO(REQ-019): time to `failed`, error message | here |
 | Schema enforcement, both attempts in the trace | TODO(REQ-013): the step's two attempts | here |
 | Snapshot integrity, restart with queued work, webhook replay, secret hygiene | TODO(REQ-004, REQ-007, REQ-005, REQ-021): one line each | here |
-| Quality targets (SAD section 2) | TODO(REQ-087): measured vs target | EXPERIMENTS.md |
+| Quality targets (SAD section 2) | Met: trigger p99 18.7 ms (target 150), schedule-to-start p95 482 ms (2 s), completion at `fail_rate: 0.3` 99.92% (99.7%), trace read p95 8.0 ms (100 ms), claim 0.37 ms (10 ms), console initial JS 66.4 KB gzipped (200 KB). Kill to resume: no reclaim needed for the delay kill (20.8 s, at `resume_at`) | EXPERIMENTS.md E-003, E-004 |
 | Backup and restore | TODO: time to green | EXPERIMENTS.md |
 
 ## 7. Known limitations

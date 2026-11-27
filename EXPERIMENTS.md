@@ -22,6 +22,30 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Against target:** met or missed, by how much
 - **Decision:** keep the target, change it with a D-entry, or file a `fix/` task
 
+## E-003 Load scenarios 1 to 4 on core compose
+- **Question:** do the SAD section 2 SLOs hold under the four load scenarios: trigger p99 under 150 ms at 20 rps, schedule-to-start p95 under 2 s with an idle worker, completion at `fail_rate: 0.3` of at least 99.7% of sends with 0 duplicates, and trace read p95 under 100 ms for a 50-step run (REQ-087, REQ-088)?
+- **Scenario:** 1 to 4 from SAD section 2, as `scripts/load.mjs` runs them.
+- **Setup:** the commit that adds `scripts/load.mjs`, on main 1e6e05d. Core `docker compose up` (Postgres 16.16, mock world, mock LLM, migrate, api, worker) with `AI_PROVIDER=mock`, images built locally. Worker defaults: `WORKER_CONCURRENCY=1`, `WORKER_POLL_MS=500`, lease 20 s, `HTTP_MAX_RETRIES=5`, base 2 s, cap 30 s. One worker unless stated. The mock world was reset before each scenario. The database already held the runs of the earlier scenarios (up to 7,700 runs by the last one). The load generator ran on the same 4 vCPU, 15 GB RAM Linux host.
+- **Command:** `RELAY_DEMO_TOKEN=... pnpm load -- --scenario N`, defaults `--rps 20 --seconds 120`, and `--count 500` for scenario 2. Schedule-to-start is each run's `started_at - created_at` from `GET /runs/{id}`; the metric `relay_step_schedule_to_start_seconds` wasn't read.
+- **Result:**
+
+| Scenario | Requests | Trigger p50 / p95 / p99 ms | Runs | Schedule-to-start p50 / p95 / p99 ms | Drain |
+|---|---|---|---|---|---|
+| 1, one worker | 2,400, all 202 | 7.8 / 11.1 / 18.7 | 2,400 succeeded | 258 / 482 / 501 | Kept pace: last run done 119.7 s after the first started |
+| 1, two workers | 2,400, all 202 | 7.3 / 10.2 / 13.6 | 2,400 succeeded | 241 / 456 / 491 | As above |
+| 2, 500 queued, worker stopped, then started | 500, all 202 | n/a | 500 succeeded | n/a (the queue wait is the scenario) | 15.6 s for 500 runs, about 32 runs a second on one worker; first claim 2.0 s after `docker compose start worker` |
+| 3, scenario 1 at `fail_rate: 0.3` | 2,400, all 202 | 7.1 / 10.2 / 14.3 | 2,398 succeeded, 2 failed | 251 / 484 / 504 | 163.4 s, retries included |
+| 4, trace reads during scenario 1 | 2,147 reads of a finished 50-step run, all 200 | Trace read 5.4 / 8.0 / 11.4 | 2,400 background runs succeeded | n/a | n/a |
+
+  - Scenario 3: the two failed runs each made 6 attempts and ended `upstream_http`, as D-012 allows. `duplication_check.py`: 2,398 executed, 0 duplicates, 0 replays, exit 0.
+- **Against target:** all met.
+  - Trigger p99 is 18.7 ms against 150 ms.
+  - Schedule-to-start p95 is 482 ms against 2 s. It's dominated by the 500 ms poll.
+  - Completion at `fail_rate: 0.3` is 99.92% against 99.7%, with 0 duplicates. Two failures is what 0.3^6 predicts (1.75 expected).
+  - Trace read p95 is 8.0 ms against 100 ms.
+  - Scenario 2's queue drained at about 32 runs a second. SAD section 2 claims no throughput target.
+- **Decision:** keep the targets and defaults (D-181). The claim's visit to every due job (E-004 "Watch") didn't show up with 500 queued, because the drain kept pace.
+
 ## E-004 Query plans at 10,000 finished runs (claim, trace read, pending approvals)
 - **Question:** with 10,000 finished runs, do the claim, the trace read and the pending-approvals list stay on their indexes, and does the claim run in under 10 ms (REQ-088, SAD section 2 budget)?
 - **Scenario:** a fixed table mix, not a load scenario: 10,000 `succeeded` runs with `done` jobs and 5 steps each (50,000 steps), 2,000 decided approvals, 20 `waiting_approval` runs with parked jobs and pending approvals, 50 due `ready` jobs, 5 live leases, and one finished 50-step run as the trace target. `ANALYZE` after seeding.
@@ -59,7 +83,6 @@ Not run yet. Each gets a full entry when it is.
 
 | Id | Question | Feeds |
 |---|---|---|
-| E-003 | Load scenarios 1 to 4 against the SLOs and budgets | REQ-087, REQ-088 |
 | E-005 | Backup and restore drill: time from an empty volume to a green smoke test | v1.0 readiness checklist |
 | E-006 | Mutation score of the engine's gate, templates and step cap (one Stryker run, if approved) | Test quality, SAD section 13 |
 | E-007 | Eval rerun after any model id, provider or `PROMPT_VERSION` change; a drop of two or more cases is a regression to explain | REQ-078, REQ-101, REQ-116 |

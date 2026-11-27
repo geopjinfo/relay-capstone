@@ -917,3 +917,12 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** compose keeps the worker's `AI_*` values pinned to the mock LLM. DEMO.md has the demo run the real-model scenes with `docker compose -f compose.yaml -f <override>` from a file outside the repo, whose key comes from `RELAY_DIRECT_AI_KEY` in the shell.
 - **Why:** the dry run showed that `AI_PROVIDER=direct` in `.env` never reaches the worker, because compose sets the value itself. Reading it from `.env` instead would break core `docker compose up`: `.env.example` holds host URLs such as `localhost:9001`, which don't resolve inside a container, and rule 1 needs core compose offline on the mock. A separate variable name stops `.env`'s placeholder `AI_API_KEY` from filling the real key silently, since compose interpolates from `.env` too.
 - **Trade-off:** one extra file and flag on recording day.
+
+## D-181 Load test on Node's own fetch, against core compose
+- **Date:** 2026-11-27
+- **Decision:**
+  - `scripts/load.mjs` (`pnpm load -- --scenario 1..4`) drives the four SAD section 2 scenarios with Node's built-in `fetch`, which is undici, an open-loop schedule at a fixed rate, and a 10 s `AbortSignal.timeout` on every request. It prints one JSON summary: status counts, nearest-rank p50, p95 and p99, runs by status, schedule-to-start from each run's `created_at` and `started_at`, drain time, and for scenario 3 the `duplication_check.py` output. Scenario 4 publishes `wf_load_trace_50`, a self-looping `condition` that its 50-step cap ends, and reads its trace while scenario 1 runs.
+  - `scripts/check-bundle-size.mjs` (`pnpm check:bundle`) sums the gzipped size of the module scripts and modulepreload links in `apps/console/dist/index.html`, against 200 KB. It isn't in CI. That's George's call, with the build step (SAD section 13).
+  - The first run met every target (EXPERIMENTS.md E-003), so the SAD section 2 targets stay as they are, with D-182's completion bound.
+- **Why:** SAD section 2 plans an undici script and no new dependency. autocannon would only add histograms, and it needs approval. Open loop keeps the request rate fixed when the api slows, so latency isn't hidden by back-pressure. Reading schedule-to-start from the trace needs no metrics scrape, and it measures what a user sees.
+- **Trade-off:** the load generator shares the host with the stack, so the latencies include its CPU contention. That errs on the pessimistic side. Schedule-to-start from timestamps includes the poll interval, as the metric does.
