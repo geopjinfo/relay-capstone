@@ -59,6 +59,11 @@ export interface JobRepository {
    * takes the cancel flag path instead (SAD 9h).
    */
   endUnleased(runId: string): Promise<boolean>;
+  /**
+   * Cancel of a released run with an open `dispatching` row: a `ready` job becomes due now, so
+   * the next claim re-sends with the stored key and sees the flag (SAD 9h). False otherwise.
+   */
+  makeDueNow(runId: string): Promise<boolean>;
 }
 
 export function createJobRepository(db: Kysely<Database>): JobRepository {
@@ -211,6 +216,16 @@ export function createJobRepository(db: Kysely<Database>): JobRepository {
         })
         .where('run_id', '=', runId)
         .where('state', 'in', ['parked', 'ready'])
+        .executeTakeFirst();
+      return Number(res.numUpdatedRows) === 1;
+    },
+
+    async makeDueNow(runId) {
+      const res = await db
+        .updateTable('jobs')
+        .set({ run_at: sql<Date>`now()`, updated_at: sql<Date>`now()` })
+        .where('run_id', '=', runId)
+        .where('state', '=', 'ready')
         .executeTakeFirst();
       return Number(res.numUpdatedRows) === 1;
     },

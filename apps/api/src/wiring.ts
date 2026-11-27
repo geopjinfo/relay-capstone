@@ -3,15 +3,18 @@ import { createRepositories, createUnitOfWork, pingDatabase, type Database } fro
 import type { Catalog } from '@relay/engine';
 import type { ApiDeps } from './app.js';
 import { createApprovalController } from './controllers/approval-controller.js';
+import { createCancelController } from './controllers/cancel-controller.js';
 import { createOpsController } from './controllers/ops-controller.js';
 import { createTriggerController } from './controllers/trigger-controller.js';
 import { createWorkflowController } from './controllers/workflow-controller.js';
 import type { Logger } from './observability/logger.js';
 import { approvalRoutes } from './routes/approval-routes.js';
+import { cancelRoutes } from './routes/cancel-routes.js';
 import { opsRoutes } from './routes/ops-routes.js';
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
 import { workflowRoutes } from './routes/workflow-routes.js';
 import { createApprovalService } from './services/approval-service.js';
+import { createCancelService } from './services/cancel-service.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
 import { createTriggerService } from './services/trigger-service.js';
 import { createWorkflowService } from './services/workflow-service.js';
@@ -53,6 +56,7 @@ export function wireApi(w: Wiring): ApiDeps {
       workflowRoutes(createWorkflowController(workflows)),
       manualTriggerRoutes(triggers),
       approvalRoutes(createApprovalController(createApprovalService({ uow }))),
+      cancelRoutes(createCancelController(createCancelService({ uow }))),
     ],
   };
 }

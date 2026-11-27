@@ -390,4 +390,17 @@ describe('approval repository', () => {
     expect(await readRun(db.pool, lease.runId)).toMatchObject({ status: 'cancelled' });
     expect((await end()).v).toBe(false);
   });
+
+  it('REQ-020: hasOpenDispatching and makeDueNow see only what the cancel flag path needs', async () => {
+    const lease = await claimedRun();
+    const read = <T>(fn: (r: Repositories) => Promise<T>) =>
+      uow.transaction(async (r) => ({ ok: true, v: await fn(r) })).then((x) => x.v);
+    expect(await read((r) => r.steps.hasOpenDispatching(lease.runId))).toBe(false);
+    // Leased: not ready, so it can't be made due.
+    expect(await read((r) => r.jobs.makeDueNow(lease.runId))).toBe(false);
+    await pause(lease, 1);
+    // Parked, with a waiting row: neither applies.
+    expect(await read((r) => r.steps.hasOpenDispatching(lease.runId))).toBe(false);
+    expect(await read((r) => r.jobs.makeDueNow(lease.runId))).toBe(false);
+  });
 });
