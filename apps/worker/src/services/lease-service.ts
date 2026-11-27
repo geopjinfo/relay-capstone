@@ -1,5 +1,11 @@
 import type { Repositories, UnitOfWork } from '@relay/db';
-import { maxReclaimsError, reclaimCapExceeded, type Lease } from '@relay/engine';
+import {
+  DomainError,
+  LeaseLostError,
+  maxReclaimsError,
+  reclaimCapExceeded,
+  type Lease,
+} from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
 
 export interface LeaseSettings {
@@ -14,6 +20,15 @@ export interface LeaseServiceDeps {
   readonly log: Logger;
 }
 
+/** What a poison release did, for the one error log line (REQ-072). */
+export interface PoisonRelease {
+  /** The open step's seq, or null when no row was open. */
+  readonly stepSeq: number | null;
+  /** After this release's bump. */
+  readonly reclaimCount: number;
+  readonly delayMs: number;
+}
+
 /** Claim, renew and release a lease; each call is its own short transaction. */
 export interface LeaseService {
   readonly settings: LeaseSettings;
@@ -26,9 +41,19 @@ export interface LeaseService {
   heartbeat(lease: Lease): Promise<void>;
   /**
    * Hands the run back, due again after `delayMs`, on drain or stop. Keeps `jobs.last_error`:
-   * a release is not a successful checkpoint. Poison runs use their own release (T-WRK-11).
+   * a release is not a successful checkpoint. Poison runs use releasePoisoned.
    */
   release(lease: Lease, delayMs: number): Promise<void>;
+  /**
+   * The poison-run release (SAD 9g): one fenced transaction bumps `reclaim_count`, writes
+   * `message` to `jobs.last_error` and makes the job due after `backoffMs(reclaimCount)`. The
+   * next claim applies the reclaim cap. Null when the lease was already lost.
+   */
+  releasePoisoned(
+    lease: Lease,
+    message: string,
+    backoffMs: (reclaimCount: number) => number,
+  ): Promise<PoisonRelease | null>;
 }
 
 /** Bounds one claim() call, so a backlog of capped runs can't hold the loop. */
@@ -78,6 +103,31 @@ export function createLeaseService(
         await repos.jobs.heartbeat(lease);
         return { ok: true };
       });
+    },
+    async releasePoisoned(lease, message, backoffMs) {
+      try {
+        const res = await uow.transaction(async (repos) => {
+          // The job row first (D-067). The fence clears last_error; the release writes it again.
+          await repos.jobs.fence(lease);
+          await repos.runs.advance(lease, { countReclaim: true });
+          const run = await repos.runs.load(lease.runId);
+          if (run === null) {
+            throw new DomainError('unreachable', `leased run ${lease.runId} is missing`);
+          }
+          const open = await repos.steps.findOpen(lease.runId);
+          const delayMs = backoffMs(run.reclaimCount);
+          await repos.jobs.releaseAfterError(lease, delayMs, message);
+          return {
+            ok: true,
+            released: { stepSeq: open?.stepSeq ?? null, reclaimCount: run.reclaimCount, delayMs },
+          };
+        });
+        return res.released;
+      } catch (err) {
+        // Another worker owns the run now, or it ended: nothing of ours to release.
+        if (err instanceof LeaseLostError) return null;
+        throw err;
+      }
     },
     async release(lease, delayMs) {
       // No fence: release has the same lease guard, and the fence would clear last_error.

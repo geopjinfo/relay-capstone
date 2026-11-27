@@ -13,7 +13,12 @@ export {
   type UnitOfWork,
   type UnitOfWorkHooks,
 } from './datasource/unit-of-work.js';
-export { RepositoryError, sqlState, type RepositoryErrorCode } from './errors.js';
+export {
+  isDatabaseFailure,
+  RepositoryError,
+  sqlState,
+  type RepositoryErrorCode,
+} from './errors.js';
 export {
   createApprovalRepository,
   type Approval,
