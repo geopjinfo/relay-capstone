@@ -177,21 +177,21 @@ Blockers and should-fixes get fixed before merge. Nits are the author's call. A 
 
 ## 4. Testing
 
-The test runners below are planned and arrive with the scaffolding. The layout and naming rules apply from the first test. Each package has `src/` by module and `test/` mirroring it, with unit and integration kept separate. End-to-end and adversarial tests live only in the root `test/e2e/` and `test/adversarial/`, never inside a package. What to fake at each layer is in [CODING_STANDARDS.md section 13](CODING_STANDARDS.md#13-tests).
+The layout and naming rules apply from the first test. Each package has `src/` by module and `test/` mirroring it, with unit and integration kept separate. End-to-end and adversarial tests live only in the root `test/e2e/` and `test/adversarial/`, never inside a package. What to fake at each layer is in [CODING_STANDARDS.md section 13](CODING_STANDARDS.md#13-tests).
 
 ### Layout and naming
-| Kind | Where | Runs with (planned) | Uses |
+| Kind | Where | Runs with | Uses |
 |---|---|---|---|
 | Unit | `<pkg>/test/unit/...` mirroring `src/`, `*.test.ts` (`apps/api/test/unit/services/approval-service.test.ts`) | `pnpm test:unit` | Vitest, in-process fakes (AI provider fake, clock) |
 | Integration | `<pkg>/test/integration/...` mirroring `src/`, `*.int.test.ts` | `pnpm test:int` | Real Postgres 16 via Testcontainers |
-| Console component | `apps/console/test/component/...`, `*.test.tsx` | `pnpm test:unit` (planned) | Vitest, Testing Library, DOM env |
+| Console component | `apps/console/test/component/...`, `*.test.tsx` | `pnpm test:unit` | Vitest, Testing Library, DOM env (not installed until the first component test) |
 | End to end | `test/e2e/` | `pnpm test:e2e` | The test harness below: api and worker in-process with an injected fake provider, mock world as a child process |
-| Adversarial | `test/adversarial/` | part of `pnpm test` | Injection payloads (`pay_inject_001/002`), runaway loops, bad schemas |
+| Adversarial | `test/adversarial/` | part of `pnpm test` (project `root:adversarial`) | Injection payloads (`pay_inject_001/002`), runaway loops, bad schemas |
 
 - Cross-app tests live only in the root `test/e2e/` and `test/adversarial/`. Nothing under a package's `src/` is a test file.
 - Every test title starts with the REQ id it covers: `REQ-017: order_action without approval fails at runtime`. [scripts/req-coverage.mjs](../scripts/req-coverage.mjs) greps for these, so an id typo means the REQ looks uncovered.
 - `pnpm req:coverage` lists Must Have REQs with no test. Run it before every PR. `--strict` makes it fail; turning that on in CI once the core is built is a proposal for George.
-- While iterating, run only the affected tests (a single Vitest file or package, once Vitest is installed). Run the full suite once before you open the PR.
+- While iterating, run only the affected tests (a single Vitest file or package, with `pnpm vitest run <file>` or `--project <workspace>:<level>`). Run the full suite once before you open the PR.
 
 ### Offline rule
 **Graded tests use mocks only:** the in-process fake, `pack/scripts/mock_provider.py` and `pack/scripts/mock_world.py`. No graded test touches the network or a real model. Every graded behaviour must reproduce on a fresh clone with core `docker compose up` and `AI_PROVIDER=mock`, because that's how it gets checked.
@@ -269,7 +269,7 @@ Add-on tests follow the offline rule like everything else. Details per add-on ar
 - NL compiler and Prism-lite unit and integration tests run in `pnpm test` on fakes, Testcontainers and the pack mock providers (Prism-lite failover drives the alpha and beta mocks through `/admin/config`). The Prism-lite reservation test fires 50 parallel requests and checks the budget is never over-admitted.
 - Real-model eval (`AI_PROVIDER=direct`, pinned model, temperature 0) and `pnpm eval:nl` run on demand by hand, never in CI. Record each result in [EXPERIMENTS.md](../EXPERIMENTS.md) with date, model id, numbers and units. Accuracy is measured, never asserted in a test.
 - **"CI with add-ons absent"** means no add-on service is started (no `--profile addons`) and `NL_COMPILER_ENABLED` and `AI_PROVIDER` keep their defaults. Add-on tests on fakes still run in `pnpm test`; they need no add-on service.
-- **The graded suite** is every test except the add-on ones: the tests that carry an add-on REQ: REQ-101 (the NL compiler), REQ-105 to REQ-107, REQ-110 to REQ-117, REQ-120 to REQ-129 and REQ-130 to REQ-136 (priority A). In [traceability.md](traceability.md) those are the files under `packages/nl-compiler/`, `apps/prism-lite/`, `apps/mcp-server/` and `examples/`, the api's `run-token` test, `test/adversarial/support-triage.test.ts`, `test/adversarial/triage-corpus.test.ts`, and the api's `compile-*` tests. REQ-102, REQ-103 and REQ-104 aren't add-ons: their tests (step cap, two workers, lease loss) stay in the graded suite. The exclude list lives in one place, the root Vitest config, and a planned `pnpm test:graded` runs the suite with it; adding the script lands with scaffolding. The graded gate and injection tests (`gate-bypass.test.ts`, `injection.test.ts`) stay in it. REQ-127's "same results with it on or off" is checked by running `pnpm test:graded` once with `NL_COMPILER_ENABLED=true` and `--profile addons` up; that check is manual until George approves it as a CI job.
+- **The graded suite** is every test except the add-on ones: the tests that carry an add-on REQ: REQ-101 (the NL compiler), REQ-105 to REQ-107, REQ-110 to REQ-117, REQ-120 to REQ-129 and REQ-130 to REQ-136 (priority A). In [traceability.md](traceability.md) those are the files under `packages/nl-compiler/`, `apps/prism-lite/`, `apps/mcp-server/` and `examples/`, the api's `run-token` test, `test/adversarial/support-triage.test.ts`, `test/adversarial/triage-corpus.test.ts`, and the api's `compile-*` tests. REQ-102, REQ-103 and REQ-104 aren't add-ons: their tests (step cap, two workers, lease loss) stay in the graded suite. The exclude list lives in one place, `ADDON_TESTS` in the root Vitest config, and `pnpm test:graded` runs the suite without them. The graded gate and injection tests (`gate-bypass.test.ts`, `injection.test.ts`) stay in it. REQ-127's "same results with it on or off" is checked by running `pnpm test:graded` once with `NL_COMPILER_ENABLED=true` and `--profile addons` up; that check is manual until George approves it as a CI job.
 
 ### Flaky tests
 Fix it or report it. **Never skip a test**, raise a timeout to hide it, or loosen an assertion to get green. In this engine a flaky test is usually a real race, and the race is the bug. If you can't fix it in the current task, open a `fix/<topic>` task with the seed and the failing output.

@@ -191,8 +191,8 @@ D-013 to D-015, D-019 and D-025 to D-036 are drafts still waiting on a decision.
 - **Date:** 2026-11-27
 - **Decision:**
   - Runtime packages from the D-040 list are installed by the task that first imports them, into that workspace only. The scaffolding installs the root dev tooling, plus React and Vite for the console, whose build needs them.
-  - Vitest projects are one per workspace and level, named `<workspace>:<level>` (`engine:unit`, `db:int`, `root:e2e` for the cross-app `test/`). `pnpm test:unit` is `--project "*:unit"`.
-  - `pnpm test:graded` is `vitest run --mode graded`; the config drops `ADDON_TESTS` in that mode. A mode flag works the same in every shell, where an inline env var doesn't on Windows.
+  - Vitest projects are one per workspace and level, named `<workspace>:<level>` (`engine:unit`, `db:int`, `root:e2e` for the cross-app `test/`). The root also gets `root:adversarial`. `pnpm test:unit` is `--project "*:unit"`.
+  - `pnpm test:graded` is `vitest run --mode graded`; the config drops `ADDON_TESTS` in that mode, rewriting each glob relative to the project it belongs to, since Vitest matches excludes against a project's own root. A mode flag works the same in every shell, where an inline env var doesn't on Windows.
   - Lint and format run over named folders (`apps packages test scripts examples .github` and root files), not `.`, so local tool folders a developer keeps in the clone are never linted.
-  - Root config files that need types (`vitest.config.ts`) are covered by `tsconfig.tools.json`, referenced from the solution `tsconfig.json`.
+  - The root `vitest.config.ts` is typechecked as part of `test/tsconfig.json`, since its tests import it.
 - **Why:** each of these is a choice the scaffolding had to make, and installing the whole list up front would put unused packages in every workspace's lockfile entry, which D-040 says not to do.
