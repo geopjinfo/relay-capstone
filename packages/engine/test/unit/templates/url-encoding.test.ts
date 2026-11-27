@@ -59,7 +59,7 @@ describe('URL encoding of templated values (D-059)', () => {
           params: { method: 'POST', url: 'http://w/orders/{{trigger.body.v}}/cancel', body: {} },
         },
       ]) {
-        expect(plannedNode(node, { v }).result).toMatchObject({
+        expect(plannedNode(node, { v }, approved).result).toMatchObject({
           kind: 'failed',
           error: { code: 'template_unresolved' },
         });
