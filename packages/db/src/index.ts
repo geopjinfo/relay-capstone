@@ -29,3 +29,4 @@ export {
 } from './repositories/workflow-repository.js';
 export { migrate, MIGRATIONS_DIR, type MigrateOptions } from './migrate.js';
 export type { Database } from './schema/tables.js';
+export { loadSeeds, SeedError, type SeedInput, type SeedResult } from './seed/load-seeds.js';

@@ -60,7 +60,7 @@ Short entries, newest last. Larger choices get an ADR in `docs/adr/` and a one-l
 - **Trade-off:** we lose some gateway and concurrency learning (atomic budget reservation, failover) if time runs out. The compiler's eval needs a real model, so its numbers are only as stable as the pinned model at temperature 0.
 - **Guardrails:** the compiler sees `description` only, never `assertions` or `note`. Its output must pass publish validation and must never contain a type outside the catalog. Off by default behind `NL_COMPILER_ENABLED`.
 
-D-013 to D-015, D-019 and D-026 to D-036 are drafts still waiting on a decision. Their numbers stay reserved, so the accepted entries below keep the numbers they were drafted under.
+D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision. Their numbers stay reserved, so the accepted entries below keep the numbers they were drafted under.
 
 ## D-012 Retry delays sized to outlast the demo outage
 - **Date:** 2026-11-26
@@ -304,3 +304,9 @@ D-013 to D-015, D-019 and D-026 to D-036 are drafts still waiting on a decision.
 - **Date:** 2026-11-27
 - **Decision:** `WorkflowRepository.publish(id, validated)` sets `status = 'published'` only `WHERE definition = $validated::jsonb`, the exact definition the service just ran publish validation on. If the row exists but its definition changed in between, the outcome is `changed` and nothing is published; the api maps it to a 409 with the error code chosen when the publish route lands. Expected duplicates (`create` on an existing id, seed inserts) use `INSERT ... ON CONFLICT DO NOTHING` instead of catching `23505`.
 - **Why:** publish reads, validates in the engine and then writes, at READ COMMITTED with no lock between them. Without the guard, a `PUT` landing between the read and the write would publish a definition nobody validated, which breaks REQ-003's promise that a published workflow passed validation. jsonb equality ignores key order, so a re-serialised but identical definition still matches. A caught `23505` would leave the caller's transaction aborted, so every later statement in it fails.
+
+## D-026 Seeds load in the one-shot migrate step
+- **Date:** 2026-11-27
+- **Decision:** the seed loader inserts each of the four pack seeds by id as `published` only if no row with that id exists (`INSERT ... ON CONFLICT (id) DO NOTHING`), after every seed passes publish validation, all in one transaction. `pnpm db:seed` runs it by hand. When the api and worker join compose (T-REPO-07), the one-shot `migrate` service runs the migrations and then the loader, and the api and worker start only after it exits 0. The api never writes at boot.
+- **Why:** REQ-001 needs the seeds listed on a fresh `docker compose up`, and smoke [1] checks that. Doing it in the one-shot step means two api processes can't race to seed, and a second run changes nothing. Insert-if-absent, not upsert, so a seed edited through the API (D-024) keeps its edit after the next `migrate`. Validating first means a broken seed fails the step loudly instead of publishing something the api would refuse.
+- **Trade-off:** a changed seed file in `pack/` doesn't reach an existing database. To pick it up, reset the volume (`docker compose down -v`) or delete the row first.
