@@ -178,7 +178,7 @@ The same pass was run against the real api on 2026-11-27, after T-API-09 landed.
 - No target was under 24 px, and the focus ring was visible on every control.
 - An approve clicked under the policy went through.
 
-The one failure was the runs page: `GET /runs?workflowId=…` had no route yet, so the page showed the api's 404 in its error banner. Re-check that page once the run history route is served. TODO(REQ-030): tick this once the route is served.
+The runs page first failed because `GET /runs` wasn't served yet. It was re-checked once the run history route landed: the runs list for `wf_expense_approval` was also clean, with no violations and no errors.
 
 On every `pnpm test`, `apps/console/test/unit/styles.test.ts` checks `global.css` for these:
 
