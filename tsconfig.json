@@ -32,6 +32,9 @@
       "path": "./packages/contract/test"
     },
     {
+      "path": "./apps/api/test"
+    },
+    {
       "path": "./apps/worker/test"
     },
     {

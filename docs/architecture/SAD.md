@@ -1232,6 +1232,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `DATABASE_STATEMENT_TIMEOUT_MS` | int, positive | 5000, proposal (§17 "Server and database timeouts") | no | api, worker | default |
 | `DATABASE_IDLE_TX_TIMEOUT_MS` | int, positive | 15000, proposal (same row) | no | api, worker | default |
 | `DATABASE_LOCK_TIMEOUT_MS` | int, positive. Set on the api pool only | 2000, proposal (same row) | no | api | default |
+| `RELAY_API_HOST` | string | 127.0.0.1 ([D-091](../../DECISIONS.md)) | no | api | 0.0.0.0 |
 | `RELAY_API_PORT` | int, 1 to 65535 | 8080 | no | api | 8080 |
 | `API_METRICS_PORT` | int, 1 to 65535, not equal to `RELAY_API_PORT` | 9465, proposal (§17 "`/metrics` exposure") | no | api | 9465, not published |
 | `API_DRAIN_MS` | int, positive, under Docker's 10 s stop grace period | 8000, proposal (§17 "Api graceful shutdown") | no | api | default |
@@ -2149,7 +2150,7 @@ Not graded. Each has a lean or is waiting on George.
 | Upstream response cap | None, truncate, or fail the step | Decided: fail with `response_too_large`, permanent, 1 MiB, checked on `content-length` and while streaming; never truncate (section 6, REQ-076) | Client work | decided ([D-086](../../DECISIONS.md)) | - |
 | Prompt version and model record | Nothing, or `PROMPT_VERSION` plus requested and returned model in each attempt | Decided: all three on every model call; bump the version and rerun evals on any wrapper change (section 6, REQ-078) | AI node work | decided ([D-085](../../DECISIONS.md)) | - |
 | Model id pinning | Any `AI_MODEL`, or reject alias names for `direct` | Reject names ending in `-latest` (REQ-079) | AI node work | proposed | - |
-| Demo token strength | Minimum length only, or 32 random bytes outside development | At least 43 characters outside development (section 11, REQ-079) | Api scaffolding | proposed | - |
+| Demo token strength | Minimum length only, or 32 random bytes outside development | Decided: at least 43 characters and not `change-me` outside development (section 11, REQ-079) | Api scaffolding | decided ([D-091](../../DECISIONS.md)) | - |
 | Time and duration formats | Free-form, or RFC 3339 UTC with `Z` and integer `_ms` durations | RFC 3339 UTC, `_ms` integers, cron read as UTC (13.1.8, REQ-081) | Runs API work | proposed | - |
 | Publish error detail | One error per response, or an optional `error.details` array | Decided: optional `details`; `error.code` stays the first problem's (13.1.8) | Publish work | decided ([D-051](../../DECISIONS.md)) | - |
 | API compatibility and deprecation | URL versioning, or additive-only with `Deprecation` and `Sunset` headers | Additive-only; no `/v1` prefix, which would break the fixed routes (13.1.8) | Before v1.0 | proposed | - |

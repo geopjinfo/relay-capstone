@@ -1,0 +1,16 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": true,
+    "types": ["node"],
+    "rootDir": "../../.."
+  },
+  "include": ["**/*.ts"],
+  "references": [
+    { "path": ".." },
+    { "path": "../../../packages/contract" },
+    { "path": "../../../packages/db" },
+    { "path": "../../../packages/engine" }
+  ]
+}

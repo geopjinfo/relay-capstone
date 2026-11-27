@@ -1,0 +1,155 @@
+import {
+  fastify,
+  type FastifyError,
+  type FastifyInstance,
+  type FastifyReply,
+  type FastifyRequest,
+  type RawReplyDefaultExpression,
+  type RawRequestDefaultExpression,
+  type RawServerDefault,
+} from 'fastify';
+import {
+  hasZodFastifySchemaValidationErrors,
+  serializerCompiler,
+  validatorCompiler,
+  type ZodTypeProvider,
+} from 'fastify-type-provider-zod';
+import type { ErrorDetail } from '@relay/contract';
+import { DatabaseFailureError } from '@relay/engine';
+import type { ApiConfig } from './config.js';
+import { errorBody } from './controllers/http-result.js';
+import { ERROR_STATUS } from './controllers/error-map.js';
+import type { Logger } from './observability/logger.js';
+import { createRequireToken } from './routes/auth-prehandler.js';
+import type { ServiceFailure } from './services/result.js';
+
+export type RelayFastify = FastifyInstance<
+  RawServerDefault,
+  RawRequestDefaultExpression,
+  RawReplyDefaultExpression,
+  Logger,
+  ZodTypeProvider
+>;
+
+/** Registers routes on an app; the platform group runs behind the Bearer check. */
+export type RouteRegistrar = (app: RelayFastify) => void;
+
+export interface ApiDeps {
+  readonly logger: Logger;
+  /** Routes behind `Authorization: Bearer <RELAY_DEMO_TOKEN>` (REQ-025). */
+  readonly platformRoutes: readonly RouteRegistrar[];
+  /** Routes without the token: `/hooks` (its own secret), `/health`, `/ready`, `/docs`. */
+  readonly publicRoutes: readonly RouteRegistrar[];
+}
+
+/** Fastify's default, set explicitly so the 413 rule is visible here (SAD 11, REQ-071). */
+export const BODY_LIMIT_BYTES = 1_048_576;
+
+function send(reply: FastifyReply, failure: ServiceFailure): FastifyReply {
+  return reply.code(ERROR_STATUS[failure.code]).send(errorBody(failure));
+}
+
+function validationDetails(
+  context: string | undefined,
+  issues: readonly { instancePath: string; message?: string; keyword: string }[],
+): ErrorDetail[] {
+  return issues.map((issue) => ({
+    code: 'invalid_request',
+    path: [context ?? 'request', ...issue.instancePath.split('/').filter((p) => p !== '')].join(
+      '.',
+    ),
+    message: issue.message ?? issue.keyword,
+  }));
+}
+
+// Only Fastify's own body-parsing errors (FST_ERR_CTP_*) become 4xx codes. Any other thrown
+// error, whatever statusCode it carries, is a 500, so a message from our code never reaches a body.
+function clientFailure(err: FastifyError): ServiceFailure | null {
+  if (typeof err.code !== 'string' || !err.code.startsWith('FST_ERR_CTP_')) return null;
+  if (err.code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
+    return { code: 'payload_too_large', message: 'Body is over the 1 MiB limit' };
+  }
+  if (err.code === 'FST_ERR_CTP_INVALID_MEDIA_TYPE') {
+    return { code: 'unsupported_media_type', message: 'Body must be application/json' };
+  }
+  // Fastify's parser messages describe the body's syntax, never echo its content.
+  return { code: 'invalid_request', message: err.message };
+}
+
+function handleError(err: FastifyError, req: FastifyRequest, reply: FastifyReply): FastifyReply {
+  if (hasZodFastifySchemaValidationErrors(err)) {
+    const details = validationDetails(err.validationContext, err.validation);
+    const first = details[0];
+    return send(reply, {
+      code: 'invalid_request',
+      message: first === undefined ? 'Request is invalid' : `${first.path}: ${first.message}`,
+      details,
+    });
+  }
+  if (err instanceof DatabaseFailureError) {
+    req.log.error({ err }, 'database unavailable');
+    return send(reply, { code: 'database_unavailable', message: 'The database is unavailable' });
+  }
+  const client = clientFailure(err);
+  if (client !== null) return send(reply, client);
+  // Logged once, here; the body never carries the message or stack (CODING_STANDARDS §6).
+  req.log.error({ err }, 'unhandled error');
+  return send(reply, { code: 'internal_error', message: 'Internal error' });
+}
+
+/** Builds the api without listening, so tests drive it with inject() (CODING_STANDARDS §10). */
+export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
+  const app = fastify({
+    loggerInstance: deps.logger,
+    bodyLimit: BODY_LIMIT_BYTES,
+    // A malformed URL is answered before routing and skips setErrorHandler; keep it in the
+    // contract shape, without echoing the path.
+    frameworkErrors: (err, req, reply) => {
+      if (err.code === 'FST_ERR_BAD_URL') {
+        void send(reply, { code: 'invalid_request', message: 'Malformed URL' });
+        return;
+      }
+      req.log.error({ err }, 'framework error');
+      void send(reply, { code: 'internal_error', message: 'Internal error' });
+    },
+  }).withTypeProvider<ZodTypeProvider>();
+
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+
+  // The smoke test sends Content-Type: application/json with no body on publish, approve and
+  // cancel, which Fastify's parser rejects (CODING_STANDARDS §7). Empty means no body; anything
+  // else goes through the default parser, which keeps its __proto__ and constructor guards.
+  const json = app.getDefaultJsonParser('error', 'error');
+  // JSON only: Fastify's text/plain parser would hand a string to schemas that expect objects.
+  app.removeAllContentTypeParsers();
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
+    const text = typeof body === 'string' ? body : body.toString('utf8');
+    if (text.trim() === '') {
+      done(null, undefined);
+      return;
+    }
+    // The default parser is callback style; its declared type also allows a Promise.
+    void json(req, text, done);
+  });
+
+  app.setErrorHandler(handleError);
+  app.setNotFoundHandler((req, reply) =>
+    send(reply, {
+      code: 'not_found',
+      message: `No route for ${req.method} ${req.url.split('?')[0] ?? ''}`,
+    }),
+  );
+
+  for (const register of deps.publicRoutes) register(app);
+
+  const requireToken = createRequireToken(config.auth.relayDemoToken);
+  void app.register((platform: RelayFastify, _opts, done) => {
+    // onRequest runs before the body is read, so an unauthenticated caller costs no parsing.
+    platform.addHook('onRequest', requireToken);
+    for (const register of deps.platformRoutes) register(platform);
+    done();
+  });
+
+  return app;
+}
