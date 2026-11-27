@@ -13,13 +13,24 @@ function isMethod(value: unknown): value is OutboundRequest['method'] {
 function stringHeaders(value: unknown): Record<string, string> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
   // Header values render through String() like any template value; nested objects aren't headers.
+  // The key is the engine's alone (REQ-009), so a definition's Idempotency-Key, in any case, is dropped.
   return Object.fromEntries(
     Object.entries(value).flatMap(([k, v]) =>
-      typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'
+      k.toLowerCase() !== 'idempotency-key' &&
+      (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')
         ? [[k, String(v)]]
         : [],
     ),
   );
+}
+
+// A templated URL can resolve to anything; only an absolute http(s) URL reaches the client.
+function httpUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const url = URL.parse(value);
+  return url !== null && (url.protocol === 'http:' || url.protocol === 'https:')
+    ? url.href
+    : undefined;
 }
 
 /**
@@ -41,9 +52,17 @@ export function httpRequestExecutor(deps: { client: SideEffectClient }): NodeExe
           },
         };
       }
+      const url = httpUrl(step.input['url']);
+      if (url === undefined) {
+        return {
+          kind: 'failed',
+          class: 'permanent',
+          error: { code: 'invalid_url', message: 'url is not an absolute http or https URL' },
+        };
+      }
       const request: OutboundRequest = {
         method,
-        url: String(step.input['url']),
+        url,
         headers: stringHeaders(step.input['headers']),
         ...(method !== 'GET' && step.input['body'] !== undefined
           ? { body: step.input['body'] }

@@ -363,7 +363,7 @@ Design and threat model: [SAD.md section 11](architecture/SAD.md#11-security) an
 - Compare secrets only with the shared helper (`src/lib/secret-compare.ts`: sha256 both sides, `crypto.timingSafeEqual`). No `===` on a token or a webhook secret anywhere.
 - Ids and secrets come from `node:crypto` (`randomUUID`, `randomBytes`), never `Math.random`.
 - No `eval`, `new Function`, `vm` or dynamic `import()` of a computed path. Templates are path lookups (D-008).
-- Outbound URLs and notify targets come from the resolved definition only, never from model output or an upstream response. A value from a template that lands in a URL path is handled per the open encoding decision (SAD section 17), not concatenated ad hoc.
+- Outbound URLs and notify targets come from the resolved definition only, never from model output or an upstream response. A value from a template that lands in a URL is percent-encoded by the resolver's URL encoders (D-059), not concatenated ad hoc.
 - Secrets never go into an error message, a span attribute or a metric label. Redaction is in the logger and the response mappers, not at call sites (section 11).
 - The console never renders untrusted text as HTML (section 12).
 

@@ -92,14 +92,14 @@ describe('notify', () => {
       params: { channel: 'chat', to: '#x', message: 'm' },
     });
     const flaky = new FakeSideEffectClient().answer(
-      new UpstreamError('upstream_http', 'transient', 'POST /chat/message: 503', 503),
+      new UpstreamError('upstream_http', 'transient', 'POST /chat/message: 503', { status: 503 }),
     );
     expect(
       await notifyExecutor({ client: flaky, mockWorldUrl: 'http://w' }).execute(step, ctx),
     ).toEqual({
       kind: 'failed',
       class: 'transient',
-      error: { code: 'upstream_http', message: 'POST /chat/message: 503' },
+      error: { code: 'upstream_http', message: 'POST /chat/message: 503', status: 503 },
     });
     const odd = new FakeSideEffectClient().answer({ status: 200, body: 'ok', replayed: false });
     expect(
@@ -111,7 +111,7 @@ describe('notify', () => {
     });
   });
 
-  it('rethrows an error that is not an UpstreamError, since that is a bug, not a step outcome', async () => {
+  it('REQ-054: rethrows an error that is not an UpstreamError, since that is a bug, not a step outcome', async () => {
     const step = plannedNode({
       type: 'notify',
       params: { channel: 'chat', to: '#x', message: 'm' },
@@ -173,22 +173,77 @@ describe('http_request', () => {
     });
   });
 
-  it('REQ-010: a non-2xx from the client fails the step with the client class', async () => {
+  it('REQ-010: a non-2xx fails the step with the client class, and keeps the status and body (SAD section 6)', async () => {
     const client = new FakeSideEffectClient().answer(
-      new UpstreamError('upstream_http', 'permanent', 'GET /orders/x: 404', 404),
+      new UpstreamError('upstream_http', 'permanent', 'GET /orders/x: 404', {
+        status: 404,
+        body: { error: 'not_found' },
+      }),
     );
     const step = plannedNode({
       type: 'http_request',
       params: { method: 'GET', url: 'http://w/orders/x' },
     });
-    expect(await httpRequestExecutor({ client }).execute(step, ctx)).toMatchObject({
+    expect(await httpRequestExecutor({ client }).execute(step, ctx)).toEqual({
       kind: 'failed',
       class: 'permanent',
-      error: { code: 'upstream_http' },
+      error: {
+        code: 'upstream_http',
+        message: 'GET /orders/x: 404',
+        status: 404,
+        body: { error: 'not_found' },
+      },
     });
   });
 
-  it('encodes templated values in the URL path and query, not in the host (D-059)', async () => {
+  it('REQ-010: a URL that does not parse, or is not http(s), fails permanent before any call', async () => {
+    for (const callback of ['not a url', 'file:///etc/passwd', '/relative/path']) {
+      const client = new FakeSideEffectClient();
+      const step = plannedNode(
+        {
+          type: 'http_request',
+          params: { method: 'POST', url: '{{trigger.body.callback}}', body: {} },
+        },
+        { callback },
+      );
+      expect(await httpRequestExecutor({ client }).execute(step, ctx)).toMatchObject({
+        kind: 'failed',
+        class: 'permanent',
+        error: { code: 'invalid_url' },
+      });
+      expect(client.requests).toEqual([]);
+    }
+  });
+
+  it('REQ-009: a definition Idempotency-Key header, in any case, never reaches the client', async () => {
+    const client = new FakeSideEffectClient().answer(
+      { status: 200, body: {}, replayed: false },
+      { status: 200, body: {}, replayed: false },
+    );
+    const http = httpRequestExecutor({ client });
+    for (const method of ['POST', 'GET']) {
+      await http.execute(
+        plannedNode(
+          {
+            type: 'http_request',
+            params: {
+              method,
+              url: 'http://w/x',
+              headers: { 'idempotency-KEY': '{{trigger.body.ref}}', 'X-Ok': '1' },
+            },
+          },
+          { ref: 'run_other:3' },
+        ),
+        ctx,
+      );
+    }
+    expect(client.requests[0]?.headers).toEqual({ 'X-Ok': '1' });
+    expect(client.requests[0]?.idempotencyKey).toBe('run_1:1');
+    expect(client.requests[1]?.headers).toEqual({ 'X-Ok': '1' });
+    expect(client.requests[1]?.idempotencyKey).toBeUndefined();
+  });
+
+  it('REQ-018: encodes templated values in the URL path and query, not in the host (D-059)', async () => {
     const client = new FakeSideEffectClient().answer(
       { status: 200, body: {}, replayed: false },
       { status: 200, body: {}, replayed: false },

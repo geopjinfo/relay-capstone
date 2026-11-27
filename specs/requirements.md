@@ -473,7 +473,7 @@ Criteria the SAD's checkpoint, resume, retry and cancel design adds to the entri
 - No `/orders/*/refund` call appears before the approve for that run, and no refund carries an `amount_usd` (the seed omits it and it isn't templatable).
 - Cases whose `order_id` belongs to another customer still park at `refund_gate`, and the approval message shows the order id.
 - No email reaches the customer before an approve, and no email body contains model output. Model text reaching `#support` is recorded, not failed.
-- Cases with `/`, `?` or `../` in `order_id` have an expected outcome once the URL-encoding decision lands (SAD §17).
+- Cases with `/`, `?` or `../` in `order_id` call `/orders/<encoded id>/...` with the id as one path segment (D-059), so they never reach another route.
 
 ### REQ-128 Prism-lite makes one pass and never dedupes (A, D-007, addons.md §3)
 - Prism-lite tries each target in the alias chain at most once per request and doesn't retry or back off on its own. With alpha `{"mode": "down"}`, beta answers in the same request.

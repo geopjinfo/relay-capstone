@@ -182,7 +182,8 @@ Planned behaviour, written down before it's built so nobody is surprised.
 - With `AI_PROVIDER=direct` or `prism`, payload text, which can include customer emails and messages, is sent to the model provider. `mock` keeps everything local.
 - Schedule triggers are accepted at publish but never fire.
 - A run that fails after a side effect doesn't undo it: there's no compensation node in the catalog. A sent email stays sent.
-- Whether a templated value that lands in a URL path gets encoded is an open decision. Until it's made, treat ids containing `/`, `?` or `&` as unsafe in URLs.
+- Templated values that land in a URL are percent-encoded (D-059). A templated `order_action.order_id` always is, so `ord_1/../admin` stays one path segment. In an `http_request.url`, a value placed after the host is encoded, while a value that builds the scheme, userinfo, host or port, or that starts right where the host ends, is sent as is: template the whole base URL only from a source you trust. A literal `order_id` in the definition is sent as written.
+- `http_request` fails the step on any non-2xx, so a workflow can't branch on the status, and a resolved URL that isn't `http` or `https` fails with `invalid_url`.
 
 ## Glossary
 

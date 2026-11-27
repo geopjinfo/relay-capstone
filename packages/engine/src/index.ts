@@ -85,3 +85,12 @@ export type { ValueEncoder } from './templates/resolve.js';
 export { approvalExecutor, resumeApproval, runApproval } from './executors/approval.js';
 export { orderActionExecutor } from './executors/order-action.js';
 export { gateAllows, type ApprovalStatus, type GateRow } from './gate/gate.js';
+export {
+  baseDelayMs,
+  classifyHttpStatus,
+  decideRetry,
+  equalJitterMs,
+  retryPolicy,
+  type RetryDecision,
+  type RetryPolicy,
+} from './retry/retry-policy.js';

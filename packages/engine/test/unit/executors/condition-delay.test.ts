@@ -39,6 +39,10 @@ describe('condition', () => {
     expect(cond('refund_request', 'contains', 'refund')).toMatchObject({ next: 'yes' });
   });
 
+  it('REQ-010: accepts an exponent as long as the number is finite', () => {
+    expect(cond('1e3', 'greater_than', '999')).toMatchObject({ output: { result: true } });
+  });
+
   it('REQ-010: compares numerically for greater_than and less_than, as wf_expense_approval needs', () => {
     expect(
       cond('{{trigger.body.amount_usd}}', 'greater_than', '100', { amount_usd: 250 }),
@@ -56,6 +60,7 @@ describe('condition', () => {
       ['', '1'],
       ['0x1f', '1'],
       ['1', ' '],
+      ['1e400', '1'],
     ]) {
       expect(cond(l ?? '', 'greater_than', r ?? '')).toMatchObject({
         kind: 'failed',

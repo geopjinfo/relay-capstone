@@ -61,11 +61,15 @@ function fail(message: string, param: string): { ok: false; error: TemplateError
 }
 
 /**
+ * Rewrites a substituted value before it's inserted, given the text rendered so far (URL encoding,
+ * D-059). Returns undefined when the value can't be encoded, which fails the template.
+ */
+export type ValueEncoder = (text: string, renderedBefore: string) => string | undefined;
+
+/**
  * Replaces every `{{path}}` in one pass. A resolved value is never scanned again, so a payload
  * that contains `{{...}}` stays literal text (REQ-018).
  */
-/** Rewrites a substituted value before it's inserted, given the text rendered so far (URL encoding, D-059). */
-export type ValueEncoder = (text: string, renderedBefore: string) => string;
 
 export function renderTemplate(
   template: string,
@@ -86,7 +90,10 @@ export function renderTemplate(
     if (text === undefined)
       return fail(`template {{${path}}} did not resolve: the value has no JSON form`, param);
     out += template.slice(last, match.index);
-    out += encode === undefined ? text : encode(text, out);
+    const encoded = encode === undefined ? text : encode(text, out);
+    if (encoded === undefined)
+      return fail(`template {{${path}}} did not resolve: the value can't be URL-encoded`, param);
+    out += encoded;
     last = match.index + raw.length;
   }
   return { ok: true, value: out + template.slice(last) };
