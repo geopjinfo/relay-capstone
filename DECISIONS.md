@@ -785,6 +785,42 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** REQ-085 and SAD sections 13 and 13.1.8. A generated catalogue can't drift from the code, and a snapshot makes an accidental contract change fail before review.
 - **Trade-off:** the snapshot is about 300 KB of JSON, because every route repeats its error schemas. Review it as a diff, not by reading the whole file. `$ref` components would shrink it, at the cost of a less readable `/docs`.
 
+## D-136 The api serves the console under /console/, with security headers
+- **Date:** 2026-11-27
+- **Decision:**
+  - SAD 5.9 option 1: the console builds with Vite `base: '/console/'`, and the api serves `apps/console/dist` under `/console/` with `@fastify/static` 10.1.12 (an approved SAD section 15 pin, now a direct dependency of `apps/api`). No auth: the files carry no data, and every data call still needs the token (REQ-048).
+    - The api reads the build at `CONSOLE_DIST`, `../../console/dist/` from its own module, the same depth from `src/` and `dist/`. The api image has to copy the console build there (packaging).
+    - A missing build is one `warn` line at boot, and `/console/` answers the contract 404. The api still boots.
+    - `/console` redirects 301 to the fixed `/console/`. There is no SPA fallback, because the console uses hash routes, so an unknown file is a 404. Dotfiles are ignored. Nothing outside the build is reachable: tested with `..`, `%2e%2e`, `..%2f`, `..%5c` and `//`.
+    - A path that `send` refuses (a 4xx from the static plugin) is answered as the contract 404 by the console scope's error handler, not as a logged 500. So an unauthenticated caller can't fill the error log.
+    - Source maps (`*.map`) stay in the build but are not served, so the console's source isn't public.
+    - `send` follows symlinks. Vite emits none, and the image must copy the build as plain files.
+    - Files under `assets/` (Vite's fingerprinted output) are sent with a one-year `immutable`. Everything else, `index.html` and `public/` files, gets `no-cache`.
+  - REQ-083:
+    - Every response carries `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. They are set in the root `onRequest` hook and in `frameworkErrors`, so 401s, 404s and malformed-URL 400s carry them too.
+    - `/console/` responses, the static scope's 404s and the `/console` redirect carry `Content-Security-Policy: default-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'`. `/docs` keeps its own policy (D-133).
+    - The headers are hand-set, with no `@fastify/helmet`, so no new dependency.
+  - Checked in Chromium: the current console build (the skeleton on main) loads under the CSP, renders, and logs no violation. Repeat the check when the console screens land.
+- **Why:** REQ-048 and REQ-083, plus SAD 5.9. One origin and one container keeps the demo at a single URL with no CORS. The data routes keep their token, so serving the shell openly exposes nothing.
+- **Trade-off:** the api now depends on another app's build output at a fixed relative path. That path is a constant rather than env, because the image layout fixes it. A console change needs an api image rebuild, which `pnpm build` already covers.
+
+## D-137 GET /runs on the api
+- **Date:** 2026-11-27
+- **Decision:**
+  - `GET /runs` (Bearer) follows SAD 13.1.8. `workflowId`, `limit` (1 to 200, default 50) and `cursor` are all optional, and any other parameter is a 400. The response is `{runs, next_cursor}`, newest first, keyset paged on `runs.listPage` (D-170, D-171). The route and its parameters carry OpenAPI descriptions with the default, the cap and the cursor rules (REQ-044's "documented in the API docs").
+  - The cursor is base64url of the JSON pair `[created_at, id]` of the last row, with Postgres's microseconds kept. Before any database work, the service refuses a cursor that:
+    - is over 512 characters or outside the base64url alphabet;
+    - doesn't decode with a Zod tuple;
+    - fails the db package's `toRunPageKey`, which the wiring injects, because services don't import the db runtime.
+
+    Each refusal is a 400 `invalid_request` whose body never echoes the cursor.
+  - Rows are `RunSummary`: id, workflow, status, trigger type, error and the three times. No snapshot and no input, so there is nothing to redact (REQ-044).
+  - An unknown `workflowId` is an empty page, not a 404, the same as a filter that matches nothing. A well-formed cursor older than every run is an empty last page.
+  - The contract's `MAX_PAGE_SIZE` and the repository's `RUN_PAGE_MAX` are asserted equal, so a valid limit can never reach the repository's own check as a 500.
+  - This closes the SAD section 17 row "List pagination for `GET /runs`", decided under George's autonomous-mode instruction of 2026-11-27.
+- **Why:** REQ-030, REQ-044 and REQ-077, plus SAD 13.1.8. A keyset stays stable while runs are created during paging, which an offset doesn't.
+- **Trade-off:** a cursor never expires and only encodes a position, so a client can craft one for any point in time. That is harmless, since it reveals nothing the list wouldn't.
+
 ## D-170 Run list keys keep Postgres's microseconds
 - **Date:** 2026-11-27
 - **Decision:** `RunRepository.listPage` pages newest first by `(created_at, id)` descending with a row comparison, `(created_at, id) < ($createdAt::timestamptz, $id)`. The page key it returns carries `created_at` as UTC text with six fractional digits (`to_char(... 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`), never a JS `Date`. It reads `limit + 1` rows so the last page's `next` is null. `toRunPageKey(createdAt, id)` checks a decoded cursor's parts (exact format, a real calendar time, a `run_` id) and returns null for anything else; `listPage` throws `DomainError('invalid_argument')` for a bad key or a limit outside 1 to `RUN_PAGE_MAX` (200). Cursor encoding stays in the api.
