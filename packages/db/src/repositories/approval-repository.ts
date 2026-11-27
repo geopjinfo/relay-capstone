@@ -19,6 +19,14 @@ export interface Approval {
   readonly createdAt: Date;
 }
 
+/** An approval as the api lists it: with its run's workflow id (one join, no N+1). */
+export interface ListedApproval extends Approval {
+  readonly workflowId: string;
+}
+
+/** The api's list cap: pending lists are short, and history beyond this is the runs view's job. */
+export const APPROVAL_LIST_LIMIT = 200;
+
 export interface NewApproval {
   readonly id: string;
   readonly nodeId: string;
@@ -50,6 +58,8 @@ export interface ApprovalRepository {
   /** In the pause checkpoint, after the gate step's `waiting` row; fenced like every leased write. */
   insertPending(lease: Lease, approval: NewApproval): Promise<void>;
   get(id: string): Promise<Approval | null>;
+  /** Newest first, at most APPROVAL_LIST_LIMIT, optionally one status (api read, no lock). */
+  list(status?: ApprovalStatus): Promise<readonly ListedApproval[]>;
   /** A plain read, so the decision can lock the job row before it touches approvals. */
   findRunId(id: string): Promise<string | null>;
   /** The conditional decision: one row means this call decided it (SAD 9d). */
@@ -116,6 +126,30 @@ export function createApprovalRepository(db: Kysely<Database>): ApprovalReposito
         .where('id', '=', id)
         .executeTakeFirst();
       return row === undefined ? null : toApproval(row);
+    },
+
+    async list(status) {
+      let q = db
+        .selectFrom('approvals as a')
+        .innerJoin('runs as r', 'r.id', 'a.run_id')
+        .select([
+          'a.id',
+          'a.run_id',
+          'a.node_id',
+          'a.step_seq',
+          'a.message',
+          'a.status',
+          'a.decided_by',
+          'a.decided_at',
+          'a.created_at',
+          'r.workflow_id',
+        ])
+        .orderBy('a.created_at', 'desc')
+        .orderBy('a.id', 'desc')
+        .limit(APPROVAL_LIST_LIMIT);
+      if (status !== undefined) q = q.where('a.status', '=', status);
+      const rows = await q.execute();
+      return rows.map((row) => ({ ...toApproval(row), workflowId: row.workflow_id }));
     },
 
     async findRunId(id) {
