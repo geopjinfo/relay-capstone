@@ -35,6 +35,16 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Watch:** the claim visits every due job (the 50 seeded, about 0.17 ms in the nested loop) and sorts them before `LIMIT 1`, because the OR across two partial indexes can't return rows in `run_at` order. The cost grows with the number of due jobs, not the size of the history. Load scenario 2 (500 queued runs) measures it; a miss there would be a `fix/` task, splitting the claim into two ordered probes (D-180).
 - **Decision:** keep the indexes and the claim as they are. The test asserts no sequential scan, both `jobs_ready_run_at_idx` and `jobs_leased_expiry_idx` on the claim, `runs_pkey` and `steps_run_seq_key` on the trace read, `approvals_pending_idx` on the pending list, and the 10 ms execution budget. Swapping the partial indexes for a plain `jobs (state)` index fails it, so a migration that loses them fails `pnpm test` (D-180).
 
+## E-005 Backup and restore drill
+- **Question:** does a `pg_dump -Fc` restore into a fresh volume give back a working system, and how long from an empty volume to a green smoke test (v1.0 readiness checklist)?
+- **Scenario:** core compose after the demo dry run: 20 runs, 66 steps, 3 approvals.
+- **Setup:** main `2df30f0`, core `docker compose up`, Postgres 16.16, 4 vCPU Linux container. The dump went to a directory outside the repo.
+- **Command:** the five steps in [RUNBOOK.md, "Backup and restore"](docs/RUNBOOK.md#backup-and-restore): dump, `down -v`, `up -d --wait postgres`, `pg_restore --no-owner`, `up -d --wait`, reset the mock world, `pnpm verify:smoke`.
+- **Result:** the dump was 32 KB and took 0.4 s. `pg_restore` exited 0, the counts came back as 20 runs, 66 steps and 3 approvals, `migrate` changed nothing, and the smoke test passed 28 of 28. From `down -v` to the green smoke test: 23.5 s.
+- **Against target:** no numeric target; the checklist box needs one drill with its time, which this is.
+- **Watch:** the restore has to run before `migrate`, so Postgres starts alone first. A restore over a database that already has tables needs `--clean --if-exists`.
+- **Decision:** keep `pg_dump` plus this drill for v1.0; point-in-time recovery stays deferred (SAD section 7).
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.
@@ -43,6 +53,5 @@ Not run yet. Each gets a full entry when it is.
 |---|---|---|
 | E-002 | Do the proposed retry delays let a run finish after a `mode: down` outage of the length we demo? Outage length, completion ratio, total wait | Retry-delay D-entry, SAD section 10 |
 | E-003 | Load scenarios 1 to 4 against the SLOs and budgets | REQ-087, REQ-088 |
-| E-005 | Backup and restore drill: time from an empty volume to a green smoke test | v1.0 readiness checklist |
 | E-006 | Mutation score of the engine's gate, templates and step cap (one Stryker run, if approved) | Test quality, SAD section 13 |
 | E-007 | Eval rerun after any model id, provider or `PROMPT_VERSION` change; a drop of two or more cases is a regression to explain | REQ-078, REQ-101, REQ-116 |
