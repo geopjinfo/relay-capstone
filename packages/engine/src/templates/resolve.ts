@@ -70,7 +70,6 @@ export type ValueEncoder = (text: string, renderedBefore: string) => string | un
  * Replaces every `{{path}}` in one pass. A resolved value is never scanned again, so a payload
  * that contains `{{...}}` stays literal text (REQ-018).
  */
-
 export function renderTemplate(
   template: string,
   scope: TemplateScope,
@@ -92,7 +91,10 @@ export function renderTemplate(
     out += template.slice(last, match.index);
     const encoded = encode === undefined ? text : encode(text, out);
     if (encoded === undefined)
-      return fail(`template {{${path}}} did not resolve: the value can't be URL-encoded`, param);
+      return fail(
+        `template {{${path}}} did not resolve: the value can't be URL-encoded (a lone surrogate, or a whole . or .. segment)`,
+        param,
+      );
     out += encoded;
     last = match.index + raw.length;
   }

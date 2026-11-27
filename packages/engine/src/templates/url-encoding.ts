@@ -4,7 +4,10 @@ import type { ValueEncoder } from './resolve.js';
 const AUTHORITY = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#]*/;
 
 // encodeURIComponent throws URIError on a lone surrogate, which valid JSON can carry; that fails the template instead.
+// `.` and `..` survive encodeURIComponent, and URL parsing treats `%2e` as a dot too, so as a whole
+// segment they would remove a path segment; they fail the template instead.
 function encodeSegment(text: string): string | undefined {
+  if (text === '.' || text === '..') return undefined;
   try {
     return encodeURIComponent(text);
   } catch (err) {
