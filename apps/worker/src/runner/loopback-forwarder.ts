@@ -15,7 +15,7 @@ export interface ForwarderOptions {
   readonly onConnectionError: (err: Error, side: 'client' | 'upstream') => void;
 }
 
-/** Above HTTP_TIMEOUT_MS (5 s) and AI_TIMEOUT_MS (15 s) with room to spare. */
+/** The floor; main.ts raises it to twice HTTP_TIMEOUT_MS, so it never cuts a call still in its timeout. */
 export const FORWARDER_IDLE_MS = 60_000;
 
 function link(inbound: Socket, outbound: Socket, options: ForwarderOptions): void {

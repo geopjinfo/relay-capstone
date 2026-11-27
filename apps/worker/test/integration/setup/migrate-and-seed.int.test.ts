@@ -87,7 +87,10 @@ describe('migrate and seed', () => {
     const unreachable = runEntry(url.toString());
     expect(unreachable.status).toBe(1);
     expect(unreachable.stdout).toContain('migrate failed');
-    expect(unreachable.stdout).not.toContain(url.password === '' ? '\u0000' : url.password);
+    // The URL's userinfo never reaches the log, whatever the password happens to be.
+    expect(`${unreachable.stdout}${unreachable.stderr}`).not.toContain(
+      `${url.username}:${url.password}@`,
+    );
     expect(runEntry(db.url).status).toBe(0);
   });
 });
