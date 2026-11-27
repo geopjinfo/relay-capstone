@@ -640,6 +640,15 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** a link instead of a parent keeps each claim a short trace even when the run waits hours for an approval (SAD 13.1.1). Writing the few spans ourselves keeps them testable in memory and keeps their attributes reviewable against the data classes.
 - **Trade-off:** pg and http client spans don't appear: those instrumentations patch `require`, and our ESM entry points import `pg` before the SDK starts. Getting them needs the `--import` loader hook from `@opentelemetry/instrumentation`, a direct dependency that isn't approved; deferred until a trace without SQL spans actually hurts. The trigger service opens one `run.trigger` span per attempt (a `workflow_changed` re-read makes a second) and ends it once the attempt settles, committed or not.
 
+## D-123 Data classes applied and tested; keep everything for v1.0
+- **Date:** 2026-11-27
+- **Decision:**
+  - Closes "Data classification and personal data": the four classes of SAD section 7 (Secret, Personal, Business, Operational) are the rule for log fields, span attributes and metric labels. Only Operational values go in a log line at `info` or above, a span attribute or a metric label.
+  - Proof is one integration test, `apps/api/test/integration/governance/data-governance.int.test.ts`. It runs every pack sample payload through the real api (webhooks and the manual trigger) and the product worker as a process, with logs at `info`, `OTEL_ENABLED=true` against a fake OTLP collector, and a fake OpenAI-compatible model whose reply carries a marker. Pending approvals are approved through the api so every run ends. It then checks every api and worker line at `info` or above, every exported span body and both `/metrics` scrapes for any payload string (ids aside), the fixed head of each `ai` prompt, the reply marker, the webhook secrets and the AI key, and for anything shaped like an email. It first proves each source saw the runs, so an empty capture can't pass.
+  - Closes "Run and step retention" for v1.0: keep everything. The demo database holds seeds and synthetic payloads only. The purge command of SAD section 13.1.5 and its N wait for a deploy that holds payloads someone else submitted. README known limitations say so, beside the provider-egress line.
+- **Why:** the classes were already written down; the gap was proof. A test over the real processes with every sink on catches a leak wherever it starts (a new log field, a span attribute from an auto-instrumentation, a label), which a per-module test can't. Retention: deleting synthetic data protects nobody, and a purge job is one more thing to run.
+- **Trade-off:** the test can only find the strings it knows. A new payload field that isn't in the samples isn't covered until a sample has it. The email pattern is the backstop for the commonest personal value. Debug logs may still carry prompts by design (CODING_STANDARDS section 11); the test doesn't look below `info`.
+
 ## D-132 Run trace read and redaction on every read
 - **Date:** 2026-11-27
 - **Decision:**
