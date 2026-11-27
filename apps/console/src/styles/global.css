@@ -1,0 +1,166 @@
+/*
+ * The console's one stylesheet. Vite emits it as a linked file, so it runs under the
+ * /console/ CSP with no 'unsafe-inline' (REQ-083). Colour pairs below are checked for
+ * 4.5:1 by test/unit/styles.test.ts (REQ-084, WCAG 1.4.3).
+ */
+:root {
+  --text: #1b1f24;
+  --bg: #ffffff;
+  --surface: #f3f5f7;
+  --border: #6b7480;
+  --link: #0b57d0;
+  --focus: #0b57d0;
+  --danger-text: #8a1c1c;
+  --danger-bg: #fdecec;
+  --ok-text: #1d5e2a;
+  --ok-bg: #e7f4ea;
+  --wait-text: #6b4a00;
+  --wait-bg: #fdf3dc;
+  --button-text: #ffffff;
+  --button-bg: #0b57d0;
+  --button-disabled-text: #3d4550;
+  --button-disabled-bg: #dde1e6;
+
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--bg);
+}
+
+body {
+  margin: 0;
+  padding: 1rem;
+}
+
+a {
+  display: inline-block;
+  color: var(--link);
+}
+
+/* WCAG 2.4.7 and 2.4.13: a 3 px ring, clear of the control, on every focusable thing. */
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/*
+ * WCAG 2.5.8 and REQ-084: 24 by 24 CSS px targets on every button, field and link. A link is
+ * inline, where min sizes do nothing, so it becomes inline-block; its 24 px line box then
+ * sets the height, inside a sentence or alone.
+ */
+button,
+input,
+a {
+  min-width: 24px;
+  min-height: 24px;
+  box-sizing: border-box;
+}
+
+nav a,
+td a {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0.25rem;
+}
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+}
+
+button {
+  padding: 0.25rem 0.75rem;
+  font: inherit;
+  color: var(--button-text);
+  background: var(--button-bg);
+  border: 1px solid var(--button-bg);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+/* The step shown below the trace: inverted, so it reads without colour alone. */
+button[aria-pressed='true'] {
+  color: var(--button-bg);
+  background: var(--bg);
+  border: 2px solid var(--button-bg);
+}
+
+button:disabled {
+  color: var(--button-disabled-text);
+  background: var(--button-disabled-bg);
+  border-color: var(--border);
+  cursor: not-allowed;
+}
+
+input {
+  padding: 0.25rem 0.5rem;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+table {
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.25rem 0.5rem;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+
+pre {
+  padding: 0.5rem;
+  overflow: auto;
+  color: var(--text);
+  background: var(--surface);
+}
+
+[role='alert'] {
+  padding: 0.5rem;
+  color: var(--danger-text);
+  background: var(--danger-bg);
+}
+
+.status-badge {
+  padding: 0 0.375rem;
+  color: var(--text);
+  background: var(--surface);
+  border-radius: 4px;
+}
+
+.status-badge[data-status='succeeded'] {
+  color: var(--ok-text);
+  background: var(--ok-bg);
+}
+
+.status-badge[data-status='failed'],
+.status-badge[data-status='cancelled'] {
+  color: var(--danger-text);
+  background: var(--danger-bg);
+}
+
+.status-badge[data-status='waiting_approval'],
+.status-badge[data-status='queued'] {
+  color: var(--wait-text);
+  background: var(--wait-bg);
+}
+
+/* Shown to screen readers only, e.g. the polled status live region (REQ-041). */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}

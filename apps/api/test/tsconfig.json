@@ -10,8 +10,10 @@
     "**/*.ts",
     "../../../test/harness/builders.ts",
     "../../../test/harness/database-url.ts",
+    "../../../test/harness/mock-world.ts",
     "../../../test/harness/postgres-global-setup.ts",
-    "../../../test/harness/test-db.ts"
+    "../../../test/harness/test-db.ts",
+    "../../../test/harness/worker-process.ts"
   ],
   "references": [
     { "path": ".." },

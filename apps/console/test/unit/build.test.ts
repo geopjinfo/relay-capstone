@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,9 +21,28 @@ describe('console build', () => {
       stdio: 'pipe',
     });
     const html = readFileSync(join(outDir, 'index.html'), 'utf8');
-    expect(html).toMatch(/<script type="module"[^>]+src="[^"]+\.js"/);
+    expect(html).toMatch(/<script type="module"[^>]+src="\/console\/assets\/[^"]+\.js"/);
     expect(existsSync(join(outDir, 'assets'))).toBe(true);
   }, 60_000);
+
+  it('REQ-038: the bundle carries no VITE_ variable and no demo token', () => {
+    const files = readdirSync(join(outDir, 'assets')).filter((f) => f.endsWith('.js'));
+    expect(files.length).toBeGreaterThan(0);
+    const bundle = files.map((f) => readFileSync(join(outDir, 'assets', f), 'utf8')).join('\n');
+    expect(bundle).not.toMatch(/VITE_/);
+    // The .env.example placeholder and the tokens the component tests type.
+    for (const token of ['change-me', 'demo-token', 'test-token'])
+      expect(bundle).not.toContain(token);
+    expect(bundle).not.toMatch(/Bearer [A-Za-z0-9]/);
+  });
+
+  it('REQ-038: no console source reads a VITE_ variable, which Vite would inline as a literal', () => {
+    const sources = readdirSync(join(consoleDir, 'src'), { recursive: true, encoding: 'utf8' })
+      .filter((f) => /\.tsx?$/.test(f))
+      .map((f) => readFileSync(join(consoleDir, 'src', f), 'utf8'));
+    expect(sources.length).toBeGreaterThan(0);
+    for (const source of sources) expect(source).not.toMatch(/import\.meta\.env/);
+  });
 
   it('REQ-042: pnpm build typechecks before it runs vite build', () => {
     const root: unknown = JSON.parse(readFileSync(join(consoleDir, '../../package.json'), 'utf8'));
@@ -35,6 +54,32 @@ describe('console build', () => {
     expect(build).toMatch(/"build":"tsc -b && pnpm --filter @relay\/console build"/);
   });
 
+  it('REQ-048: builds with base /console/, so the api can serve it there', () => {
+    expect(consoleConfig.base).toBe('/console/');
+  });
+
+  it('REQ-039: the bundle and console config hold no server secret or database URL', () => {
+    const files = readdirSync(join(outDir, 'assets')).map((f) =>
+      readFileSync(join(outDir, 'assets', f), 'utf8'),
+    );
+    const config = ['vite.config.ts', 'index.html', 'package.json', 'tsconfig.json'].map((f) =>
+      readFileSync(join(consoleDir, f), 'utf8'),
+    );
+    // The .env.example values, the seed webhook secrets and the shapes of real ones.
+    const banned = [
+      /postgres(ql)?:\/\//,
+      /DATABASE_URL/,
+      /AI_API_KEY/,
+      /mock-key/,
+      /RELAY_DEMO_TOKEN/,
+      /whsec_/,
+      /sk-[A-Za-z0-9]{16}/,
+    ];
+    for (const text of [...files, ...config]) {
+      for (const pattern of banned) expect(text).not.toMatch(pattern);
+    }
+  });
+
   it('REQ-042: dev server proxies the contract routes to the api unchanged', () => {
     const proxy: Record<string, string | ProxyOptions> = consoleConfig.server?.proxy ?? {};
     expect(Object.keys(proxy).sort()).toEqual(['/approvals', '/hooks', '/runs', '/workflows']);
@@ -44,5 +89,66 @@ describe('console build', () => {
       expect(typeof entry === 'object' ? entry.rewrite : undefined).toBeUndefined();
     }
     expect(consoleConfig.server?.port).toBe(5173);
+  });
+  it('REQ-083: the built index.html has no inline script, style or event handler', () => {
+    const html = readFileSync(join(outDir, 'index.html'), 'utf8');
+    const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
+    expect(scripts.length).toBeGreaterThan(0);
+    for (const [, attrs, body] of scripts) {
+      expect(attrs).toMatch(/\bsrc="\/console\/assets\//);
+      expect(body?.trim()).toBe('');
+    }
+    expect(html).not.toMatch(/<style\b/);
+    expect(html).not.toMatch(/\sstyle=/);
+    expect(html).not.toMatch(/\son[a-z]+=/);
+    // Styles arrive as a same-origin file, which default-src 'self' allows.
+    expect(html).toMatch(/<link rel="stylesheet"[^>]+href="\/console\/assets\/[^"]+\.css"/);
+    // Every URL the page loads is under /console/, never another origin.
+    for (const [, url] of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
+      expect(url).toMatch(/^\/console\//);
+    }
+  });
+
+  it('REQ-083: the bundle needs no eval and injects no style tag', () => {
+    const js = readdirSync(join(outDir, 'assets'))
+      .filter((f) => f.endsWith('.js'))
+      .map((f) => readFileSync(join(outDir, 'assets', f), 'utf8'))
+      .join('\n');
+    expect(js).not.toMatch(/\beval\(|new Function\(/);
+    // A runtime createElement('style') would need style-src 'unsafe-inline'.
+    expect(js).not.toMatch(/createElement\(\s*["']style["']/);
+  });
+
+  it('REQ-083: assets ship as files, never as data: URIs or from another origin', () => {
+    // Vite inlines small assets as data: by default; default-src 'self' would block them.
+    expect(consoleConfig.build?.assetsInlineLimit).toBe(0);
+    const styles = readdirSync(join(outDir, 'assets'))
+      .filter((f) => f.endsWith('.css'))
+      .map((f) => readFileSync(join(outDir, 'assets', f), 'utf8'));
+    expect(styles.length).toBeGreaterThan(0);
+    for (const sheet of styles) {
+      for (const [, url] of sheet.matchAll(/url\(\s*["']?([^"')]+)/g)) {
+        expect(url).toMatch(/^\/console\//);
+      }
+      expect(sheet).not.toMatch(/@import/);
+    }
+    const js = readdirSync(join(outDir, 'assets'))
+      .filter((f) => f.endsWith('.js'))
+      .map((f) => readFileSync(join(outDir, 'assets', f), 'utf8'))
+      .join('\n');
+    expect(js).not.toMatch(/["'`]data:(image|font)\//);
+  });
+
+  it('REQ-083: no console source uses inline style props or raw HTML', () => {
+    const sources = readdirSync(join(consoleDir, 'src'), { recursive: true, encoding: 'utf8' })
+      .filter((f) => /\.tsx?$/.test(f))
+      .map((f) => readFileSync(join(consoleDir, 'src', f), 'utf8'));
+    expect(sources.length).toBeGreaterThan(0);
+    for (const source of sources) {
+      expect(source).not.toMatch(/\bstyle=\{/);
+      expect(source).not.toMatch(
+        /dangerouslySetInnerHTML|(inner|outer)HTML\s*=|insertAdjacentHTML|srcDoc|document\.write/,
+      );
+    }
   });
 });
