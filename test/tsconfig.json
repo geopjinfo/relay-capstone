@@ -7,5 +7,19 @@
     "rootDir": ".."
   },
   "include": ["**/*.ts", "../vitest.config.ts"],
-  "exclude": ["unit/tooling/fixtures/**"]
+  "exclude": ["unit/tooling/fixtures/**"],
+  "references": [
+    {
+      "path": "../packages/engine"
+    },
+    {
+      "path": "../packages/contract"
+    },
+    {
+      "path": "../packages/db"
+    },
+    {
+      "path": "../packages/clients"
+    }
+  ]
 }
