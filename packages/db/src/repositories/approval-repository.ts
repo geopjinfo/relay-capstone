@@ -34,6 +34,8 @@ export type DecideOutcome =
 /** What the gate needs from the latest approval before a sensitive step. */
 export interface GateApproval {
   readonly id: string;
+  /** Returned so the engine can refuse a row from another run (D-081). */
+  readonly runId: string;
   readonly nodeId: string;
   readonly stepSeq: number;
   readonly status: ApprovalStatus;
@@ -156,7 +158,7 @@ export function createApprovalRepository(db: Kysely<Database>): ApprovalReposito
       // Served by the UNIQUE (run_id, step_seq) index.
       const row = await db
         .selectFrom('approvals')
-        .select(['id', 'node_id', 'step_seq', 'status'])
+        .select(['id', 'run_id', 'node_id', 'step_seq', 'status'])
         .where('run_id', '=', runId)
         .where('step_seq', '<', stepSeq)
         .orderBy('step_seq', 'desc')
@@ -164,7 +166,13 @@ export function createApprovalRepository(db: Kysely<Database>): ApprovalReposito
         .executeTakeFirst();
       return row === undefined
         ? null
-        : { id: row.id, nodeId: row.node_id, stepSeq: row.step_seq, status: row.status };
+        : {
+            id: row.id,
+            runId: row.run_id,
+            nodeId: row.node_id,
+            stepSeq: row.step_seq,
+            status: row.status,
+          };
     },
   };
 }
