@@ -1,3 +1,7 @@
+import { z } from 'zod';
+import { DurationMs, JsonObject, Timestamp } from './common.js';
+import { WorkflowDefinition } from './workflows.js';
+
 /** Fixed by pack/docs/API_CONTRACT.md; the console and api both read this list. */
 export const RUN_STATUSES = [
   'queued',
@@ -9,3 +13,154 @@ export const RUN_STATUSES = [
 ] as const;
 
 export type RunStatus = (typeof RUN_STATUSES)[number];
+
+export const STEP_STATUSES = [
+  'dispatching',
+  'retry_wait',
+  'waiting',
+  'succeeded',
+  'failed',
+  'cancelled',
+] as const;
+
+export type StepStatus = (typeof STEP_STATUSES)[number];
+
+export const RunStatusSchema = z.enum(RUN_STATUSES);
+export const StepStatusSchema = z.enum(STEP_STATUSES);
+
+export const RunError = z.strictObject({
+  code: z.string(),
+  message: z.string(),
+  node_id: z.string().optional(),
+});
+
+export const StepError = z.strictObject({
+  code: z.string(),
+  message: z.string(),
+  /** `upstream_http` only: the upstream status and parsed body. */
+  status: z.int().optional(),
+  body: z.unknown().optional(),
+});
+
+export const TokenUsage = z.strictObject({
+  prompt: z.int().nonnegative(),
+  completion: z.int().nonnegative(),
+});
+
+/** One model call of an `ai` attempt: call 1 first, call 2 the repair (D-085). */
+export const AiCallAttempt = z.strictObject({
+  kind: z.literal('ai_call'),
+  call: z.union([z.literal(1), z.literal(2)]),
+  prompt_version: z.string(),
+  model_requested: z.string(),
+  model_returned: z.string(),
+  messages: z.array(z.strictObject({ role: z.string(), content: z.string() })),
+  raw_text: z.string(),
+  validation_errors: z.array(z.string()),
+  tokens: TokenUsage,
+  finish_reason: z.string(),
+  meta: z.record(z.string(), z.string()).optional(),
+});
+
+/** One send of a side-effect node; `replayed` is the receiver's idempotency hit (D-087). */
+export const HttpCallAttempt = z.strictObject({
+  kind: z.literal('http_call'),
+  status: z.int().nullable(),
+  replayed: z.boolean(),
+  error_code: z.string().optional(),
+});
+
+export const Attempt = z.discriminatedUnion('kind', [AiCallAttempt, HttpCallAttempt]);
+
+/** One row of the trace (AC §3, REQ-022). */
+export const Step = z.strictObject({
+  step_seq: z.int().nonnegative(),
+  node_id: z.string(),
+  type: z.string(),
+  status: StepStatusSchema,
+  attempt: z.int().nonnegative(),
+  /** Params after templates, credential headers redacted (REQ-045). */
+  input: z.unknown(),
+  output: z.unknown(),
+  error: StepError.nullable(),
+  attempts: z.array(Attempt),
+  tokens: TokenUsage.nullable(),
+  idempotency_key: z.string().nullable(),
+  /** Approval steps: the approval this gate step created. */
+  approval_id: z.string().nullable(),
+  next_attempt_at: Timestamp.nullable(),
+  resume_at: Timestamp.nullable(),
+  started_at: Timestamp,
+  finished_at: Timestamp.nullable(),
+  duration_ms: DurationMs.nullable(),
+});
+
+export const TRIGGER_TYPES = ['manual', 'webhook'] as const;
+
+/** `GET /runs/{runId}`. `definition` is the snapshot, its secret redacted (REQ-004, REQ-045). */
+export const Run = z.strictObject({
+  run_id: z.string(),
+  workflow_id: z.string(),
+  status: RunStatusSchema,
+  trigger_type: z.enum(TRIGGER_TYPES),
+  input: JsonObject,
+  error: RunError.nullable(),
+  current_node_id: z.string().nullable(),
+  steps_executed: z.int().nonnegative(),
+  max_steps: z.int().positive(),
+  ai_tokens_used: z.int().nonnegative(),
+  cancel_requested_at: Timestamp.nullable(),
+  created_at: Timestamp,
+  started_at: Timestamp.nullable(),
+  finished_at: Timestamp.nullable(),
+  duration_ms: DurationMs.nullable(),
+  definition: WorkflowDefinition,
+  steps: z.array(Step),
+});
+
+export const RunParams = z.strictObject({ runId: z.string().min(1) });
+
+export const MAX_PAGE_SIZE = 200;
+export const DEFAULT_PAGE_SIZE = 50;
+
+/** `GET /runs` query (REQ-077). Every parameter is optional. */
+export const RunListQuery = z.strictObject({
+  workflowId: z.string().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
+  cursor: z.string().min(1).optional(),
+});
+
+/** A row of `GET /runs`: no snapshot, no input, so nothing to redact (REQ-044). */
+export const RunSummary = z.strictObject({
+  run_id: z.string(),
+  workflow_id: z.string(),
+  status: RunStatusSchema,
+  trigger_type: z.enum(TRIGGER_TYPES),
+  error: RunError.nullable(),
+  created_at: Timestamp,
+  started_at: Timestamp.nullable(),
+  finished_at: Timestamp.nullable(),
+});
+
+export const RunList = z.strictObject({
+  runs: z.array(RunSummary),
+  /** Pass back as `cursor` for the next page; null on the last page. */
+  next_cursor: z.string().nullable(),
+});
+
+/** `POST /runs/{runId}/cancel`: 200 when the api ended it, 202 when a worker will (SAD 9h). */
+export const CancelResponse = z.strictObject({
+  run_id: z.string(),
+  status: RunStatusSchema,
+  cancel_requested_at: Timestamp.nullable(),
+});
+
+export type RunError = z.infer<typeof RunError>;
+export type StepError = z.infer<typeof StepError>;
+export type Attempt = z.infer<typeof Attempt>;
+export type Step = z.infer<typeof Step>;
+export type Run = z.infer<typeof Run>;
+export type RunListQuery = z.infer<typeof RunListQuery>;
+export type RunSummary = z.infer<typeof RunSummary>;
+export type RunList = z.infer<typeof RunList>;
+export type CancelResponse = z.infer<typeof CancelResponse>;

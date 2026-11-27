@@ -1,0 +1,93 @@
+import { z } from 'zod';
+import { JsonObject, Timestamp } from './common.js';
+
+// The seed shape (pack/docs/API_CONTRACT.md, fixed contract 1). Strict like the engine's parser
+// (D-050), and loose on types and refs so publish validation can give each problem its own code.
+const NodeRef = z.string();
+const Edge = NodeRef.nullable().optional();
+
+export const TriggerDefinition = z.strictObject({
+  type: z.string(),
+  /** Always `"[Redacted]"` in a response (REQ-045). */
+  secret: z.string().optional(),
+  cron: z.string().optional(),
+});
+
+export const Limits = z.strictObject({
+  max_steps: z.int().positive(),
+  timeout_seconds: z.int().positive().optional(),
+  max_ai_tokens: z.int().nonnegative().optional(),
+});
+
+export const NodeDefinition = z.strictObject({
+  id: z.string().min(1),
+  type: z.string(),
+  params: JsonObject.optional(),
+  next: Edge,
+  on_true: Edge,
+  on_false: Edge,
+});
+
+export const WorkflowDefinition = z.strictObject({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  description: z.string().optional(),
+  trigger: TriggerDefinition,
+  entry: NodeRef,
+  limits: Limits,
+  nodes: z.array(NodeDefinition),
+});
+
+export const WORKFLOW_STATUSES = ['draft', 'published'] as const;
+export const WorkflowStatus = z.enum(WORKFLOW_STATUSES);
+
+/** A row of `GET /workflows`: no definition, so no secret to redact (REQ-044 style). */
+export const WorkflowSummary = z.strictObject({
+  id: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  status: WorkflowStatus,
+  trigger_type: z.string(),
+  created_at: Timestamp,
+  updated_at: Timestamp,
+  published_at: Timestamp.nullable(),
+});
+
+export const WorkflowList = z.array(WorkflowSummary);
+
+export const PublishWarning = z.strictObject({
+  code: z.string(),
+  path: z.string(),
+  message: z.string(),
+});
+
+/** `GET /workflows/{id}`, create, update and publish. `definition.trigger.secret` is redacted. */
+export const Workflow = WorkflowSummary.extend({
+  definition: WorkflowDefinition,
+  /** Publish only: the non-blocking findings, such as a sensitive node with no approval before it. */
+  warnings: z.array(PublishWarning).optional(),
+});
+
+export const WorkflowParams = z.strictObject({ workflowId: z.string().min(1) });
+
+/** `POST /workflows/{id}/trigger`: the envelope is strict, `input` is any object (REQ-071). */
+export const TriggerRequest = z.strictObject({ input: JsonObject });
+
+/** `POST /hooks/{workflowId}`: the whole body is `{{trigger.body}}`, any JSON object. */
+export const WebhookBody = JsonObject;
+
+/** Both triggers answer 202 with the queued run (AC §2). */
+export const TriggerResponse = z.strictObject({
+  run_id: z.string(),
+  status: z.literal('queued'),
+});
+
+export type TriggerDefinition = z.infer<typeof TriggerDefinition>;
+export type NodeDefinition = z.infer<typeof NodeDefinition>;
+export type WorkflowDefinition = z.infer<typeof WorkflowDefinition>;
+export type WorkflowStatus = z.infer<typeof WorkflowStatus>;
+export type WorkflowSummary = z.infer<typeof WorkflowSummary>;
+export type Workflow = z.infer<typeof Workflow>;
+export type PublishWarning = z.infer<typeof PublishWarning>;
+export type TriggerRequest = z.infer<typeof TriggerRequest>;
+export type TriggerResponse = z.infer<typeof TriggerResponse>;

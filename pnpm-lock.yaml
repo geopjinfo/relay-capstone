@@ -136,7 +136,15 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
-  packages/contract: {}
+  packages/contract:
+    dependencies:
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@relay/engine':
+        specifier: workspace:*
+        version: link:../engine
 
   packages/db:
     dependencies:
