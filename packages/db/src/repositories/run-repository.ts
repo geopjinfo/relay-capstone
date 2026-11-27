@@ -115,6 +115,8 @@ const RUN_ID = /^run_[A-Za-z0-9-]{1,64}$/;
  */
 export function toRunPageKey(createdAt: string, id: string): RunPageKey | null {
   if (!KEY_TIME.test(createdAt) || !RUN_ID.test(id)) return null;
+  // Postgres has no year 0, though Date accepts it.
+  if (createdAt.startsWith('0000')) return null;
   const ms = `${createdAt.slice(0, 23)}Z`;
   const parsed = new Date(ms);
   if (Number.isNaN(parsed.getTime()) || parsed.toISOString() !== ms) return null;
@@ -222,6 +224,14 @@ export function toRunState(row: Pick<Selectable<RunsTable>, (typeof COLUMNS)[num
     startedAt: row.started_at,
     finishedAt: row.finished_at,
   };
+}
+
+/** A key the next call would refuse would strand the client on this page, so fail here. */
+function emittedKey(createdAt: string, id: string): RunPageKey {
+  const key = toRunPageKey(createdAt, id);
+  if (key === null)
+    throw new RepositoryError('unexpected_row', `run ${id} has no valid page key (${createdAt})`);
+  return key;
 }
 
 export function createRunRepository(db: Kysely<Database>): RunRepository {
@@ -394,9 +404,7 @@ export function createRunRepository(db: Kysely<Database>): RunRepository {
           finishedAt: row.finished_at,
         })),
         next:
-          rows.length > limit && last !== undefined
-            ? { createdAt: last.created_key, id: last.id }
-            : null,
+          rows.length > limit && last !== undefined ? emittedKey(last.created_key, last.id) : null,
       };
     },
 

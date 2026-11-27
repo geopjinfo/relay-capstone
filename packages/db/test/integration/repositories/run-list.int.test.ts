@@ -185,9 +185,10 @@ describe('run list', () => {
         name: 'DomainError',
         code: 'invalid_argument',
       });
-    await expect(
-      runs.listPage({ limit: 1, after: { createdAt: 'yesterday', id: 'run_x' } }),
-    ).rejects.toBeInstanceOf(DomainError);
+    for (const createdAt of ['yesterday', '0000-01-01T00:00:00.000000Z'])
+      await expect(
+        runs.listPage({ limit: 1, after: { createdAt, id: 'run_x' } }),
+      ).rejects.toBeInstanceOf(DomainError);
   });
 
   it('REQ-077: toRunPageKey accepts only the key format the list emits', () => {
@@ -202,6 +203,7 @@ describe('run list', () => {
       ['2026-11-03T24:00:00.000000Z', id],
       ['2026-11-03 10:00:00.000000Z', id],
       ["2026-11-03T10:00:00.000000Z'; --", id],
+      ['0000-01-01T00:00:00.000000Z', id],
       ['2026-11-03T10:00:00.000000Z', 'wf_1'],
       ['2026-11-03T10:00:00.000000Z', 'run_'],
       ['2026-11-03T10:00:00.000000Z', `run_${'a'.repeat(65)}`],
@@ -209,7 +211,7 @@ describe('run list', () => {
       expect(toRunPageKey(at, runId)).toBeNull();
   });
 
-  it('D-171: the unfiltered page reads runs_created_id_idx with no sort; the filtered one uses the workflow index', async () => {
+  it('D-171: with seq and bitmap scans off, the unfiltered page reads runs_created_id_idx with no sort and a filtered page 2 the workflow index', async () => {
     const client = await db.pool.connect();
     try {
       await client.query('BEGIN');
@@ -228,10 +230,11 @@ describe('run list', () => {
       expect(unfiltered).toContain('runs_created_id_idx');
       expect(unfiltered).not.toMatch(/\bSort\b/);
       const filtered = await plan(
-        `SELECT id FROM runs WHERE workflow_id = $1 ORDER BY created_at DESC, id DESC LIMIT 51`,
-        ['wf_x'],
+        `SELECT id FROM runs WHERE workflow_id = $1 AND (created_at, id) < ($2::timestamptz, $3)
+         ORDER BY created_at DESC, id DESC LIMIT 51`,
+        ['wf_x', '2026-11-05T10:00:00.000000Z', 'run_x'],
       );
-      expect(filtered).toMatch(/runs_workflow_created_idx|runs_created_id_idx/);
+      expect(filtered).toContain('runs_workflow_created_idx');
       expect(filtered).not.toContain('Seq Scan');
       await client.query('ROLLBACK');
     } finally {
