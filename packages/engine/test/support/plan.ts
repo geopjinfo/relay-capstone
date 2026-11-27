@@ -1,5 +1,6 @@
 import { loadCatalog } from '../../src/catalog/load-catalog.js';
 import { parseDefinition } from '../../src/definition/definition.js';
+import type { GateRow } from '../../src/gate/gate.js';
 import { planNextStep, type PlannedStep } from '../../src/planner/plan-next-step.js';
 import type { TemplateScope } from '../../src/templates/resolve.js';
 import { readPackJson } from './pack-data.js';
@@ -7,7 +8,11 @@ import { readPackJson } from './pack-data.js';
 export const catalog = loadCatalog(readPackJson('node_catalog.json'));
 
 /** Plans step 1 of a one-node workflow, the way the worker would, so executors get a real PlannedStep. */
-export function plannedNode(node: Record<string, unknown>, body: unknown = {}): PlannedStep {
+export function plannedNode(
+  node: Record<string, unknown>,
+  body: unknown = {},
+  latestGate: GateRow | null = null,
+): PlannedStep {
   const parsed = parseDefinition({
     id: 'wf_t',
     name: 't',
@@ -26,6 +31,7 @@ export function plannedNode(node: Record<string, unknown>, body: unknown = {}): 
     currentNodeId: 'n1',
     openStep: null,
     scope,
+    latestGate,
   });
   if (outcome.kind !== 'step') throw new Error(`unexpected plan ${outcome.kind}`);
   return outcome.planned;

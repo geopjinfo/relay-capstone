@@ -30,6 +30,7 @@ function plan(overrides: Partial<PlanInput> & { definition: WorkflowDefinition }
     currentNodeId: overrides.definition.entry,
     openStep: null,
     scope: emptyScope,
+    latestGate: null,
     ...overrides,
   });
 }

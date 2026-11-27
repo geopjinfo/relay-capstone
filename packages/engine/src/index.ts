@@ -82,3 +82,6 @@ export {
 } from './ports/side-effect-client.js';
 export { urlEncodersFor } from './templates/url-encoding.js';
 export type { ValueEncoder } from './templates/resolve.js';
+export { approvalExecutor, resumeApproval, runApproval } from './executors/approval.js';
+export { orderActionExecutor } from './executors/order-action.js';
+export { gateAllows, type ApprovalStatus, type GateRow } from './gate/gate.js';
