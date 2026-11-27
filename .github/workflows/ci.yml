@@ -8,6 +8,7 @@ on:
 permissions:
   contents: read
 
+# Same steps as scripts/ci-local.sh (D-041), which is the gate until the repo has a remote.
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -32,14 +33,34 @@ jobs:
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm req:coverage
-      - run: scripts/hygiene-check.sh --all
+      - run: bash scripts/hygiene-check.sh --all
+      - run: pnpm verify:pack
+      # A PR checks its own commits; a push to main checks what the push added.
+      - name: Commit base
+        id: base
+        env:
+          PR_BASE: ${{ github.base_ref }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ -n "$PR_BASE" ]]; then base="origin/$PR_BASE"
+          # A force-push leaves `before` outside the clone; fall back to the last commit.
+          elif [[ -n "$PUSH_BEFORE" && ! "$PUSH_BEFORE" =~ ^0+$ ]] \
+            && git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then base="$PUSH_BEFORE"
+          else base="HEAD~1"; fi
+          echo "ref=$base" >> "$GITHUB_OUTPUT"
+      - run: bash scripts/check-commits.sh hygiene "$BASE"
+        env:
+          BASE: ${{ steps.base.outputs.ref }}
+      - run: bash scripts/check-commits.sh messages "$BASE"
+        env:
+          BASE: ${{ steps.base.outputs.ref }}
 
   secret-scan:
     runs-on: ubuntu-latest
