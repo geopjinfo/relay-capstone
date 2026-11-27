@@ -1,0 +1,611 @@
+import { randomUUID } from 'node:crypto';
+import type {
+  Repositories,
+  RunError,
+  RunState,
+  StepRecord,
+  StepWrite,
+  UnitOfWork,
+} from '@relay/db';
+import {
+  decideRetry,
+  DomainError,
+  equalJitterMs,
+  isNodeType,
+  planNextStep,
+  resumeApproval,
+  resumeDelay,
+  type Catalog,
+  type GateRow,
+  type Lease,
+  type NodeExecutor,
+  type NodeType,
+  type OpenStep,
+  type PlannedStep,
+  type RetryPolicy,
+  type StepError,
+  type StepResult,
+  type TemplateScope,
+} from '@relay/engine';
+import type { RunHandler, RunHandlerContext } from '../runner/run-handler.js';
+import { redactInput } from './redact-input.js';
+
+export type ExecutorRegistry = Readonly<Partial<Record<NodeType, NodeExecutor>>>;
+
+export interface StepServiceDeps {
+  readonly uow: UnitOfWork<Repositories>;
+  readonly catalog: Catalog;
+  readonly executors: ExecutorRegistry;
+  /** ENGINE_MAX_STEPS_CEILING (D-082). */
+  readonly stepCeiling: number;
+  /** From HTTP_MAX_RETRIES, RETRY_BASE_MS and RETRY_CAP_MS (D-012, D-080). */
+  readonly retry: RetryPolicy;
+  /** Milliseconds since some fixed point, for attempt durations; injectable for tests. */
+  readonly now?: () => number;
+  /** A number in [0, 1) for retry jitter; injectable for tests. */
+  readonly random?: () => number;
+}
+
+/** What the worker holds in memory between checkpoints; rebuilt from the database on every claim. */
+interface Progress {
+  readonly run: RunState;
+  stepsExecuted: number;
+  currentNodeId: string | null;
+  openStep: OpenStep | null;
+  readonly outputs: Record<string, { readonly output: unknown }>;
+}
+
+/**
+ * Was the run ended (or its job handed back) by this checkpoint? Then the loop stops.
+ * `aborted`: nothing was committed because the run's signal fired (drain, lost lease).
+ */
+type Checkpointed = { readonly done: boolean; readonly aborted?: true };
+
+/** How a run-ending checkpoint ends the run when no cancel overrides it. */
+interface RunEnding {
+  readonly status: 'succeeded' | 'failed';
+  readonly error: RunError | null;
+  /** The refused node on a cap refusal (SAD 9g); null otherwise. */
+  readonly currentNodeId: string | null;
+  /** False on a snapshot mismatch: its open row may have been sent, so it never goes cancelled. */
+  readonly honourCancel: boolean;
+}
+
+const CANCELLED = { code: 'cancelled', message: 'run cancelled' } as const satisfies RunError;
+
+/**
+ * Ends the run `cancelled` inside a checkpoint that already fenced and read the flag (SAD 9h):
+ * any open row goes `cancelled`, the run records `error.code='cancelled'`, the job is done.
+ */
+async function endCancelled(repos: Repositories, lease: Lease, countStep: boolean): Promise<void> {
+  await repos.steps.closeOpen(lease, 'cancelled', CANCELLED);
+  await repos.runs.advance(lease, {
+    countStep,
+    status: 'cancelled',
+    error: CANCELLED,
+    currentNodeId: null,
+  });
+  await repos.jobs.finish(lease);
+}
+
+/** What a result checkpoint did: `done` ends the loop, `inserted` counts the step (D-023). */
+interface Committed {
+  readonly done: boolean;
+  readonly inserted: boolean;
+}
+
+/** The fields every result write shares. */
+type BaseRow = Omit<StepWrite, 'status'>;
+
+/** The delay parks in the job's run_at; resume_at is written once (REQ-010, SAD 9f). */
+async function parkDelay(
+  repos: Repositories,
+  lease: Lease,
+  planned: PlannedStep,
+  base: BaseRow,
+  delayMs: number,
+): Promise<Committed> {
+  const outcome = await repos.steps.write(lease, {
+    ...base,
+    status: 'waiting',
+    resumeAfterMs: delayMs,
+  });
+  if (outcome !== 'inserted') {
+    throw new DomainError('unreachable', `delay step ${String(planned.stepSeq)} parked twice`);
+  }
+  await repos.runs.advance(lease, { countStep: true });
+  await repos.jobs.release(lease, delayMs);
+  return { done: true, inserted: true };
+}
+
+/** One checkpoint: waiting step, pending approval, run waiting_approval, job parked (SAD 9d). */
+async function parkApproval(
+  repos: Repositories,
+  lease: Lease,
+  planned: PlannedStep,
+  base: BaseRow,
+  message: string,
+): Promise<Committed> {
+  const outcome = await repos.steps.write(lease, { ...base, status: 'waiting' });
+  if (outcome !== 'inserted') {
+    throw new DomainError('unreachable', `approval step ${String(planned.stepSeq)} parked twice`);
+  }
+  await repos.approvals.insertPending(lease, {
+    id: `apr_${randomUUID()}`,
+    nodeId: planned.node.id,
+    stepSeq: planned.stepSeq,
+    message,
+  });
+  await repos.runs.advance(lease, { countStep: true, status: 'waiting_approval' });
+  await repos.jobs.park(lease);
+  return { done: true, inserted: true };
+}
+
+/** Records the output and moves to the next node; the last node ends the run (D-069). */
+async function recordSuccess(
+  repos: Repositories,
+  lease: Lease,
+  base: BaseRow,
+  result: Extract<StepResult, { kind: 'succeeded' }>,
+): Promise<Committed> {
+  const finished = result.next === null;
+  const outcome = await repos.steps.write(lease, {
+    ...base,
+    status: 'succeeded',
+    output: result.output,
+    error: null,
+  });
+  await repos.runs.advance(lease, {
+    countStep: outcome === 'inserted',
+    currentNodeId: result.next,
+    ...(finished ? { status: 'succeeded', error: null } : {}),
+  });
+  if (finished) await repos.jobs.finish(lease);
+  return { done: finished, inserted: outcome === 'inserted' };
+}
+
+/**
+ * Persisted, never slept: the row waits in retry_wait and the job is due again at the same
+ * time, so any worker takes the next attempt with the same key (SAD 9b).
+ */
+async function scheduleRetry(
+  repos: Repositories,
+  lease: Lease,
+  base: BaseRow,
+  error: StepError,
+  delayMs: number,
+): Promise<Committed> {
+  const outcome = await repos.steps.write(lease, {
+    ...base,
+    status: 'retry_wait',
+    error,
+    nextAttemptAfterMs: delayMs,
+  });
+  await repos.runs.advance(lease, { countStep: outcome === 'inserted' });
+  await repos.jobs.release(lease, delayMs);
+  return { done: true, inserted: outcome === 'inserted' };
+}
+
+async function failRun(
+  repos: Repositories,
+  lease: Lease,
+  base: BaseRow,
+  error: StepError,
+  runError: RunError,
+): Promise<Committed> {
+  const outcome = await repos.steps.write(lease, { ...base, status: 'failed', error });
+  await repos.runs.advance(lease, {
+    countStep: outcome === 'inserted',
+    status: 'failed',
+    error: runError,
+  });
+  await repos.jobs.finish(lease);
+  return { done: true, inserted: outcome === 'inserted' };
+}
+
+/** How a result is recorded when the run is cancelled at its checkpoint. */
+function cancelledRow(result: StepResult): Pick<StepWrite, 'status' | 'output' | 'error'> {
+  switch (result.kind) {
+    case 'succeeded':
+      return { status: 'succeeded', output: result.output, error: null };
+    case 'failed':
+      return { status: 'failed', error: result.error };
+    case 'wait_until':
+    case 'wait_approval':
+      return { status: 'cancelled', error: CANCELLED };
+  }
+}
+
+/**
+ * Drives one claimed run step by step (SAD 9b, CODING_STANDARDS 15.3). Every checkpoint is one
+ * fenced transaction; no transaction is open across an executor call.
+ */
+export function createStepService(deps: StepServiceDeps): { readonly runHandler: RunHandler } {
+  const { uow, catalog, executors, stepCeiling } = deps;
+  const now = deps.now ?? (() => performance.now());
+  const random = deps.random ?? Math.random;
+
+  async function load(runId: string): Promise<Progress> {
+    const loaded = await uow.transaction(async (repos) => ({
+      ok: true,
+      run: await repos.runs.load(runId),
+      steps: await repos.steps.listForRun(runId),
+      open: await repos.steps.findOpen(runId),
+    }));
+    if (loaded.run === null)
+      throw new DomainError('unreachable', `claimed run ${runId} is missing`);
+    return {
+      run: loaded.run,
+      stepsExecuted: loaded.run.stepsExecuted,
+      currentNodeId: loaded.run.currentNodeId,
+      openStep: loaded.open === null ? null : toOpenStep(loaded.open),
+      outputs: outputsOf(loaded.steps),
+    };
+  }
+
+  /** The two gate reads, only when the next node needs them (D-081). */
+  async function gateReads(
+    p: Progress,
+  ): Promise<{ latestGate: GateRow | null; lastSensitiveStepSeq: number | null }> {
+    const nodeId = p.openStep === null ? p.currentNodeId : null;
+    const node = nodeId === null ? undefined : p.run.snapshot.nodes.find((n) => n.id === nodeId);
+    if (node === undefined || !isNodeType(node.type) || !catalog.node(node.type).requiresApproval) {
+      return { latestGate: null, lastSensitiveStepSeq: null };
+    }
+    const sensitive = catalog.nodeTypes.filter((t) => catalog.node(t).requiresApproval);
+    const before = p.stepsExecuted + 1;
+    const reads = await uow.transaction(async (repos) => ({
+      ok: true,
+      gate: await repos.approvals.latestGateBefore(p.run.id, before),
+      last: await repos.steps.latestSensitiveStepBefore(p.run.id, before, sensitive),
+    }));
+    return {
+      latestGate:
+        reads.gate === null
+          ? null
+          : {
+              approvalId: reads.gate.id,
+              runId: reads.gate.runId,
+              nodeId: reads.gate.nodeId,
+              stepSeq: reads.gate.stepSeq,
+              status: reads.gate.status,
+            },
+      lastSensitiveStepSeq: reads.last,
+    };
+  }
+
+  /** Ends the run in one final checkpoint: open row closed, run terminal, job done. */
+  function endRun(lease: Lease, ctx: RunHandlerContext, end: RunEnding): Promise<Checkpointed> {
+    return ctx.exclusive(
+      () =>
+        uow.transaction(async (repos) => {
+          await repos.jobs.fence(lease);
+          if (end.honourCancel && (await repos.runs.cancelRequested(lease))) {
+            await endCancelled(repos, lease, false);
+            return { ok: true, done: true };
+          }
+          if (end.status === 'failed' && end.error !== null) {
+            await repos.steps.closeOpen(lease, 'failed', {
+              code: end.error.code,
+              message: end.error.message,
+            });
+          }
+          await repos.runs.advance(lease, {
+            status: end.status,
+            error: end.error,
+            currentNodeId: end.currentNodeId,
+          });
+          await repos.jobs.finish(lease);
+          return { ok: true, done: true };
+        }),
+      { final: true },
+    );
+  }
+
+  /** A cancel seen before a node with no dispatching checkpoint: the node never runs (SAD 9h). */
+  async function cancelBeforeExecute(
+    lease: Lease,
+    ctx: RunHandlerContext,
+  ): Promise<Checkpointed | null> {
+    // A plain read is enough: nothing clears the flag, and only this worker ends a leased run.
+    const read = await uow.transaction(async (repos) => ({
+      ok: true,
+      requested: await repos.runs.cancelRequested(lease),
+    }));
+    if (!read.requested) return null;
+    return ctx.exclusive(
+      () =>
+        uow.transaction(async (repos) => {
+          await repos.jobs.fence(lease);
+          await endCancelled(repos, lease, false);
+          return { ok: true, done: true };
+        }),
+      { final: true },
+    );
+  }
+
+  /** Checkpoint 1 of a side effect: the dispatching row and its key commit before any call (D-022). */
+  function persistDispatch(
+    lease: Lease,
+    ctx: RunHandlerContext,
+    p: Progress,
+    planned: PlannedStep,
+    attempt: number,
+  ): Promise<Checkpointed> {
+    const dispatch = async (): Promise<Checkpointed> => {
+      const res = await uow.transaction(async (repos) => {
+        await repos.jobs.fence(lease);
+        // A cancel seen here means the call is never sent (REQ-059).
+        if (await repos.runs.cancelRequested(lease)) {
+          await endCancelled(repos, lease, false);
+          return { ok: true, cancelled: true, inserted: false };
+        }
+        const outcome = await repos.steps.write(lease, {
+          stepSeq: planned.stepSeq,
+          nodeId: planned.node.id,
+          nodeType: planned.nodeType,
+          status: 'dispatching',
+          attempt,
+          idempotencyKey: planned.idempotencyKey,
+          resolvedInput: redactInput(planned.input),
+        });
+        await repos.runs.advance(lease, { countStep: outcome === 'inserted' });
+        return { ok: true, cancelled: false, inserted: outcome === 'inserted' };
+      });
+      if (res.cancelled) return { done: true };
+      if (res.inserted) p.stepsExecuted += 1;
+      p.openStep = {
+        stepSeq: planned.stepSeq,
+        nodeId: planned.node.id,
+        nodeType: planned.nodeType,
+        status: 'dispatching',
+        idempotencyKey: planned.idempotencyKey,
+        attempt,
+      };
+      return { done: false };
+    };
+    return ctx.exclusive(dispatch, { final: (r) => r.done });
+  }
+
+  /** The result checkpoint: records the attempt and moves the run on, or ends it. */
+  async function commitResult(
+    lease: Lease,
+    ctx: RunHandlerContext,
+    p: Progress,
+    planned: PlannedStep,
+    result: StepResult,
+    attempt: number,
+    elapsedMs: number,
+  ): Promise<Checkpointed> {
+    const base = {
+      stepSeq: planned.stepSeq,
+      nodeId: planned.node.id,
+      nodeType: planned.nodeType,
+      attempt,
+      idempotencyKey: planned.idempotencyKey,
+      resolvedInput: redactInput(planned.input),
+      elapsedMs,
+    };
+    // Jitter is drawn outside the transaction, so a 40P01 retry of the callback reuses it.
+    const decision = result.kind === 'failed' ? decideRetry(result, attempt, deps.retry) : null;
+    const retryDelayMs =
+      decision?.kind === 'retry' ? equalJitterMs(decision.baseDelayMs, random()) : null;
+
+    const checkpoint = (repos: Repositories): Promise<Committed> =>
+      result.kind === 'wait_until'
+        ? parkDelay(repos, lease, planned, base, result.delayMs)
+        : result.kind === 'wait_approval'
+          ? parkApproval(repos, lease, planned, base, result.message)
+          : result.kind === 'succeeded'
+            ? recordSuccess(repos, lease, base, result)
+            : retryDelayMs !== null
+              ? scheduleRetry(repos, lease, base, result.error, retryDelayMs)
+              : failRun(
+                  repos,
+                  lease,
+                  base,
+                  result.error,
+                  toRunError(result.error, planned.node.id),
+                );
+
+    const res = await ctx.exclusive(
+      () =>
+        uow.transaction(async (repos) => {
+          await repos.jobs.fence(lease);
+          // Read right after the fence (SAD 9h): the attempt is recorded as it ended, then the run
+          // ends cancelled; a wait never parks and a failure never retries.
+          if (await repos.runs.cancelRequested(lease)) {
+            const outcome = await repos.steps.write(lease, { ...base, ...cancelledRow(result) });
+            await endCancelled(repos, lease, outcome === 'inserted');
+            return { ok: true, done: true, inserted: outcome === 'inserted' };
+          }
+          return { ok: true, ...(await checkpoint(repos)) };
+        }),
+      { final: (r) => r.done },
+    );
+    if (res.inserted) p.stepsExecuted += 1;
+    if (!res.done && result.kind === 'succeeded') {
+      p.currentNodeId = result.next;
+      p.openStep = null;
+      p.outputs[planned.node.id] = { output: result.output };
+    }
+    return { done: res.done };
+  }
+
+  async function execute(
+    planned: PlannedStep,
+    attempt: number,
+    ctx: RunHandlerContext,
+  ): Promise<{ result: StepResult; elapsedMs: number }> {
+    if (planned.result !== undefined) return { result: planned.result, elapsedMs: 0 };
+    const executor = executors[planned.nodeType];
+    if (executor === undefined) {
+      throw new DomainError('unreachable', `no executor for node type ${planned.nodeType}`);
+    }
+    const started = now();
+    // Anything other than a StepResult (a thrown non-upstream error) is a runner bug (D-059).
+    const result = await executor.execute(planned, { attempt, signal: ctx.signal });
+    return { result, elapsedMs: Math.max(0, now() - started) };
+  }
+
+  /** The result of a waiting row whose wait is over (SAD 9b resume table). */
+  async function resumeWaiting(planned: PlannedStep): Promise<StepResult> {
+    if (planned.nodeType === 'delay') return resumeDelay(planned);
+    if (planned.nodeType !== 'approval') {
+      throw new DomainError('unreachable', `a ${planned.nodeType} row can't be waiting`);
+    }
+    const read = await uow.transaction(async (repos) => {
+      const gate = await repos.approvals.latestGateBefore(planned.runId, planned.stepSeq + 1);
+      return { ok: true, gate, row: gate === null ? null : await repos.approvals.get(gate.id) };
+    });
+    if (read.gate === null || read.row === null) {
+      throw new DomainError('unreachable', `approval step ${String(planned.stepSeq)} has no row`);
+    }
+    // Throws unless it's this run's approved row at this step_seq; reject never requeues.
+    return resumeApproval(
+      planned,
+      {
+        approvalId: read.gate.id,
+        runId: read.gate.runId,
+        nodeId: read.gate.nodeId,
+        stepSeq: read.gate.stepSeq,
+        status: read.gate.status,
+      },
+      { decidedBy: decidedByOf(read.row.decidedBy, planned.stepSeq) },
+    );
+  }
+
+  /** One planner decision and the checkpoints it needs. */
+  async function step(lease: Lease, ctx: RunHandlerContext, p: Progress): Promise<Checkpointed> {
+    const outcome = planNextStep({
+      runId: p.run.id,
+      definition: p.run.snapshot,
+      catalog,
+      stepsExecuted: p.stepsExecuted,
+      currentNodeId: p.currentNodeId,
+      openStep: p.openStep,
+      scope: scopeOf(p),
+      stepCeiling,
+      ...(await gateReads(p)),
+    });
+    switch (outcome.kind) {
+      case 'finished':
+        return endRun(lease, ctx, {
+          status: 'succeeded',
+          error: null,
+          currentNodeId: null,
+          honourCancel: true,
+        });
+      case 'cap_exceeded':
+        // A cap refusal allocates no step_seq and writes no row (D-057).
+        return endRun(lease, ctx, {
+          status: 'failed',
+          error: toRunError(outcome.error, outcome.nodeId),
+          currentNodeId: outcome.nodeId,
+          honourCancel: true,
+        });
+      case 'snapshot_mismatch':
+        return endRun(lease, ctx, {
+          status: 'failed',
+          error: toRunError(outcome.error, p.openStep?.nodeId),
+          currentNodeId: null,
+          honourCancel: false,
+        });
+      case 'step':
+      case 'resume': {
+        const { planned } = outcome;
+        const open = outcome.kind === 'resume' ? outcome.open : null;
+        if (open?.status === 'waiting') {
+          // The job was due (delay) or requeued by approve: the row ends succeeded, uncounted.
+          const result = await resumeWaiting(planned);
+          return commitResult(lease, ctx, p, planned, result, open.attempt, 0);
+        }
+        // A dispatching row is re-sent as the same attempt; retry_wait starts the next one.
+        const attempt =
+          open === null ? 1 : open.status === 'retry_wait' ? open.attempt + 1 : open.attempt;
+        // A reclaimed dispatching row is re-sent with its stored key; no second dispatching write.
+        if (planned.isSideEffect && open?.status !== 'dispatching') {
+          const dispatched = await persistDispatch(lease, ctx, p, planned, attempt);
+          if (dispatched.done) return dispatched;
+        } else if (!planned.isSideEffect && planned.result === undefined) {
+          const cancelled = await cancelBeforeExecute(lease, ctx);
+          if (cancelled !== null) return cancelled;
+        }
+        if (isAborted(ctx)) return { done: true, aborted: true };
+        const { result, elapsedMs } = await execute(planned, attempt, ctx);
+        // An aborted attempt commits nothing: its dispatching row stays open for a re-send.
+        if (isAborted(ctx)) return { done: true, aborted: true };
+        return commitResult(lease, ctx, p, planned, result, attempt, elapsedMs);
+      }
+    }
+  }
+
+  return {
+    async runHandler(lease, ctx) {
+      const progress = await load(lease.runId);
+      for (;;) {
+        if (ctx.signal.aborted) return;
+        const { done, aborted } = await step(lease, ctx, progress);
+        if (aborted === true) {
+          ctx.log.info(
+            { steps_executed: progress.stepsExecuted },
+            'run aborted, nothing committed',
+          );
+          return;
+        }
+        if (done) {
+          ctx.log.info({ steps_executed: progress.stepsExecuted }, 'run checkpointed final');
+          return;
+        }
+      }
+    },
+  };
+}
+
+function toOpenStep(row: {
+  readonly stepSeq: number;
+  readonly nodeId: string;
+  readonly nodeType: string;
+  readonly status: OpenStep['status'];
+  readonly idempotencyKey: string | null;
+  readonly attempt: number;
+}): OpenStep {
+  return {
+    stepSeq: row.stepSeq,
+    nodeId: row.nodeId,
+    nodeType: row.nodeType,
+    status: row.status,
+    idempotencyKey: row.idempotencyKey,
+    attempt: row.attempt,
+  };
+}
+
+/** The latest succeeded output of each node, in step order: what templates see (SAD 6). */
+function outputsOf(steps: readonly StepRecord[]): Record<string, { readonly output: unknown }> {
+  const outputs: Record<string, { readonly output: unknown }> = {};
+  for (const s of steps) if (s.status === 'succeeded') outputs[s.nodeId] = { output: s.output };
+  return outputs;
+}
+
+function scopeOf(p: Progress): TemplateScope {
+  return { trigger: { body: p.run.input }, nodes: { ...p.outputs } };
+}
+
+function toRunError(error: StepError, nodeId: string | undefined): RunError {
+  return nodeId === undefined
+    ? { code: error.code, message: error.message }
+    : { code: error.code, message: error.message, node_id: nodeId };
+}
+
+/** An approved row always names its decider (D-060); a missing one is a bug, not ''. */
+function decidedByOf(decidedBy: string | null, stepSeq: number): string {
+  if (decidedBy === null) {
+    throw new DomainError('unreachable', `approval for step ${String(stepSeq)} has no decider`);
+  }
+  return decidedBy;
+}
+
+// A function, not a property read: the signal can fire while the step awaits.
+function isAborted(ctx: RunHandlerContext): boolean {
+  return ctx.signal.aborted;
+}

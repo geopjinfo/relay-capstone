@@ -14,7 +14,8 @@ export type StepErrorCode =
   | 'upstream_http'
   | 'upstream_invalid_response'
   | 'invalid_comparison'
-  | 'invalid_url';
+  | 'invalid_url'
+  | 'invalid_request';
 
 export interface StepError {
   readonly code: StepErrorCode;

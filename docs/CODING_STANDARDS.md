@@ -124,9 +124,9 @@ packages/db/
   migrations/                    0001_init.sql, ...
   test/integration/repositories/... *.int.test.ts (Testcontainers)
 
-packages/clients/                proposal, pending George (SAD 17)
-  src/                           index.ts, http.ts (undici + timeout + error mapping), upstream-error.ts,
-                                 mock-world-client.ts, openai-compatible-provider.ts
+packages/clients/                decided (D-039), built in D-086
+  src/                           index.ts, http/exchange.ts (undici + timeout + cap + error mapping),
+                                 http/side-effect-client.ts, ai/openai-compatible-provider.ts
   test/unit/...                  undici MockAgent
 
 packages/contract/               ADR-0001 (SAD 5.4 option A): Zod request/response schemas + error shape
@@ -216,7 +216,7 @@ What we deliberately won't abstract in a solo build with a fixed scope: database
 | Lease with fencing token | `jobs.lease_version`, checked in the WHERE clause of every leased write (D-003) | A stalled worker can't overwrite a reclaimer | A lease checked once at claim and trusted after |
 | Competing consumers | Claim with `FOR UPDATE SKIP LOCKED` | Workers take different jobs without queueing | `FOR UPDATE` without `SKIP LOCKED` |
 | Retry with backoff and jitter, persisted | `engine/retry` classifies errors as transient or permanent and computes the capped exponential base delay; `worker/services/attempt-runner.ts` applies jitter to get `next_attempt_at` (equal jitter, `base / 2 + Math.random() * base / 2`, with base 2 s and cap 30 s from `RETRY_BASE_MS` and `RETRY_CAP_MS`, D-012), and the checkpoint writes it to the step and to `jobs.run_at` and releases the lease. Jitter stays out of the engine so it stays deterministic, which is simpler than a `Random` port | Flaky world drill passes without a thundering herd, and a wait survives a crash | Retrying permanent errors (other 4xx, `ai_output_invalid` after the repair, D-007); sleeping between attempts while holding the lease |
-| Timeout | `packages/clients/src/http.ts`, every call | A hung dependency fails the step, never the worker | A client method without a signal |
+| Timeout | `packages/clients/src/http/exchange.ts`, every call | A hung dependency fails the step, never the worker | A client method without a signal |
 | Result union | `Result<T, ServiceFailure>`, `StepResult`, `{ kind: 'not_pending' }` | Expected outcomes are types the compiler checks | Throwing for "already decided". Lease loss is the one exception: `LeaseLostError` is thrown so it aborts the transaction from any depth, and the step service turns it into an outcome |
 | DTO + mapper | Contract types at routes/controllers; `toApproval(row)` in repositories; `toApprovalResponse` in controllers | Each layer owns its shape; secrets are redacted in one mapper | Returning Kysely rows from a controller |
 | Query hooks | `apps/console/src/hooks/` | Caching, polling, invalidation in one place | `fetch` in a component |
