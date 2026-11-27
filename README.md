@@ -208,7 +208,7 @@ Planned behaviour, written down before it's built so nobody is surprised.
 | Doc | For |
 |---|---|
 | [docs/architecture/SAD.md](docs/architecture/SAD.md) | How it's built, with open decisions and risks |
-| [docs/architecture/addons.md](docs/architecture/addons.md) | The three add-ons |
+| [docs/architecture/addons.md](docs/architecture/addons.md) | The four add-ons |
 | [specs/requirements.md](specs/requirements.md) and [docs/traceability.md](docs/traceability.md) | Requirements and which test proves each |
 | [DECISIONS.md](DECISIONS.md) | Why we chose what we chose |
 | [docs/CODING_STANDARDS.md](docs/CODING_STANDARDS.md) and [docs/PLAYBOOK.md](docs/PLAYBOOK.md) | How code is written, and how we work |

@@ -1134,7 +1134,7 @@ One gap we don't control, in the provided mock world: it checks its key cache be
 - **Secret comparison.** Both the Bearer token and the webhook secret use the same helper: hash both sides with `sha256`, then compare the digests with `crypto.timingSafeEqual`. The digests always have equal length, so nothing leaks through length and there's no separate length check to get wrong.
 - **Webhook auth (REQ-005).** The secret is `definition.trigger.secret`, compared with that helper inside `TriggerService`, which loads the workflow; the route only extracts the `X-Relay-Secret` header. Missing and wrong give 401 or 403 (which one is open, section 17), each with its own `error.code`.
 - **Injection model.** Payloads, trigger input, mock world responses and model output are all untrusted. Zod checks shape at the api boundary. Templates are path lookups with no evaluation and no second pass (D-008). Model output is Ajv-validated and can only pick enum values for anything that branches. The gate is a database query, not a prompt (D-006). Notification targets and URLs come from the definition, never from model output. The seed prompt already labels the message as untrusted, but nothing relies on that.
-- **Secrets (REQ-021).** Secrets come from env. pino's `redact` option (separate from its serializers) covers these paths: `req.headers.authorization`, `req.headers["x-relay-secret"]`, `headers.authorization`, `headers["x-relay-secret"]`, `trigger.secret`, `*.trigger.secret` (so `definition.trigger.secret` and `snapshot.trigger.secret`), `*.*.trigger.secret`, `aiApiKey`, `*.aiApiKey`, `relayDemoToken` and `*.relayDemoToken`. A pino `*` matches exactly one level, which is why the nested paths are listed. `aiApiKey` and `relayDemoToken` are the typed config's field names for `AI_API_KEY` and `RELAY_DEMO_TOKEN` (camelCase, CODING_STANDARDS section 5); they keep those names in whichever config slice holds them, at most one level down, so the paths match. On top of the paths, a whole definition, snapshot or config object is never passed to the logger. Proposal (section 17): the placeholder is `"[Redacted]"` (pino's default `censor`) in logs and in API responses alike, so the round-trip contract test has one expected value. API responses redact `trigger.secret` in definitions and snapshots and any `authorization`-like header in `resolved_input`. Error bodies never echo inputs or stack traces. CI runs gitleaks and the hygiene check blocks key-shaped strings.
+- **Secrets (REQ-021).** Secrets come from env. pino's `redact` option (separate from its serializers) covers these paths: `req.headers.authorization`, `req.headers["x-relay-secret"]`, `headers.authorization`, `headers["x-relay-secret"]`, `trigger.secret`, `*.trigger.secret` (so `definition.trigger.secret` and `snapshot.trigger.secret`), `*.*.trigger.secret`, `aiApiKey`, `*.aiApiKey`, `relayDemoToken` and `*.relayDemoToken`, plus `relayRunToken` and `*.relayRunToken` once the MCP server add-on's run token exists (REQ-136). A pino `*` matches exactly one level, which is why the nested paths are listed. `aiApiKey` and `relayDemoToken` are the typed config's field names for `AI_API_KEY` and `RELAY_DEMO_TOKEN` (camelCase, CODING_STANDARDS section 5); they keep those names in whichever config slice holds them, at most one level down, so the paths match. On top of the paths, a whole definition, snapshot or config object is never passed to the logger. Proposal (section 17): the placeholder is `"[Redacted]"` (pino's default `censor`) in logs and in API responses alike, so the round-trip contract test has one expected value. API responses redact `trigger.secret` in definitions and snapshots and any `authorization`-like header in `resolved_input`. Error bodies never echo inputs or stack traces. CI runs gitleaks and the hygiene check blocks key-shaped strings.
 - **Least privilege.** Only the worker gets `AI_API_KEY` (and the api only when the NL compiler is on). The console has no secrets. Containers run as non-root. A planned hardening, not yet decided: separate Postgres roles for api and worker, with the worker unable to `UPDATE approvals`.
 - **Outbound requests.** `http_request` can call any URL in a published definition, which is a server-side request forgery surface if definitions come from untrusted authors. For now authors are trusted (one demo token). A host allowlist is a candidate (section 17). Its design, deferred: resolve the host before the call and refuse link-local addresses (169.254.0.0/16, which includes cloud metadata) and private ranges unless the host is on the allowlist; the allowlist always contains the `MOCK_WORLD_URL` host and `localhost:9210`, because two seeds hard-code `http://localhost:9210` and `pack/` can't change; and never follow redirects (undici's `request` doesn't by default, and we keep it that way). Deferred because authors are trusted while there's one token. Trigger: any hosted deploy, or a second workflow author. A related gap: the path-only resolver substitutes raw strings, so a templated value with `/`, `?` or `&` in it (an `order_id` from a webhook body, say) can reshape the URL of an `http_request` or `order_action`. Whether the executor encodes, rejects or passes such values through is open (section 17).
 - **Body limits.** Fastify's default body limit (1 MiB) stays unless we decide otherwise.
@@ -1655,7 +1655,7 @@ The controls are in section 11 and the console's in 5.5 and 5.10. This table map
 | API2 Broken authentication | Bearer token on platform routes, `X-Relay-Secret` on `/hooks` | sha256 + `timingSafeEqual` helper, distinct 401/403 codes, `change-me` refused outside development, console token in `sessionStorage` (11, 5.5) | No limit on failed attempts; with a 32-byte token (proposal, REQ-079) guessing is out of reach. Proposal: rate limit on `/hooks` (below) |
 | API3 Broken object property level authorization (mass assignment, oversharing) | Request bodies we own; every response | Zod `.strict()` objects on owned bodies, so unknown keys are rejected ([CODING_STANDARDS.md section 7](../CODING_STANDARDS.md#7-validation)). Trigger `input` and webhook bodies stay arbitrary JSON, as the contract needs, and are only ever data (D-008). Response mappers pick fields and redact secrets (REQ-045) | Unknown keys inside a node's `params` (section 17) |
 | API4 Unrestricted resource consumption | Bodies, runs, model calls, lists | 1 MiB body limit (11), step cap and proposed ceiling (9g), a timeout on every call, capped attempts, `max_tokens`, the upstream response cap, list `limit` maximum 200 (all in 13.1.9) | Proposal: `@fastify/rate-limit` on `/hooks`. Queue admission (`MAX_READY_JOBS`) designed and deferred (13.1.4). Token and wall-clock caps are Good To Have (REQ-103) |
-| API5 Broken function level authorization | Build, operate and approve routes | One token covers all three roles, stated (section 11) | Role separation is Good To Have |
+| API5 Broken function level authorization | Build, operate and approve routes | One token covers all three roles, stated (section 11). The MCP server add-on gets a separate run-scoped token the api refuses on approval routes (REQ-136) | Role separation is Good To Have |
 | API6 Unrestricted access to sensitive business flows | Refunds and replacements through `order_action` | Database gate (D-006) with the most-recent-gate binding (9d), tested by the adversarial corpus | None |
 | API7 Server-side request forgery | `http_request` URLs | Authors are trusted (one token). URLs and targets come from the definition, never from model output (11) | Host allowlist with address-range rules designed and deferred; it must allow `localhost:9210` (section 11). URL-segment encoding is open (section 17). The client never follows redirects |
 | API8 Security misconfiguration | Response headers, error bodies, `/docs`, `/metrics`, compose ports | No stack traces or inputs in error bodies, `/docs` carries no data, `/metrics` off the public port (proposal, 11) | Proposal: security headers and a CSP for `/console/` (5.9); compose ports on loopback only (section 13) |
@@ -1672,7 +1672,7 @@ The controls are in section 11 and the console's in 5.5 and 5.10. This table map
 | LLM03 Supply chain | Partial | Model provenance: record requested and returned model, and require a dated snapshot id for `direct` (section 6, REQ-079) |
 | LLM04 Data and model poisoning | Not applicable | No training or fine-tuning. A poisoned policy text is a corpus case (REQ-111) |
 | LLM05 Improper output handling | Covered | Ajv, React escaping, no markdown rendering, path-only templates |
-| LLM06 Excessive agency | Covered | No tools, no agent node, sensitive actions gated |
+| LLM06 Excessive agency | Covered | No tools inside `ai` steps, no agent node, sensitive actions gated. The MCP server add-on exposes run tools to outside models but no approval tool, and its token can't approve (D-043) |
 | LLM07 System prompt leakage | Rule | No secret or internal URL in any prompt; the wrapper is public by design (section 6) |
 | LLM08 Vector and embedding weaknesses | Not applicable | No retrieval; the semantic cache is cut (addons.md section 3) |
 | LLM09 Misinformation | Partial | A model `summary` can reach `#support` unreviewed; recorded and discussed in the report (REQ-113). Compiler output is validated |
@@ -1721,6 +1721,7 @@ The contract fixes routes, the definition shape and the error shape, and leaves 
 | `error.code` | Status | Owner | Note |
 |---|---|---|---|
 | `unauthorized` | 401 | REQ-025 | Missing or wrong Bearer token |
+| `forbidden_route` (add-on) | 403 | REQ-136 | The run-scoped MCP token used on a route outside its four |
 | Webhook secret missing, wrong (proposed names `webhook_secret_missing`, `webhook_secret_invalid`) | 401, 403 | REQ-005 | 401 vs 403 open (section 17) |
 | `not_found` | 404 | REQ-024 | Unknown workflow, run or approval id |
 | `invalid_node_type` | 400 or 422 | REQ-003 | 400 vs 422 open (section 17) |
@@ -1769,13 +1770,14 @@ Every limit in one place, so API4 and LLM10 have a single answer. Each links to 
 
 ## 14. Add-ons
 
-The add-ons come after the `v1.0-graded` gate, in D-011 order, and each has its own section in [addons.md](addons.md): architecture, interfaces, storage, tests and eval, flag, risks, and what's cut.
+The add-ons come after the `v1.0-graded` gate, in D-011 order with the MCP server added fourth by D-043, and each has its own section in [addons.md](addons.md): architecture, interfaces, storage, tests and eval, flag, risks, and what's cut.
 
 | Add-on | Lives in | Plugs in through | Off by default via |
 |---|---|---|---|
 | 1. Support-triage injection corpus (REQ-110) | `examples/support-triage`, `test/adversarial` | The normal webhook on `wf_support_triage`; `FakeAiProvider` modes; real-model eval with `AI_PROVIDER=direct` | Not loaded by core; tests run in `pnpm test` on the fake |
 | 2. NL workflow compiler (REQ-101) | Proposed `packages/nl-compiler` + one api route | `AiProvider` and the publish validator as referee; the compiler is pure. Route -> controller -> `CompileService`, which calls the compiler and writes the draft through `WorkflowRepository`, the same method `POST /workflows` uses | `NL_COMPILER_ENABLED=false` |
 | 3. Prism-lite gateway (REQ-120) | Separate service, location not decided | `AI_PROVIDER=prism` changes only the provider's base URL and key | `--profile addons`, `AI_PROVIDER=mock` |
+| 4. Relay MCP server (REQ-130) | `apps/mcp-server`, a stdio process | MCP clients call four public API routes through it with a run-scoped token the api refuses on approval routes (D-043, REQ-136) | Not in compose; `RELAY_RUN_TOKEN` unset in the api |
 
 ```mermaid
 flowchart LR
@@ -1788,6 +1790,8 @@ flowchart LR
   ai -->|mock| mockllm[mock LLM :9001]
   ai -->|direct| real[real model]
   ai -->|prism| prism[Prism-lite :8090]
+  mcpclient[MCP client] -->|stdio| mcpserver[apps/mcp-server]
+  mcpserver -->|4 allowed routes| api
 ```
 
 None of them change engine semantics: the gate, cap, key scheme, status set and AI retry rule are the same with every add-on on or off. Retries stay Relay's: Prism-lite makes one pass over its fallback chain and never retries on its own, so one Relay attempt is a bounded number of upstream calls.
@@ -1928,6 +1932,9 @@ Versions were approved by George on 2026-11-26 (D-040) and are pinned exactly on
 | Prism-lite | fastify, pg, undici, zod, pino, prom-client | same pins as above | Gateway service | add-on, needs its own package.json |
 | Prism-lite | autocannon | TBD | Load test from the plan | not requested |
 | Prism-lite | second mock provider (`mock_provider.py --name beta`) | provided | Failover target | provided script |
+| apps/mcp-server | @modelcontextprotocol/server | 2.4.0 | MCP server on stdio (spec 2026-07-28), D-045 | add-on |
+| apps/mcp-server | @modelcontextprotocol/client (dev) | 2.4.0 | In-memory transport client for the offline tests, D-045 | add-on |
+| apps/mcp-server | undici, zod, pino | same pins as above | API client with timeouts, env and argument schemas, stderr logs | add-on, needs its own package.json |
 
 ### CI actions (`.github/workflows/ci.yml`)
 

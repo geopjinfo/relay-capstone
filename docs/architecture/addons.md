@@ -1,15 +1,15 @@
 <!-- doc: vetted 2026-11-26 -->
 # Relay add-ons architecture
 
-Design for the three add-ons, in [D-011](../../DECISIONS.md) order. Like the rest of [SAD.md](SAD.md), **nothing here is built**, and none of it starts before the `v1.0-graded` gate. Each add-on is a lite version: what fits in the time left after the graded core, with the cuts listed.
+Design for the four add-ons, in [D-011](../../DECISIONS.md) order with the fourth added by D-043. Like the rest of [SAD.md](SAD.md), **nothing here is built**, and none of it starts before the `v1.0-graded` gate. Each add-on is a lite version: what fits in the time left after the graded core, with the cuts listed.
 
-Rules that hold for all three (D-001):
+Rules that hold for all four (D-001):
 
 - No add-on code in `packages/engine`. The gate, step cap, key scheme, status set and AI repair rule behave the same with every add-on on or off.
 - Each one is off by default, behind a flag or a compose profile. Core `docker compose up` with `AI_PROVIDER=mock` never starts or needs them.
 - Graded tests never depend on them. Their own tests run on fakes in `pnpm test`; anything that needs a real model is an eval, run by hand and recorded in [EXPERIMENTS.md](../../EXPERIMENTS.md), not a CI gate.
 
-Dependencies for all three are in [SAD.md section 15](SAD.md#15-technology-and-dependencies-full-scope).
+Dependencies for all four are in [SAD.md section 15](SAD.md#15-technology-and-dependencies-full-scope).
 
 ## 1. Support-triage injection corpus (REQ-110)
 
@@ -291,3 +291,83 @@ Streaming pass-through, the `auto` smart router and its eval, the semantic cache
 | Retries at two layers multiply calls | One pass in Prism-lite; only Relay retries (REQ-128) |
 | Gateway adds a failure point to AI steps | Off by default; Relay's timeout and retry still wrap every call |
 | Cost numbers are made up on mocks | Price table is labelled local and illustrative |
+
+## 4. Relay MCP server (REQ-130)
+
+**Goal.** An optional MCP server that lets an MCP client (a desktop chat app or an IDE) list published workflows, start a run, read its status and cancel it, by calling Relay's public API. It's fourth in order and first to be cut (D-043). The direction is one way: MCP clients call Relay. Relay never calls MCP servers from the engine.
+
+### Architecture
+
+```mermaid
+flowchart LR
+  client[MCP client] -->|stdio, JSON-RPC| mcp[apps/mcp-server]
+  mcp -->|Bearer RELAY_RUN_TOKEN, 4 allowed routes| api[apps/api]
+  api --> db[(Postgres)]
+  worker[apps/worker] --> db
+  human[Human in the console] -->|approve or reject| api
+```
+
+`apps/mcp-server` is a small process with no state. It builds one server with `@modelcontextprotocol/server` 2.4.0 and serves it on stdio through the SDK's stdio helper, which also answers clients that still speak the 2025 protocol. Each tool handler validates its arguments with a Zod schema, calls `apps/api` through an allowlisted client, and parses the response with the `packages/contract` schemas before mapping it. It never imports `packages/engine`, `packages/db` or `packages/clients`; its row in CODING_STANDARDS section 4 makes the layer lint enforce that.
+
+### Tools
+
+| Tool | API call | Returns | Annotations (hints only) |
+|---|---|---|---|
+| `list_workflows` | `GET /workflows` | id, name and trigger type of each `published` workflow, narrowed by `MCP_WORKFLOW_ALLOWLIST` when set | read-only |
+| `start_run` | `POST /workflows/{id}/trigger` with `{"input": {...}}` | `run_id` (the trigger answers 202 with the id only) | not idempotent |
+| `get_run` | `GET /runs/{id}` | status, `error.code`, and per step `node_id`, type and status; when the run is `waiting_approval` and `RELAY_CONSOLE_URL` is set, the link `<RELAY_CONSOLE_URL>#/runs/:id` | read-only |
+| `cancel_run` | `POST /runs/{id}/cancel` | the cancel result | destructive |
+
+`MCP_WORKFLOW_ALLOWLIST`, when set, applies to every tool: `list_workflows` filters by it, `start_run` refuses an id not on it without calling the api, and `get_run` and `cancel_run` first read the run and refuse one whose `workflow_id` isn't on it.
+
+An API error comes back as a tool result with `isError: true` and the API's `error.code` and message, not as a protocol error, so the client's model can read it. Annotations are set honestly, but the spec says clients must treat them as untrusted, so nothing in Relay relies on them.
+
+### Approvals stay human
+
+No tool approves or rejects, and the Tasks extension's `input_required` is not used for gates. A model that could answer its own gate would defeat D-006. Three layers keep it that way:
+
+1. **A token that can't approve (D-046).** The server holds `RELAY_RUN_TOKEN`, never `RELAY_DEMO_TOKEN`. The api accepts the run token on the four routes above only and answers 403 `forbidden_route` on every other platform route (REQ-136). An IDE client whose model can read the server's env or config still can't approve with what it finds. The token limits routes, not content: used directly, `GET /runs/{id}` returns the full run, and the workflow allowlist isn't applied by the api. The content and allowlist rules below hold for calls through the server.
+2. **No path walking.** Ids must match `^[A-Za-z0-9_-]{1,64}$` (Zod), are passed through `encodeURIComponent`, and the HTTP client checks the method and the resolved `URL.pathname` against the four route templates before sending. An id like `../approvals/apr_1/approve?` fails the schema, and would fail the path check anyway.
+3. **No approval tool.** A test lists the tools and asserts none of them reaches the approval routes.
+
+A run that reaches a gate parks in `waiting_approval`, and `get_run` points at the console, where a person decides with the demo token.
+
+### Untrusted data
+
+Trigger payloads and `ai` outputs are attacker-controlled (the triage corpus shows how). `get_run` returns ids and statuses only, never resolved inputs, outputs, the trigger payload or model text, so a run's content can't steer the client's model. `start_run` input is passed through as data, the same as a manual trigger.
+
+### Retries (D-044)
+
+`start_run` is at-least-once. If the response is lost and the client re-sends the call, a second run starts. Its `notify` steps fire again under their own `{run_id}:{step_seq}` keys, and a sensitive step still waits for its own approval. The tool description states this so clients don't retry blindly. SAD 13.1.3 already designs an opt-in `Idempotency-Key` on the manual trigger and defers it until "a client that retries manual triggers" exists. This add-on is that client: if retries show up, adopt the key and have `start_run` send one per call.
+
+### Config
+
+| Variable | Type | Default | Notes |
+|---|---|---|---|
+| `RELAY_API_URL` | URL | `http://localhost:8080` | Base URL of `apps/api` |
+| `RELAY_RUN_TOKEN` | string | required | The run-scoped token (REQ-136), never the demo token. Same strength rule as `RELAY_DEMO_TOKEN` outside `development`. `relayRunToken` joins the pino redact paths in SAD section 11 |
+| `RELAY_CONSOLE_URL` | URL | unset | Base of the console link `get_run` returns for a run waiting on approval |
+| `MCP_WORKFLOW_ALLOWLIST` | comma-separated ids | empty (all published) | Narrows every tool (see Tools) |
+| `MCP_HTTP_TIMEOUT_MS` | integer | `5000` | `AbortSignal.timeout` on every API call |
+
+Parsed with Zod at start; a bad value exits non-zero with the variable's name. Logs go to stderr as pino JSON, because stdout carries the protocol. These join the env schema in SAD section 13 when the add-on is built, together with the api's own optional `RELAY_RUN_TOKEN` (unset means the api accepts only the demo token, as today).
+
+### Tests (all offline)
+
+- Unit: argument schemas, response mapping, the route allowlist on the resolved path (including `../`, `%2e%2e`, `?` and `#` ids), the workflow allowlist, `isError` mapping of API errors.
+- Integration: an SDK in-memory transport pair, with the client end from `@modelcontextprotocol/client` 2.4.0, against the in-process api and worker harness (D-018) on Testcontainers Postgres, with a fixed `FakeAiProvider` answer that routes `wf_support_triage` to the refund branch. Asserts: `start_run` parks the run in `waiting_approval` and it stays there after `list_workflows`, `get_run` and `start_run` calls; `cancel_run` on a second run ends it `cancelled`; no listed tool can approve; the run token gets 403 on the approval routes; `get_run` output never contains a marker string planted in the trigger payload; two `start_run` calls with the same input make two runs (D-044).
+- No network and no real model. The graded suite gives the same results with the add-on present or absent.
+
+### Cut
+
+Streamable HTTP transport and OAuth 2.1 resource-server support, resources and prompts, a `compile_workflow` tool over the NL compiler, and per-client tokens. Each is a later step if a real client needs it.
+
+### Risks
+
+| Risk | Mitigation |
+|---|---|
+| A model approves its own gate | Run-scoped token the api refuses on approval routes (REQ-136); no approval tool; path checked after resolving |
+| Run content injects instructions into the client's model | `get_run` returns ids and statuses only |
+| Client retries duplicate notifications | Documented at-least-once (D-044); revisit with a request key |
+| SDK churn: the spec changed shape in 2026-07-28 | Exact pins (D-045); the server is thin, so an upgrade touches one file |
+| Takes time from graded work | Built last, cut first, nothing starts before `v1.0-graded` |

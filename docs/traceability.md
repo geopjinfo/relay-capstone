@@ -39,7 +39,7 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 
 ## 2. Coverage summary
 
-All 116 ids are planned. Must Have total is 53, which matches what `pnpm req:coverage` reports today.
+All 123 ids are planned. Must Have total is 53, which matches what `pnpm req:coverage` reports today.
 
 | Area | M | G | S | A | Total | planned | in progress | done | blocked |
 |---|---|---|---|---|---|---|---|---|---|
@@ -54,7 +54,8 @@ All 116 ids are planned. Must Have total is 53, which matches what `pnpm req:cov
 | Add-on: triage | 0 | 0 | 0 | 8 | 8 | 8 | 0 | 0 | 0 |
 | Add-on: NL compiler | 0 | 1 | 0 | 3 | 4 | 4 | 0 | 0 | 0 |
 | Add-on: Prism-lite | 0 | 0 | 0 | 10 | 10 | 10 | 0 | 0 | 0 |
-| **Total** | **53** | **41** | **1** | **21** | **116** | **116** | **0** | **0** | **0** |
+| Add-on: MCP server | 0 | 0 | 0 | 7 | 7 | 7 | 0 | 0 | 0 |
+| **Total** | **53** | **41** | **1** | **28** | **123** | **123** | **0** | **0** | **0** |
 
 ## 3. Matrix
 
@@ -176,6 +177,13 @@ All 116 ids are planned. Must Have total is 53, which matches what `pnpm req:cov
 | REQ-127 | Prism-lite isolated and off by default | A | Add-on: Prism-lite | D-001, D-011, addons.md §3 | addons.md §3 config and compose; storage is a proposal | apps/prism-lite (proposed), compose | lint | none (lint import rule, CODING_STANDARDS section 4) | core compose starts without it | planned |
 | REQ-128 | Prism-lite makes one pass and never dedupes | A | Add-on: Prism-lite | D-007, addons.md §3 | addons.md §3 routing, idempotency | apps/prism-lite domain/aliases, clients/upstream-provider-client (proposed) | unit, int | apps/prism-lite/test/unit/domain/aliases.test.ts, apps/prism-lite/test/integration/routes/completion-routes.int.test.ts | none | planned |
 | REQ-129 | Prism-lite reservations in micro-dollars with a sweeper | A | Add-on: Prism-lite | addons.md §3 | addons.md §3 reservation, sweeper | apps/prism-lite repositories (proposed) | int | apps/prism-lite/test/integration/repositories/usage-repository.int.test.ts | none | planned |
+| REQ-130 | Relay MCP server | A | Add-on: MCP server | D-043 | addons.md §4; SAD 14 | apps/mcp-server | unit, int | covered by REQ-131 to REQ-136 rows | none | planned |
+| REQ-131 | MCP tools map to the public API | A | Add-on: MCP server | D-043, addons.md §4 | addons.md §4 tools | apps/mcp-server tools, api client | unit, int | apps/mcp-server/test/integration/tools.int.test.ts | none | planned |
+| REQ-132 | No approval decisions over MCP | A | Add-on: MCP server | D-006, D-043, addons.md §4 | addons.md §4 approvals stay human | apps/mcp-server api client | unit, int | apps/mcp-server/test/unit/api-client.test.ts, apps/mcp-server/test/integration/tools.int.test.ts | none | planned |
+| REQ-133 | `get_run` returns no payload or model text | A | Add-on: MCP server | PS §7, D-043, addons.md §4 | addons.md §4 untrusted data | apps/mcp-server tools | int | apps/mcp-server/test/integration/tools.int.test.ts | none | planned |
+| REQ-134 | MCP server isolated and off by default | A | Add-on: MCP server | D-001, D-043, D-045, addons.md §4 | addons.md §4 architecture, config | apps/mcp-server config; lint import rule | unit, lint | apps/mcp-server/test/unit/config.test.ts; lint; `pnpm test:graded` with and without the app | none | planned |
+| REQ-135 | `start_run` is at-least-once | A | Add-on: MCP server | D-044, addons.md §4 | addons.md §4 retries | apps/mcp-server tools | int | apps/mcp-server/test/integration/tools.int.test.ts | none | planned |
+| REQ-136 | Run-scoped API token | A | Add-on: MCP server | D-043, D-046, REQ-025, addons.md §4 | addons.md §4 approvals stay human; SAD 11 | apps/api auth plugin, config | int | apps/api/test/integration/routes/run-token.int.test.ts | none | planned |
 
 ## 4. Reverse map: what gets graded or checked, and which REQs it proves
 
@@ -249,12 +257,12 @@ Steps 2 to 4 and 8 need a real model (`AI_PROVIDER=direct`), as the PS says; the
 
 | Decision | Constrains |
 |---|---|
-| D-001 Add-ons stay outside the engine | REQ-101, REQ-105 to REQ-107, REQ-110 to REQ-117, REQ-120 to REQ-129 |
+| D-001 Add-ons stay outside the engine | REQ-101, REQ-105 to REQ-107, REQ-110 to REQ-117, REQ-120 to REQ-136 |
 | D-002 Postgres is store and queue | REQ-007, REQ-008, REQ-043, REQ-052 |
 | D-003 Leases with a fencing token | REQ-007, REQ-008, REQ-012, REQ-043, REQ-051, REQ-052, REQ-054, REQ-059, REQ-104 |
 | D-004 Key is `{run_id}:{step_seq}` | REQ-009, REQ-012, REQ-051, REQ-053 |
 | D-005 Structural publish validation, cycles allowed | REQ-003, REQ-019, REQ-101 |
-| D-006 Gate is a database check | REQ-016, REQ-017, REQ-018, REQ-056, REQ-112, REQ-117 |
+| D-006 Gate is a database check | REQ-016, REQ-017, REQ-018, REQ-056, REQ-112, REQ-117, REQ-132, REQ-136 |
 | D-007 One repair retry, then fail | REQ-013, REQ-032, REQ-054, REQ-115, REQ-128 |
 | D-008 Path-only templates | REQ-011, REQ-018, REQ-062, REQ-114 |
 | D-009 Status set matches the contract | REQ-016, REQ-019, REQ-020, REQ-026, REQ-043, REQ-057, REQ-058, REQ-059 |
@@ -272,6 +280,10 @@ Steps 2 to 4 and 8 need a real model (`AI_PROVIDER=direct`), as the PS says; the
 | D-037 READ COMMITTED with explicit locks | REQ-065 |
 | D-038 TypeScript 6.0.3, one exact Node version | all (the scaffolding install) |
 | D-039 Scaffolding conventions (ADR-0001): `packages/contract`, `packages/clients` | REQ-028 to REQ-039, REQ-009, REQ-012, REQ-013, REQ-015, REQ-101 |
+| D-043 Relay MCP server is the fourth add-on; no MCP from the engine | REQ-130 to REQ-136 |
+| D-044 `start_run` over MCP is at-least-once | REQ-135 |
+| D-045 MCP SDK packages approved | REQ-134 |
+| D-046 Run-scoped token for the MCP server | REQ-132, REQ-136 |
 
 ### Open decisions (SAD section 17) and the REQs waiting on them
 
