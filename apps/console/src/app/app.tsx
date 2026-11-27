@@ -2,6 +2,8 @@ import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type JSX } from 'react';
 import { ApiProvider, useApi, type ApiServices } from '../api/api-context.js';
 import { useToken } from '../hooks/use-token.js';
+import { RunDetailPage } from '../routes/run-detail-page.js';
+import { RunsPage } from '../routes/runs-page.js';
 import { TokenPage } from '../routes/token-page.js';
 import { WorkflowDetailPage } from '../routes/workflow-detail-page.js';
 import { WorkflowsPage } from '../routes/workflows-page.js';
@@ -15,9 +17,9 @@ function Page(props: { route: Route }): JSX.Element {
     case 'workflow':
       return <WorkflowDetailPage key={route.workflowId} workflowId={route.workflowId} />;
     case 'runs':
-      return <h2>Runs</h2>;
+      return <RunsPage key={route.workflowId ?? ''} workflowId={route.workflowId} />;
     case 'run':
-      return <h2>Run {route.runId}</h2>;
+      return <RunDetailPage key={route.runId} runId={route.runId} />;
     case 'approvals':
       return <h2>Pending approvals</h2>;
     case 'not_found':

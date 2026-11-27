@@ -1,6 +1,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { RedactedDefinition, Workflow, WorkflowSummary } from '@relay/contract';
+import type {
+  RedactedDefinition,
+  Run,
+  RunSummary,
+  Step,
+  Workflow,
+  WorkflowSummary,
+} from '@relay/contract';
 
 interface SeedFile {
   workflows: (Omit<RedactedDefinition, 'trigger'> & {
@@ -64,5 +71,66 @@ export function summaryFor(id: string): WorkflowSummary {
     created_at: w.created_at,
     updated_at: w.updated_at,
     published_at: w.published_at,
+  };
+}
+
+const RUN_T = '2026-11-27T10:00:00.000Z';
+
+export function stepOf(
+  overrides: Partial<Step> & Pick<Step, 'step_seq' | 'node_id' | 'type'>,
+): Step {
+  return {
+    status: 'succeeded',
+    attempt: 1,
+    input: {},
+    output: {},
+    error: null,
+    attempts: [],
+    tokens: null,
+    idempotency_key: null,
+    approval_id: null,
+    next_attempt_at: null,
+    resume_at: null,
+    started_at: RUN_T,
+    finished_at: RUN_T,
+    duration_ms: 12,
+    ...overrides,
+  };
+}
+
+/** A run as `GET /runs/{id}` answers it, on the given seed's redacted snapshot. */
+export function runOf(workflowId: string, overrides: Partial<Run> = {}): Run {
+  return {
+    run_id: 'run_1',
+    workflow_id: workflowId,
+    status: 'running',
+    trigger_type: 'webhook',
+    input: {},
+    error: null,
+    current_node_id: null,
+    steps_executed: 0,
+    max_steps: workflowFor(workflowId).definition.limits.max_steps,
+    ai_tokens_used: 0,
+    cancel_requested_at: null,
+    created_at: RUN_T,
+    started_at: RUN_T,
+    finished_at: null,
+    duration_ms: null,
+    definition: workflowFor(workflowId).definition,
+    steps: [],
+    ...overrides,
+  };
+}
+
+export function summaryOf(run: Run): RunSummary {
+  return {
+    run_id: run.run_id,
+    workflow_id: run.workflow_id,
+    status: run.status,
+    trigger_type: run.trigger_type,
+    error: run.error,
+    created_at: run.created_at,
+    started_at: run.started_at,
+    finished_at: run.finished_at,
   };
 }

@@ -2,4 +2,9 @@
 export const queryKeys = {
   workflows: () => ['workflows'] as const,
   workflow: (workflowId: string) => ['workflows', workflowId] as const,
+  runs: () => ['runs'] as const,
+  runList: (workflowId: string | null) => ['runs', 'list', workflowId] as const,
+  olderRuns: (workflowId: string | null, from: string | null) =>
+    ['runs', 'list', workflowId, 'older', from] as const,
+  run: (runId: string) => ['runs', 'detail', runId] as const,
 };

@@ -1,4 +1,4 @@
-import type { Workflow, WorkflowList } from '@relay/contract';
+import type { Run, RunList, Workflow, WorkflowList } from '@relay/contract';
 import type { ApiClient } from './api-fetch.js';
 
 // One function per route, so paths are spelled once and pages never build URLs (REQ-042).
@@ -18,4 +18,27 @@ export async function getWorkflow(
 ): Promise<Workflow> {
   return (await client.request<Workflow>(`/workflows/${seg(workflowId)}`, signal ? { signal } : {}))
     .body;
+}
+
+export interface RunListParams {
+  workflowId: string | null;
+  cursor: string | null;
+}
+
+export async function listRuns(
+  client: ApiClient,
+  params: RunListParams,
+  signal?: AbortSignal,
+): Promise<RunList> {
+  const query = new URLSearchParams();
+  if (params.workflowId !== null) query.set('workflowId', params.workflowId);
+  if (params.cursor !== null) query.set('cursor', params.cursor);
+  const qs = query.toString();
+  return (
+    await client.request<RunList>(qs === '' ? '/runs' : `/runs?${qs}`, signal ? { signal } : {})
+  ).body;
+}
+
+export async function getRun(client: ApiClient, runId: string, signal?: AbortSignal): Promise<Run> {
+  return (await client.request<Run>(`/runs/${seg(runId)}`, signal ? { signal } : {})).body;
 }
