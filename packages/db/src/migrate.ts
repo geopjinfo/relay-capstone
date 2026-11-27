@@ -9,7 +9,7 @@ export interface MigrateOptions {
   readonly log?: (message: string) => void;
 }
 
-/** Applies pending migrations and returns their names. Never called at app boot (D-027). */
+/** Applies pending migrations and returns their names. Never called at app boot (D-060). */
 export async function migrate(options: MigrateOptions): Promise<readonly string[]> {
   const applied = await runner({
     databaseUrl: options.databaseUrl,

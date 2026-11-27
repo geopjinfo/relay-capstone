@@ -30,13 +30,13 @@ async function insertStep(
 }
 
 describe('initial migration', () => {
-  it('REQ-007: running migrate again applies nothing', async () => {
+  it('D-060: running migrate again applies nothing', async () => {
     expect(await migrate({ databaseUrl: db.url })).toEqual([]);
     const res = await db.pool.query<{ name: string }>('SELECT name FROM pgmigrations');
     expect(res.rows.map((r) => r.name)).toEqual(['0001_init']);
   });
 
-  it('REQ-002: a workflow is draft or published and nothing else', async () => {
+  it('D-060: a workflow is draft or published and nothing else', async () => {
     await insertWorkflow(db.pool, { status: 'draft' });
     await rejects(
       `INSERT INTO workflows (id, name, status, definition) VALUES ('wf_x', 'x', 'archived', '{}')`,
@@ -45,7 +45,7 @@ describe('initial migration', () => {
     );
   });
 
-  it('REQ-004: a run keeps its definition snapshot when the workflow changes', async () => {
+  it('D-060: a run keeps its definition snapshot when the workflow changes', async () => {
     const wf = await insertWorkflow(db.pool);
     const runId = await insertQueuedRun(db.pool, { workflowId: wf });
     await db.pool.query(
@@ -65,7 +65,7 @@ describe('initial migration', () => {
     ).rejects.toMatchObject({ code: '23502', column: 'definition_snapshot' });
   });
 
-  it('REQ-020: a run status outside the contract set is rejected, and only terminal runs are finished', async () => {
+  it('D-060: a run status outside the contract set is rejected, and only terminal runs are finished', async () => {
     const wf = await insertWorkflow(db.pool);
     const runId = await insertQueuedRun(db.pool, { workflowId: wf });
     await rejects(`UPDATE runs SET status = 'paused' WHERE id = $1`, [runId], 'runs_status_check');
@@ -79,7 +79,7 @@ describe('initial migration', () => {
     ]);
   });
 
-  it('REQ-008: a step_seq has one row, and a run has at most one open step', async () => {
+  it('D-060: a step_seq has one row, and a run has at most one open step', async () => {
     const wf = await insertWorkflow(db.pool);
     const runId = await insertQueuedRun(db.pool, { workflowId: wf });
     await insertStep(runId, 1, 'succeeded');
@@ -97,7 +97,7 @@ describe('initial migration', () => {
     );
   });
 
-  it('REQ-009: the stored key is {run_id}:{step_seq}, unique, and required while dispatching', async () => {
+  it('D-060: the stored key is {run_id}:{step_seq}, unique, and required while dispatching', async () => {
     const wf = await insertWorkflow(db.pool);
     const runId = await insertQueuedRun(db.pool, { workflowId: wf });
     await insertStep(runId, 1, 'dispatching', `${runId}:1`);
@@ -114,7 +114,7 @@ describe('initial migration', () => {
     );
   });
 
-  it('REQ-016: an approval is bound to its gate step and carries a decider only when decided', async () => {
+  it('D-060: an approval is bound to its gate step and carries a decider only when decided', async () => {
     const wf = await insertWorkflow(db.pool);
     const runId = await insertQueuedRun(db.pool, { workflowId: wf });
     await rejects(

@@ -14,8 +14,19 @@ import { startWorker } from '../../apps/worker/src/worker.js';
 const hold = new Set((process.env['HOLD_RUN_IDS'] ?? '').split(',').filter((s) => s !== ''));
 const config = loadWorkerConfig(process.env);
 const logger = createLogger(config.log);
-const pool = createPool(config.database);
-const uow = createUnitOfWork(createDb(pool), createRepositories);
+const pool = createPool(config.database, {
+  onIdleClientError: (err) => {
+    logger.warn({ err }, 'idle database client failed');
+  },
+});
+const uow = createUnitOfWork(createDb(pool), createRepositories, {
+  onRollbackError: (err) => {
+    logger.warn({ err }, 'rollback failed');
+  },
+  onDeadlockRetry: (err) => {
+    logger.warn({ err }, 'deadlock, retrying transaction');
+  },
+});
 const leases = createLeaseService(uow, config.lease);
 
 const worker = startWorker(config, {
@@ -27,11 +38,15 @@ const worker = startWorker(config, {
       await sleep(3_600_000, undefined, { signal: ctx.signal }).catch(() => undefined);
       return;
     }
-    await uow.transaction(async (repos) => {
-      await repos.jobs.fence(lease);
-      await repos.jobs.finish(lease);
-      return { ok: true };
-    });
+    await ctx.exclusive(
+      () =>
+        uow.transaction(async (repos) => {
+          await repos.jobs.fence(lease);
+          await repos.jobs.finish(lease);
+          return { ok: true };
+        }),
+      { final: true },
+    );
     ctx.log.info('run finished');
   },
 });
