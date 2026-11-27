@@ -1,0 +1,181 @@
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { format, resolveConfig } from 'prettier';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import {
+  API_ERROR_CODES,
+  ApprovalList,
+  CancelResponse,
+  DecisionResponse,
+  ErrorBody,
+  Run,
+  TriggerResponse,
+  Workflow,
+  WorkflowDefinition,
+  WorkflowList,
+} from '@relay/contract';
+import { ERROR_STATUS } from '../../src/controllers/error-map.js';
+import { AUTH, seedsJson, startApi, type ApiHarness } from '../support/api-harness.js';
+import { pauseAtApproval } from '../support/pause.js';
+
+let h: ApiHarness;
+beforeAll(async () => {
+  h = await startApi();
+  await h.seed();
+});
+afterAll(async () => {
+  await h.close();
+});
+
+// The committed document. `pnpm openapi:update` rewrites it after an intended route change.
+const SNAPSHOT = new URL('../../openapi.json', import.meta.url);
+const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
+const EXPENSE_SECRET = { 'x-relay-secret': 'whsec_expense_774' };
+
+const call = (method: 'GET' | 'POST' | 'PUT', url: string, body?: string, extra = {}) =>
+  h.app.inject({
+    method,
+    url,
+    headers: { ...(method === 'GET' ? AUTH : JSON_HEADERS), ...extra },
+    ...(body === undefined ? {} : { payload: body }),
+  });
+const parsed = <T>(schema: z.ZodType<T>, res: { statusCode: number; body: string }): T => {
+  expect(res.statusCode, res.body).toBeLessThan(300);
+  return schema.parse(JSON.parse(res.body));
+};
+async function expenseRun(amount: number): Promise<string> {
+  const res = await call(
+    'POST',
+    '/hooks/wf_expense_approval',
+    JSON.stringify({ employee_email: 'dev1@example.com', amount_usd: amount, description: 'c' }),
+    { 'content-type': 'application/json', ...EXPENSE_SECRET },
+  );
+  return parsed(TriggerResponse, res).run_id;
+}
+
+async function openApiText(): Promise<string> {
+  const doc = JSON.stringify(h.app.swagger());
+  const options = await resolveConfig(SNAPSHOT.pathname);
+  return format(doc, { ...options, parser: 'json' });
+}
+
+describe('contract', () => {
+  it('REQ-085: the committed openapi.json matches the generated document', async () => {
+    const generated = await openApiText();
+    if (process.env['UPDATE_OPENAPI'] === '1') writeFileSync(SNAPSHOT, generated);
+    expect(existsSync(SNAPSHOT), 'run pnpm openapi:update').toBe(true);
+    expect(generated, 'routes changed: run pnpm openapi:update and commit openapi.json').toBe(
+      readFileSync(SNAPSHOT, 'utf8'),
+    );
+  });
+
+  it('REQ-085: every error code has a status in error-map.ts and a row in the catalogue', () => {
+    const description = z
+      .object({ info: z.object({ description: z.string() }) })
+      .parse(h.app.swagger()).info.description;
+    for (const code of API_ERROR_CODES) {
+      expect(description, code).toContain(`| \`${code}\` | ${String(ERROR_STATUS[code])} |`);
+    }
+    expect(Object.keys(ERROR_STATUS).sort()).toEqual([...API_ERROR_CODES].sort());
+  });
+
+  it('REQ-085: each seed POSTed under a new id reads back field for field, secret redacted', async () => {
+    const { workflows } = z.object({ workflows: z.array(WorkflowDefinition) }).parse(seedsJson);
+    expect(workflows).toHaveLength(4);
+    for (const seed of workflows) {
+      const def = { ...seed, id: `${seed.id}_rt` };
+      const created = await call('POST', '/workflows', JSON.stringify(def));
+      expect(created.statusCode, created.body).toBe(201);
+      const read = parsed(Workflow, await call('GET', `/workflows/${def.id}`));
+      const expected =
+        def.trigger.secret === undefined
+          ? def
+          : { ...def, trigger: { ...def.trigger, secret: '[Redacted]' } };
+      expect(read.definition).toEqual(expected);
+    }
+  });
+
+  it('REQ-085: every smoke section answers in the contract schemas', async () => {
+    // [1] list
+    parsed(WorkflowList, await call('GET', '/workflows'));
+    // [2] create, publish, manual trigger, trace
+    const def = {
+      id: 'wf_contract_min',
+      name: 'Contract',
+      trigger: { type: 'manual' },
+      entry: 'hello',
+      limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
+      nodes: [
+        {
+          id: 'hello',
+          type: 'notify',
+          params: { channel: 'chat', to: '#c', message: 'hi' },
+          next: null,
+        },
+      ],
+    };
+    parsed(Workflow, await call('POST', '/workflows', JSON.stringify(def)));
+    parsed(Workflow, await call('POST', `/workflows/${def.id}/publish`));
+    const run = parsed(
+      TriggerResponse,
+      await call('POST', `/workflows/${def.id}/trigger`, '{"input":{}}'),
+    );
+    parsed(Run, await call('GET', `/runs/${run.run_id}`));
+    // [3] a rejected publish
+    const bad = { ...def, id: 'wf_contract_bad', nodes: [{ ...def.nodes[0], type: 'teleport' }] };
+    parsed(Workflow, await call('POST', '/workflows', JSON.stringify(bad)));
+    const rejected = await call('POST', '/workflows/wf_contract_bad/publish');
+    expect(rejected.statusCode).toBe(422);
+    ErrorBody.parse(JSON.parse(rejected.body));
+    // [4] webhook: wrong secret, right secret
+    const wrong = await call('POST', '/hooks/wf_expense_approval', '{}', {
+      'content-type': 'application/json',
+      'x-relay-secret': 'wrong',
+    });
+    expect(wrong.statusCode).toBe(403);
+    ErrorBody.parse(JSON.parse(wrong.body));
+    // [5] approvals: list, approve
+    const runId = await expenseRun(250);
+    await pauseAtApproval(h.db, runId, { approvalId: 'apr_contract_1' });
+    const pending = parsed(ApprovalList, await call('GET', '/approvals?status=pending'));
+    expect(pending.map((a) => a.id)).toContain('apr_contract_1');
+    parsed(DecisionResponse, await call('POST', '/approvals/apr_contract_1/approve'));
+    // [6] cancel (the console's path for a runaway); unknown ids are the contract 404
+    parsed(CancelResponse, await call('POST', `/runs/${await expenseRun(10)}/cancel`));
+    const missing = await call('GET', '/runs/run_nope');
+    expect(missing.statusCode).toBe(404);
+    ErrorBody.parse(JSON.parse(missing.body));
+  });
+
+  it('REQ-085: publish, approve, reject and cancel take an empty JSON body', async () => {
+    const created = await call(
+      'POST',
+      '/workflows',
+      JSON.stringify({
+        id: 'wf_contract_empty',
+        name: 'Empty body',
+        trigger: { type: 'manual' },
+        entry: 'hello',
+        limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
+        nodes: [{ id: 'hello', type: 'delay', params: { seconds: 1 }, next: null }],
+      }),
+    );
+    expect(created.statusCode).toBe(201);
+    const a = await expenseRun(250);
+    await pauseAtApproval(h.db, a, { approvalId: 'apr_contract_2' });
+    const b = await expenseRun(250);
+    await pauseAtApproval(h.db, b, { approvalId: 'apr_contract_3' });
+    const c = await expenseRun(10);
+    for (const url of [
+      '/workflows/wf_contract_empty/publish',
+      '/approvals/apr_contract_2/approve',
+      '/approvals/apr_contract_3/reject',
+      `/runs/${c}/cancel`,
+    ]) {
+      // `call` sends Content-Type: application/json on a POST, here with no body at all.
+      const res = await call('POST', url);
+      expect(res.statusCode, `${url}: ${res.body}`).toBeGreaterThanOrEqual(200);
+      expect(res.statusCode, `${url}: ${res.body}`).toBeLessThan(300);
+    }
+  });
+});

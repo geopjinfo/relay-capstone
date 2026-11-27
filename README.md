@@ -39,8 +39,8 @@ The full command list, ports and stack are in [PROJECT_PROFILE.md](PROJECT_PROFI
 The fixed routes come from the provided contract, [API_CONTRACT.md](pack/docs/API_CONTRACT.md), and sit at the root, unversioned: `GET /workflows`, `POST /workflows`, `POST /workflows/{id}/publish`, `POST /workflows/{id}/trigger`, `POST /hooks/{workflowId}`, `GET /runs/{runId}`, `GET /approvals?status=pending`, `POST /approvals/{id}/approve`. Planned additions (`PUT /workflows/{id}` per D-024, reject, cancel, run history, `/health`, `/ready`, `/metrics`) are in [SAD.md section 5.9](docs/architecture/SAD.md#59-build-and-serve).
 
 - Auth: `Authorization: Bearer <demo-token>` on every route except the webhook. Webhooks use `X-Relay-Secret`.
-- Errors: always `{"error": {"message", "code"}}`. The code catalogue is in [SAD.md 13.1.8](docs/architecture/SAD.md#1318-api-conventions-and-compatibility).
-- Docs: Swagger UI at [`/docs`](http://localhost:8080/docs) and the OpenAPI JSON at `/docs/json`, generated from the route schemas and served without auth (REQ-047). Every response carries `x-request-id`; send your own to correlate logs (REQ-050).
+- Errors: always `{"error": {"message", "code"}}`. The code catalogue is generated from `error-map.ts` into `/docs`, with owners in [SAD.md 13.1.8](docs/architecture/SAD.md#1318-api-conventions-and-compatibility).
+- Docs: Swagger UI at [`/docs`](http://localhost:8080/docs) and the OpenAPI JSON at `/docs/json`, generated from the route schemas and served without auth (REQ-047). The committed snapshot is [`apps/api/openapi.json`](apps/api/openapi.json); after a route change, run `pnpm openapi:update` and commit the diff (REQ-085). Every response carries `x-request-id`; send your own to correlate logs (REQ-050).
 
 ## Architecture
 

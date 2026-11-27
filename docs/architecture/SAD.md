@@ -1739,7 +1739,7 @@ The contract fixes routes, the definition shape and the error shape, and leaves 
 
 **Errors.** Always the contract shape, `{"error": {"message", "code"}}`. We don't adopt RFC 9457 `application/problem+json`, because it conflicts with that shape. Publish validation may add an optional `error.details` array, so every problem in a definition comes back at once (the contract allows extra fields); `error.code` stays the first problem's code, so smoke [3] and REQ-003 still see a distinct code.
 
-**Error catalogue.** Once built, the catalogue is generated from `error-map.ts` into the OpenAPI description, and a test keeps them in step (section 13, contract tests). Until then this table is the source. "Proposed name" marks codes no doc has named yet.
+**Error catalogue.** Generated from `apps/api/src/controllers/error-map.ts` into the OpenAPI description at `/docs` ([D-135](../../DECISIONS.md)); a contract test checks that every code in the contract's union has a status and a row (REQ-085). The code is the source; this table keeps the owners and the codes not built yet. "Proposed name" marks codes no doc has named yet.
 
 | `error.code` | Status | Owner | Note |
 |---|---|---|---|
@@ -2091,7 +2091,7 @@ Rows a grader's run depends on. Most have a lean and a design. Editing a publish
 | Inbound idempotency | None, or an opt-in `Idempotency-Key` header on the manual trigger, stored per workflow with a window. Webhooks are never deduplicated (EG webhook replay) | None for v1.0; manual-trigger key designed and deferred (13.1.3, 13.1.8). Requests without the header keep making a new run each time (REQ-005) | After v1.0 | proposed | yes |
 | How migrations run in deploy | A one-shot `migrate` compose service, or the api migrating at boot | One-shot service that api and worker depend on; expand/contract only (13.1.6, REQ-067) | Before api/worker go in compose | proposed | yes |
 | Data classification and personal data | Undocumented, or four classes with handling rules | Adopt section 7, Data governance (REQ-080) | AI node work | proposed | yes |
-| Error-code names | Pick per route, or the catalogue in 13.1.8 | Catalogue in 13.1.8, generated from `error-map.ts` once built (REQ-085) | With each route | proposed | yes |
+| Error-code names | Pick per route, or the catalogue in 13.1.8 | Decided: the catalogue in 13.1.8, generated from `error-map.ts` into the OpenAPI description (REQ-085) | With each route | decided ([D-135](../../DECISIONS.md)) | - |
 | CI gates | Today's `ci.yml`, or the gates in section 13 (build, migrate twice, OpenAPI diff, audit, pack verification, nightly drills, timeouts, concurrency, SHA pins) | Add them, each as its own CI-change PR (REQ-089) | Scaffolding PR, then before v1.0 | proposed | yes |
 | Demo fallback when the real model fails | None, a pre-recorded take, or the fake's test output | Pre-recorded take of scenes 2 to 4 and 8, plus the offline test output ([docs/DEMO.md](../DEMO.md)) | Before the video | proposed | yes |
 
