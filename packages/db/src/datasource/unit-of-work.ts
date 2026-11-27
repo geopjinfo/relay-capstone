@@ -1,5 +1,6 @@
 import type { Kysely } from 'kysely';
-import { sqlState } from '../errors.js';
+import { DatabaseFailureError } from '@relay/engine';
+import { isDatabaseFailure, sqlState } from '../errors.js';
 import type { Database } from '../schema/tables.js';
 
 /** What a transaction callback returns: `ok: false` rolls back, like a thrown error. */
@@ -25,12 +26,19 @@ export interface UnitOfWorkHooks {
 const DEADLOCK = '40P01';
 
 /** COMMIT failed, so the outcome is unknown; wrapping it keeps a 40P01 here from being retried. */
-export class CommitFailedError extends Error {
+export class CommitFailedError extends DatabaseFailureError {
   override readonly name = 'CommitFailedError';
-  readonly code = 'commit_failed';
+  override readonly code = 'commit_failed';
   constructor(cause: unknown) {
     super('COMMIT failed; the transaction outcome is unknown', { cause });
   }
+}
+
+/** Tags a failure of the database itself; anything else (a bug, a lost lease) passes as is. */
+function asDatabaseFailure(err: unknown): unknown {
+  if (err instanceof DatabaseFailureError || !isDatabaseFailure(err)) return err;
+  const detail = err instanceof Error ? err.message : String(err);
+  return new DatabaseFailureError(`database failure: ${detail}`, { cause: err });
 }
 
 export function createUnitOfWork<R>(
@@ -72,12 +80,16 @@ export function createUnitOfWork<R>(
   return {
     async transaction(fn) {
       try {
-        return await once(fn);
+        try {
+          return await once(fn);
+        } catch (err) {
+          // 40001 isn't retried: at READ COMMITTED it means a stricter level slipped in.
+          if (sqlState(err) !== DEADLOCK) throw err;
+          hooks.onDeadlockRetry?.(err);
+          return await once(fn);
+        }
       } catch (err) {
-        // 40001 isn't retried: at READ COMMITTED it means a stricter level slipped in.
-        if (sqlState(err) !== DEADLOCK) throw err;
-        hooks.onDeadlockRetry?.(err);
-        return once(fn);
+        throw asDatabaseFailure(err);
       }
     },
   };

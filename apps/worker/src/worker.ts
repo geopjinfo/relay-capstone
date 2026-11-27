@@ -1,3 +1,4 @@
+import { retryPolicy } from '@relay/engine';
 import type { WorkerConfig } from './config.js';
 import type { Logger } from './observability/logger.js';
 import { startPollLoop } from './runner/poll-loop.js';
@@ -18,7 +19,15 @@ export interface RunningWorker {
 /** Starts the runner on already-built dependencies; main.ts and the test harness call it. */
 export function startWorker(config: WorkerConfig, deps: WorkerDeps): RunningWorker {
   const loop = startPollLoop(
-    { pollMs: config.runner.pollMs, concurrency: config.runner.concurrency },
+    {
+      pollMs: config.runner.pollMs,
+      concurrency: config.runner.concurrency,
+      retry: retryPolicy({
+        httpMaxRetries: config.engine.maxAttempts - 1,
+        retryBaseMs: config.engine.retryBaseMs,
+        retryCapMs: config.engine.retryCapMs,
+      }),
+    },
     deps,
   );
   deps.logger.info(

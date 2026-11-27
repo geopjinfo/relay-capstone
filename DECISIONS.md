@@ -468,3 +468,17 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - Scope: this is the engine side only. Storing `attempts` on the step row and appending them across retries and reclaims is the worker's step service (feature/step-attempts in the worker work). Until that lands the records are returned but not stored, so REQ-051's third bullet stays open.
 - **Why:** REQ-051 asks for `replayed: true` in the trace, and only the executor sees `OutboundResponse.replayed`. Keeping one union for every attempt kind lets the step repository store every kind in one jsonb column and the console render it by `kind`. `errorCode` is a `StepErrorCode`, not free text, so the trace can't disagree with `steps.error`.
 - **Trade-off:** there's no duration per send yet. SAD section 7 lists one for HTTP attempts, and it would need a clock port in the engine; the step's own timing covers it until then.
+
+## D-071 Poison-run release and what counts as a database failure
+- **Date:** 2026-11-27
+- **Decision:** the poll loop sorts an error from the run handler four ways:
+  - `LeaseLostError` is logged at warn.
+  - An error after the run's signal was already aborted (stop, drain, lost lease) is logged at warn.
+  - A `DatabaseFailureError` is logged at error, and the lease is left to lapse.
+  - Anything else is a poison run.
+
+  `DatabaseFailureError` is exported by `@relay/engine`, so the runner never imports `@relay/db`. Only the unit of work raises it, by wrapping what `isDatabaseFailure` matches anywhere in the `cause` chain: a SQLSTATE in class 08, 40 (but not 40001, a bug at READ COMMITTED), 53, 57, 58 or XX, or 25P03; pg and pg-pool's connection, closed-client and timeout errors; and socket resets. `CommitFailedError` is a subclass.
+
+  For a poison run, once the heartbeat stops, one fenced transaction runs `jobs.fence`, then `runs.advance({ countReclaim: true })`, then reads `reclaim_count` and the open step, then `jobs.releaseAfterError`. The delay is `equalJitterMs(reclaimBackoffMs(reclaim_count, retry policy), unit)`, with the unit drawn before the transaction. The message is `internal_error: <name>: <message>`, with NULs removed and cut to 500 characters. Then the loop logs exactly one error line with `run_id`, `lease_version`, `step_seq` (the open step's, or `steps_executed + 1` with `step_open: false`), `reclaim_count` and `backoff_ms`. A release that finds the lease gone returns null and writes nothing. A release that throws still gives exactly one line, with the release error flattened into `release_err`.
+- **Why:** SAD 9g and REQ-072. Constraint violations (class 23) and unexpected rows are bugs, so they count toward the cap. Connection and timeout trouble can leave a COMMIT in doubt, so SAD 9b's lapse-and-reload path handles it instead. Classifying only at the transaction boundary matters because the callback does SQL and nothing else. An `ECONNRESET` that escapes an HTTP client therefore stays a poison run and can't churn through lease timeouts. Stopping the heartbeat first keeps a beat from racing the release and reading as a lost lease. Fencing first keeps D-067's jobs-first order.
+- **Trade-off:** the classifier matches pg's error messages as text, which a pg upgrade could change. The unit tests pin each case. The runner isn't a lint layer in `eslint.config.js` yet, so the no-db-import rule for it holds by review, not by lint, until that config change is approved.
