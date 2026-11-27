@@ -23,6 +23,9 @@
       "path": "./packages/engine/test"
     },
     {
+      "path": "./packages/db/test"
+    },
+    {
       "path": "./apps/worker/test"
     },
     {
