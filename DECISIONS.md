@@ -206,3 +206,20 @@ D-013 to D-015, D-019 and D-025 to D-036 are drafts still waiting on a decision.
   - The import boundaries use `@typescript-eslint/no-restricted-imports`, with blocks generated per workspace row and per layer. Flat config replaces a rule's options instead of merging them, so each block carries the full list for its folder (shared bans, then the workspace row, then the layer row). Rows for the add-on workspaces are in place before they exist. Dynamic `import()` is banned under `src/`, so no edge hides from the rule. No boundary plugin (CODING_STANDARDS §4 item 5 stays a candidate).
   - The api and worker `dev` scripts run `tsx watch --conditions=@relay/source`, the third place ADR-0001 says the condition must be set.
 - **Why:** with the build info next to `tsconfig.json`, a deleted `dist` looked up to date and `tsc -b` failed with TS6305 until the info file was removed by hand.
+
+## D-049 The catalog loader checks the catalog against the engine's node types
+- **Date:** 2026-11-27
+- **Decision:** `loadCatalog` in `packages/engine` takes the parsed `pack/data/node_catalog.json` from the app's `main.ts` and returns frozen typed lookups (params in catalog order, required, templatable, enums, `side_effect`, `requires_approval`, branches, trigger config). The engine owns the type lists (`NODE_TYPES`, `TRIGGER_TYPES`), and the loader throws `DomainError('catalog_invalid')` when the file's type set differs from them in any way: a missing type, an unknown one, or a duplicate. An `enum` is allowed only on a string param. Prose keys (`_comment`, `description`, `notes`, `output`) are read past, not rejected.
+- **Why:** the engine has one executor per type (SAD section 6), so a catalog with a type it can't run, or without one it expects, is a broken install, and it should stop startup instead of failing a run later. `pack/` is never edited (PROJECT_PROFILE, "Provided pack"), so the check only ever fires on a bad re-copy. The catalog's own comment says published workflows may only use the types it lists.
+- **Trade-off:** adding a node type needs an engine change as well as a catalog change. That's intended: the catalog is fixed by the pack.
+
+## D-050 Definition parsing is shape-only, strict and lossless
+- **Date:** 2026-11-27
+- **Decision:** `parseDefinition` is the Zod step before publish validation (CODING_STANDARDS section 7). It checks the seed shape from `pack/docs/API_CONTRACT.md` section 1 and returns a result with dotted-path issues instead of throwing.
+  - The top level, `trigger`, `limits` and each node are strict objects, and nothing has a default, so a parsed definition deep-equals its input. That's what keeps a run's snapshot (REQ-004) and the seeds (REQ-001) unchanged.
+  - Required: `id`, `name`, `trigger.type`, `entry`, `limits.max_steps` (a positive integer) and a non-empty `nodes`. Optional: `description`, `trigger.secret`, `trigger.cron`, `limits.timeout_seconds`, `limits.max_ai_tokens`, and `next`, `on_true`, `on_false` (each a node id or `null`).
+  - `params` is any JSON object, kept by reference. An own `__proto__` key is rejected, because Zod's record parser would drop it silently and change the definition.
+  - Node and trigger types, required params, enum values, which edges a node may have, and dangling references stay with publish validation, so each keeps its own `error.code` (REQ-003, REQ-071). A node with `"type": "teleport"` passes this step.
+  - `loadSeedWorkflows` parses `seed_workflows.json` into definitions in file order, and throws `DomainError('seed_invalid')` on a bad shape or a repeated id. Publishing the seeds through validation is the seed loader's job (T-DB-02).
+- **Why:** every seed carries `limits.max_steps` and the step cap needs it (D-009), and the contract lists `limits` in the definition shape. A lossless parse means the stored snapshot is exactly what the author sent.
+- **Trade-off:** a client must always send `limits.max_steps`; there's no default cap at this layer. The engine-wide ceiling (SAD section 17) still bounds a huge value.
