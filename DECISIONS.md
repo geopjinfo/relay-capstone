@@ -553,3 +553,19 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - The service depends on a narrow `TriggerRepositories` (get, createQueued, enqueue), which the full repository set satisfies, so the retry is unit-tested with fakes.
 - **Why:** AC section 2 asks for 401/403 on the secret and a prompt 2xx with `run_id`; REQ-005 needs two identical POSTs to make two runs, so there's no inbound dedupe (SAD 13.1.3). Retrying once keeps a trigger that raced a republish from failing the caller, and stopping at one keeps a workflow edited in a tight loop from spinning the api.
 - **Trade-off:** an unknown workflow id is still distinguishable from a known one on the public route (404 versus 401/403). The id appears in the webhook URL the caller was given anyway, and rate limiting the route needs a new dependency, so that waits for George.
+
+## D-130 Approval routes on the api
+- **Date:** 2026-11-27
+- **Decision:**
+  - `GET /approvals` (optional `?status=`, an unknown value is 400) lists approvals newest first, each with its run's `workflow_id` from one join, capped at 200 rows. `POST /approvals/{id}/approve` and `/reject` take no body (empty or `{}`; anything else is 400) and answer 200 with the approval and `run_status`. All three sit behind the Bearer token.
+  - A decision is one transaction in SAD 9d order:
+    1. Read the approval's run id (404 when there is none).
+    2. `jobs.lockForUpdate` (jobs first, D-067).
+    3. The conditional `decidePending` (zero rows: 409 `approval_already_decided`, or 404 when the id vanished).
+    4. Approve: the parked job goes `ready` with `lease_version + 1`, and the run stays `waiting_approval` until a worker's claim moves it to `running`, so `run_status` says `waiting_approval`.
+    5. Reject: the job goes `done`, the gate step and any other `waiting` or `retry_wait` row go `cancelled`, and the run goes `cancelled` with `error {code: 'approval_rejected', node_id}`, in that order. This closes the SAD section 17 row "Who ends a rejected run".
+  - A pending approval whose job isn't parked is a broken invariant, since the pause and cancel each change both in one transaction. The service throws, so the decision rolls back and is logged as a 500, and nothing is half-decided.
+  - `decided_by` is the constant `demo-approver` while there is one demo token (AC section 4: the field must exist). A body can't set it.
+  - New api-only repository methods, additive, agreed with the db/worker thread: `ApprovalRepository.list`, `StepRepository.cancelUnleasedWaits` and `RunRepository.cancelUnleased`. `cancelUnleasedWaits` never touches a `dispatching` row, because only a re-send may close one (SAD 9h); T-API-06's cancel reuses it.
+- **Why:** AC section 4 and REQ-016 and REQ-056. Ending a rejected run in the api means no worker has to wake for a run that will never execute again, and the lock order matches the worker's checkpoint, so a cancel and a decision queue on one row instead of deadlocking. The 200-row cap keeps the plain list the contract shows while bounding a list with no status filter (SAD section 17 "List bounds").
+- **Trade-off:** history past 200 approvals isn't listable here. The runs view and its trace show every decision.
