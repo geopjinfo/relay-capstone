@@ -1401,7 +1401,7 @@ Pact or another contract framework is deferred: there's one consumer and the pac
 | The step count equals the number of distinct `step_seq` values for random runs with retries and resumes | REQ-019, REQ-057 |
 | A sensitive step is allowed exactly when the gate row is this run's, `approved`, before the step and after the last sensitive step | REQ-017 |
 
-Each property was checked by breaking the code it guards (a `>=` in the gate, a key without its separator, an `in` lookup in the resolver) and seeing it fail; generators are narrowed where a boundary would otherwise be rare.
+Each property was checked against 17 hand-made mutants of the code it guards (resume skipped, cap before resume, ceiling ignored, key truncated, `in` lookups, a lost terminal, missing validator checks, no backoff or jitter, gate boundaries and wiring, a second resolve pass): run alone, the property file fails on every one. Oracles come from the D-entries and the contract, not the code. Generators are narrowed where a boundary would otherwise be rare.
 
 **Infrastructure faults.** Beyond the mock world's `mode` and `fail_rate`: stop Postgres mid-run (`docker compose stop postgres`, then start) and pause it for 10 s (`docker compose pause postgres`). Expect 503 `database_unavailable` from the api while it's stopped or paused: on a stop the connection fails at once, on a pause the client-side `query_timeout` (6 s) or `connectionTimeoutMillis` (2 s) fires (13.1.2). No lost or duplicated step, and every run resuming. Toxiproxy is deferred (section 18).
 
@@ -1413,7 +1413,7 @@ Each property was checked by breaking the code it guards (a `>=` in the gate, a 
 - `run_` ids are always fresh random UUIDs. The mock world caches keys until `/admin/reset` or a restart (9c), so a reused id would replay instead of execute.
 - Files that use the mock world on 9210 run serially and reset it first (the harness above).
 
-**Coverage floor (D-083).** A threshold on `packages/engine` only: 90% lines and branches over every file in `src`, loaded or not. `pnpm coverage:engine` runs it and `pnpm ci:local` gates on it. Other packages report coverage but don't gate on it, because a global number rewards testing glue.
+**Coverage floor (D-083).** A threshold on `packages/engine` only: 90% lines and branches over all of `src` taken together, with files no test loads counted as uncovered. It's one overall number, not a per-file floor: `lease.ts` holds only a port type that the db integration tests cover. `pnpm coverage:engine` runs it and `pnpm ci:local` gates on it. Other packages report coverage but don't gate on it, because a global number rewards testing glue.
 
 **Mutation testing (deferred).** One Stryker run over the engine's gate, templates and step cap, recorded in EXPERIMENTS.md as a check on test quality. Never a CI gate, because it's slow and noisy at this size. Needs George's OK. Trigger: the suite keeps missing bugs a review finds.
 
