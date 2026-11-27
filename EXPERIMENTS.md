@@ -25,7 +25,7 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 ## E-004 Query plans at 10,000 finished runs (claim, trace read, pending approvals)
 - **Question:** with 10,000 finished runs, do the claim, the trace read and the pending-approvals list stay on their indexes, and does the claim run in under 10 ms (REQ-088, SAD section 2 budget)?
 - **Scenario:** a fixed table mix, not a load scenario: 10,000 `succeeded` runs with `done` jobs and 5 steps each (50,000 steps), 2,000 decided approvals, 20 `waiting_approval` runs with parked jobs and pending approvals, 50 due `ready` jobs, 5 live leases, and one finished 50-step run as the trace target. `ANALYZE` after seeding.
-- **Setup:** the commit that adds `query-plans.int.test.ts`, on main 2df30f0, `postgres:16-alpine` (Testcontainers), default Postgres settings, 4 vCPU and 15 GB RAM Linux container. The SQL is captured from the real repositories (`jobs.claimNext`, `runs.load`, `steps.listForRun`, `approvals.list('pending')`) and captured and explained in rolled-back transactions, so the fixture is the same for every query.
+- **Setup:** the commit that adds `query-plans.int.test.ts`, on main f19af84, `postgres:16-alpine` (Testcontainers), default Postgres settings, 4 vCPU and 15 GB RAM Linux container. The SQL is captured from the real repositories (`jobs.claimNext`, `runs.load`, `steps.listForRun`, `approvals.list('pending')`) and captured and explained in rolled-back transactions, so the fixture is the same for every query.
 - **Command:** `pnpm vitest run --project db:int packages/db/test/integration/query-plans.int.test.ts`
 - **Result:**
   - Claim: Bitmap Heap Scan on `jobs` from a BitmapOr of `jobs_ready_run_at_idx` and `jobs_leased_expiry_idx`, a nested loop into `runs_pkey` for the status filter, a sort on `run_at`, `LockRows`, `Limit 1`, then the update through `jobs_pkey`. Execution 0.370 ms in the test run (a repeat with the same seed outside the test saw up to 0.88 ms), planning about 0.3 ms, about 160 shared buffers hit, no reads. No sequential scan. The 10,000 `done` jobs aren't touched, because both indexes are partial.
@@ -35,13 +35,30 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Watch:** the claim visits every due job (the 50 seeded, about 0.17 ms in the nested loop) and sorts them before `LIMIT 1`, because the OR across two partial indexes can't return rows in `run_at` order. The cost grows with the number of due jobs, not the size of the history. Load scenario 2 (500 queued runs) measures it; a miss there would be a `fix/` task, splitting the claim into two ordered probes (D-180).
 - **Decision:** keep the indexes and the claim as they are. The test asserts no sequential scan, both `jobs_ready_run_at_idx` and `jobs_leased_expiry_idx` on the claim, `runs_pkey` and `steps_run_seq_key` on the trace read, `approvals_pending_idx` on the pending list, and the 10 ms execution budget. Swapping the partial indexes for a plain `jobs (state)` index fails it, so a migration that loses them fails `pnpm test` (D-180).
 
+## E-002 Retry delays against a `mode: down` outage
+- **Question:** do the D-012 retry delays let a run finish after the 20 s `mode: down` outage we demo, and how long does it take?
+- **Scenario:** one `wf_expense_approval` run (`amount_usd: 40`, one email send) with the mock world down from before the first attempt until 20 s after it, then `mode: ok`.
+- **Setup:** the commit that adds these drills, on main e47ae45, the product worker with its defaults (`HTTP_MAX_RETRIES=5`, `RETRY_BASE_MS=2000`, `RETRY_CAP_MS=30000`, equal jitter), lease 5 s, `postgres:16-alpine`, the pack's `mock_world.py`, 4 vCPU and 15 GB RAM Linux container.
+- **Command:** `pnpm vitest run --project root:e2e test/e2e/mock-world-drills.e2e.test.ts -t "mode down outage"`
+- **Result:** three runs, every one `succeeded` with one email executed and 0 duplicates. Success came 25.9 s, 23.0 s and 44.0 s after the first try, on attempt 5, 5 and 6 of 6. The earlier attempts each recorded a 503 `upstream_http`.
+- **Against target:** met. By D-012's arithmetic the sixth attempt can't start sooner than 30 s after the first (the fixed halves 1 + 2 + 4 + 8 + 15 s), so a 20 s outage always leaves at least one attempt after it. Attempt 4 starts at most 14 s in (2 + 4 + 8 s of base delay), so the run clears on attempt 5 or 6. The worst case for a 20 s outage is about 50 s: attempt 5 just under 20 s, then at most 30 s to attempt 6.
+- **Decision:** keep D-012. Two numbers for the demo script: a 20 s outage can take up to about 50 s to clear, and an outage over 30 s may exhaust the budget (D-182).
+
+## E-008 Completion under `fail_rate: 0.3`
+- **Question:** does every run complete with no duplicates when 30% of calls fail?
+- **Scenario:** 3 `wf_slow_fulfillment` runs (one per seeded order) and 20 `wf_expense_approval` runs with distinct bodies, 29 sends in all, with `fail_rate: 0.3` set after `/admin/reset`.
+- **Setup:** as E-002, but with `HTTP_MAX_RETRIES=10`, base 200 ms and cap 2 s for this drill (D-182).
+- **Command:** `pnpm vitest run --project root:e2e test/e2e/mock-world-drills.e2e.test.ts -t "fail_rate 0.3"`
+- **Result:** all 23 runs `succeeded` in three runs, with 10, 10 and 12 retries. Every send kept its `{run_id}:{step_seq}` key, and its attempt history holds one 500 per retry and a final 2xx. `duplication_check.py`: 29 executed, 0 duplicates, 0 replays (the world answers injected failures before its key cache).
+- **Against target:** met for the drill. With the product default of 6 attempts, a single call is exhausted with probability 0.3^6 = 0.073%, so 100% completion at `fail_rate: 0.3` is a probability, not a guarantee, and SAD section 2 now asks for at least 99.7% of sends at volume (D-182). Load scenario 3 (about 2,400 single-send runs) expects about 1.7 failed runs at the defaults. That measurement goes in E-003.
+- **Decision:** keep the defaults until load scenario 3 measures it.
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.
 
 | Id | Question | Feeds |
 |---|---|---|
-| E-002 | Do the proposed retry delays let a run finish after a `mode: down` outage of the length we demo? Outage length, completion ratio, total wait | Retry-delay D-entry, SAD section 10 |
 | E-003 | Load scenarios 1 to 4 against the SLOs and budgets | REQ-087, REQ-088 |
 | E-005 | Backup and restore drill: time from an empty volume to a green smoke test | v1.0 readiness checklist |
 | E-006 | Mutation score of the engine's gate, templates and step cap (one Stryker run, if approved) | Test quality, SAD section 13 |

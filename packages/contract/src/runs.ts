@@ -126,9 +126,15 @@ export const DEFAULT_PAGE_SIZE = 50;
 
 /** `GET /runs` query (REQ-077). Every parameter is optional. */
 export const RunListQuery = z.strictObject({
-  workflowId: z.string().min(1).optional(),
-  limit: QueryInt.pipe(z.int().min(1).max(MAX_PAGE_SIZE)).default(DEFAULT_PAGE_SIZE),
-  cursor: z.string().min(1).optional(),
+  workflowId: z.string().min(1).optional().describe('Only runs of this workflow'),
+  limit: QueryInt.pipe(z.int().min(1).max(MAX_PAGE_SIZE))
+    .default(DEFAULT_PAGE_SIZE)
+    .describe(`Rows per page, 1 to ${String(MAX_PAGE_SIZE)}; default ${String(DEFAULT_PAGE_SIZE)}`),
+  cursor: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("The previous page's next_cursor, passed back unchanged; opaque"),
 });
 
 /** A row of `GET /runs`: no snapshot, no input, so nothing to redact (REQ-044). */
@@ -144,9 +150,12 @@ export const RunSummary = z.strictObject({
 });
 
 export const RunList = z.strictObject({
-  runs: z.array(RunSummary),
+  runs: z.array(RunSummary).describe('Newest first'),
   /** Pass back as `cursor` for the next page; null on the last page. */
-  next_cursor: z.string().nullable(),
+  next_cursor: z
+    .string()
+    .nullable()
+    .describe('Pass back as cursor for the next page; null on the last page'),
 });
 
 /** `POST /runs/{runId}/cancel`: 200 when the api ended it, 202 when a worker will (SAD 9h). */

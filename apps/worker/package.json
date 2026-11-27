@@ -17,6 +17,7 @@
     "@opentelemetry/exporter-trace-otlp-http": "0.301.2",
     "@opentelemetry/sdk-node": "0.301.2",
     "@relay/clients": "workspace:*",
+    "@relay/contract": "workspace:*",
     "@relay/db": "workspace:*",
     "@relay/engine": "workspace:*",
     "pino": "10.4.0",
