@@ -1,27 +1,7 @@
-// The worker's composition root (CODING_STANDARDS 1.3): config, data sources, clients,
-// executors, services and the poll loop, built once.
-import { readFileSync } from 'node:fs';
-import { HttpSideEffectClient, OpenAiCompatibleProvider } from '@relay/clients';
-import { createDb, createPool, createRepositories, createUnitOfWork } from '@relay/db';
-import {
-  aiExecutor,
-  approvalExecutor,
-  conditionExecutor,
-  delayExecutor,
-  httpRequestExecutor,
-  loadCatalog,
-  notifyExecutor,
-  orderActionExecutor,
-} from '@relay/engine';
+// The worker's entrypoint: config, then the object graph from compose.ts, then signals.
+import { composeWorker } from './compose.js';
 import { ConfigError, loadWorkerConfigFromProcess, type WorkerConfig } from './config.js';
-import { createLogger } from './observability/logger.js';
 import { onShutdownSignals } from './runner/shutdown.js';
-import { createLeaseService } from './services/lease-service.js';
-import { createStepService, type ExecutorRegistry } from './services/step-service.js';
-import { startWorker, workerRetryPolicy } from './worker.js';
-
-// Same depth from src/ and dist/, so both resolve to the repo's pack (SAD 6, catalog row).
-const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.url);
 
 function loadConfig(): WorkerConfig {
   try {
@@ -36,58 +16,5 @@ function loadConfig(): WorkerConfig {
   }
 }
 
-const config = loadConfig();
-const logger = createLogger(config.log);
-
-const pool = createPool(config.database, {
-  onIdleClientError: (err) => {
-    logger.warn({ err }, 'idle database client failed');
-  },
-});
-const uow = createUnitOfWork(createDb(pool), createRepositories, {
-  onRollbackError: (err) => {
-    logger.warn({ err }, 'rollback failed');
-  },
-  onDeadlockRetry: (err) => {
-    logger.warn({ err }, 'deadlock, retrying transaction');
-  },
-});
-
-const catalog = loadCatalog(JSON.parse(readFileSync(CATALOG_URL, 'utf8')));
-const retry = workerRetryPolicy(config);
-const client = new HttpSideEffectClient({
-  timeoutMs: config.mockWorld.timeoutMs,
-  maxResponseBytes: config.mockWorld.maxResponseBytes,
-});
-// mock, direct and prism all speak the OpenAI chat API; only the base URL and key differ.
-const provider = new OpenAiCompatibleProvider({
-  baseUrl: config.ai.baseUrl,
-  apiKey: config.ai.apiKey,
-  maxResponseBytes: config.ai.maxResponseBytes,
-});
-const executors = {
-  http_request: httpRequestExecutor({ client }),
-  notify: notifyExecutor({ client, mockWorldUrl: config.mockWorld.baseUrl }),
-  order_action: orderActionExecutor({ client, mockWorldUrl: config.mockWorld.baseUrl }),
-  condition: conditionExecutor,
-  delay: delayExecutor,
-  approval: approvalExecutor,
-  ai: aiExecutor({
-    provider,
-    model: config.ai.model,
-    maxTokens: config.ai.maxTokens,
-    timeoutMs: config.ai.timeoutMs,
-  }),
-} as const satisfies ExecutorRegistry;
-
-const steps = createStepService({
-  uow,
-  catalog,
-  executors,
-  stepCeiling: config.engine.maxStepsCeiling,
-  retry,
-});
-const leases = createLeaseService(uow, config.lease, { log: logger });
-const worker = startWorker(config, { leases, logger, retry, runHandler: steps.runHandler });
-
-onShutdownSignals({ stop: () => worker.stop(), close: () => pool.end() }, logger);
+const { logger, shutdown } = composeWorker(loadConfig());
+onShutdownSignals(shutdown, logger);
