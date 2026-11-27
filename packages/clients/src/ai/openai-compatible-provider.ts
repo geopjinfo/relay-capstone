@@ -96,6 +96,14 @@ export class OpenAiCompatibleProvider implements AiProvider {
         { status: res.status, body: res.body },
       );
     }
+    if (res.tooLarge) {
+      throw new UpstreamError(
+        'response_too_large',
+        'permanent',
+        `model reply is over ${String(this.config.maxResponseBytes)} bytes`,
+        { status: res.status },
+      );
+    }
     const parsed = completionSchema.safeParse(res.body);
     const choice = parsed.success ? parsed.data.choices[0] : undefined;
     if (!parsed.success || choice === undefined) {

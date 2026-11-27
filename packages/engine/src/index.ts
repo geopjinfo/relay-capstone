@@ -71,6 +71,7 @@ export {
 export type {
   AiCallRecord,
   AttemptRecord,
+  HttpCallRecord,
   ErrorClass,
   StepError,
   StepErrorCode,

@@ -49,18 +49,24 @@ export class HttpSideEffectClient implements SideEffectClient {
         { status: res.status, body: res.body },
       );
     }
+    const replayed = res.headers['x-mockworld-replayed'] === 'true';
+    // A 2xx the node can't use still landed, so the trace keeps its status and replay flag (D-087).
+    if (res.tooLarge) {
+      throw new UpstreamError(
+        'response_too_large',
+        'permanent',
+        `upstream response is over ${String(this.config.maxResponseBytes)} bytes`,
+        { status: res.status, replayed },
+      );
+    }
     if (res.unparsedJson) {
       throw new UpstreamError(
         'upstream_invalid_response',
         'permanent',
         'upstream sent application/json that does not parse',
-        { status: res.status },
+        { status: res.status, replayed },
       );
     }
-    return {
-      status: res.status,
-      body: res.body,
-      replayed: res.headers['x-mockworld-replayed'] === 'true',
-    };
+    return { status: res.status, body: res.body, replayed };
   }
 }

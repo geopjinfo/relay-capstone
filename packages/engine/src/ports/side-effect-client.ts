@@ -44,6 +44,8 @@ export interface UpstreamErrorDetails extends ErrorOptions {
   readonly status?: number;
   /** The response body as parsed (JSON or text), for upstream_http. */
   readonly body?: unknown;
+  /** A 2xx the client couldn't use was a receiver replay (x-mockworld-replayed: true). */
+  readonly replayed?: boolean;
 }
 
 export class UpstreamError extends Error {
@@ -51,6 +53,7 @@ export class UpstreamError extends Error {
   readonly class: ErrorClass;
   readonly status: number | undefined;
   readonly body: unknown;
+  readonly replayed: boolean;
 
   constructor(
     readonly code: UpstreamErrorCode,
@@ -62,5 +65,6 @@ export class UpstreamError extends Error {
     this.class = errorClass;
     this.status = details.status;
     this.body = details.body;
+    this.replayed = details.replayed ?? false;
   }
 }

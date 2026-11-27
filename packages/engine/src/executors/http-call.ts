@@ -1,0 +1,31 @@
+import { UpstreamError, type OutboundResponse } from '../ports/side-effect-client.js';
+import type { HttpCallRecord, StepErrorCode, StepResult } from '../types.js';
+import { upstreamFailure } from './upstream-failure.js';
+
+/** The record of a send that got a 2xx back; errorCode is set when the node still fails on it. */
+export function sentRecord(response: OutboundResponse, errorCode?: StepErrorCode): HttpCallRecord {
+  return {
+    kind: 'http_call',
+    status: response.status,
+    replayed: response.replayed,
+    ...(errorCode === undefined ? {} : { errorCode }),
+  };
+}
+
+/**
+ * A failed send as the step's result, with its record; anything not an UpstreamError rethrows.
+ * A request refused before sending (invalid_request) gets no record, since nothing was sent.
+ */
+export function sendFailure(err: unknown): Extract<StepResult, { kind: 'failed' }> {
+  const failed = upstreamFailure(err);
+  if (!(err instanceof UpstreamError) || err.code === 'invalid_request') return failed;
+  const record: HttpCallRecord = {
+    kind: 'http_call',
+    // Null only when no response came back: a timeout or a lost connection.
+    status: err.status ?? null,
+    // The client reads the replay header only on a 2xx it then couldn't use; otherwise false.
+    replayed: err.replayed,
+    errorCode: failed.error.code,
+  };
+  return { ...failed, attempts: [record] };
+}

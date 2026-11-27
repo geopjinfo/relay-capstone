@@ -499,6 +499,7 @@ export type StepResult =
   | { kind: 'wait_until'; delayMs: number }   // resume_at = now() + delayMs in SQL (D-058)
   | { kind: 'wait_approval'; message: string }
   | { kind: 'failed'; error: StepError; class: ErrorClass; tokens?: TokenUsage; attempts?: AttemptRecord[] };
+// AttemptRecord = AiCallRecord (kind 'ai_call', D-085) | HttpCallRecord ({ kind: 'http_call', status, replayed, errorCode? }, D-087).
 // tokens on failed: calls made before the failure still count toward runs.ai_tokens_used (D-085).
 // The step service turns a transient failure with attempts left into a retry_wait checkpoint (9b).
 
