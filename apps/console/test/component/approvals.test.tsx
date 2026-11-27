@@ -133,9 +133,7 @@ describe('pending approvals', () => {
       routes: world([a1], { conflictOn: 'apr_1' }),
     });
     await user.click(await screen.findByRole('button', { name: 'Approve apr_1' }));
-    expect(
-      await screen.findByText('apr_1 was already decided by someone else.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('apr_1 was already decided.')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await waitFor(() => {
       expect(
@@ -154,9 +152,7 @@ describe('pending approvals', () => {
     if (!other) throw new Error('missing route');
     expect((await other({ path: '/approvals/apr_1/approve' })).status).toBe(200);
     await user.click(screen.getByRole('button', { name: 'Approve apr_1' }));
-    expect(
-      await screen.findByText('apr_1 was already decided by someone else.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('apr_1 was already decided.')).toBeInTheDocument();
     expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
   });
 
@@ -227,7 +223,7 @@ describe('pending approvals', () => {
     expect(queryClient.getQueryState(['runs', 'list', null])?.isInvalidated).toBe(true);
     queryClient.setQueryData(['runs', 'detail', 'run_2'], null);
     await user.click(await screen.findByRole('button', { name: 'Approve apr_2' }));
-    await screen.findByText('apr_2 was already decided by someone else.');
+    await screen.findByText('apr_2 was already decided.');
     await waitFor(() => {
       expect(queryClient.getQueryState(['runs', 'detail', 'run_2'])?.isInvalidated).toBe(true);
     });
@@ -268,15 +264,40 @@ describe('pending approvals', () => {
   });
 
   it('REQ-041: a failed decision gives focus back to the row so it can be retried', async () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((r) => {
+      release = r;
+    });
     const user = userEvent.setup();
     const routes = world([a1]);
-    routes['POST /approvals/apr_1/approve'] = () => apiError(400, 'invalid_request', 'nope');
+    routes['POST /approvals/apr_1/approve'] = async () => {
+      await hold;
+      return apiError(400, 'invalid_request', 'nope');
+    };
     renderConsole({ hash: '#/approvals', routes });
     await user.click(await screen.findByRole('button', { name: 'Approve apr_1' }));
+    // Browsers drop focus from a button that becomes disabled; jsdom doesn't, so do it here.
+    act(() => {
+      screen.getByRole('button', { name: 'Approve apr_1' }).blur();
+    });
+    expect(document.body).toHaveFocus();
+    release();
     expect(await screen.findByRole('alert')).toHaveTextContent('nope');
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Approve apr_1' })).toHaveFocus();
     });
+  });
+
+  it('REQ-041: approve works keyboard-only', async () => {
+    const user = userEvent.setup();
+    renderConsole({ hash: '#/approvals', routes: world([a1]) });
+    const target = await screen.findByRole('button', { name: 'Approve apr_1' });
+    for (let i = 0; i < 20 && document.activeElement !== target; i += 1) await user.tab();
+    expect(target).toHaveFocus();
+    await user.keyboard(' ');
+    expect(
+      await screen.findByText('Approved apr_1. The run resumes when a worker picks it up.'),
+    ).toBeInTheDocument();
   });
 
   it('REQ-041: if a poll removes the row before the answer, focus still moves on', async () => {
