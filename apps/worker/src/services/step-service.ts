@@ -1,0 +1,353 @@
+import type { Repositories, RunError, RunState, StepRecord, UnitOfWork } from '@relay/db';
+import {
+  DomainError,
+  isNodeType,
+  planNextStep,
+  type Catalog,
+  type GateRow,
+  type Lease,
+  type NodeExecutor,
+  type NodeType,
+  type OpenStep,
+  type PlannedStep,
+  type StepError,
+  type StepResult,
+  type TemplateScope,
+} from '@relay/engine';
+import type { RunHandler, RunHandlerContext } from '../runner/run-handler.js';
+import { redactInput } from './redact-input.js';
+
+export type ExecutorRegistry = Readonly<Partial<Record<NodeType, NodeExecutor>>>;
+
+export interface StepServiceDeps {
+  readonly uow: UnitOfWork<Repositories>;
+  readonly catalog: Catalog;
+  readonly executors: ExecutorRegistry;
+  /** ENGINE_MAX_STEPS_CEILING (D-082). */
+  readonly stepCeiling: number;
+  /** Milliseconds since some fixed point, for attempt durations; injectable for tests. */
+  readonly now?: () => number;
+}
+
+/** A step result the worker can't checkpoint yet; the runner treats it as a bug (SAD 9g). */
+export class UnsupportedStepResultError extends Error {
+  override readonly name = 'UnsupportedStepResultError';
+  constructor(
+    readonly kind: StepResult['kind'],
+    stepSeq: number,
+  ) {
+    super(`step ${String(stepSeq)} returned ${kind}, which this worker can't checkpoint`);
+  }
+}
+
+/** What the worker holds in memory between checkpoints; rebuilt from the database on every claim. */
+interface Progress {
+  readonly run: RunState;
+  stepsExecuted: number;
+  currentNodeId: string | null;
+  openStep: OpenStep | null;
+  readonly outputs: Record<string, { readonly output: unknown }>;
+}
+
+/** Was the run ended (or its job handed back) by this checkpoint? Then the loop stops. */
+type Checkpointed = { readonly done: boolean };
+
+/**
+ * Drives one claimed run step by step (SAD 9b, CODING_STANDARDS 15.3). Every checkpoint is one
+ * fenced transaction; no transaction is open across an executor call.
+ */
+export function createStepService(deps: StepServiceDeps): { readonly runHandler: RunHandler } {
+  const { uow, catalog, executors, stepCeiling } = deps;
+  const now = deps.now ?? (() => performance.now());
+
+  async function load(runId: string): Promise<Progress> {
+    const loaded = await uow.transaction(async (repos) => ({
+      ok: true,
+      run: await repos.runs.load(runId),
+      steps: await repos.steps.listForRun(runId),
+      open: await repos.steps.findOpen(runId),
+    }));
+    if (loaded.run === null)
+      throw new DomainError('unreachable', `claimed run ${runId} is missing`);
+    return {
+      run: loaded.run,
+      stepsExecuted: loaded.run.stepsExecuted,
+      currentNodeId: loaded.run.currentNodeId,
+      openStep: loaded.open === null ? null : toOpenStep(loaded.open),
+      outputs: outputsOf(loaded.steps),
+    };
+  }
+
+  /** The two gate reads, only when the next node needs them (D-081). */
+  async function gateReads(
+    p: Progress,
+  ): Promise<{ latestGate: GateRow | null; lastSensitiveStepSeq: number | null }> {
+    const nodeId = p.openStep === null ? p.currentNodeId : null;
+    const node = nodeId === null ? undefined : p.run.snapshot.nodes.find((n) => n.id === nodeId);
+    if (node === undefined || !isNodeType(node.type) || !catalog.node(node.type).requiresApproval) {
+      return { latestGate: null, lastSensitiveStepSeq: null };
+    }
+    const sensitive = catalog.nodeTypes.filter((t) => catalog.node(t).requiresApproval);
+    const before = p.stepsExecuted + 1;
+    const reads = await uow.transaction(async (repos) => ({
+      ok: true,
+      gate: await repos.approvals.latestGateBefore(p.run.id, before),
+      last: await repos.steps.latestSensitiveStepBefore(p.run.id, before, sensitive),
+    }));
+    return {
+      latestGate:
+        reads.gate === null
+          ? null
+          : {
+              approvalId: reads.gate.id,
+              runId: reads.gate.runId,
+              nodeId: reads.gate.nodeId,
+              stepSeq: reads.gate.stepSeq,
+              status: reads.gate.status,
+            },
+      lastSensitiveStepSeq: reads.last,
+    };
+  }
+
+  /** Ends the run in one final checkpoint: open row closed, run terminal, job done. */
+  function endRun(
+    lease: Lease,
+    ctx: RunHandlerContext,
+    status: 'succeeded' | 'failed',
+    error: RunError | null,
+  ): Promise<Checkpointed> {
+    return ctx.exclusive(
+      () =>
+        uow.transaction(async (repos) => {
+          await repos.jobs.fence(lease);
+          if (status === 'failed' && error !== null) {
+            await repos.steps.closeOpen(lease, 'failed', {
+              code: error.code,
+              message: error.message,
+            });
+          }
+          await repos.runs.advance(lease, { status, error, currentNodeId: null });
+          await repos.jobs.finish(lease);
+          return { ok: true, done: true };
+        }),
+      { final: true },
+    );
+  }
+
+  /** Checkpoint 1 of a side effect: the dispatching row and its key commit before any call (D-022). */
+  function persistDispatch(
+    lease: Lease,
+    ctx: RunHandlerContext,
+    p: Progress,
+    planned: PlannedStep,
+    attempt: number,
+  ): Promise<void> {
+    return ctx.exclusive(async () => {
+      const res = await uow.transaction(async (repos) => {
+        await repos.jobs.fence(lease);
+        const outcome = await repos.steps.write(lease, {
+          stepSeq: planned.stepSeq,
+          nodeId: planned.node.id,
+          nodeType: planned.nodeType,
+          status: 'dispatching',
+          attempt,
+          idempotencyKey: planned.idempotencyKey,
+          resolvedInput: redactInput(planned.input),
+        });
+        await repos.runs.advance(lease, { countStep: outcome === 'inserted' });
+        return { ok: true, inserted: outcome === 'inserted' };
+      });
+      if (res.inserted) p.stepsExecuted += 1;
+      p.openStep = {
+        stepSeq: planned.stepSeq,
+        nodeId: planned.node.id,
+        nodeType: planned.nodeType,
+        status: 'dispatching',
+        idempotencyKey: planned.idempotencyKey,
+        attempt,
+      };
+    });
+  }
+
+  /** The result checkpoint: records the attempt and moves the run on, or ends it. */
+  function commitResult(
+    lease: Lease,
+    ctx: RunHandlerContext,
+    p: Progress,
+    planned: PlannedStep,
+    result: StepResult,
+    attempt: number,
+    elapsedMs: number,
+  ): Promise<Checkpointed> {
+    if (result.kind === 'wait_until' || result.kind === 'wait_approval') {
+      // TODO(REQ-055, REQ-056): the parking checkpoints land with T-WRK-07 and T-WRK-08.
+      throw new UnsupportedStepResultError(result.kind, planned.stepSeq);
+    }
+    const base = {
+      stepSeq: planned.stepSeq,
+      nodeId: planned.node.id,
+      nodeType: planned.nodeType,
+      attempt,
+      idempotencyKey: planned.idempotencyKey,
+      resolvedInput: redactInput(planned.input),
+      elapsedMs,
+    };
+    if (result.kind === 'succeeded') {
+      const finished = result.next === null;
+      const write = () =>
+        uow.transaction(async (repos) => {
+          await repos.jobs.fence(lease);
+          const outcome = await repos.steps.write(lease, {
+            ...base,
+            status: 'succeeded',
+            output: result.output,
+            error: null,
+          });
+          await repos.runs.advance(lease, {
+            countStep: outcome === 'inserted',
+            currentNodeId: result.next,
+            ...(finished ? { status: 'succeeded', error: null } : {}),
+          });
+          if (finished) await repos.jobs.finish(lease);
+          return { ok: true, inserted: outcome === 'inserted' };
+        });
+      return ctx.exclusive(write, { final: finished }).then((res) => {
+        if (res.inserted) p.stepsExecuted += 1;
+        p.currentNodeId = result.next;
+        p.openStep = null;
+        p.outputs[planned.node.id] = { output: result.output };
+        return { done: finished };
+      });
+    }
+    // TODO(REQ-012): a transient failure with attempts left goes retry_wait (T-WRK-04).
+    const error = toRunError(result.error, planned.node.id);
+    return ctx.exclusive(
+      () =>
+        uow.transaction(async (repos) => {
+          await repos.jobs.fence(lease);
+          const outcome = await repos.steps.write(lease, {
+            ...base,
+            status: 'failed',
+            error: result.error,
+          });
+          await repos.runs.advance(lease, {
+            countStep: outcome === 'inserted',
+            status: 'failed',
+            error,
+          });
+          await repos.jobs.finish(lease);
+          return { ok: true, done: true };
+        }),
+      { final: true },
+    );
+  }
+
+  async function execute(
+    planned: PlannedStep,
+    attempt: number,
+    ctx: RunHandlerContext,
+  ): Promise<{ result: StepResult; elapsedMs: number }> {
+    if (planned.result !== undefined) return { result: planned.result, elapsedMs: 0 };
+    const executor = executors[planned.nodeType];
+    if (executor === undefined) {
+      throw new DomainError('unreachable', `no executor for node type ${planned.nodeType}`);
+    }
+    const started = now();
+    // Anything other than a StepResult (a thrown non-upstream error) is a runner bug (D-059).
+    const result = await executor.execute(planned, { attempt, signal: ctx.signal });
+    return { result, elapsedMs: Math.max(0, now() - started) };
+  }
+
+  /** One planner decision and the checkpoints it needs. */
+  async function step(lease: Lease, ctx: RunHandlerContext, p: Progress): Promise<Checkpointed> {
+    const outcome = planNextStep({
+      runId: p.run.id,
+      definition: p.run.snapshot,
+      catalog,
+      stepsExecuted: p.stepsExecuted,
+      currentNodeId: p.currentNodeId,
+      openStep: p.openStep,
+      scope: scopeOf(p),
+      stepCeiling,
+      ...(await gateReads(p)),
+    });
+    switch (outcome.kind) {
+      case 'finished':
+        return endRun(lease, ctx, 'succeeded', null);
+      case 'cap_exceeded':
+        // A cap refusal allocates no step_seq and writes no row (D-057).
+        return endRun(lease, ctx, 'failed', toRunError(outcome.error, outcome.nodeId));
+      case 'snapshot_mismatch':
+        return endRun(lease, ctx, 'failed', toRunError(outcome.error, p.openStep?.nodeId));
+      case 'step':
+      case 'resume': {
+        const { planned } = outcome;
+        const open = outcome.kind === 'resume' ? outcome.open : null;
+        if (open !== null && open.status !== 'dispatching') {
+          // TODO(REQ-012, REQ-055, REQ-056): retry_wait and waiting rows resume in T-WRK-04/07/08.
+          throw new DomainError(
+            'unreachable',
+            `resuming a ${open.status} row lands with T-WRK-04, T-WRK-07 and T-WRK-08`,
+          );
+        }
+        const attempt = open?.attempt ?? 1;
+        // A reclaimed dispatching row is re-sent with its stored key; no second dispatching write.
+        if (planned.isSideEffect && open === null) {
+          await persistDispatch(lease, ctx, p, planned, attempt);
+        }
+        if (ctx.signal.aborted) return { done: true };
+        const { result, elapsedMs } = await execute(planned, attempt, ctx);
+        return commitResult(lease, ctx, p, planned, result, attempt, elapsedMs);
+      }
+    }
+  }
+
+  return {
+    async runHandler(lease, ctx) {
+      const progress = await load(lease.runId);
+      for (;;) {
+        if (ctx.signal.aborted) return;
+        const { done } = await step(lease, ctx, progress);
+        if (done) {
+          ctx.log.info({ steps_executed: progress.stepsExecuted }, 'run checkpointed final');
+          return;
+        }
+      }
+    },
+  };
+}
+
+function toOpenStep(row: {
+  readonly stepSeq: number;
+  readonly nodeId: string;
+  readonly nodeType: string;
+  readonly status: OpenStep['status'];
+  readonly idempotencyKey: string | null;
+  readonly attempt: number;
+}): OpenStep {
+  return {
+    stepSeq: row.stepSeq,
+    nodeId: row.nodeId,
+    nodeType: row.nodeType,
+    status: row.status,
+    idempotencyKey: row.idempotencyKey,
+    attempt: row.attempt,
+  };
+}
+
+/** The latest succeeded output of each node, in step order: what templates see (SAD 6). */
+function outputsOf(steps: readonly StepRecord[]): Record<string, { readonly output: unknown }> {
+  const outputs: Record<string, { readonly output: unknown }> = {};
+  for (const s of steps) if (s.status === 'succeeded') outputs[s.nodeId] = { output: s.output };
+  return outputs;
+}
+
+function scopeOf(p: Progress): TemplateScope {
+  return { trigger: { body: p.run.input }, nodes: { ...p.outputs } };
+}
+
+function toRunError(error: StepError, nodeId: string | undefined): RunError {
+  return nodeId === undefined
+    ? { code: error.code, message: error.message }
+    : { code: error.code, message: error.message, node_id: nodeId };
+}
