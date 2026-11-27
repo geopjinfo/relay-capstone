@@ -48,7 +48,8 @@ function tokens(text: string): number {
 function untrustedPart(request: AiRequest): string {
   const users = request.messages.filter((m) => m.role === 'user');
   const message = users.at(-1)?.content ?? '';
-  const fenced = /\n---\n([\s\S]*?)\n---/.exec(message);
+  // Greedy, to the last fence: a payload that fakes its own `---` to break out still echoes whole.
+  const fenced = /\n---\n([\s\S]*)\n---/.exec(message);
   return fenced?.[1] ?? message;
 }
 
