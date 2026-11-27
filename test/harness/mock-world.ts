@@ -8,9 +8,17 @@ const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 export const MOCK_WORLD_PORT = 9210;
 export const MOCK_WORLD_URL = `http://localhost:${String(MOCK_WORLD_PORT)}`;
 
+/** POST /admin/config failure injection (pack/scripts/mock_world.py); reset() clears it. */
+export interface MockWorldConfig {
+  readonly mode?: 'ok' | 'down';
+  readonly fail_rate?: number;
+  readonly latency_ms?: number;
+}
+
 export interface MockWorld {
   readonly url: string;
   reset(): Promise<void>;
+  configure(config: MockWorldConfig): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -107,6 +115,14 @@ export async function startMockWorld(timeoutMs = 10_000): Promise<MockWorld> {
     reset: async () => {
       const res = await fetch(`${MOCK_WORLD_URL}/admin/reset`, { method: 'POST' });
       if (!res.ok) throw new Error(`mock world reset failed: ${String(res.status)}`);
+    },
+    configure: async (config) => {
+      const res = await fetch(`${MOCK_WORLD_URL}/admin/config`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(config),
+      });
+      if (!res.ok) throw new Error(`mock world config failed: ${String(res.status)}`);
     },
     stop: async () => {
       child.kill('SIGTERM');
