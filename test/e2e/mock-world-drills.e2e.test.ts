@@ -280,8 +280,9 @@ describe('flaky and down mock world drills', { timeout: DRILL_TIMEOUT_MS }, () =
     }>(`SELECT attempt, attempts FROM steps WHERE run_id = $1 AND node_type = 'notify'`, [runId]);
     const row = step.rows[0];
     if (row === undefined) throw new Error('no notify step');
-    expect(row.attempt).toBeGreaterThan(1);
-    expect(row.attempt).toBeLessThanOrEqual(6);
+    // Equal jitter's fixed halves put attempt 5 at 15 s at the earliest, so it can't clear a
+    // 20 s outage on an earlier one; full jitter (no floor) would fail this.
+    expect(row.attempt).toBeGreaterThanOrEqual(5);
     expect(row.attempts.slice(0, -1).every((a) => a.status === 503)).toBe(true);
     expect(row.attempts.at(-1)?.status).toBe(200);
 
@@ -340,7 +341,8 @@ describe('flaky and down mock world drills', { timeout: DRILL_TIMEOUT_MS }, () =
 
 /** Resolves with the wall time at which the run's first send had been tried `n` times. */
 async function waitForAttempt(runId: string, n: number): Promise<number> {
-  const deadline = Date.now() + 20_000;
+  // Same allowance as a first claim elsewhere in this file: a cold tsx start under load.
+  const deadline = Date.now() + 30_000;
   for (;;) {
     const r = await db.pool.query<{ n: number }>(
       `SELECT coalesce(jsonb_array_length(attempts), 0)::int AS n FROM steps

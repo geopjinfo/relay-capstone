@@ -41,8 +41,8 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Setup:** the commit that adds these drills, on main a1c4d64, the product worker with its defaults (`HTTP_MAX_RETRIES=5`, `RETRY_BASE_MS=2000`, `RETRY_CAP_MS=30000`, equal jitter), lease 5 s, `postgres:16-alpine`, the pack's `mock_world.py`, 4 vCPU and 15 GB RAM Linux container.
 - **Command:** `pnpm vitest run --project root:e2e test/e2e/mock-world-drills.e2e.test.ts -t "mode down outage"`
 - **Result:** three runs, every one `succeeded` with one email executed and 0 duplicates. Success came 25.9 s, 23.0 s and 44.0 s after the first try, on attempt 5, 5 and 6 of 6. The earlier attempts each recorded a 503 `upstream_http`.
-- **Against target:** met. By D-012's arithmetic the sixth attempt can't start sooner than 30 s after the first (the fixed halves 1 + 2 + 4 + 8 + 15 s), so a 20 s outage always leaves at least one attempt after it. The worst case is 60 s.
-- **Decision:** keep D-012. Two numbers for the demo script: a 20 s outage can take up to a minute to clear, and an outage over 30 s may exhaust the budget (D-182).
+- **Against target:** met. By D-012's arithmetic the sixth attempt can't start sooner than 30 s after the first (the fixed halves 1 + 2 + 4 + 8 + 15 s), so a 20 s outage always leaves at least one attempt after it. Attempt 5 can't come before 15 s either, so the run clears on attempt 5 or 6. The worst case for a 20 s outage is about 50 s: attempt 5 just under 20 s, then at most 30 s to attempt 6.
+- **Decision:** keep D-012. Two numbers for the demo script: a 20 s outage can take up to about 50 s to clear, and an outage over 30 s may exhaust the budget (D-182).
 
 ## E-008 Completion under `fail_rate: 0.3`
 - **Question:** does every run complete with no duplicates when 30% of calls fail?
