@@ -47,6 +47,11 @@ export function startTracing(options: TracingOptions): Tracing {
   if (!options.enabled) return { shutdown: () => Promise.resolve('flushed') };
   const sdk = new NodeSDK({
     serviceName: options.serviceName,
+    // Traces only. Left unset, the SDK also builds OTLP metric and log exporters from the env,
+    // aimed at localhost:4318 by default: Prometheus has the metrics, stdout has the logs, and an
+    // exporter with nothing behind it stalls the shutdown flush.
+    metricReaders: [],
+    logRecordProcessors: [],
     ...(options.spanProcessor === undefined
       ? { traceExporter: new OTLPTraceExporter({ url: `${options.endpoint}/v1/traces` }) }
       : { spanProcessors: [options.spanProcessor] }),

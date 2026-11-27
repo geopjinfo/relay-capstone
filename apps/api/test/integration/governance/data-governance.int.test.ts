@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createLogger } from '../../../src/observability/logger.js';
+import { startTracing, type Tracing } from '../../../src/observability/tracing.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 import {
   LOCK_WAIT_MS,
@@ -72,7 +73,9 @@ const secrets = [
 const forbidden = [
   ...new Set([...samples.flatMap((s) => payloadStrings(s.body)), ...promptHeads, REPLY_MARKER]),
 ].filter((v) => v.length >= 4);
-const EMAIL = /[\w.+-]+@[\w-]+\.[\w.-]+/;
+// The domain must end in a letter TLD, so pnpm store paths (`api@1.10.0`) in the span
+// resource's `process.command_args` don't count.
+const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b/i;
 
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -128,6 +131,8 @@ let world: MockWorld | undefined;
 let model: Server;
 let collector: Server;
 let worker: WorkerProcess | undefined;
+let collectorUrl = '';
+let apiTracing: Tracing | undefined;
 const apiLines: LogLine[] = [];
 const prompts: string[] = [];
 const exports: string[] = [];
@@ -136,6 +141,13 @@ beforeAll(async () => {
   world = await startMockWorld();
   model = fakeModel(prompts);
   collector = fakeCollector(exports);
+  collectorUrl = await listen(collector);
+  // The api runs in this process, so its tracing starts here, against the same collector.
+  apiTracing = startTracing({
+    enabled: true,
+    endpoint: collectorUrl,
+    serviceName: 'relay-api-governance',
+  });
   h = await startApi({
     logger: createLogger(
       { level: 'info' },
@@ -150,6 +162,7 @@ beforeAll(async () => {
 }, LOCK_WAIT_MS + 60_000);
 afterAll(async () => {
   await worker?.kill();
+  await apiTracing?.shutdown();
   model.close();
   collector.close();
   await world?.stop();
@@ -192,14 +205,21 @@ async function waitUntil(check: () => Promise<boolean>, timeoutMs: number): Prom
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
 
 /** The values found in `text`, by name, so a failure says what leaked. */
+/**
+ * The values found in `text`. Logs and OTLP bodies are JSON, so each value is also looked for
+ * JSON-escaped (a prompt's newlines are `\n` there), and a long one by its first 24 characters
+ * too, so a truncated copy still counts.
+ */
 function leaks(text: string, values: readonly string[]): string[] {
-  return values.filter((v) => text.includes(v));
+  return values.filter((v) => {
+    const forms = [v, v.slice(0, 24)].flatMap((f) => [f, JSON.stringify(f).slice(1, -1)]);
+    return forms.some((f) => text.includes(f));
+  });
 }
 
 describe('data governance on the seed runs', { timeout: TEST_TIMEOUT_MS }, () => {
   it('REQ-080: no payload, prompt, reply, email or secret reaches info logs, spans or metric labels', async () => {
     const modelUrl = await listen(model);
-    const collectorUrl = await listen(collector);
     worker = spawnWorker(PRODUCT_WORKER, {
       NODE_ENV: 'test',
       LOG_LEVEL: 'info',
@@ -243,8 +263,11 @@ describe('data governance on the seed runs', { timeout: TEST_TIMEOUT_MS }, () =>
       await fetch(`http://127.0.0.1:${String(metricsPort)}/metrics`)
     ).text();
     const apiMetrics = await h.metrics.registry.metrics();
-    // SIGTERM flushes the last spans to the collector before the worker exits.
+    // SIGTERM flushes the last spans to the collector before the worker exits; the api's too.
     expect(await worker.stop()).toBe(0);
+    expect(await apiTracing?.shutdown()).toBe('flushed');
+    // Traces only: a default metric or log exporter with no collector behind it stalls the flush.
+    expect(worker.lines.filter(isMsg('trace flush incomplete'))).toEqual([]);
 
     // The checks would pass on nothing: prove each source saw the run.
     expect(pending.length).toBeGreaterThan(0);
@@ -252,6 +275,7 @@ describe('data governance on the seed runs', { timeout: TEST_TIMEOUT_MS }, () =>
     expect(worker.lines.filter(isMsg('run ended')).length).toBe(samples.length);
     expect(apiLines.some((l) => l['msg'] === 'run queued')).toBe(true);
     expect(exports.join('\n')).toContain('step.attempt');
+    expect(exports.join('\n')).toContain('run.trigger');
     expect(workerMetrics).toContain('relay_step_duration_seconds');
 
     const info = [...worker.lines, ...apiLines].filter(
