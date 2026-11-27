@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { createDb, createPool } from '@relay/db';
 import { loadCatalog } from '@relay/engine';
 import { buildApi } from './app.js';
+import { CONSOLE_DIST } from './console.js';
 import { ConfigError, loadApiConfigFromProcess, type ApiConfig } from './config.js';
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
@@ -45,6 +47,7 @@ const app = buildApi(config, {
   ...wireApi({ db, catalog, logger, state, metrics }),
   metrics,
   version: readApiVersion(),
+  consoleDir: fileURLToPath(CONSOLE_DIST),
 });
 // Its own listener, before the api's, so a port clash fails the start (SAD 11).
 const metricsServer = await startMetricsServer(metrics.registry, config.metrics, logger);

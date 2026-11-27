@@ -18,7 +18,7 @@ pnpm verify:smoke                 # the pack's smoke test against the api on 808
 
 `docker compose up -d --build --wait` starts Postgres, the mock world, the mock LLM, a one-shot `migrate` step (migrations and seeds), the api on `127.0.0.1:8080` and the worker, all offline on the mock LLM. The api image runs with `NODE_ENV=production`, which refuses `RELAY_DEMO_TOKEN=change-me`, so set a strong token in `.env` first (`openssl rand -base64 32`); compose reads it from there.
 
-Then open the console at `http://localhost:8080/console/` (planned; the serving option is still open).
+Then open the console at `http://localhost:8080/console/`. The api serves the console build there without auth; every data call it makes still needs the token (REQ-048).
 
 | Task | Command | Works today? |
 |---|---|---|
@@ -180,6 +180,7 @@ Planned behaviour, written down before it's built so nobody is surprised.
 - The provided mock world checks its key cache before executing and stores the response after. Two requests with the same key in flight at once can both execute; backoff and timeouts make that rare, and the duplication check would show it.
 - The provided mock LLM answers in prose, so offline the AI happy path is proved only on the in-process fake. The live AI scenes need a real model (`AI_PROVIDER=direct`).
 - With `AI_PROVIDER=direct` or `prism`, payload text, which can include customer emails and messages, is sent to the model provider. `mock` keeps everything local.
+- Nothing is purged: runs, steps (with the full prompt and model reply of every AI call) and approvals are kept for the life of the database. That suits seeds and synthetic payloads, not real customer data; a purge command is designed but not built (D-123).
 - Schedule triggers are accepted at publish but never fire.
 - A run that fails after a side effect doesn't undo it: there's no compensation node in the catalog. A sent email stays sent.
 - Templated values that land in a URL are percent-encoded (D-059). A templated `order_action.order_id` always is, so `ord_1/../admin` stays one path segment, and a templated value of `.` or `..` fails the step. In an `http_request.url`, a value placed after the host is encoded, while a value that builds the scheme, userinfo, host or port, or that starts right where the host ends, is sent as is: template the whole base URL only from a source you trust. A literal `order_id` in the definition is sent as written.

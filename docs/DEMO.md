@@ -12,7 +12,7 @@ Scenes 2 to 4 and 8 need a real model (`AI_PROVIDER=direct`), as the problem sta
 1. Fresh clone, `cp .env.example .env`, set `AI_PROVIDER=direct` with the pinned model id and key, and a strong `RELAY_DEMO_TOKEN`. Then export it into the recording shell: `set -a; . ./.env; set +a`. Scene 1's `curl` and scene 7's `pnpm verify:smoke` read `$RELAY_DEMO_TOKEN`; unset, `verify:smoke` passes `--token` with no value and `smoke_test.py` exits with an argument error.
 2. `docker compose up -d`, then the migrate and seed commands. TODO(REQ-001): exact commands; they land with `packages/db`.
 3. `curl -X POST localhost:9210/admin/reset` so the ledger starts empty.
-4. Open the console at `http://localhost:8080/console/`. TODO(REQ-048): the URL depends on the console-serving decision (SAD section 17).
+4. Open the console at `http://localhost:8080/console/` (D-154; the api serves it). Paste the demo token into the token prompt; it stays in that tab only.
 5. Read the triage webhook secret from the seed file into a shell variable, so it's never typed on screen:
    ```bash
    TRIAGE_SECRET=$(python3 -c "import json; print(next(w['trigger']['secret'] for w in json.load(open('pack/data/seed_workflows.json'))['workflows'] if w['id']=='wf_support_triage'))")
@@ -143,4 +143,40 @@ The demo can't depend on a provider being up on recording day.
 
 ## Keyboard pass
 
-The console part of the demo is done once with the keyboard only before recording: tab to every action, approve and reject without a mouse, and check that focus is visible and never hidden (SAD 5.6). TODO(REQ-041): tick this at the rehearsal.
+The console part of the demo is done once with the keyboard only before recording: tab to every action, approve and reject without a mouse, and check that focus is visible and never hidden (SAD 5.6). `apps/console/test/component/console-flow.test.tsx` walks the same path keyboard-only against a fake api on every test run; this pass is the check in a real browser. TODO(REQ-041): tick this at the rehearsal.
+
+- [ ] Tab reaches the nav, every table link, the step buttons, approve, reject and cancel, in reading order.
+- [ ] Enter or Space works on each of them; after approve or reject, focus lands on the next pending row.
+- [ ] The focus ring is visible on every control and never sits under the header or a banner.
+- [ ] A screen reader announces the run status change on run detail (polite live region).
+
+### Browser check of the built console (REQ-083, REQ-084)
+
+Run on 2026-11-27 against the `vite build` output in headless Chromium. The page was served under `/console/` with the REQ-083 policy `default-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'`. A local stub answered the api with contract-shaped data from the component-test fixtures:
+
+- the seed workflows
+- `wf_expense_approval` in full
+- six runs, one in each status, and a next cursor so "Load more" shows
+- a run with a condition step, a failed http step and a waiting approval step, with step 2 opened
+- one pending approval
+
+What was covered:
+
+- The token page, workflows, workflow detail, runs, run detail and approvals all rendered with no `securitypolicyviolation` event and no console error.
+- axe-core 4.14.1 with the `wcag2a`, `wcag2aa`, `wcag21aa` and `wcag22aa` tags, colour contrast included, found no violations on any of the six pages.
+- Every button, field and link on those pages measured at least 24 by 24 CSS px.
+- A 40-press Tab walk on each page found no focused control without the focus ring.
+
+Not covered: error banners, the expired-token prompt and the real api.
+
+The script and its stub data are kept with the console lane's local backups, not in the repo, because they need the preinstalled Playwright, which the repo doesn't depend on (D-155). Repeat the pass against the real api once it serves `/console/` (T-API-09).
+
+On every `pnpm test`, `apps/console/test/unit/styles.test.ts` checks `global.css` for these:
+
+- contrast pairs
+- the 24 px floor and the display rule that makes it apply to links
+- the focus ring
+- the pressed step style
+- no sticky or fixed elements
+
+`build.test.ts` checks the built `index.html` and assets for inline script, style, handlers, `data:` URIs and off-origin URLs.

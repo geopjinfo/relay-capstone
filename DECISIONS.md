@@ -570,6 +570,76 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - The service depends on a narrow `TriggerRepositories` (get, createQueued, enqueue), which the full repository set satisfies, so the retry is unit-tested with fakes.
 - **Why:** AC section 2 asks for 401/403 on the secret and a prompt 2xx with `run_id`; REQ-005 needs two identical POSTs to make two runs, so there's no inbound dedupe (SAD 13.1.3). Retrying once keeps a trigger that raced a republish from failing the caller, and stopping at one keeps a workflow edited in a tight loop from spinning the api.
 - **Trade-off:** an unknown workflow id is still distinguishable from a known one on the public route (404 versus 401/403). The id appears in the webhook URL the caller was given anyway, and rate limiting the route needs a new dependency, so that waits for George.
+## D-150 Console shell: one api client, a hash router and one retry policy
+- **Date:** 2026-11-27
+- **Decision:**
+  - The console imports `@relay/contract` with `import type` only (SAD 5.4 option A, as D-090 built it). A response body takes its contract type in one place, `apiFetch` in `src/api/api-fetch.ts`, behind the one allowed cast (CODING_STANDARDS §5). Closes "Console contract types".
+  - `createApiClient({ fetch, tokens })` takes `fetch` and the token store as arguments, so component tests fake `fetch` and nothing is mocked by module (CODING_STANDARDS §13). Every call sends `Authorization: Bearer`, a fresh `x-request-id` from `crypto.randomUUID()` and a 10 s `AbortSignal.timeout`, merged with the caller's signal by `AbortSignal.any`. A failure is an `ApiError` with `kind` (`http`, `network`, `timeout`), status, the contract code, the response's `x-request-id` and `Retry-After` in ms. A non-contract error body is never shown. A 401 clears the token, but only if it is still the one that request sent, so a late 401 from an old token can't wipe a newly entered one. A 2xx body that isn't JSON is an error, not `undefined`. The timeout covers reading the body as well as the headers. A caller abort passes through unchanged so TanStack Query treats it as a cancel, not an error.
+  - The token lives under `relay.token` in `sessionStorage` behind a small store with `subscribe`, read through `useSyncExternalStore`. A token that disappears without "Forget token" shows "the api refused the token" on the prompt, and every token loss cancels in-flight queries and clears the cache, from a store subscription rather than during render.
+  - Routing is a small hash router on `useSyncExternalStore` and `hashchange` with `parseHash` and `hrefFor` (SAD 5.3, no router dependency). Ids are URI-encoded in the hash; a bad escape or an unknown path is the not-found page. `#/runs?workflowId=` carries the history filter. Closes "Console router".
+  - One `QueryClient` policy: queries retry only network errors, timeouts and 503, at most twice, waiting `Retry-After` when sent and otherwise 1 s then 2 s, with `Retry-After` capped at 10 s; never a 4xx or 5xx other than 503. Mutations have `retry: 0`. `staleTime` 0.
+- **Why:** SAD 5.1 to 5.5 and REQ-036 to REQ-038 and REQ-050 name each of these behaviours; putting them in one client and one QueryClient means no page can forget one. Injected `fetch` keeps tests honest without MSW (SAD 15 says no to it).
+- **Trade-off:** the console trusts the api's shapes at runtime instead of parsing them with Zod, which would pull Zod into the bundle. The api's contract tests are what keep the cast true. A 500 isn't retried: it's more likely a bug than a blip, and a retry would only delay the banner.
+
+## D-151 Console pages: show what's held, mask a leaked secret, strict axe
+- **Date:** 2026-11-27
+- **Decision:**
+  - A page renders its data whenever the query holds some, with the error banner above it, so a failed background refetch doesn't hide a page that loaded.
+  - Workflow detail replaces any `trigger.secret` that isn't `[Redacted]` before rendering. The api's `RedactedDefinition` already guarantees it (REQ-045); this is a second line so a regression there can't put a webhook secret on screen (REQ-039).
+  - The node table shows every edge a node carries (`next`, `on_true`, `on_false`), not the ones its type should have, so a draft with a misplaced edge shows it.
+  - The component tests' axe helper fails on axe's `incomplete` results as well as `violations`. Colour contrast is off under jsdom (no layout) and stays a manual check (SAD 5.6).
+  - Test fixtures parse `pack/data/seed_workflows.json` with the contract's `WorkflowDefinition` schema. Only console `src` is held to type-only contract imports; tests may run the schemas.
+- **Why:** reviewer findings on T-CON-02. Each one is a cheap guard against a failure that would otherwise pass every test.
+- **Trade-off:** treating `incomplete` as failure can flag a rule axe can't settle under jsdom; such a rule gets disabled in the helper by name, with a comment, rather than ignored wholesale.
+
+## D-152 Run history and run detail: first-page polling, frozen older pages, status in a live region
+- **Date:** 2026-11-27
+- **Decision:**
+  - Run history is two queries. The first page (`GET /runs`, optional `workflowId`) polls every 5 s and refetches on focus. "Load more" freezes the first page's rows and its `next_cursor` at that moment, then loads older pages from that cursor with `useInfiniteQuery`, never polled. Rows show live first page, then the frozen rows, then older pages, de-duplicated by `run_id`. The frozen rows matter: new runs push rows off the live first page, and keyset pages are strictly older than the cursor, so without them a pushed-off run would vanish. TanStack Query 5 refetches every loaded page of an infinite query, so one infinite query couldn't meet "the poll refetches the first page only" (REQ-036). A failed or still-loading first older page keeps the button, which retries.
+  - Run detail polls `GET /runs/{id}` every 2 s through `refetchInterval`, which returns `false` once the status is `succeeded`, `failed` or `cancelled`, or after a 4xx such as an unknown run id. Focus and reconnect refetches follow the same rule, so a finished run sends nothing more until a mutation invalidates it. The status sits in a visually hidden `aria-live="polite"` paragraph (REQ-041).
+  - Each trace row's step number is a real button (`aria-pressed`) that opens the step below the table; selection is local `useState`. Hidden text makes its name "Show step N, node_id" while the visible text stays the number.
+  - Send attempts show number, HTTP status, error code and `replayed`. The contract's `http_call` record has no duration, so the step's own `duration_ms` is the only timing shown and REQ-031's per-attempt duration is open: it needs a `duration_ms` on the engine's attempt records and the contract (raised with the api lane), and the console adds the column when it lands.
+  - A condition's outcome is read from its `output.result` and the run's own snapshot (`on_true`/`on_false`), never the live workflow.
+  - Times render through one `Time` component: local time via `Intl.DateTimeFormat`, the wire value in `dateTime` and on hover (REQ-081). Durations format from `_ms` as ms, s or min and s.
+- **Why:** SAD 5.2, 5.3 and 5.6. The snapshot is what the run executed (REQ-004), so it's the only correct source for where a condition went.
+- **Trade-off:** frozen and older rows keep the status they had when loaded; only rows on the live first page update. A run's own page always polls, so its detail is never stale.
+
+## D-153 Console decisions: one mutation per row, 409 as an outcome, focus to the next row
+- **Date:** 2026-11-27
+- **Decision:**
+  - Each approval row owns its `useMutation`, so only that row's buttons are disabled while its request is in flight (REQ-034). Approve and reject send no body and no content type; the contract's `NoBody` accepts that.
+  - A 409 (`approval_already_decided`) is reported in the page's `role="status"` line as "already decided", not in `ErrorBanner`. Any other failure shows the banner. Every outcome, success, 409 or failure, invalidates the `approvals` and `runs` query prefixes, so the list, the history and any open run page refetch (REQ-036).
+  - Success reads `run_status` from the `DecisionResponse` and says where the run went.
+  - After a decision, once the list no longer has the row, focus moves to the approve button now at the same position, or the last one, or the page heading when the list is empty (REQ-041). The target is set from the outcome callback, so a poll that removed the row before the answer arrived still moves focus, and each target is handled once. After a failure, focus goes back to the row's approve button so it can be retried.
+  - A 409 that follows this console's own success for the same approval (a second click that slipped through in the same tick) is dropped, so the first answer stays on screen. Approve usually answers `waiting_approval`, since the run waits for a worker; the console then says the run resumes when a worker picks it up.
+- **Why:** SAD 5.3 and 5.6. A double click and a second operator both end at the same place: one 2xx and the other side told it was already decided.
+- **Trade-off:** mutation callbacks live on the hook, not on `mutate`, so an outcome still lands after its row unmounts; the page owns the message, so it survives the row leaving.
+
+## D-154 Console under `/console/`, and the secret checks
+- **Date:** 2026-11-27
+- **Decision:**
+  - The console builds and serves in dev with Vite `base: '/console/'`, the console half of SAD 5.9 option 1 (the api serves `apps/console/dist` there, T-API-09). Routes stay hash routes, so the api needs no SPA fallback, and the dev server is at `http://localhost:5173/console/`.
+  - REQ-039 is checked two ways. Component tests render workflow detail, run detail with every step open, and approvals for each seed and assert that no seed webhook secret, the bearer token or the `.env.example` AI key reaches the DOM. The build test searches the built assets and the console's config files for database URLs, env variable names (`DATABASE_URL`, `AI_API_KEY`, `RELAY_DEMO_TOKEN`), `whsec_` secrets and key-shaped strings.
+- **Why:** one URL for the demo and no CORS (SAD 5.9). A secret test that renders real seeds catches a redaction regression in either the api or the console; a bundle search catches a value inlined at build time.
+- **Trade-off:** the bundle search matches names and patterns, so a secret with no recognisable shape would pass it; the rule that the console reads no env at all (the `import.meta.env` test) is what actually closes that door.
+
+## D-155 Console e2e: a stateful fake api flow, no browser runner yet
+- **Date:** 2026-11-27
+- **Decision:** the console's end-to-end check (REQ-033 criterion 3, REQ-041 keyboard-only) is `console-flow.test.tsx`: the whole app rendered in jsdom against a stateful fake of the api and worker, driven with the keyboard only, from the workflow list through approving one 250 USD `wf_expense_approval` run to `succeeded` and rejecting another to `cancelled`, ending with an axe check. The api-level path is covered by the api lane's `test/e2e`, and the real browser pass is the DEMO.md keyboard checklist.
+- **Why:** `@playwright/test` is "not requested" in SAD 15 and needs George's OK. The fake world uses the contract's shapes and the api lane's confirmed answers (approve returns `waiting_approval`, reject `cancelled`, a decided approval is a 409), so the console side of the flow is proven on every run without the compose stack.
+- **Trade-off:** jsdom has no layout, so focus visibility, contrast and target size stay manual. Trigger to revisit: the demo flow breaks in a browser in a way these tests miss, which is the SAD 15 condition for asking for Playwright.
+
+## D-156 Console hardening: one linked stylesheet, CSS-level a11y checks, a one-off browser pass
+- **Date:** 2026-11-27
+- **Decision:** the console's styles are one global stylesheet, `src/styles/global.css`, imported from `main.tsx`. Vite emits it as a linked same-origin file, so the REQ-083 policy needs no `'unsafe-inline'`. The build test fails on any inline `<script>` body, `<style>` tag, `style=` attribute, inline event handler or off-origin URL in the built `index.html`. It also fails on `eval`, `new Function` or a runtime `createElement('style')` in the bundle, and on any `style={...}` prop or raw-HTML sink in the source. The WCAG 2.2 AA additions (REQ-084) live as rules in that stylesheet:
+  - colour tokens, with each text and background pair at least 4.5:1, and the focus ring and borders at least 3:1
+  - a 3 px `:focus-visible` ring, and a distinct style for the selected step button
+  - a 24 px floor on every button, field and link, with links set to inline-block so the floor applies
+  - no sticky or fixed elements, so a header can never hide the focused control (2.4.11)
+
+  `styles.test.ts` computes the contrast ratios with the WCAG formula and checks each rule. A one-off headless-Chromium pass of the built console under the real policy found no CSP violation, no axe violation with contrast on, no target under 24 px and no focused control without the ring. The pass is recorded in DEMO.md, with what it covered and what it didn't; its script and stub data are kept outside the repo. `assetsInlineLimit: 0` keeps Vite from inlining small assets as `data:` URIs, which the policy would block.
+- **Why:** CODING_STANDARDS 12 asks for CSS Modules. The floor and the ring are element-wide rules (`button`, `a`, `:focus-visible`), which a module would hold unscoped anyway, and section 12 itself suggests a `global.css` for tokens. So these about 20 rules sit in one global file. CSP safety comes from the file being linked, not from it being a module, so the standard's intent holds. Playwright isn't approved (D-155), so the browser pass stays a recorded check rather than a test, and the deterministic parts run on every `pnpm test`.
+- **Trade-off:** the CSS checks read the stylesheet, not the rendered page, so a component that later sets its own colours could slip past them. Trigger to revisit: per-component styles appear (move them into `*.module.css` and add their pairs to the test), or Playwright is approved (turn the browser pass into a test).
 
 ## D-130 Approval routes on the api
 - **Date:** 2026-11-27
@@ -634,11 +704,21 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - `OTEL_ENABLED=false` (the default) never starts the SDK; the `@opentelemetry/api` calls in the code are no-ops. The SDK modules are imported statically, since the boundary lint bans dynamic `import()` under `src/`; importing them registers nothing, only `start()` does. `true` starts `NodeSDK` in `main.ts` with the OTLP HTTP exporter at `${OTEL_EXPORTER_OTLP_ENDPOINT}/v1/traces`. Closes "Trace sampling": the SDK reads `OTEL_TRACES_SAMPLER`, default `parentbased_always_on`.
   - Spans are our own, built in each app's `observability/tracing.ts`: the api's request span (`<METHOD> <route template>`, from the `onRequest` and `onResponse` hooks and ended on `onRequestAbort` too; always a root span, with an incoming `traceparent` kept as a span link, because `/hooks` is public and a caller must not choose a run's `trace_id` or switch its sampling off), `run.trigger` under it (`startRunTrace`, which returns the `trace_id` and `trace_parent` to store on the run), a root `worker.claim` span per claim with a span link to the stored `trace_parent`, one `step.attempt` child per attempt, and `ai.complete` around each model call (a decorator on the `AiProvider`, so the engine stays free of tracing).
   - Attributes are operational only (SAD section 7): ids, `relay.node_type`, `relay.step_seq`, `relay.attempt`, `relay.step_status` (`cancelled` when a cancel read after the fence ends the run), `relay.error_class` (transient or permanent), `relay.error_code`, `relay.replayed`, model names and token counts. Never a payload, prompt, reply or error message; a thrown error records only its class name as `error.type`. Outbound undici spans keep `url.full` as the origin and redact `url.path` and `url.query`, through a `startSpanHook`, so the raw values never reach a span processor: a templated `http_request` url can carry an email or a key, and the instrumentation itself redacts only credentials and a few signature params. A failed outbound call keeps only `error.type` and the error status: a `requestHook` stops undici recording the exception event (message and stack) and the status message, which can quote a host, a path or an abort reason.
+  - Traces only: `metricReaders` and `logRecordProcessors` are passed empty, because left unset the SDK builds OTLP metric and log exporters from the env, aimed at `localhost:4318` by default. Prometheus has the metrics and stdout the logs; an exporter with no collector behind it stalled the api's flush past its 2 s bound in the T-OBS-04 test.
   - Shutdown flushes spans last, bounded at 2 s, and the flush never rejects: a collector that is down or hung logs `trace flush incomplete` and the process still exits 0 (REQ-073). The api closes every resource even if an earlier one fails, then exits 1.
   - With tracing off, `startRunTrace` still generates a random 32-hex `trace_id` and leaves `trace_parent` null, so logs correlate either way. With it on, log lines also carry `otel_trace_id` and `span_id` from the active span, beside the run's `trace_id`, through the log-context mixin; the pino instrumentation stays off.
   - Auto-instrumentation: `getNodeAutoInstrumentations()` with fs, dns, net and pino off, and http off in the api (our hook makes the server span). The undici instrumentation works under ESM because it listens on undici's diagnostics channels: a test shows the outbound call as a child of `step.attempt` with its `traceparent` header sent, which is what Prism-lite joins (REQ-126).
 - **Why:** a link instead of a parent keeps each claim a short trace even when the run waits hours for an approval (SAD 13.1.1). Writing the few spans ourselves keeps them testable in memory and keeps their attributes reviewable against the data classes.
 - **Trade-off:** pg and http client spans don't appear: those instrumentations patch `require`, and our ESM entry points import `pg` before the SDK starts. Getting them needs the `--import` loader hook from `@opentelemetry/instrumentation`, a direct dependency that isn't approved; deferred until a trace without SQL spans actually hurts. The trigger service opens one `run.trigger` span per attempt (a `workflow_changed` re-read makes a second) and ends it once the attempt settles, committed or not.
+
+## D-123 Data classes applied and tested; keep everything for v1.0
+- **Date:** 2026-11-27
+- **Decision:**
+  - Closes "Data classification and personal data": the four classes of SAD section 7 (Secret, Personal, Business, Operational) are the rule for log fields, span attributes and metric labels. Only Operational values go in a log line at `info` or above, a span attribute or a metric label.
+  - Proof is one integration test, `apps/api/test/integration/governance/data-governance.int.test.ts`. It runs every pack sample payload through the real api (webhooks and the manual trigger) and the product worker as a process, with logs at `info`, tracing on in both (the worker through `OTEL_ENABLED=true`, the in-process api through `startTracing`) against a fake OTLP collector, and a fake OpenAI-compatible model whose reply carries a marker. Pending approvals are approved through the api so every run ends. It then checks every api and worker line at `info` or above, every exported span body (the api's `run.trigger` and request spans included), the worker's `/metrics` scrape and the api's registry for any payload string (ids aside), the fixed head of each `ai` prompt, the reply marker, the webhook secrets and the AI key. Each value is also looked for JSON-escaped, since logs and OTLP bodies are JSON and a prompt's newlines appear as `\n`, and by its first 24 characters, so a truncated copy counts. Anything shaped like an email (a letter TLD, so pnpm store paths in the span resource's `process.command_args` don't count) fails it too. It first proves each source saw the runs, so an empty capture can't pass.
+  - Closes "Run and step retention" for v1.0: keep everything. The demo database holds seeds and synthetic payloads only. The purge command of SAD section 13.1.5 and its N wait for a deploy that holds payloads someone else submitted. README known limitations say so, beside the provider-egress line.
+- **Why:** the classes were already written down; the gap was proof. A test over the real processes with every sink on catches a leak wherever it starts (a new log field, a span attribute from an auto-instrumentation, a label), which a per-module test can't. Retention: deleting synthetic data protects nobody, and a purge job is one more thing to run.
+- **Trade-off:** the test can only find the strings it knows. A new payload field that isn't in the samples isn't covered until a sample has it. The email pattern is the backstop for the commonest personal value. The runs take the happy paths plus one upstream 409; no failure path that could quote a payload in an error message (a template that doesn't resolve, an output-schema rejection quoting the reply, an `http_request` error) is exercised, and the worker's stderr isn't scanned. Add a sample when one of those paths gains a log line. Debug logs may still carry prompts by design (CODING_STANDARDS section 11); the test doesn't look below `info`.
 
 ## D-132 Run trace read and redaction on every read
 - **Date:** 2026-11-27
@@ -705,6 +785,25 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** REQ-085 and SAD sections 13 and 13.1.8. A generated catalogue can't drift from the code, and a snapshot makes an accidental contract change fail before review.
 - **Trade-off:** the snapshot is about 300 KB of JSON, because every route repeats its error schemas. Review it as a diff, not by reading the whole file. `$ref` components would shrink it, at the cost of a less readable `/docs`.
 
+## D-136 The api serves the console under /console/, with security headers
+- **Date:** 2026-11-27
+- **Decision:**
+  - SAD 5.9 option 1: the console builds with Vite `base: '/console/'`, and the api serves `apps/console/dist` under `/console/` with `@fastify/static` 10.1.12 (an approved SAD section 15 pin, now a direct dependency of `apps/api`). No auth: the files carry no data, and every data call still needs the token (REQ-048).
+    - The api reads the build at `CONSOLE_DIST`, `../../console/dist/` from its own module, the same depth from `src/` and `dist/`. The api image has to copy the console build there (packaging).
+    - A missing build is one `warn` line at boot, and `/console/` answers the contract 404. The api still boots.
+    - `/console` redirects 301 to the fixed `/console/`. There is no SPA fallback, because the console uses hash routes, so an unknown file is a 404. Dotfiles are ignored. Nothing outside the build is reachable: tested with `..`, `%2e%2e`, `..%2f`, `..%5c` and `//`.
+    - A path that `send` refuses (a 4xx from the static plugin) is answered as the contract 404 by the console scope's error handler, not as a logged 500. So an unauthenticated caller can't fill the error log.
+    - Source maps (`*.map`) stay in the build but are not served, so the console's source isn't public.
+    - `send` follows symlinks. Vite emits none, and the image must copy the build as plain files.
+    - Files under `assets/` (Vite's fingerprinted output) are sent with a one-year `immutable`. Everything else, `index.html` and `public/` files, gets `no-cache`.
+  - REQ-083:
+    - Every response carries `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. They are set in the root `onRequest` hook and in `frameworkErrors`, so 401s, 404s and malformed-URL 400s carry them too.
+    - `/console/` responses, the static scope's 404s and the `/console` redirect carry `Content-Security-Policy: default-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'`. `/docs` keeps its own policy (D-133).
+    - The headers are hand-set, with no `@fastify/helmet`, so no new dependency.
+  - Checked in Chromium: the current console build (the skeleton on main) loads under the CSP, renders, and logs no violation. Repeat the check when the console screens land.
+- **Why:** REQ-048 and REQ-083, plus SAD 5.9. One origin and one container keeps the demo at a single URL with no CORS. The data routes keep their token, so serving the shell openly exposes nothing.
+- **Trade-off:** the api now depends on another app's build output at a fixed relative path. That path is a constant rather than env, because the image layout fixes it. A console change needs an api image rebuild, which `pnpm build` already covers.
+
 ## D-137 GET /runs on the api
 - **Date:** 2026-11-27
 - **Decision:**
@@ -764,10 +863,17 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** a broken bundle or an emit-only compile error could pass CI, since `typecheck` doesn't emit and only one console test ran vite (SAD section 13, CI gates, REQ-042). Building before testing also means the integration global setup, which imports `dist`, always sees this commit's build.
 - **Trade-off:** about 10 s more per run.
 
-
-
 ## D-177 CI jobs have timeouts, one concurrency group, and SHA-pinned actions
 - **Date:** 2026-11-27
 - **Decision:** `ci.yml` gets `concurrency: ci-<workflow>-<PR number or ref>` with `cancel-in-progress: true`, `timeout-minutes` of 20 on `check` and 10 on `secret-scan`, every action pinned to the full commit SHA its major tag pointed at on 2026-11-27 with the version in a comment (checkout v4.4.0, pnpm/action-setup v4.3.0, setup-node v4.4.0, gitleaks-action v2.3.9), and the service Postgres pinned to the compose image, `postgres:16.16-alpine` by digest. `test/unit/tooling/ci-workflow.test.ts` checks every workflow file for all four. George approved the CI change on 2026-11-27 (REQ-089).
 - **Why:** a moved tag can't change what runs (OpenSSF Scorecard Pinned-Dependencies), a hung job can't burn the default six hours, and a stale run on a superseded push is cancelled. The SAD proposed 15 minutes; the check job now also builds and runs every integration suite with Testcontainers, so 20 leaves room without hiding a hang. Pinning to the commits the tags already resolve to changes nothing that runs today.
 - **Trade-off:** action updates are manual until Dependabot runs on a remote (REQ-090). The migrate-twice gate needs no new step: `migrate-and-seed.int.test.ts` migrates an empty database and then migrates again expecting no change on every PR.
+
+## D-180 Query-plan budgets are a test over the repositories' own SQL
+- **Date:** 2026-11-27
+- **Decision:**
+  - `packages/db/test/integration/query-plans.int.test.ts` seeds 10,000 finished runs beside a small live mix, runs `ANALYZE`, records the statements the real repositories send through Kysely's `log` hook, and runs `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` on each. The capture and every EXPLAIN run in transactions that are rolled back, so the claim leaves no lease behind.
+  - It asserts plan shape, not wall time: no `Seq Scan` anywhere in the claim, the trace read or the pending-approvals list, both partial indexes (`jobs_ready_run_at_idx`, `jobs_leased_expiry_idx`) on the claim, `runs_pkey` and `steps_run_seq_key` on the trace read, `approvals_pending_idx` on the pending-approvals list. Checks go by index name, because a Bitmap Index Scan node names no table and the planner may pick a bitmap scan on a near tie. The one timing assertion is the claim's server-side `Execution Time` under 10 ms, the SAD section 2 budget. Measured 0.37 to 0.88 ms, so the margin is wide enough not to flake on a slower CI machine.
+  - The claim stays as it is. It visits every due job before `LIMIT 1` (a BitmapOr can't keep `run_at` order). If load scenario 2 shows that cost, the fix is to split the claim into a ready probe and an expired-lease probe, each an ordered index scan with `LIMIT 1`. That's a `fix/` task, not part of this one.
+- **Why:** REQ-088 asks for the plans and the 10 ms claim, and a one-off `EXPLAIN` in EXPERIMENTS.md goes stale the first time a migration or a repository query changes. Capturing the SQL from the repositories means the test follows the product query with no copy to keep in step. Plan shape is deterministic once statistics are fresh; latency isn't, which is why the only time check is the budget, with more than a 10x margin.
+- **Trade-off:** seeding 60,000 rows adds about 4 s to the db integration project.
