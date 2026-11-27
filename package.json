@@ -18,6 +18,7 @@
     "test:e2e": "vitest run --project \"*:e2e\"",
     "test:graded": "vitest run --mode graded",
     "req:coverage": "node scripts/req-coverage.mjs",
+    "coverage:engine": "vitest run --project engine:unit --coverage.enabled --coverage.provider=v8 --coverage.include='src/**/*.ts' --coverage.thresholds.lines=90 --coverage.thresholds.branches=90 --coverage.reporter=text-summary",
     "hygiene": "bash scripts/hygiene-check.sh",
     "verify:pack": "python3 pack/scripts/validate_pack.py",
     "verify:smoke": "python3 pack/scripts/smoke_test.py --url http://localhost:8080 --token $RELAY_DEMO_TOKEN",

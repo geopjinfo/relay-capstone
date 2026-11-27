@@ -391,6 +391,16 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** 1000 is 20 times the largest seed cap (50), so no graded workflow comes near it, and it still bounds a definition with `max_steps: 1000000` to minutes of steps instead of forever (OWASP API4, unrestricted resource consumption). 10 reclaims at a 20 s lease TTL plus capped backoff stops a crash-looping run in a few minutes, while the kill -9 drill needs one or two. Keeping the comparison and the error text in the engine means the db layer only bumps and writes, and the rule has unit tests.
 - **Trade-off:** a legitimate workflow that needs more than 1000 steps has to raise the env value for the whole worker; a per-workflow override would need a privileged publish path, which doesn't exist yet.
 
+## D-083 Engine property tests and a 90% coverage floor
+- **Date:** 2026-11-27
+- **Decision:**
+  - `fast-check` 4.11.0 (dev, `packages/engine`, the SAD section 15 pin) backs the section 13 properties in `packages/engine/test/unit/property/`: resolver own-keys and single pass (REQ-011, REQ-062), run statuses closed, terminals absorbing and no run stranded (REQ-020), validator reporting exactly the dangling entry, dangling references, unknown types and missing required params (REQ-003), `keyFor` injective including same-run pairs and a digit moved across the separator (REQ-009), the exact capped base delay and equal-jitter formula (REQ-054), step count equal to distinct `step_seq` through random retries and crashes under a random ceiling (REQ-019, REQ-057), and the D-081 gate rule with the refused step's `step_seq` and missing key (REQ-017).
+  - Seeds are random on every run; fast-check prints the seed to replay a failure.
+  - Coverage floor: `pnpm coverage:engine` runs the engine unit project with v8 coverage over `src/**/*.ts`, so an untested file counts, and fails under 90% lines or branches overall (not per file). `scripts/ci-local.sh` runs it. The GitHub workflow is not changed here.
+  - Closes the SAD section 17 rows "Property-based tests" and "Coverage floor".
+- **Why:** these invariants are where a single wrong comparison moves money or loses a step, and table cases only cover the inputs someone thought of. The review of the first draft ran 16 mutants and found six properties that passed broken code, because their oracles reused the code under test or their generators never reached the boundary. The rewrite takes every oracle from a spec, makes the step-count model assert that open rows resume and that only new steps are capped, and was checked against 17 mutants: the property file alone fails on each. That check is now a rule in CODING_STANDARDS. An engine-only floor keeps the number meaningful (SAD section 13): coverage today is 97% lines and 94% branches.
+- **Trade-off:** random seeds can, rarely, fail a run on a counterexample nobody saw before. That's the point, but it means a red gate needs the printed seed to reproduce. Adding the floor to GitHub CI is a CI change, so it waits for George.
+
 ## D-084 AiProvider port and FakeAiProvider modes; offline AI happy path
 - **Date:** 2026-11-27
 - **Decision:**

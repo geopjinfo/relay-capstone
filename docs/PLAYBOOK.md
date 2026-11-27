@@ -55,6 +55,7 @@ Cut order if scope must shrink, first cut first: the MCP server (D-043), then Pr
 | `pnpm test:graded` | Every test except the add-on ones; the exclude list is `ADDON_TESTS` in `vitest.config.ts` |
 | `bash scripts/hygiene-check.sh` (or `pnpm hygiene`) | Blocks tool files, build output and likely secrets in staged files |
 | `pnpm req:coverage` | Lists Must Have REQs that no test names (all of them, for now) |
+| `pnpm coverage:engine` | Engine unit tests with v8 coverage; fails under 90% lines or branches on `packages/engine/src` (D-083). `pnpm ci:local` runs it |
 | `pnpm verify:pack` | Checks the provided pack is intact |
 | `pnpm verify:smoke`, `pnpm verify:dup` | Provided smoke test and duplication check. No, until the api and worker run |
 | `pnpm mock:world`, `pnpm mock:llm` | Start the mock world (9210) and mock LLM (9001) without compose |
@@ -242,7 +243,7 @@ e2e and adversarial tests start the system the way [SAD.md section 13](architect
 Planned, REQ-085. Seed definitions round-trip field for field (secret redacted). Every fixed-route response parses with the contract schemas. The committed `openapi.json` matches the generated one and lists every fixed route. The error catalogue matches `error-map.ts`. A contract change shows up as a snapshot diff in the PR, which is where the reviewer looks for it.
 
 ### Property-based tests
-Planned, if `fast-check` is approved; hand-written table cases otherwise. The properties and their REQs are listed in [SAD.md section 13, test strategy](architecture/SAD.md#test-strategy): the template resolver, the run state machine, publish validation over random graphs, `keyFor`, backoff bounds and step counting. A failing seed found by a property test gets pasted into the test as a fixed case, so it's checked forever.
+In `packages/engine/test/unit/property/`, with `fast-check` (D-083). The properties and their REQs are listed in [SAD.md section 13, test strategy](architecture/SAD.md#test-strategy): the template resolver, the run state machine, publish validation over random graphs, `keyFor`, backoff bounds and step counting. A failing seed found by a property test gets pasted into the test as a fixed case, so it's checked forever. Before trusting a new property, break the code it guards once and see it fail.
 
 ### Test data rules
 - One migrated template database per test run; each integration file works on its own clone of it.
