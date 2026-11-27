@@ -44,5 +44,7 @@ describe('console build', () => {
       expect(typeof entry === 'object' ? entry.rewrite : undefined).toBeUndefined();
     }
     expect(consoleConfig.server?.port).toBe(5173);
+    // REQ-048: the api serves the build under /console/, so asset URLs carry that prefix.
+    expect(consoleConfig.base).toBe('/console/');
   });
 });

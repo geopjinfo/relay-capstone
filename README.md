@@ -18,7 +18,7 @@ pnpm verify:smoke                 # the pack's smoke test against the api on 808
 
 Until setup exists, `docker compose up -d` starts Postgres, the mock world and the mock LLM only. The api and worker services come with the scaffolding. The api image will run with `NODE_ENV=production`, which refuses `RELAY_DEMO_TOKEN=change-me`, so set a strong token in `.env` first (`openssl rand -base64 32`).
 
-Then open the console at `http://localhost:8080/console/` (planned; the serving option is still open).
+Then open the console at `http://localhost:8080/console/`. The api serves the console build there without auth; every data call it makes still needs the token (REQ-048).
 
 | Task | Command | Works today? |
 |---|---|---|

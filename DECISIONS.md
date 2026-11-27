@@ -705,3 +705,19 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** REQ-085 and SAD sections 13 and 13.1.8. A generated catalogue can't drift from the code, and a snapshot makes an accidental contract change fail before review.
 - **Trade-off:** the snapshot is about 300 KB of JSON, because every route repeats its error schemas. Review it as a diff, not by reading the whole file. `$ref` components would shrink it, at the cost of a less readable `/docs`.
 
+## D-136 The api serves the console under /console/, with security headers
+- **Date:** 2026-11-27
+- **Decision:**
+  - SAD 5.9 option 1: the console builds with Vite `base: '/console/'`, and the api serves `apps/console/dist` under `/console/` with `@fastify/static` 10.1.12 (an approved SAD section 15 pin, now a direct dependency of `apps/api`). No auth: the files carry no data, and every data call still needs the token (REQ-048).
+    - The api reads the build at `CONSOLE_DIST`, `../../console/dist/` from its own module, the same depth from `src/` and `dist/`. The api image has to copy the console build there (packaging).
+    - A missing build is one `warn` line at boot, and `/console/` answers the contract 404. The api still boots.
+    - `/console` redirects 301 to `/console/`. There is no SPA fallback, because the console uses hash routes, so an unknown file is a 404. Dotfiles are ignored, and nothing outside the build is reachable (tested with `..` and `%2e%2e`).
+    - `index.html` is sent with `Cache-Control: no-cache`, and fingerprinted assets with a one-year `immutable`.
+  - REQ-083:
+    - Every response carries `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. They are set in the root `onRequest` hook and in `frameworkErrors`, so 401s, 404s and malformed-URL 400s carry them too.
+    - `/console/` responses carry `Content-Security-Policy: default-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'`. `/docs` keeps its own policy (D-133).
+    - The headers are hand-set, with no `@fastify/helmet`, so no new dependency.
+  - Checked in Chromium: the current console build (the skeleton on main) loads under the CSP, renders, and logs no violation. Repeat the check when the console screens land.
+- **Why:** REQ-048 and REQ-083, plus SAD 5.9. One origin and one container keeps the demo at a single URL with no CORS. The data routes keep their token, so serving the shell openly exposes nothing.
+- **Trade-off:** the api now depends on another app's build output at a fixed relative path. That path is a constant rather than env, because the image layout fixes it. A console change needs an api image rebuild, which `pnpm build` already covers.
+
