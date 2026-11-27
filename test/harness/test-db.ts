@@ -31,6 +31,9 @@ export async function createTestDatabase(): Promise<TestDatabase> {
   );
   const url = withDatabase(inject('relayPgAdminUrl'), name);
   const pool = new pg.Pool({ connectionString: url, max: 4 });
+  // pool.end() resolves before a removed client's socket closes, so drop()'s FORCE can kill it
+  // mid-close; without a listener that error would surface as an uncaught exception.
+  pool.on('error', () => undefined);
   return {
     name,
     url,

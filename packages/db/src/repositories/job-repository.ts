@@ -1,7 +1,7 @@
 import { sql, type Kysely } from 'kysely';
 import type { Lease } from '@relay/engine';
 import { RepositoryError } from '../errors.js';
-import type { Database } from '../schema/tables.js';
+import type { Database, JobStateColumn } from '../schema/tables.js';
 import { requireLeasedRow, toSafeInt } from './lease-guard.js';
 
 export type ClaimOutcome = {
@@ -9,7 +9,16 @@ export type ClaimOutcome = {
   readonly lease: Lease;
   /** The run's reclaim count after this claim. */
   readonly reclaimCount: number;
+  /** The last unexpected runner error on this job, cleared by the next checkpoint (REQ-072). */
+  readonly lastError: string | null;
 };
+
+/** The job row as a caller outside the worker sees it, under its row lock. */
+export interface LockedJob {
+  readonly state: JobStateColumn;
+  readonly leaseVersion: number;
+  readonly runAt: Date;
+}
 
 export interface JobRepository {
   /** The queue entry for a new run: `ready` and due now, in the trigger's transaction. */
@@ -19,14 +28,37 @@ export interface JobRepository {
    * `running`, in that lock order (jobs, then runs). Null when nothing is due.
    */
   claimNext(owner: string, leaseMs: number): Promise<ClaimOutcome | null>;
-  /** First statement of every checkpoint: renews the lease and takes the job row lock. */
+  /**
+   * First statement of every checkpoint: renews the lease, takes the job row lock and clears
+   * `last_error`, which stays cleared only if the checkpoint commits.
+   */
   fence(lease: Lease): Promise<void>;
   /** Same WHERE as the fence, in its own transaction. */
   heartbeat(lease: Lease): Promise<void>;
   /** Back to `ready`, due after `delayMs` on the database clock, lease cleared. */
   release(lease: Lease, delayMs: number): Promise<void>;
+  /** The poison-run release (SAD 9g): like `release`, and records the error on the job. */
+  releaseAfterError(lease: Lease, delayMs: number, message: string): Promise<void>;
   /** The run is terminal: the job is `done` for good. */
   finish(lease: Lease): Promise<void>;
+  /** The approval pause: `parked` with its lease cleared; no claim takes it (SAD 9d). */
+  park(lease: Lease): Promise<void>;
+  /**
+   * The api's first statement in decide and cancel: a plain FOR UPDATE, no SKIP LOCKED, so it
+   * waits out a claim in progress and then sees the job's real state (SAD 9h).
+   */
+  lockForUpdate(runId: string): Promise<LockedJob | null>;
+  /**
+   * Approve: a `parked` job goes `ready` and due now, with `lease_version + 1` so no older claim
+   * can write. False when the job isn't parked.
+   */
+  markReady(runId: string): Promise<boolean>;
+  /**
+   * Reject and cancel of a job no worker holds (`parked` or `ready`): `done` with
+   * `lease_version + 1`, after `lockForUpdate`. False for a leased or done job; a leased run
+   * takes the cancel flag path instead (SAD 9h).
+   */
+  endUnleased(runId: string): Promise<boolean>;
 }
 
 export function createJobRepository(db: Kysely<Database>): JobRepository {
@@ -37,20 +69,27 @@ export function createJobRepository(db: Kysely<Database>): JobRepository {
       .where('state', '=', 'leased')
       .where('lease_version', '=', String(lease.leaseVersion));
 
-  async function renew(lease: Lease): Promise<void> {
+  async function renew(lease: Lease, checkpoint: boolean): Promise<void> {
     const res = await leasedUpdate(lease)
       .set({
         lease_expires_at: sql<Date>`now() + ${lease.leaseMs} * interval '1 millisecond'`,
         updated_at: sql<Date>`now()`,
+        ...(checkpoint ? { last_error: null } : {}),
       })
       .executeTakeFirst();
     requireLeasedRow(res.numUpdatedRows, lease);
   }
 
-  async function endLease(lease: Lease, state: 'ready' | 'done', delayMs: number): Promise<void> {
+  async function endLease(
+    lease: Lease,
+    state: 'ready' | 'done' | 'parked',
+    delayMs: number,
+    lastError?: string,
+  ): Promise<void> {
     const res = await leasedUpdate(lease)
       .set({
         state,
+        ...(lastError === undefined ? {} : { last_error: lastError }),
         run_at: sql<Date>`now() + ${delayMs} * interval '1 millisecond'`,
         lease_owner: null,
         lease_expires_at: null,
@@ -68,7 +107,12 @@ export function createJobRepository(db: Kysely<Database>): JobRepository {
     async claimNext(owner, leaseMs) {
       // Only due jobs of runs that aren't terminal; an expired lease is claimable, so recovery
       // is the normal claim. FOR UPDATE OF j locks the job row only (SAD 9b).
-      const claimed = await sql<{ run_id: string; lease_version: string; reclaimed: boolean }>`
+      const claimed = await sql<{
+        run_id: string;
+        lease_version: string;
+        reclaimed: boolean;
+        last_error: string | null;
+      }>`
         WITH next AS (
           SELECT j.run_id, (j.state = 'leased') AS reclaimed
             FROM jobs j JOIN runs r ON r.id = j.run_id
@@ -88,7 +132,7 @@ export function createJobRepository(db: Kysely<Database>): JobRepository {
                updated_at = now()
           FROM next
          WHERE j.run_id = next.run_id
-        RETURNING j.run_id, j.lease_version, next.reclaimed`.execute(db);
+        RETURNING j.run_id, j.lease_version, next.reclaimed, j.last_error`.execute(db);
       const row = claimed.rows[0];
       if (row === undefined) return null;
 
@@ -116,11 +160,59 @@ export function createJobRepository(db: Kysely<Database>): JobRepository {
           reclaimed: row.reclaimed,
         },
         reclaimCount: run.reclaim_count,
+        lastError: row.last_error,
       };
     },
-    fence: renew,
-    heartbeat: renew,
+    fence: (lease) => renew(lease, true),
+    heartbeat: (lease) => renew(lease, false),
     release: (lease, delayMs) => endLease(lease, 'ready', delayMs),
+    releaseAfterError: (lease, delayMs, message) => endLease(lease, 'ready', delayMs, message),
     finish: (lease) => endLease(lease, 'done', 0),
+    park: (lease) => endLease(lease, 'parked', 0),
+
+    async lockForUpdate(runId) {
+      const row = await db
+        .selectFrom('jobs')
+        .select(['state', 'lease_version', 'run_at'])
+        .where('run_id', '=', runId)
+        .forUpdate()
+        .executeTakeFirst();
+      return row === undefined
+        ? null
+        : {
+            state: row.state,
+            leaseVersion: toSafeInt(row.lease_version, 'jobs.lease_version'),
+            runAt: row.run_at,
+          };
+    },
+
+    async markReady(runId) {
+      const res = await db
+        .updateTable('jobs')
+        .set({
+          state: 'ready',
+          run_at: sql<Date>`now()`,
+          lease_version: sql<string>`lease_version + 1`,
+          updated_at: sql<Date>`now()`,
+        })
+        .where('run_id', '=', runId)
+        .where('state', '=', 'parked')
+        .executeTakeFirst();
+      return Number(res.numUpdatedRows) === 1;
+    },
+
+    async endUnleased(runId) {
+      const res = await db
+        .updateTable('jobs')
+        .set({
+          state: 'done',
+          lease_version: sql<string>`lease_version + 1`,
+          updated_at: sql<Date>`now()`,
+        })
+        .where('run_id', '=', runId)
+        .where('state', 'in', ['parked', 'ready'])
+        .executeTakeFirst();
+      return Number(res.numUpdatedRows) === 1;
+    },
   };
 }

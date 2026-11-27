@@ -72,13 +72,13 @@ export interface WorkerConfig {
     readonly owner: string;
     readonly leaseMs: number;
     readonly heartbeatMs: number;
+    readonly maxReclaims: number;
   };
   readonly runner: {
     readonly pollMs: number;
     readonly concurrency: number;
     readonly drainMs: number;
   };
-  readonly maxReclaims: number;
   readonly metricsPort: number;
   readonly engine: {
     readonly maxStepsCeiling: number;
@@ -135,13 +135,17 @@ export function loadWorkerConfig(env: Readonly<Record<string, string | undefined
       statementTimeoutMs: e.DATABASE_STATEMENT_TIMEOUT_MS,
       idleInTransactionTimeoutMs: e.DATABASE_IDLE_TX_TIMEOUT_MS,
     },
-    lease: { owner: workerId, leaseMs: e.WORKER_LEASE_MS, heartbeatMs: e.WORKER_HEARTBEAT_MS },
+    lease: {
+      owner: workerId,
+      leaseMs: e.WORKER_LEASE_MS,
+      heartbeatMs: e.WORKER_HEARTBEAT_MS,
+      maxReclaims: e.MAX_RECLAIMS,
+    },
     runner: {
       pollMs: e.WORKER_POLL_MS,
       concurrency: e.WORKER_CONCURRENCY,
       drainMs: e.WORKER_DRAIN_MS,
     },
-    maxReclaims: e.MAX_RECLAIMS,
     metricsPort: e.WORKER_METRICS_PORT,
     engine: {
       maxStepsCeiling: e.ENGINE_MAX_STEPS_CEILING,

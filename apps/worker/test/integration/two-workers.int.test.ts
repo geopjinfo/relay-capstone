@@ -44,7 +44,7 @@ function wire(config: WorkerConfig): { uow: UnitOfWork<Repositories>; leases: Le
   const pool = createPool(config.database, { onIdleClientError: () => undefined });
   pools.push(pool);
   const uow = createUnitOfWork(createDb(pool), createRepositories);
-  return { uow, leases: createLeaseService(uow, config.lease) };
+  return { uow, leases: createLeaseService(uow, config.lease, { log: silent }) };
 }
 
 async function finish(uow: UnitOfWork<Repositories>, lease: Lease): Promise<void> {
