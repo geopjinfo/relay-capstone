@@ -40,7 +40,8 @@ type Start = { readonly kind: 'bound'; readonly child: ChildProcess } | { readon
 
 /**
  * Starts python on 9210, or reports the port taken. The port itself is the lock: bind is
- * atomic, so two runs can't both own it, and a dead run leaves nothing to clean up. Ownership
+ * atomic (mock_world.py doesn't set SO_REUSEPORT, so a second bind fails), so two runs can't both
+ * own it, and a dead run leaves nothing to clean up. Ownership
  * is proven by our child's banner, never by a health check another server could answer.
  */
 function tryStart(timeoutMs: number): Promise<Start> {
