@@ -1,12 +1,13 @@
 import type {
   ApprovalList,
+  CancelResponse,
   DecisionResponse,
   Run,
   RunList,
   Workflow,
   WorkflowList,
 } from '@relay/contract';
-import type { ApiClient } from './api-fetch.js';
+import type { ApiClient, ApiResponse } from './api-fetch.js';
 
 // One function per route, so paths are spelled once and pages never build URLs (REQ-042).
 const seg = encodeURIComponent;
@@ -71,4 +72,12 @@ export async function decideApproval(
       method: 'POST',
     })
   ).body;
+}
+
+/** 200 when the api ended the run itself, 202 when a worker will (SAD 9h, REQ-035). */
+export async function cancelRun(
+  client: ApiClient,
+  runId: string,
+): Promise<ApiResponse<CancelResponse>> {
+  return client.request<CancelResponse>(`/runs/${seg(runId)}/cancel`, { method: 'POST' });
 }
