@@ -1,5 +1,5 @@
 import type { Repositories, UnitOfWork } from '@relay/db';
-import type { Lease } from '@relay/engine';
+import { maxReclaimsError, reclaimCapExceeded, type Lease } from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
 
 export interface LeaseSettings {
@@ -45,13 +45,10 @@ export function createLeaseService(
       const claimed = await repos.jobs.claimNext(settings.owner, settings.leaseMs);
       if (claimed === null) return { ok: true, lease: null, capped: null };
       const { lease, reclaimCount, lastError } = claimed;
-      if (reclaimCount <= settings.maxReclaims) return { ok: true, lease, capped: null };
-      const error = {
-        code: 'max_reclaims_exceeded',
-        message:
-          `reclaimed ${String(reclaimCount)} times, over the cap of ${String(settings.maxReclaims)}` +
-          (lastError === null ? '' : `; last error: ${lastError}`),
-      };
+      if (!reclaimCapExceeded(reclaimCount, settings.maxReclaims)) {
+        return { ok: true, lease, capped: null };
+      }
+      const error = maxReclaimsError(settings.maxReclaims, lastError);
       // Lock order under the claimed job row (D-067): runs was taken by the claim, then steps.
       await repos.steps.closeOpen(lease, 'failed', error);
       await repos.runs.advance(lease, { status: 'failed', error });

@@ -11,7 +11,7 @@ export interface RunHandlerContext {
    * Wrap every checkpoint transaction in this, so no heartbeat runs alongside it. Pass
    * `final: true` on the checkpoint that parks, finishes or releases the job.
    */
-  readonly exclusive: <T>(fn: () => Promise<T>, options?: ExclusiveOptions) => Promise<T>;
+  readonly exclusive: <T>(fn: () => Promise<T>, options?: ExclusiveOptions<T>) => Promise<T>;
 }
 
 /**

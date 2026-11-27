@@ -8,10 +8,12 @@ export type StepStatus = StepStatusColumn;
 export type OpenStepStatus = 'dispatching' | 'retry_wait' | 'waiting';
 export type FinalStepStatus = 'succeeded' | 'failed' | 'cancelled';
 
+/** The engine's StepError as stored in steps.error; status and body are kept for upstream_http. */
 export interface StepError {
   readonly code: string;
   readonly message: string;
-  readonly [detail: string]: unknown;
+  readonly status?: number;
+  readonly body?: unknown;
 }
 
 export interface StepRecord {
