@@ -15,6 +15,7 @@ import {
   retryPolicy,
   UpstreamError,
   type Lease,
+  type OutboundResponse,
   type WorkflowDefinition,
 } from '@relay/engine';
 import { newRunId } from '../../../../test/harness/builders.js';
@@ -80,17 +81,24 @@ async function sample(series: string): Promise<number | undefined> {
   return line === undefined ? undefined : Number(line.slice(series.length + 1));
 }
 
-async function trigger(): Promise<string> {
+const HELLO = {
+  id: 'hello',
+  type: 'notify',
+  params: { channel: 'chat', to: '#ops', message: 'hi' },
+} as const;
+
+async function trigger(
+  nodes: WorkflowDefinition['nodes'] = [HELLO],
+  maxSteps = 5,
+): Promise<string> {
   seq += 1;
   const def: WorkflowDefinition = {
     id: `wf_metrics_${String(seq)}`,
     name: 'Metrics',
     trigger: { type: 'manual' },
     entry: 'hello',
-    limits: { max_steps: 5 },
-    nodes: [
-      { id: 'hello', type: 'notify', params: { channel: 'chat', to: '#ops', message: 'hi' } },
-    ],
+    limits: { max_steps: maxSteps },
+    nodes,
   };
   const runId = newRunId();
   await uow.transaction(async (r) => {
@@ -189,6 +197,77 @@ describe('worker metrics against Postgres', () => {
     expect(await sample('relay_queue_depth{state="leased"}')).toBe(1);
     const second = await leases.claim();
     expect(second?.reclaimed).toBe(true);
+    expect(await sample('relay_lease_reclaims_total')).toBe(1);
+  });
+
+  /** A step service whose notify always gets `respond`'s answer. */
+  function serviceWith(respond: () => Promise<OutboundResponse>) {
+    return createStepService({
+      uow,
+      catalog,
+      stepCeiling: 1_000,
+      retry: retryPolicy({ httpMaxRetries: 0, retryBaseMs: 1, retryCapMs: 1 }),
+      metrics,
+      executors: {
+        notify: notifyExecutor({ client: { send: respond }, mockWorldUrl: 'http://mock.test' }),
+      },
+    });
+  }
+  const ok = () =>
+    Promise.resolve({
+      status: 200,
+      body: { delivered: true, notification_id: 'n_1' },
+      replayed: false,
+    });
+
+  async function runOnce(service: ReturnType<typeof serviceWith>): Promise<void> {
+    const lease = await leases.claim();
+    if (lease !== null) await service.runHandler(lease, ctx);
+  }
+
+  async function ended(): Promise<Record<string, number | undefined>> {
+    return {
+      succeeded: await sample('relay_runs_ended_total{status="succeeded"}'),
+      failed: await sample('relay_runs_ended_total{status="failed"}'),
+      cancelled: await sample('relay_runs_ended_total{status="cancelled"}'),
+    };
+  }
+
+  it('REQ-027: a permanent failure ends the run failed, counted once', async () => {
+    await trigger();
+    await runOnce(
+      serviceWith(() =>
+        Promise.reject(new UpstreamError('upstream_http', 'permanent', '400', { status: 400 })),
+      ),
+    );
+    expect(await ended()).toEqual({ succeeded: 0, failed: 1, cancelled: 0 });
+  });
+
+  it('REQ-027: the step cap ends the run failed, counted once', async () => {
+    // Cycles publish (D-003); the cap is what stops this one.
+    await trigger([{ ...HELLO, next: 'hello' }], 2);
+    await runOnce(serviceWith(ok));
+    expect(await ended()).toEqual({ succeeded: 0, failed: 1, cancelled: 0 });
+  });
+
+  it('REQ-027: a cancel seen before the call ends the run cancelled, counted once', async () => {
+    const runId = await trigger();
+    await db.pool.query('UPDATE runs SET cancel_requested_at = now() WHERE id = $1', [runId]);
+    await runOnce(serviceWith(ok));
+    expect(await ended()).toEqual({ succeeded: 0, failed: 0, cancelled: 1 });
+  });
+
+  it('REQ-027: a run ended by the reclaim cap is counted failed once', async () => {
+    const runId = await trigger();
+    await db.pool.query('UPDATE runs SET reclaim_count = 10 WHERE id = $1', [runId]);
+    await db.pool.query(
+      `UPDATE jobs SET state = 'leased', lease_owner = 'gone',
+              lease_expires_at = now() - interval '1 second'
+        WHERE run_id = $1`,
+      [runId],
+    );
+    expect(await leases.claim()).toBeNull();
+    expect(await ended()).toEqual({ succeeded: 0, failed: 1, cancelled: 0 });
     expect(await sample('relay_lease_reclaims_total')).toBe(1);
   });
 });

@@ -38,6 +38,10 @@ export async function startMetricsServer(
     server.once('error', reject);
     server.listen(options.port, options.host, () => {
       server.off('error', reject);
+      // A later server error (EMFILE on accept) is logged; it must not take the process down.
+      server.on('error', (err) => {
+        log.error({ err }, 'metrics server error');
+      });
       resolve();
     });
   });

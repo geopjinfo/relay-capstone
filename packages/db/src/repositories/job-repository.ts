@@ -184,7 +184,7 @@ export function createJobRepository(db: Kysely<Database>): JobRepository {
       const rows = await db
         .selectFrom('jobs')
         .select(['state', (eb) => eb.fn.countAll<string>().as('n')])
-        .where('state', '<>', 'done')
+        .where('state', 'in', ['ready', 'leased', 'parked'])
         .groupBy('state')
         .execute();
       const depth = { ready: 0, leased: 0, parked: 0 };
