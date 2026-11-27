@@ -664,3 +664,18 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - Request ids are D-120's, already on main. This branch adds nothing to them.
 - **Why:** REQ-047, plus SAD sections 5.9 and 12. Generating the document from the same Zod schemas that validate requests and responses means the docs can't drift from the behaviour.
 - **Trade-off:** `/docs` is public. It shows shapes only, never data, and every data route still needs its credential.
+
+## D-134 Pack verification runs against an in-process stack
+- **Date:** 2026-11-27
+- **Decision:**
+  - `test/e2e/pack-verification.e2e.test.ts` runs the pack's `smoke_test.py` and then `duplication_check.py`, both unchanged and spawned as `python3 -I`. They run against:
+    - the api, built with `buildApi(wireApi(...))` exactly as `main.ts` does and listening on a free loopback port;
+    - the product worker, from `composeWorker`, the same graph `main.ts` starts;
+    - one fresh test database with the seeds loaded as the migrate step loads them (D-026);
+    - the pack's mock world on 9210 (its port is the lock, as in the drills).
+  - "Every check green" means the smoke test's soft checks too: the test fails on any `FAIL` or `WARN` line and requires `0 warnings, 0 failed`, besides exit 0. The duplication check must exit 0 with idempotency keys present.
+  - The same test reads the worker's metrics registry after the runs and checks the SAD section 12 names, with a non-zero `relay_step_duration_seconds` count for `notify` (REQ-027).
+  - The stack helper lives in `test/e2e/support/`, not `test/harness/`, because the worker's test project compiles every harness file and must not depend on the api.
+- **Why:** REQ-026 asks for the provided verification to pass. Running it in-process makes it part of `pnpm test:e2e` and CI, with no compose stack, while still going over real HTTP and the real worker loop. The compose run stays the release check (PLAYBOOK).
+- **Trade-off:** the in-process worker shares the test process, so this test can't kill it. The kill -9 drills keep doing that with a spawned worker.
+
