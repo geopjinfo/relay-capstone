@@ -53,6 +53,16 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Against target:** met for the drill. With the product default of 6 attempts, a single call is exhausted with probability 0.3^6 = 0.073%, so 100% completion at `fail_rate: 0.3` is a probability, not a guarantee, and SAD section 2 now asks for at least 99.7% of sends at volume (D-182). Load scenario 3 (about 2,400 single-send runs) expects about 1.7 failed runs at the defaults. That measurement goes in E-003.
 - **Decision:** keep the defaults until load scenario 3 measures it.
 
+## E-005 Backup and restore drill
+- **Question:** does a `pg_dump -Fc` restore into a fresh volume give back a working system, and how long from an empty volume to a green smoke test (v1.0 readiness checklist)?
+- **Scenario:** core compose after the demo dry run: 20 runs, 66 steps, 3 approvals.
+- **Setup:** main `2df30f0`, core `docker compose up`, Postgres 16.16, 4 vCPU Linux container. The dump went to a directory outside the repo.
+- **Command:** the five steps in [RUNBOOK.md, "Backup and restore"](docs/RUNBOOK.md#backup-and-restore): dump, `down -v`, `up -d --wait postgres`, `pg_restore --no-owner`, `up -d --wait`, reset the mock world, `pnpm verify:smoke`.
+- **Result:** the dump was 32 KB and took 0.4 s. `pg_restore` exited 0, the counts came back as 20 runs, 66 steps and 3 approvals, `migrate` changed nothing, and the smoke test passed 28 of 28. From `down -v` to the green smoke test: 23.5 s.
+- **Against target:** no numeric target; the checklist box needs one drill with its time, which this is.
+- **Watch:** the restore has to run before `migrate`, so Postgres starts alone first. A restore over a database that already has tables needs `--clean --if-exists`.
+- **Decision:** keep `pg_dump` plus this drill for v1.0; point-in-time recovery stays deferred (SAD section 7).
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.
@@ -60,6 +70,5 @@ Not run yet. Each gets a full entry when it is.
 | Id | Question | Feeds |
 |---|---|---|
 | E-003 | Load scenarios 1 to 4 against the SLOs and budgets | REQ-087, REQ-088 |
-| E-005 | Backup and restore drill: time from an empty volume to a green smoke test | v1.0 readiness checklist |
 | E-006 | Mutation score of the engine's gate, templates and step cap (one Stryker run, if approved) | Test quality, SAD section 13 |
 | E-007 | Eval rerun after any model id, provider or `PROMPT_VERSION` change; a drop of two or more cases is a regression to explain | REQ-078, REQ-101, REQ-116 |

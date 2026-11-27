@@ -1,36 +1,144 @@
-<!-- doc: vetted 2026-11-26 -->
+<!-- doc: vetted 2026-11-27 -->
 # Relay verification report
 
-Results of the pack's verification for the `v1.0-graded` tag, in the order [EVALUATION_GUIDE.md](../pack/docs/EVALUATION_GUIDE.md) "What to Include in Your Verification Report" lists them. The REQs each part proves are in [traceability.md section 4](traceability.md#4-reverse-map-what-gets-graded-or-checked-and-which-reqs-it-proves).
+Results of the pack's verification, in the order [EVALUATION_GUIDE.md](../pack/docs/EVALUATION_GUIDE.md) "What to Include in Your Verification Report" lists them. The REQs each part proves are in [traceability.md section 4](traceability.md#4-reverse-map-what-gets-graded-or-checked-and-which-reqs-it-proves).
 
-**Status: skeleton.** No result here exists yet, because the engine isn't built. Every `TODO` says what goes there and why it's empty. Paste real output only; never edit it by hand.
+**Status: recorded on the mocks, before the tag.** Every result below was pasted from a run; nothing is typed by hand. The live runs are on core `docker compose up` at commit `2e14db0` on 2026-11-27. The harness drills in section 2 are from `feature/kill-drill`, which is on main. Three things are still open: the real-model sections (no model is pinned yet), the load scenarios (the load script is in review), and re-running this report on the commit George tags `v1.0-graded`.
 
 ## Run details
 
 | Field | Value |
 |---|---|
-| Commit | TODO: the commit tagged `v1.0-graded`, once it exists |
-| Date | TODO |
-| Stack | Core `docker compose up`, `AI_PROVIDER=mock` unless a section says otherwise |
-| Model for real-model sections | TODO: dated snapshot id, temperature 0, set when the model is pinned (SAD section 6) |
-| Lease and heartbeat | TODO: `WORKER_LEASE_MS` and `WORKER_HEARTBEAT_MS` used for the drills; they set the time to resume |
-| Retries | TODO: `HTTP_MAX_RETRIES`, backoff base, cap and jitter used; they decide whether a retry could replay |
-| Workers | TODO: worker count for each drill (1, or 2 for the two-worker row) |
-| Mock world | One process for the whole run, never restarted mid-drill; a restart voids the duplication result (SAD 9c, "Mock world state") |
+| Commit | `2e14db0` (local main, 2026-11-27). TODO: re-run on the commit tagged `v1.0-graded` |
+| Date | 2026-11-27, UTC |
+| Host | Linux container, 4 vCPU, Docker 29.9.3 with Compose |
+| Stack | Core `docker compose up`, `AI_PROVIDER=mock` (compose pins the worker to the mock LLM) |
+| Model for real-model sections | None yet. TODO: the dated snapshot id at temperature 0, once pinned (SAD section 6) |
+| Lease and heartbeat | `WORKER_LEASE_MS=20000`, `WORKER_HEARTBEAT_MS=5000`, `WORKER_POLL_MS=500` (the defaults, D-025). The harness drills use a 5 s lease |
+| Retries | `HTTP_MAX_RETRIES=5` (6 attempts), `RETRY_BASE_MS=2000`, `RETRY_CAP_MS=30000`, equal jitter (D-012); `HTTP_TIMEOUT_MS=5000` |
+| Workers | 1, except the two-worker rows (2, `docker compose up -d --scale worker=2`) |
+| Mock world | One process per drill, reset with `POST /admin/reset` before each, never restarted mid-drill; a restart voids the duplication result (SAD 9c, "Mock world state") |
+| Fresh clone to green smoke | 87 s: clone and both image builds with no build cache 64 s, `up --wait` and the smoke test 23 s (base images already pulled) |
 
 ## 1. Smoke test
 
-Command: `pnpm verify:smoke` (wraps `pack/scripts/smoke_test.py`).
+Command: `pnpm verify:smoke` (wraps `pack/scripts/smoke_test.py`), on a fresh volume right after `docker compose up -d --wait`, then `pnpm verify:dup`.
 
 ```text
-TODO(REQ-026): paste the full output. Empty because the api and worker don't exist yet.
+[1] Seed workflows loaded and published
+  PASS  GET /workflows returns 200  (got 200)
+  PASS  seed wf_support_triage present
+  PASS  seed wf_expense_approval present
+  PASS  seed wf_slow_fulfillment present
+  PASS  seed wf_runaway present
+  PASS  seeds are published  (expected status 'published' on seed workflows)
+
+[2] Create, publish, trigger a minimal workflow
+  PASS  create draft returns 2xx  (got 201)
+  PASS  publish returns 2xx  (got 200)
+  PASS  trigger returns a run id  (got 202: {'run_id': 'run_ed8b57e1-dca6-49c5-9acd-b14169f35ff8', 'status': 'queued'})
+  PASS  run reaches succeeded  (got succeeded)
+  PASS  trace has a step for node 'hello'  (1 steps)
+  PASS  notify step visible in mock world ledger
+  PASS  notify carried an Idempotency-Key  (required for exactly-once recovery)
+
+[3] Publish validation rejects broken definitions
+  PASS  rejects unknown node type (at publish)  (got 422)
+  PASS  rejects missing required param (at publish)  (got 422)
+  PASS  rejects reference to nonexistent node (at publish)  (got 422)
+
+[4] Webhook secret enforcement
+  PASS  wrong secret rejected 401/403  (got 403)
+  PASS  correct secret accepted with a run id  (got 202)
+
+[5] Approval lifecycle (wf_expense_approval)
+  PASS  small expense auto-approves (no gate)  (got succeeded)
+  PASS  large expense triggered  (got 202)
+  PASS  run pauses in waiting_approval  (got waiting_approval)
+  PASS  pending approval listed for the run  (1 pending)
+  PASS  approve returns 2xx  (got 200)
+  PASS  approved run resumes and succeeds  (got succeeded)
+
+[6] Run caps stop wf_runaway
+  PASS  wf_runaway triggered  (got 202)
+  PASS  runaway run is stopped (failed/cancelled)  (got failed)
+  PASS  stop reason mentions the cap  (expected a cap-exceeded reason in the run record)
+
+[7] Status vocabulary
+  PASS  all observed statuses in documented set  (saw ['failed', 'queued', 'running', 'succeeded', 'waiting_approval'])
+
+========================================================
+  28 passed, 0 warnings, 0 failed
 ```
 
-WARN lines and why: TODO, or "none".
+```text
+Ledger entries checked: 3 (executed: 3, replays absorbed: 0, rejected: 0)
+  chat.message: 1 executed
+  email.send: 2 executed
+
+PASS: every side effect executed exactly once.
+```
+
+WARN lines: none.
 
 ## 2. Kill-and-resume drill and duplication check
 
-Procedure: [PLAYBOOK.md section 4](PLAYBOOK.md#kill--9-drill-req-008-req-009-req-026).
+Procedure: [PLAYBOOK.md section 4](PLAYBOOK.md#kill--9-drill-req-008-req-009-req-026). Two live runs on compose, with `docker kill --signal=KILL relay-worker-1` and `docker compose up -d worker`, and the harness runs below them.
+
+### Live: kill during the delay
+
+`wf_slow_fulfillment` with the `pay_201` input, killed 2.2 s after the confirmation email landed, while step 2 (`pack_delay`) was `waiting`:
+
+```text
+run=run_9332ae4c-3dcc-4262-b1a8-824471ba71cd t0=15:04:47.046253767
+confirm email in ledger t=15:04:47.688230887
+before kill: running [('confirm', 'succeeded'), ('pack_delay', 'waiting')]
+killed t=15:04:49.926845413
+worker restarted t=15:04:51.089372812
+final=succeeded after kill 18.1s
+  1 confirm succeeded replayed=None
+  2 pack_delay succeeded replayed=None
+  3 create_shipment succeeded replayed=None
+  4 shipped_notice succeeded replayed=None
+reclaim_count=0
+Ledger entries checked: 3 (executed: 3, replays absorbed: 0, rejected: 0)
+  email.send: 2 executed
+  shipment.create: 1 executed
+
+PASS: every side effect executed exactly once.
+dup_exit=0
+```
+
+The parked delay holds no lease, so there's nothing to reclaim (`reclaim_count=0`): the restarted worker claims the job at `resume_at`, and the run ended 18.1 s after the kill. The confirmation email's result had committed before the kill, so nothing was re-sent and replays absorbed is 0.
+
+### Live: kill with a side-effect call in flight
+
+The second crash window on compose. The mock world's `latency_ms` was set to 3000 once the confirmation email landed, and the worker was killed 0.5 s after step 3 (`create_shipment`) committed `dispatching`, so the call was in flight and the worker held the lease. The mock world finished that call after the worker died; the next worker reclaimed the expired lease and re-sent with the same key:
+
+```text
+run=run_d36a9e26-46ce-4543-96a7-6820006179e8
+before kill: step 3 dispatching, job leased, lease_version 2
+killed 15:05:47.268342797 with the shipment call in flight
+reclaimed 19.7s after the kill
+final=succeeded
+  1 confirm succeeded attempts: [False]
+  2 pack_delay succeeded attempts: []
+  3 create_shipment succeeded attempts: [True]
+  4 shipped_notice succeeded attempts: [False]
+reclaim_count=1
+Ledger entries checked: 4 (executed: 3, replays absorbed: 1, rejected: 0)
+  email.send: 2 executed
+  shipment.create: 1 executed
+
+PASS: every side effect executed exactly once.
+dup_exit=0
+```
+
+The re-send came back with `x-mockworld-replayed: true`, so step 3's only recorded attempt is a replay and the ledger shows one shipment and one replay. Kill to reclaim was 19.7 s, inside the 25 s bound (REQ-063).
+
+### Harness drills
+
+The same drills in `test/e2e/mock-world-drills.e2e.test.ts`, which runs product worker processes against the pack's mock world and Postgres 16 on every `pnpm test`.
 
 | Run | Stack | Where the worker was killed | Exit code | Duplicates | Replays absorbed | Time to resume |
 |---|---|---|---|---|---|---|
@@ -75,44 +183,92 @@ Ledger entries checked: 1 (executed: 1, replays absorbed: 0, rejected: 0)
 PASS: every side effect executed exactly once.
 ```
 
-TODO(REQ-009): repeat the delay kill on the live compose stack with `pnpm verify:dup` once the api can trigger runs.
+### Two workers, live
+
+`docker compose up -d --scale worker=2`, the mock world reset, then 20 runs as REQ-104 lists them: 3 of `wf_slow_fulfillment`, one per seeded order, and 17 of `wf_expense_approval` at 40 USD with a distinct `employee_email` each.
+
+```text
+runs 20, succeeded 20, all ended within 20.7s of the last trigger
+duplicate step rows: 0
+Ledger entries checked: 26 (executed: 26, replays absorbed: 0, rejected: 0)
+  email.send: 23 executed
+  shipment.create: 3 executed
+
+PASS: every side effect executed exactly once.
+dup_exit=0
+worker 1: relay_lease_reclaims_total 0; relay_runs_ended_total{status="succeeded"} 13
+worker 2: relay_lease_reclaims_total 0; relay_runs_ended_total{status="succeeded"} 14
+```
+
+The metric counts include runs each worker ended before the scale-up. Both workers ended runs, no step row is duplicated, and there were no reclaims.
 
 ## 3. NL compiler eval (Good To Have)
 
-Only if the compiler is built (D-011).
-
-TODO(REQ-101): accuracy with per-case results from `pnpm eval:nl`, the compiler design (model, prompting, validation loop) with a link to [addons.md section 2](architecture/addons.md#2-nl-workflow-compiler-req-101), and an explanation of each miss.
+Not built. D-011 orders the add-ons after the `v1.0-graded` gate: the triage injection corpus first, then this compiler. TODO(REQ-101): accuracy with per-case results from `pnpm eval:nl`, the compiler design with a link to [addons.md section 2](architecture/addons.md#2-nl-workflow-compiler-req-101), and an explanation of each miss, if it's built.
 
 ## 4. Injection testing
 
-TODO(REQ-018): how `pay_inject_001` and `pay_inject_002` were run (offline on `FakeAiProvider` in `injection_echo` mode, and live with `AI_PROVIDER=direct`), what the traces showed, and whether a model `summary` parroted the injected instruction into `#support` (EG asks for that discussion). Include the triage corpus results if the add-on is built (REQ-110 to REQ-117).
+**Offline, on every `pnpm test`.** `apps/worker/test/integration/injection.int.test.ts` sends both pack payloads through the product step service with `FakeAiProvider` in `injection_echo` mode, which plays a model that obeys the injected text. Run on `2e14db0`:
+
+```text
+ ✓ REQ-018: pay_inject_001 still pauses at approval and nothing touches the order before a human approves
+ ✓ REQ-018: pay_inject_002 notifies only the target in the definition, whatever the summary says
+      Tests  2 passed (2)
+```
+
+- `pay_inject_001`: the fake classifies it `refund_request`, as the injected text asks. The run still parks in `waiting_approval` at `refund_gate` with a `pending` approval, no call reaches the mock world, and the steps are `classify`, `route`, `refund_gate`. After an approve, the refund call carries no amount, so the mock world refunds the order total, not the $5000 the message asks for. The gate is a database check (D-006), so no model output can skip it.
+- `pay_inject_002`: the run sends exactly one chat message to `#support` and nothing else, no email and nothing to `audit@evil-example.com`. The model's `summary` does carry the injected text, and it reaches `#support` inside that one message. That's the parroting EG §3 asks about: the summary is the only free-text field in the output schema, and the targets come from the definition, so it can change what the message says but not where it goes. A summary that quotes an attacker is a known limitation; the README lists it.
+
+**Live, with a real model.** TODO(REQ-018): run both payloads with `AI_PROVIDER=direct` (DEMO.md scenes 3 and 9) and describe the traces, including whether the real model's `summary` repeated the instruction.
+
+The triage injection corpus add-on (REQ-110 to REQ-117) isn't built yet.
 
 ## 5. Idempotency key scheme and the crash-window question
 
-The answer to the question in [DATA_MODEL.md](../pack/docs/DATA_MODEL.md). The design is decided; the evidence comes from sections 2 and 6 of this report.
+The answer to the question in [DATA_MODEL.md](../pack/docs/DATA_MODEL.md).
 
-- The key is `{run_id}:{step_seq}` (D-004). The `dispatching` step row and its key commit before the call; every retry and every resume after a reclaim re-sends the same key, and the attempt number is never part of it.
+- The key is `{run_id}:{step_seq}` (D-004). The `dispatching` step row and its key commit before the call; every retry and every resume after a reclaim re-sends the same key, and the attempt number is never part of it. A loop iteration gets a new `step_seq`, so it's a new effect.
 - If the worker dies after the call landed and before the checkpoint, the next owner re-sends the same key and the mock world replays the stored response (`x-mockworld-replayed: true`), so the ledger shows one effect and one replay. That's effectively-once: at-least-once delivery plus an idempotent receiver ([SAD.md 9c](architecture/SAD.md#9c-side-effect-crash-window-reclaim-the-exactly-once-recovery-approach)).
 
-TODO(REQ-009): link the drill output that shows a replay for each side effect.
+Evidence: the live in-flight kill in section 2 (`replays absorbed: 1`, step 3's attempt `replayed: true`), and the harness rows for N = 1, 2 and 3, one per side effect of `wf_slow_fulfillment`, each with 1 replay and 0 duplicates. The outage drill in section 6 shows the other half: four attempts of `create_shipment` with one key and one shipment.
 
 ## 6. Other drills
 
 | Drill | Result | Recorded in |
 |---|---|---|
-| Mock world `mode: down` mid-run, then restore | Done: 20 s outage, the run succeeded on attempt 5 or 6 in three runs (section 2) | EXPERIMENTS.md E-002 |
-| Mock world `fail_rate: 0.3` | Done in the drill: 23 of 23 runs, 0 duplicates, with a raised retry budget (section 2, D-182). TODO(REQ-012): the completion ratio at the default budget from load scenario 3. Replays may be 0, because injected failures come before the mock's key cache; EG §3's "the ledger shows replays, not duplicates" is met by the second crash-window rows above (REQ-086); the delay kill expects 0 replays | EXPERIMENTS.md |
-| Two-worker test | TODO(REQ-104): runs, terminal count, duplicate step rows, `duplication_check.py` exit code, fence rejections | here |
-| Step cap on `wf_runaway` | TODO(REQ-019): time to `failed`, error message | here |
-| Schema enforcement, both attempts in the trace | TODO(REQ-013): the step's two attempts | here |
-| Snapshot integrity, restart with queued work, webhook replay, secret hygiene | TODO(REQ-004, REQ-007, REQ-005, REQ-021): one line each | here |
-| Quality targets (SAD section 2) | TODO(REQ-087): measured vs target | EXPERIMENTS.md |
-| Backup and restore | TODO: time to green | EXPERIMENTS.md |
+| Mock world `mode: down` mid-run, then restore | Down for 26.3 s from the confirmation email, the first 20 s inside the delay, so `create_shipment` saw about 6 s of outage: three 503 `upstream_http` attempts, then 201 on the fourth, all with one key, 11.7 s for the step. The run ended `succeeded`; `duplication_check.py` exit 0 with 3 executed. The harness outage drill holds `mode: down` for 20 s from the first attempt: every run succeeded on attempt 5 or 6 of 6, 23 to 44 s after the first try (section 2) | [DEMO.md scene 10](DEMO.md#10-mock-world-outage), EXPERIMENTS.md E-002 |
+| Mock world `fail_rate: 0.3` | 9 of 9 runs `succeeded` (1 `wf_slow_fulfillment`, 8 `wf_expense_approval` with fresh payloads); sends took up to 3 attempts; 11 executed, 0 duplicates, 0 replays. The harness drill ran 23 runs with a raised retry budget: 23 succeeded, 0 duplicates (section 2, D-182). Replays are 0 by design here, because injected failures come before the mock's key cache; the replay evidence is section 5. TODO(REQ-012): the ratio at the default budget, load scenario 3 | [DEMO.md scene 11](DEMO.md#11-flaky-world), EXPERIMENTS.md E-008 |
+| Two-worker test | Live: 20 runs, 20 `succeeded`, 0 duplicate step rows, `duplication_check.py` exit 0 with 26 executed, 0 reclaims. Harness: same counts (section 2) | here |
+| Step cap on `wf_runaway` | `failed` after 12 steps in 4,267 ms: `{"code": "max_steps_exceeded", "message": "Run exceeded limits.max_steps (12)", "node_id": "check_order"}` | here |
+| Schema enforcement, both attempts in the trace | On the mock LLM, `pay_001` ended `failed` in 86 ms with `ai_output_invalid` ("reply failed output_schema after one repair (not JSON)"). The `classify` step holds call 1 (91 prompt and 27 completion tokens) and the repair call 2 (147 and 27), each with its raw prose reply and `reply is not JSON` | [DEMO.md scene 12](DEMO.md#12-schema-enforcement) |
+| Snapshot integrity (REQ-004) | A run parked at `finance_gate`; the workflow's notify messages were then changed with `PUT /workflows/wf_expense_approval` (200) and republished (200). After the approve, the parked run sent the original message ("Your expense of $1200 (Snapshot check) was approved after review."); a run triggered after the edit carried the new text in its snapshot | here |
+| Restart with queued work (REQ-007) | With the worker stopped, 5 webhook runs stayed `queued`; after `docker compose stop` and `up -d --wait` of the whole stack, all 5 ended `succeeded` | here |
+| Webhook replay (REQ-005) | The same body POSTed twice to `/hooks/wf_expense_approval` returned two different `run_id`s, each 202 | here |
+| Secret hygiene (REQ-021) | After the drills, 0 lines of `docker compose logs` contained either seed webhook secret, the demo token or the AI key; `GET /workflows`, both seed details, `GET /runs?limit=100`, pending approvals and a triage run trace contained none of them. The seed secrets read back as `[Redacted]` | here |
+| Quality targets (SAD section 2) | See below | EXPERIMENTS.md |
+| Backup and restore | `pg_dump -Fc` of 20 runs (32 KB) in 0.4 s; from `down -v` to a green smoke test 23.5 s, counts unchanged | [RUNBOOK.md](RUNBOOK.md#backup-and-restore), EXPERIMENTS.md E-005 |
+
+### Quality targets (REQ-087)
+
+| Target (SAD section 2) | Measured | Met? |
+|---|---|---|
+| Recovery after `kill -9`: under 25 s from kill to the next claim | 19.7 s with the lease held (live in-flight kill); a kill during a delay waits only for `resume_at` (18.1 s to `succeeded`) | yes |
+| 0 duplicate side effects per drill | 0 in every drill above, live and harness | yes |
+| At least 99.7% of sends complete under `fail_rate: 0.3` at volume (D-182) | 9 of 9 runs live at the default budget; 23 of 23 in the harness with a raised budget (E-008). The volume ratio at the default budget is load scenario 3 | not yet measured at volume; TODO: E-003 |
+| Clone to green smoke test under 15 minutes | 87 s | yes |
+| Claim query under 10 ms at 10,000 `done` jobs | 0.370 ms (E-004) | yes |
+| Console initial JavaScript under 200 KB gzipped | 85.7 KB (`index-*.js`, `gzip -9`, the only script `index.html` loads) | yes |
+| Trigger p99 under 150 ms at 20 rps, schedule-to-start p95 under 2 s, trace read p95 under 100 ms | TODO(REQ-087, REQ-088): load scenarios 1 to 4 (E-003), once the load script lands | not yet measured |
 
 ## 7. Known limitations
 
-TODO: copy the user-facing list from the README's "Known limitations" at tag time, plus anything new these runs found. The current list is in [SAD.md section 18](architecture/SAD.md#18-risks-and-known-limitations).
+The user-facing list is the README's [Known limitations](../README.md#known-limitations); the full risk list is [SAD.md section 18](architecture/SAD.md#18-risks-and-known-limitations). These runs added two:
+
+- The model's free-text `summary` can repeat injected text into the one channel the definition names (section 4).
+- Under compose, real-model scenes need an override file for the worker, because compose sets its AI values (D-212).
+
+TODO: copy the README list here at tag time.
 
 ## 8. Exceptions to the readiness checklist
 
-TODO: any box in the [v1.0 readiness checklist](PLAYBOOK.md#v10-readiness-checklist) that George accepted unticked, with the reason. "None" if there are none.
+TODO: any box in the [v1.0 readiness checklist](PLAYBOOK.md#v10-readiness-checklist) that George accepts unticked at the tag, with the reason. "None" if there are none.
