@@ -1,0 +1,98 @@
+import { z } from 'zod';
+import type { DatabasePoolConfig } from '@relay/db';
+
+const int = (min = 1, max = Number.MAX_SAFE_INTEGER) => z.coerce.number().int().min(min).max(max);
+const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
+
+/** 32 random bytes in base64 is 44 characters with padding, 43 without (REQ-079). */
+export const MIN_TOKEN_LENGTH = 43;
+const PLACEHOLDER_TOKEN = 'change-me';
+
+// The api's rows of the SAD section 13 env schema. Nothing else reads process.env.
+export const API_ENV_SCHEMA = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+    DATABASE_URL: z.url().refine((v) => /^postgres(ql)?:\/\//.test(v), 'must be a postgres: URL'),
+    DATABASE_POOL_MAX: int(1, 50).default(10),
+    DATABASE_STATEMENT_TIMEOUT_MS: int().default(5_000),
+    DATABASE_IDLE_TX_TIMEOUT_MS: int().default(15_000),
+    DATABASE_LOCK_TIMEOUT_MS: int().default(2_000),
+    RELAY_API_HOST: z.string().min(1).default('0.0.0.0'),
+    RELAY_API_PORT: int(1, 65_535).default(8_080),
+    API_METRICS_PORT: int(1, 65_535).default(9_465),
+    API_DRAIN_MS: int().default(8_000),
+    RELAY_DEMO_TOKEN: z.string().min(1),
+    NL_COMPILER_ENABLED: bool.default(false),
+  })
+  .superRefine((env, ctx) => {
+    if (env.NODE_ENV === 'development') return;
+    if (env.RELAY_DEMO_TOKEN === PLACEHOLDER_TOKEN) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RELAY_DEMO_TOKEN'],
+        message: `must not be the ${PLACEHOLDER_TOKEN} placeholder outside development`,
+      });
+    } else if (env.RELAY_DEMO_TOKEN.length < MIN_TOKEN_LENGTH) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RELAY_DEMO_TOKEN'],
+        message: `must be at least ${String(MIN_TOKEN_LENGTH)} characters outside development (openssl rand -base64 32)`,
+      });
+    }
+  });
+
+export type LogLevel = z.infer<typeof API_ENV_SCHEMA>['LOG_LEVEL'];
+
+export interface ApiConfig {
+  readonly nodeEnv: 'development' | 'test' | 'production';
+  readonly log: { readonly level: LogLevel };
+  readonly database: DatabasePoolConfig;
+  readonly http: { readonly host: string; readonly port: number; readonly drainMs: number };
+  readonly metricsPort: number;
+  readonly auth: { readonly relayDemoToken: string };
+  readonly nlCompilerEnabled: boolean;
+}
+
+export class ConfigError extends Error {
+  override readonly name = 'ConfigError';
+  constructor(
+    readonly variables: readonly string[],
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Parses the api's env once at startup; a bad value throws naming the variable (REQ-070). */
+export function loadApiConfig(env: Readonly<Record<string, string | undefined>>): ApiConfig {
+  const parsed = API_ENV_SCHEMA.safeParse(env);
+  if (!parsed.success) {
+    // Messages name the variable and the rule, never the value, so a token can't reach stderr.
+    const lines = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
+    const variables = [...new Set(parsed.error.issues.map((i) => i.path.join('.')))];
+    throw new ConfigError(variables, `invalid api config\n  ${lines.join('\n  ')}`);
+  }
+  const e = parsed.data;
+  return Object.freeze({
+    nodeEnv: e.NODE_ENV,
+    log: { level: e.LOG_LEVEL },
+    database: {
+      connectionString: e.DATABASE_URL,
+      max: e.DATABASE_POOL_MAX,
+      applicationName: 'relay-api',
+      statementTimeoutMs: e.DATABASE_STATEMENT_TIMEOUT_MS,
+      idleInTransactionTimeoutMs: e.DATABASE_IDLE_TX_TIMEOUT_MS,
+      lockTimeoutMs: e.DATABASE_LOCK_TIMEOUT_MS,
+    },
+    http: { host: e.RELAY_API_HOST, port: e.RELAY_API_PORT, drainMs: e.API_DRAIN_MS },
+    metricsPort: e.API_METRICS_PORT,
+    auth: { relayDemoToken: e.RELAY_DEMO_TOKEN },
+    nlCompilerEnabled: e.NL_COMPILER_ENABLED,
+  });
+}
+
+/** The process's env, read here only, so the lint rule has one place to allow. */
+export function loadApiConfigFromProcess(): ApiConfig {
+  return loadApiConfig(process.env);
+}

@@ -1,0 +1,24 @@
+import type { ApiErrorCode, ErrorDetail } from '@relay/contract';
+
+/** An expected failure a service returns; the controller maps `code` to a status. */
+export interface ServiceFailure {
+  readonly code: ApiErrorCode;
+  readonly message: string;
+  readonly details?: readonly ErrorDetail[];
+}
+
+export type Result<T> =
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: ServiceFailure };
+
+export const ok = <T>(value: T): Result<T> => ({ ok: true, value });
+
+export function fail<T = never>(
+  code: ApiErrorCode,
+  message: string,
+  details?: readonly ErrorDetail[],
+): Result<T> {
+  return {
+    ok: false,
+    error: details === undefined ? { code, message } : { code, message, details },
+  };
+}

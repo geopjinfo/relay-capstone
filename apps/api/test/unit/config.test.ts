@@ -1,0 +1,75 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { API_ENV_SCHEMA, ConfigError, loadApiConfig, MIN_TOKEN_LENGTH } from '../../src/config.js';
+
+const STRONG = 'k'.repeat(MIN_TOKEN_LENGTH);
+const BASE = { DATABASE_URL: 'postgres://relay:relay@localhost:5432/relay' };
+
+function errorFor(env: Record<string, string>): ConfigError {
+  try {
+    loadApiConfig(env);
+  } catch (err) {
+    if (err instanceof ConfigError) return err;
+    throw err;
+  }
+  throw new Error('config loaded');
+}
+
+describe('api config', () => {
+  it('REQ-070: fills the SAD section 13 defaults and the api pool guards', () => {
+    const c = loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'change-me' });
+    expect(c.nodeEnv).toBe('development');
+    expect(c.http).toEqual({ host: '0.0.0.0', port: 8_080, drainMs: 8_000 });
+    expect(c.database).toEqual({
+      connectionString: BASE.DATABASE_URL,
+      max: 10,
+      applicationName: 'relay-api',
+      statementTimeoutMs: 5_000,
+      idleInTransactionTimeoutMs: 15_000,
+      lockTimeoutMs: 2_000,
+    });
+    expect(c.nlCompilerEnabled).toBe(false);
+    expect(Object.isFrozen(c)).toBe(true);
+  });
+
+  it('REQ-070: a missing or invalid variable fails naming the variable', () => {
+    expect(errorFor({ RELAY_DEMO_TOKEN: STRONG }).variables).toEqual(['DATABASE_URL']);
+    expect(errorFor(BASE).variables).toEqual(['RELAY_DEMO_TOKEN']);
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_API_PORT: 'eighty' }).variables,
+    ).toEqual(['RELAY_API_PORT']);
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, DATABASE_URL: 'mysql://x/y' }).message,
+    ).toContain('DATABASE_URL');
+  });
+
+  it('REQ-070: change-me is refused outside development', () => {
+    for (const NODE_ENV of ['test', 'production']) {
+      const err = errorFor({ ...BASE, NODE_ENV, RELAY_DEMO_TOKEN: 'change-me' });
+      expect(err.variables).toEqual(['RELAY_DEMO_TOKEN']);
+    }
+  });
+
+  it('REQ-079: a token shorter than 43 characters is refused outside development', () => {
+    const short = 'k'.repeat(MIN_TOKEN_LENGTH - 1);
+    const err = errorFor({ ...BASE, NODE_ENV: 'production', RELAY_DEMO_TOKEN: short });
+    expect(err.variables).toEqual(['RELAY_DEMO_TOKEN']);
+    expect(err.message).not.toContain(short);
+    expect(
+      loadApiConfig({ ...BASE, NODE_ENV: 'production', RELAY_DEMO_TOKEN: STRONG }).auth,
+    ).toEqual({ relayDemoToken: STRONG });
+    expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: short }).nodeEnv).toBe('development');
+  });
+
+  it('REQ-070: every schema key has a line in .env.example', () => {
+    const example = readFileSync(new URL('../../../../.env.example', import.meta.url), 'utf8');
+    const lines = new Set(
+      example
+        .split('\n')
+        .map((l) => /^#?\s?([A-Z][A-Z0-9_]*)=/.exec(l)?.[1])
+        .filter((k): k is string => k !== undefined),
+    );
+    const missing = Object.keys(API_ENV_SCHEMA.shape).filter((k) => !lines.has(k));
+    expect(missing).toEqual([]);
+  });
+});
