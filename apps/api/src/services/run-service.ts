@@ -1,11 +1,14 @@
 import type {
   ApprovalRepository,
+  RunPageKey,
   RunRepository,
   RunState,
+  RunSummary,
   StepRecord,
   StepRepository,
   UnitOfWork,
 } from '@relay/db';
+import { decodeRunCursor, encodeRunCursor } from '../lib/run-cursor.js';
 import { fail, ok, type Result } from './result.js';
 
 /** A run with its trace, as controllers see it; they never import the db package. */
@@ -16,17 +19,35 @@ export interface RunTrace {
   readonly approvalBySeq: ReadonlyMap<number, string>;
 }
 
+/** One page of the run list, newest first (REQ-030, SAD 13.1.8). */
+export interface RunListPage {
+  readonly runs: readonly RunSummary[];
+  /** Pass back as `cursor`; null on the last page. */
+  readonly nextCursor: string | null;
+}
+
+export interface RunListRequest {
+  readonly workflowId?: string;
+  readonly limit: number;
+  readonly cursor?: string;
+}
+
 export interface RunService {
   get(runId: string): Promise<Result<RunTrace>>;
+  list(req: RunListRequest): Promise<Result<RunListPage>>;
 }
 
 export interface RunRepositories {
-  readonly runs: Pick<RunRepository, 'load'>;
+  readonly runs: Pick<RunRepository, 'load' | 'listPage'>;
   readonly steps: Pick<StepRepository, 'listForRun'>;
   readonly approvals: Pick<ApprovalRepository, 'listForRun'>;
 }
 
-export function createRunService(deps: { readonly uow: UnitOfWork<RunRepositories> }): RunService {
+export function createRunService(deps: {
+  readonly uow: UnitOfWork<RunRepositories>;
+  /** `toRunPageKey` from the db package: checks a decoded cursor's parts, null if forged. */
+  readonly pageKey: (createdAt: string, id: string) => RunPageKey | null;
+}): RunService {
   return {
     get: (runId) =>
       deps.uow.transaction(async (repos) => {
@@ -43,5 +64,27 @@ export function createRunService(deps: { readonly uow: UnitOfWork<RunRepositorie
           approvalBySeq: new Map(approvals.map((a) => [a.stepSeq, a.id])),
         });
       }),
+
+    async list(req) {
+      let after: RunPageKey | null = null;
+      if (req.cursor !== undefined) {
+        const pair = decodeRunCursor(req.cursor);
+        after = pair === null ? null : deps.pageKey(pair.createdAt, pair.id);
+        if (after === null) return fail('invalid_request', 'cursor is not one this api issued');
+      }
+      // Checked before the transaction: a bad cursor costs no connection.
+      const query = {
+        limit: req.limit,
+        ...(req.workflowId === undefined ? {} : { workflowId: req.workflowId }),
+        ...(after === null ? {} : { after }),
+      };
+      return deps.uow.transaction(async (repos) => {
+        const page = await repos.runs.listPage(query);
+        return ok({
+          runs: page.runs,
+          nextCursor: page.next === null ? null : encodeRunCursor(page.next),
+        });
+      });
+    },
   };
 }

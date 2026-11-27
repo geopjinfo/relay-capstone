@@ -1,5 +1,11 @@
 import type { Kysely } from 'kysely';
-import { createRepositories, createUnitOfWork, pingDatabase, type Database } from '@relay/db';
+import {
+  createRepositories,
+  createUnitOfWork,
+  pingDatabase,
+  toRunPageKey,
+  type Database,
+} from '@relay/db';
 import type { Catalog } from '@relay/engine';
 import type { ApiDeps } from './app.js';
 import { createApprovalController } from './controllers/approval-controller.js';
@@ -72,7 +78,7 @@ export function wireApi(w: Wiring): ApiDeps {
         createApprovalController(createApprovalService({ uow, ...metricsDep(w.metrics) })),
       ),
       cancelRoutes(createCancelController(createCancelService({ uow, ...metricsDep(w.metrics) }))),
-      runRoutes(createRunController(createRunService({ uow }))),
+      runRoutes(createRunController(createRunService({ uow, pageKey: toRunPageKey }))),
     ],
   };
 }
