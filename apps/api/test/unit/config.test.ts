@@ -19,7 +19,7 @@ describe('api config', () => {
   it('REQ-070: fills the SAD section 13 defaults and the api pool guards', () => {
     const c = loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'change-me' });
     expect(c.nodeEnv).toBe('development');
-    expect(c.http).toEqual({ host: '0.0.0.0', port: 8_080, drainMs: 8_000 });
+    expect(c.http).toEqual({ host: '127.0.0.1', port: 8_080, drainMs: 8_000 });
     expect(c.database).toEqual({
       connectionString: BASE.DATABASE_URL,
       max: 10,
@@ -38,6 +38,9 @@ describe('api config', () => {
     expect(
       errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_API_PORT: 'eighty' }).variables,
     ).toEqual(['RELAY_API_PORT']);
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, API_METRICS_PORT: '8080' }).variables,
+    ).toEqual(['API_METRICS_PORT']);
     expect(
       errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, DATABASE_URL: 'mysql://x/y' }).message,
     ).toContain('DATABASE_URL');

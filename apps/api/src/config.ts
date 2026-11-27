@@ -18,7 +18,8 @@ export const API_ENV_SCHEMA = z
     DATABASE_STATEMENT_TIMEOUT_MS: int().default(5_000),
     DATABASE_IDLE_TX_TIMEOUT_MS: int().default(15_000),
     DATABASE_LOCK_TIMEOUT_MS: int().default(2_000),
-    RELAY_API_HOST: z.string().min(1).default('0.0.0.0'),
+    // Loopback for host runs; compose sets 0.0.0.0 inside the container network.
+    RELAY_API_HOST: z.string().min(1).default('127.0.0.1'),
     RELAY_API_PORT: int(1, 65_535).default(8_080),
     API_METRICS_PORT: int(1, 65_535).default(9_465),
     API_DRAIN_MS: int().default(8_000),
@@ -26,6 +27,13 @@ export const API_ENV_SCHEMA = z
     NL_COMPILER_ENABLED: bool.default(false),
   })
   .superRefine((env, ctx) => {
+    if (env.API_METRICS_PORT === env.RELAY_API_PORT) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['API_METRICS_PORT'],
+        message: 'must differ from RELAY_API_PORT',
+      });
+    }
     if (env.NODE_ENV === 'development') return;
     if (env.RELAY_DEMO_TOKEN === PLACEHOLDER_TOKEN) {
       ctx.addIssue({
