@@ -14,7 +14,8 @@ export interface OpenStep {
   readonly nodeId: string;
   readonly nodeType: string;
   readonly status: Extract<StepStatus, 'dispatching' | 'retry_wait' | 'waiting'>;
-  readonly idempotencyKey: string;
+  /** steps.idempotency_key: set on side-effect rows only (SAD section 7). */
+  readonly idempotencyKey: string | null;
   readonly attempt: number;
 }
 
@@ -38,10 +39,11 @@ export interface PlannedStep {
   readonly spec: NodeSpec;
   /** Params after template resolution; what the executor sends and the trace records. */
   readonly input: Readonly<Record<string, unknown>>;
-  /** Only then is the key sent and a dispatching row written first. */
+  /** Only then is the key sent and a dispatching row written first. False whenever `result` is preset. */
   readonly isSideEffect: boolean;
-  readonly idempotencyKey: string;
-  /** Set when the outcome is known without running the executor, such as a template failure. */
+  /** `{run_id}:{step_seq}` for a side effect, null otherwise (D-004). */
+  readonly idempotencyKey: string | null;
+  /** Set when the outcome is known without running the executor; such a step is never dispatched. */
   readonly result?: StepResult;
 }
 
@@ -62,51 +64,55 @@ function isSideEffect(spec: NodeSpec, input: Readonly<Record<string, unknown>>):
   return spec.sideEffect;
 }
 
-function buildStep(
-  input: PlanInput,
-  node: NodeDef,
-  nodeType: NodeType,
-  stepSeq: number,
-  idempotencyKey: string,
-): PlannedStep {
+type Built =
+  | { ok: true; planned: PlannedStep }
+  | { ok: false; params: Readonly<Record<string, unknown>>; message: string };
+
+function buildStep(input: PlanInput, node: NodeDef, nodeType: NodeType, stepSeq: number): Built {
   const spec = input.catalog.node(nodeType);
   const params = node.params ?? {};
   const resolved = resolveParams(params, spec, input.scope, urlEncodersFor(nodeType));
-  const base = { runId: input.runId, stepSeq, node, nodeType, spec, idempotencyKey };
-  if (!resolved.ok) {
-    // The step still runs, as a failed row with the unresolved params, so the trace shows why (REQ-011).
-    return {
-      ...base,
-      input: params,
-      isSideEffect: isSideEffect(spec, params),
-      result: {
-        kind: 'failed',
-        class: 'permanent',
-        error: { code: 'template_unresolved', message: resolved.error.message },
-      },
-    };
-  }
-  return { ...base, input: resolved.value, isSideEffect: isSideEffect(spec, resolved.value) };
+  if (!resolved.ok) return { ok: false, params, message: resolved.error.message };
+  const sideEffect = isSideEffect(spec, resolved.value);
+  return {
+    ok: true,
+    planned: {
+      runId: input.runId,
+      stepSeq,
+      node,
+      nodeType,
+      spec,
+      input: resolved.value,
+      isSideEffect: sideEffect,
+      idempotencyKey: sideEffect ? keyFor(input.runId, stepSeq) : null,
+    },
+  };
+}
+
+function mismatch(message: string): PlanOutcome {
+  return { kind: 'snapshot_mismatch', error: { code: 'snapshot_mismatch', message } };
 }
 
 function resume(input: PlanInput, open: OpenStep): PlanOutcome {
   const node = snapshotNode(input.definition, open.nodeId);
-  // The snapshot never changes, so this only fires on a bug; it stops a resume running the wrong node under an old key.
+  const label = `open step ${String(open.stepSeq)} (${open.nodeType} "${open.nodeId}")`;
+  // The snapshot never changes, so these only fire on a bug; they stop a resume running the wrong node under an old key.
   if (node === undefined || node.type !== open.nodeType || !isNodeType(node.type)) {
-    return {
-      kind: 'snapshot_mismatch',
-      error: {
-        code: 'snapshot_mismatch',
-        message: `open step ${String(open.stepSeq)} is ${open.nodeType} "${open.nodeId}", which the run's snapshot doesn't have`,
-      },
-    };
+    return mismatch(`${label} is not in the run's snapshot`);
   }
   // Re-resolve rather than read the stored input, which is redacted; the scope hasn't moved since the row opened.
-  return {
-    kind: 'resume',
-    planned: buildStep(input, node, node.type, open.stepSeq, open.idempotencyKey),
-    open,
-  };
+  const built = buildStep(input, node, node.type, open.stepSeq);
+  if (!built.ok) {
+    // It resolved when the row was opened, so a failure now means the rebuilt scope is wrong; never report it as a step that didn't run.
+    return mismatch(`${label} no longer resolves: ${built.message}`);
+  }
+  const expectedKey = built.planned.idempotencyKey;
+  if (open.idempotencyKey !== expectedKey) {
+    return mismatch(
+      `${label} has key ${String(open.idempotencyKey)}, expected ${String(expectedKey)}`,
+    );
+  }
+  return { kind: 'resume', planned: built.planned, open };
 }
 
 /**
@@ -136,8 +142,28 @@ export function planNextStep(input: PlanInput): PlanOutcome {
   }
 
   const stepSeq = input.stepsExecuted + 1;
-  return {
-    kind: 'step',
-    planned: buildStep(input, node, node.type, stepSeq, keyFor(input.runId, stepSeq)),
-  };
+  const built = buildStep(input, node, node.type, stepSeq);
+  if (!built.ok) {
+    // The step still takes its step_seq and is written failed with the unresolved params (D-057). Nothing is sent, so no key.
+    const spec = input.catalog.node(node.type);
+    return {
+      kind: 'step',
+      planned: {
+        runId: input.runId,
+        stepSeq,
+        node,
+        nodeType: node.type,
+        spec,
+        input: built.params,
+        isSideEffect: false,
+        idempotencyKey: null,
+        result: {
+          kind: 'failed',
+          class: 'permanent',
+          error: { code: 'template_unresolved', message: built.message },
+        },
+      },
+    };
+  }
+  return { kind: 'step', planned: built.planned };
 }

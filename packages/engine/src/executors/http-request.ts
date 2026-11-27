@@ -48,7 +48,7 @@ export function httpRequestExecutor(deps: { client: SideEffectClient }): NodeExe
         ...(method !== 'GET' && step.input['body'] !== undefined
           ? { body: step.input['body'] }
           : {}),
-        ...(step.isSideEffect ? { idempotencyKey: step.idempotencyKey } : {}),
+        ...(step.idempotencyKey !== null ? { idempotencyKey: step.idempotencyKey } : {}),
       };
       try {
         const response = await deps.client.send(request, ctx.signal);

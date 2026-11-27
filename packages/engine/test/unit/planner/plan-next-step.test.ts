@@ -35,7 +35,7 @@ function plan(overrides: Partial<PlanInput> & { definition: WorkflowDefinition }
 }
 
 describe('planNextStep', () => {
-  it('REQ-057: allocates step_seq = steps_executed + 1 for a new step, with its key', () => {
+  it('REQ-057: allocates step_seq = steps_executed + 1 for a new step; a GET gets no key', () => {
     const outcome = plan({
       definition: seed('wf_runaway'),
       stepsExecuted: 4,
@@ -47,7 +47,7 @@ describe('planNextStep', () => {
       runId: 'run_1',
       stepSeq: 5,
       nodeType: 'http_request',
-      idempotencyKey: 'run_1:5',
+      idempotencyKey: null,
       isSideEffect: false,
     });
     expect(outcome.planned.input['method']).toBe('GET');
@@ -109,6 +109,8 @@ describe('planNextStep', () => {
       class: 'permanent',
       error: { code: 'template_unresolved' },
     });
+    // A preset failure is never dispatched, so it carries no key and isn't a side effect.
+    expect(outcome.planned).toMatchObject({ isSideEffect: false, idempotencyKey: null });
   });
 
   it('REQ-019: refuses a new step once steps_executed reaches max_steps, naming the cap', () => {
@@ -189,11 +191,69 @@ describe('planNextStep', () => {
         nodeId: 'hold',
         nodeType: 'delay',
         status: 'waiting',
-        idempotencyKey: 'run_1:12',
+        idempotencyKey: null,
         attempt: 1,
       },
     });
     expect(outcome.kind).toBe('resume');
+  });
+
+  it('REQ-053: resumes a retry_wait row and a waiting delay row; a pure row has no key', () => {
+    const scope: TemplateScope = { trigger: { body: { order_id: 'ord_1' } }, nodes: {} };
+    const retry = plan({
+      definition: seed('wf_slow_fulfillment'),
+      openStep: { ...openRow, status: 'retry_wait', attempt: 2 },
+      scope,
+    });
+    expect(retry).toMatchObject({
+      kind: 'resume',
+      planned: { stepSeq: 3, idempotencyKey: 'run_1:3' },
+    });
+    const delay = plan({
+      definition: seed('wf_slow_fulfillment'),
+      openStep: {
+        stepSeq: 2,
+        nodeId: 'pack_delay',
+        nodeType: 'delay',
+        status: 'waiting',
+        idempotencyKey: null,
+        attempt: 1,
+      },
+      scope,
+    });
+    expect(delay).toMatchObject({
+      kind: 'resume',
+      planned: { stepSeq: 2, isSideEffect: false, idempotencyKey: null },
+    });
+  });
+
+  it('REQ-060: fails the run when a stored key is not the one for its step_seq', () => {
+    const scope: TemplateScope = { trigger: { body: { order_id: 'ord_1' } }, nodes: {} };
+    for (const idempotencyKey of ['run_1:3:2', 'run_other:3', null]) {
+      expect(
+        plan({
+          definition: seed('wf_slow_fulfillment'),
+          openStep: { ...openRow, idempotencyKey },
+          scope,
+        }),
+      ).toMatchObject({
+        kind: 'snapshot_mismatch',
+      });
+    }
+  });
+
+  it('REQ-060: a resume whose input no longer resolves fails the run instead of reporting a step that never ran', () => {
+    const outcome = plan({
+      definition: seed('wf_slow_fulfillment'),
+      openStep: openRow,
+      scope: emptyScope,
+    });
+    expect(outcome).toMatchObject({
+      kind: 'snapshot_mismatch',
+      error: { code: 'snapshot_mismatch' },
+    });
+    if (outcome.kind === 'snapshot_mismatch')
+      expect(outcome.error.message).toContain('no longer resolves');
   });
 
   it('REQ-060: fails the run when the open row does not match the snapshot node', () => {

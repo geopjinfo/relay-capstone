@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DomainError } from '../errors.js';
 import type { PlannedStep } from '../planner/plan-next-step.js';
 import type { SideEffectClient } from '../ports/side-effect-client.js';
 import type { StepResult } from '../types.js';
@@ -35,6 +36,12 @@ export function notifyExecutor(deps: {
   return {
     type: 'notify',
     async execute(step: PlannedStep, ctx: ExecutionContext): Promise<StepResult> {
+      if (step.idempotencyKey === null) {
+        throw new DomainError(
+          'unreachable',
+          `notify step ${String(step.stepSeq)} has no idempotency key`,
+        );
+      }
       const { url, body } = request(step, worldUrl);
       let response;
       try {
