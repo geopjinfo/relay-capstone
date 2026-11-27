@@ -31,6 +31,7 @@ function plan(overrides: Partial<PlanInput> & { definition: WorkflowDefinition }
     openStep: null,
     scope: emptyScope,
     latestGate: null,
+    stepCeiling: 1000,
     ...overrides,
   });
 }
@@ -125,6 +126,30 @@ describe('planNextStep', () => {
       nodeId: 'hold',
       error: { code: 'max_steps_exceeded', message: 'Run exceeded limits.max_steps (12)' },
     });
+  });
+
+  it('REQ-058: the engine ceiling caps a definition whose max_steps is above it, with the same code', () => {
+    const runaway = seed('wf_runaway');
+    const huge = { ...runaway, limits: { ...runaway.limits, max_steps: 1_000_000 } };
+    expect(plan({ definition: huge, stepsExecuted: 999, currentNodeId: 'hold' }).kind).toBe('step');
+    expect(plan({ definition: huge, stepsExecuted: 1000, currentNodeId: 'hold' })).toEqual({
+      kind: 'cap_exceeded',
+      nodeId: 'hold',
+      error: {
+        code: 'max_steps_exceeded',
+        message: 'Run exceeded the engine step ceiling (1000)',
+      },
+    });
+    // Below the ceiling, the definition's own cap still wins and is the one named.
+    expect(
+      plan({ definition: runaway, stepsExecuted: 12, currentNodeId: 'hold', stepCeiling: 20 }),
+    ).toMatchObject({ error: { message: 'Run exceeded limits.max_steps (12)' } });
+  });
+
+  it('REQ-058: a ceiling that is not a positive integer is a wiring bug and throws', () => {
+    for (const stepCeiling of [0, -1, 1.5, Number.NaN]) {
+      expect(() => plan({ definition: seed('wf_runaway'), stepCeiling })).toThrow(/stepCeiling/);
+    }
   });
 
   it('REQ-019: counts loop repeats, so wf_runaway is stopped after its 12th execution', () => {

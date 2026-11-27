@@ -998,10 +998,10 @@ The `delay` executor returns `wait_until` with a duration (`delayMs`), and the c
 
 Before every new `step_seq`: if `steps_executed >= limits.max_steps`, the run ends `failed` with `{"code": "max_steps_exceeded", "message": "Run exceeded limits.max_steps (12)"}`, and that failure is never retried. A cap refusal writes no step row and doesn't bump `steps_executed`: its one checkpoint sets `runs.error`, sets `current_node_id` to the refused node, ends the run `failed` and the job `done`. So `wf_runaway` ends with `steps_executed = 12` and 12 step rows. A gate refusal is different: it writes a `failed` row and counts (`gate`, section 6). `wf_runaway` (cap 12) loops `check_order`, `is_shipped`, `hold` and is stopped after its 12th execution, in a few seconds (well inside the smoke test's 90 s). The count is one per `step_seq`: every new step, loop repeats included, counts; retry attempts and resumes of an open row reuse their `step_seq` and don't. That reading needs a D-entry (section 17).
 
-Two more caps, both proposals (section 17):
+Two more caps, both decided in D-082:
 
-- **Engine-wide ceiling.** The effective cap is `min(limits.max_steps, ceiling)`, so a definition with a huge `max_steps` can't run unbounded. Same error code. The value isn't decided; it has to sit far above every seed's cap (the largest is 50).
-- **Reclaim cap.** A claim that takes an expired lease bumps `runs.reclaim_count` in the claim transaction. Over 10, that transaction ends the run `failed` with `max_reclaims_exceeded` (open step row `failed`, job `done`) instead of running it, so a run that crashes its worker every time stops crashing workers. The kill -9 drill reclaims once or twice, far below 10.
+- **Engine-wide ceiling.** The effective cap is `min(limits.max_steps, ceiling)`, so a definition with a huge `max_steps` can't run unbounded. Same error code; the message names the ceiling instead of `limits.max_steps` when the ceiling is the one that bit. `ENGINE_MAX_STEPS_CEILING` is 1000, far above every seed's cap (the largest is 50). The planner takes it as `PlanInput.stepCeiling`.
+- **Reclaim cap.** A claim that takes an expired lease bumps `runs.reclaim_count` in the claim transaction. Over 10, that transaction ends the run `failed` with `max_reclaims_exceeded` (open step row `failed`, job `done`) instead of running it, so a run that crashes its worker every time stops crashing workers. The kill -9 drill reclaims once or twice, far below 10. The engine's `reclaimCapExceeded(reclaim_count, MAX_RECLAIMS)` is the check, `maxReclaimsError` builds `runs.error` with the last error appended, and `reclaimBackoffMs` gives the poison-release delay below.
 
 **Poison run (proposal, REQ-072).** Goal: a run that hits a bug in the worker ends `failed` with a readable reason, instead of churning through lease timeouts. Without this rule, an unexpected exception that doesn't crash the process (a bug, not `LeaseLostError` and not a step failure the engine returned) leaves the lease to lapse, and the run is reclaimed every TTL until the cap: about 10 × 20 s of churn and no clear error.
 
@@ -1244,8 +1244,8 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `WORKER_POLL_MS` | int, positive | 500 | no | worker | default |
 | `WORKER_CONCURRENCY` | int, at least 1 | 1, proposal (§17 "Worker concurrency and pool size") | no | worker | 1 |
 | `WORKER_DRAIN_MS` | int, positive, below the compose `stop_grace_period` | 30000, proposal (§17 "Drain deadline"), so an `ai` attempt with its repair can finish | no | worker | default, with a `stop_grace_period` above it |
-| `MAX_RECLAIMS` | int, at least 1 | 10, proposal (§17 "Reclaim cap") | no | worker | default |
-| `ENGINE_MAX_STEPS_CEILING` | int, above 50 (the largest seed cap) | 1000, proposal (§17 "Engine-wide step ceiling"; the value there is still open) | no | worker | default |
+| `MAX_RECLAIMS` | int, at least 1 | 10 (D-082) | no | worker | default |
+| `ENGINE_MAX_STEPS_CEILING` | int, above 50 (the largest seed cap) | 1000 (D-082) | no | worker | default |
 | `OTEL_ENABLED` | boolean | `false` | no | api, worker | `false`; `true` with `--profile addons` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | url | `http://localhost:4318` | no | api, worker | `http://jaeger:4318` |
 | `OTEL_TRACES_SAMPLER` | not in the Zod schema; the OpenTelemetry SDK reads it | `parentbased_always_on`, proposal (§17 "Trace sampling") | no | api, worker (SDK) | default |
@@ -2101,8 +2101,8 @@ Not graded. Each has a lean or is waiting on George.
 | Console e2e | Playwright, or API e2e plus demo checklist | Decide when console exists | Console work | open | - |
 | Outbound client placement | `packages/clients` shared by worker and api, or a `src/clients/` folder per app | Decided: `packages/clients` ([CODING_STANDARDS.md 1.2](../CODING_STANDARDS.md#12-per-module)); PROJECT_PROFILE.md has the row | Scaffolding PR | decided ([D-039](../../DECISIONS.md)) | - |
 | NL compiler location, Prism-lite location and storage | See [addons.md](addons.md) | | After v1.0 | open | - |
-| Engine-wide step ceiling | None, or a config ceiling applied as `min(limits.max_steps, ceiling)` | Proposal: add it; value not decided, far above the seeds' largest cap (50) | Step cap work | proposed | - |
-| Reclaim cap | None, or `runs.reclaim_count` over 10 ends the run `failed` with `max_reclaims_exceeded` | Proposal: 10, far above what the kill -9 drill needs (9g) | Worker work | proposed | - |
+| Engine-wide step ceiling | None, or a config ceiling applied as `min(limits.max_steps, ceiling)` | Decided: add it at 1000, 20 times the seeds' largest cap (50). The planner names whichever cap bit | Step cap work | decided ([D-082](../../DECISIONS.md)) | - |
+| Reclaim cap | None, or `runs.reclaim_count` over 10 ends the run `failed` with `max_reclaims_exceeded` | Decided: 10, far above what the kill -9 drill needs (9g); the engine owns the check and the error text | Worker work | decided ([D-082](../../DECISIONS.md)) | - |
 | Redaction placeholder | `"[Redacted]"` (pino's default `censor`), or another fixed string, shared by logs and API responses | Proposal: `"[Redacted]"` (section 11); REQ-045's test uses the decided value | Webhook work | proposed | - |
 | Metric names | The older PLAYBOOK list (`relay_runs_total`, unlabelled queue depth), or the list in section 12, which now includes `relay_step_retries_total{node_type}` and `relay_ai_fallbacks_total{provider}` | Section 12 list; PLAYBOOK section 7 now matches it. REQ-027 takes its names from this D-entry | Worker and api scaffolding | proposed | - |
 | AI deadline header | `x-prism-timeout-ms`, or a Relay-named header Prism-lite also reads | Proposal: `x-prism-timeout-ms`, sent on every call and ignored by targets that don't know it (section 6) | AI node work | proposed | - |

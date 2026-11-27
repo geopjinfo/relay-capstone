@@ -94,3 +94,4 @@ export {
   type RetryDecision,
   type RetryPolicy,
 } from './retry/retry-policy.js';
+export { maxReclaimsError, reclaimBackoffMs, reclaimCapExceeded } from './reclaim/reclaim-cap.js';

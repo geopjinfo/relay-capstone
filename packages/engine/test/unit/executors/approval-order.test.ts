@@ -73,6 +73,7 @@ describe('gate', () => {
         },
       },
       latestGate: null,
+      stepCeiling: 1000,
     });
     expect(outcome).toMatchObject({
       kind: 'step',

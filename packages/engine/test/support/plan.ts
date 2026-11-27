@@ -31,6 +31,7 @@ export function plannedNode(
     currentNodeId: 'n1',
     openStep: null,
     scope,
+    stepCeiling: 1000,
     latestGate,
   });
   if (outcome.kind !== 'step') throw new Error(`unexpected plan ${outcome.kind}`);

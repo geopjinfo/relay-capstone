@@ -3,6 +3,7 @@ export type ErrorClass = 'transient' | 'permanent';
 /** Codes a step or run can end with (SAD 13.1.8, run and step codes). */
 export type StepErrorCode =
   | 'max_steps_exceeded'
+  | 'max_reclaims_exceeded'
   | 'snapshot_mismatch'
   | 'template_unresolved'
   | 'approval_required'

@@ -33,6 +33,7 @@ export function classifyHttpStatus(status: number): ErrorClass {
 // gave its UpstreamError. A new code is a compile error here until it's classified.
 const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
   max_steps_exceeded: 'permanent',
+  max_reclaims_exceeded: 'permanent',
   snapshot_mismatch: 'permanent',
   template_unresolved: 'permanent',
   approval_required: 'permanent',
