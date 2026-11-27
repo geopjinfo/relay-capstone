@@ -1,0 +1,46 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createDb, createPool, pingDatabase } from '@relay/db';
+import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
+
+let tdb: TestDatabase;
+beforeAll(async () => {
+  tdb = await createTestDatabase();
+});
+afterAll(async () => {
+  await tdb.drop();
+});
+
+const poolConfig = (connectionString: string) => ({
+  connectionString,
+  max: 2,
+  applicationName: 'relay-api',
+  statementTimeoutMs: 5_000,
+  idleInTransactionTimeoutMs: 15_000,
+  lockTimeoutMs: 2_000,
+  connectionTimeoutMs: 500,
+});
+
+describe('database ping', () => {
+  it('REQ-069: answers ok against a live database', async () => {
+    const db = createDb(createPool(poolConfig(tdb.url), { onIdleClientError: () => undefined }));
+    try {
+      expect(await pingDatabase(db)).toEqual({ ok: true });
+    } finally {
+      await db.destroy();
+    }
+  });
+
+  it('REQ-069: reports not ready, without throwing, when nothing listens', async () => {
+    const dead = new URL(tdb.url);
+    dead.port = '1';
+    const db = createDb(
+      createPool(poolConfig(dead.toString()), { onIdleClientError: () => undefined }),
+    );
+    try {
+      const res = await pingDatabase(db);
+      expect(res.ok ? null : res.reason).toBe('error');
+    } finally {
+      await db.destroy();
+    }
+  });
+});
