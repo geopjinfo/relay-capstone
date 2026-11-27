@@ -35,6 +35,18 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Watch:** the claim visits every due job (the 50 seeded, about 0.17 ms in the nested loop) and sorts them before `LIMIT 1`, because the OR across two partial indexes can't return rows in `run_at` order. The cost grows with the number of due jobs, not the size of the history. Load scenario 2 (500 queued runs) measures it; a miss there would be a `fix/` task, splitting the claim into two ordered probes (D-180).
 - **Decision:** keep the indexes and the claim as they are. The test asserts no sequential scan, both `jobs_ready_run_at_idx` and `jobs_leased_expiry_idx` on the claim, `runs_pkey` and `steps_run_seq_key` on the trace read, `approvals_pending_idx` on the pending list, and the 10 ms execution budget. Swapping the partial indexes for a plain `jobs (state)` index fails it, so a migration that loses them fails `pnpm test` (D-180).
 
+## E-005 Re-deadlock rate of an immediate versus a jittered deadlock retry
+- **Question:** when `uow.transaction` retries a `40P01` right away, how often does the retry deadlock again with the same partner, and does a 10 to 50 ms pause bring that down (D-200, D-202)?
+- **Setup:** main 61c9395, `postgres:16-alpine` (Testcontainers), 4 vCPU Linux container with 6 busy-loop processes for CPU load. Each trial runs pairs of transactions through the real unit of work. Each pair locks two `jobs` rows in crossed order, so every pair deadlocks once. One arm retries at once (`deadlockRetryDelayMs: () => 0`), the other with the default 10 to 50 ms. A re-deadlock is a pair where the second `40P01` surfaces or both sides get retried. `deadlock_timeout` set on the test database.
+- **Command:** a throwaway vitest file run with `pnpm vitest run --project db:int <file>`. It isn't committed, because a 300-pair arm at the default `deadlock_timeout` takes about 5 minutes.
+- **Result:**
+  - `deadlock_timeout = 1s`, 300 pairs each: immediate 1 re-deadlock (0.33%), jittered 0.
+  - `deadlock_timeout = 200ms`, 1,000 pairs each: immediate 0, jittered 0.
+  - `deadlock_timeout = 20ms`, 300 pairs each, with and without load: 0 and 0.
+  - Earlier, with the REQ-065 test's own setup (a new pool per run) at 1 s: 5 failures in 300 with the immediate retry (D-200), and 0 in 300 once the retry waited for the survivor.
+- **Against target:** the race is real but rare, under 2% under heavy CPU load and not seen without load. The samples are too small to show the drop at statistical significance. Doing that would take thousands of pairs at 1 s each, hours per arm, which doesn't belong in `pnpm test`.
+- **Decision:** turn the pause on (D-202). It only runs on the deadlock path, which jobs-first lock order (D-067) should keep empty. It adds at most 50 ms there, and it holds no lock or connection while it waits. The tests check the mechanism instead of the rate: the delay stays within its bounds, the retry waits for it, and a query on a one-connection pool runs during the wait.
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.

@@ -10,6 +10,7 @@ export {
 export {
   CommitFailedError,
   createUnitOfWork,
+  deadlockRetryDelayMs,
   type Outcome,
   type UnitOfWork,
   type UnitOfWorkHooks,

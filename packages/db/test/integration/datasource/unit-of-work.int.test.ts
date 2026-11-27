@@ -163,6 +163,34 @@ describe('unit of work', () => {
     expect(retried[0]).toMatchObject({ code: '40P01' });
   });
 
+  it('REQ-065: the deadlock retry waits its pause with no transaction or connection held', async () => {
+    // One connection and a wait for it shorter than the pause, so a query that runs during the
+    // pause proves the first attempt gave the connection back before pausing.
+    const { kdb } = open({ max: 1, connectionTimeoutMs: 100 });
+    let pausedQuery: Promise<unknown> = Promise.resolve();
+    const starts: number[] = [];
+    const uow = createUnitOfWork(kdb, asExecutor, {
+      deadlockRetryDelayMs: () => {
+        pausedQuery = sql`SELECT count(*) FROM pg_stat_activity
+          WHERE application_name = 'relay-worker:test' AND state LIKE 'idle in transaction%'`
+          .execute(kdb)
+          .then((r) => r.rows);
+        return 200;
+      },
+    });
+    const outcome = await uow.transaction(async (trx) => {
+      starts.push(Date.now());
+      await sql`SELECT 1`.execute(trx);
+      if (starts.length === 1)
+        throw Object.assign(new Error('deadlock detected'), { code: '40P01' });
+      return { ok: true };
+    });
+    expect(outcome).toEqual({ ok: true });
+    expect(await pausedQuery).toEqual([{ count: '0' }]);
+    expect(starts).toHaveLength(2);
+    expect((starts[1] ?? 0) - (starts[0] ?? 0)).toBeGreaterThanOrEqual(190);
+  });
+
   it('REQ-052: a deadlock (40P01) on the retry surfaces after that one retry', async () => {
     const { kdb } = open();
     const retried: unknown[] = [];
