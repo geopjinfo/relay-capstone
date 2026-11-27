@@ -1,4 +1,5 @@
-export type DomainErrorCode = 'unreachable' | 'catalog_invalid' | 'seed_invalid';
+export type DomainErrorCode =
+  'unreachable' | 'catalog_invalid' | 'seed_invalid' | 'illegal_transition';
 
 /** A broken invariant inside the engine. Step outcomes are returned as results, never thrown. */
 export class DomainError extends Error {
