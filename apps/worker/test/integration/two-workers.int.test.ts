@@ -155,13 +155,18 @@ describe('two workers on one database', { timeout: 30_000 }, () => {
       return { ok: true, outcome };
     });
     await lockTaken;
-    const fenceA = finish(a.uow, leaseA);
+    // Settled into a value at once: the fence can fail before claimB is awaited, and an
+    // unobserved rejection in that gap is reported as unhandled.
+    const fenceA = finish(a.uow, leaseA).then(
+      () => 'committed',
+      (err: unknown) => err,
+    );
     await new Promise((r) => setTimeout(r, 200));
     releaseClaim();
 
     const claimed = await claimB;
     expect(claimed.outcome).toMatchObject({ lease: { runId, leaseVersion: 2 } });
-    await expect(fenceA).rejects.toBeInstanceOf(LeaseLostError);
+    expect(await fenceA).toBeInstanceOf(LeaseLostError);
     expect(await readJob(db.pool, runId)).toMatchObject({ state: 'leased', leaseVersion: 2 });
   });
 });
