@@ -9,7 +9,9 @@ import {
   type Repositories,
   type UnitOfWork,
 } from '@relay/db';
+import { FakeAiProvider } from '@relay/engine/testing';
 import {
+  aiExecutor,
   approvalExecutor,
   conditionExecutor,
   delayExecutor,
@@ -20,8 +22,11 @@ import {
   retryPolicy,
   UpstreamError,
   validateDefinition,
+  type AttemptRecord,
   type Lease,
+  type NodeExecutor,
   type OutboundRequest,
+  type StepResult,
   type OutboundResponse,
   type SideEffectClient,
   type WorkflowDefinition,
@@ -827,5 +832,137 @@ describe('step service checkpoints', () => {
       Authorization: '[Redacted]',
       'X-Trace': 'keep',
     });
+  });
+});
+
+describe('step attempts and tokens', () => {
+  const triage = {
+    id: 'classify',
+    type: 'ai',
+    params: {
+      prompt: 'Classify: {{trigger.body.message}}',
+      output_schema: {
+        type: 'object',
+        properties: {
+          category: { type: 'string', enum: ['refund_request', 'complaint', 'question'] },
+          priority: { type: 'string', enum: ['low', 'medium', 'high'] },
+          summary: { type: 'string', maxLength: 300 },
+        },
+        required: ['category', 'priority', 'summary'],
+        additionalProperties: false,
+      },
+    },
+  } as const;
+
+  const ai = (provider: FakeAiProvider) =>
+    aiExecutor({ provider, model: 'alpha-small', maxTokens: 512, timeoutMs: 15_000 });
+
+  async function usage(runId: string) {
+    const step = await db.pool.query<{
+      status: string;
+      attempts: { kind: string; call?: number }[] | null;
+      tokens_prompt: number | null;
+      tokens_completion: number | null;
+    }>('SELECT status, attempts, tokens_prompt, tokens_completion FROM steps WHERE run_id = $1', [
+      runId,
+    ]);
+    const run = await db.pool.query<{ status: string; ai_tokens_used: number }>(
+      'SELECT status, ai_tokens_used FROM runs WHERE id = $1',
+      [runId],
+    );
+    return { steps: step.rows, run: run.rows[0] };
+  }
+
+  it('REQ-014: an ai step stores its call record and tokens, and the run adds them up', async () => {
+    const runId = await trigger(definition([triage]), { message: 'where is my order?' });
+    await service(2, { ai: ai(new FakeAiProvider({ mode: 'canned' })) }).runHandler(
+      await claim(runId),
+      ctx(),
+    );
+    const u = await usage(runId);
+    expect(u.steps).toMatchObject([
+      { status: 'succeeded', attempts: [{ kind: 'ai_call', call: 1 }] },
+    ]);
+    const step = u.steps[0];
+    const total = (step?.tokens_prompt ?? 0) + (step?.tokens_completion ?? 0);
+    expect(total).toBeGreaterThan(0);
+    expect(u.run).toMatchObject({ status: 'succeeded', ai_tokens_used: total });
+  });
+
+  it('REQ-014: an ai step that fails after its repair still counts the tokens of both calls', async () => {
+    const runId = await trigger(definition([triage]), { message: 'hi' });
+    await service(2, { ai: ai(new FakeAiProvider({ mode: 'malformed' })) }).runHandler(
+      await claim(runId),
+      ctx(),
+    );
+    const u = await usage(runId);
+    expect(u.steps).toMatchObject([
+      {
+        status: 'failed',
+        attempts: [
+          { kind: 'ai_call', call: 1 },
+          { kind: 'ai_call', call: 2 },
+        ],
+      },
+    ]);
+    const step = u.steps[0];
+    expect(u.run).toMatchObject({
+      status: 'failed',
+      ai_tokens_used: (step?.tokens_prompt ?? 0) + (step?.tokens_completion ?? 0),
+    });
+  });
+
+  it('REQ-051: a retried step keeps earlier attempts and sums its tokens across claims', async () => {
+    const record = (call: 1 | 2): AttemptRecord => ({
+      kind: 'ai_call',
+      call,
+      promptVersion: 'v1',
+      modelRequested: 'alpha-small',
+      modelReturned: 'alpha-small',
+      messages: [],
+      rawText: '',
+      validationErrors: [],
+      tokens: { prompt: call, completion: call },
+      finishReason: 'stop',
+    });
+    const results: StepResult[] = [
+      {
+        kind: 'failed',
+        error: { code: 'upstream_timeout', message: 'no answer' },
+        class: 'transient',
+        tokens: { prompt: 1, completion: 2 },
+        attempts: [record(1)],
+      },
+      {
+        kind: 'succeeded',
+        output: { category: 'question', priority: 'low', summary: 's' },
+        next: null,
+        tokens: { prompt: 3, completion: 4 },
+        attempts: [record(2)],
+      },
+    ];
+    const scripted: NodeExecutor = {
+      type: 'ai',
+      execute: () => {
+        const next = results.shift();
+        if (next === undefined) throw new Error('called too often');
+        return Promise.resolve(next);
+      },
+    };
+    const runId = await trigger(definition([triage]), { message: 'hi' });
+    await service(2, { ai: scripted }).runHandler(await claim(runId), ctx());
+    await db.pool.query('UPDATE jobs SET run_at = now() WHERE run_id = $1', [runId]);
+    await service(2, { ai: scripted }).runHandler(await claim(runId), ctx());
+
+    const u = await usage(runId);
+    expect(u.steps).toMatchObject([
+      {
+        status: 'succeeded',
+        attempts: [{ call: 1 }, { call: 2 }],
+        tokens_prompt: 4,
+        tokens_completion: 6,
+      },
+    ]);
+    expect(u.run).toMatchObject({ status: 'succeeded', ai_tokens_used: 10 });
   });
 });
