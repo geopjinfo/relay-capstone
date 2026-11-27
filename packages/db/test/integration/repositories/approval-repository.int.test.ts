@@ -330,7 +330,7 @@ describe('approval repository', () => {
     expect(await read(4, [])).toBeNull();
   });
 
-  it('REQ-016: the api list joins the workflow id, filters by status and is newest first', async () => {
+  it('REQ-016: the api list joins the workflow id, filters by status, pending oldest first', async () => {
     const first = await pause(await claimedRun(), 1);
     const second = await pause(await claimedRun(), 1);
     const list = await uow.transaction(async (r) => ({
@@ -338,7 +338,7 @@ describe('approval repository', () => {
       v: await r.approvals.list('pending'),
     }));
     const ids = list.v.map((a) => a.id);
-    expect(ids.indexOf(second.approvalId)).toBeLessThan(ids.indexOf(first.approvalId));
+    expect(ids.indexOf(first.approvalId)).toBeLessThan(ids.indexOf(second.approvalId));
     expect(list.v.every((a) => a.status === 'pending' && a.workflowId === wf)).toBe(true);
     const closed = await uow.transaction(async (r) => ({
       ok: true,

@@ -58,7 +58,7 @@ export interface ApprovalRepository {
   /** In the pause checkpoint, after the gate step's `waiting` row; fenced like every leased write. */
   insertPending(lease: Lease, approval: NewApproval): Promise<void>;
   get(id: string): Promise<Approval | null>;
-  /** Newest first, at most APPROVAL_LIST_LIMIT, optionally one status (api read, no lock). */
+  /** At most APPROVAL_LIST_LIMIT, optionally one status: pending oldest first, else newest first. */
   list(status?: ApprovalStatus): Promise<readonly ListedApproval[]>;
   /** A plain read, so the decision can lock the job row before it touches approvals. */
   findRunId(id: string): Promise<string | null>;
@@ -144,9 +144,10 @@ export function createApprovalRepository(db: Kysely<Database>): ApprovalReposito
           'a.created_at',
           'r.workflow_id',
         ])
-        .orderBy('a.created_at', 'desc')
-        .orderBy('a.id', 'desc')
         .limit(APPROVAL_LIST_LIMIT);
+      // Pending oldest first, so past the cap the newest wait and none starves; history newest first.
+      const dir = status === 'pending' ? 'asc' : 'desc';
+      q = q.orderBy('a.created_at', dir).orderBy('a.id', dir);
       if (status !== undefined) q = q.where('a.status', '=', status);
       const rows = await q.execute();
       return rows.map((row) => ({ ...toApproval(row), workflowId: row.workflow_id }));
