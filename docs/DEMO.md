@@ -148,14 +148,35 @@ The console part of the demo is done once with the keyboard only before recordin
 - [ ] Tab reaches the nav, every table link, the step buttons, approve, reject and cancel, in reading order.
 - [ ] Enter or Space works on each of them; after approve or reject, focus lands on the next pending row.
 - [ ] The focus ring is visible on every control and never sits under the header or a banner.
+- [ ] A screen reader announces the run status change on run detail (polite live region).
 
 ### Browser check of the built console (REQ-083, REQ-084)
 
-Run on 2026-11-27 against `vite build` output in headless Chromium, served under `/console/` with the REQ-083 policy `default-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'` and the api answered by a local stub:
+Run on 2026-11-27 against the `vite build` output in headless Chromium. The page was served under `/console/` with the REQ-083 policy `default-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'`. A local stub answered the api with contract-shaped data from the component-test fixtures:
 
-- Token page, workflows, workflow detail, runs, run detail and approvals all loaded under the policy with no `securitypolicyviolation` event. The only console error was a 404 from the stub, which had no workflow-detail route.
-- axe-core 4.14.1 with the `wcag2a`, `wcag2aa`, `wcag21aa` and `wcag22aa` tags, colour contrast included, found no violations on any of those six pages.
-- Every button, field, nav link and table link measured at least 24 by 24 CSS px.
+- the seed workflows
+- `wf_expense_approval` in full
+- six runs, one in each status, and a next cursor so "Load more" shows
+- a run with a condition step, a failed http step and a waiting approval step, with step 2 opened
+- one pending approval
 
-Contrast pairs, the 24 px floor, the focus ring and the rule against sticky or fixed elements are checked from `global.css` by `apps/console/test/unit/styles.test.ts` on every run. The built `index.html` is checked for inline script, style and handlers by `build.test.ts`. Repeat this browser pass against the real api once it serves `/console/` (T-API-09).
-- [ ] A screen reader announces the run status change on run detail (polite live region).
+What was covered:
+
+- The token page, workflows, workflow detail, runs, run detail and approvals all rendered with no `securitypolicyviolation` event and no console error.
+- axe-core 4.14.1 with the `wcag2a`, `wcag2aa`, `wcag21aa` and `wcag22aa` tags, colour contrast included, found no violations on any of the six pages.
+- Every button, field and link on those pages measured at least 24 by 24 CSS px.
+- A 40-press Tab walk on each page found no focused control without the focus ring.
+
+Not covered: error banners, the expired-token prompt and the real api.
+
+The script and its stub data are kept with the console lane's local backups, not in the repo, because they need the preinstalled Playwright, which the repo doesn't depend on (D-155). Repeat the pass against the real api once it serves `/console/` (T-API-09).
+
+On every `pnpm test`, `apps/console/test/unit/styles.test.ts` checks `global.css` for these:
+
+- contrast pairs
+- the 24 px floor and the display rule that makes it apply to links
+- the focus ring
+- the pressed step style
+- no sticky or fixed elements
+
+`build.test.ts` checks the built `index.html` and assets for inline script, style, handlers, `data:` URIs and off-origin URLs.

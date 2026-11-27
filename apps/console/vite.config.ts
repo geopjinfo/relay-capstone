@@ -14,7 +14,8 @@ export const consoleConfig: UserConfig = {
     strictPort: true,
     proxy: Object.fromEntries(CONTRACT_ROUTES.map((route) => [route, API_ORIGIN])),
   },
-  build: { sourcemap: true },
+  // No data: URIs: default-src 'self' blocks them, so every asset ships as its own file (REQ-083).
+  build: { sourcemap: true, assetsInlineLimit: 0 },
 };
 
 // Vite reads the default export; the named one is for tests.

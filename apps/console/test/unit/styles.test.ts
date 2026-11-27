@@ -39,7 +39,7 @@ function rules(): { selector: string; body: string }[] {
 }
 
 describe('console styles', () => {
-  // Each text colour with every background it's drawn on.
+  // Colours that inherit onto a background set elsewhere; rules setting both are checked below.
   const pairs: [string, string][] = [
     ['--text', '--bg'],
     ['--text', '--surface'],
@@ -50,6 +50,7 @@ describe('console styles', () => {
     ['--wait-text', '--wait-bg'],
     ['--button-text', '--button-bg'],
     ['--button-disabled-text', '--button-disabled-bg'],
+    ['--button-bg', '--bg'],
   ];
 
   it.each(pairs)('REQ-084: %s on %s is at least 4.5:1', (fg, bg) => {
@@ -73,17 +74,50 @@ describe('console styles', () => {
     expect(contrast('#767676', '#ffffff')).toBeCloseTo(4.54, 2);
   });
 
-  it('REQ-084: buttons, fields, nav links and table links are at least 24 by 24 px', () => {
+  it('REQ-084: buttons, fields and links are at least 24 by 24 px', () => {
     const floor = rules().find((r) => /min-height:\s*24px/.test(r.body));
     expect(floor?.body).toMatch(/min-width:\s*24px/);
     const selectors = (floor?.selector ?? '').split(',').map((s) => s.trim());
-    expect(selectors).toEqual(expect.arrayContaining(['button', 'input', 'nav a', 'td a']));
+    expect(selectors).toEqual(expect.arrayContaining(['button', 'input', 'a']));
+    // Min sizes do nothing on an inline box, so every link rule must take it out of inline.
+    const linkDisplays = rules()
+      .filter((r) => r.selector.split(',').some((s) => /(^|\s)a$/.test(s.trim())))
+      .flatMap((r) => [...r.body.matchAll(/display:\s*([a-z-]+)/g)].map((m) => m[1]));
+    expect(linkDisplays.length).toBeGreaterThan(0);
+    for (const display of linkDisplays) expect(display).toMatch(/^inline-(block|flex)$/);
+    const plain = rules().find((r) => r.selector === 'a');
+    expect(plain?.body).toMatch(/display:\s*inline-block/);
   });
 
   it('REQ-084: every focusable control shows a visible focus ring', () => {
     const focus = rules().find((r) => r.selector === ':focus-visible');
     expect(focus?.body).toMatch(/outline:\s*3px solid var\(--focus\)/);
-    expect(css).not.toMatch(/outline:\s*(none|0)\b/);
+    // Nothing may switch the ring off, in shorthand or longhand.
+    expect(css).not.toMatch(/outline(-style)?:\s*none/);
+    expect(css).not.toMatch(/outline(-width)?:\s*0(px|rem|em)?\s*[;}]/);
+    expect(css).not.toMatch(/outline:\s*0(px|rem|em)?\s*[;}]/);
+  });
+
+  it('REQ-084: the selected step button is styled apart from the rest', () => {
+    const pressed = rules().find((r) => r.selector === "button[aria-pressed='true']");
+    expect(pressed?.body).toMatch(/border:\s*2px solid/);
+    expect(pressed?.body).toMatch(/background:\s*var\(--bg\)/);
+  });
+
+  it('REQ-084: every rule that sets both a text and a background colour is at least 4.5:1', () => {
+    const t = tokens();
+    const both = rules()
+      .map((r) => ({
+        selector: r.selector,
+        fg: /(?:^|[;\s])color:\s*var\((--[a-z-]+)\)/.exec(r.body)?.[1],
+        bg: /background:\s*var\((--[a-z-]+)\)/.exec(r.body)?.[1],
+      }))
+      .filter((r) => r.fg !== undefined && r.bg !== undefined);
+    expect(both.length).toBeGreaterThan(5);
+    for (const r of both) {
+      const ratio = contrast(t.get(r.fg ?? '') ?? '', t.get(r.bg ?? '') ?? '');
+      expect(ratio, r.selector).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it('REQ-084: nothing is sticky or fixed, so no header or banner can hide the focused control', () => {

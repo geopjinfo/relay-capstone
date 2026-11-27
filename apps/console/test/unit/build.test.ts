@@ -119,13 +119,36 @@ describe('console build', () => {
     expect(js).not.toMatch(/createElement\(\s*["']style["']/);
   });
 
+  it('REQ-083: assets ship as files, never as data: URIs or from another origin', () => {
+    // Vite inlines small assets as data: by default; default-src 'self' would block them.
+    expect(consoleConfig.build?.assetsInlineLimit).toBe(0);
+    const styles = readdirSync(join(outDir, 'assets'))
+      .filter((f) => f.endsWith('.css'))
+      .map((f) => readFileSync(join(outDir, 'assets', f), 'utf8'));
+    expect(styles.length).toBeGreaterThan(0);
+    for (const sheet of styles) {
+      for (const [, url] of sheet.matchAll(/url\(\s*["']?([^"')]+)/g)) {
+        expect(url).toMatch(/^\/console\//);
+      }
+      expect(sheet).not.toMatch(/@import/);
+    }
+    const js = readdirSync(join(outDir, 'assets'))
+      .filter((f) => f.endsWith('.js'))
+      .map((f) => readFileSync(join(outDir, 'assets', f), 'utf8'))
+      .join('\n');
+    expect(js).not.toMatch(/["'`]data:(image|font)\//);
+  });
+
   it('REQ-083: no console source uses inline style props or raw HTML', () => {
     const sources = readdirSync(join(consoleDir, 'src'), { recursive: true, encoding: 'utf8' })
       .filter((f) => /\.tsx?$/.test(f))
       .map((f) => readFileSync(join(consoleDir, 'src', f), 'utf8'));
+    expect(sources.length).toBeGreaterThan(0);
     for (const source of sources) {
       expect(source).not.toMatch(/\bstyle=\{/);
-      expect(source).not.toMatch(/dangerouslySetInnerHTML|innerHTML\s*=/);
+      expect(source).not.toMatch(
+        /dangerouslySetInnerHTML|(inner|outer)HTML\s*=|insertAdjacentHTML|srcDoc|document\.write/,
+      );
     }
   });
 });

@@ -34,6 +34,7 @@ body {
 }
 
 a {
+  display: inline-block;
   color: var(--link);
 }
 
@@ -44,13 +45,13 @@ a {
 }
 
 /*
- * WCAG 2.5.8: 24 by 24 CSS px targets. Links inside a sentence are exempt (inline), so
- * buttons, fields, nav links and links standing alone in a table cell get the floor.
+ * WCAG 2.5.8 and REQ-084: 24 by 24 CSS px targets on every button, field and link. A link is
+ * inline, where min sizes do nothing, so it becomes inline-block; its 24 px line box then
+ * sets the height, inside a sentence or alone.
  */
 button,
 input,
-nav a,
-td a {
+a {
   min-width: 24px;
   min-height: 24px;
   box-sizing: border-box;
@@ -78,6 +79,13 @@ button {
   border: 1px solid var(--button-bg);
   border-radius: 4px;
   cursor: pointer;
+}
+
+/* The step shown below the trace: inverted, so it reads without colour alone. */
+button[aria-pressed='true'] {
+  color: var(--button-bg);
+  background: var(--bg);
+  border: 2px solid var(--button-bg);
 }
 
 button:disabled {
