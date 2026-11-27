@@ -15,6 +15,7 @@ import {
   validatorCompiler,
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
+import { context, type Span } from '@opentelemetry/api';
 import type { ErrorDetail } from '@relay/contract';
 import { DatabaseFailureError } from '@relay/engine';
 import type { ApiConfig } from './config.js';
@@ -25,6 +26,7 @@ import { withLogFields } from './observability/log-context.js';
 import type { Logger } from './observability/logger.js';
 import type { ApiMetrics } from './observability/metrics.js';
 import { REQUEST_ID_HEADER, requestIdFor } from './observability/request-id.js';
+import { abortRequestSpan, endRequestSpan, startRequestSpan } from './observability/tracing.js';
 import { createRequireToken } from './routes/auth-prehandler.js';
 import type { ServiceFailure } from './services/result.js';
 
@@ -171,9 +173,32 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
   }).withTypeProvider<ZodTypeProvider>();
 
   // First hook, at the root, so every response carries the id, 401s and 404s included.
+  // A no-op span unless tracing is on; the context carries it into the handler.
+  const spans = new WeakMap<FastifyRequest, Span>();
   app.addHook('onRequest', (req, reply, done) => {
     void reply.header(REQUEST_ID_HEADER, req.id);
-    withLogFields({ request_id: req.id }, done);
+    const { span, context: ctx } = startRequestSpan(
+      req.headers,
+      req.method,
+      req.routeOptions.url ?? 'unmatched',
+    );
+    spans.set(req, span);
+    context.with(ctx, () => {
+      withLogFields({ request_id: req.id }, done);
+    });
+  });
+  app.addHook('onResponse', (req, reply, done) => {
+    const span = spans.get(req);
+    spans.delete(req);
+    if (span !== undefined) endRequestSpan(span, reply.statusCode);
+    done();
+  });
+  // A client that hangs up mid-request gets no onResponse; the span still ends.
+  app.addHook('onRequestAbort', (req, done) => {
+    const span = spans.get(req);
+    spans.delete(req);
+    if (span !== undefined) abortRequestSpan(span);
+    done();
   });
   const { metrics } = deps;
   if (metrics !== undefined) {

@@ -17,6 +17,7 @@ import {
 import type { WorkerConfig } from './config.js';
 import { createLogger, type Logger } from './observability/logger.js';
 import { createWorkerMetrics, type WorkerMetrics } from './observability/metrics.js';
+import { tracedAiProvider } from './observability/tracing.js';
 import type { ShutdownTarget } from './runner/shutdown.js';
 import { createLeaseService } from './services/lease-service.js';
 import { createStepService, type ExecutorRegistry } from './services/step-service.js';
@@ -74,11 +75,14 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   });
   const client = opts.wrapClient ? opts.wrapClient(http) : http;
   // mock, direct and prism all speak the OpenAI chat API; only the base URL and key differ.
-  const provider = new OpenAiCompatibleProvider({
-    baseUrl: config.ai.baseUrl,
-    apiKey: config.ai.apiKey,
-    maxResponseBytes: config.ai.maxResponseBytes,
-  });
+  // ai.complete spans; a no-op tracer when OTEL_ENABLED is off (SAD 12).
+  const provider = tracedAiProvider(
+    new OpenAiCompatibleProvider({
+      baseUrl: config.ai.baseUrl,
+      apiKey: config.ai.apiKey,
+      maxResponseBytes: config.ai.maxResponseBytes,
+    }),
+  );
   const executors = {
     http_request: httpRequestExecutor({ client }),
     notify: notifyExecutor({ client, mockWorldUrl: config.mockWorld.baseUrl }),

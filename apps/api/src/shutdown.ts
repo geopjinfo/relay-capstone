@@ -30,16 +30,29 @@ export function createShutdown(deps: ShutdownDeps): (signal: string) => Promise<
       deps.exit(1);
     }, deps.drainMs);
     deadline.unref();
+    let failed = false;
     try {
       await deps.closeServer();
-      for (const close of deps.closeResources) await close();
     } catch (err) {
       clearTimeout(deadline);
       deps.logger.error({ err }, 'shutdown failed');
       deps.exit(1);
       return;
     }
+    // Each one, in order, even after a failure: a pool that throws must not lose the spans.
+    for (const close of deps.closeResources) {
+      try {
+        await close();
+      } catch (err) {
+        failed = true;
+        deps.logger.error({ err }, 'closing a resource failed');
+      }
+    }
     clearTimeout(deadline);
+    if (failed) {
+      deps.exit(1);
+      return;
+    }
     deps.logger.info('stopped');
     deps.exit(0);
   };

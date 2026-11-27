@@ -6,6 +6,7 @@ import { ConfigError, loadApiConfigFromProcess, type ApiConfig } from './config.
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
+import { startTracing } from './observability/tracing.js';
 import type { DrainState } from './services/readiness-service.js';
 import { createShutdown } from './shutdown.js';
 import { readApiVersion } from './version.js';
@@ -28,6 +29,7 @@ function configOrExit(): ApiConfig {
 
 const config = configOrExit();
 const logger = createLogger(config.log);
+const tracing = startTracing({ ...config.otel, serviceName: 'relay-api' });
 const catalog = loadCatalog(JSON.parse(readFileSync(CATALOG_URL, 'utf8')));
 const pool = createPool(config.database, {
   onIdleClientError: (err) => {
@@ -52,7 +54,16 @@ const shutdown = createShutdown({
   drainMs: config.http.drainMs,
   logger,
   closeServer: () => app.close(),
-  closeResources: [() => db.destroy(), () => metricsServer.close()],
+  // Tracing last, so the drain's spans are flushed.
+  closeResources: [
+    () => db.destroy(),
+    () => metricsServer.close(),
+    // Bounded and never rejects: a collector that is down costs a warning, not exit 1.
+    async () => {
+      const outcome = await tracing.shutdown();
+      if (outcome !== 'flushed') logger.warn({ outcome }, 'trace flush incomplete');
+    },
+  ],
   exit: (code) => process.exit(code),
 });
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
