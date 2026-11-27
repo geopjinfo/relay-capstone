@@ -50,7 +50,9 @@ jobs:
           PUSH_BEFORE: ${{ github.event.before }}
         run: |
           if [[ -n "$PR_BASE" ]]; then base="origin/$PR_BASE"
-          elif [[ -n "$PUSH_BEFORE" && ! "$PUSH_BEFORE" =~ ^0+$ ]]; then base="$PUSH_BEFORE"
+          # A force-push leaves `before` outside the clone; fall back to the last commit.
+          elif [[ -n "$PUSH_BEFORE" && ! "$PUSH_BEFORE" =~ ^0+$ ]] \
+            && git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then base="$PUSH_BEFORE"
           else base="HEAD~1"; fi
           echo "ref=$base" >> "$GITHUB_OUTPUT"
       - run: bash scripts/check-commits.sh hygiene "$BASE"
