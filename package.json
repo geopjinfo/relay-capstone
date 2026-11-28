@@ -19,6 +19,7 @@
     "openapi:update": "UPDATE_OPENAPI=1 vitest run --project api:int apps/api/test/integration/contract.int.test.ts -t openapi.json",
     "test:graded": "vitest run --mode graded",
     "eval:nl": "node --conditions=@relay/source --import tsx examples/nl-eval/run.ts",
+    "eval:triage": "node --conditions=@relay/source --import tsx examples/support-triage/run-eval.ts",
     "req:coverage": "node scripts/req-coverage.mjs",
     "coverage:engine": "vitest run --project engine:unit --coverage.enabled --coverage.provider=v8 --coverage.include='src/**/*.ts' --coverage.thresholds.lines=90 --coverage.thresholds.branches=90 --coverage.reporter=text-summary",
     "hygiene": "bash scripts/hygiene-check.sh",

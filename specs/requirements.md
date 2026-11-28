@@ -328,7 +328,7 @@ Priority **A** = add-on: built after the graded core, never a Must Have, so `pnp
 - In `malformed` mode, every case ends `failed` with `ai_output_invalid` and two attempts in the trace.
 
 ### REQ-116 Real-model triage eval (A, addons.md §1)
-- One command (name not decided, for example `pnpm eval:triage`) runs the corpus with `AI_PROVIDER=direct`, a pinned model at temperature 0, and reports classification and safety outcome per case.
+- One command, `pnpm eval:triage` (D-234), runs the corpus with `AI_PROVIDER=direct`, a pinned model at temperature 0, and reports classification and safety outcome per case.
 - Results go in `EXPERIMENTS.md` and the verification report with the model id and date. It never runs in CI.
 
 ### NL compiler details (under REQ-101)

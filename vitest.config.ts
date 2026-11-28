@@ -14,6 +14,7 @@ export const ADDON_TESTS = [
   'apps/api/test/**/run-token*',
   'test/adversarial/support-triage.test.ts',
   'test/adversarial/triage-corpus.test.ts',
+  'test/adversarial/triage-eval.test.ts',
 ];
 
 // Vitest matches exclude globs against each project's root, so rewrite them per project.

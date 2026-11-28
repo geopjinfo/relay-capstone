@@ -44,7 +44,7 @@ const readPack = (name: string): unknown =>
 
 /** Forwards to whichever fake the current case set, so one worker serves every case. */
 class SwitchableModel implements AiProvider {
-  current = new FakeAiProvider({ mode: 'canned' });
+  current: AiProvider = new FakeAiProvider({ mode: 'canned' });
   complete(request: AiRequest, signal: AbortSignal): Promise<AiResponse> {
     return this.current.complete(request, signal);
   }
@@ -55,6 +55,8 @@ export interface TriageStack {
   /** Every log line the api and the worker wrote, raw. */
   readonly logs: string[];
   useModel(mode: FakeAiMode): FakeAiProvider;
+  /** Any provider, for a model the fake's modes can't express. */
+  useProvider(provider: AiProvider): void;
   stop(): Promise<void>;
 }
 
@@ -184,8 +186,12 @@ export async function startTriageStack(opts: {
       url,
       logs,
       useModel: (mode) => {
-        model.current = new FakeAiProvider(mode);
-        return model.current;
+        const fake = new FakeAiProvider(mode);
+        model.current = fake;
+        return fake;
+      },
+      useProvider: (provider) => {
+        model.current = provider;
       },
       stop: () => closeAll(cleanups),
     };
