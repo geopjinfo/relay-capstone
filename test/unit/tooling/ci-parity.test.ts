@@ -27,6 +27,13 @@ describe('ci parity', () => {
 
   it('D-176: both build before they test, so tests see a fresh build', () => {
     for (const order of [ciYmlScripts(), ciLocalScripts()])
-      expect(order.indexOf('build')).toBeLessThan(order.indexOf('test'));
+      expect(order.indexOf('build')).toBeLessThan(order.indexOf('test:coverage'));
+  });
+
+  it('D-264: both run the suite under the coverage floor, not bare', () => {
+    for (const order of [ciYmlScripts(), ciLocalScripts()]) {
+      expect(order).toContain('test:coverage');
+      expect(order).not.toContain('test');
+    }
   });
 });

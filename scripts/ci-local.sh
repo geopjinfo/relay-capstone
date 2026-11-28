@@ -39,15 +39,12 @@ else
   results+=("n/a   install: no dependencies yet")
 fi
 
-# Before scaffolding these scripts don't exist; once defined they're required.
-for s in lint typecheck build; do
+# Before scaffolding these scripts don't exist; once defined they're required. The suite
+# runs once, under the overall coverage floor, as in ci.yml (D-264).
+for s in lint typecheck build test:coverage; do
   if has_script "$s"; then run "$s" pnpm run --silent "$s"
   else results+=("n/a   $s: not defined yet (scaffolding adds it)"); fi
 done
-# The suite runs once, under the overall coverage floor, as in ci.yml (D-264).
-if has_script "test:coverage"; then run "test:coverage" pnpm run --silent test:coverage
-elif has_script "test"; then run "test" pnpm run --silent test
-else results+=("n/a   test: not defined yet (scaffolding adds it)"); fi
 
 run "req:coverage" pnpm run --silent req:coverage
 # The engine coverage floor (D-083, D-264); the include path is relative to the engine project root.
