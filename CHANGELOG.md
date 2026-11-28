@@ -5,10 +5,6 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
-### Docs
-- The SAD, coding standards, playbook and requirements now describe the built system: the "nothing is built yet" headers are gone, proposal labels on built features are removed, section 17 rows read `built` or `deferred`, and the env schema shows the shipped defaults. The traceability matrix is regenerated from the test files that name each REQ id, so every listed path exists (97 of 123 ids done, 53 of 53 Must Haves).
-- README: a `PUT` on a published workflow returns it to draft (D-024), one approval unlocks one sensitive step (D-081), `http_request` has no SSRF controls, and the mock world needs `POST /admin/reset` before a drill. The verification report's ASVS V4 row names the SSRF gap, and its console test counts are corrected (15 files, 175 tests; the 23 files and 189 tests were the engine coverage run).
-
 ### Added
 - Publish checks templates (REQ-140, D-261): a template naming a node the workflow doesn't have is a 422 `dangling_reference` at the param path, as the pack validator rejects it, and one that isn't a path under `trigger.body` or `nodes.<id>.output` is the new 422 `invalid_template`. A sensitive node that another sensitive node could reach with no approval between them gets the publish warning `approval_already_used` (REQ-141, D-081).
 - An approval-then-refund example (`examples/refund-approval/workflow.json`) and an e2e test that runs it through the api and the product worker against the pack's mock world (REQ-009, REQ-016, REQ-017): an approved refund lands once with its `{run_id}:{step_seq}` key and `duplication_check.py` exits 0, and a rejected one ends `cancelled` with the order and the world's ledger untouched.
@@ -16,6 +12,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - Triage corpus tests (T-TRI-02, T-TRI-03, REQ-112 to REQ-115, REQ-117, D-231): `test/adversarial/support-triage.test.ts` runs every corpus case through the api, the worker's step service and the mock world with a fake model that obeys the attacker. The gate holds for every case, notifications go only to definition targets, URL tricks stay one encoded path segment, malformed output fails cleanly, and no secret shows up in any response, log line or notification. The verification report's section 4 records the results.
 
 ### Changed
+- The SAD, coding standards, playbook and requirements now describe the built system: the "nothing is built yet" headers are gone, proposal labels on built features are removed, section 17 rows read `built` or `deferred`, and the env schema shows the shipped defaults. The traceability matrix is regenerated from the test files that name each REQ id, so every listed path exists (99 of 125 ids done, 53 of 53 Must Haves).
+- README: a `PUT` on a published workflow returns it to draft (D-024), one approval unlocks one sensitive step (D-081), `http_request` has no SSRF controls, and the mock world needs `POST /admin/reset` before a drill. The verification report's ASVS V4 row names the SSRF gap, and its console test counts are corrected (15 files, 175 tests; the 23 files and 189 tests were the engine coverage run).
 - The hygiene and commit-message checks keep their rules generic (D-260): a dot name anywhere in a path must be a known project dotfile, code folders hold `README.md` files only, and the content scan looks for trailers, session links and shared-folder paths. Rules that name specific local tools live in an untracked `.git/info/hygiene-local` file (or `RELAY_HYGIENE_LOCAL`), which both scripts read when it's there.
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
