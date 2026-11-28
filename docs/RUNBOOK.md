@@ -1,9 +1,9 @@
-<!-- doc: vetted 2026-11-27 -->
+<!-- doc: vetted 2026-11-28 -->
 # Relay runbook
 
 What to check and what to do when Relay misbehaves. One entry per symptom: what you see, what to check, what to do. It doubles as the recovery notes for the demo.
 
-**Status: checked against the built system.** On 2026-11-27 every command and query here was run once against core `docker compose up` at commit `2df30f0`, except the ones marked otherwise: the Prism entry (add-on not built), `pg_terminate_backend` and the disk-full and restart actions, which need the failure first. The backup and restore drill below was run end to end. Every command assumes the core compose stack.
+**Status: checked against the built system.** On 2026-11-27 every command and query here was run once against core `docker compose up` at commit `2df30f0`, except the ones marked otherwise: the Prism entry (checked separately, see there), `pg_terminate_backend` and the disk-full and restart actions, which need the failure first. The backup and restore drill below was run end to end. Every command assumes the core compose stack.
 
 ## Before you start
 
@@ -123,18 +123,24 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 
 ## Prism budget exhausted (add-on)
 
-Applies only with `AI_PROVIDER=prism` and `--profile addons`.
+Applies only with `AI_PROVIDER=prism` and `--profile addons`. Checked against the add-on's tests and a container smoke run on 2026-11-28, not a full compose stack.
 
-**You see.** `ai` steps fail at once with a permanent 4xx from the gateway, the budget-exhausted code in the step error, and no retry (a 4xx is permanent, SAD section 6).
+**You see.** `ai` steps fail at once with `model provider answered 402: monthly budget exhausted` in the step error, and no retry: a 402 is permanent (SAD section 6, [D-236](../DECISIONS.md)). A 429 `requests per minute exceeded` is the rate limit instead, and Relay retries it with backoff.
 
 **Check.**
-1. The step's `attempts`: the `x-prism-*` headers copied into `meta` show the key, alias and spend.
-2. Prism-lite's usage row for the key and month, in its own schema ([addons.md section 3](architecture/addons.md#3-prism-lite-gateway-req-120)).
-3. Held reservations that never settled: rows past `expires_at` that the sweeper hasn't released.
+1. The step's `attempts`: the last successful call's `x-prism-*` headers in `meta` show the provider and cost.
+2. The key's usage this month, in micro-dollars:
+   ```sh
+   docker compose exec postgres psql -U relay -c "SELECT k.id, k.monthly_budget_micros, u.month, u.spent_micros, u.reserved_micros FROM prism.keys k JOIN prism.usage u ON u.key_id = k.id ORDER BY u.month DESC"
+   ```
+3. Holds the sweeper should have released (overdue and still `held`):
+   ```sh
+   docker compose exec postgres psql -U relay -c "SELECT key_id, count(*), sum(hold_micros) FROM prism.reservations WHERE status = 'held' AND expires_at < now() GROUP BY key_id"
+   ```
 
 **Act.**
-- If spend reached the budget, then it's working as designed. Raise the key's monthly budget in Prism-lite's config, or switch back to `AI_PROVIDER=mock` or `direct`. Failed runs stay failed; trigger new ones.
-- If spend is low but holds are high, then reservations leaked. Check the sweeper is running; it releases holds past `expires_at`.
+- If `spent_micros` reached the budget, then it's working as designed. Raise it with `UPDATE prism.keys SET monthly_budget_micros = <micros> WHERE id = '<key>'`, or for the demo key set `PRISM_DEMO_BUDGET_MICROS` and rerun `docker compose --profile addons run --rm prism-migrate`. Or switch back to `AI_PROVIDER=mock` or `direct`. Failed runs stay failed; trigger new ones.
+- If spend is low but `reserved_micros` is high and step 3 shows rows, then holds leaked and the sweeper isn't running. Check `docker compose logs prism-lite` for `sweep failed`, and restart it; the next sweep releases them. Never edit `prism.usage` by hand: the totals must match the reservation rows.
 
 ## Runs failing
 

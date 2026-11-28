@@ -1,0 +1,312 @@
+import { describe, expect, it } from 'vitest';
+import { costMicros, holdMicros } from '../../src/domain/prices.js';
+import { chainFor } from '../../src/domain/aliases.js';
+import {
+  createGatewayService,
+  type ChatRequest,
+  type GatewayConfig,
+} from '../../src/services/gateway-service.js';
+import type { Upstream } from '../../src/services/ports.js';
+import {
+  failed,
+  fakeKeys,
+  fakeMeter,
+  KEY,
+  memoryLog,
+  ok,
+  scriptedUpstream,
+  VKEY,
+  type FakeMeter,
+} from '../support/fakes.js';
+
+const CONFIG: GatewayConfig = {
+  attemptTimeoutMs: 1_000,
+  minAttemptMs: 100,
+  defaultMaxTokens: 256,
+  holdGraceMs: 30_000,
+};
+
+function request(over: Partial<ChatRequest> = {}): ChatRequest {
+  return {
+    apiKey: KEY,
+    model: 'fast',
+    messages: [{ content: 'hello there' }],
+    maxTokens: 100,
+    body: { messages: [{ role: 'user', content: 'hello there' }], temperature: 0 },
+    deadlineMs: undefined,
+    idempotencyKey: 'run-1:3',
+    traceId: 'trace-abc',
+    otelTraceId: undefined,
+    ...over,
+  };
+}
+
+function setup(upstream: Upstream, meter: FakeMeter = fakeMeter(), clock = { t: 0 }) {
+  const log = memoryLog();
+  const warnings: string[] = [];
+  const gateway = createGatewayService(CONFIG, {
+    keys: fakeKeys(),
+    meter,
+    upstream,
+    requests: log,
+    log: { warn: (_f, msg) => warnings.push(msg) },
+    newId: () => 'res-1',
+    now: () => clock.t,
+  });
+  return { gateway, log, warnings, meter };
+}
+
+function errorCode(body: unknown): unknown {
+  if (typeof body !== 'object' || body === null || !('error' in body)) return undefined;
+  const e: unknown = body.error;
+  return typeof e === 'object' && e !== null && 'code' in e ? e.code : undefined;
+}
+
+describe('gateway: keys and limits', () => {
+  it.each([
+    ['missing', undefined],
+    ['unknown', 'pk_nobody_0123456789abcdef0123456789ab'],
+  ])('REQ-122: a %s key is a 401 and never reaches the meter', async (_name, apiKey) => {
+    const up = scriptedUpstream([]);
+    const { gateway, meter, log } = setup(up);
+    const reply = await gateway.chat(request({ apiKey }));
+    expect([reply.status, errorCode(reply.body)]).toEqual([401, 'invalid_api_key']);
+    expect(meter.admits).toHaveLength(0);
+    expect(up.calls).toHaveLength(0);
+    expect(log.rows[0]).toMatchObject({ keyId: null, status: 401, errorCode: 'invalid_api_key' });
+  });
+
+  it('REQ-122: a disabled key looks the same as an unknown one', async () => {
+    const log = memoryLog();
+    const gateway = createGatewayService(CONFIG, {
+      keys: fakeKeys({ [KEY]: { ...VKEY, enabled: false } }),
+      meter: fakeMeter(),
+      upstream: scriptedUpstream([]),
+      requests: log,
+      log: { warn: () => undefined },
+      newId: () => 'r',
+      now: () => 0,
+    });
+    const reply = await gateway.chat(request());
+    expect([reply.status, errorCode(reply.body)]).toEqual([401, 'invalid_api_key']);
+  });
+
+  it.each(['alpha-small', 'gpt-4o', 'toString'])(
+    'REQ-122: model %s is a 403, since only allowed aliases route',
+    async (model) => {
+      const { gateway, meter } = setup(scriptedUpstream([]));
+      const reply = await gateway.chat(request({ model }));
+      expect([reply.status, errorCode(reply.body)]).toEqual([403, 'model_not_allowed']);
+      expect(meter.admits).toHaveLength(0);
+    },
+  );
+
+  it('REQ-122: an alias the key does not allow is a 403', async () => {
+    const log = memoryLog();
+    const gateway = createGatewayService(CONFIG, {
+      keys: fakeKeys({ [KEY]: { ...VKEY, allowedModels: ['fast'] } }),
+      meter: fakeMeter(),
+      upstream: scriptedUpstream([]),
+      requests: log,
+      log: { warn: () => undefined },
+      newId: () => 'r',
+      now: () => 0,
+    });
+    expect((await gateway.chat(request({ model: 'smart' }))).status).toBe(403);
+  });
+
+  it('REQ-124: a rate limit is a 429 with Retry-After, and nothing is called or settled', async () => {
+    const up = scriptedUpstream([]);
+    const { gateway, meter } = setup(up, fakeMeter('rate_limited'));
+    const reply = await gateway.chat(request());
+    expect(reply.status).toBe(429);
+    expect(reply.headers['retry-after']).toBe('12');
+    expect(errorCode(reply.body)).toBe('rate_limited');
+    expect(up.calls).toHaveLength(0);
+    expect(meter.settles).toHaveLength(0);
+  });
+
+  it('REQ-123: an exhausted budget is a 402', async () => {
+    const { gateway, meter } = setup(scriptedUpstream([]), fakeMeter('budget_exhausted'));
+    const reply = await gateway.chat(request());
+    expect([reply.status, errorCode(reply.body)]).toEqual([402, 'budget_exhausted']);
+    expect(meter.settles).toHaveLength(0);
+  });
+
+  it('REQ-123: holds the chain price at max_tokens, defaulting it, for the deadline plus grace', async () => {
+    const { gateway, meter } = setup(scriptedUpstream([ok(), ok()]));
+    await gateway.chat(request({ maxTokens: undefined, deadlineMs: 5_000 }));
+    await gateway.chat(request({ maxTokens: 100 }));
+    const chain = chainFor('fast') ?? [];
+    expect(meter.admits[0]).toEqual({
+      reservationId: 'res-1',
+      holdMicros: holdMicros(chain, 4, 256),
+      holdForMs: 5_000 + 30_000,
+    });
+    // No deadline header: every target may take its full attempt timeout.
+    expect(meter.admits[1]?.holdForMs).toBe(2 * 1_000 + 30_000);
+  });
+});
+
+describe('gateway: routing', () => {
+  it('REQ-121, REQ-126: answers from the first target with the x-prism headers and the true cost', async () => {
+    const up = scriptedUpstream([ok('hi', 10, 5)]);
+    const { gateway, meter, log } = setup(up);
+    const reply = await gateway.chat(request());
+    const cost = costMicros('alpha-small', 10, 5);
+    expect(reply.status).toBe(200);
+    expect(reply.headers).toEqual({
+      'x-prism-provider': 'alpha',
+      'x-prism-fallback': 'false',
+      'x-prism-cost-usd': '0.000005',
+      'x-prism-cache': 'miss',
+    });
+    expect(up.calls[0]?.target).toEqual({ provider: 'alpha', model: 'alpha-small' });
+    // The caller's fields pass through, with max_tokens set.
+    expect(up.calls[0]?.body).toMatchObject({ temperature: 0, max_tokens: 100 });
+    expect(meter.settles).toEqual([{ reservationId: 'res-1', actualMicros: cost }]);
+    expect(log.rows[0]).toMatchObject({
+      keyId: 'k1',
+      alias: 'fast',
+      provider: 'alpha',
+      model: 'alpha-small',
+      status: 200,
+      promptTokens: 10,
+      completionTokens: 5,
+      costMicros: cost,
+      fallback: false,
+      idempotencyKey: 'run-1:3',
+      traceId: 'trace-abc',
+    });
+  });
+
+  it('REQ-121: passes the upstream body, finish_reason included, through unchanged', async () => {
+    const result = ok();
+    const { gateway } = setup(scriptedUpstream([result]));
+    const reply = await gateway.chat(request());
+    expect(reply.body).toBe(result.kind === 'ok' ? result.body : undefined);
+  });
+
+  it.each(['rate_limited', 'unavailable', 'timeout'] as const)(
+    'REQ-125: on %s it fails over to beta once, at once',
+    async (failure) => {
+      const up = scriptedUpstream([failed(failure), ok()]);
+      const { gateway, log } = setup(up);
+      const reply = await gateway.chat(request());
+      expect(reply.status).toBe(200);
+      expect(reply.headers['x-prism-provider']).toBe('beta');
+      expect(reply.headers['x-prism-fallback']).toBe('true');
+      expect(up.calls.map((c) => c.target.provider)).toEqual(['alpha', 'beta']);
+      expect(log.rows[0]).toMatchObject({ provider: 'beta', model: 'beta-small', fallback: true });
+    },
+  );
+
+  it('REQ-128: makes one pass; when every target fails it returns the last error and charges 0', async () => {
+    const up = scriptedUpstream([failed('unavailable'), failed('timeout')]);
+    const { gateway, meter, log } = setup(up);
+    const reply = await gateway.chat(request());
+    expect([reply.status, errorCode(reply.body)]).toEqual([504, 'upstream_timeout']);
+    expect(up.calls).toHaveLength(2);
+    expect(meter.settles).toEqual([{ reservationId: 'res-1', actualMicros: 0n }]);
+    expect(log.rows[0]).toMatchObject({
+      status: 504,
+      errorCode: 'upstream_timeout',
+      costMicros: 0n,
+    });
+  });
+
+  it('REQ-128: a 429 from every target is a 429, so Relay backs off', async () => {
+    const { gateway } = setup(
+      scriptedUpstream([failed('rate_limited', 429), failed('rate_limited', 429)]),
+    );
+    const reply = await gateway.chat(request());
+    expect([reply.status, errorCode(reply.body)]).toEqual([429, 'upstream_rate_limited']);
+  });
+
+  it('REQ-128: an upstream 4xx is a permanent 422 and does not fail over', async () => {
+    const up = scriptedUpstream([failed('rejected', 400), ok()]);
+    const { gateway, meter } = setup(up);
+    const reply = await gateway.chat(request());
+    expect([reply.status, errorCode(reply.body)]).toEqual([422, 'upstream_rejected']);
+    expect(up.calls).toHaveLength(1);
+    expect(meter.settles).toHaveLength(1);
+  });
+
+  it('REQ-128: bounds each attempt by what is left of the deadline', async () => {
+    const clock = { t: 0 };
+    const up = scriptedUpstream(
+      [failed('timeout'), ok()],
+      (ms) => {
+        clock.t += ms;
+      },
+      700,
+    );
+    const { gateway } = setup(up, fakeMeter(), clock);
+    const reply = await gateway.chat(request({ deadlineMs: 1_200 }));
+    expect(reply.status).toBe(200);
+    expect(up.calls.map((c) => c.timeoutMs)).toEqual([1_000, 500]);
+  });
+
+  it('REQ-128: gives each attempt whole milliseconds on a fractional clock', async () => {
+    const clock = { t: 0.25 };
+    const up = scriptedUpstream(
+      [failed('timeout'), ok()],
+      (ms) => {
+        clock.t += ms;
+      },
+      700.4,
+    );
+    const { gateway } = setup(up, fakeMeter(), clock);
+    await gateway.chat(request({ deadlineMs: 1_200 }));
+    expect(up.calls.map((c) => c.timeoutMs)).toEqual([1_000, 499]);
+  });
+
+  it('REQ-128: an attempt that cannot fit the deadline is not started', async () => {
+    const clock = { t: 0 };
+    const up = scriptedUpstream(
+      [failed('timeout'), ok()],
+      (ms) => {
+        clock.t += ms;
+      },
+      950,
+    );
+    const { gateway, meter } = setup(up, fakeMeter(), clock);
+    const reply = await gateway.chat(request({ deadlineMs: 1_000 }));
+    // 50 ms left is under the 100 ms floor, so beta is never called.
+    expect(up.calls).toHaveLength(1);
+    expect([reply.status, errorCode(reply.body)]).toEqual([504, 'upstream_timeout']);
+    expect(meter.settles).toHaveLength(1);
+  });
+
+  it('REQ-128: a deadline too short for any attempt is deadline_exceeded, with no call', async () => {
+    const up = scriptedUpstream([]);
+    const { gateway, meter } = setup(up);
+    const reply = await gateway.chat(request({ deadlineMs: 50 }));
+    expect([reply.status, errorCode(reply.body)]).toEqual([504, 'deadline_exceeded']);
+    expect(up.calls).toHaveLength(0);
+    expect(meter.settles).toEqual([{ reservationId: 'res-1', actualMicros: 0n }]);
+  });
+
+  it('REQ-128: never dedupes: the same Idempotency-Key calls upstream again', async () => {
+    const up = scriptedUpstream([ok('first'), ok('second')]);
+    const { gateway } = setup(up);
+    await gateway.chat(request());
+    await gateway.chat(request());
+    expect(up.calls).toHaveLength(2);
+  });
+
+  it('REQ-129: a late settle is logged and the answer still goes back', async () => {
+    const { gateway, warnings } = setup(scriptedUpstream([ok()]), fakeMeter('admitted', false));
+    const reply = await gateway.chat(request());
+    expect(reply.status).toBe(200);
+    expect(warnings).toEqual(['late settle: reservation already expired']);
+  });
+
+  it('REQ-129: an upstream that throws still settles the hold at 0 and rethrows', async () => {
+    const meter = fakeMeter();
+    const { gateway, log } = setup({ call: () => Promise.reject(new Error('boom')) }, meter);
+    await expect(gateway.chat(request())).rejects.toThrow('boom');
+    expect(meter.settles).toEqual([{ reservationId: 'res-1', actualMicros: 0n }]);
+    expect(log.rows[0]).toMatchObject({ status: 500, errorCode: 'internal', costMicros: 0n });
+  });
+});

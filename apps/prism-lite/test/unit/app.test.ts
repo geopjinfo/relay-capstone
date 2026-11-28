@@ -1,0 +1,72 @@
+import { pino } from 'pino';
+import { afterEach, describe, expect, it } from 'vitest';
+import { buildApp } from '../../src/app.js';
+import { createChatController } from '../../src/controllers/chat-controller.js';
+import type { GatewayService } from '../../src/services/gateway-service.js';
+
+const silent = pino({ level: 'silent' });
+const apps: { close(): Promise<unknown> }[] = [];
+afterEach(async () => {
+  await Promise.all(apps.splice(0).map((a) => a.close()));
+});
+
+function appWith(gateway: GatewayService) {
+  const app = buildApp({ logger: silent, chat: createChatController(gateway) });
+  apps.push(app);
+  return app;
+}
+
+const echo: GatewayService = {
+  chat: () =>
+    Promise.resolve({
+      status: 402,
+      headers: { 'x-test': '1' },
+      body: { error: { code: 'budget_exhausted' } },
+    }),
+};
+
+describe('http shell', () => {
+  it('REQ-121: serves POST /v1/chat/completions with the reply status, headers and body', async () => {
+    const res = await appWith(echo).inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      payload: { model: 'fast', messages: [{ role: 'user', content: 'hi' }] },
+    });
+    expect(res.statusCode).toBe(402);
+    expect(res.headers['x-test']).toBe('1');
+    expect(res.json()).toEqual({ error: { code: 'budget_exhausted' } });
+  });
+
+  it('REQ-121: bad JSON is a 400 in the same error shape', async () => {
+    const res = await appWith(echo).inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      headers: { 'content-type': 'application/json' },
+      payload: '{"model":',
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ error: { code: 'invalid_request' } });
+  });
+
+  it('REQ-121: an unknown route is a 404, and a crash is a 500 that hides its message', async () => {
+    const boom: GatewayService = { chat: () => Promise.reject(new Error('pg password in here')) };
+    const app = appWith(boom);
+    const missing = await app.inject({ method: 'GET', url: '/v1/models' });
+    expect([missing.statusCode, missing.json()]).toEqual([
+      404,
+      { error: { code: 'not_found', message: 'no such route' } },
+    ]);
+    const crash = await app.inject({
+      method: 'POST',
+      url: '/v1/chat/completions',
+      payload: { model: 'fast', messages: [{ role: 'user', content: 'hi' }] },
+    });
+    expect(crash.statusCode).toBe(500);
+    expect(crash.body).not.toContain('password');
+  });
+
+  it('REQ-127: /health answers without a key', async () => {
+    const res = await appWith(echo).inject({ method: 'GET', url: '/health' });
+    expect([res.statusCode, res.json()]).toEqual([200, { status: 'ok' }]);
+  });
+});

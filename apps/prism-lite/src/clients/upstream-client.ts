@@ -1,0 +1,113 @@
+import type { Upstream, UpstreamCall, UpstreamResult } from '../services/ports.js';
+
+export interface UpstreamClientConfig {
+  /** Base URL per provider name, each ending in /v1. */
+  readonly baseUrls: Readonly<Record<string, string>>;
+  readonly apiKey: string;
+  readonly maxResponseBytes: number;
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** The body as text, or undefined once it passes `max` bytes; it stops reading there. */
+async function readBounded(res: Response, max: number): Promise<string | undefined> {
+  if (res.body === null) return '';
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      return undefined;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+/** One OpenAI-compatible call per target, no retries: Relay owns those (REQ-128). */
+export function createUpstreamClient(config: UpstreamClientConfig): Upstream {
+  return {
+    async call(req: UpstreamCall): Promise<UpstreamResult> {
+      const base = config.baseUrls[req.target.provider];
+      if (base === undefined) {
+        return { kind: 'failed', failure: 'rejected', status: 0, message: 'unknown provider' };
+      }
+      // Built outside the try: a bad timeout is a bug to surface, not an upstream outage.
+      const signal = AbortSignal.timeout(Math.max(1, Math.floor(req.timeoutMs)));
+      let res: Response;
+      let text: string | undefined;
+      try {
+        res = await fetch(`${base}/chat/completions`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: `Bearer ${config.apiKey}`,
+          },
+          body: JSON.stringify({ ...req.body, model: req.target.model }),
+          signal,
+        });
+        // The same signal bounds the body, so a provider that stalls mid-reply still times out.
+        text = await readBounded(res, config.maxResponseBytes);
+      } catch (err) {
+        const timedOut = err instanceof Error && err.name === 'TimeoutError';
+        return {
+          kind: 'failed',
+          failure: timedOut ? 'timeout' : 'unavailable',
+          status: 0,
+          message: timedOut ? 'upstream timed out' : 'upstream unreachable',
+        };
+      }
+      if (text === undefined) {
+        return { kind: 'failed', failure: 'unavailable', status: res.status, message: 'too large' };
+      }
+      if (res.status === 429) {
+        return { kind: 'failed', failure: 'rate_limited', status: 429, message: 'rate limited' };
+      }
+      if (res.status >= 500) {
+        return {
+          kind: 'failed',
+          failure: 'unavailable',
+          status: res.status,
+          message: 'upstream error',
+        };
+      }
+      if (!res.ok) {
+        return {
+          kind: 'failed',
+          failure: 'rejected',
+          status: res.status,
+          message: 'upstream refused',
+        };
+      }
+      let body: unknown;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        return { kind: 'failed', failure: 'unavailable', status: res.status, message: 'not JSON' };
+      }
+      if (!isRecord(body)) {
+        return {
+          kind: 'failed',
+          failure: 'unavailable',
+          status: res.status,
+          message: 'not an object',
+        };
+      }
+      const usage = isRecord(body.usage) ? body.usage : {};
+      return {
+        kind: 'ok',
+        body,
+        promptTokens: num(usage.prompt_tokens),
+        completionTokens: num(usage.completion_tokens),
+      };
+    },
+  };
+}

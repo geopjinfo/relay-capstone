@@ -203,6 +203,8 @@ NL editing (diffs against an existing workflow, Stretch), streaming compile outp
 
 **Goal.** An optional OpenAI-compatible gateway that Relay's `ai` steps can call instead of a provider directly, adding virtual keys, model aliases with failover, budgets and rate limits enforced correctly under concurrency, and cost metering. It's last in D-011 and first to be cut, because it adds learning but no grade.
 
+**Built** in `apps/prism-lite` ([D-235](../../DECISIONS.md) to D-237). Location, storage, error codes and the cost of an expired hold, which this section left open, are decided there. What follows is the design with those answers filled in; the SQL George reads is `src/repositories/meter-repository.ts`. Not built: Prism-lite's own OTel spans (REQ-126's Jaeger check), and Relay doesn't send `X-Relay-Trace-Id` yet (SAD 13.1.1), so `trace_id` is empty on calls from Relay.
+
 ### Architecture
 
 ```mermaid
@@ -211,8 +213,8 @@ flowchart LR
   prism --> auth[key check, allowlist]
   auth --> limits[RPM + budget reservation<br/>atomic UPDATE ... RETURNING]
   limits --> router[alias to chain<br/>fast, smart]
-  router -->|timeout, backoff| a[mock LLM alpha :9001]
-  router -->|failover| b[mock LLM beta, port TBD]
+  router -->|timeout| a[mock LLM alpha :9001]
+  router -->|failover| b[mock LLM beta :9002]
   router -.->|optional| real[real provider]
   prism --> pg[(Postgres<br/>prism schema)]
   prism -->|x-prism-* headers| worker
@@ -223,15 +225,15 @@ flowchart LR
 | Data plane | `POST /v1/chat/completions`, non-streaming, OpenAI-compatible request and response |
 | Keys | Virtual keys hashed at rest, per-key model allowlist, RPM limit, monthly budget in USD |
 | Reservation | Before the upstream call, reserve prompt tokens plus `max_tokens` at list price with one guarded `UPDATE ... RETURNING` (SQL below), in the same transaction as the RPM upsert. Zero rows means budget exhausted. Each reservation gets a row with an expiry. After the call, a guarded settle charges the real cost from provider-reported usage and releases the rest. Money is integer micro-dollars in `bigint` everywhere; USD strings are formatted only for headers |
-| Sweeper | Every 30 s, expires reservations whose holder died (pseudo-SQL): `SELECT ... WHERE status = 'held' AND expires_at < now() FOR UPDATE SKIP LOCKED`, then releases their holds. Settle and sweeper both require `status = 'held'`, so only one of them wins, and `SKIP LOCKED` keeps two sweepers from fighting. What an expired hold costs (0, or the input cost) isn't decided |
-| Routing | Aliases `fast` and `smart` map to an ordered chain. With the pack mocks: `fast` is `alpha-small` then `beta-small`, `smart` is `alpha-large` then `beta-large`. One pass over the chain: on 429, 5xx or timeout it fails over to the next target at once, with no same-target retry and no backoff. If every target fails it returns the last error with its class. Only Relay retries (REQ-128). Each attempt's timeout is bounded by Relay's deadline header (proposal: `x-prism-timeout-ms`); an attempt that can't fit isn't started |
+| Sweeper | Every 30 s, expires reservations whose holder died (pseudo-SQL): `SELECT ... WHERE status = 'held' AND expires_at < now() FOR UPDATE SKIP LOCKED`, then releases their holds. Settle and sweeper both require `status = 'held'`, so only one of them wins, and `SKIP LOCKED` keeps two sweepers from fighting. An expired hold costs 0, because the call's outcome is unknown (D-237). One sweeper at a time, through an advisory lock |
+| Routing | Aliases `fast` and `smart` map to an ordered chain. With the pack mocks: `fast` is `alpha-small` then `beta-small`, `smart` is `alpha-large` then `beta-large`. One pass over the chain: on 429, 5xx or timeout it fails over to the next target at once, with no same-target retry and no backoff. If every target fails it returns the last error with its class. Only Relay retries (REQ-128). Each attempt's timeout is bounded by Relay's deadline header `x-prism-timeout-ms`; an attempt with under `PRISM_MIN_ATTEMPT_MS` left isn't started. A provider 4xx stops the pass: the next target would refuse it too |
 | Idempotency | Prism-lite never dedupes on `Idempotency-Key`. If Relay sends its step key, it's a correlation label for the request log only. The AI repair retry reuses `{run_id}:{step_seq}` with a different body, so a dedupe would replay the invalid answer and break D-007 |
 | Response | Passes the upstream `finish_reason` through unchanged, so Relay's trace shows a reply cut off at `length` |
 | Metering | Cost from a small local price table. Request log row per call: key, alias, provider, model, status, tokens, cost, fallback flag, latency, `trace_id` (the run's, from the `X-Relay-Trace-Id` header Relay sends) and `otel_trace_id` (from `traceparent`, when tracing is on; SAD 13.1.1) |
 | Headers | `x-prism-provider`, `x-prism-fallback`, `x-prism-cost-usd`, and `x-prism-cache: miss` on every response (the cache is cut, so every call is a miss; the Prism contract allows only `hit` or `miss`, prism-capstone `docs/API_CONTRACT.md:74`) |
-| Errors | Distinct codes for invalid key, model not allowed, rate limited, budget exhausted |
+| Errors | `{error: {code, message}}`: `invalid_api_key` 401, `budget_exhausted` 402, `model_not_allowed` 403, `rate_limited` 429 with `Retry-After`; after the pass `upstream_rejected` 422, `upstream_rate_limited` 429, `upstream_unavailable` 502, `upstream_timeout` and `deadline_exceeded` 504 (D-236) |
 
-Reservation SQL (planned). The `INSERT` and `UPDATE` are meant as written; the commented lines after them are pseudo-SQL, with `$id`, `$month`, `$deadline` and `$actual` as placeholders. `$1` is the key id from the authenticated virtual key, never from the request body, so a caller can only spend its own budget. `$2` is the hold in micro-dollars (`bigint`). The month row is created on first use:
+Reservation SQL, as designed; the built statements in `meter-repository.ts` follow it, with the reservation insert, the settle (capped at the hold with `LEAST`) and the sweeper written out (D-237). The `INSERT` and `UPDATE` are meant as written; the commented lines after them are pseudo-SQL, with `$id`, `$month`, `$deadline` and `$actual` as placeholders. `$1` is the key id from the authenticated virtual key, never from the request body, so a caller can only spend its own budget. `$2` is the hold in micro-dollars (`bigint`). The month row is created on first use:
 
 ```sql
 INSERT INTO prism_usage (key_id, month, spent_micros, reserved_micros)
@@ -264,18 +266,20 @@ Only through config: `AI_PROVIDER=prism`, `AI_BASE_URL=http://prism-lite:8090/v1
 
 ### Where it lives and stores data
 
-Location isn't decided: `apps/prism-lite` fits the existing `apps/*` workspace glob. It has its own package.json, its own Fastify server and no imports from `packages/engine`. Storage proposal: a separate `prism` schema in the same Postgres server with its own role and its own migrations, so Relay's tables and migrations are untouched. A separate database is the alternative. Tables, planned: `prism_keys` (`id`, `key_hash`, `enabled`, `allowed_models`, `rpm_limit`, `monthly_budget_micros`), `prism_usage` (primary key `(key_id, month)`: `spent_micros`, `reserved_micros`), `prism_reservations` (`id`, `key_id`, `month`, `hold_micros`, `status`, `expires_at`), `prism_rate` (per key per minute), `prism_requests` (the log). All money columns are `bigint` micro-dollars. Seed keys and the price table are local config; the Prism pack's data files aren't in this repo.
+It lives in `apps/prism-lite`, in the existing `apps/*` workspace glob (D-235). It has its own package.json, its own Fastify server and no imports from `packages/engine`. Storage: a separate `prism` schema in the same Postgres server with its own migrations, tracked in `prism.pgmigrations`, so Relay's tables and migrations are untouched. It shares Relay's role for now; its own role is the next step. Tables (`prism.` prefix rather than `prism_`): `prism_keys` (`id`, `key_hash`, `enabled`, `allowed_models`, `rpm_limit`, `monthly_budget_micros`), `prism_usage` (primary key `(key_id, month)`: `spent_micros`, `reserved_micros`), `prism_reservations` (`id`, `key_id`, `month`, `hold_micros`, `status`, `expires_at`), `prism_rate` (per key per minute), `prism_requests` (the log). All money columns are `bigint` micro-dollars. Seed keys and the price table are local config; the Prism pack's data files aren't in this repo.
 
 ### Config and compose
 
-`--profile addons` adds `prism-lite` (8090) and a second mock provider (`mock_provider.py --name beta`, port not assigned yet; 9002 is the script's own example). Off by default: core compose doesn't start it, and `AI_PROVIDER` defaults to `mock`. Env for the service itself (database URL, upstream URLs, timeouts) isn't defined yet; it joins the env schema in SAD section 13 when Prism-lite is built.
+`--profile addons` adds `mock-llm-beta` (`mock_provider.py --name beta` on 9002), `prism-migrate` (one-shot, after Relay's `migrate`; it seeds the `demo` key from `PRISM_DEMO_KEY`) and `prism-lite` (8090). Off by default: core compose doesn't start it, and `AI_PROVIDER` defaults to `mock`. Its env is the Prism-lite table in SAD section 13. To point the worker at it, set `AI_BASE_URL=http://prism-lite:8090/v1`, `AI_MODEL=fast` and `AI_API_KEY` to the demo key in a compose override, the way DEMO.md does for a real model.
 
 ### Tests
 
 - Unit: cost computation, alias resolution, error classification, header building.
 - Integration on Testcontainers: the sweeper expires a held reservation past `expires_at` and a late settle on it changes nothing (REQ-129). The reservation statement under 50 parallel requests never over-admits (spent plus reserved never exceeds the budget, admitted count matches), and RPM holds under the same load. Parallel load from `Promise.all` over undici; autocannon is a candidate only if we want latency numbers.
 - Failover: set `alpha` to `{"mode": "down"}` through its `/admin/config`, confirm `beta` answers and `x-prism-fallback: true` reaches the Relay trace.
-- One Jaeger trace from the Relay step through Prism to the upstream, when OTel is on.
+- One Jaeger trace from the Relay step through Prism to the upstream, when OTel is on. Not built: Prism-lite has no tracing yet.
+
+Built (`apps/prism-lite/test`): unit tests for prices, aliases, errors, config, the gateway service with fakes (failover per failure class, one pass, deadline bounds, settle on every path), the controller, the HTTP shell, the upstream client against a local server and the sweeper timer. Integration tests on Testcontainers for the reservation, rate and sweeper SQL under 50 parallel calls and settle-versus-sweep races; the gateway over HTTP against two `mock_provider.py` processes; and Relay's own `OpenAiCompatibleProvider` through Prism-lite, which checks the `x-prism-*` meta and that Relay classifies each Prism error as D-236 says.
 
 ### Cut from the Prism brief
 

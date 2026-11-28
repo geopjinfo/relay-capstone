@@ -1,0 +1,81 @@
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { buildApp } from './app.js';
+import { createUpstreamClient } from './clients/upstream-client.js';
+import { ConfigError, loadPrismConfig, type PrismConfig } from './config.js';
+import { createChatController } from './controllers/chat-controller.js';
+import { createLogger } from './logger.js';
+import { createKeyRepository } from './repositories/key-repository.js';
+import { createMeterRepository } from './repositories/meter-repository.js';
+import { createRequestRepository } from './repositories/request-repository.js';
+import { createGatewayService } from './services/gateway-service.js';
+import { startSweeper } from './services/sweep-service.js';
+
+// Expired holds released per sweep statement; a full batch sweeps again at once.
+const SWEEP_BATCH = 500;
+
+// Composition root: config -> data sources -> services -> routes.
+function configOrExit(): PrismConfig {
+  try {
+    return loadPrismConfig();
+  } catch (err) {
+    if (!(err instanceof ConfigError)) throw err;
+    process.stderr.write(`${err.message}\n`);
+    process.exit(1);
+  }
+}
+
+const config = configOrExit();
+const logger = createLogger(config.logLevel);
+const pool = new pg.Pool({ connectionString: config.databaseUrl });
+pool.on('error', (err) => {
+  logger.warn({ err }, 'idle database client lost');
+});
+const meter = createMeterRepository(pool);
+const gateway = createGatewayService(config.gateway, {
+  keys: createKeyRepository(pool),
+  meter,
+  upstream: createUpstreamClient(config.upstream),
+  requests: createRequestRepository(pool),
+  log: logger,
+  newId: randomUUID,
+  now: () => performance.now(),
+});
+const app = buildApp({ logger, chat: createChatController(gateway) });
+const sweeper = startSweeper({
+  sweep: (limit) => meter.sweep(limit),
+  everyMs: config.sweepMs,
+  batch: SWEEP_BATCH,
+  log: logger,
+});
+
+let draining = false;
+async function shutdown(signal: string): Promise<void> {
+  if (draining) {
+    logger.warn({ signal }, 'second signal during drain, exiting now');
+    process.exit(1);
+  }
+  draining = true;
+  logger.info({ signal, drain_ms: config.http.drainMs }, 'draining');
+  const deadline = setTimeout(() => {
+    logger.error('drain deadline passed, exiting');
+    process.exit(1);
+  }, config.http.drainMs);
+  deadline.unref();
+  try {
+    // In-flight calls settle their holds before the pool closes; any left are swept later.
+    await app.close();
+    await sweeper.stop();
+    await pool.end();
+  } catch (err) {
+    logger.error({ err }, 'shutdown failed');
+    process.exit(1);
+  }
+  logger.info('stopped');
+  process.exit(0);
+}
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.on(signal, (s) => void shutdown(s));
+}
+
+await app.listen({ host: config.http.host, port: config.http.port });

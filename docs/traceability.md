@@ -52,9 +52,9 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 | Platform | 3 | 16 | 0 | 0 | 19 | 17 | 0 | 2 |
 | Add-on: NL compiler | 0 | 1 | 0 | 3 | 4 | 4 | 0 | 0 |
 | Add-on: triage | 0 | 0 | 0 | 8 | 8 | 8 | 0 | 0 |
-| Add-on: Prism-lite | 0 | 0 | 0 | 10 | 10 | 0 | 0 | 10 |
+| Add-on: Prism-lite | 0 | 0 | 0 | 10 | 10 | 10 | 0 | 0 |
 | Add-on: MCP server | 0 | 0 | 0 | 7 | 7 | 0 | 0 | 7 |
-| **Total** | **53** | **44** | **1** | **28** | **126** | **105** | **0** | **21** |
+| **Total** | **53** | **44** | **1** | **28** | **126** | **115** | **0** | **11** |
 
 ## 3. Matrix
 
@@ -166,16 +166,16 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 | REQ-115 | Malformed model output on the corpus | A | Add-on: triage | PS §5, addons.md §1 | addons.md §1 tests | test/adversarial | adversarial | test/adversarial/support-triage.test.ts | none | done |
 | REQ-116 | Real-model triage eval | A | Add-on: triage | addons.md §1 | addons.md §1 architecture | examples/support-triage eval, run-eval (D-234) | adversarial, eval | test/adversarial/triage-eval.test.ts | pnpm eval:triage (E-011, real model pending); verification report | done |
 | REQ-117 | Triage corpus expectations about the seed | A | Add-on: triage | PS §7, EG §3, addons.md §1 | addons.md §1 corpus expectations | examples/support-triage, test/adversarial | adversarial | test/adversarial/support-triage.test.ts | EG §3 injection payloads | done |
-| REQ-120 | Prism-lite gateway | A | Add-on: Prism-lite | D-011 | addons.md §3; SAD 14 | apps/prism-lite (location not decided) | unit, int | none yet | none | not built |
-| REQ-121 | OpenAI-compatible gateway endpoint | A | Add-on: Prism-lite | D-010, addons.md §3 | addons.md §3 architecture, plugs into Relay | apps/prism-lite routes (proposed); Relay side none (config only) | int | none yet | none | not built |
-| REQ-122 | Virtual keys | A | Add-on: Prism-lite | addons.md §3 | addons.md §3 architecture | apps/prism-lite services, repositories (proposed) | unit, int | none yet | none | not built |
-| REQ-123 | Budget reservation never over-admits | A | Add-on: Prism-lite | addons.md §3 | addons.md §3 reservation SQL | apps/prism-lite repositories (proposed) | int | none yet | none | not built |
-| REQ-124 | Rate limit holds under concurrency | A | Add-on: Prism-lite | addons.md §3 | addons.md §3 architecture | apps/prism-lite repositories (proposed) | int | none yet | none | not built |
-| REQ-125 | Alias routing and failover | A | Add-on: Prism-lite | addons.md §3 | addons.md §3 routing, tests | apps/prism-lite domain/aliases, clients/upstream-provider-client (proposed) | unit, int | none yet | failover with alpha mode down | not built |
-| REQ-126 | Cost metering and request log | A | Add-on: Prism-lite | addons.md §3 | addons.md §3 metering, tests | apps/prism-lite domain/cost (proposed) | unit, drill | none yet | Jaeger trace by hand with OTel on | not built |
-| REQ-127 | Prism-lite isolated and off by default | A | Add-on: Prism-lite | D-001, D-011, addons.md §3 | addons.md §3 config and compose; storage is a proposal | apps/prism-lite (proposed), compose | lint | none yet | core compose starts without it | not built |
-| REQ-128 | Prism-lite makes one pass and never dedupes | A | Add-on: Prism-lite | D-007, addons.md §3 | addons.md §3 routing, idempotency | apps/prism-lite domain/aliases, clients/upstream-provider-client (proposed) | unit, int | none yet | none | not built |
-| REQ-129 | Prism-lite reservations in micro-dollars with a sweeper | A | Add-on: Prism-lite | addons.md §3 | addons.md §3 reservation, sweeper | apps/prism-lite repositories (proposed) | int | none yet | none | not built |
+| REQ-120 | Prism-lite gateway | A | Add-on: Prism-lite | D-011 | addons.md §3; SAD 14; D-235 | apps/prism-lite | unit, int | apps/prism-lite/test/integration/gateway-http.int.test.ts | `--profile addons` container smoke (D-235) | done |
+| REQ-121 | OpenAI-compatible gateway endpoint | A | Add-on: Prism-lite | D-010, addons.md §3 | addons.md §3 architecture, plugs into Relay | apps/prism-lite routes/chat-routes, controllers/chat-controller, app; Relay side none (config only) | unit, int | apps/prism-lite/test/unit/chat-controller.test.ts, apps/prism-lite/test/unit/app.test.ts, apps/prism-lite/test/unit/gateway-service.test.ts, apps/prism-lite/test/integration/gateway-http.int.test.ts, apps/prism-lite/test/integration/relay-client.int.test.ts | none | done |
+| REQ-122 | Virtual keys | A | Add-on: Prism-lite | addons.md §3, D-236 | addons.md §3 architecture | apps/prism-lite domain/keys, domain/errors, services/gateway-service, repositories/key-repository | unit, int | apps/prism-lite/test/unit/domain.test.ts, apps/prism-lite/test/unit/gateway-service.test.ts, apps/prism-lite/test/integration/migrate.int.test.ts, apps/prism-lite/test/integration/relay-client.int.test.ts | none | done |
+| REQ-123 | Budget reservation never over-admits | A | Add-on: Prism-lite | addons.md §3, D-237 | addons.md §3 reservation SQL | apps/prism-lite repositories/meter-repository | int | apps/prism-lite/test/integration/meter.int.test.ts, apps/prism-lite/test/integration/gateway-http.int.test.ts | SQL ledger for George | done |
+| REQ-124 | Rate limit holds under concurrency | A | Add-on: Prism-lite | addons.md §3, D-237 | addons.md §3 architecture | apps/prism-lite repositories/meter-repository | int | apps/prism-lite/test/integration/meter.int.test.ts, apps/prism-lite/test/integration/gateway-http.int.test.ts | none | done |
+| REQ-125 | Alias routing and failover | A | Add-on: Prism-lite | addons.md §3 | addons.md §3 routing, tests | apps/prism-lite domain/aliases, services/gateway-service, clients/upstream-client | unit, int | apps/prism-lite/test/unit/domain.test.ts, apps/prism-lite/test/unit/gateway-service.test.ts, apps/prism-lite/test/unit/upstream-client.test.ts, apps/prism-lite/test/integration/gateway-http.int.test.ts, apps/prism-lite/test/integration/relay-client.int.test.ts | failover with alpha mode down | done |
+| REQ-126 | Cost metering and request log | A | Add-on: Prism-lite | addons.md §3 | addons.md §3 metering, tests | apps/prism-lite domain/prices, repositories/request-repository | unit, int | apps/prism-lite/test/unit/domain.test.ts, apps/prism-lite/test/unit/gateway-service.test.ts, apps/prism-lite/test/unit/chat-controller.test.ts, apps/prism-lite/test/integration/gateway-http.int.test.ts | Jaeger trace not built: Prism-lite has no spans, and Relay doesn't send `X-Relay-Trace-Id` yet | done |
+| REQ-127 | Prism-lite isolated and off by default | A | Add-on: Prism-lite | D-001, D-011, D-235, addons.md §3 | addons.md §3 config and compose | apps/prism-lite config, migrate; compose `--profile addons`; lint import rule | unit, int, lint | apps/prism-lite/test/unit/config.test.ts, apps/prism-lite/test/unit/packaging.test.ts, apps/prism-lite/test/unit/app.test.ts, apps/prism-lite/test/integration/migrate.int.test.ts | core compose starts without it | done |
+| REQ-128 | Prism-lite makes one pass and never dedupes | A | Add-on: Prism-lite | D-007, addons.md §3 | addons.md §3 routing, idempotency | apps/prism-lite services/gateway-service, clients/upstream-client | unit, int | apps/prism-lite/test/unit/gateway-service.test.ts, apps/prism-lite/test/unit/upstream-client.test.ts, apps/prism-lite/test/unit/chat-controller.test.ts, apps/prism-lite/test/integration/gateway-http.int.test.ts, apps/prism-lite/test/integration/relay-client.int.test.ts | none | done |
+| REQ-129 | Prism-lite reservations in micro-dollars with a sweeper | A | Add-on: Prism-lite | addons.md §3, D-237 | addons.md §3 reservation, sweeper | apps/prism-lite repositories/meter-repository, services/sweep-service | unit, int | apps/prism-lite/test/integration/meter.int.test.ts, apps/prism-lite/test/unit/sweep-service.test.ts, apps/prism-lite/test/unit/gateway-service.test.ts, apps/prism-lite/test/unit/domain.test.ts | SQL ledger for George | done |
 | REQ-130 | Relay MCP server | A | Add-on: MCP server | D-043 | addons.md §4; SAD 14 | apps/mcp-server | unit, int | none yet | none | not built |
 | REQ-131 | MCP tools map to the public API | A | Add-on: MCP server | D-043, addons.md §4 | addons.md §4 tools | apps/mcp-server tools, api client | unit, int | none yet | none | not built |
 | REQ-132 | No approval decisions over MCP | A | Add-on: MCP server | D-006, D-043, addons.md §4 | addons.md §4 approvals stay human | apps/mcp-server api client | unit, int | none yet | none | not built |
@@ -313,7 +313,7 @@ None of these block planning. They block a REQ from reaching done, and a row mov
 | Console router | REQ-028 to REQ-033 |
 | Console e2e | REQ-023, REQ-033 (whether `test/e2e/console-flow.test.ts` renders the app in a DOM env or drives a browser) |
 | List pagination for `GET /runs` | REQ-030, REQ-044, REQ-077 |
-| NL compiler location, Prism-lite location and storage | REQ-101, REQ-105 to REQ-107, REQ-121 to REQ-129 |
+| NL compiler location, Prism-lite location and storage (decided: D-232, D-235) | REQ-101, REQ-105 to REQ-107, REQ-121 to REQ-129 |
 | Transaction rule wording (one fenced transaction per checkpoint) | REQ-008, REQ-051 |
 | Step-cap counting (one per `step_seq`) | REQ-019, REQ-057 |
 | Lease numbers (5 s heartbeat, 20 s TTL, database clock) | REQ-007, REQ-063 |
@@ -322,7 +322,7 @@ None of these block planning. They block a REQ from reaching done, and a row mov
 | Metric names | REQ-027, REQ-061 |
 | AI deadline header | REQ-064, REQ-128 |
 | Templated values in URL segments (encode, reject or pass through) | REQ-010, REQ-117 |
-| Prism-lite expired reservations (release or charge input) | REQ-129 |
+| Prism-lite expired reservations (decided: released, charged 0, D-237) | REQ-129 |
 | Transaction isolation (READ COMMITTED) | REQ-051, REQ-065 |
 | Server and database timeouts | REQ-065, REQ-069, REQ-074 |
 | Client-side database timeouts | REQ-069, REQ-074 |
