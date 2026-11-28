@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-27 -->
+<!-- doc: vetted 2026-11-28 -->
 # Relay verification report
 
 Results of the pack's verification, in the order [EVALUATION_GUIDE.md](../pack/docs/EVALUATION_GUIDE.md) "What to Include in Your Verification Report" lists them. The REQs each part proves are in [traceability.md section 4](traceability.md#4-reverse-map-what-gets-graded-or-checked-and-which-reqs-it-proves).
@@ -26,9 +26,9 @@ On `2919800`, the head of `fix/gate-nits`, 2026-11-27. The commits after it on t
 
 | Check | Result |
 |---|---|
-| `pnpm ci:local` | Passed on `738969c` (main before the gate branch): 114 files, 978 tests; console 23 files, 189 tests; engine coverage 97.45% lines, 94.11% branches. Its `req:coverage` found REQ-055 with no test; the gate branch adds one |
+| `pnpm ci:local` | Passed on `738969c` (main before the gate branch): 114 files, 978 tests; console 15 files, 175 tests (inside the 978); the engine coverage run, 23 files and 189 tests, is separate; engine coverage 97.45% lines, 94.11% branches. Its `req:coverage` found REQ-055 with no test; the gate branch adds one |
 | `pnpm test:graded` | On `53adb0d`, with the REQ-055 drill: 114 files, 978 tests passed |
-| `pnpm ci:local` on the gate branch | Passed on `596950a`, every step: 114 files, 978 tests; console 23 files, 189 tests; engine coverage 97.45% lines, 94.11% branches; `req:coverage` 53 of 53 Must Haves. The one commit after it changes two sentences of docs |
+| `pnpm ci:local` on the gate branch | Passed on `596950a`, every step: 114 files, 978 tests; console 15 files, 175 tests (inside the 978); the engine coverage run, 23 files and 189 tests, is separate; engine coverage 97.45% lines, 94.11% branches; `req:coverage` 53 of 53 Must Haves. The one commit after it changes two sentences of docs |
 | Smoke test | 28 passed, 0 warnings, 0 failed; `duplication_check.py` 3 executed, exit 0 |
 | Live kill during the delay | Worker down 4.2 s; `resume_at` unchanged, the delay finished 134 ms after it; `succeeded` 20.0 s after the kill, `reclaim_count` 0; 3 executed, 0 replays, exit 0 |
 | Live kill with the shipment call in flight | Reclaimed 18.9 s after the kill (REQ-063 bound 25 s); `succeeded`, `reclaim_count` 1; 4 entries, 3 executed, 1 replay absorbed, exit 0 |
@@ -334,6 +334,7 @@ The README's list at the gate:
 - Schedule triggers are accepted at publish but never fire.
 - A run that fails after a side effect doesn't undo it: there's no compensation node in the catalog. A sent email stays sent.
 - Templated values that land in a URL are percent-encoded (D-059). A templated `order_action.order_id` always is, so `ord_1/../admin` stays one path segment, and a templated value of `.` or `..` fails the step. In an `http_request.url`, a value placed after the host is encoded, while a value that builds the scheme, userinfo, host or port, or that starts right where the host ends, is sent as is: template the whole base URL only from a source you trust. A literal `order_id` in the definition is sent as written.
+- `http_request` has no SSRF controls: a definition can call any host the worker can reach, private addresses included. Only the platform token can publish one.
 - `http_request` fails the step on any non-2xx, so a workflow can't branch on the status, and a resolved URL that isn't `http` or `https` fails with `invalid_url`.
 - The add-ons (support-triage injection corpus, NL workflow compiler, Prism-lite) aren't built yet; they come after the `v1.0-graded` gate (D-011).
 
@@ -346,7 +347,7 @@ The table SAD [13.1.7](architecture/SAD.md#1317-security-practices) asks for at 
 | V1 Encoding and sanitization | Met | Templates are path lookups only, no expression eval (D-008, REQ-062). SQL goes through Kysely: every value interpolated into its `sql` template, payload-derived ones included, is a bound parameter, and `packages/db` has no `sql.raw` or `sql.lit`. Templated URL values are percent-encoded (D-059). The console renders text through React, never as HTML or markdown | None |
 | V2 Validation and business logic | Met | Zod `.strict()` on every request body we own; the definition goes through publish validation (REQ-003). The approval gate is a database check that model output can't satisfy (D-006, REQ-018), and every run is bounded by its step cap and the engine ceiling (REQ-019, D-082) | No rate limit on `/hooks` (SAD 17, proposed) |
 | V3 Web frontend security | Met | `/console/` sends `default-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'`; every response sends `nosniff` and `no-referrer` (REQ-083). No inline script, no third-party origin | None |
-| V4 API and web service | Met | 1 MiB body limit, 15 s request timeout, `GET /runs` `limit` at most 200 (REQ-077). Error bodies carry a code and a message, never a stack or the input. OpenAPI at `/docs` lists every route (REQ-047) | None |
+| V4 API and web service | Met | 1 MiB body limit, 15 s request timeout, `GET /runs` `limit` at most 200 (REQ-077). Error bodies carry a code and a message, never a stack or the input. OpenAPI at `/docs` lists every route (REQ-047) | `http_request` has no SSRF deny list: whoever holds the platform token can point a definition at any host, private ranges included. Fine for the local single-token demo; the address-range allowlist designed in SAD 17 comes before any hosted deploy |
 | V5 File handling | n/a | Relay accepts no files | |
 | V6 Authentication | Met, with one stated exception | One Bearer token on platform routes and `X-Relay-Secret` on webhooks, both compared with sha256 plus `timingSafeEqual` (`apps/api/src/lib/secret-compare.ts`). Outside development the token must be at least 43 characters and not `change-me` (REQ-079) | No lockout after failed attempts. A 32-byte random token is out of reach of guessing, so the control is token strength, not a counter |
 | V7 Session management | n/a | No server sessions. The console keeps the token in `sessionStorage`, so it's gone when the tab closes | |
