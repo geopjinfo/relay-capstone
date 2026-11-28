@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- DEMO.md setup shows how to run the real-model scenes through OpenRouter with the existing `direct` provider: base URL, dated `vendor/model` id and key, no code change. The runs still wait for a pinned model and key.
 - README console section with five screenshots of the console on the seeds (`docs/images/console-*.png`, resized to 1280 px and palette-compressed, about 360 KB together).
 - Publish checks templates (REQ-140, D-261): a template naming a node the workflow doesn't have is a 422 `dangling_reference` at the param path, as the pack validator rejects it, and one that isn't a path under `trigger.body` or `nodes.<id>.output` is the new 422 `invalid_template`. A sensitive node that another sensitive node could reach with no approval between them gets the publish warning `approval_already_used` (REQ-141, D-081).
 - An approval-then-refund example (`examples/refund-approval/workflow.json`) and an e2e test that runs it through the api and the product worker against the pack's mock world (REQ-009, REQ-016, REQ-017): an approved refund lands once with its `{run_id}:{step_seq}` key and `duplication_check.py` exits 0, and a rejected one ends `cancelled` with the order and the world's ledger untouched.
