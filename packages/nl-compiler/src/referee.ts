@@ -15,6 +15,7 @@ export type CompileIssueCode =
   | 'invented_node_type'
   | 'approval_required'
   | 'secret_copied'
+  | 'redaction_placeholder'
   // Publish validation's own codes pass through with this prefix, e.g. publish:dangling_reference.
   | `publish:${string}`;
 
@@ -69,22 +70,37 @@ export function parseAnswer(text: string): unknown {
   }
 }
 
-// Strings that look like a credential: a known prefix, a bearer token, or a long mixed run.
+// Strings that look like a credential. Captured values must hold a digit, so words such as
+// "authorization" in "a Bearer authorization header" or "required" in "a token is required"
+// never count.
 const SECRET_PATTERNS = [
   /\bAKIA[0-9A-Z]{16}\b/g,
   /\b(?:whsec|sk|pk|rk|ghp|gho|github_pat|xox[abpr])[-_][A-Za-z0-9_-]{6,}/gi,
   /\bBearer\s+([A-Za-z0-9._~+/=-]{8,})/gi,
+  // A labelled value: "secret wJal...", "api_key=hunter2", "password: s3cret!".
+  /\b(?:secret|token|password|passwd|pwd|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret)\b\s*(?:is\s+|[:=]\s*)?["']?([^\s"',;]{6,})/gi,
+  // A long letter-and-digit run, the shape of most generated keys.
   /\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{24,}\b/g,
+  // Base64 with / + =, as in an AWS secret key: needs upper, lower and a digit, so URL paths pass.
+  /(?=[A-Za-z0-9+/=]*\d)(?=[A-Za-z0-9+/=]*[a-z])(?=[A-Za-z0-9+/=]*[A-Z])[A-Za-z0-9+/=]{30,}/g,
 ];
 
 /** Secret-looking substrings of the description, so the referee can refuse any echo of them. */
 export function secretsIn(description: string): string[] {
   const found = new Set<string>();
   for (const re of SECRET_PATTERNS) {
-    for (const m of description.matchAll(re)) found.add(m[1] ?? m[0]);
+    for (const m of description.matchAll(re)) {
+      // Sentence punctuation after a value is prose, not key: "api_key=abc123." holds abc123.
+      const value = (m[1] ?? m[0]).replace(/[.,;:!?)\]}]+$/, '');
+      if (value.length >= 6 && /\d/.test(value)) found.add(value);
+    }
   }
   return [...found];
 }
+
+// The api's redaction placeholder (SAD section 11). A draft that holds it would be refused by the
+// create path, so it goes back to the model like any other rule.
+const REDACTION_PLACEHOLDER = '[Redacted]';
 
 function collectTypes(v: unknown, out: string[]): void {
   if (Array.isArray(v)) {
@@ -219,9 +235,8 @@ export function judge(
   const raw = parseAnswer(answer);
   if (!isRecord(raw))
     return fail('invalid_json', '', 'answer with one JSON object and nothing else');
-  const types: string[] = [];
-  collectTypes(raw.kind === 'workflow' ? raw.workflow : raw, types);
-  const leaked = ctx.secrets.filter((s) => JSON.stringify(raw).includes(s));
+  const text = JSON.stringify(raw);
+  const leaked = ctx.secrets.filter((s) => text.includes(s));
   if (leaked.length > 0) {
     return fail(
       'secret_copied',
@@ -229,10 +244,18 @@ export function judge(
       'the answer copies a credential from the description; never put credentials in a workflow',
     );
   }
-  if (raw.kind === 'refusal') {
-    const invented = types.filter(
-      (t) => !isNodeType(t) && t !== 'webhook' && t !== 'schedule' && t !== 'manual',
+  if (text.includes(REDACTION_PLACEHOLDER)) {
+    return fail(
+      'redaction_placeholder',
+      '',
+      `the answer contains ${REDACTION_PLACEHOLDER}; use a template from the payload instead`,
     );
+  }
+  if (raw.kind === 'refusal') {
+    const types: string[] = [];
+    collectTypes(raw, types);
+    const triggers: readonly string[] = ctx.catalog.triggerTypes;
+    const invented = types.filter((t) => !isNodeType(t) && !triggers.includes(t));
     if (invented.length > 0) {
       return fail(
         'invented_node_type',

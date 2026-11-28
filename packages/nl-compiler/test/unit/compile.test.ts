@@ -163,6 +163,43 @@ describe('the server owns identity and secrets (REQ-105)', () => {
     if (result.kind !== 'workflow') throw new Error('expected a workflow');
     expect(result.definition.trigger).toEqual({ type: 'schedule', cron: '0 8 * * *' });
   });
+
+  it('REQ-105: finds labelled, AWS and base64 secrets, and not plain words or URL paths', () => {
+    // Built in pieces so the repo's own secret scan doesn't flag the AWS documentation examples.
+    const keyId = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
+    const aws = ['wJalrXUtnFEMI', 'K7MDENG', 'bPxRfiCYEXAMPLEKEY'].join('/');
+    expect(secretsIn(`Use ${keyId} with secret ${aws} and api_key=hunter2hunter2.`)).toEqual(
+      expect.arrayContaining([keyId, aws, 'hunter2hunter2']),
+    );
+    expect(
+      secretsIn(
+        'Send a Bearer authorization header to https://api.example.com/v1/orders/recent and post the token to #support.',
+      ),
+    ).toEqual([]);
+  });
+
+  it('REQ-105: a draft holding the redaction placeholder goes back for repair', async () => {
+    const redacted = {
+      ...ORDER_FLOW,
+      entry: 'call',
+      nodes: [
+        {
+          id: 'call',
+          type: 'http_request',
+          params: {
+            method: 'GET',
+            url: 'https://api.example.com/orders',
+            headers: { authorization: '[Redacted]' },
+          },
+          next: null,
+        },
+      ],
+    };
+    const ai = new ScriptedAi([answer(redacted), answer(ORDER_FLOW)]);
+    const result = await compile(DESCRIPTION, deps(ai));
+    expect(result).toMatchObject({ kind: 'workflow', attempts: 2 });
+    expect(ai.calls[1]?.messages[3]?.content).toContain('redaction_placeholder');
+  });
 });
 
 describe('graph checks the eval scores on (REQ-101)', () => {

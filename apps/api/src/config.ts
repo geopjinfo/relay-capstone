@@ -27,8 +27,8 @@ export const API_ENV_SCHEMA = z
     API_DRAIN_MS: int().default(8_000),
     RELAY_DEMO_TOKEN: z.string().min(1),
     NL_COMPILER_ENABLED: bool.default(false),
-    // The compiler's model, the same variables as the worker's; read only when the flag is on, so
-    // the api starts without AI_API_KEY by default (REQ-107).
+    // The compiler's model, the same variables as the worker's. Always parsed, but required and
+    // used only when the flag is on, so the api starts without AI_API_KEY by default (REQ-107).
     AI_BASE_URL: z.url().default('http://localhost:9001/v1'),
     AI_MODEL: z.string().min(1).optional(),
     AI_API_KEY: z.string().min(1).optional(),
