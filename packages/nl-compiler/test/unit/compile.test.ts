@@ -178,6 +178,17 @@ describe('the server owns identity and secrets (REQ-105)', () => {
     ).toEqual([]);
   });
 
+  it('REQ-105: a vendor prefix or an explicit label counts without a digit; prose and camelCase URLs do not', () => {
+    expect(
+      secretsIn('Verify with whsec_liveSigningKeyAbc and password: correcthorsebatterystaple.'),
+    ).toEqual(expect.arrayContaining(['whsec_liveSigningKeyAbc', 'correcthorsebatterystaple']));
+    expect(
+      secretsIn(
+        'Call https://api.example.com/v1/customers/getOrderStatusById2024 on each webhook once the token received is checked.',
+      ),
+    ).toEqual([]);
+  });
+
   it('REQ-105: a draft holding the redaction placeholder goes back for repair', async () => {
     const redacted = {
       ...ORDER_FLOW,
@@ -199,6 +210,10 @@ describe('the server owns identity and secrets (REQ-105)', () => {
     const result = await compile(DESCRIPTION, deps(ai));
     expect(result).toMatchObject({ kind: 'workflow', attempts: 2 });
     expect(ai.calls[1]?.messages[3]?.content).toContain('redaction_placeholder');
+    // A refusal may quote the placeholder; nothing is stored from it.
+    const quoted = refusal({ reason: 'Values shown as [Redacted] cannot be read back.' });
+    const r = await compile('Copy the stored secret.', deps(new ScriptedAi([quoted])));
+    expect(r).toMatchObject({ kind: 'refusal', attempts: 1 });
   });
 });
 
