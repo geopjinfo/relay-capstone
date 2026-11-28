@@ -45,12 +45,12 @@ Single source for stack, commands, paths and owners. Other docs link here instea
 - Copied unchanged into `pack/data` and `pack/scripts`. Never edit; re-copy on upgrade.
 
 ## Commands
-`package.json` defines only the scripts marked "yes" today. The rest land with the workspace scaffolding.
+`package.json` defines every script marked "yes". Rows marked "deferred" are designed and not built.
 
 | Purpose | Command | Works today |
 |---|---|---|
 | Setup | `docker compose up -d --build --wait` (the one-shot `migrate` service applies migrations and seeds, D-214); `pnpm install --frozen-lockfile` for host runs | yes |
-| Dev | `pnpm dev` | planned |
+| Dev | `pnpm --filter @relay/api dev`, `pnpm --filter @relay/worker dev` (tsx watch on source), `pnpm --filter @relay/console dev` (Vite); there's no root `pnpm dev` | yes, one per app |
 | Test (all) | `pnpm test` | yes |
 | Unit / integration / e2e | `pnpm test:unit`, `pnpm test:int`, `pnpm test:e2e` | yes |
 | Graded suite (no add-on tests) | `pnpm test:graded` | yes |
@@ -64,7 +64,8 @@ Single source for stack, commands, paths and owners. Other docs link here instea
 | Mock world, mock LLM | `pnpm mock:world`, `pnpm mock:llm` | yes |
 | Migrate, seed a host database | `pnpm db:migrate`, `pnpm db:seed` | yes |
 | Backup and restore | `pg_dump` and `pg_restore` through `docker compose exec` ([RUNBOOK.md](docs/RUNBOOK.md#backup-and-restore)) | yes, by hand |
-| Purge, load test | `pnpm db:purge`, `node scripts/load.mjs` (names proposed, SAD sections 2, 7 and 13.1) | planned |
+| Load test | `pnpm load --scenario <1-4>` (SAD section 2 scenarios against a running stack) | yes, with the stack up |
+| Purge | `pnpm db:purge` (SAD 13.1.5) | deferred |
 
 ## Feature flags
 Every flag is an env var, off by default (PLAYBOOK section 9). Remove a flag once its feature is on by default or cut.

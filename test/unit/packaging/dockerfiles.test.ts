@@ -66,3 +66,14 @@ describe('apps/api/Dockerfile console bundle', () => {
     expect(lines).toContain('COPY --from=build /src/apps/console/dist /relay/apps/console/dist');
   });
 });
+
+describe('apps/worker/Dockerfile healthcheck', () => {
+  it('REQ-046: the runtime stage probes /health on the metrics listener', () => {
+    const lines = instructions(read('apps/worker/Dockerfile'));
+    const runtime = lines.slice(lines.findLastIndex((l) => l.startsWith('FROM ')));
+    const check = runtime.find((l) => l.startsWith('HEALTHCHECK '));
+    expect(check).toBeDefined();
+    expect(check).toMatch(/CMD \["node", "-e", ".*\/health/);
+    expect(check).toMatch(/WORKER_METRICS_PORT \|\| '9464'/);
+  });
+});

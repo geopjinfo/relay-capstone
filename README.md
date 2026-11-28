@@ -233,6 +233,7 @@ What it proved on core compose ([verification report section 2](docs/verificatio
 - Nothing is purged: runs, steps (with the full prompt and model reply of every AI call) and approvals are kept for the life of the database. That suits seeds and synthetic payloads, not real customer data (D-123).
 - One shared bearer token; there are no user accounts or roles, so every approver is recorded as `demo-approver`.
 - Schedule triggers are accepted at publish but never fire.
+- `limits.timeout_seconds` and `limits.max_ai_tokens` are accepted and stored but not enforced; only `limits.max_steps` is (the pack marks the other two Good To Have). A run that parks on an approval or retries for a long time has no wall-clock deadline.
 - A run that fails after a side effect doesn't undo it: there's no compensation node in the catalog. A sent email stays sent.
 - One approval unlocks one sensitive step (D-081). A workflow with approval, then refund, then replacement publishes with an `approval_already_used` warning and fails at the second step; put a gate before each sensitive node.
 - `http_request` has no SSRF controls: a definition can call any host the worker can reach, private addresses included. Only the platform token can publish one, and an address allowlist comes before any hosted deploy (SAD section 17).
@@ -271,3 +272,7 @@ What it proved on core compose ([verification report section 2](docs/verificatio
 | [docs/RUNBOOK.md](docs/RUNBOOK.md) | What to do when something goes wrong |
 | [EXPERIMENTS.md](EXPERIMENTS.md) and [CHANGELOG.md](CHANGELOG.md) | Measurements, and what changed |
 | [pack/](pack/) | The provided contract, data and scripts, never edited |
+
+## License
+
+MIT, see [LICENSE](LICENSE). `pack/` is the provided starter pack and isn't covered by it.
