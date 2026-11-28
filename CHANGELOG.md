@@ -11,6 +11,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - NL workflow compiler library (T-NLC-01, REQ-101, REQ-105, REQ-106, D-232): `packages/nl-compiler` turns a description into a draft or a refusal over the `AiProvider` port, with no database access. A referee accepts an answer only if it passes publish validation, uses catalog types only (refusals included), puts an approval before every `order_action` on every path, and copies no credential from the description. The server's id, name and webhook secret replace anything the model sets. Rejected answers go back with their errors at most twice.
 
 ### Changed
+- The hygiene and commit-message checks keep their rules generic (D-260): a dot name anywhere in a path must be a known project dotfile, code folders hold `README.md` files only, and the content scan looks for trailers, session links and shared-folder paths. Rules that name specific local tools live in an untracked `.git/info/hygiene-local` file (or `RELAY_HYGIENE_LOCAL`), which both scripts read when it's there.
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
