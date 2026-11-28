@@ -116,3 +116,4 @@ Not run yet. Each gets a full entry when it is.
 |---|---|---|
 | E-006 | Mutation score of the engine's gate, templates and step cap (one Stryker run, if approved) | Test quality, SAD section 13 |
 | E-007 | Eval rerun after any model id, provider or `PROMPT_VERSION` change; a drop of two or more cases is a regression to explain | REQ-078, REQ-101, REQ-116 |
+| E-010 | NL compiler accuracy on the 15 pack cases with `pnpm eval:nl` on a pinned real model, `PROMPT_VERSION` `nl-compiler-v1`; waits for an OpenAI-compatible key (OpenRouter is the candidate) | REQ-101 |

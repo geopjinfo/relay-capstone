@@ -23,6 +23,7 @@
     "@relay/contract": "workspace:*",
     "@relay/db": "workspace:*",
     "@relay/engine": "workspace:*",
+    "@relay/nl-compiler": "workspace:*",
     "fastify": "5.12.8",
     "fastify-type-provider-zod": "7.0.0",
     "kysely": "0.29.9",
