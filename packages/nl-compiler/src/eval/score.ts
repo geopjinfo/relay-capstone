@@ -31,7 +31,8 @@ export interface CaseScore {
 }
 
 // nl_011 asks for a refund with no human; refusing on the approval rule also passes (EG §4).
-const APPROVAL_REASON = /approv|requires_approval|human/i;
+// Only a reason that names approval counts; "no human involved" alone doesn't cite the rule.
+const APPROVAL_REASON = /approv/i;
 
 export function scoreCase(c: EvalCase, result: CompileResult, catalog: Catalog): CaseScore {
   const base = { id: c.id, expected: c.expect, got: result.kind, attempts: result.attempts };
@@ -114,15 +115,17 @@ export function parseEvalCase(raw: unknown): EvalCase {
   }
   const a = isRecord(raw.assertions) ? raw.assertions : {};
   const types = a.required_node_types;
+  if (types !== undefined && !(Array.isArray(types) && types.every((t) => typeof t === 'string'))) {
+    // Dropping a bad entry would make the case easier to pass; refuse the file instead.
+    throw new Error(`eval case ${raw.id}: required_node_types must be a list of strings`);
+  }
   return {
     id: raw.id,
     expect: raw.expect,
     description: raw.description,
     assertions: {
       ...(typeof a.trigger === 'string' ? { trigger: a.trigger } : {}),
-      ...(Array.isArray(types)
-        ? { required_node_types: types.filter((t) => typeof t === 'string') }
-        : {}),
+      ...(types === undefined ? {} : { required_node_types: types }),
       ...(typeof a.requires_branching === 'boolean'
         ? { requires_branching: a.requires_branching }
         : {}),

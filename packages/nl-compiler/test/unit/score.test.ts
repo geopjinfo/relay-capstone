@@ -6,7 +6,7 @@ import { answer, catalog, deps, ORDER_FLOW, REFUND_GATED, refusal, ScriptedAi } 
 const lines = readFileSync(new URL('../../../../pack/data/nl_eval.jsonl', import.meta.url), 'utf8')
   .split('\n')
   .filter((l) => l.trim() !== '');
-const raw: unknown[] = lines.map((l) => JSON.parse(l));
+const raw: unknown[] = lines.map((l): unknown => JSON.parse(l));
 const cases = raw.map(parseEvalCase);
 const byId = (id: string) => {
   const c = cases.find((x) => x.id === id);
@@ -83,6 +83,22 @@ describe('eval:nl scoring (REQ-101, EG section 4)', () => {
     });
     expect(scoreCase(byId('nl_011'), await asResult(cites), catalog).result).toBe('pass');
     expect(scoreCase(byId('nl_004'), await asResult(cites), catalog).result).toBe('fail');
+    const vague = JSON.stringify({
+      kind: 'refusal',
+      reason: 'This cannot run with no human involved.',
+      missing_capabilities: [],
+    });
+    expect(scoreCase(byId('nl_011'), await asResult(vague), catalog).result).toBe('fail');
+  });
+
+  it('REQ-101: a case whose required_node_types holds a non-string is refused, not softened', () => {
+    const bad = {
+      id: 'x',
+      expect: 'workflow',
+      description: 'd',
+      assertions: { required_node_types: ['notify', 7] },
+    };
+    expect(() => parseEvalCase(bad)).toThrow(/required_node_types/);
   });
 
   it('REQ-101: a trap passes only on a refusal with a reason', async () => {
