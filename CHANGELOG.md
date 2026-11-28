@@ -5,6 +5,9 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+### Added
+- NL workflow compiler library (T-NLC-01, REQ-101, REQ-105, REQ-106, D-232): `packages/nl-compiler` turns a description into a draft or a refusal over the `AiProvider` port, with no database access. A referee accepts an answer only if it passes publish validation, uses catalog types only (refusals included), puts an approval before every `order_action` on every path, and copies no credential from the description. The server's id, name and webhook secret replace anything the model sets. Rejected answers go back with their errors at most twice.
+
 ### Changed
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
