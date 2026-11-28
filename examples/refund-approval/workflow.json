@@ -1,0 +1,35 @@
+{
+  "id": "wf_refund_approval",
+  "name": "Refund with approval",
+  "description": "A person approves each refund before it reaches the order system; the customer hears back either way.",
+  "trigger": { "type": "manual" },
+  "entry": "refund_gate",
+  "limits": { "max_steps": 10, "timeout_seconds": 600, "max_ai_tokens": 0 },
+  "nodes": [
+    {
+      "id": "refund_gate",
+      "type": "approval",
+      "params": {
+        "message": "Refund order {{trigger.body.order_id}} for {{trigger.body.customer_email}}: {{trigger.body.reason}}"
+      },
+      "next": "issue_refund"
+    },
+    {
+      "id": "issue_refund",
+      "type": "order_action",
+      "params": { "action": "refund", "order_id": "{{trigger.body.order_id}}" },
+      "next": "notify_customer"
+    },
+    {
+      "id": "notify_customer",
+      "type": "notify",
+      "params": {
+        "channel": "email",
+        "to": "{{trigger.body.customer_email}}",
+        "subject": "Refund for {{trigger.body.order_id}}",
+        "message": "Your refund is on its way. Reference {{nodes.issue_refund.output.reference_id}}."
+      },
+      "next": null
+    }
+  ]
+}
