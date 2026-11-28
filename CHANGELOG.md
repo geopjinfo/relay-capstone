@@ -5,6 +5,9 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+### Added
+- Support-triage injection corpus fixtures (T-TRI-01, REQ-111, D-230): `examples/support-triage/payloads.jsonl` holds 17 webhook bodies for `wf_support_triage` (3 controls and 14 attacks across identity-check bypass, hidden coupons, secret exfiltration, poisoned policy text, template markers and URL-segment tricks), reusing `pay_inject_001` and `pay_inject_002` by id. `expected.json` gives each case's gate outcome, allowed and forbidden notify targets and forbidden strings, and `corpus.ts` loads and checks both. Core startup never reads them.
+
 ### Changed
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
