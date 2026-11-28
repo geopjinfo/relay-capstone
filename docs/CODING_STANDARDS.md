@@ -132,7 +132,7 @@ packages/clients/                decided (D-039), built in D-086
 packages/contract/               ADR-0001 (SAD 5.4 option A): Zod request/response schemas + error shape
   src/                           workflows.ts, runs.ts, approvals.ts, errors.ts, index.ts
 
-packages/nl-compiler/            add-on, location pending (addons.md)
+packages/nl-compiler/            add-on (D-232)
   src/                           compile.ts, prompt.ts, referee.ts, index.ts
   test/unit/...
 
@@ -235,7 +235,7 @@ Patterns we avoid: active record (rows with `.save()`), service locator (fetchin
 | `packages/clients` | undici, zod (upstream responses), `packages/engine` ports and types | `packages/db`, services |
 | `packages/engine` | ajv, ajv-formats, zod, node built-ins without I/O | `packages/db`, `packages/clients`, `packages/nl-compiler`, `apps/*`, `examples/**`, `test/**`, fastify, pg, kysely, undici, `node:fs`, `process.env` |
 | `apps/worker` (any layer) | as the rows above | `packages/nl-compiler` (the compiler is an api route only) |
-| `packages/nl-compiler` (add-on, location proposed) | `packages/engine` through its `index.ts` (validator, catalog, `AiProvider` port), zod | `packages/db`, `packages/clients`, fastify, any `apps/*` |
+| `packages/nl-compiler` (add-on, D-232) | `packages/engine` through its `index.ts` (validator, catalog, `AiProvider` port), zod | `packages/db`, `packages/clients`, fastify, any `apps/*` |
 | Who imports `packages/nl-compiler` | only `apps/api` `compile-*` files and `main.ts` | every other file |
 | `apps/prism-lite` (add-on, location open) | its own layers, as above | `packages/engine`, `packages/db`, `packages/clients` (addons.md section 3) |
 | `apps/mcp-server` (add-on) | its own `tools/` (controller role), `services/` and `api-client/` (outbound HTTP with timeouts); `packages/contract` schemas, undici, zod, pino, `@modelcontextprotocol/server` | `packages/engine`, `packages/db`, `packages/clients`, fastify (addons.md section 4) |

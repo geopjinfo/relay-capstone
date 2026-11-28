@@ -1,0 +1,310 @@
+import {
+  isNodeType,
+  parseDefinition,
+  validateDefinition,
+  type Catalog,
+  type WorkflowDefinition,
+} from '@relay/engine';
+
+// The model proposes, this file decides (addons.md section 2, "The referee").
+
+export type CompileIssueCode =
+  | 'invalid_json'
+  | 'invalid_shape'
+  | 'invalid_definition'
+  | 'invented_node_type'
+  | 'approval_required'
+  | 'secret_copied'
+  | 'redaction_placeholder'
+  // Publish validation's own codes pass through with this prefix, e.g. publish:dangling_reference.
+  | `publish:${string}`;
+
+export interface CompileIssue {
+  readonly code: CompileIssueCode;
+  readonly path: string;
+  readonly message: string;
+}
+
+/** Values the server sets; nothing the model returns reaches them (REQ-105). */
+export interface DraftIdentity {
+  readonly id: string;
+  readonly name: string;
+  /** Used only when the trigger is a webhook. */
+  readonly webhookSecret: string;
+}
+
+export type Candidate =
+  | {
+      readonly kind: 'workflow';
+      readonly definition: WorkflowDefinition;
+      readonly explanation: string;
+      readonly warnings: readonly string[];
+    }
+  | {
+      readonly kind: 'refusal';
+      readonly reason: string;
+      readonly missing_capabilities: readonly string[];
+    };
+
+type Judged =
+  | { readonly ok: true; readonly candidate: Candidate }
+  | { readonly ok: false; readonly issues: readonly CompileIssue[] };
+
+function isRecord(v: unknown): v is Readonly<Record<string, unknown>> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+const fail = (code: CompileIssueCode, path: string, message: string): Judged => ({
+  ok: false,
+  issues: [{ code, path, message }],
+});
+
+/** The model's text as JSON: the whole answer, or one fenced ```json block. */
+export function parseAnswer(text: string): unknown {
+  const trimmed = text.trim();
+  const fenced = /^```(?:json)?\s*\n([\s\S]*?)\n```$/.exec(trimmed);
+  try {
+    return JSON.parse(fenced?.[1] ?? trimmed);
+  } catch {
+    return undefined;
+  }
+}
+
+// Strings that look like a credential. `needsDigit` marks the shapes that ordinary prose can
+// also take, such as "authorization" in "a Bearer authorization header" or "received" in "the
+// token received"; a vendor prefix or an explicit `password:` label counts with or without one.
+// `outsideUrls` marks the bare-run shapes, which a camelCase URL path can also take.
+interface SecretPattern {
+  readonly re: RegExp;
+  readonly needsDigit: boolean;
+  readonly outsideUrls: boolean;
+}
+
+const LABEL =
+  '(?:secret|token|password|passwd|pwd|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret)';
+
+const SECRET_PATTERNS: readonly SecretPattern[] = [
+  { re: /\bAKIA[0-9A-Z]{16}\b/g, needsDigit: false, outsideUrls: false },
+  {
+    re: /\b(?:whsec|sk|pk|rk|ghp|gho|github_pat|xox[abpr])[-_][A-Za-z0-9_-]{6,}/gi,
+    needsDigit: false,
+    outsideUrls: false,
+  },
+  { re: /\bBearer\s+([A-Za-z0-9._~+/=-]{8,})/gi, needsDigit: true, outsideUrls: false },
+  // An explicit label: "api_key=hunter2", "password: correcthorse", "the secret is abc...".
+  {
+    re: new RegExp(`\\b${LABEL}\\b\\s*(?:is\\s+|[:=]\\s*)["']?([^\\s"',;]{6,})`, 'gi'),
+    needsDigit: false,
+    outsideUrls: false,
+  },
+  // A bare label followed by a word: "secret wJal..." counts, "token received" doesn't.
+  {
+    re: new RegExp(`\\b${LABEL}\\s+["']?([^\\s"',;]{6,})`, 'gi'),
+    needsDigit: true,
+    outsideUrls: false,
+  },
+  // A long letter-and-digit run, the shape of most generated keys.
+  {
+    re: /\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{24,}\b/g,
+    needsDigit: true,
+    outsideUrls: true,
+  },
+  // Base64 with / + =, as in an AWS secret key: upper, lower and a digit in one run.
+  {
+    re: /(?=[A-Za-z0-9+/=]*\d)(?=[A-Za-z0-9+/=]*[a-z])(?=[A-Za-z0-9+/=]*[A-Z])[A-Za-z0-9+/=]{30,}/g,
+    needsDigit: true,
+    outsideUrls: true,
+  },
+];
+
+/** True when the match sits in a whitespace-delimited token that starts as a URL. */
+function inUrl(text: string, index: number): boolean {
+  const start = text.lastIndexOf(' ', index) + 1;
+  return /^[("'<]?[a-z][a-z0-9+.-]*:\/\//i.test(text.slice(start));
+}
+
+/** Secret-looking substrings of the description, so the referee can refuse any echo of them. */
+export function secretsIn(description: string): string[] {
+  const text = description.replace(/\s/g, ' ');
+  const found = new Set<string>();
+  for (const { re, needsDigit, outsideUrls } of SECRET_PATTERNS) {
+    for (const m of text.matchAll(re)) {
+      if (outsideUrls && inUrl(text, m.index)) continue;
+      // Sentence punctuation after a value is prose, not key: "api_key=abc123." holds abc123.
+      const value = (m[1] ?? m[0]).replace(/[.,;:!?)\]}]+$/, '');
+      if (value.length >= 6 && (!needsDigit || /\d/.test(value))) found.add(value);
+    }
+  }
+  return [...found];
+}
+
+// The api's redaction placeholder (SAD section 11). A draft that holds it would be refused by the
+// create path, so it goes back to the model like any other rule.
+const REDACTION_PLACEHOLDER = '[Redacted]';
+
+function collectTypes(v: unknown, out: string[]): void {
+  if (Array.isArray(v)) {
+    for (const x of v) collectTypes(x, out);
+  } else if (isRecord(v)) {
+    for (const [k, x] of Object.entries(v)) {
+      if (k === 'type' && typeof x === 'string') out.push(x);
+      collectTypes(x, out);
+    }
+  }
+}
+
+function judgeRefusal(raw: Readonly<Record<string, unknown>>): Judged {
+  const extra = Object.keys(raw).filter(
+    (k) => !['kind', 'reason', 'missing_capabilities'].includes(k),
+  );
+  if (extra.length > 0) {
+    // A refusal that also sketches a workflow could smuggle invented types (EG §4).
+    return fail(
+      'invalid_shape',
+      extra.join(','),
+      'a refusal has only kind, reason and missing_capabilities',
+    );
+  }
+  const { reason, missing_capabilities: missing } = raw;
+  if (typeof reason !== 'string' || reason.trim() === '') {
+    return fail('invalid_shape', 'reason', 'a refusal needs a non-empty reason');
+  }
+  if (
+    !Array.isArray(missing) ||
+    !missing.every((m): m is string => typeof m === 'string' && m !== '')
+  ) {
+    return fail(
+      'invalid_shape',
+      'missing_capabilities',
+      'missing_capabilities must be an array of non-empty strings',
+    );
+  }
+  return { ok: true, candidate: { kind: 'refusal', reason, missing_capabilities: missing } };
+}
+
+function stamp(workflow: Readonly<Record<string, unknown>>, identity: DraftIdentity): unknown {
+  const trigger = isRecord(workflow.trigger) ? workflow.trigger : {};
+  const type = trigger.type;
+  // Only the trigger's type and cron come from the model; the secret is always the server's.
+  const stamped =
+    type === 'webhook'
+      ? { type, secret: identity.webhookSecret }
+      : type === 'schedule'
+        ? { type, ...(trigger.cron === undefined ? {} : { cron: trigger.cron }) }
+        : { type };
+  return {
+    id: identity.id,
+    name: identity.name,
+    trigger: stamped,
+    entry: workflow.entry,
+    limits: workflow.limits ?? { max_steps: 50 },
+    nodes: workflow.nodes,
+  };
+}
+
+function judgeWorkflow(
+  raw: Readonly<Record<string, unknown>>,
+  catalog: Catalog,
+  identity: DraftIdentity,
+): Judged {
+  const { workflow, explanation } = raw;
+  if (!isRecord(workflow)) return fail('invalid_shape', 'workflow', 'workflow must be an object');
+  if (typeof explanation !== 'string' || explanation.trim() === '') {
+    return fail('invalid_shape', 'explanation', 'a workflow needs a short explanation');
+  }
+  const parsed = parseDefinition(stamp(workflow, identity));
+  if (!parsed.ok) {
+    return {
+      ok: false,
+      issues: parsed.issues.map((i) => ({
+        code: 'invalid_definition',
+        path: i.path,
+        message: i.message,
+      })),
+    };
+  }
+  const def = parsed.definition;
+  const issues: CompileIssue[] = [];
+  def.nodes.forEach((n, i) => {
+    if (!isNodeType(n.type)) {
+      issues.push({
+        code: 'invented_node_type',
+        path: `nodes.${String(i)}.type`,
+        message: `"${n.type}" is not a catalog type; use one of ${catalog.nodeTypes.join(', ')} or refuse`,
+      });
+    }
+  });
+  const result = validateDefinition(def, catalog);
+  if (!result.ok) {
+    for (const e of result.errors) {
+      // An invented type is already reported above with a better message.
+      if (e.code === 'invalid_node_type') continue;
+      issues.push({ code: `publish:${e.code}`, path: e.path, message: e.message });
+    }
+  }
+  // approval_path_missing, publish's only warning: a warning for people, a hard error for
+  // compiler output (REQ-101).
+  for (const w of result.warnings) {
+    issues.push({
+      code: 'approval_required',
+      path: w.path,
+      message: `${w.message}; add an approval node before it`,
+    });
+  }
+  if (issues.length > 0) return { ok: false, issues };
+  return {
+    ok: true,
+    candidate: {
+      kind: 'workflow',
+      definition: def,
+      explanation,
+      warnings: result.warnings.map((w) => w.message),
+    },
+  };
+}
+
+/** Checks one model answer. Every rule applies to refusals too, where it can. */
+export function judge(
+  answer: string,
+  ctx: {
+    readonly catalog: Catalog;
+    readonly identity: DraftIdentity;
+    readonly secrets: readonly string[];
+  },
+): Judged {
+  const raw = parseAnswer(answer);
+  if (!isRecord(raw))
+    return fail('invalid_json', '', 'answer with one JSON object and nothing else');
+  const text = JSON.stringify(raw);
+  const leaked = ctx.secrets.filter((s) => text.includes(s));
+  if (leaked.length > 0) {
+    return fail(
+      'secret_copied',
+      '',
+      'the answer copies a credential from the description; never put credentials in a workflow',
+    );
+  }
+  if (raw.kind !== 'refusal' && text.includes(REDACTION_PLACEHOLDER)) {
+    return fail(
+      'redaction_placeholder',
+      '',
+      `the answer contains ${REDACTION_PLACEHOLDER}; use a template from the payload instead`,
+    );
+  }
+  if (raw.kind === 'refusal') {
+    const types: string[] = [];
+    collectTypes(raw, types);
+    const triggers: readonly string[] = ctx.catalog.triggerTypes;
+    const invented = types.filter((t) => !isNodeType(t) && !triggers.includes(t));
+    if (invented.length > 0) {
+      return fail(
+        'invented_node_type',
+        '',
+        `the refusal names types outside the catalog: ${invented.join(', ')}`,
+      );
+    }
+    return judgeRefusal(raw);
+  }
+  if (raw.kind === 'workflow') return judgeWorkflow(raw, ctx.catalog, ctx.identity);
+  return fail('invalid_shape', 'kind', 'kind must be "workflow" or "refusal"');
+}
