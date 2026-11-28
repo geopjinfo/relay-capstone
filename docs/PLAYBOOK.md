@@ -401,7 +401,7 @@ The gates CI is missing are listed in [SAD.md section 13, CI gates](architecture
 
 ### Releases
 - Releases come from git tags only. No "release" exists without a tag.
-- `v1.0-graded` (planned, not yet in the repo) is the grade gate: the readiness checklist below. After it, nothing changes engine semantics without the full suite and drills.
+- `v1.0-graded` (tagged 2026-11-28) is the grade gate: the readiness checklist below. After it, nothing changes engine semantics without the full suite and drills.
 - Never tag on red CI. A tag on a broken build is a release nobody can trust.
 - Versions follow [SemVer](https://semver.org/).
 

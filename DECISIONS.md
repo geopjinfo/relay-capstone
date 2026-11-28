@@ -957,3 +957,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** `.gitleaksignore` lists the five gitleaks findings on main by fingerprint: the pack's seed webhook secret `whsec_triage_501` in `pack/data/seed_workflows.json` and four test fixtures that use it or a made-up `whsec_*` value. No rule is turned off and no path is excluded.
 - **Why:** the CI secret scan (gitleaks-action, `ci.yml`) would fail on its first run against these demo values. The pack is read-only, and the tests have to use the seed's secret to prove it never comes back out (REQ-021). A fingerprint names one finding at one commit and line, so a new secret anywhere, the same file included, still fails the scan.
 - **Trade-off:** a fixture that moves to another line shows up as a new finding and needs a new fingerprint. That's the point: someone looks at it again.
+
+## D-222 Tag `v1.0-graded` with the gate exceptions accepted
+- **Date:** 2026-11-28
+- **Decision:** George accepts the readiness exceptions in the verification report, section 9 (real-model scenes and their fallback take, the rollback check with no earlier tag, stale "proposal" labels in SAD sections 2 to 13, and the ASVS Level 2 target), and the release is tagged `v1.0-graded`. `CHANGELOG.md` moves `[Unreleased]` under `[v1.0-graded]`. The tag goes on the merge of the release PR once CI is green on it. Package versions stay `0.0.0`; nothing is published to a registry, so the git tag is the release.
+- **Why:** every graded behaviour reproduces on the mock with core `docker compose up`, and each exception waits on something outside the graded core: a pinned model, a second tag, or a docs-only sweep.
+- **Trade-off:** `v1.0-graded` isn't a SemVer string. It's the name the plan and the PLAYBOOK use for the grade gate, so the changelog uses it as the version heading. The next release goes back to SemVer.

@@ -5,6 +5,11 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+## [v1.0-graded] - 2026-11-28
+
+The grade gate: the graded core on the mock providers, with the readiness exceptions George accepted in the verification report, section 9 (D-222).
+
+
 ### Added
 - v1.0 gate evidence (T-VER-04, REQ-026, REQ-055, D-220, D-221): the kill-during-delay drill now proves the delay ends at the `resume_at` written before the kill, so every Must Have has a test; the verification report gains a gate re-run of the smoke test, both live kills and the two-worker run, an OWASP ASVS 5.0 Level 1 self-assessment and the readiness exceptions, the last graded SAD section 17 rows get their D-entries, and `.gitleaksignore` lists the pack's demo webhook secret and the test fixtures built on it by fingerprint so the CI secret scan passes without turning any rule off.
 - Load test and bundle budget (T-VER-10, T-VER-02, REQ-087, REQ-088, REQ-009, E-003, D-181): `pnpm load --scenario 1..4` runs the SAD section 2 load scenarios with Node's fetch, and `pnpm check:bundle` checks the console's initial JavaScript against 200 KB gzipped. SAD section 2's targets are marked adopted and measured. On core compose every target held: trigger p99 19.6 ms, schedule-to-start p95 482 ms, 99.875% completion at `fail_rate: 0.3` with 0 duplicates, trace read p95 8.2 ms, console initial JS 83.9 KB gzipped. The delay kill -9 drill on live compose passes `duplication_check.py`.
