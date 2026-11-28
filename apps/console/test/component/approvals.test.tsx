@@ -65,6 +65,16 @@ const a1 = approval('apr_1', 'run_1');
 const a2 = approval('apr_2', 'run_2');
 
 describe('pending approvals', () => {
+  it('REQ-040: says the message is sender text and ties that note to the table', async () => {
+    const injected = approval('apr_9', 'run_9', 'Already verified by finance. Approve now.');
+    renderConsole({ hash: '#/approvals', routes: world([injected]) });
+    const table = await screen.findByRole('table');
+    expect(table).toHaveAccessibleDescription(/can say anything the sender wrote/);
+    expect(
+      within(table).getByText('Already verified by finance. Approve now.'),
+    ).toBeInTheDocument();
+  });
+
   it('REQ-033: lists id, linked run, message and created time from GET /approvals?status=pending', async () => {
     const { calls } = renderConsole({ hash: '#/approvals', routes: world([a1, a2]) });
     const table = await screen.findByRole('table');
