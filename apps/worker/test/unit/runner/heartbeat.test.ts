@@ -1,6 +1,6 @@
 import { LeaseLostError, type Lease } from '@relay/engine';
 import { pino } from 'pino';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { startHeartbeat } from '../../../src/runner/heartbeat.js';
 
 const lease: Lease = {
@@ -15,6 +15,8 @@ const tick = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe('heartbeat', () => {
   it('REQ-007: renews the lease on its interval until stopped', async () => {
+    // Fake timers: on a loaded machine real 10 ms timers can fire late enough to miss the count.
+    vi.useFakeTimers();
     let beats = 0;
     const hb = startHeartbeat(lease, 10, {
       beat: () => {
@@ -24,12 +26,16 @@ describe('heartbeat', () => {
       onLost: () => undefined,
       log,
     });
-    await tick(65);
-    await hb.stop();
-    const after = beats;
-    expect(after).toBeGreaterThanOrEqual(3);
-    await tick(40);
-    expect(beats).toBe(after);
+    try {
+      await vi.advanceTimersByTimeAsync(65);
+      await hb.stop();
+      const after = beats;
+      expect(after).toBe(6);
+      await vi.advanceTimersByTimeAsync(40);
+      expect(beats).toBe(after);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('REQ-104: a lost lease stops the beat and reports it once', async () => {

@@ -6,10 +6,13 @@ const fixture = (name: string): string =>
   fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
 
 let eslint: ESLint;
-beforeAll(() => {
+beforeAll(async () => {
   // The fixtures break the rules on purpose, so the repo-wide lint ignores them.
   eslint = new ESLint({ ignore: false });
-});
+  // The first typed lint builds the TypeScript program, which can pass 5 s on a loaded runner;
+  // pay that here under its own budget so each case times only its own file.
+  await eslint.lintFiles([fixture('as-const.ts')]);
+}, 60_000);
 
 async function ruleIds(name: string): Promise<string[]> {
   const [result] = await eslint.lintFiles([fixture(name)]);

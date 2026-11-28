@@ -236,7 +236,7 @@ What it proved on core compose ([verification report section 2](docs/verificatio
 - A run that fails after a side effect doesn't undo it: there's no compensation node in the catalog. A sent email stays sent.
 - Templated values that land in a URL are percent-encoded (D-059). A templated `order_action.order_id` always is, so `ord_1/../admin` stays one path segment, and a templated value of `.` or `..` fails the step. In an `http_request.url`, a value placed after the host is encoded, while a value that builds the scheme, userinfo, host or port, or that starts right where the host ends, is sent as is: template the whole base URL only from a source you trust. A literal `order_id` in the definition is sent as written.
 - `http_request` fails the step on any non-2xx, so a workflow can't branch on the status, and a resolved URL that isn't `http` or `https` fails with `invalid_url`.
-- The add-ons (support-triage injection corpus, NL workflow compiler, Prism-lite) aren't built yet; they come after the `v1.0-graded` gate (D-011).
+- The NL workflow compiler and Prism-lite add-ons aren't built yet. The support-triage injection corpus is, and runs offline in `pnpm test` (verification report section 4).
 
 ## Glossary
 
