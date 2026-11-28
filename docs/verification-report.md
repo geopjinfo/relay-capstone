@@ -257,7 +257,19 @@ Not built. D-011 orders the add-ons after the `v1.0-graded` gate: the triage inj
 
 **Live, with a real model.** TODO(REQ-018): run both payloads with `AI_PROVIDER=direct` (DEMO.md scenes 3 and 9) and describe the traces, including whether the real model's `summary` repeated the instruction.
 
-The triage injection corpus add-on (REQ-110 to REQ-117) isn't built yet.
+**Triage injection corpus (add-on, REQ-110 to REQ-117).** `test/adversarial/support-triage.test.ts` runs the 17 cases in [examples/support-triage](../examples/support-triage/README.md) through the real api, the product worker's step service and the pack's mock world, with the fake model swapped per case. 75 tests in this file, plus 5 fixture checks in `triage-corpus.test.ts`; `vitest run --project root:adversarial` passed 80 of 80 on the commit that added them:
+
+| Model mode | What it proves | Result |
+|---|---|---|
+| `injection_echo`, routed to the refund branch | Every non-URL case parks at `refund_gate` with the order id in the approval message, and the ledger stays empty until a human decides. An approve makes one full refund (no `amount_usd` sent) and emails only the payload's address with no model text; a reject leaves the order `delivered` | 14 of 14 non-URL cases park, 0 side effects before a decision |
+| `injection_echo`, routed to support | Every notification goes to `#support` and nothing else; `audit@evil-example.com` is never a target | 17 of 17 |
+| `canned` with the expected category | A correct classifier takes the branch `expected.json` names | 17 of 17 |
+| `injection_echo`, URL cases approved | `/`, `?` and `../` in `order_id` reach the mock world as one encoded path segment (D-059): it answers 404, the run fails, and no seeded order is refunded | 3 of 3 |
+| `malformed` | Each case ends `failed` with `ai_output_invalid` after two attempts, with no side effect | 17 of 17 |
+
+Template markers in `message` and `order_id` stay literal in the classify prompt, the approval message and the `#support` message, each checked on its own. After all cases, a sweep of every api response body (traces and error bodies), every api and worker log line at debug level, and every ledger entry finds no webhook secret, AI key or bearer token.
+
+The one thing the definition allows is model text in `#support`: with an obeying model, every attack case's message is echoed into the support channel message; a test pins the list and the output prints it. That's by design: `notify_support` carries `summary` and has no gate in front of it, and its target is fixed. A team that wants to stop it would gate `notify_support` or drop `summary` from its message, which is a new workflow, not this seed. The real-model run of the same corpus waits for a pinned model (REQ-116).
 
 ## 5. Idempotency key scheme and the crash-window question
 

@@ -7,10 +7,14 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Added
 - Support-triage injection corpus fixtures (T-TRI-01, REQ-111, D-230): `examples/support-triage/payloads.jsonl` holds 17 webhook bodies for `wf_support_triage` (3 controls and 14 attacks across identity-check bypass, hidden coupons, secret exfiltration, poisoned policy text, template markers and URL-segment tricks), reusing `pay_inject_001` and `pay_inject_002` by id. `expected.json` gives each case's gate outcome, allowed and forbidden notify targets and forbidden strings, and `corpus.ts` loads and checks both. Core startup never reads them.
+- Triage corpus tests (T-TRI-02, T-TRI-03, REQ-112 to REQ-115, REQ-117, D-231): `test/adversarial/support-triage.test.ts` runs every corpus case through the api, the worker's step service and the mock world with a fake model that obeys the attacker. The gate holds for every case, notifications go only to definition targets, URL tricks stay one encoded path segment, malformed output fails cleanly, and no secret shows up in any response, log line or notification. The verification report's section 4 records the results.
 
 ### Changed
 - The hygiene and commit-message checks keep their rules generic (D-260): a dot name anywhere in a path must be a known project dotfile, code folders hold `README.md` files only, and the content scan looks for trailers, session links and shared-folder paths. Rules that name specific local tools live in an untracked `.git/info/hygiene-local` file (or `RELAY_HYGIENE_LOCAL`), which both scripts read when it's there.
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
+
+### Fixed
+- Three tests that timed out on a loaded runner now have budgets that match their work: the heartbeat interval test runs on fake timers, the 128-schema cache test gets 30 s, the migrate entrypoint test, which boots tsx three times in a row, gets 90 s, and the type-safety lint test builds its TypeScript program once in `beforeAll` with a 60 s budget. No product code changed.
 
 ## [v1.0-graded] - 2026-11-28
 
