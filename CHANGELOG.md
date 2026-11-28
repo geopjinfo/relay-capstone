@@ -11,6 +11,9 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ### Changed
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
+### Fixed
+- Three tests that timed out on a loaded runner now have budgets that match their work: the heartbeat interval test runs on fake timers, the 128-schema cache test gets 30 s, and the migrate entrypoint test, which boots tsx three times in a row, gets 90 s. No product code changed.
+
 ## [v1.0-graded] - 2026-11-28
 
 The grade gate: the graded core on the mock providers, with the readiness exceptions George accepted in the verification report, section 9 (D-222).
