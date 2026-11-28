@@ -70,12 +70,10 @@ describe('apps/api/Dockerfile console bundle', () => {
 describe('apps/worker/Dockerfile healthcheck', () => {
   it('REQ-046: the runtime stage probes /health on the metrics listener', () => {
     const lines = instructions(read('apps/worker/Dockerfile'));
-    const runtime = lines.slice(
-      lines.lastIndexOf(lines.filter((l) => l.startsWith('FROM ')).at(-1) ?? ''),
-    );
+    const runtime = lines.slice(lines.findLastIndex((l) => l.startsWith('FROM ')));
     const check = runtime.find((l) => l.startsWith('HEALTHCHECK '));
     expect(check).toBeDefined();
     expect(check).toMatch(/CMD \["node", "-e", ".*\/health/);
-    expect(check).toMatch(/WORKER_METRICS_PORT/);
+    expect(check).toMatch(/WORKER_METRICS_PORT \|\| '9464'/);
   });
 });

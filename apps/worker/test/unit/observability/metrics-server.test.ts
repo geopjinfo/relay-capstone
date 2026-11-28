@@ -43,5 +43,6 @@ describe('worker metrics listener', () => {
     expect((await fetch(`${base}/metrics`)).status).toBe(200);
     expect((await fetch(`${base}/nope`)).status).toBe(404);
     expect((await fetch(`${base}/health`, { method: 'POST' })).status).toBe(404);
+    expect((await fetch(`${base}/health`, { method: 'HEAD' })).status).toBe(200);
   });
 });

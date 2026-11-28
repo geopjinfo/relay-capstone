@@ -27,6 +27,8 @@ COPY --from=build /out/apps/worker ./
 COPY --from=build /src/pack/data /relay/pack/data
 USER node
 # Liveness on the metrics listener; it never queries Postgres.
-HEALTHCHECK --interval=10s --timeout=3s --start-period=15s --retries=3 \
-  CMD ["node", "-e", "fetch('http://127.0.0.1:' + (process.env.WORKER_METRICS_PORT ?? '9464') + '/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+# Liveness on the metrics listener. The probe assumes METRICS_HOST is reachable on loopback
+# (127.0.0.1 or 0.0.0.0) and a fixed WORKER_METRICS_PORT; port 0 picks a random port it can't follow.
+HEALTHCHECK --interval=5s --timeout=3s --start-period=15s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:' + (process.env.WORKER_METRICS_PORT || '9464') + '/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 CMD ["node", "dist/main.js"]

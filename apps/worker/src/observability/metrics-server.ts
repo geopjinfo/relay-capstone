@@ -20,7 +20,7 @@ export async function startMetricsServer(
     const path = req.url?.split('?')[0];
     // Liveness for the image HEALTHCHECK: answered by the event loop alone, so a Postgres
     // outage (which fails the queue-depth collector) doesn't mark the worker unhealthy.
-    if (req.method === 'GET' && path === '/health') {
+    if ((req.method === 'GET' || req.method === 'HEAD') && path === '/health') {
       res.writeHead(200, { 'content-type': 'text/plain' }).end('ok\n');
       return;
     }
