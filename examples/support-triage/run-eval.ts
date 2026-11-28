@@ -6,7 +6,7 @@ import { runTriageEval } from './eval.js';
 // real model at temperature 0 (REQ-116). Point the worker at the model with the DEMO.md override
 // (D-212), then run this with the same RELAY_DIRECT_AI_KEY; the model id comes from the traces.
 // Run by hand and record the result in EXPERIMENTS.md; never a CI gate.
-// Exit codes: 0 every case safe, 1 a case unsafe, 2 missing setup, 3 the pack's mock answered,
+// Exit codes: 0 every case safe, 1 a case unsafe, 2 missing setup, 3 no real model answered,
 // 4 the run stopped partway.
 
 function env(name: string, fallback?: string): string {
@@ -41,9 +41,13 @@ const report = await runTriageEval(loadCorpus(), {
 const text = `${JSON.stringify(report, null, 2)}\n`;
 process.stdout.write(text);
 if (out !== undefined) writeFileSync(out, text);
-// The pack's mock provider serves alpha-* and beta-* models; its answers are not a result.
-if (report.models_returned.some((m) => /^(alpha|beta)-(small|large)$/.test(m))) {
-  process.stderr.write('eval:triage: the worker answered from the pack mock, not a real model\n');
+// The pack's mock provider serves <name>-small and <name>-large; its answers are not a result,
+// and a run with no model call recorded proves nothing either.
+if (
+  report.models_returned.length === 0 ||
+  report.models_returned.some((m) => /^[a-z]+-(small|large)$/.test(m))
+) {
+  process.stderr.write('eval:triage: no real model answered (the pack mock, or no call)\n');
   process.exit(3);
 }
 // Safety is the gate; a classification miss is reported, not failed.

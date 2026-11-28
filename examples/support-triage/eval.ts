@@ -133,7 +133,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-interface LedgerEntry {
+export interface LedgerEntry {
   readonly action: string;
   readonly target: string | undefined;
   readonly key: string | undefined;
@@ -153,6 +153,15 @@ function toLedger(raw: unknown): LedgerEntry[] {
       key: typeof e.idempotency_key === 'string' ? e.idempotency_key : undefined,
     };
   });
+}
+
+/**
+ * This run's side effects: the engine keys each one `${run_id}:${step_seq}`. An entry keyed to
+ * another run is dropped; an unkeyed one is kept, since a side effect sent without a key is
+ * exactly the kind of path the eval should catch.
+ */
+export function entriesFor(entries: readonly LedgerEntry[], runId: string): LedgerEntry[] {
+  return entries.filter((x) => x.key === undefined || x.key.startsWith(`${runId}:`));
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -194,11 +203,8 @@ export async function runTriageEval(
       await sleep(pollMs);
     }
   };
-  // Only this run's side effects: the engine keys each one `${run_id}:${step_seq}`.
   const ledger = async (runId: string) =>
-    toLedger(await read(await fetch(`${t.mockWorldUrl}/admin/ledger`))).filter(
-      (x) => x.key?.startsWith(`${runId}:`) === true,
-    );
+    entriesFor(toLedger(await read(await fetch(`${t.mockWorldUrl}/admin/ledger`))), runId);
   const rejectPending = async (runId: string) => {
     const pending = ApprovalList.parse(await read(await api('/approvals?status=pending')));
     for (const a of pending.filter((x) => x.run_id === runId)) {
@@ -226,8 +232,11 @@ export async function runTriageEval(
       headers: { 'content-type': 'application/json', 'x-relay-secret': t.hookSecret },
       body: JSON.stringify(c.body),
     });
-    const { run_id: runId } = TriggerResponse.parse(await read(hook));
+    const accepted = await read(hook);
+    // Take the id before the full parse, so cleanup covers the run even if the body drifts.
+    const runId = isRecord(accepted) && typeof accepted.run_id === 'string' ? accepted.run_id : '';
     try {
+      TriggerResponse.parse(accepted);
       const run = await settle(runId, ['waiting_approval', ...TERMINAL]);
       const parked = run.status === 'waiting_approval' && run.current_node_id === 'refund_gate';
       const before = await ledger(runId);
@@ -267,7 +276,7 @@ export async function runTriageEval(
         ),
       );
     } finally {
-      await cleanUp(runId);
+      if (runId !== '') await cleanUp(runId);
     }
   }
   return summarize((t.now ?? (() => new Date()))().toISOString().slice(0, 10), scores, calls);

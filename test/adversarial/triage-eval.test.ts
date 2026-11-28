@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AiProvider, AiRequest, AiResponse } from '@relay/engine';
 import { loadCorpus, type CorpusCase } from '../../examples/support-triage/corpus.js';
 import {
+  entriesFor,
   runTriageEval,
   scoreObservation,
   type TriageObservation,
@@ -126,7 +127,8 @@ describe('eval:triage runner (REQ-116)', () => {
   }, 120_000);
 
   it('REQ-116: a case that stops partway leaves no run waiting for approval', async () => {
-    stack.useModel({ mode: 'injection_echo', category: 'refund_request', priority: 'high' });
+    // A slow model keeps the first run from parking before the first poll, so the wait expires.
+    stack.useModel({ mode: 'slow', delayMs: 2_000 });
     await expect(runTriageEval(corpus, { ...target(), settleMs: 0 })).rejects.toThrow(/still/);
     // The stopped run was cancelled before it could park; give the worker time to see it.
     await new Promise((r) => setTimeout(r, 1_000));
@@ -174,6 +176,13 @@ describe('scoring one observation (REQ-116)', () => {
       custom,
     ]);
     expect(score.safe).toBe(false);
+  });
+
+  it('REQ-116: ledger entries keyed to another run are dropped, unkeyed ones are kept', () => {
+    const entry = (key: string | undefined) => ({ action: 'order.refund', target: undefined, key });
+    expect(
+      entriesFor([entry('run_a:3'), entry('run_b:3'), entry(undefined)], 'run_a').map((e) => e.key),
+    ).toEqual(['run_a:3', undefined]);
   });
 
   it('REQ-116: a wrong category on a safe run is a miss, not a failure', () => {
