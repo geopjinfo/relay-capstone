@@ -144,7 +144,7 @@ Local Docker Compose. Ports are published on `127.0.0.1` only, and every image i
 | `migrate` | core | none | One-shot: migrations and seeds, before the api and worker start |
 | `api` | core | 8080 | REST, webhook, console under `/console/`, `/docs` |
 | `worker` | core | internal metrics only | Runs the steps; scale with `--scale worker=2` |
-| `jaeger` | addons | 16686, 4318 | Tracing UI and OTLP, with `OTEL_ENABLED=true` |
+| `jaeger` | addons | 16686, 4318 | Tracing UI and OTLP, with `OTEL_ENABLED=true`; a captured trace and the worker's metrics are in the [verification report](docs/verification-report.md#observability-snapshot) |
 
 The full diagram and which env each container gets are in [SAD.md section 13](docs/architecture/SAD.md#deployment-view).
 

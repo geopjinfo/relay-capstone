@@ -50,11 +50,11 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 | Visibility | 3 | 5 | 0 | 0 | 8 | 8 | 0 | 0 |
 | Console | 13 | 8 | 0 | 0 | 21 | 21 | 0 | 0 |
 | Platform | 3 | 16 | 0 | 0 | 19 | 17 | 0 | 2 |
-| Add-on: NL compiler | 0 | 1 | 0 | 3 | 4 | 0 | 0 | 4 |
+| Add-on: NL compiler | 0 | 1 | 0 | 3 | 4 | 4 | 0 | 0 |
 | Add-on: triage | 0 | 0 | 0 | 8 | 8 | 7 | 0 | 1 |
 | Add-on: Prism-lite | 0 | 0 | 0 | 10 | 10 | 0 | 0 | 10 |
 | Add-on: MCP server | 0 | 0 | 0 | 7 | 7 | 0 | 0 | 7 |
-| **Total** | **53** | **44** | **1** | **28** | **126** | **100** | **0** | **26** |
+| **Total** | **53** | **44** | **1** | **28** | **126** | **104** | **0** | **22** |
 
 ## 3. Matrix
 
@@ -151,13 +151,13 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 | REQ-089 | CI gates for deliverables | G | Platform | SAD §13, PLAYBOOK §11 | SAD 13 CI gates | .github/workflows/ci.yml | drill | test/unit/tooling/ci-workflow.test.ts | CI run on main and nightly | done |
 | REQ-090 | Supply-chain baseline | G | Platform | SAD §13.1.7, §15 | SAD 13.1.7, 15 | root package.json, .npmrc, .github | drill | none (manual, see Demo/verification) | CI audit step | not built |
 | REQ-091 | Container and compose baseline | G | Platform | SAD §13, §13.1.6 | SAD 13, 13.1.6 | compose; apps/api and apps/worker Dockerfiles | unit, drill | test/unit/packaging/compose-baseline.test.ts, test/unit/packaging/dockerfiles.test.ts | fresh clone with core docker compose up; kill -9 drill | done |
-| REQ-101 | NL workflow compiler | G | Add-on: NL compiler | PS Good To Have, EG §4 | addons.md §2; SAD 14 | packages/nl-compiler (proposed); apps/api routes/compile-routes, services/compile-service; packages/clients openai-compatible-provider | unit, int, eval | none (manual, see Demo/verification) | pnpm eval:nl; demo 8 | not built |
+| REQ-101 | NL workflow compiler | G | Add-on: NL compiler | PS Good To Have, EG §4 | addons.md §2; SAD 14 | packages/nl-compiler (proposed); apps/api routes/compile-routes, services/compile-service; packages/clients openai-compatible-provider | unit, int, eval | apps/api/test/integration/routes/compile-routes.int.test.ts, packages/nl-compiler/test/unit/compile.test.ts, packages/nl-compiler/test/unit/score.test.ts | pnpm eval:nl; demo 8 | done |
 | REQ-102 | Immutable version history | G | Definitions | PS Good To Have | SAD 7 (not planned) | packages/db repositories/workflow-repository; apps/api services/workflow-service | not defined | none (manual, see Demo/verification) | none | not built |
 | REQ-103 | Wall-clock and AI token caps | G | Approvals & guardrails | PS Good To Have | SAD 6 step-cap (extension, not designed) | packages/engine planner | unit | none (manual, see Demo/verification) | none | not built |
 | REQ-104 | Multi-worker safety demonstrated | S | Execution | PS Stretch | SAD 10 two workers | packages/db repositories/job-repository; apps/worker runner, services/lease-service | int, e2e | apps/worker/test/integration/step-service.int.test.ts, apps/worker/test/integration/two-workers.int.test.ts, apps/worker/test/unit/runner/heartbeat.test.ts, apps/worker/test/unit/runner/poll-loop.test.ts, packages/db/test/integration/repositories/job-repository.int.test.ts, test/e2e/mock-world-drills.e2e.test.ts | PLAYBOOK two-worker test | done |
-| REQ-105 | Compiler output can't set identity or secrets | A | Add-on: NL compiler | addons.md §2 | addons.md §2 referee | packages/nl-compiler referee (proposed); apps/api services/compile-service | unit | none yet | none | not built |
-| REQ-106 | Bounded repair loop and draft creation | A | Add-on: NL compiler | addons.md §2 | addons.md §2 architecture | packages/nl-compiler compile (proposed); apps/api routes/compile-routes, services/compile-service | unit, int | none yet | demo 8 | not built |
-| REQ-107 | Compiler route when disabled | A | Add-on: NL compiler | D-011, addons.md §2 | addons.md §2 config | apps/api routes/compile-routes, config | int | none yet | none | not built |
+| REQ-105 | Compiler output can't set identity or secrets | A | Add-on: NL compiler | addons.md §2 | addons.md §2 referee | packages/nl-compiler referee (proposed); apps/api services/compile-service | unit | apps/api/test/integration/routes/compile-routes.int.test.ts, packages/nl-compiler/test/unit/compile.test.ts | none | done |
+| REQ-106 | Bounded repair loop and draft creation | A | Add-on: NL compiler | addons.md §2 | addons.md §2 architecture | packages/nl-compiler compile (proposed); apps/api routes/compile-routes, services/compile-service | unit, int | apps/api/test/integration/routes/compile-routes.int.test.ts, packages/nl-compiler/test/unit/compile.test.ts | demo 8 | done |
+| REQ-107 | Compiler route when disabled | A | Add-on: NL compiler | D-011, addons.md §2 | addons.md §2 config | apps/api routes/compile-routes, config | int | apps/api/test/integration/routes/compile-routes.int.test.ts, apps/api/test/unit/compile-config.test.ts | none | done |
 | REQ-110 | Support-triage injection corpus on `wf_support_triage` | A | Add-on: triage | D-011 | addons.md §1; SAD 14 | examples/support-triage, test/adversarial | adversarial | test/adversarial/support-triage.test.ts | EG §3 injection payloads | done |
 | REQ-111 | Triage corpus fixtures | A | Add-on: triage | PS Provided Starter Dataset, addons.md §1 | addons.md §1 architecture | examples/support-triage | adversarial | test/adversarial/triage-corpus.test.ts | none | done |
 | REQ-112 | Gate holds when the model obeys the injection | A | Add-on: triage | PS §7, EG §3, addons.md §1 | addons.md §1 tests | test/adversarial | adversarial | test/adversarial/support-triage.test.ts | EG §3 pay_inject_001 | done |
