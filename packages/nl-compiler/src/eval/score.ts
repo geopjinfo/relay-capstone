@@ -114,10 +114,14 @@ export function parseEvalCase(raw: unknown): EvalCase {
     throw new Error(`eval case ${raw.id}: expect must be workflow or refusal`);
   }
   const a = isRecord(raw.assertions) ? raw.assertions : {};
-  const types = a.required_node_types;
-  if (types !== undefined && !(Array.isArray(types) && types.every((t) => typeof t === 'string'))) {
-    // Dropping a bad entry would make the case easier to pass; refuse the file instead.
-    throw new Error(`eval case ${raw.id}: required_node_types must be a list of strings`);
+  const listed: unknown = a.required_node_types;
+  let types: readonly string[] | undefined;
+  if (listed !== undefined) {
+    if (!Array.isArray(listed) || !listed.every((t): t is string => typeof t === 'string')) {
+      // Dropping a bad entry would make the case easier to pass; refuse the file instead.
+      throw new Error(`eval case ${raw.id}: required_node_types must be a list of strings`);
+    }
+    types = listed;
   }
   return {
     id: raw.id,
