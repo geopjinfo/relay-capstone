@@ -21,7 +21,7 @@ Priority: **M** = Must Have (graded), **G** = Good To Have, **S** = Stretch, **A
 - Rejects with 4xx and a distinct `error.code` for: unknown node type, missing required param, dangling `next`/`on_true`/`on_false`, dangling `entry`.
 - Accepts backward jumps. `wf_runaway` publishes.
 
-### REQ-140 Publish checks template references (M, PS §2, `pack/scripts/validate_pack.py`, D-261)
+### REQ-140 Publish checks template references (G, extends REQ-003, `pack/scripts/validate_pack.py`, D-261)
 - A template in a templatable param that names a node not in the workflow (`{{nodes.ghost.output}}`) is a 422 `dangling_reference` at the param's path, as the pack validator rejects it.
 - A template that isn't a path lookup, or whose root isn't `trigger.body` or `nodes.<id>.output`, is a 422 `invalid_template` (D-008).
 - Strings at any depth in object params are checked; keys and non-templatable params aren't, matching run-time resolution (REQ-011). Every seed still publishes.

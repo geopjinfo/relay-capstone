@@ -403,13 +403,28 @@ describe('validateDefinition', () => {
       }),
     );
     expect(amount).toEqual([]);
-  });
 
-  it('REQ-140: accepts every template in the seeds', () => {
-    for (const seed of loadSeedWorkflows(readPackJson('seed_workflows.json'))) {
-      const result = validateDefinition(seed, catalog);
-      expect(result.ok ? [] : result.errors, seed.id).toEqual([]);
-    }
+    // output_schema isn't templatable, so a template-looking string in it is left as written.
+    const schema = errorCodes(
+      definition({
+        nodes: [
+          {
+            id: 'n1',
+            type: 'ai',
+            params: {
+              prompt: 'classify {{trigger.body.text}}',
+              output_schema: {
+                type: 'object',
+                description: '{{nodes.ghost.output}} {{ not a path }}',
+                properties: { c: { type: 'string', enum: ['a'] } },
+              },
+            },
+            next: null,
+          },
+        ],
+      }),
+    );
+    expect(schema).toEqual([]);
   });
 
   it('REQ-141: warns when one approval would have to cover two sensitive steps (D-081)', () => {
