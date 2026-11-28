@@ -8,7 +8,7 @@ export interface MetricsServer {
 }
 
 /**
- * GET /metrics on its own listener, never the public port (SAD 11, 12). No auth: compose
+ * GET /metrics and GET /health on their own listener, never the public port (SAD 11, 12). No auth: compose
  * doesn't publish the port, and the host defaults to loopback.
  */
 export async function startMetricsServer(
@@ -17,7 +17,14 @@ export async function startMetricsServer(
   log: Logger,
 ): Promise<MetricsServer> {
   const server: Server = createServer((req, res) => {
-    if (req.method !== 'GET' || req.url?.split('?')[0] !== '/metrics') {
+    const path = req.url?.split('?')[0];
+    // Liveness for the image HEALTHCHECK: answered by the event loop alone, so a Postgres
+    // outage (which fails the queue-depth collector) doesn't mark the worker unhealthy.
+    if ((req.method === 'GET' || req.method === 'HEAD') && path === '/health') {
+      res.writeHead(200, { 'content-type': 'text/plain' }).end('ok\n');
+      return;
+    }
+    if (req.method !== 'GET' || path !== '/metrics') {
       res.writeHead(404, { 'content-type': 'text/plain' }).end('not found\n');
       return;
     }

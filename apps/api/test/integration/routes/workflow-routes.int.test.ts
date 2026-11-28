@@ -152,6 +152,22 @@ describe('workflow routes', () => {
     expect(Workflow.parse(JSON.parse(after.body)).status).toBe('draft');
   });
 
+  it.each([
+    ['dangling_reference', 'sent {{nodes.ghost.output.body}}'],
+    ['invalid_template', '{{trigger.body.a | upper}}'],
+  ])('REQ-140: publish rejects a template with 422 %s at the param path', async (code, message) => {
+    const id = `wf_t_tpl_${code}`;
+    const nodes = [
+      { id: 'hello', type: 'notify', params: { channel: 'chat', to: '#ops', message }, next: null },
+    ];
+    expect((await post('/workflows', draft(id, nodes))).statusCode).toBe(201);
+    const res = await post(`/workflows/${id}/publish`);
+    expect(res.statusCode).toBe(422);
+    const error = errorOf(res.body);
+    expect(error.code).toBe(code);
+    expect(error.details?.[0]).toMatchObject({ code, path: 'nodes.0.params.message' });
+  });
+
   it('REQ-003: a backward jump publishes', async () => {
     const nodes = [
       { id: 'hello', type: 'delay', params: { seconds: 1 }, next: 'again' },
