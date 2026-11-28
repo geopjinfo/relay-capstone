@@ -13,6 +13,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - `pnpm eval:nl` (T-NLC-04, REQ-101): runs the 15 pack cases through the compiler on an OpenAI-compatible model and prints the EVALUATION_GUIDE section 4 report (`{total, correct, accuracy, cases[]}`), optionally saved with `--out`. The scorer lives in `packages/nl-compiler/src/eval/`; the runner needs `AI_MODEL` and `AI_API_KEY` and never runs in CI. The real-model run is planned as E-010.
 
 ### Changed
+- The hygiene and commit-message checks keep their rules generic (D-260): a dot name anywhere in a path must be a known project dotfile, code folders hold `README.md` files only, and the content scan looks for trailers, session links and shared-folder paths. Rules that name specific local tools live in an untracked `.git/info/hygiene-local` file (or `RELAY_HYGIENE_LOCAL`), which both scripts read when it's there.
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
