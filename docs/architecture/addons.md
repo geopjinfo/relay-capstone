@@ -137,7 +137,7 @@ sequenceDiagram
 
 | Piece | Where | Does |
 |---|---|---|
-| Compiler library | Proposed `packages/nl-compiler` (not decided; the alternative is a folder inside `apps/api`) | Prompt assembly, parse, checks, repair loop bounded by `maxRepairs`. Pure functions over `AiProvider` and the validator, with no database access, so it's unit-testable on the fake. It returns a `CompileResult` and never writes anything |
+| Compiler library | `packages/nl-compiler` (D-232) | Prompt assembly, parse, checks, repair loop bounded by `maxRepairs`. Pure functions over `AiProvider` and the validator, with no database access, so it's unit-testable on the fake. It returns a `CompileResult` and never writes anything |
 | Route, controller, service | `apps/api`, `POST /workflows/compile` | The route does the flag check, auth and Zod body check; the controller calls `CompileService`, which runs the compiler with the `AiProvider` client injected and writes the draft through `WorkflowRepository`. Layering per [CODING_STANDARDS.md](../CODING_STANDARDS.md) |
 | Eval command | `pnpm eval:nl`, a tsx script | Reads each case, sends `description` only, scores, prints the EG §4 JSON |
 
