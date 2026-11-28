@@ -39,6 +39,18 @@ Behind a TLS-intercepting proxy, the image build's `pnpm install` needs the prox
 
 Config comes from env, validated at startup: a bad value stops the process and names the variable. The schema is [SAD.md section 13](docs/architecture/SAD.md#13-configuration-and-deployment); [.env.example](.env.example) lists every variable for host runs, and compose sets the container URLs itself. Ports, stack and owners are in [PROJECT_PROFILE.md](PROJECT_PROFILE.md). The scripted demo is [docs/DEMO.md](docs/DEMO.md), and what to do when something breaks is [docs/RUNBOOK.md](docs/RUNBOOK.md).
 
+## Console
+
+The console is served by the api at `/console/`. It lists workflows and runs, shows each run's step trace with every send attempt, and lets an approver decide pending approvals. These were taken on the seeds against the mock world.
+
+| A run parked on its approval gate | Deciding the approval |
+|---|---|
+| [![Run detail for wf_expense_approval waiting at finance_gate](docs/images/console-run-waiting.png)](docs/images/console-run-waiting.png) | [![Pending approvals with Approve and Reject](docs/images/console-approvals.png)](docs/images/console-approvals.png) |
+| **A step that ran out of retries while the mock world was down** | **Runs and workflows** |
+| [![Run detail with six upstream_network attempts on the same idempotency key](docs/images/console-run-failed.png)](docs/images/console-run-failed.png) | [![Runs list](docs/images/console-runs.png)](docs/images/console-runs.png) [![Workflows list](docs/images/console-workflows.png)](docs/images/console-workflows.png) |
+
+The failed run shows the recovery model at work: six attempts of `approved_notice`, all with the key `{run_id}:3`, so if any had landed, the receiver would have replayed it instead of sending twice.
+
 ## Demo workflows
 
 The four seeds from the pack load on first start, published, with their ids unchanged. Reproduce each one against the mock world with [docs/DEMO.md](docs/DEMO.md), which has the commands and the output from a dry run.
