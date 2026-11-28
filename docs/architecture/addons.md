@@ -138,13 +138,13 @@ sequenceDiagram
 | Piece | Where | Does |
 |---|---|---|
 | Compiler library | `packages/nl-compiler` (D-232) | Prompt assembly, parse, checks, repair loop bounded by `maxRepairs`. Pure functions over `AiProvider` and the validator, with no database access, so it's unit-testable on the fake. It returns a `CompileResult` and never writes anything |
-| Route, controller, service | `apps/api`, `POST /workflows/compile` | The route does the flag check, auth and Zod body check; the controller calls `CompileService`, which runs the compiler with the `AiProvider` client injected and writes the draft through `WorkflowRepository`. Layering per [CODING_STANDARDS.md](../CODING_STANDARDS.md) |
+| Route, controller, service | `apps/api`, `POST /workflows/compile` | The route does auth and the Zod body check; the controller answers `feature_disabled` when the flag is off and otherwise calls `CompileService`, which runs the compiler with the `AiProvider` client injected and writes the draft through `WorkflowService.create` (D-233). Layering per [CODING_STANDARDS.md](../CODING_STANDARDS.md) |
 | Eval command | `pnpm eval:nl`, a tsx script | Reads each case, sends `description` only, scores, prints the EG §4 JSON |
 
 ### Interfaces (planned)
 
 ```ts
-// packages/nl-compiler (planned, not built)
+// packages/nl-compiler: the design sketch; the built API is in src/index.ts (D-232)
 export type CompileResult =
   | { kind: 'workflow'; definition: WorkflowDefinition; explanation: string; warnings: string[] }
   | { kind: 'refusal'; reason: string; missing_capabilities: string[] }

@@ -125,7 +125,6 @@ describe('compile route off by default (REQ-107)', () => {
 
 describe('compile route on (REQ-101, REQ-105, REQ-106)', () => {
   it('REQ-106: a valid answer is stored as a draft through the normal create path, 201', async () => {
-    answer = () => asWorkflow(GATED_REFUND);
     const description = `Refund an order after a manager approves. Our secret is ${SECRET_IN_DESCRIPTION}.`;
     // The model copies the secret from the description; the referee sends it back, then it complies.
     answer = (call) =>
