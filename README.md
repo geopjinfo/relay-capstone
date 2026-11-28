@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-27 -->
+<!-- doc: vetted 2026-11-28 -->
 # Relay
 
 Relay is a durable workflow engine with AI decision nodes. You define a workflow as typed nodes, start it from a webhook or the API, and a worker runs it step by step. Every step is saved, so a killed worker resumes without repeating side effects. AI steps must return schema-valid JSON, and sensitive actions wait for a human approval that the engine enforces.
@@ -29,9 +29,9 @@ Then open the console at `http://localhost:8080/console/` and paste the token. T
 | Graded suite only, no add-on tests | `pnpm test:graded` |
 | Lint, typecheck, build | `pnpm lint`, `pnpm typecheck`, `pnpm build` |
 | The whole CI gate locally | `pnpm ci:local` |
-| Smoke test, duplication check | `pnpm verify:smoke`, `pnpm verify:dup` |
+| Smoke test, duplication check | `pnpm verify:smoke`, `pnpm verify:dup` (reset the mock world with `POST /admin/reset` before a drill, as `verify:stack` does) |
 | Build, start and verify the stack in one go | `pnpm verify:stack` (`--down` cleans up after) |
-| Kill-and-resume drill | Trigger `wf_slow_fulfillment`, `docker kill --signal=KILL relay-worker-1`, `docker compose up -d worker`, `pnpm verify:dup` ([procedure](docs/PLAYBOOK.md#kill--9-drill-req-008-req-009-req-026)) |
+| Kill-and-resume drill | `curl -X POST localhost:9210/admin/reset` first (the duplication check groups by action and payload, so smoke-test effects would read as duplicates), trigger `wf_slow_fulfillment`, `docker kill --signal=KILL relay-worker-1`, `docker compose up -d worker`, `pnpm verify:dup` ([procedure](docs/PLAYBOOK.md#kill--9-drill-req-008-req-009-req-026)) |
 | Mock world and mock LLM without compose | `pnpm mock:world`, `pnpm mock:llm` |
 | Migrate and seed a host database | `pnpm db:migrate`, `pnpm db:seed` |
 
@@ -57,8 +57,8 @@ Interactive docs: Swagger UI at [`/docs`](http://localhost:8080/docs) and the Op
 | Route | Does |
 |---|---|
 | `GET /workflows`, `POST /workflows` | List workflows; create a draft in the seed shape |
-| `GET /workflows/{id}`, `PUT /workflows/{id}` | Read one (webhook secret shown as `[Redacted]`); replace its definition (D-024) |
-| `POST /workflows/{id}/publish` | Validate and publish; 422 with a distinct message per problem |
+| `GET /workflows/{id}`, `PUT /workflows/{id}` | Read one (webhook secret shown as `[Redacted]`); replace its definition. A `PUT` on a published workflow moves it back to `draft` until it's published again; runs already started keep their snapshot (D-024) |
+| `POST /workflows/{id}/publish` | Validate and publish; 422 with a distinct code per problem, including a template that names an unknown node or isn't a path. Warnings (a sensitive node with no approval before it, or one approval reused by a second sensitive node) come back in `warnings` and don't block |
 | `POST /workflows/{id}/trigger` | Manual trigger, body `{"input": {...}}`; 202 with `run_id` |
 | `POST /hooks/{workflowId}` | Webhook trigger, checked against `X-Relay-Secret`; 401 or 403 without the right one |
 | `GET /runs`, `GET /runs/{runId}` | Run history, newest first with a cursor; one run with its snapshot and full step trace |
@@ -234,6 +234,8 @@ What it proved on core compose ([verification report section 2](docs/verificatio
 - One shared bearer token; there are no user accounts or roles, so every approver is recorded as `demo-approver`.
 - Schedule triggers are accepted at publish but never fire.
 - A run that fails after a side effect doesn't undo it: there's no compensation node in the catalog. A sent email stays sent.
+- One approval unlocks one sensitive step (D-081). A workflow with approval, then refund, then replacement publishes with an `approval_already_used` warning and fails at the second step; put a gate before each sensitive node.
+- `http_request` has no SSRF controls: a definition can call any host the worker can reach, private addresses included. Only the platform token can publish one, and an address allowlist comes before any hosted deploy (SAD section 17).
 - Templated values that land in a URL are percent-encoded (D-059). A templated `order_action.order_id` always is, so `ord_1/../admin` stays one path segment, and a templated value of `.` or `..` fails the step. In an `http_request.url`, a value placed after the host is encoded, while a value that builds the scheme, userinfo, host or port, or that starts right where the host ends, is sent as is: template the whole base URL only from a source you trust. A literal `order_id` in the definition is sent as written.
 - `http_request` fails the step on any non-2xx, so a workflow can't branch on the status, and a resolved URL that isn't `http` or `https` fails with `invalid_url`.
 - The NL workflow compiler and Prism-lite add-ons aren't built yet. The support-triage injection corpus is, and runs offline in `pnpm test` (verification report section 4).

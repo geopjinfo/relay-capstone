@@ -5,6 +5,10 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+### Docs
+- The SAD, coding standards, playbook and requirements now describe the built system: the "nothing is built yet" headers are gone, proposal labels on built features are removed, section 17 rows read `built` or `deferred`, and the env schema shows the shipped defaults. The traceability matrix is regenerated from the test files that name each REQ id, so every listed path exists (97 of 123 ids done, 53 of 53 Must Haves).
+- README: a `PUT` on a published workflow returns it to draft (D-024), one approval unlocks one sensitive step (D-081), `http_request` has no SSRF controls, and the mock world needs `POST /admin/reset` before a drill. The verification report's ASVS V4 row names the SSRF gap, and its console test counts are corrected (15 files, 175 tests; the 23 files and 189 tests were the engine coverage run).
+
 ### Added
 - Support-triage injection corpus fixtures (T-TRI-01, REQ-111, D-230): `examples/support-triage/payloads.jsonl` holds 17 webhook bodies for `wf_support_triage` (3 controls and 14 attacks across identity-check bypass, hidden coupons, secret exfiltration, poisoned policy text, template markers and URL-segment tricks), reusing `pay_inject_001` and `pay_inject_002` by id. `expected.json` gives each case's gate outcome, allowed and forbidden notify targets and forbidden strings, and `corpus.ts` loads and checks both. Core startup never reads them.
 - Triage corpus tests (T-TRI-02, T-TRI-03, REQ-112 to REQ-115, REQ-117, D-231): `test/adversarial/support-triage.test.ts` runs every corpus case through the api, the worker's step service and the mock world with a fake model that obeys the attacker. The gate holds for every case, notifications go only to definition targets, URL tricks stay one encoded path segment, malformed output fails cleanly, and no secret shows up in any response, log line or notification. The verification report's section 4 records the results.

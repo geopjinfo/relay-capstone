@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-26 -->
+<!-- doc: vetted 2026-11-28 -->
 # Relay engineering playbook
 
 How we work in this repo day to day: how a change goes from idea to `main`, what gets reviewed and by whom, how we test, and the rules that keep the engine durable. If a rule here isn't obvious, it has a one-line reason next to it. If you think a rule is wrong, propose a D-entry instead of quietly ignoring it.
@@ -13,15 +13,15 @@ This doc is about process. Facts, reasons and requirements live elsewhere, and t
 | [DECISIONS.md](../DECISIONS.md) and [docs/adr/](adr/) | Why we chose something | D-entries for short calls, ADRs for big ones (see section 10) |
 | [specs/requirements.md](../specs/requirements.md) | What must be true, with REQ ids and acceptance criteria | Every task starts here |
 | [docs/CODING_STANDARDS.md](CODING_STANDARDS.md) | How code is written: layers (routes, controllers, services, repositories, data sources), dependency rules, directory layout, errors, validation, tests per layer | The single place for code rules. Wins over the SAD on layering and code placement |
-| [docs/architecture/SAD.md](architecture/SAD.md) | How it's built: components, console, data flow, crash windows, open decisions | Design only. Describes planned code, not built code |
+| [docs/architecture/SAD.md](architecture/SAD.md) | How it's built: components, console, data flow, crash windows, open decisions | Matches the built code; the code and DECISIONS.md win where it lags |
 | [docs/architecture/addons.md](architecture/addons.md) | How the four add-ons plug in: corpus, NL compiler, Prism-lite, MCP server | Design only. Nothing starts before `v1.0-graded` |
-| [docs/traceability.md](traceability.md) | Which test proves which REQ | Planned, generated alongside `pnpm req:coverage` |
-| [docs/RUNBOOK.md](RUNBOOK.md) | What to check and do when something looks wrong | Symptoms, checks, actions. Commands are planned until the code exists |
+| [docs/traceability.md](traceability.md) | Which test proves which REQ | Regenerated from the test files that name each REQ id |
+| [docs/RUNBOOK.md](RUNBOOK.md) | What to check and do when something looks wrong | Symptoms, checks, actions |
 | [docs/DEMO.md](DEMO.md) and [docs/verification-report.md](verification-report.md) | The scripted demo, and where each verification result lands | Skeletons with TODOs until the `v1.0-graded` gate |
 | [SAD.md section 18](architecture/SAD.md#18-risks-and-known-limitations) | The risk register: likelihood, impact, mitigation, trigger, status. Also what's deferred and what we deliberately don't build | This doc doesn't keep its own risk list. Add a risk there in the PR that finds it |
 | [pack/](../pack/) | The fixed contract and provided scripts | Never edited. It wins over every other doc |
 
-**Where the repo is today.** It has docs, scripts and the PR template only. `apps/*` and `packages/*` are empty `src` folders, so anything below that describes code is how it will be built, not how it already is. The `v1.0-graded` gate comes from the capstone plan; its checklist is in section 11 and the milestones are below.
+**Where the repo is today.** The graded core is built and tagged `v1.0-graded`; add-ons land behind their flags after it (D-011). The `v1.0-graded` gate comes from the capstone plan; its checklist is in section 11 and the milestones are below.
 
 ### Milestones and cut order
 
@@ -42,7 +42,7 @@ Cut order if scope must shrink, first cut first: the MCP server (D-043), then Pr
 
 ### Commands that work today
 
-`pnpm run setup` and `pnpm dev` are still planned; they land with the api and worker.
+`pnpm run setup` and `pnpm dev` aren't built: `docker compose up -d --build --wait` is the setup, and `pnpm install --frozen-lockfile` covers host runs.
 
 | Works now | Does |
 |---|---|
@@ -192,7 +192,7 @@ The layout and naming rules apply from the first test. Each package has `src/` b
 
 - Cross-app tests live only in the root `test/e2e/` and `test/adversarial/`. Nothing under a package's `src/` is a test file.
 - Every test title starts with the REQ id it covers: `REQ-017: order_action without approval fails at runtime`. [scripts/req-coverage.mjs](../scripts/req-coverage.mjs) greps for these, so an id typo means the REQ looks uncovered.
-- `pnpm req:coverage` lists Must Have REQs with no test. Run it before every PR. `--strict` makes it fail; turning that on in CI once the core is built is a proposal for George.
+- `pnpm req:coverage` lists Must Have REQs with no test. Run it before every PR. `--strict` makes it fail; turning that on in CI is a CI change waiting on George.
 - While iterating, run only the affected tests (a single Vitest file or package, with `pnpm vitest run <file>` or `--project <workspace>:<level>`). Run the full suite once before you open the PR.
 
 ### Offline rule
@@ -231,7 +231,7 @@ Run two workers against one database, trigger a batch of runs, and check every r
 #### Flaky world drill (REQ-012)
 `POST /admin/reset`, then `POST /admin/config {"fail_rate": 0.3}` on the mock world, run each seed once (or with a fresh payload per run), and confirm runs complete and `duplication_check.py` finds no duplicates. Replays may be 0: injected failures happen before the mock's key cache (`pack/scripts/mock_world.py:103-115`), so replays come from the crash-after-call drill (REQ-086) and from timeout retries, not from `fail_rate` or the delay kill ([SAD.md 9c](architecture/SAD.md#9c-side-effect-crash-window-reclaim-the-exactly-once-recovery-approach), "Mock world state"). Also try `{"mode": "down"}` mid-run, then restore: steps should retry with backoff and finish. Record how long the outage lasted; whether the run finishes depends on the retry delays ([SAD.md section 10](architecture/SAD.md#10-concurrency-and-durability)).
 
-#### Postgres outage drill (planned)
+#### Postgres outage drill (by hand)
 Mid-run, `docker compose stop postgres`, wait 10 s, `docker compose start postgres`. Then the same with `docker compose pause postgres` and `unpause`. Expect 503 `database_unavailable` from the api while it's stopped or paused (on a pause it comes from the client-side `query_timeout` or `connectionTimeoutMillis`, so allow up to 6 s per request, [SAD.md 13.1.2](architecture/SAD.md#1312-transactions-acid-and-isolation)), no lost or duplicated step, and every run resuming. Record time to recover.
 
 Record time-to-restore for every drill. It's the one delivery metric worth keeping on a solo project.
@@ -240,7 +240,7 @@ Record time-to-restore for every drill. It's the one delivery metric worth keepi
 e2e and adversarial tests start the system the way [SAD.md section 13](architecture/SAD.md#13-configuration-and-deployment) recommends: Postgres from Testcontainers (or the CI service), the pack mock world as a child process on 9210, and the api and worker in-process with an injected `FakeAiProvider`. There's no test-only `AI_PROVIDER` value. The kill -9 drill is the exception and spawns a real worker process. The harness is still an open decision (SAD section 17) until the scaffolding PR lands it.
 
 ### Contract tests
-Planned, REQ-085. Seed definitions round-trip field for field (secret redacted). Every fixed-route response parses with the contract schemas. The committed `openapi.json` matches the generated one and lists every fixed route. The error catalogue matches `error-map.ts`. A contract change shows up as a snapshot diff in the PR, which is where the reviewer looks for it.
+REQ-085, in `apps/api/test/integration/contract.int.test.ts`. Seed definitions round-trip field for field (secret redacted). Every fixed-route response parses with the contract schemas. The committed `openapi.json` matches the generated one and lists every fixed route. The error catalogue matches `error-map.ts`. A contract change shows up as a snapshot diff in the PR, which is where the reviewer looks for it.
 
 ### Property-based tests
 In `packages/engine/test/unit/property/`, with `fast-check` (D-083). The properties and their REQs are listed in [SAD.md section 13, test strategy](architecture/SAD.md#test-strategy): the template resolver, the run state machine, publish validation over random graphs, `keyFor`, backoff bounds and step counting. A failing seed found by a property test gets pasted into the test as a fixed case, so it's checked forever. Before trusting a new property, break the code it guards once and see it fail.
@@ -313,7 +313,7 @@ Statuses follow the contract's mapping: 401 for a bad token, 401 or 403 for a ba
 Postgres is both the store and the queue (D-002). Most durability bugs are a rule from this section being broken.
 
 - Migrations are plain SQL run by node-pg-migrate, in `packages/db`. Plain SQL means you can read exactly what runs.
-- Forward-only (planned). Fix a bad migration with a new one. Editing a migration that already ran leaves databases out of step.
+- Forward-only. Fix a bad migration with a new one. Editing a migration that already ran leaves databases out of step.
 - One fenced transaction per checkpoint. A side-effect step has a `dispatching` checkpoint (with the key, committed before the call) plus a result checkpoint. A parking step (`delay`, `approval`) adds a resume checkpoint after the one that parks it. Each retry adds a `retry_wait` checkpoint. `condition`, `ai` attempts and refusals have one. Within a checkpoint the step row, the run's position, the step count and the job state commit together, or not at all ([SAD.md 9b](architecture/SAD.md#9b-claim-execute-checkpoint)). The older wording was "one transaction per step"; the reading needs a D-entry (SAD section 17).
 - Every checkpoint UPDATE has `WHERE lease_version = $n` (D-003). Zero rows updated means the lease is gone: stop working on that run, don't retry the write.
 - Claim jobs with `SELECT ... FOR UPDATE SKIP LOCKED`, and only due ones: job `ready` or with an expired lease, `run_at <= now()`, run not terminal (an approved run is still `waiting_approval` when its job goes `ready`). The claim is one transaction that also sets the run `running`. Fence and heartbeat both require `state = 'leased'` and the `lease_version`; releasing the job stops the heartbeat. Heartbeat the lease every `WORKER_HEARTBEAT_MS`. Lease times use the database clock. Proposal: 5 s heartbeat and 20 s TTL instead of today's 10 s and 30 s (SAD section 10). Fallback if this ever gets stuck is a per-run `pg_advisory_xact_lock`.
@@ -340,8 +340,8 @@ Postgres is both the store and the queue (D-002). Most durability bugs are a rul
 
 ## 7. Observability
 
-- Logs: pino JSON to stdout. Always include these fields where they apply: `request_id`, `run_id`, `step_seq`, `trace_id` (REQ-027). Also `workflow_id`, `node_id`, `node_type` and `attempt` on step logs (proposed). Use `LOG_LEVEL` from env; `info` by default.
-- Metrics: prom-client on `/metrics`, served off the public port on an internal metrics port (proposal, [SAD.md section 11](architecture/SAD.md#11-security)). Proposed names, planned and not built yet:
+- Logs: pino JSON to stdout. Always include these fields where they apply: `request_id`, `run_id`, `step_seq`, `trace_id` (REQ-027). Also `workflow_id`, `node_id`, `node_type` and `attempt` on step logs. Use `LOG_LEVEL` from env; `info` by default.
+- Metrics: prom-client on `/metrics`, served off the public port on an internal metrics port ([SAD.md section 11](architecture/SAD.md#11-security), D-121). The worker exports:
 
 | Metric | Type | Labels |
 |---|---|---|
@@ -355,7 +355,7 @@ Postgres is both the store and the queue (D-002). Most durability bugs are a rul
 | `relay_runs_ended_total` | counter | `status` |
 | `relay_ai_tokens_total` | counter | `kind` (prompt, completion) |
 
-  Extra proposed metrics, the api and resource metrics, and the log level table are in [SAD.md section 12](architecture/SAD.md#12-observability). What to check when a metric looks wrong is in [docs/RUNBOOK.md](RUNBOOK.md).
+  The pool gauge, runner errors, the api and resource metrics, and the log level table are in [SAD.md section 12](architecture/SAD.md#12-observability). What to check when a metric looks wrong is in [docs/RUNBOOK.md](RUNBOOK.md).
 
   Keep labels low-cardinality. Never use `run_id` as a label, because each run would create a new series.
 - Tracing: OpenTelemetry, off by default (`OTEL_ENABLED=false`). One span per attempt, so retries show up as separate spans. Turn it on locally with the Jaeger service in `docker compose --profile addons up` and open the UI on port 16686. Graded behaviour must never depend on tracing being on.
@@ -396,8 +396,8 @@ Postgres is both the store and the queue (D-002). Most durability bugs are a rul
 
 These change things for everyone and are hard to undo.
 
-### CI gates (proposal)
-The gates CI is missing are listed in [SAD.md section 13, CI gates](architecture/SAD.md#13-configuration-and-deployment): build, migrate twice, OpenAPI snapshot, bundle budget, `pnpm audit`, the pack-verification job, a nightly drill job, job timeouts and concurrency, SHA-pinned actions and `req:coverage --strict` once the core lands. Each is a CI change, so each is its own PR with George's OK. Until a gate exists, run its check by hand before a tag.
+### CI gates
+Built ([SAD.md section 13, CI gates](architecture/SAD.md#13-configuration-and-deployment), D-220, D-223): build, migrate twice (in `pnpm test`), the OpenAPI snapshot, the bundle budget, job timeouts and concurrency, SHA-pinned actions, gitleaks, and the pack-verification job by hand before a tag. Not built: `pnpm audit --prod` in CI, a nightly drill job and `req:coverage --strict`. Each is a CI change, so each is its own PR with George's OK. Until a gate exists, run its check by hand before a tag.
 
 ### Releases
 - Releases come from git tags only. No "release" exists without a tag.
@@ -453,7 +453,7 @@ Only product files and reviewed docs go in the repo. A doc takes four stages:
 |---|---|---|
 | 1. Draft | The project's shared folder (drafts or research), never the repo | It has a goal and sources |
 | 2. Review copy | The project's shared folder, as a review copy | Process notes stripped: nothing on how it was written, no shared-folder paths |
-| 3. Review | Same copy; the review notes stay in the shared folder | Per the section 3 table: self-review against the reviewer checklist, with item 10 (docs and hygiene) as the core. Proposal, pending George: a separate cold reviewer when the doc changes engine, db, worker, approval, idempotency, webhook or secrets behaviour, or the change is over about 200 lines. No open blockers |
+| 3. Review | Same copy; the review notes stay in the shared folder | Per the section 3 table: self-review against the reviewer checklist, with item 10 (docs and hygiene) as the core. A separate cold reviewer when the doc changes engine, db, worker, approval, idempotency, webhook or secrets behaviour, or the change is over about 200 lines. No open blockers |
 | 4. Promote | A `feature/docs-<topic>` PR adds it at its path with a CHANGELOG line | Path on the allowlist, vetted header with the review date, hygiene check passes; George merges |
 
 Review notes never move into the repo. Only the doc's decisions and their reasons do.
@@ -517,11 +517,11 @@ Goal: a clone that commits with the right identity and runs the same checks as C
 3. Add your editor and local tool files to `.git/info/exclude` (or your global gitignore).
 4. Copy the env template: `cp .env.example .env`. Leave `AI_PROVIDER=mock`.
 5. Check the pack is intact: `pnpm verify:pack`.
-6. Install and start (planned): `pnpm install`, then `docker compose up -d`. Migrate and seed commands are planned with `packages/db`; there's nothing to run yet. `pnpm run setup` (planned) will do all of this in one step. Write `pnpm run setup`, not `pnpm setup`, because `pnpm setup` is a built-in pnpm command.
+6. Install and start: `pnpm install --frozen-lockfile`, then `docker compose up -d --build --wait` (the one-shot `migrate` service applies migrations and seeds, D-214). For a host database, `pnpm db:migrate` and `pnpm db:seed`. A one-step `pnpm run setup` isn't built. Write `pnpm run setup`, not `pnpm setup`, because `pnpm setup` is a built-in pnpm command.
 
 `.node-version` pins Node 22.23.5 (D-038); run `corepack enable` so pnpm comes from `packageManager`.
 
-Planned, needing George's OK because it adds a file or changes setup:
+Not built, needing George's OK because it adds a file or changes setup:
 - `scripts/doctor.sh`: checks Node 22, pnpm, Docker, Python 3.9+, and that ports 5432, 8080, 9001 and 9210 are free.
 - `pnpm run setup` also runs `git config core.hooksPath scripts/hooks`, so nobody forgets step 2.
 
