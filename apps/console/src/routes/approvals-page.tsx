@@ -138,7 +138,13 @@ export function ApprovalsPage(): JSX.Element {
       {approvals.isError && <ErrorBanner error={approvals.error} />}
       {rows !== undefined && rows.length === 0 && <p>No pending approvals.</p>}
       {rows !== undefined && rows.length > 0 && (
-        <table ref={tableRef}>
+        <p id="approvals-untrusted">
+          Each message is built from the request that started the run, so it can say anything the
+          sender wrote. Check the run&apos;s trigger input before you approve.
+        </p>
+      )}
+      {rows !== undefined && rows.length > 0 && (
+        <table ref={tableRef} aria-describedby="approvals-untrusted">
           <thead>
             <tr>
               <th scope="col">Approval</th>
