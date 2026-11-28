@@ -3,7 +3,7 @@
 
 Results of the pack's verification, in the order [EVALUATION_GUIDE.md](../pack/docs/EVALUATION_GUIDE.md) "What to Include in Your Verification Report" lists them. The REQs each part proves are in [traceability.md section 4](traceability.md#4-reverse-map-what-gets-graded-or-checked-and-which-reqs-it-proves).
 
-**Status: recorded on the mocks, before the tag.** Every result below was pasted from a run; nothing is typed by hand. The live runs are on core `docker compose up` at commit `2e14db0` on 2026-11-27. The harness drills in section 2 are from `feature/kill-drill`, which is on main. The gate re-run below repeats the smoke test, both live kills and the two-worker run on the gate branch. The real-model sections are still open (no model is pinned yet); section 9 lists them as exceptions. The load scenarios ran on core compose at commit `94adf1b` (EXPERIMENTS.md E-003).
+**Status: recorded on the mocks for the `v1.0-graded` tag.** Every result below was pasted from a run; nothing is typed by hand. The live runs are on core `docker compose up` at commit `2e14db0` on 2026-11-27. The harness drills in section 2 are from `feature/kill-drill`, which is on main. The gate re-run below repeats the smoke test, both live kills and the two-worker run on the gate branch. The real-model sections are still open (no model is pinned yet); section 9 lists them as exceptions. The load scenarios ran on core compose at commit `94adf1b` (EXPERIMENTS.md E-003).
 
 ## Run details
 
@@ -347,7 +347,7 @@ The table SAD [13.1.7](architecture/SAD.md#1317-security-practices) asks for at 
 
 ## 9. Exceptions to the readiness checklist
 
-Boxes in the [v1.0 readiness checklist](PLAYBOOK.md#v10-readiness-checklist) that aren't fully ticked at the gate. Each needs George's OK at the tag.
+Boxes in the [v1.0 readiness checklist](PLAYBOOK.md#v10-readiness-checklist) that aren't fully ticked at the gate. George accepted each of them for the tag on 2026-11-28 (D-222).
 
 | Box | What's missing | Why it can wait |
 |---|---|---|
