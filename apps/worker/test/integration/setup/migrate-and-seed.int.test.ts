@@ -92,5 +92,6 @@ describe('migrate and seed', () => {
       `${url.username}:${url.password}@`,
     );
     expect(runEntry(db.url).status).toBe(0);
-  });
+    // Three cold tsx boots in a row; the default 5 s is less than they take on a loaded runner.
+  }, 90_000);
 });
