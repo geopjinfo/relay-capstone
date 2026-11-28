@@ -88,6 +88,16 @@ export default defineConfig(({ mode }) => ({
   },
   test: {
     passWithNoTests: true,
+    // `pnpm test:coverage` fails under these floors (D-264). All product src counts, so a
+    // file no test loads drags the total down. Floors sit about 1.5 points under the measured
+    // numbers so random property-test seeds can't flip the gate.
+    coverage: {
+      provider: 'v8',
+      include: ['apps/*/src/**/*.{ts,tsx}', 'packages/*/src/**/*.ts'],
+      exclude: ['**/*.d.ts'],
+      reporter: ['text-summary'],
+      thresholds: { lines: 91, statements: 90, functions: 92, branches: 88 },
+    },
     projects: [
       ...projectsFor('.', 'root', mode === 'graded'),
       ...workspaces.flatMap((dir) => projectsFor(dir, dir.split('/')[1] ?? dir, mode === 'graded')),

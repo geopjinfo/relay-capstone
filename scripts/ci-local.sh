@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The merge gate while the repo has no remote (D-041). Runs the steps of ci.yml's
-# check job on a clean checkout of HEAD, the engine coverage floor (D-083) included, through
+# check job on a clean checkout of HEAD, the coverage floors (D-083, D-264) included, through
 # the same package.json script. ci.yml's gitleaks job isn't run here.
 # Usage: scripts/ci-local.sh [base-branch]   (default base: main)
 set -euo pipefail
@@ -39,14 +39,15 @@ else
   results+=("n/a   install: no dependencies yet")
 fi
 
-# Before scaffolding these scripts don't exist; once defined they're required.
-for s in lint typecheck build test; do
+# Before scaffolding these scripts don't exist; once defined they're required. The suite
+# runs once, under the overall coverage floor, as in ci.yml (D-264).
+for s in lint typecheck build test:coverage; do
   if has_script "$s"; then run "$s" pnpm run --silent "$s"
   else results+=("n/a   $s: not defined yet (scaffolding adds it)"); fi
 done
 
 run "req:coverage" pnpm run --silent req:coverage
-# The engine coverage floor (D-083); the include path is relative to the engine project root.
+# The engine coverage floor (D-083, D-264); the include path is relative to the engine project root.
 if has_script "coverage:engine"; then run "coverage:engine" pnpm run --silent coverage:engine; fi
 run "hygiene-check --all" bash scripts/hygiene-check.sh --all
 run "verify:pack" pnpm run --silent verify:pack
