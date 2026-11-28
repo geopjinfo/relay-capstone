@@ -47,6 +47,26 @@ function lookup(scope: TemplateScope, path: string): Lookup {
   return { found: true, value: current };
 }
 
+export type TemplateReference =
+  | { readonly kind: 'trigger'; readonly raw: string }
+  | { readonly kind: 'node'; readonly raw: string; readonly nodeId: string }
+  | { readonly kind: 'not_a_path' | 'bad_root'; readonly raw: string };
+
+/** Every `{{...}}` in a string, read the way renderTemplate reads it, for publish-time checks. */
+export function templateReferences(template: string): TemplateReference[] {
+  return [...template.matchAll(TEMPLATE)].map((match): TemplateReference => {
+    const raw = match[0];
+    const path = (match[1] ?? '').trim();
+    if (!PATH.test(path)) return { kind: 'not_a_path', raw };
+    const segments = path.split('.');
+    if (!isAllowedRoot(segments)) return { kind: 'bad_root', raw };
+    const [root, nodeId] = segments;
+    return root === 'nodes' && nodeId !== undefined
+      ? { kind: 'node', raw, nodeId }
+      : { kind: 'trigger', raw };
+  });
+}
+
 function toText(value: unknown): string | undefined {
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);

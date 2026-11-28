@@ -322,4 +322,166 @@ describe('validateDefinition', () => {
     });
     expect(validateDefinition(unreachable, catalog)).toEqual({ ok: true, warnings: [] });
   });
+
+  it('REQ-140: rejects a template that names a node the workflow does not have, like the pack validator', () => {
+    const result = validateDefinition(
+      definition({
+        nodes: [
+          {
+            id: 'n1',
+            type: 'notify',
+            params: { channel: 'chat', to: '#x', message: 'got {{nodes.ghost.output.body}}' },
+            next: null,
+          },
+        ],
+      }),
+      catalog,
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors.map((e) => [e.code, e.path])).toEqual([
+        ['dangling_reference', 'nodes.0.params.message'],
+      ]);
+      expect(result.errors[0].message).toContain('ghost');
+    }
+  });
+
+  it('REQ-140: rejects expressions and roots outside trigger.body and nodes.<id>.output', () => {
+    const bad = (message: string): string[] =>
+      errorCodes(
+        definition({
+          nodes: [
+            {
+              id: 'n1',
+              type: 'notify',
+              params: { channel: 'chat', to: '#x', message },
+              next: null,
+            },
+          ],
+        }),
+      );
+    expect(bad('{{ trigger.body.a | upper }}')).toEqual(['invalid_template']);
+    expect(bad('{{trigger.body.a + 1}}')).toEqual(['invalid_template']);
+    expect(bad('{{trigger.headers.secret}}')).toEqual(['invalid_template']);
+    expect(bad('{{env.AI_API_KEY}}')).toEqual(['invalid_template']);
+    expect(bad('{{nodes.n1.input}}')).toEqual(['invalid_template']);
+    expect(bad('{{}}')).toEqual(['invalid_template']);
+    expect(bad('{{ trigger.body }} and {{nodes.n1.output.x}}')).toEqual([]);
+  });
+
+  it('REQ-140: checks strings at any depth in templatable object params, and skips the rest', () => {
+    const http = (params: Record<string, unknown>): string[] =>
+      errorCodes(
+        definition({
+          nodes: [
+            {
+              id: 'n1',
+              type: 'http_request',
+              params: { method: 'POST', url: 'http://x/{{trigger.body.id}}', ...params },
+              next: null,
+            },
+          ],
+        }),
+      );
+    expect(http({ body: { a: ['ok', { b: '{{nodes.nope.output}}' }] } })).toEqual([
+      'dangling_reference',
+    ]);
+    expect(http({ headers: { 'x-a': '{{trigger.body.a}}' } })).toEqual([]);
+    // Keys never resolve at run time, so a key is not a reference.
+    expect(http({ body: { '{{nodes.nope.output}}': 1 } })).toEqual([]);
+
+    const amount = errorCodes(
+      definition({
+        nodes: [
+          {
+            id: 'n1',
+            type: 'order_action',
+            params: { action: 'refund', order_id: 'o1', amount_usd: 1 },
+            next: null,
+          },
+        ],
+      }),
+    );
+    expect(amount).toEqual([]);
+  });
+
+  it('REQ-140: accepts every template in the seeds', () => {
+    for (const seed of loadSeedWorkflows(readPackJson('seed_workflows.json'))) {
+      const result = validateDefinition(seed, catalog);
+      expect(result.ok ? [] : result.errors, seed.id).toEqual([]);
+    }
+  });
+
+  it('REQ-141: warns when one approval would have to cover two sensitive steps (D-081)', () => {
+    const refund = { action: 'refund', order_id: 'o1' };
+    const twoAfterOne = validateDefinition(
+      definition({
+        entry: 'gate',
+        nodes: [
+          { id: 'gate', type: 'approval', params: { message: 'ok?' }, next: 'pay' },
+          { id: 'pay', type: 'order_action', params: refund, next: 'replace' },
+          {
+            id: 'replace',
+            type: 'order_action',
+            params: { action: 'replacement', order_id: 'o1' },
+            next: null,
+          },
+        ],
+      }),
+      catalog,
+    );
+    expect(twoAfterOne.ok).toBe(true);
+    expect(twoAfterOne.warnings.map((w) => [w.code, w.path])).toEqual([
+      ['approval_already_used', 'nodes.2'],
+    ]);
+    expect(twoAfterOne.warnings[0]?.message).toContain('replace');
+
+    const gateEach = validateDefinition(
+      definition({
+        entry: 'g1',
+        nodes: [
+          { id: 'g1', type: 'approval', params: { message: 'ok?' }, next: 'pay' },
+          { id: 'pay', type: 'order_action', params: refund, next: 'g2' },
+          { id: 'g2', type: 'approval', params: { message: 'ok?' }, next: 'replace' },
+          {
+            id: 'replace',
+            type: 'order_action',
+            params: { action: 'replacement', order_id: 'o1' },
+            next: null,
+          },
+        ],
+      }),
+      catalog,
+    );
+    expect(gateEach).toEqual({ ok: true, warnings: [] });
+
+    // A loop back through the gate gets a fresh approval each time round.
+    const loop = validateDefinition(
+      definition({
+        entry: 'gate',
+        nodes: [
+          { id: 'gate', type: 'approval', params: { message: 'ok?' }, next: 'pay' },
+          { id: 'pay', type: 'order_action', params: refund, next: 'gate' },
+        ],
+      }),
+      catalog,
+    );
+    expect(loop).toEqual({ ok: true, warnings: [] });
+
+    // A loop that skips the gate on the way back reaches pay again with the approval spent.
+    const loopPastGate = validateDefinition(
+      definition({
+        entry: 'gate',
+        nodes: [
+          { id: 'gate', type: 'approval', params: { message: 'ok?' }, next: 'pay' },
+          { id: 'pay', type: 'order_action', params: refund, next: 'wait' },
+          { id: 'wait', type: 'delay', params: { seconds: 1 }, next: 'pay' },
+        ],
+      }),
+      catalog,
+    );
+    expect(loopPastGate.warnings.map((w) => [w.code, w.path])).toEqual([
+      ['approval_already_used', 'nodes.1'],
+    ]);
+  });
 });

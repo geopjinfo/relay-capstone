@@ -3,6 +3,7 @@ import { isNodeType, isTriggerType } from '../catalog/catalog.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import { assertNever } from '../assert-never.js';
 import { compileOutputSchema } from '../schema/json-schema.js';
+import { templateReferences } from '../templates/resolve.js';
 
 export type PublishErrorCode =
   | 'invalid_trigger_type'
@@ -18,9 +19,10 @@ export type PublishErrorCode =
   | 'invalid_enum_value'
   | 'invalid_output_schema'
   | 'invalid_edge'
-  | 'dangling_reference';
+  | 'dangling_reference'
+  | 'invalid_template';
 
-export type PublishWarningCode = 'approval_path_missing';
+export type PublishWarningCode = 'approval_path_missing' | 'approval_already_used';
 
 export interface PublishIssue<C extends string> {
   readonly code: C;
@@ -171,6 +173,59 @@ function checkParams(node: NodeDef, spec: NodeSpec, base: string, issues: IssueL
   }
 }
 
+function stringsIn(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap(stringsIn);
+  // Values only: keys are never resolved at run time (resolveDeep).
+  if (isJsonObject(value)) return Object.values(value).flatMap(stringsIn);
+  return [];
+}
+
+// Runs the run-time template reader over each templatable param, so a reference that can only
+// fail at run time fails publish instead (the pack validator rejects unknown node refs too).
+function checkTemplates(
+  node: NodeDef,
+  spec: NodeSpec,
+  base: string,
+  nodeIds: ReadonlyMap<string, number>,
+  issues: IssueList,
+): void {
+  const params = node.params ?? {};
+  for (const name of spec.templatableParams) {
+    if (!Object.hasOwn(params, name)) continue;
+    const path = `${base}.params.${name}`;
+    for (const text of stringsIn(params[name])) {
+      for (const ref of templateReferences(text)) {
+        switch (ref.kind) {
+          case 'trigger':
+            break;
+          case 'node':
+            if (!nodeIds.has(ref.nodeId)) {
+              issues.error(
+                'dangling_reference',
+                path,
+                `template ${ref.raw} names node "${ref.nodeId}", which is not in this workflow`,
+              );
+            }
+            break;
+          case 'not_a_path':
+            issues.error('invalid_template', path, `template ${ref.raw} is not a path lookup`);
+            break;
+          case 'bad_root':
+            issues.error(
+              'invalid_template',
+              path,
+              `template ${ref.raw} must start with trigger.body or nodes.<id>.output`,
+            );
+            break;
+          default:
+            assertNever(ref);
+        }
+      }
+    }
+  }
+}
+
 function checkEdgeShape(node: NodeDef, spec: NodeSpec, base: string, issues: IssueList): void {
   const branching = spec.branches.length > 0;
   if (branching) {
@@ -206,7 +261,11 @@ function edgesOf(node: NodeDef): { key: EdgeKey; target: string }[] {
   });
 }
 
-// Sensitive nodes reachable from entry without passing an approval node. Cycles are fine: each node is visited once.
+// Walks (node, approval state) pairs from entry, so cycles end once every pair is seen. A
+// sensitive node with no approval before it, or whose approval an earlier sensitive node already
+// used (one approval covers one sensitive step, D-081), gets a warning: the run-time gate refuses it.
+type Cover = 'none' | 'fresh' | 'spent';
+
 function checkApprovalPaths(
   def: WorkflowDefinition,
   catalog: Catalog,
@@ -215,25 +274,45 @@ function checkApprovalPaths(
 ): void {
   const start = byId.get(def.entry);
   if (start === undefined) return;
-  const seen = new Set<number>([start]);
-  const queue = [start];
+  const seen = new Set<string>([`${String(start)}:none`]);
+  const queue: { index: number; cover: Cover }[] = [{ index: start, cover: 'none' }];
+  const warned = new Set<string>();
+  const warnOnce = (code: PublishWarningCode, index: number, message: string): void => {
+    const key = `${code}:${String(index)}`;
+    if (warned.has(key)) return;
+    warned.add(key);
+    issues.warn(code, `nodes.${String(index)}`, message);
+  };
   for (let i = 0; i < queue.length; i++) {
-    const index = queue[i];
-    const node = index === undefined ? undefined : def.nodes[index];
-    if (index === undefined || node === undefined) continue;
-    if (isNodeType(node.type) && catalog.node(node.type).requiresApproval) {
-      issues.warn(
-        'approval_path_missing',
-        `nodes.${String(index)}`,
-        `"${node.id}" can be reached with no approval node before it; the run-time gate will refuse it`,
-      );
+    const item = queue[i];
+    const node = item === undefined ? undefined : def.nodes[item.index];
+    if (item === undefined || node === undefined) continue;
+    let cover = item.cover;
+    if (node.type === 'approval') {
+      cover = 'fresh';
+    } else if (isNodeType(node.type) && catalog.node(node.type).requiresApproval) {
+      if (cover === 'none') {
+        warnOnce(
+          'approval_path_missing',
+          item.index,
+          `"${node.id}" can be reached with no approval node before it; the run-time gate will refuse it`,
+        );
+      } else if (cover === 'spent') {
+        warnOnce(
+          'approval_already_used',
+          item.index,
+          `"${node.id}" can be reached after another sensitive step used the same approval; one approval covers one sensitive step, so the run-time gate will refuse it`,
+        );
+      } else {
+        cover = 'spent';
+      }
     }
-    if (node.type === 'approval') continue;
     for (const { target } of edgesOf(node)) {
       const next = byId.get(target);
-      if (next !== undefined && !seen.has(next)) {
-        seen.add(next);
-        queue.push(next);
+      const key = `${String(next)}:${cover}`;
+      if (next !== undefined && !seen.has(key)) {
+        seen.add(key);
+        queue.push({ index: next, cover });
       }
     }
   }
@@ -270,6 +349,7 @@ export function validateDefinition(def: WorkflowDefinition, catalog: Catalog): V
     if (isNodeType(node.type)) {
       const spec = catalog.node(node.type);
       checkParams(node, spec, base, issues);
+      checkTemplates(node, spec, base, byId, issues);
       checkEdgeShape(node, spec, base, issues);
     } else {
       issues.error('invalid_node_type', `${base}.type`, `unknown node type "${node.type}"`);

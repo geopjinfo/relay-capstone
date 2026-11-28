@@ -16,6 +16,7 @@ export const PUBLISH_ERROR_CODES = [
   'invalid_output_schema',
   'invalid_edge',
   'dangling_reference',
+  'invalid_template',
 ] as const;
 
 /** Every `error.code` the api can send. The status for each lives in the api's error map. */
