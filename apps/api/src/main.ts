@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { OpenAiCompatibleProvider } from '@relay/clients';
 import { createDb, createPool } from '@relay/db';
-import { loadCatalog } from '@relay/engine';
+import { loadCatalog, type Catalog } from '@relay/engine';
+import { compile } from '@relay/nl-compiler';
 import { buildApi } from './app.js';
 import { CONSOLE_DIST } from './console.js';
 import { ConfigError, loadApiConfigFromProcess, type ApiConfig } from './config.js';
@@ -9,6 +11,7 @@ import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
 import { startTracing } from './observability/tracing.js';
+import type { CompileFn } from './services/compile-service.js';
 import type { DrainState } from './services/readiness-service.js';
 import { createShutdown } from './shutdown.js';
 import { readApiVersion } from './version.js';
@@ -16,6 +19,9 @@ import { wireApi } from './wiring.js';
 
 // Same depth from src/ and dist/, so dev and the built image both find the pack.
 const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.url);
+
+// A model reply holds one workflow; 1 MiB is far above any real one and bounds a runaway.
+const COMPILER_MAX_RESPONSE_BYTES = 1_048_576;
 
 // Composition root (CODING_STANDARDS §10): config -> data sources -> services -> routes.
 function configOrExit(): ApiConfig {
@@ -27,6 +33,27 @@ function configOrExit(): ApiConfig {
     process.stderr.write(`${err.message}\n`);
     process.exit(1);
   }
+}
+
+/** The NL compiler bound to its model, or nothing when NL_COMPILER_ENABLED is off (REQ-107). */
+function compilerFor(ai: ApiConfig['compilerAi'], catalog: Catalog): { compile?: CompileFn } {
+  if (ai === null) return {};
+  const provider = new OpenAiCompatibleProvider({
+    baseUrl: ai.baseUrl,
+    apiKey: ai.apiKey,
+    maxResponseBytes: COMPILER_MAX_RESPONSE_BYTES,
+  });
+  return {
+    compile: (description, identity) =>
+      compile(description, {
+        ai: provider,
+        catalog,
+        model: ai.model,
+        maxTokens: ai.maxTokens,
+        timeoutMs: ai.timeoutMs,
+        identity,
+      }),
+  };
 }
 
 const config = configOrExit();
@@ -44,7 +71,7 @@ const metrics = createApiMetrics({
   pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
 });
 const app = buildApi(config, {
-  ...wireApi({ db, catalog, logger, state, metrics }),
+  ...wireApi({ db, catalog, logger, state, metrics, ...compilerFor(config.compilerAi, catalog) }),
   metrics,
   version: readApiVersion(),
   consoleDir: fileURLToPath(CONSOLE_DIST),

@@ -15,6 +15,7 @@ import { loadApiConfig } from '../../src/config.js';
 import type { Logger } from '../../src/observability/logger.js';
 import { createApiMetrics, type ApiMetrics } from '../../src/observability/metrics.js';
 import { readApiVersion } from '../../src/version.js';
+import type { CompileFn } from '../../src/services/compile-service.js';
 import { wireApi } from '../../src/wiring.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 
@@ -40,7 +41,9 @@ export interface ApiHarness {
 }
 
 /** The api in-process on a fresh test database, wired exactly like main.ts (D-018). */
-export async function startApi(opts: { readonly logger?: Logger } = {}): Promise<ApiHarness> {
+export async function startApi(
+  opts: { readonly logger?: Logger; readonly compile?: CompileFn } = {},
+): Promise<ApiHarness> {
   const tdb = await createTestDatabase();
   const config = loadApiConfig({
     NODE_ENV: 'test',
@@ -59,6 +62,7 @@ export async function startApi(opts: { readonly logger?: Logger } = {}): Promise
       logger: opts.logger ?? pino({ level: 'silent' }),
       state: { draining: false },
       metrics,
+      ...(opts.compile === undefined ? {} : { compile: opts.compile }),
     }),
     metrics,
     version: readApiVersion(),

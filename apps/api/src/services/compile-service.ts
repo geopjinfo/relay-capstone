@@ -1,0 +1,89 @@
+import { randomBytes } from 'node:crypto';
+import type { WorkflowRecord } from '@relay/db';
+import { assertNever, UpstreamError } from '@relay/engine';
+import type { CompileResult, DraftIdentity } from '@relay/nl-compiler';
+import type { Logger } from '../observability/logger.js';
+import { fail, ok, type Result } from './result.js';
+import type { WorkflowService } from './workflow-service.js';
+
+/** The compiler with its model already bound; main.ts builds it (addons.md section 2). */
+export type CompileFn = (description: string, identity: DraftIdentity) => Promise<CompileResult>;
+
+export type CompileOutcome =
+  | {
+      readonly kind: 'draft';
+      readonly workflow: WorkflowRecord;
+      readonly explanation: string;
+      readonly warnings: readonly string[];
+    }
+  | {
+      readonly kind: 'refusal';
+      readonly reason: string;
+      readonly missing_capabilities: readonly string[];
+    };
+
+export interface CompileService {
+  compile(description: string, log: Logger): Promise<Result<CompileOutcome>>;
+}
+
+/**
+ * The server's identity for a new draft (REQ-105). Random, so neither the model nor the
+ * description can choose or predict the id or the webhook secret.
+ */
+export function newDraftIdentity(): DraftIdentity {
+  const id = `wf_nl_${randomBytes(6).toString('hex')}`;
+  return {
+    id,
+    name: `Compiled workflow ${id}`,
+    webhookSecret: `whsec_${randomBytes(24).toString('base64url')}`,
+  };
+}
+
+export function createCompileService(deps: {
+  readonly compile: CompileFn;
+  readonly workflows: Pick<WorkflowService, 'create'>;
+  /** Tests pass a fixed one; the product draws a random one per call. */
+  readonly identity?: () => DraftIdentity;
+}): CompileService {
+  const identity = deps.identity ?? newDraftIdentity;
+  return {
+    async compile(description, log) {
+      let result: CompileResult;
+      try {
+        result = await deps.compile(description, identity());
+      } catch (err) {
+        if (!(err instanceof UpstreamError)) throw err;
+        log.warn({ err_code: err.code }, 'compile model call failed');
+        return fail('compile_upstream_failed', `The model call failed: ${err.code}`);
+      }
+      log.info({ kind: result.kind, attempts: result.attempts }, 'workflow compiled');
+      switch (result.kind) {
+        case 'refusal':
+          return ok({
+            kind: 'refusal',
+            reason: result.reason,
+            missing_capabilities: result.missing_capabilities,
+          });
+        case 'failed':
+          return fail(
+            'compile_failed',
+            `The model's answer still broke ${String(result.errors.length)} rule(s) after ${String(result.attempts)} attempts`,
+            result.errors.map((e) => ({ code: e.code, path: e.path, message: e.message })),
+          );
+        case 'workflow': {
+          // The same path as POST /workflows, so a compiled draft is an ordinary draft (REQ-106).
+          const created = await deps.workflows.create(result.definition, log);
+          if (!created.ok) return created;
+          return ok({
+            kind: 'draft',
+            workflow: created.value,
+            explanation: result.explanation,
+            warnings: result.warnings,
+          });
+        }
+        default:
+          return assertNever(result);
+      }
+    },
+  };
+}

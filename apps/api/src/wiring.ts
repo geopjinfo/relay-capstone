@@ -10,6 +10,7 @@ import type { Catalog } from '@relay/engine';
 import type { ApiDeps } from './app.js';
 import { createApprovalController } from './controllers/approval-controller.js';
 import { createCancelController } from './controllers/cancel-controller.js';
+import { createCompileController } from './controllers/compile-controller.js';
 import { createOpsController } from './controllers/ops-controller.js';
 import { createRunController } from './controllers/run-controller.js';
 import { createTriggerController } from './controllers/trigger-controller.js';
@@ -18,12 +19,14 @@ import type { Logger } from './observability/logger.js';
 import type { ApiMetrics } from './observability/metrics.js';
 import { approvalRoutes } from './routes/approval-routes.js';
 import { cancelRoutes } from './routes/cancel-routes.js';
+import { compileRoutes } from './routes/compile-routes.js';
 import { opsRoutes } from './routes/ops-routes.js';
 import { runRoutes } from './routes/run-routes.js';
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
 import { workflowRoutes } from './routes/workflow-routes.js';
 import { createApprovalService } from './services/approval-service.js';
 import { createCancelService } from './services/cancel-service.js';
+import { createCompileService, type CompileFn } from './services/compile-service.js';
 import { createRunService } from './services/run-service.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
 import { createTriggerService } from './services/trigger-service.js';
@@ -46,6 +49,8 @@ export interface Wiring {
   readonly state: DrainState;
   /** Run-end counts for reject and cancel; absent in tests that don't read them. */
   readonly metrics?: Pick<ApiMetrics, 'runEnded'>;
+  /** The NL compiler, bound to its model; main.ts passes it only when NL_COMPILER_ENABLED is on. */
+  readonly compile?: CompileFn;
 }
 
 /**
@@ -72,6 +77,13 @@ export function wireApi(w: Wiring): ApiDeps {
     logger: w.logger,
     publicRoutes: [opsRoutes(createOpsController(readiness)), webhookRoutes(triggers)],
     platformRoutes: [
+      compileRoutes(
+        createCompileController(
+          w.compile === undefined
+            ? undefined
+            : createCompileService({ compile: w.compile, workflows }),
+        ),
+      ),
       workflowRoutes(createWorkflowController(workflows)),
       manualTriggerRoutes(triggers),
       approvalRoutes(
