@@ -16,3 +16,12 @@ export {
   type DraftIdentity,
 } from './referee.js';
 export { approvalDominates, hasLiveBranching } from './graph.js';
+export {
+  parseEvalCase,
+  runEval,
+  scoreCase,
+  summarize,
+  type CaseScore,
+  type EvalCase,
+  type EvalReport,
+} from './eval/score.js';
