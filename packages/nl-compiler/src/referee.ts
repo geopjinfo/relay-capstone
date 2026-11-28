@@ -70,29 +70,69 @@ export function parseAnswer(text: string): unknown {
   }
 }
 
-// Strings that look like a credential. Captured values must hold a digit, so words such as
-// "authorization" in "a Bearer authorization header" or "required" in "a token is required"
-// never count.
-const SECRET_PATTERNS = [
-  /\bAKIA[0-9A-Z]{16}\b/g,
-  /\b(?:whsec|sk|pk|rk|ghp|gho|github_pat|xox[abpr])[-_][A-Za-z0-9_-]{6,}/gi,
-  /\bBearer\s+([A-Za-z0-9._~+/=-]{8,})/gi,
-  // A labelled value: "secret wJal...", "api_key=hunter2", "password: s3cret!".
-  /\b(?:secret|token|password|passwd|pwd|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret)\b\s*(?:is\s+|[:=]\s*)?["']?([^\s"',;]{6,})/gi,
+// Strings that look like a credential. `needsDigit` marks the shapes that ordinary prose can
+// also take, such as "authorization" in "a Bearer authorization header" or "received" in "the
+// token received"; a vendor prefix or an explicit `password:` label counts with or without one.
+// `outsideUrls` marks the bare-run shapes, which a camelCase URL path can also take.
+interface SecretPattern {
+  readonly re: RegExp;
+  readonly needsDigit: boolean;
+  readonly outsideUrls: boolean;
+}
+
+const LABEL =
+  '(?:secret|token|password|passwd|pwd|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret)';
+
+const SECRET_PATTERNS: readonly SecretPattern[] = [
+  { re: /\bAKIA[0-9A-Z]{16}\b/g, needsDigit: false, outsideUrls: false },
+  {
+    re: /\b(?:whsec|sk|pk|rk|ghp|gho|github_pat|xox[abpr])[-_][A-Za-z0-9_-]{6,}/gi,
+    needsDigit: false,
+    outsideUrls: false,
+  },
+  { re: /\bBearer\s+([A-Za-z0-9._~+/=-]{8,})/gi, needsDigit: true, outsideUrls: false },
+  // An explicit label: "api_key=hunter2", "password: correcthorse", "the secret is abc...".
+  {
+    re: new RegExp(`\\b${LABEL}\\b\\s*(?:is\\s+|[:=]\\s*)["']?([^\\s"',;]{6,})`, 'gi'),
+    needsDigit: false,
+    outsideUrls: false,
+  },
+  // A bare label followed by a word: "secret wJal..." counts, "token received" doesn't.
+  {
+    re: new RegExp(`\\b${LABEL}\\s+["']?([^\\s"',;]{6,})`, 'gi'),
+    needsDigit: true,
+    outsideUrls: false,
+  },
   // A long letter-and-digit run, the shape of most generated keys.
-  /\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{24,}\b/g,
-  // Base64 with / + =, as in an AWS secret key: needs upper, lower and a digit, so URL paths pass.
-  /(?=[A-Za-z0-9+/=]*\d)(?=[A-Za-z0-9+/=]*[a-z])(?=[A-Za-z0-9+/=]*[A-Z])[A-Za-z0-9+/=]{30,}/g,
+  {
+    re: /\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{24,}\b/g,
+    needsDigit: true,
+    outsideUrls: true,
+  },
+  // Base64 with / + =, as in an AWS secret key: upper, lower and a digit in one run.
+  {
+    re: /(?=[A-Za-z0-9+/=]*\d)(?=[A-Za-z0-9+/=]*[a-z])(?=[A-Za-z0-9+/=]*[A-Z])[A-Za-z0-9+/=]{30,}/g,
+    needsDigit: true,
+    outsideUrls: true,
+  },
 ];
+
+/** True when the match sits in a whitespace-delimited token that starts as a URL. */
+function inUrl(text: string, index: number): boolean {
+  const start = text.lastIndexOf(' ', index) + 1;
+  return /^[("'<]?[a-z][a-z0-9+.-]*:\/\//i.test(text.slice(start));
+}
 
 /** Secret-looking substrings of the description, so the referee can refuse any echo of them. */
 export function secretsIn(description: string): string[] {
+  const text = description.replace(/\s/g, ' ');
   const found = new Set<string>();
-  for (const re of SECRET_PATTERNS) {
-    for (const m of description.matchAll(re)) {
+  for (const { re, needsDigit, outsideUrls } of SECRET_PATTERNS) {
+    for (const m of text.matchAll(re)) {
+      if (outsideUrls && inUrl(text, m.index)) continue;
       // Sentence punctuation after a value is prose, not key: "api_key=abc123." holds abc123.
       const value = (m[1] ?? m[0]).replace(/[.,;:!?)\]}]+$/, '');
-      if (value.length >= 6 && /\d/.test(value)) found.add(value);
+      if (value.length >= 6 && (!needsDigit || /\d/.test(value))) found.add(value);
     }
   }
   return [...found];
@@ -244,7 +284,7 @@ export function judge(
       'the answer copies a credential from the description; never put credentials in a workflow',
     );
   }
-  if (text.includes(REDACTION_PLACEHOLDER)) {
+  if (raw.kind !== 'refusal' && text.includes(REDACTION_PLACEHOLDER)) {
     return fail(
       'redaction_placeholder',
       '',
