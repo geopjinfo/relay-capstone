@@ -1021,3 +1021,10 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** the repo gets an MIT `LICENSE` naming George. It covers everything except `pack/`, which is the provided starter pack, copied unchanged, with no license of its own in the source repo.
 - **Why:** a public repo with no license is all rights reserved, so a reader can look but not reuse. MIT is the common default for a portfolio project and adds no obligations beyond keeping the notice. The pack isn't ours to license.
 - **Trade-off:** MIT allows closed reuse with no patent grant; Apache-2.0 would add one. Easy to swap before the repo goes public.
+
+## D-263 The state-machine table is a reference; guarded updates enforce transitions
+- **Date:** 2026-11-28
+- **Decision:** corrects D-056, which said services call `assertRunTransition` before a status write. They don't, and no runtime code does: the table in `packages/engine/src/state-machine` is the tested reference and the source of the README diagram. At run time transitions are enforced by the repositories' guarded `UPDATE`s: terminal statuses are absorbing, every worker write is fenced by the held lease, `claimNext` takes only due `ready` jobs or expired leases of non-terminal runs, and a run in `waiting_approval` has a `parked` job. SAD section 6, 13.1.2's consistency row and CODING_STANDARDS now say this.
+- **Why:** the requirements audit (ENG-01) found the docs claimed a check the code doesn't make. Its verification pass found no reachable illegal transition, because the guards above cover each one, so the docs were wrong, not the engine.
+- **Trade-off:** a future write path that forgets its guard wouldn't be caught by the table. Calling `assertRunTransition` inside `RunRepository.advance` would need the current status first (an extra read, or the allowed predecessors in the `WHERE`); worth doing if a new writer appears.
+
