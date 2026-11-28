@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Verification report observability snapshot: a Jaeger trace of a post-approval claim and the worker's `relay_*` metrics from a live `--profile addons` stack with tracing on.
 - DEMO.md setup shows how to run the real-model scenes through OpenRouter with the existing `direct` provider: base URL, dated `vendor/model` id and key, no code change. The runs still wait for a pinned model and key.
 - README console section with five screenshots of the console on the seeds (`docs/images/console-*.png`, resized to 1280 px and palette-compressed, about 360 KB together).
 - Publish checks templates (REQ-140, D-261): a template naming a node the workflow doesn't have is a 422 `dangling_reference` at the param path, as the pack validator rejects it, and one that isn't a path under `trigger.body` or `nodes.<id>.output` is the new 422 `invalid_template`. A sensitive node that another sensitive node could reach with no approval between them gets the publish warning `approval_already_used` (REQ-141, D-081).

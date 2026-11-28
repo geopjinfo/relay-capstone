@@ -63,3 +63,4 @@ docs/traceability.md
 docs/verification-report.md
 docs/inventory.md
 docs/images/console-*.png
+docs/images/observability-*.png

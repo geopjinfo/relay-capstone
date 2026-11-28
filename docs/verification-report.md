@@ -308,6 +308,34 @@ Evidence: the live in-flight kill in section 2 (`replays absorbed: 1`, step 3's 
 | Console initial JavaScript under 200 KB gzipped | 85.7 KB (`index-*.js`, `gzip -9`, the only script `index.html` loads); `pnpm check:bundle` at commit `94adf1b` reports 83.9 KB at its default gzip level | yes |
 | Trigger p99 under 150 ms at 20 rps, schedule-to-start p95 under 2 s, trace read p95 under 100 ms | Scenario 1 on one worker: trigger p50, p95 and p99 8.0, 12.0 and 19.6 ms, schedule-to-start p95 482 ms; on two workers trigger p99 15.9 ms. Scenario 4: trace read p95 8.2 ms of a 50-step run under scenario 1's load. Scenario 2: 500 queued runs drained in 15.3 s, about 33 runs/s (E-003) | yes |
 
+### Observability snapshot
+
+Taken on 2026-11-28 from `docker compose --profile addons up -d --wait` with `OTEL_ENABLED=true`, at main `3456a0e` plus the pool-gauge fix, on the mocks. One `wf_expense_approval` webhook run of $480 parked at `finance_gate`, was approved through the API, and ended `succeeded`. Every container reported `healthy`, the worker through its new `/health` probe.
+
+The worker's second claim, after the approval, as Jaeger shows it: `worker.claim` holds one `step.attempt` per step it ran, and the `notify` attempt holds the outbound `POST` to the mock world (200). Attributes carry `relay.step_seq`, `relay.attempt` and `relay.replayed`; run ids stay out of metric labels (REQ-061) but are on the spans.
+
+![Jaeger trace of the post-approval claim: worker.claim, two step.attempt spans and the outbound POST](images/observability-jaeger-trace.png)
+
+The worker's `relay_*` series after that run, non-zero samples without histogram buckets (`docker compose exec worker node -e "fetch('http://127.0.0.1:9464/metrics')..."`, RUNBOOK):
+
+```text
+relay_db_pool_connections{state="total"} 1
+relay_db_pool_connections{state="idle"} 1
+relay_db_pool_connections{state="waiting"} 0
+relay_queue_depth{state="ready"} 0
+relay_queue_depth{state="leased"} 0
+relay_queue_depth{state="parked"} 0
+relay_step_schedule_to_start_seconds_sum 0.823959
+relay_step_schedule_to_start_seconds_count 2
+relay_step_duration_seconds_count{node_type="condition",status="succeeded"} 1
+relay_step_duration_seconds_count{node_type="approval",status="waiting"} 1
+relay_step_duration_seconds_count{node_type="notify",status="succeeded"} 1
+relay_step_duration_seconds_sum{node_type="notify",status="succeeded"} 0.01622477499999968
+relay_runs_ended_total{status="succeeded"} 1
+```
+
+Two claims (before and after the approval) waited 0.82 s in total from due to claimed, about 0.41 s each, under the 500 ms poll interval. Before the fix, the same scrape read `waiting 1` on an idle worker; that was the scrape's own queue-depth query (see CHANGELOG).
+
 ## 7. Known limitations
 
 The user-facing list is the README's [Known limitations](../README.md#known-limitations); the full risk list is [SAD.md section 18](architecture/SAD.md#18-risks-and-known-limitations). These runs added two:
