@@ -34,6 +34,7 @@ export function createWorkerMetrics(sources: WorkerMetricSources): WorkerMetrics
 
   // Registered before the queue-depth gauge: prom-client collects in order, and that gauge's
   // query would otherwise sit in the pool's queue while this one reads it (waiting=1 at rest).
+  // Keep it first: any gauge with an async collect that touches the pool must come after it.
   new Gauge({
     name: 'relay_db_pool_connections',
     help: 'pg pool connections by state',
