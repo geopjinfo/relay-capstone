@@ -26,6 +26,9 @@
     },
     {
       "path": "../apps/api"
+    },
+    {
+      "path": "../packages/nl-compiler"
     }
   ]
 }
