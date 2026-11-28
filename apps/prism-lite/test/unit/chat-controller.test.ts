@@ -42,7 +42,7 @@ describe('chat controller', () => {
       traceId: 'trace-1',
       otelTraceId: '0123456789abcdef0123456789abcdef',
     });
-    // Unknown fields are forwarded; model and max_tokens are set per target by the gateway.
+    // Listed fields are forwarded; model and max_tokens are set per target by the gateway.
     expect(seen[0]?.body).toEqual({ messages: BODY.messages, temperature: 0.2 });
   });
 
@@ -87,11 +87,31 @@ describe('chat controller', () => {
     ['streaming', { ...BODY, stream: true }],
     ['a zero max_tokens', { ...BODY, max_tokens: 0 }],
     ['a non-object', 'hello'],
+    ['n above 1', { ...BODY, n: 20 }],
+    ['max_completion_tokens', { ...BODY, max_completion_tokens: 10_000 }],
+    ['tools', { ...BODY, tools: [{ type: 'function' }] }],
+    ['an unknown field', { ...BODY, logit_bias: { 1: 100 } }],
+    [
+      'an extra message field',
+      { model: 'fast', messages: [{ role: 'user', content: 'hi', name: 'x' }] },
+    ],
+    ['an unknown role', { model: 'fast', messages: [{ role: 'tool', content: 'hi' }] }],
   ])('REQ-121: %s is a 400 invalid_request that never reaches the gateway', async (_n, body) => {
     const { seen, controller } = capture();
     const reply = await controller.completions({ body, header: headers({}) });
     expect(reply.status).toBe(400);
     expect(reply.body).toMatchObject({ error: { code: 'invalid_request' } });
     expect(seen).toHaveLength(0);
+  });
+
+  it('REQ-121: a 400 names the bad fields but never echoes their values', async () => {
+    const { controller } = capture();
+    const reply = await controller.completions({
+      body: { ...BODY, n: 20, secret_field: 'sk-should-not-echo' },
+      header: headers({}),
+    });
+    const text = JSON.stringify(reply.body);
+    expect(text).toContain('secret_field');
+    expect(text).not.toContain('sk-should-not-echo');
   });
 });

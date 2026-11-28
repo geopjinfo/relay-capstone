@@ -50,19 +50,31 @@ describe('upstream client', () => {
       json(200, { choices: [], usage: { prompt_tokens: 3, completion_tokens: 4 } })(req, body, res);
     };
     const r = await client().call(CALL);
-    expect(r).toMatchObject({ kind: 'ok', promptTokens: 3, completionTokens: 4 });
+    expect(r).toMatchObject({ kind: 'ok', usage: { prompt: 3, completion: 4 } });
     expect(seen.path).toBe('/v1/chat/completions');
     expect(seen.auth).toBe('Bearer up-key');
     expect(seen.body).toMatchObject({ model: 'alpha-small', max_tokens: 5 });
   });
 
-  it('REQ-126: missing or odd usage counts as zero tokens', async () => {
-    handler = json(200, { choices: [], usage: { prompt_tokens: 'x' } });
-    expect(await client().call(CALL)).toMatchObject({ promptTokens: 0, completionTokens: 0 });
-  });
+  it.each([
+    ['missing', undefined],
+    ['a string', { prompt_tokens: 'x', completion_tokens: 1 }],
+    ['a fraction', { prompt_tokens: 1.5, completion_tokens: 1 }],
+    ['negative', { prompt_tokens: 3, completion_tokens: -4 }],
+    ['half there', { prompt_tokens: 3 }],
+  ])(
+    'REQ-126: usage that is %s is no usage, never a zero or negative charge',
+    async (_n, usage) => {
+      handler = json(200, { choices: [], ...(usage === undefined ? {} : { usage }) });
+      const r = await client().call(CALL);
+      expect(r.kind).toBe('ok');
+      expect(r.kind === 'ok' ? r.usage : 'failed').toBeUndefined();
+    },
+  );
 
   it.each([
     [429, 'rate_limited'],
+    [408, 'timeout'],
     [500, 'unavailable'],
     [503, 'unavailable'],
     [400, 'rejected'],

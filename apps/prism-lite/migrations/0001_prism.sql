@@ -47,7 +47,8 @@ CREATE TABLE prism.rate (
   PRIMARY KEY (key_id, minute)
 );
 
--- One row per call (REQ-126). key_id is null when the key didn't authenticate.
+-- One row per call that passes request validation (REQ-126). key_id is null when the key
+-- didn't authenticate.
 CREATE TABLE prism.requests (
   id text PRIMARY KEY,
   key_id text REFERENCES prism.keys (id),

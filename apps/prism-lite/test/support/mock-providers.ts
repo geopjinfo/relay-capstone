@@ -26,9 +26,21 @@ export interface MockProvider {
   stop(): Promise<void>;
 }
 
-/** One pack mock_provider.py on a free port, healthy before this resolves. */
+/**
+ * One pack mock_provider.py on a free port, healthy before this resolves. The port is picked
+ * and then freed, so another process can take it first; a failed start tries a new port.
+ */
 export async function startMockProvider(name: string): Promise<MockProvider> {
-  const port = await freePort();
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await startOnce(name, await freePort());
+    } catch (err) {
+      if (attempt >= 3) throw err;
+    }
+  }
+}
+
+async function startOnce(name: string, port: number): Promise<MockProvider> {
   const child: ChildProcess = spawn(
     'python3',
     ['-I', SCRIPT, '--port', String(port), '--name', name],

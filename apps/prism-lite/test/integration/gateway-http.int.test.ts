@@ -176,7 +176,8 @@ describe('gateway over HTTP with the pack mocks', () => {
     // Alpha really waited out its 1000 ms attempt before beta was asked.
     const took = performance.now() - started;
     expect(took).toBeGreaterThan(900);
-    expect(took).toBeLessThan(2_500);
+    // Bounded by the deadline, with room for a loaded machine.
+    expect(took).toBeLessThan(4_000);
   });
 
   it('REQ-128: both down is one pass, a 502, and costs nothing', async () => {

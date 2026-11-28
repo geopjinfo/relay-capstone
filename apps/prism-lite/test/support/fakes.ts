@@ -31,7 +31,10 @@ export interface FakeMeter extends Meter {
   readonly settles: { reservationId: string; actualMicros: bigint }[];
 }
 
-export function fakeMeter(answer: Admission['kind'] = 'admitted', settleResult = true): FakeMeter {
+export function fakeMeter(
+  answer: Admission['kind'] = 'admitted',
+  settleResult: boolean | 'throw' = true,
+): FakeMeter {
   const admits: FakeMeter['admits'] = [];
   const settles: FakeMeter['settles'] = [];
   return {
@@ -51,6 +54,7 @@ export function fakeMeter(answer: Admission['kind'] = 'admitted', settleResult =
     },
     settle(reservationId, actualMicros) {
       settles.push({ reservationId, actualMicros });
+      if (settleResult === 'throw') return Promise.reject(new Error('connection lost'));
       return Promise.resolve(settleResult);
     },
   };
@@ -89,8 +93,14 @@ export const ok = (completion = 'hi', promptTokens = 10, completionTokens = 5): 
     ],
     usage: { prompt_tokens: promptTokens, completion_tokens: completionTokens },
   },
-  promptTokens,
-  completionTokens,
+  usage: { prompt: promptTokens, completion: completionTokens },
+});
+
+/** A 200 with no usable token counts. */
+export const okNoUsage = (): UpstreamResult => ({
+  kind: 'ok',
+  body: { choices: [{ index: 0, message: { role: 'assistant', content: 'x' } }] },
+  usage: undefined,
 });
 
 export const failed = (

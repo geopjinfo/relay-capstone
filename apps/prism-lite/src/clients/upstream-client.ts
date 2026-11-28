@@ -30,7 +30,18 @@ async function readBounded(res: Response, max: number): Promise<string | undefin
   return Buffer.concat(chunks).toString('utf8');
 }
 
-const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+const count = (v: unknown): number | undefined =>
+  typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : undefined;
+
+/** Token counts only when both are whole and non-negative; anything else is no usage. */
+function usageOf(
+  body: Record<string, unknown>,
+): { prompt: number; completion: number } | undefined {
+  const usage = isRecord(body.usage) ? body.usage : undefined;
+  const prompt = count(usage?.prompt_tokens);
+  const completion = count(usage?.completion_tokens);
+  return prompt === undefined || completion === undefined ? undefined : { prompt, completion };
+}
 
 /** One OpenAI-compatible call per target, no retries: Relay owns those (REQ-128). */
 export function createUpstreamClient(config: UpstreamClientConfig): Upstream {
@@ -71,6 +82,10 @@ export function createUpstreamClient(config: UpstreamClientConfig): Upstream {
       if (res.status === 429) {
         return { kind: 'failed', failure: 'rate_limited', status: 429, message: 'rate limited' };
       }
+      // A provider-side timeout: the next target may answer, as Relay treats 408 (REQ-054).
+      if (res.status === 408) {
+        return { kind: 'failed', failure: 'timeout', status: 408, message: 'upstream timed out' };
+      }
       if (res.status >= 500) {
         return {
           kind: 'failed',
@@ -101,13 +116,7 @@ export function createUpstreamClient(config: UpstreamClientConfig): Upstream {
           message: 'not an object',
         };
       }
-      const usage = isRecord(body.usage) ? body.usage : {};
-      return {
-        kind: 'ok',
-        body,
-        promptTokens: num(usage.prompt_tokens),
-        completionTokens: num(usage.completion_tokens),
-      };
+      return { kind: 'ok', body, usage: usageOf(body) };
     },
   };
 }

@@ -22,7 +22,8 @@ const admitMany = (
   key: Parameters<MeterRepository['admit']>[0]['key'],
   n: number,
   holdMicros: bigint,
-  holdForMs = 60_000,
+  // An hour, so holds from other tests never expire into a sweeper test's counts.
+  holdForMs = 3_600_000,
 ): Promise<Admission[]> =>
   Promise.all(
     Array.from({ length: n }, () =>
@@ -138,7 +139,7 @@ describe('sweeper', () => {
     const dead = randomUUID();
     const live = randomUUID();
     await meter.admit({ key, reservationId: dead, holdMicros: 600n, holdForMs: 1 });
-    await meter.admit({ key, reservationId: live, holdMicros: 400n, holdForMs: 60_000 });
+    await meter.admit({ key, reservationId: live, holdMicros: 400n, holdForMs: 3_600_000 });
     await new Promise((r) => setTimeout(r, 20));
     expect(await meter.sweep(100)).toBe(1);
     expect(await usage(db.pool, key.id)).toEqual({ spent: 0n, reserved: 400n });
@@ -165,6 +166,21 @@ describe('sweeper', () => {
     expect(await meter.sweep(4)).toBe(1);
     expect(await usage(db.pool, a.id)).toEqual({ spent: 0n, reserved: 0n });
     expect(await usage(db.pool, b.id)).toEqual({ spent: 0n, reserved: 0n });
+  });
+
+  it('REQ-124: the sweep drops rate rows older than ten minutes and keeps current ones', async () => {
+    const key = await db.seedKey(`pk_${randomUUID()}`);
+    await db.pool.query(
+      "INSERT INTO prism.rate (key_id, minute, count) VALUES ($1, date_trunc('minute', now()) - interval '1 hour', 5)",
+      [key.id],
+    );
+    await admitMany(key, 1, 1n);
+    await meter.sweep(100);
+    const left = await db.pool.query<{ n: number }>(
+      'SELECT count(*)::int AS n FROM prism.rate WHERE key_id = $1',
+      [key.id],
+    );
+    expect(left.rows[0]?.n).toBe(1);
   });
 
   it('REQ-129: a second sweeper backs off while one holds the lock', async () => {

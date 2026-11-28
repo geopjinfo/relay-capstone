@@ -108,7 +108,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           row.status = 500;
           row.errorCode = 'internal';
           row.latencyMs = Math.max(0, Math.round(deps.now() - started));
-          await deps.requests.write(row).catch(() => undefined);
+          await writeRow(row);
           throw err;
         }
         reply = errorReply(err);
@@ -116,10 +116,22 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       }
       row.status = reply.status;
       row.latencyMs = Math.max(0, Math.round(deps.now() - started));
-      await deps.requests.write(row);
+      await writeRow(row);
       return reply;
     },
   };
+
+  /**
+   * A lost log row is logged, never turned into an error: the reply may already carry a paid
+   * answer, and a 500 would make Relay call upstream again.
+   */
+  async function writeRow(row: RequestRow): Promise<void> {
+    try {
+      await deps.requests.write(row);
+    } catch (err) {
+      deps.log.warn({ err, request_id: row.id }, 'request log write failed');
+    }
+  }
 
   async function run(
     req: ChatRequest,
@@ -133,9 +145,16 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     if (chain === undefined || !key.allowedModels.includes(req.model)) {
       throw new PrismError('model_not_allowed', `model ${req.model} is not allowed for this key`);
     }
+    // The caller's deadline, never longer than one full pass, so a huge header can't keep a
+    // hold alive past what the attempts could use.
+    const fullPassMs = config.attemptTimeoutMs * chain.length;
+    const budgetMs = Math.min(req.deadlineMs ?? fullPassMs, fullPassMs);
+    // Nothing would be started, so don't spend a rate slot or a hold on it (REQ-128).
+    if (budgetMs < config.minAttemptMs) {
+      throw new PrismError('deadline_exceeded', 'no time left for an attempt');
+    }
     const maxTokens = req.maxTokens ?? config.defaultMaxTokens;
     const hold = holdMicros(chain, estimatePromptTokens(req.messages), maxTokens);
-    const budgetMs = req.deadlineMs ?? config.attemptTimeoutMs * chain.length;
     const admission = await deps.meter.admit({
       key,
       reservationId,
@@ -165,11 +184,14 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         if (timeoutMs < config.minAttemptMs) break;
         const result = await deps.upstream.call({ target, body, timeoutMs });
         if (result.kind === 'ok') {
-          charged = costMicros(target.model, result.promptTokens, result.completionTokens);
+          const usage = result.usage;
+          // No usable usage from the provider: charge the whole hold rather than nothing.
+          charged =
+            usage === undefined ? hold : costMicros(target.model, usage.prompt, usage.completion);
           row.provider = target.provider;
           row.model = target.model;
-          row.promptTokens = result.promptTokens;
-          row.completionTokens = result.completionTokens;
+          row.promptTokens = usage?.prompt ?? null;
+          row.completionTokens = usage?.completion ?? null;
           row.costMicros = charged;
           row.fallback = i > 0;
           return { status: 200, headers: prismHeaders(target, i > 0, charged), body: result.body };
@@ -186,12 +208,20 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       }
       throw last;
     } finally {
-      // A failed call costs nothing; either way the hold is released.
-      const settled = await deps.meter.settle(reservationId, charged);
-      if (!settled) {
+      // A failed call costs nothing; either way the hold is released. A settle that throws is
+      // logged and the reply still goes back: the sweeper expires the hold later (D-237).
+      try {
+        const settled = await deps.meter.settle(reservationId, charged);
+        if (!settled) {
+          deps.log.warn(
+            { reservation_id: reservationId },
+            'late settle: reservation already expired',
+          );
+        }
+      } catch (err) {
         deps.log.warn(
-          { reservation_id: reservationId },
-          'late settle: reservation already expired',
+          { err, reservation_id: reservationId },
+          'settle failed; the sweeper will expire the hold',
         );
       }
     }

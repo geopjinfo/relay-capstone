@@ -16,8 +16,8 @@ export type UpstreamResult =
   | {
       readonly kind: 'ok';
       readonly body: Readonly<Record<string, unknown>>;
-      readonly promptTokens: number;
-      readonly completionTokens: number;
+      /** Undefined when the provider sent no usable token counts. */
+      readonly usage: { readonly prompt: number; readonly completion: number } | undefined;
     }
   | {
       readonly kind: 'failed';

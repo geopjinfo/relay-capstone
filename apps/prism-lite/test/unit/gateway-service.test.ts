@@ -14,6 +14,7 @@ import {
   KEY,
   memoryLog,
   ok,
+  okNoUsage,
   scriptedUpstream,
   VKEY,
   type FakeMeter,
@@ -41,8 +42,12 @@ function request(over: Partial<ChatRequest> = {}): ChatRequest {
   };
 }
 
-function setup(upstream: Upstream, meter: FakeMeter = fakeMeter(), clock = { t: 0 }) {
-  const log = memoryLog();
+function setup(
+  upstream: Upstream,
+  meter: FakeMeter = fakeMeter(),
+  clock = { t: 0 },
+  log: ReturnType<typeof memoryLog> = memoryLog(),
+) {
   const warnings: string[] = [];
   const gateway = createGatewayService(CONFIG, {
     keys: fakeKeys(),
@@ -135,13 +140,13 @@ describe('gateway: keys and limits', () => {
 
   it('REQ-123: holds the chain price at max_tokens, defaulting it, for the deadline plus grace', async () => {
     const { gateway, meter } = setup(scriptedUpstream([ok(), ok()]));
-    await gateway.chat(request({ maxTokens: undefined, deadlineMs: 5_000 }));
+    await gateway.chat(request({ maxTokens: undefined, deadlineMs: 1_500 }));
     await gateway.chat(request({ maxTokens: 100 }));
     const chain = chainFor('fast') ?? [];
     expect(meter.admits[0]).toEqual({
       reservationId: 'res-1',
       holdMicros: holdMicros(chain, 4, 256),
-      holdForMs: 5_000 + 30_000,
+      holdForMs: 1_500 + 30_000,
     });
     // No deadline header: every target may take its full attempt timeout.
     expect(meter.admits[1]?.holdForMs).toBe(2 * 1_000 + 30_000);
@@ -278,13 +283,23 @@ describe('gateway: routing', () => {
     expect(meter.settles).toHaveLength(1);
   });
 
-  it('REQ-128: a deadline too short for any attempt is deadline_exceeded, with no call', async () => {
-    const up = scriptedUpstream([]);
-    const { gateway, meter } = setup(up);
-    const reply = await gateway.chat(request({ deadlineMs: 50 }));
-    expect([reply.status, errorCode(reply.body)]).toEqual([504, 'deadline_exceeded']);
-    expect(up.calls).toHaveLength(0);
-    expect(meter.settles).toEqual([{ reservationId: 'res-1', actualMicros: 0n }]);
+  it.each([0, 50, 99])(
+    'REQ-128: a %i ms deadline is deadline_exceeded before any rate slot, hold or call',
+    async (deadlineMs) => {
+      const up = scriptedUpstream([]);
+      const { gateway, meter } = setup(up);
+      const reply = await gateway.chat(request({ deadlineMs }));
+      expect([reply.status, errorCode(reply.body)]).toEqual([504, 'deadline_exceeded']);
+      expect(up.calls).toHaveLength(0);
+      expect(meter.admits).toHaveLength(0);
+      expect(meter.settles).toHaveLength(0);
+    },
+  );
+
+  it('REQ-129: a huge deadline header is capped at one full pass for the hold', async () => {
+    const { gateway, meter } = setup(scriptedUpstream([ok()]));
+    await gateway.chat(request({ deadlineMs: 9_999_999_999_999 }));
+    expect(meter.admits[0]?.holdForMs).toBe(2 * 1_000 + 30_000);
   });
 
   it('REQ-128: never dedupes: the same Idempotency-Key calls upstream again', async () => {
@@ -300,6 +315,38 @@ describe('gateway: routing', () => {
     const reply = await gateway.chat(request());
     expect(reply.status).toBe(200);
     expect(warnings).toEqual(['late settle: reservation already expired']);
+  });
+
+  it('REQ-126: a 200 without usable usage is charged the whole hold, tokens unknown', async () => {
+    const { gateway, meter, log } = setup(scriptedUpstream([okNoUsage()]));
+    const reply = await gateway.chat(request());
+    const hold = meter.admits[0]?.holdMicros;
+    expect(reply.status).toBe(200);
+    expect(meter.settles[0]?.actualMicros).toBe(hold);
+    expect(log.rows[0]).toMatchObject({
+      costMicros: hold,
+      promptTokens: null,
+      completionTokens: null,
+    });
+  });
+
+  it('REQ-129: a settle that throws is logged and the paid answer still goes back', async () => {
+    const { gateway, warnings, log } = setup(
+      scriptedUpstream([ok()]),
+      fakeMeter('admitted', 'throw'),
+    );
+    const reply = await gateway.chat(request());
+    expect(reply.status).toBe(200);
+    expect(warnings).toEqual(['settle failed; the sweeper will expire the hold']);
+    expect(log.rows[0]?.status).toBe(200);
+  });
+
+  it('REQ-126: a request log that fails to write never turns a 200 into a 500', async () => {
+    const failing = { rows: [], write: () => Promise.reject(new Error('db gone')) };
+    const { gateway, warnings } = setup(scriptedUpstream([ok()]), fakeMeter(), { t: 0 }, failing);
+    const reply = await gateway.chat(request());
+    expect(reply.status).toBe(200);
+    expect(warnings).toEqual(['request log write failed']);
   });
 
   it('REQ-129: an upstream that throws still settles the hold at 0 and rethrows', async () => {

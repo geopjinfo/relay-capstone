@@ -12,6 +12,10 @@ ON CONFLICT (key_id, minute) DO UPDATE SET count = prism.rate.count + 1
 WHERE prism.rate.count < $2
 RETURNING count`;
 
+// Whole seconds until this minute's window closes, at least 1.
+const RETRY_AFTER = `
+SELECT ceil(60 - extract(epoch FROM now() - date_trunc('minute', now())))::int AS seconds`;
+
 // The month row is created on first use (addons.md section 3). Months are UTC.
 const USAGE_ROW = `
 INSERT INTO prism.usage (key_id, month)
@@ -54,6 +58,9 @@ const SWEEP_LOCK = `SELECT pg_try_advisory_xact_lock(hashtext('prism-sweeper')) 
 
 // Expire held reservations past their expiry and release their holds, in one statement. An
 // expired hold costs nothing: the call's outcome is unknown (D-237).
+// Rate rows only matter for the current minute; the sweeper drops old ones as it goes.
+const PRUNE_RATE = `DELETE FROM prism.rate WHERE minute < now() - interval '10 minutes'`;
+
 const SWEEP = `
 WITH expired AS (
   SELECT id FROM prism.reservations
@@ -80,16 +87,20 @@ SELECT (SELECT count(*) FROM marked)::int AS expired`;
 
 async function inTransaction<T>(pool: pg.Pool, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();
+  // A client whose ROLLBACK failed may be broken; releasing it with the error makes pg drop it.
+  let broken: Error | undefined;
   try {
     await client.query('BEGIN');
     const out = await fn(client);
     await client.query('COMMIT');
     return out;
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => undefined);
+    await client.query('ROLLBACK').catch((rollbackErr: unknown) => {
+      broken = rollbackErr instanceof Error ? rollbackErr : new Error('rollback failed');
+    });
     throw err;
   } finally {
-    client.release();
+    client.release(broken);
   }
 }
 
@@ -113,7 +124,9 @@ export function createMeterRepository(pool: pg.Pool): MeterRepository {
         return await inTransaction(pool, async (c) => {
           const rate = await c.query<{ count: number }>(RATE, [key.id, key.rpmLimit]);
           if (rate.rowCount === 0) {
-            const seconds = 60 - new Date().getUTCSeconds();
+            // From the database clock, the one the minute window uses.
+            const left = await c.query<{ seconds: number }>(RETRY_AFTER);
+            const seconds = Math.min(60, Math.max(1, left.rows[0]?.seconds ?? 60));
             throw new Rollback({ kind: 'rate_limited', retryAfterSeconds: seconds });
           }
           await c.query(USAGE_ROW, [key.id]);
@@ -151,6 +164,7 @@ export function createMeterRepository(pool: pg.Pool): MeterRepository {
         const lock = await c.query<{ locked: boolean }>(SWEEP_LOCK);
         if (lock.rows[0]?.locked !== true) return 0;
         const res = await c.query<{ expired: number }>(SWEEP, [limit]);
+        await c.query(PRUNE_RATE);
         return res.rows[0]?.expired ?? 0;
       });
     },

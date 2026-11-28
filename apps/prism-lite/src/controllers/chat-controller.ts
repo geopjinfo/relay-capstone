@@ -2,12 +2,24 @@ import { z } from 'zod';
 import { PrismError } from '../domain/errors.js';
 import type { ChatReply, GatewayService } from '../services/gateway-service.js';
 
-// OpenAI-compatible, non-streaming. Fields the gateway doesn't read are forwarded untouched.
-const ChatCompletionRequest = z.looseObject({
+// OpenAI-compatible, non-streaming, and only fields whose cost the hold covers (D-237). A
+// field that could multiply the cost (`n`, tools, `max_completion_tokens`) or isn't listed is
+// a 400, never forwarded: the hold counts message text and max_tokens, nothing else.
+const ChatCompletionRequest = z.strictObject({
   model: z.string().min(1).max(100),
-  messages: z.array(z.looseObject({ role: z.string().min(1), content: z.string() })).min(1),
+  messages: z
+    .array(z.strictObject({ role: z.enum(['system', 'user', 'assistant']), content: z.string() }))
+    .min(1),
   max_tokens: z.int().positive().optional(),
   stream: z.literal(false).optional(),
+  n: z.literal(1).optional(),
+  temperature: z.number().min(0).max(2).optional(),
+  top_p: z.number().min(0).max(1).optional(),
+  stop: z.union([z.string(), z.array(z.string()).max(4)]).optional(),
+  presence_penalty: z.number().min(-2).max(2).optional(),
+  frequency_penalty: z.number().min(-2).max(2).optional(),
+  seed: z.int().optional(),
+  user: z.string().max(200).optional(),
 });
 
 export interface ChatInput {
@@ -33,9 +45,17 @@ export function createChatController(gateway: GatewayService) {
     async completions(input: ChatInput): Promise<ChatReply> {
       const parsed = ChatCompletionRequest.safeParse(input.body);
       if (!parsed.success) {
+        // Names the offending fields, never their values.
+        const fields = [
+          ...new Set(
+            parsed.error.issues.flatMap((i) =>
+              i.code === 'unrecognized_keys' ? i.keys : [i.path.join('.') || 'body'],
+            ),
+          ),
+        ];
         const err = new PrismError(
           'invalid_request',
-          'expected a non-streaming chat completion with model and messages',
+          `expected a non-streaming chat completion; check ${fields.join(', ')}`,
         );
         return {
           status: err.status,

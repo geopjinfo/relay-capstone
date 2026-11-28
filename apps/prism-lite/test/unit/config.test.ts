@@ -52,4 +52,14 @@ describe('prism-lite config', () => {
     const missing = Object.keys(PRISM_ENV_SCHEMA.shape).filter((k) => !keys.has(k));
     expect(missing).toEqual([]);
   });
+
+  it('REQ-127: provider URLs must end in /v1 and the drain must fit the stop grace period', () => {
+    for (const bad of [
+      { PRISM_ALPHA_URL: 'http://localhost:9001' },
+      { PRISM_BETA_URL: 'http://localhost:9002/v1/chat' },
+      { PRISM_DRAIN_MS: '10000' },
+    ]) {
+      expect(() => loadPrismConfig({ ...BASE, ...bad })).toThrow(ConfigError);
+    }
+  });
 });

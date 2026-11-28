@@ -1288,7 +1288,7 @@ Not in the schema:
 | `PRISM_HOLD_GRACE_MS` | int, positive. How long a hold outlives the call's deadline | 30000 | no | default |
 | `PRISM_SWEEP_MS` | int, positive | 30000 | no | default |
 | `PRISM_MAX_RESPONSE_BYTES` | int, positive | 1048576 | no | default |
-| `PRISM_DRAIN_MS` | int, positive, under the 10 s stop grace period | 5000 | no | default |
+| `PRISM_DRAIN_MS` | int, 1 to 9000, under the 10 s stop grace period | 5000 | no | default |
 | `PRISM_DEMO_KEY` | string, at least 32 characters, or empty for none. Read by the migrate step only; stored as its SHA-256 | none | no | `${PRISM_DEMO_KEY}` from `.env` |
 | `PRISM_DEMO_RPM` | int, positive | 60 | no | default |
 | `PRISM_DEMO_BUDGET_MICROS` | int, 0 or more | 5000000 ($5) | no | default |

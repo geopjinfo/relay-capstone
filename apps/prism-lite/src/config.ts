@@ -2,6 +2,9 @@ import { z } from 'zod';
 
 const int = (min = 1, max = Number.MAX_SAFE_INTEGER) => z.coerce.number().int().min(min).max(max);
 
+// A provider base URL, up to and including /v1, as the client appends /chat/completions.
+const v1Url = z.url().refine((v) => /\/v1\/?$/.test(v), 'must end in /v1');
+
 // Prism-lite's own env schema; it shares no variable with Relay (D-235). Only this file reads env.
 export const PRISM_ENV_SCHEMA = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -12,8 +15,8 @@ export const PRISM_ENV_SCHEMA = z.object({
   // Loopback for host runs; compose sets 0.0.0.0 inside the container network.
   PRISM_HOST: z.string().min(1).default('127.0.0.1'),
   PRISM_PORT: int(1, 65_535).default(8_090),
-  PRISM_ALPHA_URL: z.url().default('http://localhost:9001/v1'),
-  PRISM_BETA_URL: z.url().default('http://localhost:9002/v1'),
+  PRISM_ALPHA_URL: v1Url.default('http://localhost:9001/v1'),
+  PRISM_BETA_URL: v1Url.default('http://localhost:9002/v1'),
   PRISM_UPSTREAM_API_KEY: z.string().min(1).default('mock-key'),
   PRISM_ATTEMPT_TIMEOUT_MS: int().default(30_000),
   PRISM_MIN_ATTEMPT_MS: int().default(100),
@@ -21,7 +24,8 @@ export const PRISM_ENV_SCHEMA = z.object({
   PRISM_HOLD_GRACE_MS: int().default(30_000),
   PRISM_SWEEP_MS: int().default(30_000),
   PRISM_MAX_RESPONSE_BYTES: int().default(1_048_576),
-  PRISM_DRAIN_MS: int().default(5_000),
+  // Under the 10 s stop grace period compose gives it.
+  PRISM_DRAIN_MS: int(1, 9_000).default(5_000),
   // The migrate step upserts one demo key from these; unset, it seeds nothing.
   // Compose passes an unset variable as '', which means the same as unset.
   PRISM_DEMO_KEY: z.union([z.literal(''), z.string().min(32)]).optional(),
