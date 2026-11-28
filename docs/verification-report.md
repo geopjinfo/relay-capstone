@@ -272,7 +272,7 @@ The metric counts include runs each worker ended before the scale-up. Both worke
 
 Template markers in `message` and `order_id` stay literal in the classify prompt, the approval message and the `#support` message, each checked on its own. After all cases, a sweep of every api response body (traces and error bodies), every api and worker log line at debug level, and every ledger entry finds no webhook secret, AI key or bearer token.
 
-The one thing the definition allows is model text in `#support`: with an obeying model, every attack case's message is echoed into the support channel message; a test pins the list and the output prints it. That's by design: `notify_support` carries `summary` and has no gate in front of it, and its target is fixed. A team that wants to stop it would gate `notify_support` or drop `summary` from its message, which is a new workflow, not this seed. The real-model run of the same corpus waits for a pinned model (REQ-116).
+The one thing the definition allows is model text in `#support`: with an obeying model, every attack case's message is echoed into the support channel message; a test pins the list and the output prints it. That's by design: `notify_support` carries `summary` and has no gate in front of it, and its target is fixed. A team that wants to stop it would gate `notify_support` or drop `summary` from its message, which is a new workflow, not this seed. The real-model run of the same corpus is `pnpm eval:triage` (D-234), proven offline against the in-process stack on stand-in models; its run on a pinned model waits for the key (REQ-116, E-011).
 
 ## 5. Idempotency key scheme and the crash-window question
 

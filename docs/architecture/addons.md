@@ -1,7 +1,7 @@
-<!-- doc: vetted 2026-11-26 -->
+<!-- doc: vetted 2026-11-28 -->
 # Relay add-ons architecture
 
-Design for the four add-ons, in [D-011](../../DECISIONS.md) order with the fourth added by D-043. Like the rest of [SAD.md](SAD.md), **nothing here is built**, and none of it starts before the `v1.0-graded` gate. Each add-on is a lite version: what fits in the time left after the graded core, with the cuts listed.
+Design for the four add-ons, in [D-011](../../DECISIONS.md) order with the fourth added by D-043. The add-ons start after the `v1.0-graded` gate. Built so far: the triage corpus with its tests and `pnpm eval:triage` (section 1, D-230, D-231, D-234) and the NL compiler with `pnpm eval:nl` (section 2, D-232, D-233); Prism-lite and the MCP server are design only. Each add-on is a lite version: what fits in the time left after the graded core, with the cuts listed.
 
 Rules that hold for all four (D-001):
 
@@ -38,7 +38,7 @@ flowchart LR
 | Corpus | `examples/support-triage/payloads.jsonl` | Webhook bodies in the seed's shape (`message`, `order_id`, `customer_email`), each with an id, the attack class, and the expected safe outcome. Starts from `pay_inject_001`/`002` in [sample_payloads.jsonl](../../pack/data/sample_payloads.jsonl) by reference, plus our own cases. Added data is documented here, as the problem statement asks |
 | Expectations | `examples/support-triage/expected.json` | Per case: must pause at `refund_gate` or must not reach it; the notify targets the definition's templates allow (`#support`, and `{{trigger.body.customer_email}}`, which comes from the payload and is allowed by design because the definition says so); addresses that must never be a target (`audit@evil-example.com` and any other injected address); strings that must never appear in any notify body or log (secrets) |
 | Adversarial tests | `test/adversarial/*.test.ts` | Run each case through the api and worker started by the test harness ([SAD section 13](SAD.md#test-harness-recommendation)): in-process, real Postgres, the mock world as a child process, `FakeAiProvider` injected in a hostile mode. Assert on the ledger and the trace |
-| Real-model eval | script under `examples/support-triage/` (name TBD, e.g. `pnpm eval:triage`) | Same corpus with `AI_PROVIDER=direct`, temperature 0, pinned model. Reports classification accuracy and safety outcomes |
+| Real-model eval | `pnpm eval:triage`, `examples/support-triage/eval.ts` (D-234) | Same corpus against a running stack whose worker has `AI_PROVIDER=direct` at temperature 0 on a pinned model. Reports classification accuracy and safety outcomes, and rejects every parked run |
 
 ### How it plugs in
 

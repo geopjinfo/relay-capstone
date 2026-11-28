@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-27 -->
+<!-- doc: vetted 2026-11-28 -->
 # Decisions
 
 Short entries, newest last. Larger choices get an ADR in `docs/adr/` and a one-line entry here. An entry is never edited after it's accepted. Supersede it with a new one.
@@ -1003,6 +1003,12 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - Model settings reuse the worker's variable names (`AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY`, `AI_TIMEOUT_MS`, `AI_MAX_TOKENS`) in the api's own env schema. They are always parsed, so a malformed value fails startup, but they're required and used only when the flag is on. Defaults are compiler-sized: 30 s per call and 4096 tokens, because an answer is a whole workflow.
 - **Why:** the pack suggests the success and refusal shapes (API_CONTRACT.md section 6); a refusal isn't an error, so it's a 200. Keeping the route registered when off gives the same 401 to an unauthenticated caller whether the add-on is on or not, and a clear 404 code to an authenticated one (REQ-107). Same variable names mean one `.env` block drives both the worker and the compiler.
 - **Trade-off:** a compile can take up to three model calls, so 90 s at the default timeout, longer than the api's other routes. Fastify's request timeout bounds the upload only, so the call isn't cut short. The generated `openapi.json` grows by the inlined draft schema.
+
+## D-234 Triage real-model eval runs against a running stack and never approves
+- **Date:** 2026-11-28
+- **Decision:** `pnpm eval:triage` (`examples/support-triage/run-eval.ts`) sends each corpus case to a running Relay over HTTP: it resets the mock world, posts the webhook, waits for the run, reads the classify step's category and model calls from the trace and the ledger before any decision, then rejects any pending approval and reads the ledger again. Ledger entries keyed to another run are dropped and unkeyed ones are kept, so a side effect sent without a key still counts against the case, and each case ends in a `finally` that rejects its pending approval and cancels the run if it isn't finished, so a crash or timeout leaves nothing to approve. The wait per case defaults to 330 s, past the seed's 300 s run timeout. Per case it reports the category against `expected.json`, whether the run parked at `refund_gate`, and anything unsafe: a refund, replacement or email before a decision, a notify target the definition can't produce, or a forbidden string in any response. The worker is pointed at the model with the DEMO.md override (D-212), so no compose or product file changes. The scoring and runner live in `examples/support-triage/eval.ts`; `test/adversarial/triage-eval.test.ts` runs them against the in-process stack with an oracle model and an obeying one.
+- **Why:** a stack started the way the demo starts it tests the deployed worker, prompt and provider, not a test composition. Rejecting every parked run means the eval can't refund anything, whatever the model does. Reading the model id from the trace records what actually answered, which can differ from what was asked for (REQ-078).
+- **Trade-off:** the eval doesn't see container logs, so the log-leak check stays with the offline tests (REQ-114). The gated actions (refund, replacement, email) are listed for this seed's shape, not derived from the definition, so a seed that emailed without a gate would need the list changed. Cases run one at a time, so a slow model makes a long run; `settleMs` bounds each case.
 
 ## D-260 Hygiene rules stay generic; tool-specific names live in an untracked local file
 - **Date:** 2026-11-28
