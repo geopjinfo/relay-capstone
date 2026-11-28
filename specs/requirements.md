@@ -21,6 +21,15 @@ Priority: **M** = Must Have (graded), **G** = Good To Have, **S** = Stretch, **A
 - Rejects with 4xx and a distinct `error.code` for: unknown node type, missing required param, dangling `next`/`on_true`/`on_false`, dangling `entry`.
 - Accepts backward jumps. `wf_runaway` publishes.
 
+### REQ-140 Publish checks template references (G, extends REQ-003, `pack/scripts/validate_pack.py`, D-261)
+- A template in a templatable param that names a node not in the workflow (`{{nodes.ghost.output}}`) is a 422 `dangling_reference` at the param's path, as the pack validator rejects it.
+- A template that isn't a path lookup, or whose root isn't `trigger.body` or `nodes.<id>.output`, is a 422 `invalid_template` (D-008).
+- Strings at any depth in object params are checked; keys and non-templatable params aren't, matching run-time resolution (REQ-011). Every seed still publishes.
+
+### REQ-141 Publish warns when one approval would cover two sensitive steps (G, D-081, D-261)
+- A sensitive node reachable after another sensitive node with no approval between them gets the warning `approval_already_used`. The workflow still publishes.
+- Each pass through an approval node, a loop included, starts a fresh approval.
+
 ### REQ-004 Per-run definition snapshot (M, PS §2, DM)
 - A run stores the definition at trigger time and executes only that.
 - Editing and republishing while a run is paused at approval doesn't change how it finishes.

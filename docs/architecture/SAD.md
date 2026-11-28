@@ -1750,6 +1750,7 @@ The contract fixes routes, the definition shape and the error shape, and leaves 
 | `invalid_node_type` | 422 | REQ-003 | D-051 |
 | The other publish codes: `missing_required_param`, `unknown_param`, `invalid_param_type`, `invalid_enum_value`, `invalid_edge`, `duplicate_node_id`, `dangling_reference`, `dangling_entry`, `invalid_trigger_type`, `missing_trigger_config`, `unknown_trigger_config`, `invalid_cron` | 422 | REQ-003 | D-051, all listed in `error.details` |
 | `invalid_output_schema` | 422 | REQ-003 | D-054 |
+| `invalid_template` (and `dangling_reference` for a template naming an unknown node) | 422 | REQ-140 | D-261: a template that isn't a path under `trigger.body` or `nodes.<id>.output` |
 | `invalid_request` | 400 | REQ-071 | Unknown key in a strict body, bad params or query, a NUL (D-093) |
 | `payload_too_large` | 413 | REQ-071 | Body over 1 MiB |
 | `unsupported_media_type` | 415 | REQ-071 | A body that isn't `application/json` |
