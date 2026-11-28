@@ -56,11 +56,12 @@ WHERE key_id = $1 AND month = $2::date`;
 // One sweeper at a time takes this lock; rows a settle holds are skipped, not waited on.
 const SWEEP_LOCK = `SELECT pg_try_advisory_xact_lock(hashtext('prism-sweeper')) AS locked`;
 
-// Expire held reservations past their expiry and release their holds, in one statement. An
-// expired hold costs nothing: the call's outcome is unknown (D-237).
-// Rate rows only matter for the current minute; the sweeper drops old ones as it goes.
+// Rate rows only matter for the current minute; the sweeper drops old ones as it goes. Admit
+// only touches this minute's row, so deleting old ones after the usage lock can't deadlock.
 const PRUNE_RATE = `DELETE FROM prism.rate WHERE minute < now() - interval '10 minutes'`;
 
+// Expire held reservations past their expiry and release their holds, in one statement. An
+// expired hold costs nothing: the call's outcome is unknown (D-237).
 const SWEEP = `
 WITH expired AS (
   SELECT id FROM prism.reservations

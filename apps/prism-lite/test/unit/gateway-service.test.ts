@@ -331,14 +331,24 @@ describe('gateway: routing', () => {
   });
 
   it('REQ-129: a settle that throws is logged and the paid answer still goes back', async () => {
-    const { gateway, warnings, log } = setup(
-      scriptedUpstream([ok()]),
-      fakeMeter('admitted', 'throw'),
-    );
+    const meter = fakeMeter('admitted', 'throw');
+    const { gateway, warnings, log } = setup(scriptedUpstream([ok()]), meter);
     const reply = await gateway.chat(request());
     expect(reply.status).toBe(200);
     expect(warnings).toEqual(['settle failed; the sweeper will expire the hold']);
+    // Tried twice; the log keeps the true cost even though the key won't be charged it.
+    expect(meter.settles).toHaveLength(2);
     expect(log.rows[0]?.status).toBe(200);
+    expect(log.rows[0]?.costMicros).toBeGreaterThan(0n);
+  });
+
+  it('REQ-129: a settle that fails once is retried and charges normally', async () => {
+    const meter = fakeMeter('admitted', 'throw-once');
+    const { gateway, warnings } = setup(scriptedUpstream([ok()]), meter);
+    expect((await gateway.chat(request())).status).toBe(200);
+    expect(meter.settles).toHaveLength(2);
+    expect(meter.settles[1]?.actualMicros).toBeGreaterThan(0n);
+    expect(warnings).toEqual([]);
   });
 
   it('REQ-126: a request log that fails to write never turns a 200 into a 500', async () => {

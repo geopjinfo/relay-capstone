@@ -33,7 +33,7 @@ export interface FakeMeter extends Meter {
 
 export function fakeMeter(
   answer: Admission['kind'] = 'admitted',
-  settleResult: boolean | 'throw' = true,
+  settleResult: boolean | 'throw' | 'throw-once' = true,
 ): FakeMeter {
   const admits: FakeMeter['admits'] = [];
   const settles: FakeMeter['settles'] = [];
@@ -55,7 +55,10 @@ export function fakeMeter(
     settle(reservationId, actualMicros) {
       settles.push({ reservationId, actualMicros });
       if (settleResult === 'throw') return Promise.reject(new Error('connection lost'));
-      return Promise.resolve(settleResult);
+      if (settleResult === 'throw-once' && settles.length === 1) {
+        return Promise.reject(new Error('connection lost'));
+      }
+      return Promise.resolve(settleResult !== false);
     },
   };
 }

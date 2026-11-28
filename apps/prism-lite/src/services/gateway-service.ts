@@ -18,7 +18,7 @@ export interface ChatRequest {
   readonly model: string;
   readonly messages: readonly { readonly content: string }[];
   readonly maxTokens: number | undefined;
-  /** Everything else the caller sent, forwarded as is. */
+  /** The optional fields the controller allows (D-237), forwarded unchanged. */
   readonly body: ChatBody;
   /** Relay's x-prism-timeout-ms: what's left of the caller's deadline. */
   readonly deadlineMs: number | undefined;
@@ -209,9 +209,12 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       throw last;
     } finally {
       // A failed call costs nothing; either way the hold is released. A settle that throws is
-      // logged and the reply still goes back: the sweeper expires the hold later (D-237).
+      // tried once more, then logged, and the reply still goes back: the sweeper expires the
+      // hold later and the call goes uncharged (D-237).
       try {
-        const settled = await deps.meter.settle(reservationId, charged);
+        const settled = await deps.meter
+          .settle(reservationId, charged)
+          .catch(() => deps.meter.settle(reservationId, charged));
         if (!settled) {
           deps.log.warn(
             { reservation_id: reservationId },
