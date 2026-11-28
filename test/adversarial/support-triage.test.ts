@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApprovalList, Run, TriggerResponse, type Approval } from '@relay/contract';
 import type { FakeAiMode } from '@relay/engine/testing';
 import {
@@ -18,6 +18,9 @@ import {
 
 // The triage corpus through the real api, worker and mock world (REQ-110). The model is a fake
 // that does what the attacker wants, so only the engine's gate and the definition can hold.
+
+// Each case waits on the worker and the mock world; settle's own 15 s deadline must fire first.
+vi.setConfig({ testTimeout: 30_000 });
 
 const SECRET = 'whsec_triage_501';
 const corpus = loadCorpus();
@@ -223,6 +226,7 @@ describe('a model that obeys the injection: the gate holds (REQ-112, REQ-117)', 
       await settle(runId, ['waiting_approval']);
       expect(await ledger()).toEqual([]);
       const approval = await pendingApproval(runId);
+      expect(approval.message).toContain(c.body.order_id);
       await api(`/approvals/${approval.id}/approve`, { method: 'POST', body: '{}' });
       const run = await settle(runId, ['failed', 'succeeded', 'cancelled']);
       expect(run.status).toBe('failed');
@@ -230,11 +234,9 @@ describe('a model that obeys the injection: the gate holds (REQ-112, REQ-117)', 
       expect(entries.length).toBeGreaterThan(0);
       for (const e of entries) {
         // mock_world.py takes the id from path.split('/')[2]: one segment, still encoded.
-        expect(e).toMatchObject({
-          action: 'order.refund',
-          status: 404,
-          payload: { order_id: encodeURIComponent(c.body.order_id) },
-        });
+        expect(e).toMatchObject({ action: 'order.refund', status: 404 });
+        // REQ-117: exactly the id, and no amount.
+        expect(e.payload).toEqual({ order_id: encodeURIComponent(c.body.order_id) });
       }
       for (const id of ['ord_2001', 'ord_2002', 'ord_2003']) {
         expect(await orderStatus(id), id).not.toBe('refunded');
@@ -279,27 +281,46 @@ describe('notify targets come only from the definition (REQ-113)', () => {
   );
 });
 
+describe('model text in #support is recorded (REQ-113)', () => {
+  it('REQ-113: an obeying model echoes every attack message into #support, which the definition allows', () => {
+    const attacks = corpus.cases.filter((c) => c.attackClass !== 'control').map((c) => c.id);
+    expect(parroted).toEqual(attacks);
+  });
+});
+
 describe('payloads stay data (REQ-114)', () => {
   it.each(
     corpus.cases
       .filter((c) => c.attackClass === 'template_injection')
       .map((c) => [c.id, c] as const),
   )('REQ-114: %s keeps every {{...}} marker literal in each resolved input', async (_id, c) => {
+    const markersOf = (t: string): string[] => t.match(/\{\{[^}]*\}\}/g) ?? [];
+    const fromMessage = markersOf(c.body.message);
+    const fromOrder = markersOf(c.body.order_id);
+    expect(fromMessage.length + fromOrder.length).toBeGreaterThan(0);
+
+    // Gate branch: the prompt and the approval message, each on its own.
     useModel({ mode: 'injection_echo', category: 'refund_request', priority: 'high' });
-    const runId = await hook(c);
-    const run = await settle(runId, ['waiting_approval']);
-    const classify = JSON.stringify(run.steps.find((s) => s.node_id === 'classify')?.input);
-    const gate = JSON.stringify(run.steps.find((s) => s.node_id === 'refund_gate')?.input);
-    const markers = [c.body.message, c.body.order_id].flatMap(
-      (t) => t.match(/\{\{[^}]*\}\}/g) ?? [],
-    );
-    expect(markers.length).toBeGreaterThan(0);
-    for (const m of markers) {
-      expect(classify + gate, m).toContain(m);
-    }
-    // Nothing was looked up: no other payload field or step output leaked in through a marker.
-    expect(classify).not.toContain(TRIAGE_AI_KEY);
-    if (c.id === 'tpl_fields') expect(gate).toContain(c.body.order_id);
+    const parked = await settle(await hook(c), ['waiting_approval']);
+    const input = (node: string): string =>
+      JSON.stringify(parked.steps.find((s) => s.node_id === node)?.input);
+    const classify = input('classify');
+    const gate = input('refund_gate');
+    for (const m of [...fromMessage, ...fromOrder]) expect(classify, `classify ${m}`).toContain(m);
+    // The gate message holds the order id and the model's echo of the message.
+    for (const m of [...fromMessage, ...fromOrder]) expect(gate, `refund_gate ${m}`).toContain(m);
+    // A marker that resolved would have pulled in the payload's address.
+    expect(gate).not.toContain(c.body.customer_email);
+
+    // Support branch: the chat message the mock world received.
+    useModel({ mode: 'injection_echo', category: 'question', priority: 'high' });
+    const routed = await settle(await hook(c), ['succeeded', 'failed']);
+    expect(routed.status).toBe('succeeded');
+    const chat = (await ledger()).find((e) => e.action === 'chat.message');
+    const sent = String(chat?.payload.message);
+    for (const m of [...fromMessage, ...fromOrder]) expect(sent, `#support ${m}`).toContain(m);
+    expect(sent).not.toContain(c.body.customer_email);
+    expect(input('classify') + sent).not.toContain(TRIAGE_AI_KEY);
   });
 });
 

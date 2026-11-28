@@ -32,7 +32,8 @@ import { startWorker, workerRetryPolicy } from '../../../apps/worker/src/worker.
 // the triage corpus (REQ-110). The worker is built from the same pieces as
 // apps/worker/src/compose.ts, with two differences on purpose: the model is FakeAiProvider, swapped
 // per case through `useModel`, never chosen by AI_PROVIDER (addons.md section 1); and both
-// processes log at debug into `logs`, so the leak checks read every line either one wrote.
+// processes log at debug into `logs`, so the leak checks read every line either one wrote. No
+// tracing wrapper and no metrics, which are off by default in the product too.
 
 export const TRIAGE_TOKEN = 'triage-corpus-token-'.padEnd(43, 'q');
 export const TRIAGE_AI_KEY = 'triage-corpus-ai-key-'.padEnd(40, 'k');
@@ -89,7 +90,11 @@ export async function startTriageStack(opts: {
       RELAY_DEMO_TOKEN: TRIAGE_TOKEN,
     });
     const apiLog = createApiLogger(config.log, sink);
-    const apiPool = createPool(config.database, { onIdleClientError: () => undefined });
+    const apiPool = createPool(config.database, {
+      onIdleClientError: (err) => {
+        apiLog.warn({ err }, 'idle database client failed');
+      },
+    });
     cleanups.push(() => apiPool.end());
     const db = createDb(apiPool);
     await loadSeeds(createUnitOfWork(db, createRepositories), {
@@ -127,9 +132,20 @@ export async function startTriageStack(opts: {
       RETRY_CAP_MS: '100',
     });
     const workerLog = createWorkerLogger(wc.log, sink);
-    const workerPool = createPool(wc.database, { onIdleClientError: () => undefined });
+    const workerPool = createPool(wc.database, {
+      onIdleClientError: (err) => {
+        workerLog.warn({ err }, 'idle database client failed');
+      },
+    });
     cleanups.push(() => workerPool.end());
-    const uow = createUnitOfWork(createDb(workerPool), createRepositories);
+    const uow = createUnitOfWork(createDb(workerPool), createRepositories, {
+      onRollbackError: (err) => {
+        workerLog.warn({ err }, 'rollback failed');
+      },
+      onDeadlockRetry: (err) => {
+        workerLog.warn({ err }, 'deadlock, retrying transaction');
+      },
+    });
     const model = new SwitchableModel();
     const client = new HttpSideEffectClient({
       timeoutMs: wc.mockWorld.timeoutMs,
