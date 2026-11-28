@@ -3,7 +3,7 @@
   "info": {
     "title": "Relay API",
     "version": "0.0.0",
-    "description": "Durable workflow engine. Platform routes take `Authorization: Bearer <RELAY_DEMO_TOKEN>`; webhooks take the workflow secret in `X-Relay-Secret`. Every error is `{\"error\": {\"code\", \"message\", \"details?\"}}`.\n\n## Error catalogue\n\n| `error.code` | Status | Meaning |\n|---|---|---|\n| `unauthorized` | 401 | Missing or wrong Bearer token |\n| `webhook_secret_missing` | 401 | No X-Relay-Secret header on a webhook |\n| `webhook_secret_invalid` | 403 | X-Relay-Secret does not match the workflow secret |\n| `not_found` | 404 | Unknown workflow, run, approval or route |\n| `invalid_request` | 400 | Body, params or query fail the schema (unknown keys included) |\n| `payload_too_large` | 413 | Body over 1 MiB |\n| `unsupported_media_type` | 415 | A body that is not application/json |\n| `invalid_trigger_type` | 422 | Publish: trigger type not in the catalog |\n| `missing_trigger_config` | 422 | Publish: webhook secret or schedule cron missing |\n| `unknown_trigger_config` | 422 | Publish: trigger key the trigger type does not take |\n| `invalid_cron` | 422 | Publish: cron is not five fields |\n| `dangling_entry` | 422 | Publish: entry names no node |\n| `duplicate_node_id` | 422 | Publish: two nodes share an id |\n| `invalid_node_type` | 422 | Publish: node type not in the catalog |\n| `missing_required_param` | 422 | Publish: a required catalog param is missing |\n| `unknown_param` | 422 | Publish: a param the catalog does not list |\n| `invalid_param_type` | 422 | Publish: a param has the wrong type |\n| `invalid_enum_value` | 422 | Publish: a param is outside its enum |\n| `invalid_output_schema` | 422 | Publish: output_schema does not compile |\n| `invalid_edge` | 422 | Publish: an edge key the node type does not take |\n| `dangling_reference` | 422 | Publish: next, on_true or on_false names no node |\n| `workflow_already_exists` | 409 | Create with an id that is taken |\n| `workflow_changed` | 409 | An edit landed while publishing or triggering; retry the same call |\n| `workflow_not_published` | 409 | Trigger of a draft or unknown-to-publish workflow |\n| `approval_already_decided` | 409 | Approve or reject of an approval that is not pending |\n| `run_already_terminal` | 409 | Cancel of a succeeded, failed or cancelled run |\n| `database_unavailable` | 503 | Postgres is down, paused or out of connections |\n| `database_busy` | 503 | A run row lock wait timed out; retry after Retry-After |\n| `draining` | 503 | The api is shutting down |\n| `internal_error` | 500 | Anything unexpected; logged once with the request id |"
+    "description": "Durable workflow engine. Platform routes take `Authorization: Bearer <RELAY_DEMO_TOKEN>`; webhooks take the workflow secret in `X-Relay-Secret`. Every error is `{\"error\": {\"code\", \"message\", \"details?\"}}`.\n\n## Error catalogue\n\n| `error.code` | Status | Meaning |\n|---|---|---|\n| `unauthorized` | 401 | Missing or wrong Bearer token |\n| `webhook_secret_missing` | 401 | No X-Relay-Secret header on a webhook |\n| `webhook_secret_invalid` | 403 | X-Relay-Secret does not match the workflow secret |\n| `not_found` | 404 | Unknown workflow, run, approval or route |\n| `invalid_request` | 400 | Body, params or query fail the schema (unknown keys included) |\n| `payload_too_large` | 413 | Body over 1 MiB |\n| `unsupported_media_type` | 415 | A body that is not application/json |\n| `invalid_trigger_type` | 422 | Publish: trigger type not in the catalog |\n| `missing_trigger_config` | 422 | Publish: webhook secret or schedule cron missing |\n| `unknown_trigger_config` | 422 | Publish: trigger key the trigger type does not take |\n| `invalid_cron` | 422 | Publish: cron is not five fields |\n| `dangling_entry` | 422 | Publish: entry names no node |\n| `duplicate_node_id` | 422 | Publish: two nodes share an id |\n| `invalid_node_type` | 422 | Publish: node type not in the catalog |\n| `missing_required_param` | 422 | Publish: a required catalog param is missing |\n| `unknown_param` | 422 | Publish: a param the catalog does not list |\n| `invalid_param_type` | 422 | Publish: a param has the wrong type |\n| `invalid_enum_value` | 422 | Publish: a param is outside its enum |\n| `invalid_output_schema` | 422 | Publish: output_schema does not compile |\n| `invalid_edge` | 422 | Publish: an edge key the node type does not take |\n| `dangling_reference` | 422 | Publish: next, on_true or on_false names no node |\n| `workflow_already_exists` | 409 | Create with an id that is taken |\n| `workflow_changed` | 409 | An edit landed while publishing or triggering; retry the same call |\n| `workflow_not_published` | 409 | Trigger of a draft or unknown-to-publish workflow |\n| `approval_already_decided` | 409 | Approve or reject of an approval that is not pending |\n| `run_already_terminal` | 409 | Cancel of a succeeded, failed or cancelled run |\n| `feature_disabled` | 404 | An add-on route whose flag is off (NL_COMPILER_ENABLED) |\n| `compile_failed` | 422 | Compile: the model still broke a rule after the last repair; details lists the issues |\n| `compile_upstream_failed` | 502 | Compile: the model call failed or timed out |\n| `database_unavailable` | 503 | Postgres is down, paused or out of connections |\n| `database_busy` | 503 | A run row lock wait timed out; retry after Retry-After |\n| `draining` | 503 | The api is shutting down |\n| `internal_error` | 500 | Anything unexpected; logged once with the request id |"
   },
   "components": {
     "securitySchemes": {
@@ -89,6 +89,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -197,6 +200,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -267,6 +273,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -337,6 +346,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -407,6 +419,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -477,6 +492,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -547,6 +565,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -617,6 +638,916 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/workflows/compile": {
+      "post": {
+        "tags": ["workflows"],
+        "description": "Turns a plain-English description into a draft that uses catalog node types only, or a refusal. Off unless NL_COMPILER_ENABLED=true (404 feature_disabled). A draft still has to be published.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "description": { "type": "string", "minLength": 1, "maxLength": 4000 }
+                },
+                "required": ["description"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "refusal": {
+                      "type": "object",
+                      "properties": {
+                        "reason": { "type": "string" },
+                        "missing_capabilities": { "type": "array", "items": { "type": "string" } }
+                      },
+                      "required": ["reason", "missing_capabilities"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["refusal"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "draft": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string" },
+                        "name": { "type": "string" },
+                        "description": { "type": ["string", "null"] },
+                        "status": { "type": "string", "enum": ["draft", "published"] },
+                        "trigger_type": { "type": "string" },
+                        "created_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "updated_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "published_at": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            { "type": "null" }
+                          ]
+                        },
+                        "definition": {
+                          "type": "object",
+                          "properties": {
+                            "id": { "type": "string", "minLength": 1 },
+                            "name": { "type": "string", "minLength": 1 },
+                            "description": { "type": "string" },
+                            "trigger": {
+                              "type": "object",
+                              "properties": {
+                                "type": { "type": "string" },
+                                "secret": { "type": "string", "enum": ["[Redacted]"] },
+                                "cron": { "type": "string" }
+                              },
+                              "required": ["type"],
+                              "additionalProperties": false
+                            },
+                            "entry": { "type": "string" },
+                            "limits": {
+                              "type": "object",
+                              "properties": {
+                                "max_steps": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "timeout_seconds": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "max_ai_tokens": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["max_steps"],
+                              "additionalProperties": false
+                            },
+                            "nodes": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": { "type": "string", "minLength": 1 },
+                                  "type": { "type": "string" },
+                                  "params": { "type": "object", "additionalProperties": true },
+                                  "next": { "type": ["string", "null"] },
+                                  "on_true": { "type": ["string", "null"] },
+                                  "on_false": { "type": ["string", "null"] }
+                                },
+                                "required": ["id", "type"],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": ["id", "name", "trigger", "entry", "limits", "nodes"],
+                          "additionalProperties": false
+                        },
+                        "warnings": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "description",
+                        "status",
+                        "trigger_type",
+                        "created_at",
+                        "updated_at",
+                        "published_at",
+                        "definition"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "explanation": { "type": "string" },
+                    "warnings": { "type": "array", "items": { "type": "string" } }
+                  },
+                  "required": ["draft", "explanation", "warnings"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -746,6 +1677,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -816,6 +1750,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -886,6 +1823,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -1149,6 +2089,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -1219,6 +2162,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -1289,6 +2235,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -1359,6 +2308,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -1429,6 +2381,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -1499,6 +2454,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -1569,6 +2527,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -1639,6 +2600,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -1709,6 +2673,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -1916,6 +2883,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -1986,6 +2956,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -2056,6 +3029,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -2126,6 +3102,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -2196,6 +3175,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -2467,6 +3449,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -2537,6 +3522,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -2607,6 +3595,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -2677,6 +3668,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -2747,6 +3741,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -2817,6 +3814,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -2887,6 +3887,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -2957,6 +3960,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -3027,6 +4033,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -3247,6 +4256,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -3317,6 +4329,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -3387,6 +4402,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -3457,6 +4475,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -3527,6 +4548,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -3597,6 +4621,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -3667,6 +4694,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -3737,6 +4767,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -3807,6 +4840,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -3922,6 +4958,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -3992,6 +5031,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -4062,6 +5104,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -4132,6 +5177,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -4202,6 +5250,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -4272,6 +5323,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -4416,6 +5470,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -4486,6 +5543,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -4556,6 +5616,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -4626,6 +5689,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -4792,6 +5858,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -4862,6 +5931,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -4932,6 +6004,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -5002,6 +6077,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -5072,6 +6150,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -5142,6 +6223,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -5212,6 +6296,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -5378,6 +6465,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -5448,6 +6538,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -5518,6 +6611,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -5588,6 +6684,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -5658,6 +6757,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -5728,6 +6830,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -5798,6 +6903,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -5969,6 +7077,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -6039,6 +7150,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -6109,6 +7223,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -6179,6 +7296,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -6249,6 +7369,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -6319,6 +7442,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -6389,6 +7515,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -6583,6 +7712,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -6653,6 +7785,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -6723,6 +7858,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -6793,6 +7931,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -7290,6 +8431,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -7360,6 +8504,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -7430,6 +8577,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -7500,6 +8650,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
@@ -7570,6 +8723,9 @@
                             "workflow_not_published",
                             "approval_already_decided",
                             "run_already_terminal",
+                            "feature_disabled",
+                            "compile_failed",
+                            "compile_upstream_failed",
                             "database_unavailable",
                             "database_busy",
                             "draining",
