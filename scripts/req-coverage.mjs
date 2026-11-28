@@ -1,4 +1,4 @@
-// Lists Must Have REQ ids in specs/ that no test names. Exits 1 if any are missing.
+// Lists Must Have REQ ids in specs/ that no test names. With --strict it exits 1 when any are missing; without it, it only reports.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
