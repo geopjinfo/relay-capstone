@@ -1,9 +1,9 @@
-<!-- doc: vetted 2026-11-26 -->
+<!-- doc: vetted 2026-11-28 -->
 # Relay coding standards
 
 This is the one place for how code is written in Relay: which layer a file belongs to, what it may import, how errors, validation, I/O, config, logging and tests look in code. Process (review, drills, Definition of Done) is in [PLAYBOOK.md](PLAYBOOK.md). How the parts fit is in [SAD.md](architecture/SAD.md). Stack and commands are in [PROJECT_PROFILE.md](../PROJECT_PROFILE.md).
 
-**Nothing here is built yet.** `apps/*` and `packages/*` are empty `src` folders. Every tree, file name and code sample below is the planned shape, and the samples are illustrative, not copies of real files. Where SAD.md and this doc disagree on layering or code placement, this doc wins and SAD.md has a bug. The pack contract ([API_CONTRACT.md](../pack/docs/API_CONTRACT.md)) and the D-entries in [DECISIONS.md](../DECISIONS.md) still win over both.
+The trees, file names and rules below match the code on `main`. Code samples are abridged to show the rule, so read the real file before copying one. Where SAD.md and this doc disagree on layering or code placement, this doc wins and SAD.md has a bug. The pack contract ([API_CONTRACT.md](../pack/docs/API_CONTRACT.md)) and the D-entries in [DECISIONS.md](../DECISIONS.md) still win over both.
 
 If a rule here is wrong, propose the change in a PR that edits this file. Don't work around it quietly.
 
@@ -25,7 +25,7 @@ flowchart TB
   engine[[Domain: packages/engine<br/>pure functions + ports]]
   routes --> controllers --> services --> repos --> ds
   services --> engine
-  services -->|through ports| clients[clients: mock world, AiProvider<br/>packages/clients, proposed]
+  services -->|through ports| clients[clients: mock world, AiProvider<br/>packages/clients]
   clients --> ds
   clients -.->|implement engine ports| engine
 ```
@@ -38,7 +38,7 @@ flowchart TB
 | Repositories | One per aggregate. The only place SQL lives. Map rows to domain types. Put the `lease_version` fence in the WHERE clause of every leased write | Hold business rules, open their own transaction, call clients, log above debug, touch metrics | Domain ids and values, a `Lease` for fenced writes | Domain types or typed outcomes (`{ kind: 'not_pending' }`), never rows. A zero-row leased write throws `LeaseLostError` |
 | Data sources | Connections and transports: the pg `Pool`, the Kysely instance, the unit of work, undici clients with timeouts | Know about runs, approvals or workflows (clients know their upstream's API, not our rules) | Config | Kysely executors, typed upstream responses, `UpstreamError` |
 
-Outbound HTTP clients (mock world, AI providers) are data sources. Services reach them only through ports: interfaces declared in `packages/engine/src/ports/` and implemented in `packages/clients` (a proposal, see 1.2). That's what lets a service test swap in `FakeAiProvider` without touching a module mock. Repository interfaces are declared by `packages/db` next to their implementations; services depend on them as types (`import type`) and get the concrete ones from `main.ts`.
+Outbound HTTP clients (mock world, AI providers) are data sources. Services reach them only through ports: interfaces declared in `packages/engine/src/ports/` and implemented in `packages/clients` (ADR-0001). That's what lets a service test swap in `FakeAiProvider` without touching a module mock. Repository interfaces are declared by `packages/db` next to their implementations; services depend on them as types (`import type`) and get the concrete ones from `main.ts`.
 
 ### 1.1 Where the domain sits
 
@@ -67,7 +67,7 @@ Outbound HTTP clients (mock world, AI providers) are data sources. Services reac
 
 **Add-ons.** NL compiler: `compile-routes.ts` -> `compile-controller.ts` -> `CompileService` -> `packages/nl-compiler` (domain, pure over the `AiProvider` port and the engine validator) with the `AiProvider` client injected; `CompileService` then writes the draft through `WorkflowService.create`, the method `POST /workflows` uses (D-233). Prism-lite: the same five layers inside `apps/prism-lite`, with its own repositories and clients and no imports from `packages/engine` or `packages/db`. Triage corpus: data in `examples/support-triage/` and tests in `test/adversarial/`, no layers because there's no production code.
 
-### 1.3 Directory trees (planned)
+### 1.3 Directory trees
 
 Tests live in `test/` beside `src/` and mirror it. Unit, integration and component tests stay in separate folders so `pnpm test:unit` and `pnpm test:int` can select them by path.
 
@@ -173,7 +173,7 @@ test/                            harness/ (start-system.ts, crash-after-call-wor
 | Is an interface the engine needs implemented from outside | `packages/engine/src/ports/` |
 | Contains SQL | `packages/db/src/repositories/` (Prism-lite: its own `src/repositories/`) |
 | Changes the schema | `packages/db/migrations/` as a new numbered `.sql` file |
-| Opens connections or wraps a transport | `packages/db/src/datasource/` or `packages/clients/src/` (proposed package) |
+| Opens connections or wraps a transport | `packages/db/src/datasource/` or `packages/clients/src/` |
 | Reads env | `apps/<app>/src/config.ts`, nowhere else |
 | Wires concrete classes together | `apps/<app>/src/main.ts` |
 | Fetches data for a console page | `apps/console/src/hooks/` over `src/api/` |
@@ -249,7 +249,7 @@ Enforcement, in `eslint.config.js` (items 1 to 4 are live; `test/unit/tooling/li
 1. ESLint flat config with `@typescript-eslint/no-restricted-imports` (from typescript-eslint, already requested), one `files` block per folder (`apps/*/src/routes/**`, `apps/*/src/services/**`, `packages/engine/src/**`, ...), each listing the forbidden paths and packages from the table. Use `allowTypeImports: true` where the table allows types only (services on `packages/db`, controllers on engine types, the console on `packages/contract`). No new dependency.
 2. Core `no-restricted-syntax` bans `process.env` outside `config.ts` and `dangerouslySetInnerHTML` in the console.
 3. `typescript-eslint` (requested) gives `no-explicit-any`, `no-floating-promises`, `consistent-type-imports` and `switch-exhaustiveness-check`; the type-aware ones need `parserOptions.projectService`.
-4. Type-safety rules, planned in the same lint config, from typescript-eslint, so no new dependency. Start from the `strict-type-checked` config, which turns on most of these, and make sure each one is on as an error:
+4. Type-safety rules, in the same lint config, from typescript-eslint, so no new dependency. Start from the `strict-type-checked` config, which turns on most of these, and make sure each one is on as an error:
    - `no-explicit-any` and the `no-unsafe-*` family (`no-unsafe-assignment`, `no-unsafe-member-access`, `no-unsafe-call`, `no-unsafe-return`, `no-unsafe-argument`), so an `any` from a library can't spread.
    - `no-non-null-assertion` (no `!`).
    - `consistent-type-assertions` with `assertionStyle: 'never'`, which still allows `as const`; the one narrowing helper per need disables it on its line with a reason (section 5).
@@ -265,7 +265,7 @@ CI already runs `pnpm lint`, so once the config lands these rules fail the build
 
 ### 4.1 Package dependencies
 
-Rules for third-party packages, as opposed to imports between our own layers. The process (ask George first) is in [PLAYBOOK.md section 11](PLAYBOOK.md#11-dependencies-ci-versions-and-tags); the planned policy is in [SAD.md 13.1.7](architecture/SAD.md#1317-security-practices).
+Rules for third-party packages, as opposed to imports between our own layers. The process (ask George first) is in [PLAYBOOK.md section 11](PLAYBOOK.md#11-dependencies-ci-versions-and-tags); the policy is in [SAD.md 13.1.7](architecture/SAD.md#1317-security-practices).
 
 - Exact versions only, no `^` or `~`, in the package.json of the workspace that uses the package. The root `.npmrc` sets `save-exact=true`, so `pnpm add` does this by default.
 - A new dependency needs George's OK before it's installed, because every package is code that runs with the api's or the worker's access to the database and secrets, and it's hard to take out once code depends on it. Ask with: what it's for, why Node 22 or an existing package doesn't cover it, its size and maintenance, and whether it runs an install script.
@@ -375,7 +375,7 @@ Design and threat model: [SAD.md section 11](architecture/SAD.md#11-security) an
 - No floating promises (`no-floating-promises`, `no-misused-promises`). Fire-and-forget is allowed only for the heartbeat timer and the poll loop, each with a `.catch` that logs and stops the run.
 - Every timer and interval is owned by something that clears it on shutdown: the runner keeps the poll timer and each run's heartbeat handle, and `stop()` clears them all before the pool ends ([SAD.md 13.1.4](architecture/SAD.md#1314-resilience)). A test that starts a worker calls `stop()` and fails if the process has open handles. No `setInterval` without a stored handle.
 - No outbound call inside `uow.transaction`. For a step that does I/O: commit the `dispatching` row and key (side effects only), run one attempt through `attempt-runner.ts` with no transaction open, then commit the result checkpoint in a new transaction. Never wait for a retry in-process; the wait goes in `jobs.run_at`. The planner and the transaction callbacks never call an executor.
-- Concurrency is explicit: the runner owns how many runs a worker holds at once (`WORKER_CONCURRENCY`, default 1, proposal in SAD section 13). No unbounded `Promise.all` over user-sized lists.
+- Concurrency is explicit: the runner owns how many runs a worker holds at once (`WORKER_CONCURRENCY`, default 1, SAD section 13). No unbounded `Promise.all` over user-sized lists.
 - Sleep with the `Clock` port or `timers/promises` `setTimeout` with a signal, never a busy loop.
 - Read upstream bodies through the client's capped reader, which stops at `UPSTREAM_MAX_RESPONSE_BYTES` and throws `UpstreamError('response_too_large', 'permanent', ...)`. Never `await body.json()` or `body.text()` on an upstream response directly, and never truncate to fit ([SAD.md section 6](architecture/SAD.md#6-engine-internals)).
 - Every model call sets `max_tokens` from config. `AiRequest.maxTokens` is required, so a call without it doesn't compile.
@@ -395,7 +395,7 @@ Design and threat model: [SAD.md section 11](architecture/SAD.md#11-security) an
 - The api never holds a lease, so its writes to a run (approve, reject, cancel) fence differently: `JobRepository.lockForUpdate(runId): Promise<LockedJob | null>` runs `SELECT ... FROM jobs WHERE run_id = $1 FOR UPDATE` (no `SKIP LOCKED`, so it waits out a claim in progress) and the service proceeds only if `state` is `ready` or `parked`.
 - Lock order is always jobs first, in the api and the worker alike; under the job row lock the other tables follow their data dependencies ([D-067](../DECISIONS.md)): approve, reject and cancel call `jobs.lockForUpdate(runId)` before they touch `approvals` or `runs`, and the worker's checkpoint starts with the fence. One order means a concurrent cancel and decide queue on the job row instead of deadlocking (Postgres `40P01`). If a `40P01` still happens, `uow.transaction` retries the callback once, after a 10 to 50 ms jittered pause (D-202), and then throws; callbacks never do I/O, so the retry is safe. The final job write bumps `lease_version + 1`, so a worker holding an older claim updates zero rows. A `leased` job takes the `cancel_requested_at` path instead, as in [SAD.md 9h](architecture/SAD.md#9h-cancel).
 - The claim is one transaction in `JobRepository.claimNext`: the `SKIP LOCKED` claim on `jobs`, then on `runs` the status set to `running`, the `reclaim_count` bump and the reclaim cap, in that order (jobs, then runs). The idempotency key comes from `engine/idempotency`; repositories store it, never build it.
-- Migrations are plain SQL in `packages/db/migrations/`, run by node-pg-migrate, forward-only (planned). Each one is expand/contract safe: it only adds, so the previous release still runs on the new schema; a drop or rename ships one release after the code stops using the old shape ([SAD.md 13.1.6](architecture/SAD.md#1316-deployment-and-release)).
+- Migrations are plain SQL in `packages/db/migrations/`, run by node-pg-migrate, forward-only. Each one is expand/contract safe: it only adds, so the previous release still runs on the new schema; a drop or rename ships one release after the code stops using the old shape ([SAD.md 13.1.6](architecture/SAD.md#1316-deployment-and-release)).
 - Times are `timestamptz`, stored and compared in UTC. Anything lease- or schedule-related (`lease_expires_at`, `run_at`, `resume_at`, `next_attempt_at`, `decided_at`) is computed in SQL from the database clock, `now()`, never from `Date.now()` on a worker, so worker clock skew doesn't matter. The worker computes only a delay in milliseconds (the jitter) and the SQL adds it to `now()`. Times leave the API as ISO 8601 strings with a `Z`.
 - Money is integer micro-dollars in `bigint` columns and `bigint` in TypeScript (Prism-lite budgets, holds, spend and costs). Never a float, never `numeric` read into a JS `number`. USD strings are formatted only at the edge, for headers ([addons.md section 3](architecture/addons.md#3-prism-lite-gateway-req-120)).
 - The pool is built in `datasource/pool.ts` from config, never with driver defaults: `max` from `DATABASE_POOL_MAX`, a connection-acquire timeout (`connectionTimeoutMillis`), the client-side `query_timeout` that maps to 503 `database_unavailable` on the api, and the session guards `statement_timeout`, `idle_in_transaction_session_timeout` and `application_name` on every connection, plus `lock_timeout` on the api's pool ([SAD.md 13.1.2](architecture/SAD.md#1312-transactions-acid-and-isolation)). A `lock_timeout` error (`55P03`) from `lockForUpdate` becomes the typed outcome `{ kind: 'busy' }`, which the api maps to 503 `database_busy`.

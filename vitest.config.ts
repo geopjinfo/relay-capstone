@@ -81,6 +81,10 @@ export default defineConfig(({ mode }) => ({
   // through ssr, DOM tests through resolve; listing conditions replaces Vite's defaults.
   resolve: { conditions: ['@relay/source', ...defaultClientConditions] },
   ssr: { resolve: { conditions: ['@relay/source', ...defaultServerConditions] } },
+  // Global setup files load in Vitest's own environment, which takes neither of the above.
+  environments: {
+    __vitest__: { resolve: { conditions: ['@relay/source', ...defaultServerConditions] } },
+  },
   test: {
     passWithNoTests: true,
     projects: [
