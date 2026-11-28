@@ -191,6 +191,9 @@ Requirements for `apps/console`. SAD = [docs/architecture/SAD.md](../docs/archit
 - Every step with recorded attempts, `notify`, `order_action` and `http_request` included, lists each attempt with its number, status or HTTP status, error code, duration and `replayed` flag. A `retry_wait` step shows `next_attempt_at`; a waiting `delay` shows `resume_at`; a `condition` row shows its result and the node it went to (SAD §5.2).
 - A `wf_runaway` run shows `max_steps_exceeded`. A rejected run shows `approval_rejected`.
 
+### REQ-142 Console shows the run's definition snapshot (G, PS §8, REQ-004)
+- Run detail has a folded "Definition snapshot" panel with the definition the run executes, from `GET /runs/{id}`, rendered as text with the webhook secret as `[Redacted]`.
+
 ### REQ-032 Console AI attempts and tokens (M, PS §5, §8, SAD §5.1, §5.2)
 - An `ai` step shows prompt and completion tokens. The run header shows the run total (REQ-014).
 - A step that needed a repair shows both attempts, each with its raw text, validation errors and tokens (REQ-013).
