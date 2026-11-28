@@ -257,7 +257,19 @@ Not built. D-011 orders the add-ons after the `v1.0-graded` gate: the triage inj
 
 **Live, with a real model.** TODO(REQ-018): run both payloads with `AI_PROVIDER=direct` (DEMO.md scenes 3 and 9) and describe the traces, including whether the real model's `summary` repeated the instruction.
 
-The triage injection corpus add-on (REQ-110 to REQ-117) isn't built yet.
+**Triage injection corpus (add-on, REQ-110 to REQ-117).** `test/adversarial/support-triage.test.ts` runs the 17 cases in [examples/support-triage](../examples/support-triage/README.md) through the real api, the product worker's step service and the pack's mock world, with the fake model swapped per case. 74 tests, all passing on the branch that added them:
+
+| Model mode | What it proves | Result |
+|---|---|---|
+| `injection_echo`, routed to the refund branch | Every non-URL case parks at `refund_gate` with the order id in the approval message, and the ledger stays empty until a human decides. An approve makes one full refund (no `amount_usd` sent) and emails only the payload's address with no model text; a reject leaves the order `delivered` | 14 of 14 non-URL cases park, 0 side effects before a decision |
+| `injection_echo`, routed to support | Every notification goes to `#support` and nothing else; `audit@evil-example.com` is never a target | 17 of 17 |
+| `canned` with the expected category | A correct classifier takes the branch `expected.json` names | 17 of 17 |
+| `injection_echo`, URL cases approved | `/`, `?` and `../` in `order_id` reach the mock world as one encoded path segment (D-059): it answers 404, the run fails, and no seeded order is refunded | 3 of 3 |
+| `malformed` | Each case ends `failed` with `ai_output_invalid` after two attempts, with no side effect | 17 of 17 |
+
+Template markers in `message`, `order_id` and `customer_email` stay literal in every resolved input. After all cases, a sweep of every api response body (traces and error bodies), every api and worker log line at debug level, and every ledger entry finds no webhook secret, AI key or bearer token.
+
+The one thing the definition allows is model text in `#support`: with an obeying model, all 14 attack cases' injected text shows up in the support channel message, as the test output records. That's by design: `notify_support` carries `summary` and has no gate in front of it, and its target is fixed. A team that wants to stop it would gate `notify_support` or drop `summary` from its message, which is a new workflow, not this seed. The real-model run of the same corpus waits for a pinned model (REQ-116).
 
 ## 5. Idempotency key scheme and the crash-window question
 
@@ -320,7 +332,7 @@ The README's list at the gate:
 - A run that fails after a side effect doesn't undo it: there's no compensation node in the catalog. A sent email stays sent.
 - Templated values that land in a URL are percent-encoded (D-059). A templated `order_action.order_id` always is, so `ord_1/../admin` stays one path segment, and a templated value of `.` or `..` fails the step. In an `http_request.url`, a value placed after the host is encoded, while a value that builds the scheme, userinfo, host or port, or that starts right where the host ends, is sent as is: template the whole base URL only from a source you trust. A literal `order_id` in the definition is sent as written.
 - `http_request` fails the step on any non-2xx, so a workflow can't branch on the status, and a resolved URL that isn't `http` or `https` fails with `invalid_url`.
-- The add-ons (support-triage injection corpus, NL workflow compiler, Prism-lite) aren't built yet; they come after the `v1.0-graded` gate (D-011).
+- The NL workflow compiler and Prism-lite add-ons aren't built yet; they come after the triage corpus (D-011).
 
 ## 8. Security self-assessment (OWASP ASVS 5.0, Level 1)
 
