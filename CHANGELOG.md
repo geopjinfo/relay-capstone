@@ -5,6 +5,9 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ## [Unreleased]
 
+### Changed
+- CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
+
 ## [v1.0-graded] - 2026-11-28
 
 The grade gate: the graded core on the mock providers, with the readiness exceptions George accepted in the verification report, section 9 (D-222).

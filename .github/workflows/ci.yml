@@ -1,9 +1,12 @@
 name: ci
 
+# PRs only, and not for docs-only changes: Actions minutes are limited on the private repo
+# (D-223). Docs still pass the hygiene and vetted-header checks in pnpm ci:local and pre-commit.
 on:
   pull_request:
-  push:
-    branches: [main]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
 
 permissions:
   contents: read
@@ -71,14 +74,7 @@ jobs:
       - run: bash scripts/check-commits.sh messages "$BASE"
         env:
           BASE: ${{ steps.base.outputs.ref }}
-
-  secret-scan:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
+      # In this job rather than its own: each job bills whole minutes (D-223).
       - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

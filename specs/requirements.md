@@ -615,8 +615,8 @@ Criteria from the production-readiness additions to the SAD: quality targets, da
 - The console's initial JavaScript after `vite build` is under 200 KB gzipped.
 
 ### REQ-089 CI gates for deliverables (G, proposal, needs George's OK, SAD §13, PLAYBOOK §11)
-- CI runs `pnpm build`, migrates an empty database twice with no change on the second run, and diffs the OpenAPI snapshot, on every PR.
-- A `pack-verification` job runs `smoke_test.py` against a started stack on push to `main` and nightly; a nightly job runs the kill -9, second crash-window and flaky-world drills and keeps the `duplication_check.py` output. Each drill starts from `POST /admin/reset` and uses a fresh payload per run, since the check groups by action and payload.
+- CI runs `pnpm build`, migrates an empty database twice with no change on the second run, and diffs the OpenAPI snapshot, on every PR that changes more than docs (D-223).
+- A `pack-verification` workflow runs `smoke_test.py` against a started stack, started by hand once before each tag (D-223); the kill -9, second crash-window and flaky-world drills run in `pnpm test` (`test/e2e/mock-world-drills.e2e.test.ts`) and print the `duplication_check.py` output. Each drill starts from `POST /admin/reset` and uses a fresh payload per run, since the check groups by action and payload.
 - Every job has `timeout-minutes`, the workflow has a `concurrency` group that cancels superseded runs, and every action is pinned to a commit SHA.
 
 ### REQ-090 Supply-chain baseline (G, proposal, needs George's OK, SAD §13.1.7, §15)

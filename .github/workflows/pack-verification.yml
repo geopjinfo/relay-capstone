@@ -2,11 +2,8 @@ name: pack-verification
 
 # The grader's path, too slow for every PR: build the images, start core compose, check both
 # images, then run the pack's smoke test and duplication check (REQ-026, REQ-089, D-178).
+# By hand only, once before each tag: Actions minutes are limited on the private repo (D-223).
 on:
-  push:
-    branches: [main]
-  schedule:
-    - cron: "17 3 * * *"
   workflow_dispatch:
 
 permissions:
