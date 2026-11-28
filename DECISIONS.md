@@ -1052,3 +1052,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** the requirements audit (ENG-01) found the docs claimed a check the code doesn't make. Its verification pass found no reachable illegal transition, because the guards above cover each one, so the docs were wrong, not the engine.
 - **Trade-off:** a future write path that forgets its guard wouldn't be caught by the table. Calling `assertRunTransition` inside `RunRepository.advance` would need the current status first (an extra read, or the allowed predecessors in the `WHERE`); worth doing if a new writer appears.
 
+
+## D-264 Coverage floors fail CI
+- **Date:** 2026-11-28
+- **Decision:** CI and `pnpm ci:local` run the suite once as `pnpm test:coverage`, which fails under 91% lines, 90% statements, 92% functions or 88% branches across all `src` in `apps/` and `packages/` (thresholds in `vitest.config.ts`). The engine floor from D-083 rises from 90% lines and branches to 96% lines, 95% statements, 98% functions and 92% branches. Measured on main `bf4d489`: overall 92.41% lines, 91.74% statements, 93.19% functions, 89.56% branches; engine 97.46%, 96.79%, 99.33%, 93.91%. Approved by George as a CI change, 2026-11-28.
+- **Why:** coverage was only measured for the engine, so a drop anywhere else passed. Floors about 1.5 points under the measured numbers catch real regressions without failing on the random seeds of the property tests.
+- **Trade-off:** process entrypoints (`main.ts`, the migrate entrypoints, prism-lite's logger) run as child processes in e2e tests and count as 0%, so the overall number understates what is tested. They stay in, so a new untested file lowers the total. Raise the floors when coverage goes up, never lower them to get a PR green.

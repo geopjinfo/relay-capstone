@@ -55,7 +55,8 @@ Cut order if scope must shrink, first cut first: the MCP server (D-043), then Pr
 | `pnpm test:graded` | Every test except the add-on ones; the exclude list is `ADDON_TESTS` in `vitest.config.ts` |
 | `bash scripts/hygiene-check.sh` (or `pnpm hygiene`) | Blocks tool files, build output and likely secrets in staged files |
 | `pnpm req:coverage` | Lists Must Have REQs that no test names (all of them, for now) |
-| `pnpm coverage:engine` | Engine unit tests with v8 coverage; fails under 90% lines or branches on `packages/engine/src` (D-083). `pnpm ci:local` runs it |
+| `pnpm test:coverage` | The full suite with v8 coverage over all product `src`; fails under 91% lines, 90% statements, 92% functions or 88% branches (D-264). CI and `pnpm ci:local` run it in place of `pnpm test` |
+| `pnpm coverage:engine` | Engine unit tests with v8 coverage; fails under 96% lines, 95% statements, 98% functions or 92% branches on `packages/engine/src` (D-083, D-264). `pnpm ci:local` runs it |
 | `pnpm verify:pack` | Checks the provided pack is intact |
 | `pnpm verify:smoke`, `pnpm verify:dup` | Provided smoke test and duplication check. No, until the api and worker run |
 | `pnpm mock:world`, `pnpm mock:llm` | Start the mock world (9210) and mock LLM (9001) without compose |
