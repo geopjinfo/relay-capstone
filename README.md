@@ -271,3 +271,7 @@ What it proved on core compose ([verification report section 2](docs/verificatio
 | [docs/RUNBOOK.md](docs/RUNBOOK.md) | What to do when something goes wrong |
 | [EXPERIMENTS.md](EXPERIMENTS.md) and [CHANGELOG.md](CHANGELOG.md) | Measurements, and what changed |
 | [pack/](pack/) | The provided contract, data and scripts, never edited |
+
+## License
+
+MIT, see [LICENSE](LICENSE). `pack/` is the provided starter pack and isn't covered by it.
