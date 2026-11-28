@@ -261,4 +261,19 @@ describe('run detail', () => {
     await user.click(await screen.findByRole('button', { name: 'Show step 1, is_large' }));
     expect(await axeViolations(document.body)).toEqual([]);
   });
+
+  it('REQ-142: shows the definition snapshot the run started on, folded, with the secret redacted', async () => {
+    const user = userEvent.setup();
+    const triage = runOf('wf_support_triage', { steps: [] });
+    renderConsole(at(triage));
+    const summary = await screen.findByText('Definition snapshot', { selector: 'summary' });
+    const panel = screen.getByRole('group', { name: 'Definition snapshot' });
+    expect(panel).not.toBeVisible();
+    await user.click(summary);
+    expect(panel).toBeVisible();
+    expect(panel).toHaveTextContent('"entry": "classify"');
+    expect(panel).toHaveTextContent('"secret": "[Redacted]"');
+    expect(panel).not.toHaveTextContent('whsec_');
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
 });

@@ -38,7 +38,7 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 
 ## 2. Coverage summary
 
-125 ids. 53 of 53 Must Haves have a test that names them, which matches `pnpm req:coverage`. `done` means a test file names the id; `manual` means it's proved by a drill or a check in the Demo/verification column; `not built` is a G, S or add-on id with no code yet.
+126 ids. 53 of 53 Must Haves have a test that names them, which matches `pnpm req:coverage`. `done` means a test file names the id; `manual` means it's proved by a drill or a check in the Demo/verification column; `not built` is a G, S or add-on id with no code yet.
 
 | Area | M | G | S | A | Total | done | manual | not built |
 |---|---|---|---|---|---|---|---|---|
@@ -48,13 +48,13 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 | AI | 4 | 2 | 0 | 0 | 6 | 6 | 0 | 0 |
 | Approvals & guardrails | 11 | 3 | 0 | 0 | 14 | 13 | 0 | 1 |
 | Visibility | 3 | 5 | 0 | 0 | 8 | 8 | 0 | 0 |
-| Console | 13 | 7 | 0 | 0 | 20 | 20 | 0 | 0 |
+| Console | 13 | 8 | 0 | 0 | 21 | 21 | 0 | 0 |
 | Platform | 3 | 16 | 0 | 0 | 19 | 17 | 0 | 2 |
 | Add-on: NL compiler | 0 | 1 | 0 | 3 | 4 | 0 | 0 | 4 |
 | Add-on: triage | 0 | 0 | 0 | 8 | 8 | 7 | 0 | 1 |
 | Add-on: Prism-lite | 0 | 0 | 0 | 10 | 10 | 0 | 0 | 10 |
 | Add-on: MCP server | 0 | 0 | 0 | 7 | 7 | 0 | 0 | 7 |
-| **Total** | **53** | **43** | **1** | **28** | **125** | **99** | **0** | **26** |
+| **Total** | **53** | **44** | **1** | **28** | **126** | **100** | **0** | **26** |
 
 ## 3. Matrix
 
@@ -105,7 +105,7 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 | REQ-043 | Cancel semantics and closed approvals | M | Approvals & guardrails | AC §5, SAD §9d, §9h | SAD 7 approvals, 9d, 9h | apps/api routes/run-routes, services/run-service; packages/db repositories/run-repository, approval-repository, job-repository; apps/worker services/step-service | unit, int, e2e | apps/api/test/integration/routes/cancel-routes.int.test.ts, packages/db/test/integration/repositories/approval-repository.int.test.ts, packages/db/test/integration/repositories/job-repository.int.test.ts | cancel a delayed wf_slow_fulfillment run; ledger has no shipment | done |
 | REQ-044 | Run history API | M | Visibility | PS §8, PS Suggested API Surface, SAD §5.2 | SAD 5.2, 7 runs index | apps/api routes/run-routes, services/run-service; packages/db repositories/run-repository | int | apps/api/test/integration/routes/runs-list.int.test.ts, packages/db/test/integration/repositories/run-list.int.test.ts | demo 2 | done |
 | REQ-045 | Secret redaction on every read | M | Approvals & guardrails | EG Additional checks, SAD §11 | SAD 7 workflows.definition, 11 | apps/api controllers/workflow-controller, controllers/run-controller (response mappers) | unit, int | apps/api/test/integration/routes/redaction.int.test.ts, apps/api/test/integration/routes/trigger-routes.int.test.ts, apps/api/test/integration/routes/workflow-routes.int.test.ts, apps/console/test/component/secrets.test.tsx, packages/contract/test/unit/contract.test.ts, packages/db/test/integration/repositories/workflow-repository.int.test.ts | EG secret hygiene check | done |
-| REQ-046 | Health endpoint | G | Platform | SAD §5.9 | SAD 5.9 | apps/api routes/ops-routes | int | apps/api/test/unit/routes/ops-routes.test.ts | none | done |
+| REQ-046 | Health endpoint | G | Platform | SAD §5.9 | SAD 5.9 | apps/api routes/ops-routes, apps/worker observability/metrics-server | unit, int | apps/api/test/unit/routes/ops-routes.test.ts, apps/worker/test/unit/observability/metrics-server.test.ts, test/unit/packaging/dockerfiles.test.ts | none | done |
 | REQ-047 | API documentation | G | Platform | PS Deliverables, SAD §5.9 | SAD 5.9, 15 apps/api | apps/api routes/ops-routes | int | apps/api/test/integration/docs.int.test.ts | README API section | done |
 | REQ-048 | Console served by the api under /console/ | G | Console | SAD §5.9, §17 | SAD 5.9, 17 (open decision) | apps/console vite.config; apps/api routes/ops-routes | int | apps/api/test/unit/console.test.ts, apps/console/test/unit/build.test.ts | demo 1 at localhost:8080/console/ | done |
 | REQ-049 | Console loading, empty states and error boundary | G | Console | SAD §5.5 | SAD 5.5 | apps/console app/error-boundary, routes | component | apps/console/test/component/approvals.test.tsx, apps/console/test/component/errors.test.tsx, apps/console/test/component/run-detail.test.tsx, apps/console/test/component/runs.test.tsx, apps/console/test/component/workflows.test.tsx | none | done |
@@ -185,6 +185,7 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 | REQ-136 | Run-scoped API token | A | Add-on: MCP server | D-043, D-046, REQ-025, addons.md §4 | addons.md §4 approvals stay human; SAD 11 | apps/api auth plugin, config | int | none yet | none | not built |
 | REQ-140 | Publish checks template references | G | Definitions | PS §2, pack validate_pack.py | SAD 6 validate; D-261 | packages/engine validate | unit, int | apps/api/test/integration/routes/workflow-routes.int.test.ts, packages/engine/test/unit/validate/validate-definition.test.ts | smoke [3] style publish checks | done |
 | REQ-141 | Publish warns when one approval would cover two sensitive steps | G | Definitions | D-081 | SAD 6 validate; D-261 | packages/engine validate | unit, int | packages/engine/test/unit/validate/validate-definition.test.ts | smoke [3] style publish checks | done |
+| REQ-142 | Console shows the run's definition snapshot | G | Console | Audit CON-02, SAD §5.5 | SAD 5.5 | apps/console pages/run-detail-page | component | apps/console/test/component/run-detail.test.tsx | none | done |
 
 ## 4. Reverse map: what gets graded or checked, and which REQs it proves
 

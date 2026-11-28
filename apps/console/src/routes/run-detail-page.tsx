@@ -79,6 +79,11 @@ export function RunDetailPage(props: { runId: string }): JSX.Element {
             <StepTraceTable steps={run.data.steps} selected={selected} onSelect={setSelected} />
           )}
           {step !== undefined && <StepDetail step={step} definition={run.data.definition} />}
+          {/* The version this run executes, which can differ from the workflow's current one (REQ-004). */}
+          <details>
+            <summary>Definition snapshot</summary>
+            <JsonView value={run.data.definition} label="Definition snapshot" />
+          </details>
         </>
       )}
     </section>
