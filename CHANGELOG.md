@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- `POST /workflows/compile` (T-NLC-02, T-NLC-03, REQ-101, REQ-105, REQ-106, REQ-107, D-233): behind the Bearer token and off unless `NL_COMPILER_ENABLED=true` (404 `feature_disabled` otherwise). A valid answer is stored through the normal create path and returned as a 201 `draft` that still has to be published; a refusal is a 200 that creates nothing; an answer still broken after the last repair is a 422 `compile_failed` listing the issues; a failed model call is a 502 `compile_upstream_failed`. The server picks the id (`wf_nl_<12 hex>`), the name and a random webhook secret. With the flag on the api needs `AI_MODEL` and `AI_API_KEY`; with it off it never reads them.
 - NL workflow compiler library (T-NLC-01, REQ-101, REQ-105, REQ-106, D-232): `packages/nl-compiler` turns a description into a draft or a refusal over the `AiProvider` port, with no database access. A referee accepts an answer only if it passes publish validation, uses catalog types only (refusals included), puts an approval before every `order_action` on every path, and copies no credential from the description. The server's id, name and webhook secret replace anything the model sets. Rejected answers go back with their errors at most twice.
 
 ### Changed
