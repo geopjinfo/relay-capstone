@@ -104,6 +104,9 @@ importers:
       '@relay/engine':
         specifier: workspace:*
         version: link:../../packages/engine
+      '@relay/nl-compiler':
+        specifier: workspace:*
+        version: link:../../packages/nl-compiler
       fastify:
         specifier: 5.12.8
         version: 5.12.8

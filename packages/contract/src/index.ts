@@ -65,3 +65,9 @@ export {
   ApprovalStatus,
   DecisionResponse,
 } from './approvals.js';
+export {
+  COMPILE_DESCRIPTION_MAX,
+  CompileDraftResponse,
+  CompileRefusalResponse,
+  CompileRequest,
+} from './compile.js';

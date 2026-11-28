@@ -65,7 +65,7 @@ Outbound HTTP clients (mock world, AI providers) are data sources. Services reac
 
 **apps/console.** Same idea, shifted for a browser: `src/routes/` (one page per hash route) -> `src/hooks/` (TanStack Query hooks, the controller role) -> `src/api/` (typed `apiFetch` and endpoint functions, the service and data source role) -> HTTP to `apps/api`. `src/components/` is presentational only: props in, JSX out, no hooks that fetch.
 
-**Add-ons.** NL compiler: `compile-routes.ts` -> `compile-controller.ts` -> `CompileService` -> `packages/nl-compiler` (domain, pure over the `AiProvider` port and the engine validator) with the `AiProvider` client injected; `CompileService` then writes the draft through `WorkflowRepository`, the same repository method `POST /workflows` uses. Prism-lite: the same five layers inside `apps/prism-lite`, with its own repositories and clients and no imports from `packages/engine` or `packages/db`. Triage corpus: data in `examples/support-triage/` and tests in `test/adversarial/`, no layers because there's no production code.
+**Add-ons.** NL compiler: `compile-routes.ts` -> `compile-controller.ts` -> `CompileService` -> `packages/nl-compiler` (domain, pure over the `AiProvider` port and the engine validator) with the `AiProvider` client injected; `CompileService` then writes the draft through `WorkflowService.create`, the method `POST /workflows` uses (D-233). Prism-lite: the same five layers inside `apps/prism-lite`, with its own repositories and clients and no imports from `packages/engine` or `packages/db`. Triage corpus: data in `examples/support-triage/` and tests in `test/adversarial/`, no layers because there's no production code.
 
 ### 1.3 Directory trees
 

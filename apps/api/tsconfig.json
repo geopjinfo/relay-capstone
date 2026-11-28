@@ -20,6 +20,9 @@
     },
     {
       "path": "../../packages/contract"
+    },
+    {
+      "path": "../../packages/nl-compiler"
     }
   ]
 }

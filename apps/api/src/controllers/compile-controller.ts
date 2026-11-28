@@ -1,0 +1,44 @@
+import type { CompileDraftResponse, CompileRefusalResponse, ErrorBody } from '@relay/contract';
+import type { Logger } from '../observability/logger.js';
+import type { CompileService } from '../services/compile-service.js';
+import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
+import { toWorkflow } from './workflow-mappers.js';
+
+export interface CompileController {
+  compile(
+    description: string,
+    log: Logger,
+  ): Promise<HttpResult<CompileDraftResponse | CompileRefusalResponse | ErrorBody>>;
+}
+
+/** `service` is absent when NL_COMPILER_ENABLED is off: the route answers 404 (REQ-107). */
+export function createCompileController(service: CompileService | undefined): CompileController {
+  return {
+    async compile(description, log) {
+      if (service === undefined) {
+        return toErrorResult({
+          code: 'feature_disabled',
+          message: 'The NL compiler is off; set NL_COMPILER_ENABLED=true to use it',
+        });
+      }
+      const res = await service.compile(description, log);
+      if (!res.ok) return toErrorResult(res.error);
+      const out = res.value;
+      return out.kind === 'draft'
+        ? {
+            status: SUCCESS_STATUS.compileDraft,
+            body: {
+              draft: toWorkflow(out.workflow),
+              explanation: out.explanation,
+              warnings: [...out.warnings],
+            },
+          }
+        : {
+            status: SUCCESS_STATUS.compileRefusal,
+            body: {
+              refusal: { reason: out.reason, missing_capabilities: [...out.missing_capabilities] },
+            },
+          };
+    },
+  };
+}
