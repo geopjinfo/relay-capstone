@@ -27,6 +27,14 @@ export const API_ENV_SCHEMA = z
     API_DRAIN_MS: int().default(8_000),
     RELAY_DEMO_TOKEN: z.string().min(1),
     NL_COMPILER_ENABLED: bool.default(false),
+    // The compiler's model, the same variables as the worker's. Always parsed, but required and
+    // used only when the flag is on, so the api starts without AI_API_KEY by default (REQ-107).
+    AI_BASE_URL: z.url().default('http://localhost:9001/v1'),
+    AI_MODEL: z.string().min(1).optional(),
+    AI_API_KEY: z.string().min(1).optional(),
+    AI_TIMEOUT_MS: int().default(30_000),
+    // A whole workflow is longer than a step's answer.
+    AI_MAX_TOKENS: int().default(4_096),
     OTEL_ENABLED: bool.default(false),
     OTEL_EXPORTER_OTLP_ENDPOINT: z.url().default('http://localhost:4318'),
   })
@@ -37,6 +45,17 @@ export const API_ENV_SCHEMA = z
         path: ['API_METRICS_PORT'],
         message: 'must differ from RELAY_API_PORT',
       });
+    }
+    if (env.NL_COMPILER_ENABLED) {
+      for (const name of ['AI_MODEL', 'AI_API_KEY'] as const) {
+        if (env[name] === undefined) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [name],
+            message: 'is required when NL_COMPILER_ENABLED=true',
+          });
+        }
+      }
     }
     if (env.NODE_ENV === 'development') return;
     if (env.RELAY_DEMO_TOKEN === PLACEHOLDER_TOKEN) {
@@ -64,6 +83,14 @@ export interface ApiConfig {
   readonly metrics: { readonly host: string; readonly port: number };
   readonly auth: { readonly relayDemoToken: string };
   readonly nlCompilerEnabled: boolean;
+  /** Set only when the compiler is on. */
+  readonly compilerAi: {
+    readonly baseUrl: string;
+    readonly model: string;
+    readonly apiKey: string;
+    readonly timeoutMs: number;
+    readonly maxTokens: number;
+  } | null;
   readonly otel: { readonly enabled: boolean; readonly endpoint: string };
 }
 
@@ -102,6 +129,16 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
     metrics: { host: e.METRICS_HOST, port: e.API_METRICS_PORT },
     auth: { relayDemoToken: e.RELAY_DEMO_TOKEN },
     nlCompilerEnabled: e.NL_COMPILER_ENABLED,
+    compilerAi:
+      e.NL_COMPILER_ENABLED && e.AI_MODEL !== undefined && e.AI_API_KEY !== undefined
+        ? {
+            baseUrl: e.AI_BASE_URL,
+            model: e.AI_MODEL,
+            apiKey: e.AI_API_KEY,
+            timeoutMs: e.AI_TIMEOUT_MS,
+            maxTokens: e.AI_MAX_TOKENS,
+          }
+        : null,
     otel: { enabled: e.OTEL_ENABLED, endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT },
   });
 }

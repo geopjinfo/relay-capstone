@@ -240,7 +240,10 @@ The metric counts include runs each worker ended before the scale-up. Both worke
 
 ## 3. NL compiler eval (Good To Have)
 
-Not built. D-011 orders the add-ons after the `v1.0-graded` gate: the triage injection corpus first, then this compiler. TODO(REQ-101): accuracy with per-case results from `pnpm eval:nl`, the compiler design with a link to [addons.md section 2](architecture/addons.md#2-nl-workflow-compiler-req-101), and an explanation of each miss, if it's built.
+**Built, measured on the fake only.** The compiler is `packages/nl-compiler` (D-232), served by `POST /workflows/compile` behind `NL_COMPILER_ENABLED` (D-233), with the design in [addons.md section 2](architecture/addons.md#2-nl-workflow-compiler-req-101). `pnpm eval:nl` runs all 15 cases of `pack/data/nl_eval.jsonl` through it and prints `{total, correct, accuracy, cases[]}` in the EVALUATION_GUIDE section 4 shape.
+
+- Offline evidence, on every `pnpm test`: the scorer's unit tests check each EG section 4 rule against scripted answers (required types, live branching, approval before `order_action`, traps refused, nl_011 passing on a refusal that names approval), and the compiler's tests cover invented types, missing approval, the repair limit and credential echoes. The route tests cover 201, 200, 422, 502 and the flag-off 404.
+- Real-model accuracy: not run. It needs a pinned model behind an OpenAI-compatible key, and the pack's mock LLM answers prose, so every case would fail there. TODO(REQ-101): run `pnpm eval:nl --out` once the key exists, record it as E-010 and list each miss with its reason here.
 
 ## 4. Injection testing
 
