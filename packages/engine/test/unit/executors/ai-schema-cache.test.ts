@@ -33,6 +33,7 @@ describe('ai executor schema cache', () => {
     expect(vi.mocked(compileOutputSchema)).toHaveBeenCalledTimes(2);
   });
 
+  // About 130 Ajv compiles: CPU-bound, so it gets room when the whole suite runs at once.
   it('REQ-013: keeps at most 128 schemas, dropping the oldest first', async () => {
     const ai = aiExecutor({
       provider: new FakeAiProvider({ mode: 'canned', text: '{"ok":true}' }),
@@ -48,5 +49,5 @@ describe('ai executor schema cache', () => {
     expect(vi.mocked(compileOutputSchema)).toHaveBeenCalledTimes(129);
     await ai.execute(step(schema(0)), ctx);
     expect(vi.mocked(compileOutputSchema)).toHaveBeenCalledTimes(130);
-  });
+  }, 30_000);
 });
