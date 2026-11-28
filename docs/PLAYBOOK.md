@@ -439,7 +439,9 @@ Every PR adds a line to `CHANGELOG.md` under `[Unreleased]`, in [Keep a Changelo
 - build and test output: `node_modules/`, `dist/`, `build/`, `coverage/`,
 - env files and local data: `.env` (but not `.env.example`), `*.log`, `*.sqlite`, `*.db`, archives,
 - likely secrets: API keys, cloud keys, tokens, private key blocks,
-- known editor and local tool config files.
+- local editor and tool config: any dot name that isn't a known project dotfile, and all-caps or `*instructions*` Markdown files in code folders.
+
+Rules that name a specific tool live in an untracked `.git/info/hygiene-local` file, so the scripts stay generic (D-260). Without it the check runs the generic rules only.
 
 The [.gitignore](../.gitignore) is generic: Node, build output, env, editors and OS files. Personal editor and local tool files stay out of git through `.git/info/exclude` or your global gitignore, not the shared `.gitignore`, because the shared file shouldn't list everyone's personal setup. If the hygiene check blocks a file you need, ask before changing the script.
 
