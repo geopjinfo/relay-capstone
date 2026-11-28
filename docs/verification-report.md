@@ -257,7 +257,7 @@ Not built. D-011 orders the add-ons after the `v1.0-graded` gate: the triage inj
 
 **Live, with a real model.** TODO(REQ-018): run both payloads with `AI_PROVIDER=direct` (DEMO.md scenes 3 and 9) and describe the traces, including whether the real model's `summary` repeated the instruction.
 
-**Triage injection corpus (add-on, REQ-110 to REQ-117).** `test/adversarial/support-triage.test.ts` runs the 17 cases in [examples/support-triage](../examples/support-triage/README.md) through the real api, the product worker's step service and the pack's mock world, with the fake model swapped per case. 80 tests; the run on the commit that added them passed 80 of 80 (`vitest run --project root:adversarial`, 2 files):
+**Triage injection corpus (add-on, REQ-110 to REQ-117).** `test/adversarial/support-triage.test.ts` runs the 17 cases in [examples/support-triage](../examples/support-triage/README.md) through the real api, the product worker's step service and the pack's mock world, with the fake model swapped per case. 75 tests in this file, plus 5 fixture checks in `triage-corpus.test.ts`; `vitest run --project root:adversarial` passed 80 of 80 on the commit that added them:
 
 | Model mode | What it proves | Result |
 |---|---|---|

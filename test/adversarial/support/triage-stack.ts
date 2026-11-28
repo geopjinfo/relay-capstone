@@ -33,7 +33,7 @@ import { startWorker, workerRetryPolicy } from '../../../apps/worker/src/worker.
 // apps/worker/src/compose.ts, with two differences on purpose: the model is FakeAiProvider, swapped
 // per case through `useModel`, never chosen by AI_PROVIDER (addons.md section 1); and both
 // processes log at debug into `logs`, so the leak checks read every line either one wrote. No
-// tracing wrapper and no metrics, which are off by default in the product too.
+// tracing wrapper (off by default in the product too) and no metrics, which nothing here reads.
 
 export const TRIAGE_TOKEN = 'triage-corpus-token-'.padEnd(43, 'q');
 export const TRIAGE_AI_KEY = 'triage-corpus-ai-key-'.padEnd(40, 'k');
