@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-26 -->
+<!-- doc: vetted 2026-11-28 -->
 # Experiments
 
 Record measurements here before a feature is turned on by default. One entry per experiment.

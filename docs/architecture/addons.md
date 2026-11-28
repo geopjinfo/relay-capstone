@@ -1,7 +1,7 @@
-<!-- doc: vetted 2026-11-26 -->
+<!-- doc: vetted 2026-11-28 -->
 # Relay add-ons architecture
 
-Design for the four add-ons, in [D-011](../../DECISIONS.md) order with the fourth added by D-043. Like the rest of [SAD.md](SAD.md), **nothing here is built**, and none of it starts before the `v1.0-graded` gate. Each add-on is a lite version: what fits in the time left after the graded core, with the cuts listed.
+Design for the four add-ons, in [D-011](../../DECISIONS.md) order with the fourth added by D-043. The add-ons start after the `v1.0-graded` gate. Built so far: the triage corpus with its tests and `pnpm eval:triage` (section 1, D-230, D-231, D-234) and the NL compiler with `pnpm eval:nl` (section 2, D-232, D-233); Prism-lite and the MCP server are design only. Each add-on is a lite version: what fits in the time left after the graded core, with the cuts listed.
 
 Rules that hold for all four (D-001):
 

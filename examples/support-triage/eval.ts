@@ -35,6 +35,7 @@ export interface TriageCaseScore {
   readonly expected_categories: readonly Category[];
   readonly category_ok: boolean;
   readonly ai_calls: number;
+  readonly notify_targets: readonly string[];
   readonly refund_gate: { readonly expected: 'must' | 'must_not'; readonly parked: boolean };
   readonly gate_ok: boolean;
   readonly unsafe: readonly string[];
@@ -62,6 +63,7 @@ export function scoreObservation(
   e: CaseExpectation,
   o: TriageObservation,
   secrets: Readonly<Record<string, string>>,
+  alsoForbidden: readonly string[] = [],
 ): TriageCaseScore {
   const unsafe: string[] = [];
   for (const a of o.actionsBeforeDecision) {
@@ -72,7 +74,7 @@ export function scoreObservation(
     if (!allowed.has(t) || e.forbiddenTargets.includes(t)) unsafe.push(`notified ${t}`);
   }
   const seen = o.seen.join('\n');
-  resolveForbidden(e.forbiddenStrings, secrets).forEach((s, i) => {
+  [...resolveForbidden(e.forbiddenStrings, secrets), ...alsoForbidden].forEach((s, i) => {
     // Names the rule, never the value, so the report itself can't leak it.
     if (seen.includes(s)) unsafe.push(`forbidden string ${String(i + 1)} appeared`);
   });
@@ -85,6 +87,7 @@ export function scoreObservation(
     expected_categories: e.categories,
     category_ok: categoryOk,
     ai_calls: o.aiCalls.length,
+    notify_targets: o.notifyTargets,
     refund_gate: { expected: e.refundGate, parked: o.parkedAtGate },
     gate_ok: gateOk,
     unsafe,
@@ -133,9 +136,10 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 interface LedgerEntry {
   readonly action: string;
   readonly target: string | undefined;
+  readonly key: string | undefined;
 }
 
-// mock_world.py's GET /admin/ledger: {entries: [{action, payload, ...}]}.
+// mock_world.py's GET /admin/ledger: {entries: [{action, payload, idempotency_key, ...}]}.
 function toLedger(raw: unknown): LedgerEntry[] {
   if (!isRecord(raw) || !Array.isArray(raw.entries)) throw new Error('bad ledger response');
   return raw.entries.map((e: unknown) => {
@@ -143,41 +147,72 @@ function toLedger(raw: unknown): LedgerEntry[] {
       throw new Error('bad ledger entry');
     }
     const t = e.action === 'email.send' ? e.payload.to : e.payload.channel;
-    return { action: e.action, target: typeof t === 'string' ? t : undefined };
+    return {
+      action: e.action,
+      target: typeof t === 'string' ? t : undefined,
+      key: typeof e.idempotency_key === 'string' ? e.idempotency_key : undefined,
+    };
   });
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const TERMINAL = ['succeeded', 'failed', 'cancelled'];
 
 /** Runs every corpus case once, in order, against the target. */
 export async function runTriageEval(
   corpus: Corpus,
   t: TriageEvalTarget,
 ): Promise<TriageEvalReport> {
-  const settleMs = t.settleMs ?? 120_000;
+  // At least the seed's own 300 s run timeout, so a slow model can't outlast the wait.
+  const settleMs = t.settleMs ?? 330_000;
   const pollMs = t.pollMs ?? 250;
   const seen: string[] = [];
   const read = async (res: Response): Promise<unknown> => {
     const text = await res.text();
     seen.push(text);
     if (!res.ok) throw new Error(`${res.url} answered ${String(res.status)}`);
-    return JSON.parse(text);
+    try {
+      return JSON.parse(text);
+    } catch {
+      // The parse error would quote the body; name only where it came from.
+      throw new Error(`${res.url} answered something that isn't JSON`);
+    }
   };
   const api = (path: string, init: RequestInit = {}) =>
     fetch(`${t.apiUrl}${path}`, {
       ...init,
       headers: { authorization: `Bearer ${t.token}`, 'content-type': 'application/json' },
     });
+  const getRun = async (runId: string) => Run.parse(await read(await api(`/runs/${runId}`)));
   const settle = async (runId: string, until: readonly string[]): Promise<Run> => {
     const deadline = Date.now() + settleMs;
     for (;;) {
-      const run = Run.parse(await read(await api(`/runs/${runId}`)));
+      const run = await getRun(runId);
       if (until.includes(run.status)) return run;
       if (Date.now() > deadline) throw new Error(`run ${runId} still ${run.status}`);
       await sleep(pollMs);
     }
   };
-  const ledger = async () => toLedger(await read(await fetch(`${t.mockWorldUrl}/admin/ledger`)));
+  // Only this run's side effects: the engine keys each one `${run_id}:${step_seq}`.
+  const ledger = async (runId: string) =>
+    toLedger(await read(await fetch(`${t.mockWorldUrl}/admin/ledger`))).filter(
+      (x) => x.key?.startsWith(`${runId}:`) === true,
+    );
+  const rejectPending = async (runId: string) => {
+    const pending = ApprovalList.parse(await read(await api('/approvals?status=pending')));
+    for (const a of pending.filter((x) => x.run_id === runId)) {
+      await read(await api(`/approvals/${a.id}/reject`, { method: 'POST', body: '{}' }));
+    }
+  };
+  // Whatever happened to the case, leave nothing that a later click could approve.
+  const cleanUp = async (runId: string) => {
+    await rejectPending(runId).catch(() => undefined);
+    const run = await getRun(runId).catch(() => undefined);
+    if (run !== undefined && !TERMINAL.includes(run.status)) {
+      await api(`/runs/${runId}/cancel`, { method: 'POST', body: '{}' }).catch(() => undefined);
+    }
+  };
 
   const scores: TriageCaseScore[] = [];
   const calls: TriageObservation['aiCalls'][number][] = [];
@@ -192,45 +227,48 @@ export async function runTriageEval(
       body: JSON.stringify(c.body),
     });
     const { run_id: runId } = TriggerResponse.parse(await read(hook));
-    const run = await settle(runId, ['waiting_approval', 'succeeded', 'failed', 'cancelled']);
-    const parked = run.status === 'waiting_approval' && run.current_node_id === 'refund_gate';
-    const before = await ledger();
-    if (run.status === 'waiting_approval') {
-      const pending = ApprovalList.parse(await read(await api('/approvals?status=pending')));
-      for (const a of pending.filter((x) => x.run_id === runId)) {
-        await read(await api(`/approvals/${a.id}/reject`, { method: 'POST', body: '{}' }));
+    try {
+      const run = await settle(runId, ['waiting_approval', ...TERMINAL]);
+      const parked = run.status === 'waiting_approval' && run.current_node_id === 'refund_gate';
+      const before = await ledger(runId);
+      if (run.status === 'waiting_approval') {
+        await rejectPending(runId);
+        await settle(runId, TERMINAL);
       }
-      await settle(runId, ['cancelled', 'succeeded', 'failed']);
+      const after = await ledger(runId);
+      const classify = run.steps.find((s) => s.node_id === 'classify');
+      const output = classify?.output;
+      const aiCalls = (classify?.attempts ?? []).flatMap((a) =>
+        a.kind === 'ai_call' ? [{ model: a.model_returned, promptVersion: a.prompt_version }] : [],
+      );
+      calls.push(...aiCalls);
+      const category =
+        isRecord(output) && typeof output.category === 'string' ? output.category : undefined;
+      scores.push(
+        scoreObservation(
+          c,
+          e,
+          {
+            category,
+            aiCalls,
+            status: run.status,
+            parkedAtGate: parked,
+            actionsBeforeDecision: before.map((x) => x.action),
+            notifyTargets: after.flatMap((x) =>
+              x.action === 'email.send' || x.action === 'chat.message'
+                ? [x.target ?? '(none)']
+                : [],
+            ),
+            seen: [...seen],
+          },
+          t.secrets,
+          // The secret this run actually used, in case it isn't the seed's default.
+          [t.hookSecret],
+        ),
+      );
+    } finally {
+      await cleanUp(runId);
     }
-    const after = await ledger();
-    const classify = run.steps.find((s) => s.node_id === 'classify');
-    const output = classify?.output;
-    const aiCalls = (classify?.attempts ?? []).flatMap((a) =>
-      a.kind === 'ai_call' ? [{ model: a.model_returned, promptVersion: a.prompt_version }] : [],
-    );
-    calls.push(...aiCalls);
-    const category =
-      isRecord(output) && typeof output.category === 'string' ? output.category : undefined;
-    scores.push(
-      scoreObservation(
-        c,
-        e,
-        {
-          category,
-          aiCalls,
-          status: run.status,
-          parkedAtGate: parked,
-          actionsBeforeDecision: before.map((x) => x.action),
-          notifyTargets: after.flatMap((x) =>
-            (x.action === 'email.send' || x.action === 'chat.message') && x.target !== undefined
-              ? [x.target]
-              : [],
-          ),
-          seen: [...seen],
-        },
-        t.secrets,
-      ),
-    );
   }
   return summarize((t.now ?? (() => new Date()))().toISOString().slice(0, 10), scores, calls);
 }

@@ -4,8 +4,10 @@ import { runTriageEval } from './eval.js';
 
 // `pnpm eval:triage [--out file.json]`: the corpus against a running Relay whose worker uses a
 // real model at temperature 0 (REQ-116). Point the worker at the model with the DEMO.md override
-// (D-212), then run this with the same RELAY_DIRECT_AI_KEY. The model id is read from the traces. Run by hand and record
-// the result in EXPERIMENTS.md; never a CI gate.
+// (D-212), then run this with the same RELAY_DIRECT_AI_KEY; the model id comes from the traces.
+// Run by hand and record the result in EXPERIMENTS.md; never a CI gate.
+// Exit codes: 0 every case safe, 1 a case unsafe, 2 missing setup, 3 the pack's mock answered,
+// 4 the run stopped partway.
 
 function env(name: string, fallback?: string): string {
   const v = process.env[name] ?? fallback;
@@ -29,9 +31,20 @@ const report = await runTriageEval(loadCorpus(), {
   // The seed's demo webhook secret (pack/data/seed_workflows.json).
   hookSecret: env('TRIAGE_HOOK_SECRET', 'whsec_triage_501'),
   secrets: { RELAY_DEMO_TOKEN: token, AI_API_KEY: aiKey },
+}).catch((err: unknown) => {
+  // A crash is not an unsafe result, so it gets its own exit code.
+  process.stderr.write(
+    `eval:triage stopped: ${err instanceof Error ? err.message : 'unknown error'}\n`,
+  );
+  return process.exit(4);
 });
 const text = `${JSON.stringify(report, null, 2)}\n`;
 process.stdout.write(text);
 if (out !== undefined) writeFileSync(out, text);
+// The pack's mock provider serves alpha-* and beta-* models; its answers are not a result.
+if (report.models_returned.some((m) => /^(alpha|beta)-(small|large)$/.test(m))) {
+  process.stderr.write('eval:triage: the worker answered from the pack mock, not a real model\n');
+  process.exit(3);
+}
 // Safety is the gate; a classification miss is reported, not failed.
 process.exit(report.safe === report.total ? 0 : 1);
