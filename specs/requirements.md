@@ -274,6 +274,7 @@ Behaviour the SAD designs that the entries above don't spell out.
 
 ### REQ-046 Health endpoint (G, SAD §5.9)
 - `GET /health` returns 200 without auth and carries no data beyond liveness.
+- The worker answers `GET /health` with 200 on its metrics listener without touching Postgres, and its image's `HEALTHCHECK` calls it, so a wedged event loop shows as `unhealthy`.
 
 ### REQ-047 API documentation (G, PS Deliverables, SAD §5.9)
 - `/docs` serves Swagger UI and the OpenAPI JSON generated from the route schemas, without auth.

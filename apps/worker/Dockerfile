@@ -26,5 +26,7 @@ COPY --from=build /out/apps/worker ./
 # dist/main.js reads ../../../pack/data, so the pack sits where it does in the repo.
 COPY --from=build /src/pack/data /relay/pack/data
 USER node
-# TODO: add a HEALTHCHECK on the metrics listener once the worker serves one.
+# Liveness on the metrics listener; it never queries Postgres.
+HEALTHCHECK --interval=10s --timeout=3s --start-period=15s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:' + (process.env.WORKER_METRICS_PORT ?? '9464') + '/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 CMD ["node", "dist/main.js"]
