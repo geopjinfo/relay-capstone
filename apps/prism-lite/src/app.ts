@@ -1,0 +1,30 @@
+import { fastify, type FastifyError } from 'fastify';
+import type { Logger } from 'pino';
+import type { ChatController } from './controllers/chat-controller.js';
+import { chatRoutes, type PrismFastify } from './routes/chat-routes.js';
+
+/** Fastify's default, stated so the 413 rule is visible here. */
+export const BODY_LIMIT_BYTES = 1_048_576;
+
+export interface AppDeps {
+  readonly logger: Logger;
+  readonly chat: ChatController;
+}
+
+const fail = (code: string, message: string) => ({ error: { code, message } });
+
+/** The HTTP shell: one route, one error shape (REQ-122), no state of its own. */
+export function buildApp(deps: AppDeps): PrismFastify {
+  const app = fastify({ loggerInstance: deps.logger, bodyLimit: BODY_LIMIT_BYTES });
+  app.setErrorHandler((err: FastifyError, req, reply) => {
+    // Fastify's own 4xx (bad JSON, too large, wrong content type) keep their status.
+    const status = err.statusCode !== undefined && err.statusCode < 500 ? err.statusCode : 500;
+    if (status === 500) req.log.error({ err }, 'request failed');
+    const code =
+      status === 413 ? 'request_too_large' : status === 500 ? 'internal' : 'invalid_request';
+    return reply.code(status).send(fail(code, status === 500 ? 'internal error' : err.message));
+  });
+  app.setNotFoundHandler((_req, reply) => reply.code(404).send(fail('not_found', 'no such route')));
+  chatRoutes(app, deps.chat);
+  return app;
+}

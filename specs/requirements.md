@@ -357,7 +357,7 @@ REQ-101's criteria cover the endpoint, catalog-only output, approval before `ord
 
 ### REQ-122 Virtual keys (A, addons.md §3)
 - Keys are stored hashed, each with a model allowlist. Disabled keys are rejected.
-- Invalid key, model not allowed, rate limited and budget exhausted each return a 4xx with a distinct `error.code`, and Relay doesn't retry them.
+- Invalid key (401), budget exhausted (402) and model not allowed (403) each return a distinct `error.code`, and Relay doesn't retry them. Rate limited is a 429 with `Retry-After` and its own code, which Relay retries with its normal backoff (D-236).
 
 ### REQ-123 Budget reservation never over-admits (A, addons.md §3)
 - A reservation is one conditional `UPDATE ... RETURNING` on the authenticated key id, never a request body field.
@@ -377,7 +377,7 @@ REQ-101's criteria cover the endpoint, catalog-only output, approval before `ord
 
 ### REQ-127 Prism-lite isolated and off by default (A, D-001, D-011, addons.md §3)
 - It starts only under `docker compose --profile addons`. Core compose with `AI_PROVIDER=mock` never starts or needs it.
-- It has its own package.json and no imports from `packages/engine`. Storage proposal (not decided, addons.md §3): its own schema and migrations in the same Postgres server, leaving Relay's tables and migrations unchanged.
+- It has its own package.json and no imports from `packages/engine`. Storage: its own `prism` schema and migrations in the same Postgres server, tracked in `prism.pgmigrations`, leaving Relay's tables and migrations unchanged (D-235).
 - The graded suite gives the same results with it on or off.
 
 ### Relay MCP server (under REQ-130)

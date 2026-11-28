@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-27 -->
+<!-- doc: vetted 2026-11-28 -->
 # Project profile
 
 Single source for stack, commands, paths and owners. Other docs link here instead of repeating these.
@@ -93,4 +93,5 @@ Every flag is an env var, off by default (PLAYBOOK section 9). Remove a flag onc
 | mock LLM provider | 9001 |
 | Postgres | 5432 |
 | Prism-lite (addons) | 8090 |
+| Second mock LLM provider, beta (addons) | 9002 |
 | Jaeger UI (addons) | 16686 |

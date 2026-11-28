@@ -1267,10 +1267,31 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 Not in the schema:
 
 - `MAX_READY_JOBS` joins it when queue admission is built (13.1.4, designed and deferred).
-- Prism-lite has its own `config.ts`, written with the add-on (addons.md section 3). Its variables aren't defined yet: its port (8090), database URL, upstream URLs and timeouts. Relay reaches it only through the `AI_*` rows above.
+- Prism-lite's own variables, in the table below. Relay reaches it only through the `AI_*` rows above ([D-235](../../DECISIONS.md)).
 - The console build reads no variable. There's no `VITE_` variable, so nothing secret can reach the bundle (5.5).
 - `query_timeout` (6 s) and `connectionTimeoutMillis` (2 s) are constants in `datasource/pool.ts` (13.1.2).
 - Shell variables in the docs (`TRIAGE_SECRET` in DEMO.md) aren't config. `pnpm verify:smoke` reads `RELAY_DEMO_TOKEN` from the shell, so export `.env` first.
+
+**Prism-lite env (add-on, `apps/prism-lite/src/config.ts`).** It reads these plus `NODE_ENV` and `LOG_LEVEL`, and no Relay variable. Compose values apply under `--profile addons`.
+
+| Variable | Zod type and constraint | Default | Required | Compose value |
+|---|---|---|---|---|
+| `PRISM_DATABASE_URL` | url, scheme `postgres:` or `postgresql:` | none | yes | `postgres://relay:relay@postgres:5432/relay` |
+| `PRISM_HOST` | string | 127.0.0.1 | no | 0.0.0.0 (the image sets it) |
+| `PRISM_PORT` | int, 1 to 65535 | 8090 | no | 8090 |
+| `PRISM_ALPHA_URL` | url, ending in `/v1` | `http://localhost:9001/v1` | no | `http://mock-llm:9001/v1` |
+| `PRISM_BETA_URL` | url, ending in `/v1` | `http://localhost:9002/v1` | no | `http://mock-llm-beta:9002/v1` |
+| `PRISM_UPSTREAM_API_KEY` | string, min 1. Sent to both providers; never logged | `mock-key` | no | `mock-key` |
+| `PRISM_ATTEMPT_TIMEOUT_MS` | int, positive. Per target, also bounded by `x-prism-timeout-ms` | 30000 | no | default |
+| `PRISM_MIN_ATTEMPT_MS` | int, positive. An attempt with less time left isn't started (REQ-128) | 100 | no | default |
+| `PRISM_DEFAULT_MAX_TOKENS` | int, positive. Used for the hold when a call sends no `max_tokens` | 1024 | no | default |
+| `PRISM_HOLD_GRACE_MS` | int, positive. How long a hold outlives the call's deadline | 30000 | no | default |
+| `PRISM_SWEEP_MS` | int, positive | 30000 | no | default |
+| `PRISM_MAX_RESPONSE_BYTES` | int, positive | 1048576 | no | default |
+| `PRISM_DRAIN_MS` | int, 1 to 9000, under the 10 s stop grace period | 5000 | no | default |
+| `PRISM_DEMO_KEY` | string, at least 32 characters, or empty for none. Read by the migrate step only; stored as its SHA-256 | none | no | `${PRISM_DEMO_KEY}` from `.env` |
+| `PRISM_DEMO_RPM` | int, positive | 60 | no | default |
+| `PRISM_DEMO_BUDGET_MICROS` | int, 0 or more | 5000000 ($5) | no | default |
 
 **Host runs and compose.** [.env.example](../../.env.example) is for host runs: `node --env-file=.env` on the laptop, where every URL is `localhost`. It lists every row above with these defaults; `WORKER_ID` is commented out so its default applies. Inside a container, `localhost` is the container itself, so compose sets the container URLs under each service's `environment:` and never loads `.env` as an `env_file`. Those values are the compose column: `postgres:5432`, `http://mock-world:9210`, `http://mock-llm:9001/v1` and `http://jaeger:4318`. Compose takes only `RELAY_DEMO_TOKEN` from `.env` by interpolation. How compose takes real-model `AI_*` values for the demo is set with the compose PR.
 
@@ -1278,7 +1299,7 @@ Not in the schema:
 
 **Schema test.** A unit test in each app (REQ-070) asserts that every key in its Zod config schema appears in `.env.example` as a `KEY=` line, or `# KEY=` for one left unset. A new variable without a line there fails the test.
 
-**Compose** (`compose.yaml`). Core: `postgres` (16-alpine, 5432), `mock-world` (9210) and `mock-llm` (9001), both `python:3.12-slim` running the pack scripts read-only. `migrate` (one-shot), `api` (8080) and `worker` run from the repo's images (D-174). `--profile addons` adds `jaeger` (16686, 4318) now and Prism-lite (8090) later. Ports are in [PROJECT_PROFILE.md](../../PROJECT_PROFILE.md).
+**Compose** (`compose.yaml`). Core: `postgres` (16-alpine, 5432), `mock-world` (9210) and `mock-llm` (9001), both `python:3.12-slim` running the pack scripts read-only. `migrate` (one-shot), `api` (8080) and `worker` run from the repo's images (D-174). `--profile addons` adds `jaeger` (16686, 4318), and Prism-lite (8090) with its one-shot `prism-migrate` and a second mock provider, `mock-llm-beta` (9002). Ports are in [PROJECT_PROFILE.md](../../PROJECT_PROFILE.md).
 
 Compose baseline (REQ-091):
 
@@ -1803,7 +1824,7 @@ The add-ons come after the `v1.0-graded` gate, in D-011 order with the MCP serve
 |---|---|---|---|
 | 1. Support-triage injection corpus (REQ-110) | `examples/support-triage`, `test/adversarial` | The normal webhook on `wf_support_triage`; `FakeAiProvider` modes; real-model eval with `AI_PROVIDER=direct` | Not loaded by core; tests run in `pnpm test` on the fake |
 | 2. NL workflow compiler (REQ-101) | `packages/nl-compiler` + one api route | `AiProvider` and the publish validator as referee; the compiler is pure. Route -> controller -> `CompileService`, which calls the compiler and writes the draft through `WorkflowRepository`, the same method `POST /workflows` uses | `NL_COMPILER_ENABLED=false` |
-| 3. Prism-lite gateway (REQ-120) | Separate service, location not decided | `AI_PROVIDER=prism` changes only the provider's base URL and key | `--profile addons`, `AI_PROVIDER=mock` |
+| 3. Prism-lite gateway (REQ-120) | `apps/prism-lite`, its own service and `prism` schema (D-235) | `AI_PROVIDER=prism` changes only the provider's base URL and key | `--profile addons`, `AI_PROVIDER=mock` |
 | 4. Relay MCP server (REQ-130) | `apps/mcp-server`, a stdio process | MCP clients call four public API routes through it with a run-scoped token the api refuses on approval routes (D-043, REQ-136) | Not in compose; `RELAY_RUN_TOKEN` unset in the api |
 
 ```mermaid
@@ -1956,8 +1977,8 @@ Versions were approved by George on 2026-11-26 (D-040) and are pinned exactly on
 | examples/support-triage | none (JSON fixtures, pack payloads) | | Corpus runs through the normal API | provided pieces |
 | NL compiler | none beyond engine (ajv, zod) and `AiProvider` | same pins as above | Zod 4 `z.toJSONSchema` covers schema export | add-on |
 | NL compiler eval | real pinned model | TBD | `pnpm eval:nl` accuracy | not chosen |
-| Prism-lite | fastify, pg, undici, zod, pino, prom-client | same pins as above | Gateway service | add-on, needs its own package.json |
-| Prism-lite | autocannon | TBD | Load test from the plan | not requested |
+| Prism-lite | fastify, pg, node-pg-migrate, zod, pino; Node's own `fetch` upstream | same pins as above | Gateway service, its own migrations (D-235) | add-on, `apps/prism-lite/package.json` |
+| Prism-lite | autocannon | TBD | Load test from the plan | not requested; the 50-parallel tests use `Promise.all` |
 | Prism-lite | second mock provider (`mock_provider.py --name beta`) | provided | Failover target | provided script |
 | apps/mcp-server | @modelcontextprotocol/server | 2.4.0 | MCP server on stdio (spec 2026-07-28), D-045 | add-on |
 | apps/mcp-server | @modelcontextprotocol/client (dev) | 2.4.0 | In-memory transport client for the offline tests, D-045 | add-on |

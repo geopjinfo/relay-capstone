@@ -23,6 +23,9 @@
       "path": "./apps/worker"
     },
     {
+      "path": "./apps/prism-lite"
+    },
+    {
       "path": "./packages/engine/test"
     },
     {
@@ -42,6 +45,9 @@
     },
     {
       "path": "./apps/worker/test"
+    },
+    {
+      "path": "./apps/prism-lite/test"
     },
     {
       "path": "./apps/console"

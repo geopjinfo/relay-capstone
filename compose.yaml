@@ -24,6 +24,12 @@ x-worker-image: &worker-image
     dockerfile: apps/worker/Dockerfile
   image: relay-worker:local
 
+x-prism-image: &prism-image
+  build:
+    context: .
+    dockerfile: apps/prism-lite/Dockerfile
+  image: relay-prism-lite:local
+
 services:
   postgres:
     image: postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
@@ -144,6 +150,58 @@ services:
       mock-llm: { condition: service_healthy }
     # Above WORKER_DRAIN_MS (30 s), so `docker compose stop worker` lets the drain finish (13.1.4).
     stop_grace_period: 40s
+
+  # Add-on: a second mock provider, so Prism-lite has somewhere to fail over to (addons.md §3).
+  mock-llm-beta:
+    image: python:3.12.16-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
+    profiles: ["addons"]
+    command: ["python3", "/pack/scripts/mock_provider.py", "--port", "9002", "--name", "beta"]
+    volumes: ["./pack:/pack:ro"]
+    ports: ["127.0.0.1:9002:9002"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9002/health', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    logging: *logging
+
+  # Add-on, one-shot: Prism-lite's own migrations in the prism schema, then the demo key (D-235).
+  prism-migrate:
+    <<: [*app, *prism-image]
+    profiles: ["addons"]
+    command: ["node", "dist/migrate-main.js"]
+    environment:
+      PRISM_DATABASE_URL: postgres://relay:relay@postgres:5432/relay
+      # Unset, no key is seeded and every call is a 401; compose reads it from .env.
+      PRISM_DEMO_KEY: ${PRISM_DEMO_KEY:-}
+    depends_on:
+      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    restart: "no"
+
+  # Add-on: the gateway. Relay uses it only when the worker's AI_BASE_URL points here.
+  prism-lite:
+    <<: [*app, *prism-image]
+    profiles: ["addons"]
+    environment:
+      NODE_ENV: production
+      PRISM_DATABASE_URL: postgres://relay:relay@postgres:5432/relay
+      PRISM_PORT: "8090"
+      PRISM_ALPHA_URL: http://mock-llm:9001/v1
+      PRISM_BETA_URL: http://mock-llm-beta:9002/v1
+      PRISM_UPSTREAM_API_KEY: mock-key
+    ports: ["127.0.0.1:8090:8090"]
+    depends_on:
+      prism-migrate: { condition: service_completed_successfully }
+      mock-llm: { condition: service_healthy }
+      mock-llm-beta: { condition: service_healthy }
+    stop_grace_period: 10s
 
   jaeger:
     # Jaeger v2 (v1 lost support on 2025-12-31); OTLP HTTP on 4318, UI on 16686.

@@ -1,0 +1,60 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+const read = (path: string): string =>
+  readFileSync(new URL(`../../../../${path}`, import.meta.url), 'utf8');
+
+const instructions = (text: string): string[] =>
+  text
+    .replace(/\\\n/g, ' ')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l !== '' && !l.startsWith('#'));
+
+describe('apps/prism-lite/Dockerfile', () => {
+  const lines = instructions(read('apps/prism-lite/Dockerfile'));
+  const froms = lines.filter((l) => l.startsWith('FROM '));
+  const runtime = lines.slice(lines.lastIndexOf(froms.at(-1) ?? ''));
+
+  it('REQ-127: matches the api and worker images: pinned base, prod deps, node user', () => {
+    const api = instructions(read('apps/api/Dockerfile')).find((l) =>
+      l.startsWith('ARG NODE_IMAGE='),
+    );
+    expect(lines).toContain(api);
+    expect(lines.join('\n')).toMatch(
+      /pnpm install --frozen-lockfile --filter @relay\/prism-lite\.\.\./,
+    );
+    expect(lines.join('\n')).toMatch(/--filter @relay\/prism-lite deploy --prod/);
+    for (const copy of runtime.filter((l) => l.startsWith('COPY ')))
+      expect(copy).toMatch(/^COPY --from=build \/out\/apps\/prism-lite /);
+    expect(runtime).toContain('USER node');
+    expect(runtime).toContain('ENV NODE_ENV=production');
+    expect(runtime.at(-1)).toBe('CMD ["node", "dist/main.js"]');
+  });
+
+  it('REQ-127: ships its migrations with the build', () => {
+    const pkg: unknown = JSON.parse(read('apps/prism-lite/package.json'));
+    expect(pkg).toHaveProperty('files', ['dist', 'migrations', '!dist/**/*.tsbuildinfo']);
+  });
+});
+
+describe('compose', () => {
+  const compose = read('compose.yaml');
+  const block = (name: string): string => {
+    const start = compose.indexOf(`\n  ${name}:\n`);
+    const next = compose.slice(start + 1).search(/\n {2}[a-z][\w-]*:\n/);
+    return compose.slice(start, next === -1 ? undefined : start + 1 + next);
+  };
+
+  it.each(['prism-lite', 'prism-migrate', 'mock-llm-beta'])(
+    'REQ-127: %s runs only under --profile addons',
+    (service) => {
+      expect(block(service)).toMatch(/profiles: \["addons"\]/);
+    },
+  );
+
+  it('REQ-127: the core worker still talks to the mock, not Prism-lite', () => {
+    expect(block('worker')).toMatch(/AI_BASE_URL: http:\/\/mock-llm:9001\/v1/);
+    expect(block('worker')).not.toMatch(/prism/);
+  });
+});

@@ -1,0 +1,65 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { ConfigError, loadPrismConfig, PRISM_ENV_SCHEMA } from '../../src/config.js';
+
+const BASE = { PRISM_DATABASE_URL: 'postgres://relay:relay@localhost:5432/relay' };
+
+describe('prism-lite config', () => {
+  it('REQ-127: needs only its own database URL and shares no variable with Relay', () => {
+    const c = loadPrismConfig({ ...BASE, DATABASE_URL: 'ignored', AI_API_KEY: 'ignored' });
+    expect(c.http).toEqual({ host: '127.0.0.1', port: 8_090, drainMs: 5_000 });
+    expect(c.upstream.baseUrls).toEqual({
+      alpha: 'http://localhost:9001/v1',
+      beta: 'http://localhost:9002/v1',
+    });
+    expect(c.gateway).toEqual({
+      attemptTimeoutMs: 30_000,
+      minAttemptMs: 100,
+      defaultMaxTokens: 1_024,
+      holdGraceMs: 30_000,
+    });
+    expect(c.sweepMs).toBe(30_000);
+    expect(c.demoKey).toBeUndefined();
+  });
+
+  it('REQ-122: a demo key shorter than 32 characters is refused', () => {
+    expect(() => loadPrismConfig({ ...BASE, PRISM_DEMO_KEY: 'short' })).toThrow(ConfigError);
+    // Compose's ${'$'}{PRISM_DEMO_KEY:-} arrives as an empty string: no key, not an error.
+    expect(loadPrismConfig({ ...BASE, PRISM_DEMO_KEY: '' }).demoKey).toBeUndefined();
+    const c = loadPrismConfig({ ...BASE, PRISM_DEMO_KEY: 'k'.repeat(32) });
+    expect(c.demoKey).toEqual({
+      key: 'k'.repeat(32),
+      rpmLimit: 60,
+      monthlyBudgetMicros: 5_000_000n,
+    });
+  });
+
+  it('REQ-127: names the bad variables, never their values', () => {
+    try {
+      loadPrismConfig({ PRISM_DATABASE_URL: 'mysql://secret@x/y', PRISM_PORT: '0' });
+      expect.unreachable();
+    } catch (err) {
+      expect(err).toBeInstanceOf(ConfigError);
+      if (!(err instanceof ConfigError)) return;
+      expect([...err.variables].sort()).toEqual(['PRISM_DATABASE_URL', 'PRISM_PORT']);
+      expect(err.message).not.toContain('secret');
+    }
+  });
+
+  it('REQ-127: every prism-lite variable has a line in .env.example', () => {
+    const example = readFileSync(new URL('../../../../.env.example', import.meta.url), 'utf8');
+    const keys = new Set([...example.matchAll(/^#? ?([A-Z][A-Z0-9_]*)=/gm)].map((m) => m[1]));
+    const missing = Object.keys(PRISM_ENV_SCHEMA.shape).filter((k) => !keys.has(k));
+    expect(missing).toEqual([]);
+  });
+
+  it('REQ-127: provider URLs must end in /v1 and the drain must fit the stop grace period', () => {
+    for (const bad of [
+      { PRISM_ALPHA_URL: 'http://localhost:9001' },
+      { PRISM_BETA_URL: 'http://localhost:9002/v1/chat' },
+      { PRISM_DRAIN_MS: '10000' },
+    ]) {
+      expect(() => loadPrismConfig({ ...BASE, ...bad })).toThrow(ConfigError);
+    }
+  });
+});
