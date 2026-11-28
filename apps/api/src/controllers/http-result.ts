@@ -23,6 +23,8 @@ export const SUCCESS_STATUS = {
   cancelRequested: 202,
   listApprovals: 200,
   decideApproval: 200,
+  compileDraft: 201,
+  compileRefusal: 200,
 } as const;
 
 export function errorBody(failure: ServiceFailure): ErrorBody {
