@@ -30,6 +30,22 @@ afterEach(async () => {
 });
 
 describe('worker metrics', () => {
+  it('REQ-061: the pool gauge is read before the scrape queues its own queue-depth query', async () => {
+    let waiting = 0;
+    const m = createWorkerMetrics({
+      // Like pg's pool.query: the request is queued synchronously, before the first await.
+      queueDepth: () => {
+        waiting += 1;
+        return Promise.resolve({ ready: 0, leased: 0, parked: 0 }).finally(() => {
+          waiting -= 1;
+        });
+      },
+      pool: () => ({ total: 1, idle: 1, waiting }),
+      log,
+    });
+    expect(await sample(m, 'relay_db_pool_connections{state="waiting"}')).toBe(0);
+  });
+
   it('REQ-061: exposes every relay_* series in the list, with no run_id label', async () => {
     const m = metrics();
     m.claimed({ reclaimed: true, waitedMs: 1_200 });

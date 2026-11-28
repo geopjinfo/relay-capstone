@@ -32,6 +32,21 @@ export function createWorkerMetrics(sources: WorkerMetricSources): WorkerMetrics
   collectDefaultMetrics({ register: registry });
   const registers = [registry];
 
+  // Registered before the queue-depth gauge: prom-client collects in order, and that gauge's
+  // query would otherwise sit in the pool's queue while this one reads it (waiting=1 at rest).
+  // Keep it first: any gauge with an async collect that touches the pool must come after it.
+  new Gauge({
+    name: 'relay_db_pool_connections',
+    help: 'pg pool connections by state',
+    labelNames: ['state'],
+    registers,
+    collect() {
+      const p = sources.pool();
+      this.set({ state: 'total' }, p.total);
+      this.set({ state: 'idle' }, p.idle);
+      this.set({ state: 'waiting' }, p.waiting);
+    },
+  });
   new Gauge({
     name: 'relay_queue_depth',
     help: 'Jobs not yet done, by state',
@@ -46,18 +61,6 @@ export function createWorkerMetrics(sources: WorkerMetricSources): WorkerMetrics
         this.reset();
         sources.log.warn({ err }, 'queue depth unavailable for metrics');
       }
-    },
-  });
-  new Gauge({
-    name: 'relay_db_pool_connections',
-    help: 'pg pool connections by state',
-    labelNames: ['state'],
-    registers,
-    collect() {
-      const p = sources.pool();
-      this.set({ state: 'total' }, p.total);
-      this.set({ state: 'idle' }, p.idle);
-      this.set({ state: 'waiting' }, p.waiting);
     },
   });
   const scheduleToStart = new Histogram({
