@@ -22,6 +22,13 @@ export {
   type RepositoryErrorCode,
 } from './errors.js';
 export {
+  type ApiKeyRecord,
+  type ApiKeyRepository,
+  createApiKeyRepository,
+  type NewApiKey,
+  type RevokeOutcome,
+} from './repositories/api-key-repository.js';
+export {
   createApprovalRepository,
   type Approval,
   type ApprovalRepository,

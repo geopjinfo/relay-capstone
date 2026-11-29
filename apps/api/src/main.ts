@@ -6,6 +6,7 @@ import { flagOn } from '@relay/contract';
 import { loadCatalogs, type Catalog } from '@relay/engine';
 import { compile } from '@relay/nl-compiler';
 import { buildApi } from './app.js';
+import { apiKeyEnvFor } from './lib/api-key.js';
 import { CONSOLE_DIST } from './console.js';
 import { ConfigError, loadApiConfigFromProcess, type ApiConfig } from './config.js';
 import { createLogger } from './observability/logger.js';
@@ -87,6 +88,7 @@ const app = buildApi(config, {
     state,
     metrics,
     flags: { profile: config.profile, flags: [...config.flags] },
+    apiKeyEnv: apiKeyEnvFor(config.nodeEnv),
     ...compilerFor(config.compilerAi, catalog),
   }),
   metrics,

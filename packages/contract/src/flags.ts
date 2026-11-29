@@ -50,10 +50,31 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     defaults: { graded: false, production: false },
     readBy: ['api', 'worker'],
   },
+  {
+    name: 'RELAY_API_KEYS',
+    description:
+      'Platform routes also accept workspace API keys (rly_live_… / rly_test_…) with scopes (REQ-212)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: true },
+    readBy: ['api'],
+  },
+  {
+    name: 'RELAY_DEMO_TOKEN_DISABLED',
+    description: 'Platform routes stop accepting RELAY_DEMO_TOKEN, so only API keys work (REQ-212)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
-export const FLAG_NAMES = ['NL_COMPILER_ENABLED', 'OTEL_ENABLED', 'RELAY_EXT_CATALOG'] as const;
+export const FLAG_NAMES = [
+  'NL_COMPILER_ENABLED',
+  'OTEL_ENABLED',
+  'RELAY_EXT_CATALOG',
+  'RELAY_API_KEYS',
+  'RELAY_DEMO_TOKEN_DISABLED',
+] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 
 /** One resolved flag's value; a name the process doesn't read is off. */

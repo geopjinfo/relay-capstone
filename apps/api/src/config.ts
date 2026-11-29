@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { resolveProfile, type RelayProfile, type ResolvedFlag } from '@relay/contract';
+import { flagOn, resolveProfile, type RelayProfile, type ResolvedFlag } from '@relay/contract';
 import type { DatabasePoolConfig } from '@relay/db';
 
 const int = (min = 1, max = Number.MAX_SAFE_INTEGER) => z.coerce.number().int().min(min).max(max);
@@ -122,8 +122,14 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
       ? []
       : parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }))),
     ...(profile.ok ? [] : profile.issues),
+    // With the demo token off and keys off, no credential could reach a platform route (REQ-212).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_DEMO_TOKEN_DISABLED') &&
+    !flagOn(profile.flags, 'RELAY_API_KEYS')
+      ? [{ path: 'RELAY_DEMO_TOKEN_DISABLED', message: 'needs RELAY_API_KEYS=true' }]
+      : []),
   ];
-  if (!parsed.success || !profile.ok) {
+  if (!parsed.success || !profile.ok || issues.length > 0) {
     const lines = issues.map((i) => `${i.path}: ${i.message}`);
     throw new ConfigError(
       [...new Set(issues.map((i) => i.path))],

@@ -43,13 +43,19 @@ export interface ApiHarness {
 
 /** The api in-process on a fresh test database, wired exactly like main.ts (D-018). */
 export async function startApi(
-  opts: { readonly logger?: Logger; readonly compile?: CompileFn } = {},
+  opts: {
+    readonly logger?: Logger;
+    readonly compile?: CompileFn;
+    /** Extra env, such as RELAY_PROFILE=production for v2 behaviour. */
+    readonly env?: Readonly<Record<string, string>>;
+  } = {},
 ): Promise<ApiHarness> {
   const tdb = await createTestDatabase();
   const config = loadApiConfig({
     NODE_ENV: 'test',
     DATABASE_URL: tdb.url,
     RELAY_DEMO_TOKEN: TOKEN,
+    ...opts.env,
   });
   const pool = createPool(config.database, { onIdleClientError: () => undefined });
   const db = createDb(pool);
@@ -65,6 +71,7 @@ export async function startApi(
       logger: opts.logger ?? pino({ level: 'silent' }),
       state: { draining: false },
       metrics,
+      flags: { profile: config.profile, flags: [...config.flags] },
       ...(opts.compile === undefined ? {} : { compile: opts.compile }),
     }),
     metrics,

@@ -69,14 +69,16 @@ Each row is one threat. **Built** cites the control and its test or decision; **
 
 | STRIDE | Threat | Control | Status |
 |---|---|---|---|
-| S | Steal or guess the demo token | 32 random bytes, `change-me` refused outside development (REQ-079). Redacted in logs (REQ-021) | Built. A single shared token is accepted for v1 |
+| S | Steal or guess the demo token | 32 random bytes, `change-me` refused outside development (REQ-079). Redacted in logs (REQ-021) | Built. A single shared token is accepted for v1. Under production it can be turned off with `RELAY_DEMO_TOKEN_DISABLED` once API keys are in use (REQ-212) |
+| S | Steal, guess or reuse an API key | 178 random bits; only the SHA-256 and a display prefix are stored; revoke and expiry checked on every request; a `test` key is refused on a `live` api; the `Authorization` header is a redacted log path (REQ-212, D-283) | Built, production profile only. Security event logging for key misuse planned (REQ-216) |
+| E | A leaked CI key approves its own gates | Scopes per key: `runs:write` triggers and cancels, only `approvals:decide` decides; a platform route without a scope row refuses every key (REQ-212) | Built. Roles and per-workflow grants planned (REQ-213) |
 | S | A script in the console page reads the token | Strict CSP with `script-src 'self'`, no inline style or script (REQ-203a check on the bundle), React escaping, no markdown rendering | Built. Playwright check on every route planned (REQ-203b, G0) |
 | T | Edit a published workflow so a running run changes behaviour | A run executes its own `snapshot`, never the live definition (SAD 7) | Built |
 | T | Round-trip `[Redacted]` to move a stored credential to a new URL | A credential header is kept only when its node keeps the stored id, type, method and URL; the edit reads the row `FOR UPDATE` (SAD 11, D-132) | Built |
 | T | Approve twice, or approve a run that was cancelled | Conditional update on `status = 'pending'` under the job row lock, so exactly one decision wins (REQ-056, SAD 9d) | Built |
 | R | An approver denies a decision | `decided_by` and `decided_at` are stored, but every approver is the same token | Accepted. Approver identity planned (REQ-214, G1) |
 | I | Responses leak secrets | Response mappers redact `trigger.secret` and every credential header (REQ-045); `/metrics` is off the public port (D-121) | Built |
-| I | Any token holder reads any object (BOLA) | Single tenant and one role, stated | Accepted. Workspaces are built: the schema keeps a run's rows in its workspace and the api's repositories are scoped to one (REQ-210, D-282). API keys and roles planned (REQ-212, REQ-213, G1) |
+| I | Any token holder reads any object (BOLA) | Single tenant and one role, stated | Accepted. Workspaces are built: the schema keeps a run's rows in its workspace and the api's repositories are scoped to one (REQ-210, D-282). API keys are built (REQ-212); roles planned (REQ-213, G1) |
 | D | Expensive list or trace reads | List `limit` at most 200 (SAD 13.1.9), statement timeout on the pool | Built |
 | E | An operator triggers a refund without a human decision | Not possible: the gate is a database row, and the token holder is the human. Self-approval is the same token by design in v1 | Accepted. Optional no-self-approval planned (REQ-214) |
 

@@ -1,3 +1,4 @@
+export { API_KEY_ENVS, API_KEY_SCOPES, ApiKeyScope, type ApiKeyEnv } from './api-keys.js';
 export {
   CREDENTIAL_HEADER,
   DurationMs,

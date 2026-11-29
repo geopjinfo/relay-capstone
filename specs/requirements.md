@@ -756,3 +756,15 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - A run is in its workflow's workspace, and a run's steps, approvals and job are in the run's workspace; the database refuses a row that isn't, and refuses to move a workflow that has runs to another workspace.
 - The api's repositories are scoped to one workspace: they read, list, start, cancel, edit, publish and decide only that workspace's workflows, runs and approvals, and anything else reads as not found. The worker's and the seeder's repositories are unscoped.
 - Under `RELAY_PROFILE=graded` nothing changes: `pnpm gate:graded` is green, with 0 duplicates.
+
+### REQ-212 API keys (v2 Must, G1, GR)
+- Migration `0004_api_keys.sql` adds `api_keys`: a `key_` id, its workspace, a name, a display prefix, the SHA-256 of the key (32 bytes, unique), at least one scope from `workflows:read`, `workflows:write`, `runs:read`, `runs:write`, `approvals:read` and `approvals:decide`, an optional creator, an optional expiry after creation, `revoked_at` and `last_used_at`. The key itself is never stored (D-283).
+- A key is `rly_live_` (minted under `NODE_ENV=production`) or `rly_test_`, then 30 random base62 characters, then a 6-character base62 CRC-32 checksum of the rest. A key with a bad checksum or for the other environment is refused without a database read.
+- The v2 flag `RELAY_API_KEYS` (refused under `graded`, on by default under `production`) lets every platform route take `Authorization: Bearer <key>`. The demo token is compared first, in constant time, before any key is parsed.
+- A key that is unknown, revoked, expired or malformed gets the v1 401 `unauthorized` body and `WWW-Authenticate: Bearer` header byte for byte.
+- A usable key without the route's scope gets 403 `forbidden`. Reads need the resource's `:read` scope, edits and publish `workflows:write`, trigger and cancel `runs:write`, approve and reject `approvals:decide`. A platform route with no scope row refuses every key, and a test keeps the scope table equal to the routes the api registers.
+- Until REQ-213 resolves the workspace per request, a key from a workspace other than the default one gets 403.
+- `last_used_at` is written at most once a minute per key, and a failed write never fails the request.
+- The v2 flag `RELAY_DEMO_TOKEN_DISABLED` (refused under `graded`) turns the demo token away; setting it without `RELAY_API_KEYS` stops the api at startup. `RELAY_RUN_TOKEN` (REQ-136) is not built yet and is unaffected.
+- Under `RELAY_PROFILE=graded` nothing changes: keys are never read and the v1 hook runs as before.
+- Not in this part: the `/api-keys` routes to create, list and revoke keys, which come with the contract and OpenAPI in a second change.

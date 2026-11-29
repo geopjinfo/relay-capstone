@@ -6,6 +6,7 @@ import type { ApiErrorCode } from '@relay/contract';
  */
 export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   unauthorized: 401,
+  forbidden: 403,
   webhook_secret_missing: 401,
   webhook_secret_invalid: 403,
   not_found: 404,
@@ -44,6 +45,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
 /** One line per code for the OpenAPI description and the README catalogue. */
 export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   unauthorized: 'Missing or wrong Bearer token',
+  forbidden: 'An API key without the scope this route needs (production profile)',
   webhook_secret_missing: 'No X-Relay-Secret header on a webhook',
   webhook_secret_invalid: 'X-Relay-Secret does not match the workflow secret',
   not_found: 'Unknown workflow, run, approval or route',
