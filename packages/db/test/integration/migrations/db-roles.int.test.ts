@@ -67,7 +67,11 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     organizations: ['SELECT'],
     projects: ['SELECT'],
     runs: ['INSERT', 'SELECT', 'UPDATE'],
+    // Logout and revoke delete the row (REQ-211); the api's only delete.
+    sessions: ['DELETE', 'INSERT', 'SELECT'],
     steps: ['SELECT', 'UPDATE'],
+    // UPDATE only on totp_last_step and updated_at, a column grant (checked below).
+    user_credentials: ['SELECT'],
     users: ['SELECT'],
     workflows: ['INSERT', 'SELECT', 'UPDATE'],
     workspaces: ['SELECT'],
@@ -99,6 +103,20 @@ describe('database roles', () => {
       for (const r of res.rows) (got[r.table_name] ??= []).push(r.privilege_type);
       expect(got, role).toEqual(EXPECTED[role]);
     }
+    const cols = await db.pool.query<{
+      table_name: string;
+      column_name: string;
+      privilege_type: string;
+    }>(
+      `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
+       WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
+         AND table_name IN ('sessions', 'user_credentials') ORDER BY 1, 2`,
+    );
+    expect(cols.rows).toEqual([
+      { table_name: 'sessions', column_name: 'last_seen_at', privilege_type: 'UPDATE' },
+      { table_name: 'user_credentials', column_name: 'totp_last_step', privilege_type: 'UPDATE' },
+      { table_name: 'user_credentials', column_name: 'updated_at', privilege_type: 'UPDATE' },
+    ]);
     const roles = await db.pool.query<{ rolname: string; rolcanlogin: boolean; rolsuper: boolean }>(
       `SELECT rolname, rolcanlogin, rolsuper FROM pg_roles WHERE rolname = ANY($1) ORDER BY 1`,
       [[...ROLES]],
@@ -131,8 +149,15 @@ describe('database roles', () => {
     });
   });
 
-  it("REQ-218: the worker can't read identity or keys, or delete runs; the api deletes nothing", async () => {
-    for (const table of ['api_keys', 'users', 'org_memberships', 'pgmigrations']) {
+  it("REQ-218: the worker can't read identity or keys, or delete runs; the api deletes nothing but sessions", async () => {
+    for (const table of [
+      'api_keys',
+      'users',
+      'org_memberships',
+      'pgmigrations',
+      'sessions',
+      'user_credentials',
+    ]) {
       await denied('relay_worker', `SELECT 1 FROM ${table} LIMIT 1`);
     }
     const runId = await gateStep();

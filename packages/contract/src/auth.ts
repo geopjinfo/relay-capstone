@@ -1,0 +1,41 @@
+import { z } from 'zod';
+import { Timestamp } from './common.js';
+
+/**
+ * The session cookie (REQ-211). `__Host-` makes the browser refuse it unless it is Secure, has
+ * `Path=/` and no Domain, so a sibling subdomain can't set or read it.
+ */
+export const SESSION_COOKIE = '__Host-relay_session';
+
+/**
+ * The header a cookie-authenticated unsafe request must carry (REQ-217). A cross-site form or
+ * image can't add a header, and a cross-site fetch that adds one needs a CORS preflight the api
+ * never grants, so the header proves the request came from the console's own origin.
+ */
+export const CSRF_HEADER = 'x-relay-csrf';
+
+/** `POST /auth/login` (REQ-211): local login, with TOTP required. */
+export const LoginRequest = z.strictObject({
+  email: z.string().trim().min(3).max(254),
+  // argon2 hashes any length, but a megabyte password is only a way to burn CPU.
+  password: z.string().min(1).max(256),
+  code: z.string().regex(/^[0-9]{6}$/, 'must be the 6-digit code'),
+});
+export type LoginRequest = z.infer<typeof LoginRequest>;
+
+export const SessionUser = z.strictObject({
+  id: z.string(),
+  email: z.string(),
+  display_name: z.string().nullable(),
+});
+export type SessionUser = z.infer<typeof SessionUser>;
+
+/** The signed-in session: who, how, and when it ends at the latest. */
+export const SessionView = z.strictObject({
+  user: SessionUser,
+  method: z.enum(['local', 'oidc']),
+  created_at: Timestamp,
+  expires_at: Timestamp,
+  idle_timeout_seconds: z.number().int().positive(),
+});
+export type SessionView = z.infer<typeof SessionView>;

@@ -65,6 +65,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     defaults: { graded: false, production: false },
     readBy: ['api'],
   },
+  {
+    name: 'RELAY_LOCAL_LOGIN',
+    description:
+      'Email, password and TOTP login for the console, with session cookies on platform routes (REQ-211)',
+    graded: 'forced_off',
+    // Off in both profiles until lockout and rate limits land (REQ-216); an operator opts in.
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -74,6 +83,7 @@ export const FLAG_NAMES = [
   'RELAY_EXT_CATALOG',
   'RELAY_API_KEYS',
   'RELAY_DEMO_TOKEN_DISABLED',
+  'RELAY_LOCAL_LOGIN',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

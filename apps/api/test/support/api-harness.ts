@@ -72,6 +72,10 @@ export async function startApi(
       state: { draining: false },
       metrics,
       flags: { profile: config.profile, flags: [...config.flags] },
+      sessionLifetimes: {
+        idleSeconds: config.auth.sessionIdleSeconds,
+        absoluteSeconds: config.auth.sessionAbsoluteSeconds,
+      },
       ...(opts.compile === undefined ? {} : { compile: opts.compile }),
     }),
     metrics,

@@ -146,6 +146,28 @@ export interface ApiKeysTable {
   last_used_at: Timestamp | null;
 }
 
+export interface UserCredentialsTable {
+  user_id: string;
+  password_hash: string;
+  totp_secret: Buffer;
+  totp_last_step: ColumnType<string, number | string | undefined, number | string>;
+  created_at: CreatedAt;
+  updated_at: Defaulted<Date>;
+}
+
+export type SessionMethodColumn = 'local' | 'oidc';
+
+export interface SessionsTable {
+  id: string;
+  token_sha256: Buffer;
+  user_id: string;
+  method: SessionMethodColumn;
+  created_at: CreatedAt;
+  last_seen_at: Defaulted<Date>;
+  expires_at: Timestamp;
+  user_agent: string | null;
+}
+
 export interface Database {
   workflows: WorkflowsTable;
   runs: RunsTable;
@@ -158,4 +180,6 @@ export interface Database {
   users: UsersTable;
   org_memberships: OrgMembershipsTable;
   api_keys: ApiKeysTable;
+  user_credentials: UserCredentialsTable;
+  sessions: SessionsTable;
 }

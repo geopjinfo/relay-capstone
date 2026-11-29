@@ -1,9 +1,10 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { API_KEY_SCOPES, type ApiKeyScope } from '@relay/contract';
+import { API_KEY_SCOPES, CSRF_HEADER, type ApiKeyScope } from '@relay/contract';
 import { errorBody } from '../controllers/http-result.js';
 import { ERROR_STATUS } from '../controllers/error-map.js';
 import { looksLikeApiKey, parseApiKey, type ApiKeyVerifier } from '../lib/api-key.js';
 import { secretEquals } from '../lib/secret-compare.js';
+import { hashSessionToken, sessionTokenFrom, type SessionVerifier } from '../lib/session-token.js';
 import { ANY_KEY, NO_KEY, scopeFor } from './route-scopes.js';
 
 const BEARER = /^Bearer[ ]+(\S+)[ ]*$/i;
@@ -16,13 +17,16 @@ export type Actor =
       readonly keyId: string;
       readonly workspaceId: string;
       readonly scopes: readonly ApiKeyScope[];
-    };
+    }
+  | { readonly kind: 'session'; readonly sessionId: string; readonly userId: string };
 
 export interface PlatformAuthOptions {
   /** `RELAY_DEMO_TOKEN`, or null when `RELAY_DEMO_TOKEN_DISABLED` is on. */
   readonly demoToken: string | null;
   /** Present only when `RELAY_API_KEYS` is on, which the graded profile refuses. */
   readonly keys: ApiKeyVerifier | null;
+  /** Present only when `RELAY_LOCAL_LOGIN` is on, which the graded profile refuses (REQ-211). */
+  readonly sessions?: SessionVerifier | null;
 }
 
 const actors = new WeakMap<FastifyRequest, Actor>();
@@ -45,6 +49,19 @@ async function forbidden(reply: FastifyReply, message: string): Promise<void> {
 }
 
 // The table's CHECK keeps stored scopes inside the contract set; this narrows the type.
+// Methods a browser may send cross-site without a preflight that change nothing (RFC 9110 9.2.1).
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/**
+ * A cookie-authenticated unsafe request must carry `x-relay-csrf: 1` (REQ-217). SameSite=Lax
+ * already keeps the cookie off cross-site POSTs; the header also covers a same-site attacker
+ * (a sibling subdomain), which SameSite doesn't, since only script on the page can add it and
+ * the api answers no CORS preflight.
+ */
+export function csrfHeaderOk(req: FastifyRequest): boolean {
+  return SAFE_METHODS.has(req.method) || req.headers[CSRF_HEADER] === '1';
+}
+
 const isKnownScope = (s: string): s is ApiKeyScope => API_KEY_SCOPES.some((k) => k === s);
 
 /**
@@ -57,8 +74,11 @@ export function createPlatformAuth(
   opts: PlatformAuthOptions,
 ): (req: FastifyRequest, reply: FastifyReply) => Promise<void> {
   const { demoToken, keys } = opts;
+  const sessions = opts.sessions ?? null;
   return async (req, reply) => {
     const header = req.headers.authorization;
+    // A bearer credential wins over a cookie; without one, the session cookie is tried.
+    if (header === undefined && sessions !== null) return sessionAuth(sessions, req, reply);
     const given = typeof header === 'string' ? BEARER.exec(header)?.[1] : undefined;
     if (given === undefined) return unauthorized(reply);
     if (demoToken !== null && secretEquals(given, demoToken)) {
@@ -91,6 +111,28 @@ export function createPlatformAuth(
     }
     actors.set(req, { kind: 'api_key', keyId: key.id, workspaceId: key.workspaceId, scopes });
   };
+}
+
+/** The console's session cookie (REQ-211). Any active session may call every platform route
+ * until roles land (REQ-213): a session belongs to a person the operator created. */
+async function sessionAuth(
+  sessions: SessionVerifier,
+  req: FastifyRequest,
+  reply: FastifyReply,
+): Promise<void> {
+  const token = sessionTokenFrom(req.headers.cookie);
+  if (token === null) return unauthorized(reply);
+  const found = await sessions.find(hashSessionToken(token));
+  if (found === null) return unauthorized(reply);
+  req.log = req.log.child({ user_id: found.userId, session_id: found.sessionId });
+  reply.log = reply.log.child({ user_id: found.userId, session_id: found.sessionId });
+  if (!csrfHeaderOk(req)) {
+    return forbidden(reply, `A signed-in change needs the ${CSRF_HEADER}: 1 header`);
+  }
+  // Caches treat Authorization as private by rule but not cookies, so say it outright.
+  void reply.header('cache-control', 'private, no-store');
+  sessions.touch(found.sessionId);
+  actors.set(req, { kind: 'session', sessionId: found.sessionId, userId: found.userId });
 }
 
 /** The v1 hook, kept for callers that only have the demo token. */

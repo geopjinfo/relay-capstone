@@ -758,6 +758,22 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - The api's repositories are scoped to one workspace: they read, list, start, cancel, edit, publish and decide only that workspace's workflows, runs and approvals, and anything else reads as not found. The worker's and the seeder's repositories are unscoped.
 - Under `RELAY_PROFILE=graded` nothing changes: `pnpm gate:graded` is green, with 0 duplicates.
 
+### REQ-211 Console login (v2 Must, G1)
+Part one, local login (D-288). OIDC and the console sign-in page come next, so the REQ is not built yet.
+- Under `RELAY_PROFILE=production`, `RELAY_LOCAL_LOGIN=true` (off by default until REQ-216's lockout; refused under `graded`) registers `POST /auth/login`, `GET /auth/session` and `POST /auth/logout`.
+- `POST /auth/login` takes `{email, password, code}`. Email matches ignoring case; the password is checked against an argon2id hash; the 6-digit TOTP code (RFC 6238, SHA-1, 30 s, one step either side) is required, and a code's step is accepted once, so a code can't be replayed. A wrong email, password or code, a reused code and a disabled user all get the same 401 `unauthorized` "Email, password or code is wrong", and a missing user costs the same argon2 verify.
+- A login answers 200 with the session (user, method, `created_at`, `expires_at`, `idle_timeout_seconds`) under `Cache-Control: no-store`, and sets `__Host-relay_session` with `Path=/`, `Secure`, `HttpOnly`, `SameSite=Lax` and a `Max-Age` of the absolute lifetime. The token is 32 random bytes; only its SHA-256 is stored, in `sessions`.
+- A session ends at its absolute end (`RELAY_SESSION_ABSOLUTE_HOURS`, default 12), after `RELAY_SESSION_IDLE_MINUTES` without use (default 30), when its user is disabled or deleted, or when its row is deleted. Every request reads the row, so each takes effect on the next request.
+- With the flag on, a platform request with no `Authorization` header may authenticate with the session cookie. A bearer credential wins when both are sent. Until roles (REQ-213), a session may call every platform route. Under `graded` the cookie is ignored and the v1 401 is unchanged.
+- `POST /auth/logout` deletes the session row and clears the cookie; it answers 204 also without a session.
+- Passwords and TOTP secrets live in `user_credentials`, apart from `users`. The operator adds a local user with `user-create` (RUNBOOK "Local login"), which reads the password from stdin, needs 12 to 256 characters, enrols TOTP and prints the enrolment link once.
+- No log line carries a password, code, token or email; login and logout log the user and session ids.
+
+### REQ-217 CSRF on cookie routes (v2 Must, G1)
+- The session cookie is `SameSite=Lax` (REQ-211), so a cross-site POST doesn't carry it.
+- A cookie-authenticated request with a method other than GET, HEAD or OPTIONS must carry `x-relay-csrf: 1`, or it gets 403 `forbidden`. `POST /auth/login` and `POST /auth/logout` need it too, so a cross-site page can't sign a browser in or out. A bearer-authenticated request needs no header.
+- The api answers no CORS preflight, so a cross-origin page can't add the header (D-288).
+
 ### REQ-212 API keys (v2 Must, G1, GR)
 - Migration `0004_api_keys.sql` adds `api_keys`: a `key_` id, its workspace, a name, a display prefix (refused unless it is `rly_<env>_` plus 8 characters), the SHA-256 of the key (32 bytes, unique), at least one scope from `workflows:read`, `workflows:write`, `runs:read`, `runs:write`, `approvals:read` and `approvals:decide`, an optional creator, an optional expiry after creation, `revoked_at` and `last_used_at`. The key itself is never stored (D-283).
 - A key is `rly_live_` (minted under `NODE_ENV=production`) or `rly_test_`, then 30 random base62 characters, then a 6-character base62 CRC-32 checksum of the rest. A key with a bad checksum or for the other environment is refused without a database read.
