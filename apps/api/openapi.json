@@ -683,6 +683,43 @@
         }
       }
     },
+    "/ops/flags": {
+      "get": {
+        "security": [{ "bearer": [] }],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "profile": { "type": "string", "enum": ["graded", "production"] },
+                    "flags": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": { "type": "string" },
+                          "value": { "type": "boolean" },
+                          "source": { "type": "string", "enum": ["default", "env"] },
+                          "graded": { "type": "string", "enum": ["settable", "forced_off"] },
+                          "description": { "type": "string" }
+                        },
+                        "required": ["name", "value", "source", "graded", "description"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["profile", "flags"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/workflows/compile": {
       "post": {
         "tags": ["workflows"],
