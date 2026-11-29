@@ -78,7 +78,11 @@ describe('ops routes', () => {
     expect(res.statusCode).toBe(200);
     const body = FlagsResponse.parse(JSON.parse(res.body));
     expect(body.profile).toBe('graded');
-    expect(body.flags.map((f) => f.name)).toEqual(['NL_COMPILER_ENABLED', 'OTEL_ENABLED']);
+    expect(body.flags.map((f) => f.name)).toEqual([
+      'NL_COMPILER_ENABLED',
+      'OTEL_ENABLED',
+      'RELAY_EXT_CATALOG',
+    ]);
   });
 
   it('REQ-201: /health and /ready never carry the profile or a flag', async () => {

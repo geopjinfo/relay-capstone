@@ -2,6 +2,7 @@
 // entrypoints, so a drill runs the product worker and differs only in what it wraps.
 import { readFileSync } from 'node:fs';
 import { HttpSideEffectClient, OpenAiCompatibleProvider } from '@relay/clients';
+import { flagOn } from '@relay/contract';
 import { createDb, createPool, createRepositories, createUnitOfWork } from '@relay/db';
 import {
   aiExecutor,
@@ -9,7 +10,7 @@ import {
   conditionExecutor,
   delayExecutor,
   httpRequestExecutor,
-  loadCatalog,
+  loadCatalogs,
   notifyExecutor,
   orderActionExecutor,
   type SideEffectClient,
@@ -67,7 +68,12 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     log: logger,
   });
 
-  const catalog = loadCatalog(JSON.parse(readFileSync(CATALOG_URL, 'utf8')));
+  // The pack catalog always; the extension one beside it only with RELAY_EXT_CATALOG (REQ-207).
+  const catalogs = loadCatalogs(JSON.parse(readFileSync(CATALOG_URL, 'utf8')), {
+    extension: flagOn(config.flags, 'RELAY_EXT_CATALOG'),
+  });
+  const catalog = catalogs.pack;
+  logger.info({ extension_catalog: catalogs.extension?.nodeTypes ?? null }, 'node catalogs loaded');
   const retry = workerRetryPolicy(config);
   const http = new HttpSideEffectClient({
     timeoutMs: config.mockWorld.timeoutMs,
