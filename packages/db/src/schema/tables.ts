@@ -1,6 +1,6 @@
 import type { ColumnType, Generated } from 'kysely';
 
-// Hand-written to match migrations/0001_init.sql. Rows never leave the repositories.
+// Hand-written to match the migrations. Rows never leave the repositories.
 
 type Timestamp = ColumnType<Date, Date | string, Date | string>;
 type CreatedAt = ColumnType<Date, Date | string | undefined, never>;
@@ -23,6 +23,8 @@ export interface WorkflowsTable {
   created_at: CreatedAt;
   updated_at: Defaulted<Date>;
   published_at: Timestamp | null;
+  workspace_id: Defaulted<string>;
+  project_id: string | null;
 }
 
 export interface RunsTable {
@@ -43,6 +45,7 @@ export interface RunsTable {
   created_at: CreatedAt;
   started_at: Timestamp | null;
   finished_at: Timestamp | null;
+  workspace_id: Defaulted<string>;
 }
 
 export interface StepsTable {
@@ -65,6 +68,7 @@ export interface StepsTable {
   started_at: Defaulted<Date>;
   finished_at: Timestamp | null;
   duration_ms: number | null;
+  workspace_id: Defaulted<string>;
 }
 
 export interface ApprovalsTable {
@@ -77,6 +81,7 @@ export interface ApprovalsTable {
   decided_by: string | null;
   decided_at: Timestamp | null;
   created_at: CreatedAt;
+  workspace_id: Defaulted<string>;
 }
 
 export interface JobsTable {
@@ -89,6 +94,42 @@ export interface JobsTable {
   claims: Defaulted<number>;
   last_error: string | null;
   updated_at: Defaulted<Date>;
+  workspace_id: Defaulted<string>;
+}
+
+export interface OrganizationsTable {
+  id: string;
+  name: string;
+  created_at: CreatedAt;
+}
+
+export interface WorkspacesTable {
+  id: string;
+  org_id: string;
+  name: string;
+  created_at: CreatedAt;
+}
+
+export interface ProjectsTable {
+  id: string;
+  workspace_id: string;
+  name: string;
+  created_at: CreatedAt;
+}
+
+export interface UsersTable {
+  id: string;
+  email: string;
+  display_name: string | null;
+  created_at: CreatedAt;
+  disabled_at: Timestamp | null;
+}
+
+export interface OrgMembershipsTable {
+  user_id: string;
+  org_id: string;
+  role: 'owner' | 'admin' | 'member';
+  created_at: CreatedAt;
 }
 
 export interface Database {
@@ -97,4 +138,9 @@ export interface Database {
   steps: StepsTable;
   approvals: ApprovalsTable;
   jobs: JobsTable;
+  organizations: OrganizationsTable;
+  workspaces: WorkspacesTable;
+  projects: ProjectsTable;
+  users: UsersTable;
+  org_memberships: OrgMembershipsTable;
 }

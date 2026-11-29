@@ -1,7 +1,8 @@
-import { sql, type Kysely, type Selectable } from 'kysely';
+import { sql, type ExpressionBuilder, type Kysely, type Selectable } from 'kysely';
 import { parseDefinition, type WorkflowDefinition } from '@relay/engine';
 import { RepositoryError } from '../errors.js';
 import type { Database, WorkflowsTable } from '../schema/tables.js';
+import type { WorkspaceScope } from './tenancy.js';
 
 export type WorkflowStatus = 'draft' | 'published';
 
@@ -78,7 +79,14 @@ function toWorkflow(
 
 const json = (definition: WorkflowDefinition): string => JSON.stringify(definition);
 
-export function createWorkflowRepository(db: Kysely<Database>): WorkflowRepository {
+/** With a scope, every read and write sees only that workspace's workflows (REQ-210). */
+export function createWorkflowRepository(
+  db: Kysely<Database>,
+  scope?: WorkspaceScope,
+): WorkflowRepository {
+  const ws = scope?.workspaceId;
+  const inWorkspace = (eb: ExpressionBuilder<Database, 'workflows'>) =>
+    ws === undefined ? eb.lit(true) : eb('workspace_id', '=', ws);
   return {
     async create(definition) {
       // ON CONFLICT instead of catching 23505: a unique violation would abort the caller's
@@ -91,6 +99,7 @@ export function createWorkflowRepository(db: Kysely<Database>): WorkflowReposito
           description: definition.description ?? null,
           status: 'draft',
           definition: json(definition),
+          workspace_id: ws,
         })
         .onConflict((oc) => oc.column('id').doNothing())
         .returning(COLUMNS)
@@ -110,6 +119,7 @@ export function createWorkflowRepository(db: Kysely<Database>): WorkflowReposito
           status: 'published',
           definition: json(definition),
           published_at: sql<Date>`now()`,
+          workspace_id: ws,
         })
         .onConflict((oc) => oc.column('id').doNothing())
         .executeTakeFirst();
@@ -121,6 +131,7 @@ export function createWorkflowRepository(db: Kysely<Database>): WorkflowReposito
         .selectFrom('workflows')
         .select(COLUMNS)
         .where('id', '=', id)
+        .where(inWorkspace)
         .executeTakeFirst();
       return row === undefined ? null : toWorkflow(row);
     },
@@ -130,6 +141,7 @@ export function createWorkflowRepository(db: Kysely<Database>): WorkflowReposito
         .selectFrom('workflows')
         .select(COLUMNS)
         .where('id', '=', id)
+        .where(inWorkspace)
         .forUpdate()
         .executeTakeFirst();
       return row === undefined ? null : toWorkflow(row);
@@ -139,6 +151,7 @@ export function createWorkflowRepository(db: Kysely<Database>): WorkflowReposito
       const rows = await db
         .selectFrom('workflows')
         .select(COLUMNS)
+        .where(inWorkspace)
         .orderBy('created_at', 'desc')
         .orderBy('id')
         .execute();
@@ -161,6 +174,7 @@ export function createWorkflowRepository(db: Kysely<Database>): WorkflowReposito
           updated_at: sql<Date>`now()`,
         })
         .where('id', '=', id)
+        .where(inWorkspace)
         .returning(COLUMNS)
         .executeTakeFirst();
       return row === undefined
@@ -178,6 +192,7 @@ export function createWorkflowRepository(db: Kysely<Database>): WorkflowReposito
           updated_at: sql<Date>`now()`,
         })
         .where('id', '=', id)
+        .where(inWorkspace)
         .where('definition', '=', sql`${json(validated)}::jsonb`)
         .returning(COLUMNS)
         .executeTakeFirst();
@@ -186,6 +201,7 @@ export function createWorkflowRepository(db: Kysely<Database>): WorkflowReposito
         .selectFrom('workflows')
         .select('id')
         .where('id', '=', id)
+        .where(inWorkspace)
         .executeTakeFirst();
       return exists === undefined ? { kind: 'not_found' } : { kind: 'changed' };
     },

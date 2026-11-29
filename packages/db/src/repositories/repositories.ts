@@ -4,6 +4,7 @@ import { createApprovalRepository, type ApprovalRepository } from './approval-re
 import { createJobRepository, type JobRepository } from './job-repository.js';
 import { createRunRepository, type RunRepository } from './run-repository.js';
 import { createStepRepository, type StepRepository } from './step-repository.js';
+import type { WorkspaceScope } from './tenancy.js';
 import { createWorkflowRepository, type WorkflowRepository } from './workflow-repository.js';
 
 /** The repositories one transaction can use; each is built on that transaction. */
@@ -15,12 +16,19 @@ export interface Repositories {
   readonly workflows: WorkflowRepository;
 }
 
-export function createRepositories(executor: Kysely<Database>): Repositories {
+/**
+ * The api passes its workspace scope (REQ-210); the worker and the seeder pass none, since the
+ * worker drains every workspace's queue and seeds belong to the default workspace.
+ */
+export function createRepositories(
+  executor: Kysely<Database>,
+  scope?: WorkspaceScope,
+): Repositories {
   return {
-    approvals: createApprovalRepository(executor),
+    approvals: createApprovalRepository(executor, scope),
     jobs: createJobRepository(executor),
-    runs: createRunRepository(executor),
+    runs: createRunRepository(executor, scope),
     steps: createStepRepository(executor),
-    workflows: createWorkflowRepository(executor),
+    workflows: createWorkflowRepository(executor, scope),
   };
 }

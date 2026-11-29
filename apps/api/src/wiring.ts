@@ -1,6 +1,7 @@
 import type { Kysely } from 'kysely';
 import {
   createRepositories,
+  DEFAULT_SCOPE,
   createUnitOfWork,
   pingDatabase,
   toRunPageKey,
@@ -67,7 +68,8 @@ function gradedDefaults(): FlagsResponse {
  * harness (D-018) both build the api through this, so tests run the production wiring.
  */
 export function wireApi(w: Wiring): ApiDeps {
-  const uow = createUnitOfWork(w.db, createRepositories, {
+  // One workspace until REQ-213 resolves it per request (D1, D-282).
+  const uow = createUnitOfWork(w.db, (ex) => createRepositories(ex, DEFAULT_SCOPE), {
     onRollbackError: (err) => {
       w.logger.warn({ err }, 'rollback failed');
     },

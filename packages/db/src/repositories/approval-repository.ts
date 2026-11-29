@@ -1,7 +1,8 @@
-import { sql, type Kysely, type Selectable } from 'kysely';
+import { sql, type ExpressionBuilder, type Kysely, type Selectable } from 'kysely';
 import { LeaseLostError, type Lease } from '@relay/engine';
 import type { ApprovalStatusColumn, ApprovalsTable, Database } from '../schema/tables.js';
 import { leaseHeld } from './lease-guard.js';
+import type { WorkspaceScope } from './tenancy.js';
 
 export type ApprovalStatus = ApprovalStatusColumn;
 export type Decision = 'approved' | 'rejected';
@@ -100,7 +101,17 @@ function toApproval(row: Pick<Selectable<ApprovalsTable>, (typeof COLUMNS)[numbe
   };
 }
 
-export function createApprovalRepository(db: Kysely<Database>): ApprovalRepository {
+/**
+ * With a scope, the api's reads and decisions see only that workspace's approvals (REQ-210). The
+ * worker's gate writes and reads go by run id under its lease.
+ */
+export function createApprovalRepository(
+  db: Kysely<Database>,
+  scope?: WorkspaceScope,
+): ApprovalRepository {
+  const ws = scope?.workspaceId;
+  const inWorkspace = (eb: ExpressionBuilder<Database, 'approvals'>) =>
+    ws === undefined ? eb.lit(true) : eb('workspace_id', '=', ws);
   return {
     async insertPending(lease, approval) {
       const row = await db
@@ -128,6 +139,7 @@ export function createApprovalRepository(db: Kysely<Database>): ApprovalReposito
         .selectFrom('approvals')
         .select(COLUMNS)
         .where('id', '=', id)
+        .where(inWorkspace)
         .executeTakeFirst();
       return row === undefined ? null : toApproval(row);
     },
@@ -153,6 +165,7 @@ export function createApprovalRepository(db: Kysely<Database>): ApprovalReposito
       const dir = status === 'pending' ? 'asc' : 'desc';
       q = q.orderBy('a.created_at', dir).orderBy('a.id', dir);
       if (status !== undefined) q = q.where('a.status', '=', status);
+      if (ws !== undefined) q = q.where('a.workspace_id', '=', ws);
       const rows = await q.execute();
       return rows.map((row) => ({ ...toApproval(row), workflowId: row.workflow_id }));
     },
@@ -162,6 +175,7 @@ export function createApprovalRepository(db: Kysely<Database>): ApprovalReposito
         .selectFrom('approvals')
         .select((eb) => eb.fn.countAll<string>().as('n'))
         .where('status', '=', 'pending')
+        .where(inWorkspace)
         .executeTakeFirstOrThrow();
       return Number(row.n);
     },
@@ -171,6 +185,7 @@ export function createApprovalRepository(db: Kysely<Database>): ApprovalReposito
         .selectFrom('approvals')
         .select(COLUMNS)
         .where('run_id', '=', runId)
+        .where(inWorkspace)
         .orderBy('step_seq')
         .execute();
       return rows.map(toApproval);
@@ -181,6 +196,7 @@ export function createApprovalRepository(db: Kysely<Database>): ApprovalReposito
         .selectFrom('approvals')
         .select('run_id')
         .where('id', '=', id)
+        .where(inWorkspace)
         .executeTakeFirst();
       return row?.run_id ?? null;
     },
@@ -190,6 +206,7 @@ export function createApprovalRepository(db: Kysely<Database>): ApprovalReposito
         .updateTable('approvals')
         .set({ status: decision, decided_by: decidedBy, decided_at: sql<Date>`now()` })
         .where('id', '=', id)
+        .where(inWorkspace)
         .where('status', '=', 'pending')
         .returning(COLUMNS)
         .executeTakeFirst();
@@ -198,6 +215,7 @@ export function createApprovalRepository(db: Kysely<Database>): ApprovalReposito
         .selectFrom('approvals')
         .select('id')
         .where('id', '=', id)
+        .where(inWorkspace)
         .executeTakeFirst();
       return { kind: 'not_pending', exists: found !== undefined };
     },
@@ -207,6 +225,7 @@ export function createApprovalRepository(db: Kysely<Database>): ApprovalReposito
         .updateTable('approvals')
         .set({ status: 'closed' })
         .where('run_id', '=', runId)
+        .where(inWorkspace)
         .where('status', '=', 'pending')
         .executeTakeFirst();
       return Number(res.numUpdatedRows);

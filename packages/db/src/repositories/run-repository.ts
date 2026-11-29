@@ -1,9 +1,10 @@
-import { sql, type Kysely, type Selectable } from 'kysely';
+import { sql, type ExpressionBuilder, type Kysely, type Selectable } from 'kysely';
 import { z } from 'zod';
 import { DomainError, parseDefinition, type Lease, type WorkflowDefinition } from '@relay/engine';
 import { RepositoryError } from '../errors.js';
 import { leaseHeld, requireLease } from './lease-guard.js';
 import type { Database, RunsTable, RunStatusColumn } from '../schema/tables.js';
+import type { WorkspaceScope } from './tenancy.js';
 
 export type RunStatus = RunStatusColumn;
 export type TriggerType = 'manual' | 'webhook';
@@ -234,7 +235,19 @@ function emittedKey(createdAt: string, id: string): RunPageKey {
   return key;
 }
 
-export function createRunRepository(db: Kysely<Database>): RunRepository {
+/**
+ * With a scope, the api's reads and writes see only that workspace's runs, and a run starts
+ * only from that workspace's workflow, in its workspace (REQ-210). The lease-fenced worker writes
+ * go by run id and lease, and the composite keys keep a run's rows in its workspace.
+ */
+export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope): RunRepository {
+  const ws = scope?.workspaceId;
+  const runInWorkspace = (eb: ExpressionBuilder<Database, 'runs'>) =>
+    ws === undefined ? eb.lit(true) : eb('workspace_id', '=', ws);
+  const workflowInWorkspace = (eb: ExpressionBuilder<Database, 'workflows'>) =>
+    ws === undefined ? eb.lit(true) : eb('workspace_id', '=', ws);
+  const jobInWorkspace = (eb: ExpressionBuilder<Database, 'jobs'>) =>
+    ws === undefined ? eb.lit(true) : eb('workspace_id', '=', ws);
   return {
     async createQueued(run) {
       const snapshot = JSON.stringify(run.snapshot);
@@ -250,6 +263,7 @@ export function createRunRepository(db: Kysely<Database>): RunRepository {
           'current_node_id',
           'trace_id',
           'trace_parent',
+          'workspace_id',
         ])
         .expression((eb) =>
           eb
@@ -264,8 +278,10 @@ export function createRunRepository(db: Kysely<Database>): RunRepository {
               sql<string>`${run.snapshot.entry}`.as('current_node_id'),
               sql<string>`${run.traceId}`.as('trace_id'),
               sql<string | null>`${run.traceParent}`.as('trace_parent'),
+              'workspace_id',
             ])
             .where('id', '=', run.workflowId)
+            .where(workflowInWorkspace)
             .where('status', '=', 'published')
             .where('definition', '=', sql`${snapshot}::jsonb`),
         )
@@ -276,6 +292,7 @@ export function createRunRepository(db: Kysely<Database>): RunRepository {
         .selectFrom('workflows')
         .select('status')
         .where('id', '=', run.workflowId)
+        .where(workflowInWorkspace)
         .executeTakeFirst();
       return wf?.status === 'published' ? { kind: 'changed' } : { kind: 'not_published' };
     },
@@ -285,6 +302,7 @@ export function createRunRepository(db: Kysely<Database>): RunRepository {
         .selectFrom('runs')
         .select(COLUMNS)
         .where('id', '=', runId)
+        .where(runInWorkspace)
         .executeTakeFirst();
       return row === undefined ? null : toRunState(row);
     },
@@ -331,6 +349,7 @@ export function createRunRepository(db: Kysely<Database>): RunRepository {
         .updateTable('runs')
         .set({ status: 'cancelled', error: JSON.stringify(error), finished_at: sql<Date>`now()` })
         .where('id', '=', runId)
+        .where(runInWorkspace)
         .where('status', 'not in', TERMINAL)
         .executeTakeFirst();
       return Number(res.numUpdatedRows) === 1;
@@ -342,12 +361,14 @@ export function createRunRepository(db: Kysely<Database>): RunRepository {
         .selectFrom('jobs')
         .select('run_id')
         .where('run_id', '=', runId)
+        .where(jobInWorkspace)
         .forUpdate()
         .execute();
       const res = await db
         .updateTable('runs')
         .set({ cancel_requested_at: sql<Date>`coalesce(cancel_requested_at, now())` })
         .where('id', '=', runId)
+        .where(runInWorkspace)
         .where('status', 'not in', TERMINAL)
         .executeTakeFirst();
       if (Number(res.numUpdatedRows) === 1) return 'requested';
@@ -355,6 +376,7 @@ export function createRunRepository(db: Kysely<Database>): RunRepository {
         .selectFrom('runs')
         .select('id')
         .where('id', '=', runId)
+        .where(runInWorkspace)
         .executeTakeFirst();
       return run === undefined ? 'not_found' : 'terminal';
     },
@@ -380,6 +402,7 @@ export function createRunRepository(db: Kysely<Database>): RunRepository {
             'created_key',
           ),
         ])
+        .where(runInWorkspace)
         .orderBy('created_at', 'desc')
         .orderBy('id', 'desc')
         // One extra row says whether another page exists, so the last page's next is null.
