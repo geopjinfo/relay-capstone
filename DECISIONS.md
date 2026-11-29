@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-28 -->
+<!-- doc: vetted 2026-11-29 -->
 # Decisions
 
 Short entries, newest last. Larger choices get an ADR in `docs/adr/` and a one-line entry here. An entry is never edited after it's accepted. Supersede it with a new one.
@@ -1033,6 +1033,12 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** the referee reads a model answer as before (the whole text, or one ```json fence), and when `JSON.parse` fails it also accepts a complete top-level object followed only by whitespace and stray `}` or `]`. Anything else after the object, prose before it, a second object or an unclosed one is still `invalid_json`. That issue now carries the parser's own message (cut to 200 characters), so the repair turn tells the model where its JSON broke.
 - **Why:** in the first E-010 run on `gpt-4.1-mini-2025-04-14`, 6 of the 15 answers were whole, valid workflows with one `}` too many at the end. At temperature 0 the two repairs repeated the same bytes, because the repair message said only "answer with one JSON object". The extra closer adds nothing: the object before it is complete, and every rule still runs on it.
 - **Trade-off:** the compiler is a little more lenient than `JSON.parse`. A model that emits an object and then stray closers gets its object used, not a repair; since the referee checks the whole object either way, nothing unvalidated gets through. A model that keeps answering with broken JSON still fails after the two repairs.
+
+## D-239 Prism-lite keeps calendar-minute rate windows; retention and its own DB role move to v2
+- **Date:** 2026-11-29
+- **Decision:** George's answers to the three questions in the Prism-lite SQL review. Rate limits stay per calendar minute (`prism.rate` keyed by `(key_id, minute)`), so a burst across a minute boundary can admit up to twice the RPM in 60 s. `prism.reservations` and `prism.requests` keep growing for now; their retention delete is part of the v2 retention work, next to Relay's (D-123). Prism-lite keeps sharing Relay's database role in v1; its own role with a connection limit is a v2 hardening step (addons.md section 3).
+- **Why:** Prism-lite is a demo gateway with illustrative prices. A sliding window costs a second statement on every admit to close a 2x edge that no demo hits. With one small row per call in each table, growth only matters for a long-running deploy, which is v2. A separate role limits the damage of a Prism bug, but adds a role, grants and a second connection string to compose for no gain on one laptop.
+- **Trade-off:** until v2, a key can briefly get twice its RPM at a minute boundary, the two tables need a manual delete if a stack runs for weeks, and a Prism-lite bug could touch Relay's tables, since both use the same role.
 
 ## D-260 Hygiene rules stay generic; tool-specific names live in an untracked local file
 - **Date:** 2026-11-28
