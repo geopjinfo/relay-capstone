@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiKey, ApiKeyList, CreatedApiKey, ErrorBody } from '@relay/contract';
+import { pino } from 'pino';
 import { z } from 'zod';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
@@ -8,8 +9,13 @@ const bearer = (key: string) => ({ authorization: `Bearer ${key}` });
 
 describe('/api-keys (production profile)', () => {
   let h: ApiHarness;
+  // Every line the api logs, at every level, so a test can prove a key never reaches one.
+  const logLines: string[] = [];
   beforeAll(async () => {
-    h = await startApi({ env: { RELAY_PROFILE: 'production' } });
+    h = await startApi({
+      env: { RELAY_PROFILE: 'production' },
+      logger: pino({ level: 'trace' }, { write: (line: string) => logLines.push(line) }),
+    });
   });
   afterAll(async () => {
     await h.close();
@@ -48,6 +54,9 @@ describe('/api-keys (production profile)', () => {
     const one = await h.app.inject({ method: 'GET', url: `/api-keys/${made.id}`, headers: AUTH });
     expect(ApiKey.parse(JSON.parse(one.body)).id).toBe(made.id);
     expect(one.body).not.toContain(made.key);
+    // The create, the use and the reads all logged; none of those lines carries the key.
+    expect(logLines.some((l) => l.includes(made.id))).toBe(true);
+    expect(logLines.join('\n')).not.toContain(made.key);
   });
 
   it('REQ-212: revoke ends the key at once, twice is fine, and an unknown id is 404', async () => {
@@ -60,6 +69,11 @@ describe('/api-keys (production profile)', () => {
     expect(first.statusCode).toBe(200);
     expect(ApiKey.parse(JSON.parse(first.body)).revoked_at).not.toBeNull();
     expect((await revoke()).statusCode).toBe(200);
+    // Only the revoke that changed something is logged as one.
+    const revokedLines = logLines.filter(
+      (l) => l.includes('"api key revoked"') && l.includes(made.id),
+    );
+    expect(revokedLines).toHaveLength(1);
     const after = await h.app.inject({ method: 'GET', url: '/runs', headers: bearer(made.key) });
     expect(after.statusCode).toBe(401);
     const missing = await h.app.inject({
@@ -104,13 +118,16 @@ describe('/api-keys (production profile)', () => {
     }
   });
 
-  it('REQ-212: an unknown scope, no scopes, an empty name, an unknown key or a past expiry is a 400', async () => {
+  it('REQ-212: an unknown scope, no scopes, a blank or long name, an unknown key, an offset or too-near expiry, or a long id is a 400', async () => {
     for (const body of [
       { name: 'x', scopes: ['root'] },
       { name: 'x', scopes: [] },
       { name: ' ', scopes: ['runs:read'] },
       { name: 'x', scopes: ['runs:read'], owner: 'me' },
       { name: 'x', scopes: ['runs:read'], expires_at: '2020-01-01T00:00:00Z' },
+      { name: 'x', scopes: ['runs:read'], expires_at: new Date(Date.now() + 30_000).toISOString() },
+      { name: 'x', scopes: ['runs:read'], expires_at: '2099-01-01T00:00:00+02:00' },
+      { name: 'n'.repeat(101), scopes: ['runs:read'] },
     ]) {
       const res = await create(body);
       expect(res.statusCode, JSON.stringify(body)).toBe(400);
@@ -119,6 +136,15 @@ describe('/api-keys (production profile)', () => {
     const future = new Date(Date.now() + 3_600_000).toISOString();
     const ok = await create({ name: 'x', scopes: ['runs:read'], expires_at: future });
     expect(CreatedApiKey.parse(JSON.parse(ok.body)).expires_at).toBe(future);
+    const never = await create({ name: 'n'.repeat(100), scopes: ['runs:read'], expires_at: null });
+    expect(CreatedApiKey.parse(JSON.parse(never.body)).expires_at).toBeNull();
+    const long = await h.app.inject({
+      method: 'GET',
+      url: `/api-keys/key_${'x'.repeat(80)}`,
+      headers: AUTH,
+    });
+    expect(long.statusCode).toBe(400);
+    expect(long.body.length).toBeLessThan(400);
   });
 });
 

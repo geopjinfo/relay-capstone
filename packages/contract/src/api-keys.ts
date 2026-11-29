@@ -32,7 +32,8 @@ export const CreateApiKeyRequest = z.strictObject({
 });
 export type CreateApiKeyRequest = z.infer<typeof CreateApiKeyRequest>;
 
-export const ApiKeyParams = z.strictObject({ keyId: z.string().min(1) });
+// Bounded, so a 404 can't echo an arbitrarily long id back.
+export const ApiKeyParams = z.strictObject({ keyId: z.string().min(1).max(64) });
 export type ApiKeyParams = z.infer<typeof ApiKeyParams>;
 
 /** A key as listed: never the key itself, only its display prefix. */

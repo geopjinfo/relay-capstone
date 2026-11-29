@@ -768,7 +768,7 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - The v2 flag `RELAY_DEMO_TOKEN_DISABLED` (refused under `graded`) turns the demo token away; setting it without `RELAY_API_KEYS` stops the api at startup, and `RELAY_DEMO_TOKEN` is still required. `RELAY_RUN_TOKEN` (REQ-136) is not built yet and is unaffected.
 - Under `RELAY_PROFILE=graded` nothing changes: keys are never read and the v1 hook runs as before.
 - With `RELAY_API_KEYS` on, `POST /api-keys` (`{name, scopes, expires_at?}`) creates a key in the api's workspace and answers 201 with the key's fields and the whole key, once, under `Cache-Control: no-store`. `GET /api-keys` and `GET /api-keys/{keyId}` list and read keys without the key itself. `POST /api-keys/{keyId}/revoke` revokes at once and answers 200 with the key, also when it was already revoked; an unknown id is 404 `not_found` (D-284).
-- An unknown scope, no scopes, a blank name, an unknown body key or an expiry that isn't in the future is 400 `invalid_request`. A repeated scope is stored once.
+- An unknown scope, no scopes, a blank name, an unknown body key an expiry less than a minute ahead (checked on the api's clock, enforced on the database's) or a key id over 64 characters is 400 `invalid_request`. A repeated scope is stored once.
 - No API key can call the `/api-keys` routes, whatever its scopes (403 `forbidden`), so a key can't mint itself more power. Until roles (REQ-213), the demo token manages keys.
 - Under `graded` the `/api-keys` routes are not registered (404), and the committed `openapi.json`, which is the graded document, doesn't list them. The production api's `/docs` does.
 - A database failure during a key lookup answers 503 `database_unavailable`, as on any other route.

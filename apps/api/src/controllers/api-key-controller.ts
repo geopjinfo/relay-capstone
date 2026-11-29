@@ -63,8 +63,8 @@ export function createApiKeyController(service: ApiKeyService): ApiKeyController
     async revoke(id, log) {
       const res = await service.revoke(id);
       if (!res.ok) return toErrorResult(res.error);
-      log.info({ api_key_id: id }, 'api key revoked');
-      return { status: SUCCESS_STATUS.revokeApiKey, body: toWire(res.value) };
+      if (res.value.revoked) log.info({ api_key_id: id }, 'api key revoked');
+      return { status: SUCCESS_STATUS.revokeApiKey, body: toWire(res.value.record) };
     },
   };
 }

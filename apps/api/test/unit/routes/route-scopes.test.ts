@@ -88,7 +88,6 @@ describe('route scopes', () => {
     await api.close();
     expect(api.routes.filter((r) => r.includes('/api-keys'))).toEqual([]);
     expect(res.statusCode).toBe(404);
-    expect(Object.entries(ROUTE_SCOPES).filter(([, s]) => s === NO_KEY).length).toBe(4);
   });
 
   it('REQ-212: a key lookup that loses the database answers 503 database_unavailable', async () => {
@@ -101,6 +100,20 @@ describe('route scopes', () => {
     await api.close();
     expect(res.statusCode).toBe(503);
     expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('database_unavailable');
+  });
+
+  it('REQ-212: no key can call any of the four key management routes', () => {
+    expect(
+      Object.entries(ROUTE_SCOPES)
+        .filter(([, scope]) => scope === NO_KEY)
+        .map(([route]) => route)
+        .sort(),
+    ).toEqual([
+      'GET /api-keys',
+      'GET /api-keys/:keyId',
+      'POST /api-keys',
+      'POST /api-keys/:keyId/revoke',
+    ]);
   });
 
   it('REQ-212: HEAD needs the GET scope and an unknown route has none', () => {

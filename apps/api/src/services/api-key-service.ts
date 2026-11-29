@@ -13,6 +13,12 @@ export interface ApiKeyView extends Omit<ApiKeyRecord, 'scopes'> {
 const isScope = (s: string): s is ApiKeyScope => API_KEY_SCOPES.some((k) => k === s);
 const toView = (r: ApiKeyRecord): ApiKeyView => ({ ...r, scopes: r.scopes.filter(isScope) });
 
+/**
+ * The expiry is checked here on the api's clock but enforced on the database's, so a key must
+ * live at least a minute: clock skew can't hand back a key that is already dead.
+ */
+export const MIN_LIFETIME_MS = 60_000;
+
 export interface ApiKeyRepositories {
   readonly apiKeys: ApiKeyRepository;
 }
@@ -33,8 +39,8 @@ export interface ApiKeyService {
   create(req: NewApiKeyRequest): Promise<Result<CreatedKey>>;
   list(): Promise<Result<readonly ApiKeyView[]>>;
   get(id: string): Promise<Result<ApiKeyView>>;
-  /** Revoking a revoked key is a no-op that answers with the key as it is. */
-  revoke(id: string): Promise<Result<ApiKeyView>>;
+  /** Revoking a revoked key is a no-op that answers with the key as it is (`revoked` false). */
+  revoke(id: string): Promise<Result<{ readonly record: ApiKeyView; readonly revoked: boolean }>>;
 }
 
 /**
@@ -51,9 +57,10 @@ export function createApiKeyService(deps: {
   const notFound = (id: string) => fail('not_found', `API key ${id} not found`);
   return {
     async create(req) {
-      if (req.expiresAt !== null && req.expiresAt.getTime() <= now()) {
-        return fail('invalid_request', 'body.expires_at: must be in the future', [
-          { code: 'invalid_request', path: 'body.expires_at', message: 'must be in the future' },
+      if (req.expiresAt !== null && req.expiresAt.getTime() < now() + MIN_LIFETIME_MS) {
+        const message = 'must be at least a minute in the future';
+        return fail('invalid_request', `body.expires_at: ${message}`, [
+          { code: 'invalid_request', path: 'body.expires_at', message },
         ]);
       }
       const minted = mintApiKey(deps.env);
@@ -82,7 +89,9 @@ export function createApiKeyService(deps: {
         const outcome = await apiKeys.revoke(id);
         if (outcome === 'not_found') return notFound(id);
         const record = await apiKeys.get(id);
-        return record === null ? notFound(id) : ok(toView(record));
+        return record === null
+          ? notFound(id)
+          : ok({ record: toView(record), revoked: outcome === 'revoked' });
       }),
   };
 }

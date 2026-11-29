@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ApiKeyRecord, ApiKeyRepository, NewApiKey, UnitOfWork } from '@relay/db';
 import {
+  MIN_LIFETIME_MS,
   createApiKeyService,
   type ApiKeyRepositories,
 } from '../../../src/services/api-key-service.js';
@@ -63,18 +64,24 @@ describe('api key service', () => {
     expect(stored?.createdByUserId).toBeNull();
   });
 
-  it('REQ-212: an expiry that is not in the future is a 400 naming body.expires_at', async () => {
+  it('REQ-212: an expiry less than a minute ahead is a 400 naming body.expires_at, so skew cannot mint a dead key', async () => {
     const { repo, service } = setup();
-    const res = await service.create({
-      name: 'ci',
-      scopes: ['runs:read'],
-      expiresAt: new Date(NOW),
-    });
-    expect(res).toMatchObject({
-      ok: false,
-      error: { code: 'invalid_request', details: [{ path: 'body.expires_at' }] },
-    });
+    for (const at of [NOW, NOW + MIN_LIFETIME_MS - 1]) {
+      const res = await service.create({
+        name: 'ci',
+        scopes: ['runs:read'],
+        expiresAt: new Date(at),
+      });
+      expect(res).toMatchObject({
+        ok: false,
+        error: { code: 'invalid_request', details: [{ path: 'body.expires_at' }] },
+      });
+    }
     expect(repo.created).toEqual([]);
+    const okAt = new Date(NOW + MIN_LIFETIME_MS);
+    expect((await service.create({ name: 'ci', scopes: ['runs:read'], expiresAt: okAt })).ok).toBe(
+      true,
+    );
   });
 
   it('REQ-212: revoke is idempotent, and an unknown id is not found', async () => {
@@ -84,8 +91,14 @@ describe('api key service', () => {
     const id = made.value.record.id;
     const first = await service.revoke(id);
     const second = await service.revoke(id);
-    expect(first.ok && first.value.revokedAt).toEqual(new Date(NOW));
-    expect(second.ok && second.value.revokedAt).toEqual(new Date(NOW));
+    expect(first.ok && first.value).toMatchObject({
+      revoked: true,
+      record: { revokedAt: new Date(NOW) },
+    });
+    expect(second.ok && second.value).toMatchObject({
+      revoked: false,
+      record: { revokedAt: new Date(NOW) },
+    });
     expect(await service.revoke('key_nope')).toMatchObject({
       ok: false,
       error: { code: 'not_found' },
