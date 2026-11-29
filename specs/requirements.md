@@ -654,6 +654,12 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - The output ends with one pass or fail line per step and the duplication numbers, and the command exits non-zero on any failure. After a failed step the later ones are skipped, not run against a half-started stack.
 - `pnpm ci:local` runs it on every PR after the full suite, with `--skip-suite` since the full suite is a superset of `test:graded`.
 
+### REQ-201 Profile switch and typed flag registry (v2 Must, G0)
+- `RELAY_PROFILE` is `graded` or `production`. Unset, it is `graded`, except with `NODE_ENV=production`, where the api and worker refuse to start naming `RELAY_PROFILE`. Core compose passes `graded`, since the images set `NODE_ENV=production`.
+- Every boolean feature flag is a row in one typed registry with a description, per-profile defaults, the processes that read it and a graded policy. v1 flags (`NL_COMPILER_ENABLED`, `OTEL_ENABLED`) are `settable` and keep their v1 defaults; a v2 flag is `forced_off`, and setting one on under `graded` stops the start with a message naming it.
+- A flag value other than `true` or `false` stops the start, naming the variable and never echoing the value.
+- `GET /ops/flags` behind the Bearer token returns `{profile, flags: [{name, value, source, graded, description}]}`; `/health` and `/ready` carry no profile or flag.
+
 ### REQ-203a The CSP build check catches every quote style (v2 Must, G0)
 - The bundle check for a runtime `createElement('style')` matches double quotes, single quotes and backticks, the form the minifier emits.
 - React DOM's own occurrence, which builds `<style precedence>` resources, is allowed by its context (`data-precedence` just before it); any other occurrence fails with the surrounding text.
