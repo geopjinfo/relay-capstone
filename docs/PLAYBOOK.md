@@ -439,7 +439,7 @@ The `v1.0-graded` gate, adapted from a production readiness review. Every box ne
 - [ ] ASVS Level 1 self-assessment table done ([SAD.md 13.1.7](architecture/SAD.md#1317-security-practices)).
 
 ### Changelog
-Every PR adds a line to `CHANGELOG.md` under `[Unreleased]`, in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) sections (`Added`, `Changed`, `Fixed`, `Removed`, `Security`). Write it for someone reading the release, not the commit log. At tag time, George moves `[Unreleased]` under the new version.
+Every PR that changes `src/` adds a line to `CHANGELOG.md` under `[Unreleased]` (`pnpm docs:check` fails otherwise, REQ-577), and so does any other user-visible change, in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) sections (`Added`, `Changed`, `Fixed`, `Removed`, `Security`). Write it for someone reading the release, not the commit log. At tag time, George moves `[Unreleased]` under the new version.
 
 ## 12. Hygiene: what never gets committed
 

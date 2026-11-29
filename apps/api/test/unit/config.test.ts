@@ -135,4 +135,17 @@ describe('api config', () => {
       errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, OTEL_ENABLED: 'yes' }).message,
     ).not.toContain('yes');
   });
+
+  it('REQ-207: RELAY_EXT_CATALOG on under graded stops the api; production allows it', () => {
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_EXT_CATALOG: 'true' }).variables,
+    ).toEqual(['RELAY_EXT_CATALOG']);
+    const c = loadApiConfig({
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      RELAY_PROFILE: 'production',
+      RELAY_EXT_CATALOG: 'true',
+    });
+    expect(c.flags.find((f) => f.name === 'RELAY_EXT_CATALOG')).toMatchObject({ value: true });
+  });
 });

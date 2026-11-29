@@ -72,13 +72,16 @@ export {
   CompileRequest,
 } from './compile.js';
 export {
+  FLAG_NAMES,
   FLAG_REGISTRY,
+  flagOn,
   FlagsResponse,
   RELAY_PROFILES,
   RelayProfile,
   ResolvedFlag,
   resolveProfile,
   type FlagDefinition,
+  type FlagName,
   type GradedPolicy,
   type ProfileResult,
 } from './flags.js';

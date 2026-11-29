@@ -76,6 +76,7 @@ Every flag is an env var, off by default (PLAYBOOK section 9). Remove a flag onc
 | `NL_COMPILER_ENABLED` | `false` | George | The compiler becomes core, or is cut (D-011) |
 | `AI_PROVIDER=prism` | `mock` | George | Prism-lite cut, or adopted as the default gateway after an EXPERIMENTS.md entry |
 | `OTEL_ENABLED` | `false` | George | Tracing on by default after measuring its cost |
+| `RELAY_EXT_CATALOG` | `false`; refused under `RELAY_PROFILE=graded` | George | On by default in the production profile once the first extension node ships (REQ-207, D-277) |
 | `--profile addons` (compose) | off | George | Never; it's how add-ons stay out of the core stack |
 
 ## Environments
