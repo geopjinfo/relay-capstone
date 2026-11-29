@@ -23,7 +23,7 @@ if [[ $app == api ]]; then
   # Config needs a database URL to parse; /health never touches it.
   name=check-image-$$
   docker run -d --name "$name" --read-only --cap-drop ALL --init \
-    -e DATABASE_URL=postgres://relay:relay@127.0.0.1:1/relay \
+    -e DATABASE_URL=postgres://relay:relay@127.0.0.1:1/relay -e RELAY_PROFILE=graded \
     -e RELAY_DEMO_TOKEN="$(head -c 32 /dev/urandom | base64)" "$image" >/dev/null
   trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
   ok=0

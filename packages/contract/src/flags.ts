@@ -1,0 +1,117 @@
+import { z } from 'zod';
+
+/** `graded` keeps v1 behaviour for the pack's checks; `production` is the hosted shape (REQ-201). */
+export const RELAY_PROFILES = ['graded', 'production'] as const;
+export const RelayProfile = z.enum(RELAY_PROFILES);
+export type RelayProfile = z.infer<typeof RelayProfile>;
+
+/**
+ * How a flag behaves under the graded profile: `settable` flags existed at `v1.0-graded` and keep
+ * their v1 default; `forced_off` flags are v2 behaviour, and setting one on under graded is a
+ * startup error rather than a silent ignore, so a misconfigured stack fails loudly.
+ */
+export const GRADED_POLICIES = ['settable', 'forced_off'] as const;
+export type GradedPolicy = (typeof GRADED_POLICIES)[number];
+
+export interface FlagDefinition {
+  readonly name: string;
+  readonly description: string;
+  readonly graded: GradedPolicy;
+  readonly defaults: Readonly<Record<RelayProfile, boolean>>;
+  /** Which processes read it; /ops/flags shows the api's view. */
+  readonly readBy: readonly ('api' | 'worker')[];
+}
+
+/**
+ * Every boolean feature flag, in one place. A v2 feature adds its row here with `forced_off`,
+ * so it can never be live under `RELAY_PROFILE=graded`.
+ */
+export const FLAG_REGISTRY: readonly FlagDefinition[] = [
+  {
+    name: 'NL_COMPILER_ENABLED',
+    description: 'POST /workflows/compile, the English-to-workflow add-on (REQ-107)',
+    graded: 'settable',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+  },
+  {
+    name: 'OTEL_ENABLED',
+    description: 'OpenTelemetry traces to OTEL_EXPORTER_OTLP_ENDPOINT',
+    graded: 'settable',
+    defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
+  },
+];
+
+export const FLAG_SOURCES = ['default', 'env'] as const;
+
+export const ResolvedFlag = z.strictObject({
+  name: z.string(),
+  value: z.boolean(),
+  source: z.enum(FLAG_SOURCES),
+  graded: z.enum(GRADED_POLICIES),
+  description: z.string(),
+});
+export type ResolvedFlag = z.infer<typeof ResolvedFlag>;
+
+/** `GET /ops/flags`: the profile and every flag's value as this api process resolved it. */
+export const FlagsResponse = z.strictObject({
+  profile: RelayProfile,
+  flags: z.array(ResolvedFlag),
+});
+export type FlagsResponse = z.infer<typeof FlagsResponse>;
+
+export type ProfileResult =
+  | { readonly ok: true; readonly profile: RelayProfile; readonly flags: readonly ResolvedFlag[] }
+  | { readonly ok: false; readonly issues: readonly { path: string; message: string }[] };
+
+type Env = Readonly<Record<string, string | undefined>>;
+
+/**
+ * Resolves the profile and the flags one process reads. Production builds set
+ * NODE_ENV=production, so an unset profile there is refused rather than guessed (REQ-201).
+ */
+export function resolveProfile(
+  env: Env,
+  reader: 'api' | 'worker',
+  registry: readonly FlagDefinition[] = FLAG_REGISTRY,
+): ProfileResult {
+  const issues: { path: string; message: string }[] = [];
+  const raw = env['RELAY_PROFILE'];
+  let profile: RelayProfile = 'graded';
+  if (raw === undefined || raw === '') {
+    if (env['NODE_ENV'] === 'production') {
+      issues.push({
+        path: 'RELAY_PROFILE',
+        message: 'is required when NODE_ENV=production (graded or production)',
+      });
+    }
+  } else {
+    const parsed = RelayProfile.safeParse(raw);
+    if (parsed.success) profile = parsed.data;
+    else issues.push({ path: 'RELAY_PROFILE', message: 'must be graded or production' });
+  }
+
+  const flags: ResolvedFlag[] = [];
+  for (const def of registry) {
+    if (!def.readBy.includes(reader)) continue;
+    const value = env[def.name];
+    if (value !== undefined && value !== 'true' && value !== 'false') {
+      issues.push({ path: def.name, message: 'must be true or false' });
+      continue;
+    }
+    const on = value === undefined ? def.defaults[profile] : value === 'true';
+    if (on && profile === 'graded' && def.graded === 'forced_off') {
+      issues.push({ path: def.name, message: 'can not be on under RELAY_PROFILE=graded' });
+      continue;
+    }
+    flags.push({
+      name: def.name,
+      value: on,
+      source: value === undefined ? 'default' : 'env',
+      graded: def.graded,
+      description: def.description,
+    });
+  }
+  return issues.length > 0 ? { ok: false, issues } : { ok: true, profile, flags };
+}

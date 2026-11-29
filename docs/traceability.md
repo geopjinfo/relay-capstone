@@ -187,6 +187,7 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 | REQ-141 | Publish warns when one approval would cover two sensitive steps | G | Definitions | D-081 | SAD 6 validate; D-261 | packages/engine validate | unit, int | packages/engine/test/unit/validate/validate-definition.test.ts | smoke [3] style publish checks | done |
 | REQ-142 | Console shows the run's definition snapshot | G | Console | Audit CON-02, SAD §5.5 | SAD 5.5 | apps/console pages/run-detail-page | component | apps/console/test/component/run-detail.test.tsx | none | done |
 | REQ-200 | The graded gate is one command | v2 Must | Tooling | v2 G0, D-270 | PLAYBOOK §1 | scripts/gate-graded.sh, scripts/gate-drills.mjs, scripts/ci-local.sh | unit, drill | test/unit/tooling/ci-parity.test.ts | `pnpm gate:graded` live drills | done |
+| REQ-201 | Profile switch and typed flag registry | v2 Must | Platform | v2 G0, D-271 | SAD 13 | packages/contract flags; apps/api config, routes/ops-routes; apps/worker config | unit | packages/contract/test/unit/flags.test.ts, apps/api/test/unit/routes/ops-routes.test.ts, apps/api/test/unit/config.test.ts, apps/worker/test/unit/config.test.ts | none | done |
 
 ## 4. Reverse map: what gets graded or checked, and which REQs it proves
 
