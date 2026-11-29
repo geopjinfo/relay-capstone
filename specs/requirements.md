@@ -710,6 +710,12 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - DEMO.md scene 8 and the verification report describe the add-ons as built.
 - The real-model re-pin is a D-entry (D-276).
 
+### REQ-207 Catalog overlay seam (v2 Must, G0, GR)
+- `pack/data/node_catalog.json` stays byte-identical; a unit test pins its SHA-256.
+- The api and the worker load the pack catalog from `pack/data` as before, so the images' copy of `pack/data` keeps working, and every pack lookup returns the same spec whether the extension is on or off.
+- The extension catalog loads only when `RELAY_EXT_CATALOG` is on. It is a v2 flag, so setting it on under `RELAY_PROFILE=graded` stops both processes at startup; it is off by default under `production`.
+- An extension catalog lists exactly the extension types the engine has an executor for. A pack type name, an unknown type, a duplicate or a missing type is `catalog_invalid` naming the extension catalog, and stops startup (D-277).
+
 ### REQ-205 Close the fired triggers (v2 Must, G0)
 - `pnpm.onlyBuiltDependencies` in the root `package.json` allows install scripts for `esbuild` only, and `pnpm install --frozen-lockfile` still passes.
 - `pnpm ci:local` runs `req:coverage --strict`, so a Must Have with no test fails the gate.

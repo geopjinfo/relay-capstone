@@ -4,6 +4,7 @@ export { DomainError, type DomainErrorCode } from './errors.js';
 export type { ParseIssue } from './parse-issues.js';
 export {
   BRANCHES,
+  EXTENSION_TYPES,
   isNodeType,
   isTriggerType,
   NODE_TYPES,
@@ -11,6 +12,9 @@ export {
   TRIGGER_TYPES,
   type Branch,
   type Catalog,
+  type ExtensionCatalog,
+  type ExtensionTypes,
+  type LoadedCatalogs,
   type NodeSpec,
   type NodeType,
   type ParamSpec,
@@ -18,7 +22,8 @@ export {
   type TriggerSpec,
   type TriggerType,
 } from './catalog/catalog.js';
-export { loadCatalog } from './catalog/load-catalog.js';
+export { EXTENSION_CATALOG_FILE } from './catalog/extension-catalog.js';
+export { loadCatalog, loadCatalogs, loadExtensionCatalog } from './catalog/load-catalog.js';
 export {
   parseDefinition,
   type DefinitionParseResult,

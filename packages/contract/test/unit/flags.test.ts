@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { FLAG_REGISTRY, resolveProfile, type FlagDefinition } from '../../src/flags.js';
+import {
+  FLAG_NAMES,
+  FLAG_REGISTRY,
+  flagOn,
+  resolveProfile,
+  type FlagDefinition,
+} from '../../src/flags.js';
 
 const issuesOf = (
   env: Record<string, string>,
@@ -52,6 +58,14 @@ describe('profile and flag registry', () => {
           graded: 'settable',
           description: 'OpenTelemetry traces to OTEL_EXPORTER_OTLP_ENDPOINT',
         },
+        {
+          name: 'RELAY_EXT_CATALOG',
+          value: false,
+          source: 'default',
+          graded: 'forced_off',
+          description:
+            'Loads the extension node catalog beside the pack catalog, never merged into it (REQ-207)',
+        },
       ],
     });
     // Each process sees only the flags it reads.
@@ -59,6 +73,7 @@ describe('profile and flag registry', () => {
     expect(api.ok && api.flags.map((f) => [f.name, f.value, f.source])).toEqual([
       ['NL_COMPILER_ENABLED', false, 'default'],
       ['OTEL_ENABLED', false, 'default'],
+      ['RELAY_EXT_CATALOG', false, 'default'],
     ]);
     expect(issuesOf({ OTEL_ENABLED: 'yes' })).toEqual([
       { path: 'OTEL_ENABLED', message: 'must be true or false' },
@@ -91,5 +106,31 @@ describe('profile and flag registry', () => {
     });
     const graded = resolveProfile({}, 'api', registry);
     expect(graded.ok && graded.flags.find((f) => f.name === 'RELAY_TEST_V2')?.value).toBe(false);
+  });
+
+  it('REQ-207: RELAY_EXT_CATALOG is a v2 flag both processes read, off by default in every profile', () => {
+    expect(FLAG_REGISTRY.find((f) => f.name === 'RELAY_EXT_CATALOG')).toMatchObject({
+      graded: 'forced_off',
+      defaults: { graded: false, production: false },
+      readBy: ['api', 'worker'],
+    });
+    for (const reader of ['api', 'worker'] as const) {
+      expect(resolveProfile({ RELAY_EXT_CATALOG: 'true' }, reader)).toEqual({
+        ok: false,
+        issues: [
+          { path: 'RELAY_EXT_CATALOG', message: 'can not be on under RELAY_PROFILE=graded' },
+        ],
+      });
+      const prod = resolveProfile(
+        { RELAY_PROFILE: 'production', RELAY_EXT_CATALOG: 'true' },
+        reader,
+      );
+      expect(prod.ok && flagOn(prod.flags, 'RELAY_EXT_CATALOG')).toBe(true);
+      const off = resolveProfile({ RELAY_PROFILE: 'production' }, reader);
+      expect(off.ok && flagOn(off.flags, 'RELAY_EXT_CATALOG')).toBe(false);
+    }
+    expect(flagOn([], 'RELAY_EXT_CATALOG')).toBe(false);
+    // flagOn's name type is FLAG_NAMES, so it has to list the registry exactly.
+    expect(FLAG_REGISTRY.map((f) => f.name)).toEqual([...FLAG_NAMES]);
   });
 });
