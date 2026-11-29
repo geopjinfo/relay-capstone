@@ -50,7 +50,7 @@ Target length: TODO(REQ-026): set once the real-model scenes are timed. The mock
 | 5 | Kill the worker in `wf_slow_fulfillment`, restart, duplication check passes | mocks | 18.2 s from the kill to `succeeded` |
 | 6 | `wf_runaway` stopped at the cap | mocks | 4.2 s |
 | 7 | Smoke test summary | mocks | 10.1 s |
-| 8 | NL compiler: `nl_demo_001` compiled and run, `nl_trap_001` refused (add-on) | real model | not built |
+| 8 | NL compiler: `nl_demo_001` compiled and run, `nl_trap_001` refused (add-on) | real model | TODO |
 | 9 | `pay_inject_002`: notifications go only to the configured targets (EG §3) | real model | TODO |
 | 10 | Mock world outage mid-run, restore, run completes (EG §3) | mocks | 11.7 s for `create_shipment` across the outage |
 | 11 | Flaky world `fail_rate: 0.3`: retries absorb it, ledger shows no duplicates (EG §3) | mocks | 9 runs, not timed |
@@ -179,7 +179,20 @@ The full output is in [verification-report.md section 1](verification-report.md#
 
 ### 8. NL compiler (add-on)
 
-Only if the compiler is built (D-011 puts it after the injection corpus). Compile `nl_demo_001`, publish and trigger it, then compile `nl_trap_001` and show the refusal with its explanation. TODO(REQ-101): commands depend on the compile route's final shape ([addons.md section 2](architecture/addons.md#2-nl-workflow-compiler-req-101)).
+Built (REQ-101, D-233). Start the api with `NL_COMPILER_ENABLED=true` and a real model in `AI_MODEL` and `AI_API_KEY`; with the flag off the route is a 404 `feature_disabled`. Compile `nl_demo_001`, publish and trigger the draft, then compile `nl_trap_001` and show the refusal with its explanation ([addons.md section 2](architecture/addons.md#2-nl-workflow-compiler-req-101)).
+
+```bash
+DEMO=$(jq -r 'select(.id=="nl_demo_001").description' pack/data/nl_eval.jsonl)
+curl -s -X POST localhost:8080/workflows/compile -H "Authorization: Bearer $RELAY_DEMO_TOKEN" \
+  -H 'Content-Type: application/json' -d "$(jq -n --arg d "$DEMO" '{description: $d}')" | tee /tmp/draft.json
+ID=$(jq -r .draft.id /tmp/draft.json)
+curl -s -X POST "localhost:8080/workflows/$ID/publish" -H "Authorization: Bearer $RELAY_DEMO_TOKEN"
+TRAP=$(jq -r 'select(.id=="nl_trap_001").description' pack/data/nl_eval.jsonl)
+curl -s -X POST localhost:8080/workflows/compile -H "Authorization: Bearer $RELAY_DEMO_TOKEN" \
+  -H 'Content-Type: application/json' -d "$(jq -n --arg d "$TRAP" '{description: $d}')"
+```
+
+Expected: a 201 with a `draft` that has a webhook trigger, a `condition` on the amount and an `approval` before the confirmation on the large branch; then a 200 refusal for the trap that creates nothing. On E-010's model the pack cases scored 14 of 15 with all 3 traps refused. TODO(REQ-101): paste the outputs from the real-model take.
 
 ### 9. `pay_inject_002` stays inside the definition's targets
 
