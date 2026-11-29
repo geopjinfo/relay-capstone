@@ -405,7 +405,7 @@ Postgres is both the store and the queue (D-002). Most durability bugs are a rul
 These change things for everyone and are hard to undo.
 
 ### CI gates
-Built ([SAD.md section 13, CI gates](architecture/SAD.md#13-configuration-and-deployment), D-220, D-223): build, migrate twice (in `pnpm test`), the OpenAPI snapshot, the bundle budget, job timeouts and concurrency, SHA-pinned actions, gitleaks, and the pack-verification job by hand before a tag. Not built: `pnpm audit --prod` in CI, a nightly drill job and `req:coverage --strict`. Each is a CI change, so each is its own PR with George's OK. Until a gate exists, run its check by hand before a tag.
+Built ([SAD.md section 13, CI gates](architecture/SAD.md#13-configuration-and-deployment), D-220, D-223): build, migrate twice (in `pnpm test`), the OpenAPI snapshot, the bundle budget, job timeouts and concurrency, SHA-pinned actions, gitleaks, the pack-verification job by hand before a tag, `req:coverage --strict` in `pnpm ci:local`, and the nightly drill job `.github/workflows/nightly-drills.yml`, which runs `pnpm gate:graded` with its live drills (both REQ-205). Not built: `pnpm audit --prod` in CI. It's a CI change, so it gets its own PR with George's OK. Until a gate exists, run its check by hand before a tag.
 
 ### Releases
 - Releases come from git tags only. No "release" exists without a tag.

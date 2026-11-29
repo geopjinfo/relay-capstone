@@ -217,12 +217,16 @@ FROM pg_stat_user_tables WHERE relname IN ('jobs', 'steps', 'runs');
 
 ## Backup and restore
 
-The dump is the only backup (SAD section 7, Data governance). Keep dumps outside the repo checkout and outside the volume.
+The dump is the only backup (SAD section 7, Data governance). `pnpm db:backup [dir]` and `pnpm db:restore <file> --yes` run the steps below (REQ-205). The backup goes to `backups/` by default, which is gitignored, with the directory at mode 0700 and each dump at 0600; the script checks the dump with `pg_restore --list` before it keeps it. The restore refuses to run without `--yes`, because step 2 drops the current database. Keep copies outside the repo checkout and outside the volume.
 
-1. Dump: `docker compose exec -T postgres pg_dump -U relay -Fc relay > <backup dir>/relay-$(date -u +%Y%m%dT%H%M%SZ).dump`.
+1. Dump: `pnpm db:backup`, or by hand `docker compose exec -T postgres pg_dump -U relay -Fc relay > <backup dir>/relay-$(date -u +%Y%m%dT%H%M%SZ).dump`.
 2. Start Postgres alone on a fresh volume: `docker compose down -v`, then `docker compose up -d --wait postgres`. Only Postgres, because the `migrate` service would create the tables first and the restore would then conflict.
 3. Restore with no `--clean`, since a fresh database has nothing to drop: `docker compose exec -T postgres pg_restore -U relay --no-owner -d relay < <backup dir>/relay-<timestamp>.dump`. Restoring over a database that still has tables needs `--clean --if-exists`.
 4. Start the rest: `docker compose up -d --wait`. `migrate` finds the migrations applied and the seeds present, and changes nothing.
 5. `curl -X POST localhost:9210/admin/reset`, then `pnpm verify:smoke`.
+
+`pnpm db:restore <file> --yes` runs steps 2 to 4 (with `--exit-on-error`, so a bad dump stops it) and prints step 5.
+
+Drill with the scripts on 2026-11-29: a 21 KB dump of 3 runs and 12 steps took 1.3 s; `db:restore` refused without `--yes`, and with it the same counts came back and the smoke test passed (28 passed) 39.7 s after the restore started.
 
 Drill on 2026-11-27: a 32 KB dump of 20 runs, 66 steps and 3 approvals took 0.4 s. The same counts came back after the restore, and from `down -v` to a green smoke test (28 passed) took 23.5 s.

@@ -63,6 +63,7 @@ Single source for stack, commands, paths and owners. Other docs link here instea
 | Duplication check | `pnpm verify:dup` (`python3 pack/scripts/duplication_check.py --url http://localhost:9210`) | yes, after a drill |
 | Mock world, mock LLM | `pnpm mock:world`, `pnpm mock:llm` | yes |
 | Migrate, seed a host database | `pnpm db:migrate`, `pnpm db:seed` | yes |
+| Back up, restore the compose database | `pnpm db:backup [dir]`, `pnpm db:restore <file> --yes` | yes |
 | Backup and restore | `pg_dump` and `pg_restore` through `docker compose exec` ([RUNBOOK.md](docs/RUNBOOK.md#backup-and-restore)) | yes, by hand |
 | Load test | `pnpm load --scenario <1-4>` (SAD section 2 scenarios against a running stack) | yes, with the stack up |
 | Purge | `pnpm db:purge` (SAD 13.1.5) | deferred |

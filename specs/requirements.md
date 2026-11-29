@@ -709,3 +709,11 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - No doc names a `pnpm` script or a file under `scripts/` as if it exists when it doesn't.
 - DEMO.md scene 8 and the verification report describe the add-ons as built.
 - The real-model re-pin is a D-entry (D-276).
+
+### REQ-205 Close the fired triggers (v2 Must, G0)
+- `pnpm.onlyBuiltDependencies` in the root `package.json` allows install scripts for `esbuild` only, and `pnpm install --frozen-lockfile` still passes.
+- `pnpm ci:local` runs `req:coverage --strict`, so a Must Have with no test fails the gate.
+- A nightly GitHub workflow runs `pnpm gate:graded` in full (graded suite, images, stack, smoke, duplication check, kill -9 and two-worker drills) on main, and can be started by hand.
+- `pnpm db:backup [dir]` writes `relay-<UTC>.dump` with `pg_dump -Fc`, checks it with `pg_restore --list`, and keeps it at mode 0600 in a 0700 directory; an empty dump fails and leaves nothing. `backups/` is gitignored.
+- `pnpm db:restore <file> --yes` drops the volume, restores into Postgres alone, then starts the stack; without `--yes`, or with a missing or empty file, it changes nothing.
+- The worker image's healthcheck is already built (REQ-046).
