@@ -359,7 +359,7 @@ Ajv for AI output follows the definition's `output_schema` as written; we never 
 
 ### 7.1 Security in code
 
-Design and threat model: [SAD.md section 11](architecture/SAD.md#11-security) and [13.1.7](architecture/SAD.md#1317-security-practices). In code:
+Design and threat model: [SAD.md section 11](architecture/SAD.md#11-security), [13.1.7](architecture/SAD.md#1317-security-practices) and the STRIDE model in [threat-model.md](architecture/threat-model.md). In code:
 
 - Compare secrets only with the shared helper (`src/lib/secret-compare.ts`: sha256 both sides, `crypto.timingSafeEqual`). No `===` on a token or a webhook secret anywhere.
 - Ids and secrets come from `node:crypto` (`randomUUID`, `randomBytes`), never `Math.random`.

@@ -55,6 +55,7 @@ specs/requirements.md
 docs/adr/[0-9][0-9][0-9][0-9]-*.md
 docs/architecture/SAD.md
 docs/architecture/addons.md
+docs/architecture/threat-model.md
 docs/CODING_STANDARDS.md
 docs/PLAYBOOK.md
 docs/RUNBOOK.md

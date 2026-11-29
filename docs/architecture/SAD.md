@@ -1160,7 +1160,7 @@ One gap we don't control, in the provided mock world: it checks its key cache be
 - **Body limits.** Fastify's default body limit (1 MiB) stays unless we decide otherwise.
 - **Response headers.** `nosniff` and `no-referrer` on every response, and a strict CSP on `/console/`, set in one `onSend` hook. The table and the checks are in 5.9.
 - **Rate limits (not built).** `POST /hooks/{id}` is the one route reachable with only a per-workflow secret, so it's the first candidate for a per-IP limit with `@fastify/rate-limit` (needs George's OK). Whether other routes get one is open in section 17. A rejected request gets 429 in the contract error shape.
-- **Threat model.** The OWASP API Top 10 mapping and the dependency policy are in 13.1.7.
+- **Threat model.** The STRIDE model (assets, trust boundaries, threats per boundary, abuse cases and residual risk) is [threat-model.md](threat-model.md) (REQ-208). The OWASP API Top 10 mapping and the dependency policy are in 13.1.7.
 
 ## 12. Observability
 
