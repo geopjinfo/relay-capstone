@@ -138,13 +138,16 @@ describe('/api-keys (production profile)', () => {
     expect(CreatedApiKey.parse(JSON.parse(ok.body)).expires_at).toBe(future);
     const never = await create({ name: 'n'.repeat(100), scopes: ['runs:read'], expires_at: null });
     expect(CreatedApiKey.parse(JSON.parse(never.body)).expires_at).toBeNull();
-    const long = await h.app.inject({
-      method: 'GET',
-      url: `/api-keys/key_${'x'.repeat(80)}`,
-      headers: AUTH,
-    });
-    expect(long.statusCode).toBe(400);
-    expect(long.body.length).toBeLessThan(400);
+    // Over the schema's 64 (80) and over the router's 100 (120): both a short 400 (REQ-024).
+    for (const n of [80, 120]) {
+      const long = await h.app.inject({
+        method: 'GET',
+        url: `/api-keys/key_${'x'.repeat(n)}`,
+        headers: AUTH,
+      });
+      expect(long.statusCode, String(n)).toBe(400);
+      expect(long.body.length).toBeLessThan(400);
+    }
   });
 });
 

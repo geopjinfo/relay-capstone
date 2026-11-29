@@ -139,6 +139,7 @@ Placed here because the M1 milestone includes the two-worker test, before the v1
 
 ### REQ-024 Error shape (M, AC §7)
 - Every rejection returns `{"error": {"message", "code"}}` with the status mapping in AC §7.
+- A URL the router rejects before routing (malformed encoding, or a path parameter over 100 characters) is a 400 `invalid_request` that doesn't echo the path (D-286).
 
 ### REQ-025 Platform auth (M, AC)
 - Platform routes need `Authorization: Bearer <demo-token>`, otherwise 401. Webhooks use only the secret.
