@@ -41,14 +41,34 @@ build() {
   docker build -q "${args[@]}" . >/dev/null
 }
 
+# Quiet when it works; a failure prints compose's own error.
+teardown() {
+  local out
+  if out=$(docker compose down -v 2>&1); then return 0; fi
+  echo "gate: docker compose down -v failed: $out" >&2
+  return 1
+}
+# Safety net for an early exit (set -e, a signal): the stack still goes, and a failed teardown
+# turns a would-be success into exit 1, since a stack left up is not a clean gate.
+torn_down=0
+on_exit() {
+  local rc=$?
+  if (( ! torn_down )) && ! teardown; then rc=1; fi
+  rm -f "$summary"
+  exit "$rc"
+}
+trap on_exit EXIT
+
 if (( ! skip_suite )); then step "test:graded" pnpm run --silent test:graded; fi
-# Always from a fresh volume, as a grader would start.
-docker compose down -v >/dev/null 2>&1 || true
-trap 'docker compose down -v >/dev/null 2>&1 || true; rm -f "$summary"' EXIT
+# Always from a fresh volume, as a grader would start; on a stale volume the gate proves nothing.
+step "fresh volume" teardown
 build_images() { build api && build worker; }
 step "build images" build_images
 step "stack, smoke and duplication check" bash scripts/verify-stack.sh --no-build
 step "live drills" node scripts/gate-drills.mjs
+# Never skipped: whatever failed, the stack and its volume go, and a failure here fails the gate.
+torn_down=1
+if teardown; then results+=("pass  drop the stack"); else results+=("FAIL  drop the stack"); failed=1; fi
 
 echo
 echo "gate:graded results"
