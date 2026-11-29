@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-28 -->
+<!-- doc: vetted 2026-11-29 -->
 # Relay engineering playbook
 
 How we work in this repo day to day: how a change goes from idea to `main`, what gets reviewed and by whom, how we test, and the rules that keep the engine durable. If a rule here isn't obvious, it has a one-line reason next to it. If you think a rule is wrong, propose a D-entry instead of quietly ignoring it.
@@ -57,11 +57,12 @@ Cut order if scope must shrink, first cut first: the MCP server (D-043), then Pr
 | `pnpm req:coverage` | Lists Must Have REQs that no test names (all of them, for now) |
 | `pnpm test:coverage` | The full suite with v8 coverage over all product `src`; fails under 91% lines, 90% statements, 92% functions or 88% branches (D-264). CI and `pnpm ci:local` run it in place of `pnpm test` |
 | `pnpm coverage:engine` | Engine unit tests with v8 coverage; fails under 96% lines, 95% statements, 98% functions or 92% branches on `packages/engine/src` (D-083, D-264). `pnpm ci:local` runs it |
+| `pnpm gate:graded` | The graded gate (REQ-200, D-270): `pnpm test:graded`, image build, core compose on a fresh volume with the smoke test and duplication check, then a live kill -9 during `pack_delay` and two workers over 20 runs, each with its duplication count. `pnpm ci:local` runs it with `--skip-suite`. Set `RELAY_BUILD_CA_FILE` behind a TLS proxy and `RELAY_NODE_IMAGE` to pull the pinned node base from a mirror |
 | `pnpm verify:pack` | Checks the provided pack is intact |
 | `pnpm verify:smoke`, `pnpm verify:dup` | Provided smoke test and duplication check. No, until the api and worker run |
 | `pnpm mock:world`, `pnpm mock:llm` | Start the mock world (9210) and mock LLM (9001) without compose |
 
-The test gate for a change is `pnpm ci:local`, plus reading your diff.
+The test gate for a change is `pnpm ci:local`, which ends with `pnpm gate:graded`, plus reading your diff.
 
 ## 2. Task lifecycle
 

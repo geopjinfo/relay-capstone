@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The merge gate while the repo has no remote (D-041). Runs the steps of ci.yml's
-# check job on a clean checkout of HEAD, the coverage floors (D-083, D-264) included, through
-# the same package.json script. ci.yml's gitleaks job isn't run here.
+# The merge gate (D-041). Runs the steps of ci.yml's check job on a clean checkout of HEAD, the
+# coverage floors (D-083, D-264) included, through the same package.json script, then the graded
+# gate (REQ-200), which needs Docker. ci.yml's gitleaks job isn't run here.
 # Usage: scripts/ci-local.sh [base-branch]   (default base: main)
 set -euo pipefail
 repo=$(git rev-parse --show-toplevel)
@@ -47,6 +47,10 @@ for s in lint typecheck build test:coverage; do
 done
 
 run "req:coverage" pnpm run --silent req:coverage
+# The graded gate on every PR (REQ-200): core compose, smoke, live kill -9 and two workers. The
+# suite above is a superset of test:graded, so it isn't run twice. Local only, not in ci.yml (D-270).
+export RELAY_DEMO_TOKEN=${RELAY_DEMO_TOKEN:-$(openssl rand -base64 32)}
+run "gate:graded --skip-suite" bash scripts/gate-graded.sh --skip-suite
 # The engine coverage floor (D-083, D-264); the include path is relative to the engine project root.
 if has_script "coverage:engine"; then run "coverage:engine" pnpm run --silent coverage:engine; fi
 run "hygiene-check --all" bash scripts/hygiene-check.sh --all
