@@ -68,7 +68,7 @@ export interface Catalog {
 
 /**
  * The node and trigger types outside the pack that the engine has an executor for. An extension
- * catalog must list exactly these. Empty until REQ-284 adds the first (REQ-207).
+ * catalog must list exactly these. Empty until the first extension node is built (REQ-207).
  */
 export interface ExtensionTypes {
   readonly nodes: readonly string[];

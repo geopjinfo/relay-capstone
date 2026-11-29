@@ -434,7 +434,7 @@ All of this lives in `packages/engine`, except where a row says otherwise.
 
 | Module | Does |
 |---|---|
-| `catalog` | Turns the parsed `pack/data/node_catalog.json`, which each app's `main.ts` reads once at startup and passes in, into typed lookups: params, required flags, enums, `side_effect`, `requires_approval`. Not stored in a table. The overlay seam (REQ-207, [D-277](../../DECISIONS.md)): `loadCatalogs` always loads the pack catalog, and with `RELAY_EXT_CATALOG` on also loads the extension catalog (`extension-catalog.ts`, the same file shape) beside it, never merged. An extension type must have an executor (`EXTENSION_TYPES`) and can't reuse a pack type name, so the pack lookups and the pack file are unchanged in every profile. The extension catalog is empty until REQ-284 adds `wait_event` |
+| `catalog` | Turns the parsed `pack/data/node_catalog.json`, which each app's `main.ts` reads once at startup and passes in, into typed lookups: params, required flags, enums, `side_effect`, `requires_approval`. Not stored in a table. The overlay seam (REQ-207, [D-277](../../DECISIONS.md)): `loadCatalogs` always loads the pack catalog, and with `RELAY_EXT_CATALOG` on also loads the extension catalog (`extension-catalog.ts`, the same file shape) beside it, never merged. An extension type must have an executor (`EXTENSION_TYPES`) and can't reuse a pack node or trigger name, so the pack lookups and the pack file are unchanged in every profile. The extension catalog is empty until the v2 plan's first extension node (`wait_event`) is built |
 | `definition` | Zod parse of the seed shape: `id`, `name`, `trigger`, `entry`, `limits`, `nodes[]` |
 | `validate` | Publish validation (D-005): unknown type, missing required param, bad enum value, dangling `next`/`on_true`/`on_false`, dangling `entry`, each with its own `error.code`. Cycles accepted. A path from `entry` to a `requires_approval` node with no `approval` on it is a warning in the response, not an error. Triggers: `trigger.type` must be a catalog trigger; `webhook` needs `secret`. `manual` and `webhook` are fully supported. `schedule` is accepted (D-053) at publish with its `cron` checked as five fields, but it never fires, because schedule triggers are Good To Have and not built. That's documented as a limitation, and it's what lets NL eval cases `nl_002` and `nl_012` produce publishable drafts. Reused by the NL compiler as its referee |
 | `state-machine` | Allowed run and step transitions (section 8) as a table. Tests check it and the README diagram is generated from it; at run time the repositories' guarded updates enforce the transitions (13.1.2, D-263) |
@@ -1267,9 +1267,9 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `MAX_RECLAIMS` | int, at least 1 | 10 (D-082) | no | worker | default |
 | `ENGINE_MAX_STEPS_CEILING` | int, above 50 (the largest seed cap) | 1000 (D-082) | no | worker | default |
 | `OTEL_ENABLED` | boolean | `false` | no | api, worker | `false`; `true` with `--profile addons` |
-| `RELAY_EXT_CATALOG` | boolean, a v2 (`forced_off`) flag: on under `graded` is a startup error | `false` | no | api, worker | unset |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | url | `http://localhost:4318` | no | api, worker | `http://jaeger:4318` |
 | `OTEL_TRACES_SAMPLER` | not in the Zod schema; the OpenTelemetry SDK reads it | `parentbased_always_on` ([D-122](../../DECISIONS.md)) | no | api, worker (SDK) | default |
+| `RELAY_EXT_CATALOG` | boolean, a v2 (`forced_off`) flag: on under `graded` is a startup error | `false` | no | api, worker | unset |
 
 Not in the schema:
 

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { FLAG_REGISTRY, flagOn, resolveProfile, type FlagDefinition } from '../../src/flags.js';
+import {
+  FLAG_NAMES,
+  FLAG_REGISTRY,
+  flagOn,
+  resolveProfile,
+  type FlagDefinition,
+} from '../../src/flags.js';
 
 const issuesOf = (
   env: Record<string, string>,
@@ -124,5 +130,7 @@ describe('profile and flag registry', () => {
       expect(off.ok && flagOn(off.flags, 'RELAY_EXT_CATALOG')).toBe(false);
     }
     expect(flagOn([], 'RELAY_EXT_CATALOG')).toBe(false);
+    // flagOn's name type is FLAG_NAMES, so it has to list the registry exactly.
+    expect(FLAG_REGISTRY.map((f) => f.name)).toEqual([...FLAG_NAMES]);
   });
 });

@@ -72,6 +72,7 @@ export {
   CompileRequest,
 } from './compile.js';
 export {
+  FLAG_NAMES,
   FLAG_REGISTRY,
   flagOn,
   FlagsResponse,
@@ -80,6 +81,7 @@ export {
   ResolvedFlag,
   resolveProfile,
   type FlagDefinition,
+  type FlagName,
   type GradedPolicy,
   type ProfileResult,
 } from './flags.js';

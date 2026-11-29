@@ -14,6 +14,7 @@ export const GRADED_POLICIES = ['settable', 'forced_off'] as const;
 export type GradedPolicy = (typeof GRADED_POLICIES)[number];
 
 export interface FlagDefinition {
+  /** A string, so tests can add rows; FlagName lists the registry's own (checked by a test). */
   readonly name: string;
   readonly description: string;
   readonly graded: GradedPolicy;
@@ -51,8 +52,12 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   },
 ];
 
+/** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
+export const FLAG_NAMES = ['NL_COMPILER_ENABLED', 'OTEL_ENABLED', 'RELAY_EXT_CATALOG'] as const;
+export type FlagName = (typeof FLAG_NAMES)[number];
+
 /** One resolved flag's value; a name the process doesn't read is off. */
-export function flagOn(flags: readonly ResolvedFlag[], name: string): boolean {
+export function flagOn(flags: readonly ResolvedFlag[], name: FlagName): boolean {
   return flags.some((f) => f.name === name && f.value);
 }
 

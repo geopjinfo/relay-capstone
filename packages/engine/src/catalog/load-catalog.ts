@@ -141,8 +141,8 @@ function lookup<K extends string, V>(specs: ReadonlyMap<K, V>, kind: string): (t
  * Throws `catalog_invalid` on anything the engine can't run, so a bad file stops startup.
  */
 export function loadCatalog(raw: unknown): Catalog {
-  const file = parseFile('node catalog', raw);
   const source = 'node catalog';
+  const file = parseFile(source, raw);
   checkTypeSet(
     source,
     'node',
@@ -188,11 +188,12 @@ export function loadExtensionCatalog(
 ): ExtensionCatalog {
   const source = 'extension catalog';
   const file = parseFile(source, raw);
-  for (const n of file.nodes) {
-    if (isNodeType(n.type)) throw invalid(source, `${n.type} is a pack node type`);
-  }
-  for (const t of file.triggers) {
-    if (isTriggerType(t.type)) throw invalid(source, `${t.type} is a pack trigger type`);
+  // Across kinds too, so a later merged view can't confuse an extension node with a pack trigger.
+  const packName = (t: string): string | null =>
+    isNodeType(t) ? 'node' : isTriggerType(t) ? 'trigger' : null;
+  for (const t of [...file.nodes, ...file.triggers].map((e) => e.type)) {
+    const kind = packName(t);
+    if (kind !== null) throw invalid(source, `${t} is a pack ${kind} type`);
   }
   const nodeSet = new Set(types.nodes);
   const triggerSet = new Set(types.triggers);
@@ -228,9 +229,16 @@ export function loadExtensionCatalog(
  */
 export function loadCatalogs(
   packRaw: unknown,
-  opts: { readonly extension: boolean },
+  opts: {
+    readonly extension: boolean;
+    /** Tests pass their own; the apps use the shipped one. Never read when `extension` is off. */
+    readonly extensionFile?: unknown;
+    readonly extensionTypes?: ExtensionTypes;
+  },
 ): LoadedCatalogs {
   const pack = loadCatalog(packRaw);
-  const extension = opts.extension ? loadExtensionCatalog(EXTENSION_CATALOG_FILE) : null;
+  const extension = opts.extension
+    ? loadExtensionCatalog(opts.extensionFile ?? EXTENSION_CATALOG_FILE, opts.extensionTypes)
+    : null;
   return Object.freeze({ pack, extension });
 }
