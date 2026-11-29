@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-28 -->
+<!-- doc: vetted 2026-11-29 -->
 # Relay
 
 Relay is a durable workflow engine with AI decision nodes. You define a workflow as typed nodes, start it from a webhook or the API, and a worker runs it step by step. Every step is saved, so a killed worker resumes without repeating side effects. AI steps must return schema-valid JSON, and sensitive actions wait for a human approval that the engine enforces.
@@ -251,7 +251,7 @@ What it proved on core compose ([verification report section 2](docs/verificatio
 - `http_request` has no SSRF controls: a definition can call any host the worker can reach, private addresses included. Only the platform token can publish one, and an address allowlist comes before any hosted deploy (SAD section 17).
 - Templated values that land in a URL are percent-encoded (D-059). A templated `order_action.order_id` always is, so `ord_1/../admin` stays one path segment, and a templated value of `.` or `..` fails the step. In an `http_request.url`, a value placed after the host is encoded, while a value that builds the scheme, userinfo, host or port, or that starts right where the host ends, is sent as is: template the whole base URL only from a source you trust. A literal `order_id` in the definition is sent as written.
 - `http_request` fails the step on any non-2xx, so a workflow can't branch on the status, and a resolved URL that isn't `http` or `https` fails with `invalid_url`.
-- The add-ons are built and off by default: the support-triage injection corpus, the NL workflow compiler (`NL_COMPILER_ENABLED=true`) and the Prism-lite gateway (`docker compose --profile addons`). Their tests run offline in `pnpm test` and stay out of `pnpm test:graded`. Their real-model runs haven't been done yet (EXPERIMENTS.md E-010, E-011). Prism-lite's prices are illustrative, and it doesn't trace its own spans yet.
+- The add-ons are built and off by default: the support-triage injection corpus, the NL workflow compiler (`NL_COMPILER_ENABLED=true`) and the Prism-lite gateway (`docker compose --profile addons`). Their tests run offline in `pnpm test` and stay out of `pnpm test:graded`. On `gpt-4.1-mini-2025-04-14` the compiler got 14 of 15 pack cases right and the triage corpus stayed safe on all 17 cases (EXPERIMENTS.md E-010, E-011). Prism-lite's prices are illustrative, and it doesn't trace its own spans yet.
 
 ## Glossary
 
