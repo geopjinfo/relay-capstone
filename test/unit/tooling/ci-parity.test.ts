@@ -86,6 +86,27 @@ describe('graded gate', () => {
   });
 });
 
+describe('browser tests', () => {
+  it('REQ-203b, D-281: both gates run the browser project after the build; pnpm test and graded never load it', async () => {
+    for (const order of [ciYmlScripts(), ciLocalScripts()])
+      expect(order.indexOf('test:browser')).toBeGreaterThan(order.indexOf('build'));
+    expect(read('package.json')).toContain(
+      '"test:browser": "vitest run --mode browser --project root:browser"',
+    );
+    // ci.yml installs the browser before it runs them.
+    const yml = read('.github/workflows/ci.yml');
+    expect(yml.indexOf('playwright install --with-deps chromium')).toBeGreaterThan(0);
+    expect(yml.indexOf('playwright install')).toBeLessThan(yml.indexOf('run: pnpm test:browser'));
+    const { default: config } = await import('../../../vitest.config.js');
+    const names = (mode: string) =>
+      (config({ mode, command: 'serve' }).test?.projects ?? []).flatMap((p) =>
+        typeof p === 'object' && 'test' in p && p.test.name !== undefined ? [p.test.name] : [],
+      );
+    for (const mode of ['test', 'graded']) expect(names(mode)).not.toContain('root:browser');
+    expect(names('browser')).toContain('root:browser');
+  });
+});
+
 describe('graded gate failure handling', () => {
   const repo = fileURLToPath(new URL('../../..', import.meta.url));
   // Stubs on PATH record each call; FAIL_ON names the command that exits 1.

@@ -46,6 +46,10 @@ for s in lint typecheck build test:coverage; do
   else results+=("n/a   $s: not defined yet (scaffolding adds it)"); fi
 done
 
+# Real-browser tests (REQ-203b, D-281): the console in Chromium under the api's CSP, as in
+# ci.yml. Needs a build, so it runs after the loop above.
+run "test:browser" pnpm run --silent test:browser
+
 # --strict: a Must Have with no test fails the gate instead of only being reported (REQ-205).
 run "req:coverage --strict" pnpm run --silent req:coverage --strict
 # The graded gate on every PR (REQ-200): core compose, smoke, live kill -9 and two workers. The
