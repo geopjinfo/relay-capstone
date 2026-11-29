@@ -1,4 +1,4 @@
-import { ErrorBody, LoginRequest, NoBody, SessionView } from '@relay/contract';
+import { AuthMethods, ErrorBody, LoginRequest, NoBody, SessionView } from '@relay/contract';
 import type { RelayFastify, RouteRegistrar } from '../app.js';
 import type { AuthController } from '../controllers/auth-controller.js';
 import type { OidcController } from '../controllers/oidc-controller.js';
@@ -20,8 +20,8 @@ const MAX_CALLBACK_QUERY = 4_096;
  * has no session yet and a logout must clear a cookie whose session has already ended. Every
  * POST needs the CSRF header (REQ-217), login included, so a cross-site page can't sign a
  * browser into an account of the attacker's choosing. The OIDC routes are GETs a browser
- * follows: their CSRF defence is the flow cookie's state (D-289). `/auth/session` and
- * `/auth/logout` exist when either way of signing in is on, `/auth/login` with
+ * follows: their CSRF defence is the flow cookie's state (D-289). `/auth/methods`,
+ * `/auth/session` and `/auth/logout` exist when either way of signing in is on, `/auth/login` with
  * `RELAY_LOCAL_LOGIN`, and `/auth/oidc/*` with `RELAY_OIDC_LOGIN`.
  */
 export function authRoutes(
@@ -89,6 +89,11 @@ function registerAuth(app: RelayFastify, controller: AuthController, local: bool
         ),
     );
   }
+  app.get(
+    '/auth/methods',
+    { schema: { tags: ['auth'], response: { 200: AuthMethods, ...always } } },
+    async (_req, reply) => sendResult(reply, controller.methods()),
+  );
   app.get(
     '/auth/session',
     { schema: { tags: ['auth'], response: { 200: SessionView, ...always } } },

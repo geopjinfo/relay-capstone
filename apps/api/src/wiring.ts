@@ -200,6 +200,7 @@ export function wireApi(w: Wiring): ApiDeps {
                 hasher: w.passwords ?? createArgon2Hasher(),
                 lifetimes,
               }),
+              { local: localOn, oidc: oidcOn },
             ),
             {
               local: localOn,

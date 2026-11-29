@@ -39,3 +39,16 @@ export const SessionView = z.strictObject({
   idle_timeout_seconds: z.number().int().positive(),
 });
 export type SessionView = z.infer<typeof SessionView>;
+
+/** `GET /auth/methods` (REQ-211): which ways of signing in this api offers, for the console. */
+export const AuthMethods = z.strictObject({
+  local: z.boolean(),
+  oidc: z.boolean(),
+});
+export type AuthMethods = z.infer<typeof AuthMethods>;
+
+/**
+ * Why an OIDC sign-in sent the browser back to the console's sign-in page, as its `error`
+ * parameter (REQ-211). The console shows one line for each.
+ */
+export type SignInError = 'sso_unavailable' | 'sso_failed' | 'no_account';

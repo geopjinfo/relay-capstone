@@ -1,7 +1,11 @@
 import { useSyncExternalStore } from 'react';
 
-/** The five console routes (SAD 5.3). The token prompt isn't one: it shows whenever no token is held. */
+/**
+ * The console routes (SAD 5.3). The token prompt isn't one: it shows whenever no token is held.
+ * `sign_in` is where an OIDC sign-in returns, with its `error` (REQ-211).
+ */
 export type Route =
+  | { name: 'sign_in'; error: string | null }
   | { name: 'workflows' }
   | { name: 'workflow'; workflowId: string }
   | { name: 'runs'; workflowId: string | null }
@@ -42,6 +46,11 @@ export function parseHash(hash: string): Route {
     }
     case 'approvals':
       return id === undefined ? { name: 'approvals' } : notFound;
+    case 'sign-in': {
+      if (id !== undefined) return notFound;
+      const error = new URLSearchParams(query).get('error');
+      return { name: 'sign_in', error: error === '' ? null : error };
+    }
     case undefined:
     default:
       return notFound;
@@ -63,6 +72,10 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
       return `#/runs/${encodeURIComponent(route.runId)}`;
     case 'approvals':
       return '#/approvals';
+    case 'sign_in':
+      return route.error === null
+        ? '#/sign-in'
+        : `#/sign-in?${new URLSearchParams({ error: route.error }).toString()}`;
   }
 }
 

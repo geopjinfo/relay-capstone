@@ -1,0 +1,128 @@
+import type { AuthMethods, LoginRequest, SessionView, SignInError } from '@relay/contract';
+import { useId, useState, type JSX, type SyntheticEvent } from 'react';
+import { useApi } from '../api/api-context.js';
+import { ApiError } from '../api/api-fetch.js';
+
+/** The OIDC start route; a full navigation, since the provider's page is not ours. */
+export const OIDC_START_PATH = '/auth/oidc/start';
+
+const PROVIDER_ERRORS: Record<SignInError, string> = {
+  sso_unavailable: "The sign-in provider didn't answer. Try again in a minute.",
+  sso_failed: "Signing in through your provider didn't finish. Start again.",
+  no_account: 'That account has no access to Relay. Ask an administrator to add you.',
+};
+
+function providerError(code: string | null): string | null {
+  if (code === null) return null;
+  for (const [known, message] of Object.entries(PROVIDER_ERRORS)) {
+    if (known === code) return message;
+  }
+  return "Signing in didn't finish. Start again.";
+}
+
+/**
+ * Console sign-in (REQ-211): email, password and the authenticator code when local login is on,
+ * a provider button when OIDC is. Plain labelled fields, so paste and password managers work
+ * (WCAG 3.3.8, REQ-084); the code field asks for the one-time code autofill.
+ */
+export function SignInPage(props: {
+  methods: AuthMethods;
+  ended: boolean;
+  error: string | null;
+  onSignedIn: (session: SessionView) => void;
+  onUseToken: () => void;
+}): JSX.Element {
+  const { client } = useApi();
+  const ids = { email: useId(), password: useId(), code: useId() };
+  const [form, setForm] = useState({ email: '', password: '', code: '' });
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const notice = props.ended ? 'Your session ended. Sign in again.' : providerError(props.error);
+
+  const submit = (event: SyntheticEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setFailure(null);
+    const body: LoginRequest = {
+      email: form.email.trim(),
+      password: form.password,
+      code: form.code.trim(),
+    };
+    client
+      .request<SessionView>('/auth/login', { method: 'POST', body, cookieOnly: true })
+      .then((res) => {
+        props.onSignedIn(res.body);
+      })
+      .catch((err: unknown) => {
+        setFailure(err instanceof ApiError ? err.message : "Couldn't sign in. Try again.");
+        // A code is good once; the next attempt needs the next one.
+        setForm((f) => ({ ...f, code: '' }));
+        setBusy(false);
+      });
+  };
+
+  const field = (name: keyof typeof form) => ({
+    value: form[name],
+    onChange: (e: { target: { value: string } }) => {
+      setForm((f) => ({ ...f, [name]: e.target.value }));
+    },
+  });
+
+  return (
+    <main>
+      <h1>Sign in to Relay</h1>
+      {notice !== null && <p role="alert">{notice}</p>}
+      {props.methods.oidc && (
+        <p>
+          <a className="button" href={OIDC_START_PATH}>
+            Sign in with SSO
+          </a>
+        </p>
+      )}
+      {props.methods.local && (
+        <form onSubmit={submit} aria-label="Sign in with email">
+          {failure !== null && <p role="alert">{failure}</p>}
+          <label htmlFor={ids.email}>Email</label>
+          <input
+            id={ids.email}
+            name="email"
+            type="email"
+            autoComplete="username"
+            required
+            {...field('email')}
+          />
+          <label htmlFor={ids.password}>Password</label>
+          <input
+            id={ids.password}
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            required
+            {...field('password')}
+          />
+          <label htmlFor={ids.code}>Authenticator code</label>
+          <input
+            id={ids.code}
+            name="code"
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            pattern="[0-9]{6}"
+            maxLength={6}
+            required
+            {...field('code')}
+          />
+          <button type="submit" disabled={busy}>
+            {busy ? 'Signing in...' : 'Sign in'}
+          </button>
+        </form>
+      )}
+      <p>
+        <button type="button" className="link" onClick={props.onUseToken}>
+          Use an API token instead
+        </button>
+      </p>
+    </main>
+  );
+}

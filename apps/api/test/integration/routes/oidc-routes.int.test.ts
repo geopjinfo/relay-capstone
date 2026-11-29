@@ -89,7 +89,7 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
 
   function expectRefused(res: Awaited<ReturnType<typeof callback>>, error: string): void {
     expect(res.statusCode).toBe(302);
-    expect(res.headers.location).toBe(`/sign-in?error=${error}`);
+    expect(res.headers.location).toBe(`/console/#/sign-in?error=${error}`);
     expect(setCookies(res.headers['set-cookie'])).toEqual([FLOW_CLEARED]);
   }
 
@@ -116,6 +116,9 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
     expect(url.href).not.toContain(pairOf(flow).split('.')[2]);
     // Local login is off, so its route isn't there; the session routes are.
     expect((await h.app.inject({ method: 'POST', url: '/auth/login' })).statusCode).toBe(404);
+    const methods = await h.app.inject({ method: 'GET', url: '/auth/methods' });
+    expect(methods.statusCode).toBe(200);
+    expect(JSON.parse(methods.body)).toEqual({ local: false, oidc: true });
   });
 
   it('REQ-211: an operator-created user signs in, linked once by verified email, then found by the link alone', async () => {
@@ -127,7 +130,7 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
       name: 'Sso One',
     });
     expect(res.statusCode).toBe(302);
-    expect(res.headers.location).toBe('/');
+    expect(res.headers.location).toBe('/console/');
     expect(res.headers['cache-control']).toBe('no-store');
     const [session, cleared] = setCookies(res.headers['set-cookie']);
     expect(session).toMatch(
@@ -156,7 +159,7 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
       email: 'moved@example.net',
       email_verified: false,
     });
-    expect(again.headers.location).toBe('/');
+    expect(again.headers.location).toBe('/console/');
     const joined = logLines.join('\n');
     expect(joined).not.toContain(u.email);
     expect(joined).not.toContain('moved@example.net');
@@ -198,7 +201,7 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
     // A code is good once: the first callback signs in, its replay is refused.
     const ok = await start();
     const good = idp.authorize(ok.location, account);
-    expect((await callback(good, ok.flow)).headers.location).toBe('/');
+    expect((await callback(good, ok.flow)).headers.location).toBe('/console/');
     expectRefused(await callback(good, ok.flow), 'sso_failed');
     // The code and state never reach a log line.
     const code = new URLSearchParams(good).get('code') ?? '';
@@ -231,7 +234,7 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
     // Linked to one account at this provider, so a second account with the same email can't attach.
     expect(
       (await signIn({ sub: 'first', email: u.email, email_verified: true })).headers.location,
-    ).toBe('/');
+    ).toBe('/console/');
     expectRefused(
       await signIn({ sub: 'second', email: u.email, email_verified: true }),
       'no_account',
@@ -278,7 +281,7 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
       .insertInto('user_identities')
       .values({ issuer: idp.issuer, subject: 'local', user_id: local.value.userId })
       .execute();
-    expect((await signIn({ sub: 'local' })).headers.location).toBe('/');
+    expect((await signIn({ sub: 'local' })).headers.location).toBe('/console/');
   });
 
   it('REQ-211: a callback query over 4 KiB is refused without a token call', async () => {
@@ -306,7 +309,7 @@ describe('OIDC sign-in with the provider down', () => {
     expect((await h.app.inject({ method: 'GET', url: '/health' })).statusCode).toBe(200);
     const down = await h.app.inject({ method: 'GET', url: '/auth/oidc/start' });
     expect(down.statusCode).toBe(302);
-    expect(down.headers.location).toBe('/sign-in?error=sso_unavailable');
+    expect(down.headers.location).toBe('/console/#/sign-in?error=sso_unavailable');
     idp.setDown(false);
     const up = await h.app.inject({ method: 'GET', url: '/auth/oidc/start' });
     expect(String(up.headers.location)).toMatch(new RegExp(`^${idp.issuer}/authorize\\?`));
@@ -322,7 +325,7 @@ describe('OIDC sign-in with the provider down', () => {
         headers: { cookie: flow },
       });
       idp.setDown(false);
-      expect(res.headers.location, only).toBe('/sign-in?error=sso_unavailable');
+      expect(res.headers.location, only).toBe('/console/#/sign-in?error=sso_unavailable');
     }
   });
 });
