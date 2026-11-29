@@ -152,7 +152,7 @@ export function createApiKeyRepository(
     async touch(id, debounceSeconds) {
       // Any workspace, like the lookup; the function applies the same debounce in SQL.
       const res = await sql<{ touched: boolean }>`
-        SELECT relay_api_key_touch(${id}, ${debounceSeconds}::integer) AS touched`.execute(db);
+        SELECT relay_api_key_touch(${id}, ${debounceSeconds}::double precision) AS touched`.execute(db);
       return res.rows[0]?.touched === true;
     },
   };

@@ -61,12 +61,13 @@ CREATE POLICY api_keys_api_workspace ON api_keys AS RESTRICTIVE FOR ALL TO relay
 
 -- The two key calls that run before the api knows the caller's workspace: the key decides it.
 -- Each is owned by the migrating owner and does exactly one thing, so RLS stays on for every
--- other api query on api_keys. search_path is pinned, as a SECURITY DEFINER function needs.
+-- other api query on api_keys. search_path is pinned with pg_temp last, so a caller's temporary
+-- table can't stand in for api_keys, as a SECURITY DEFINER function needs.
 DO $$
 BEGIN
   EXECUTE format($f$
     CREATE FUNCTION relay_api_key_lookup(p_secret_sha256 bytea) RETURNS SETOF api_keys
-      LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, %I
+      LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
     AS $body$
       SELECT * FROM api_keys
       WHERE secret_sha256 = p_secret_sha256
@@ -75,8 +76,8 @@ BEGIN
     $body$
   $f$, current_schema());
   EXECUTE format($f$
-    CREATE FUNCTION relay_api_key_touch(p_id text, p_debounce_seconds integer) RETURNS boolean
-      LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, %I
+    CREATE FUNCTION relay_api_key_touch(p_id text, p_debounce_seconds double precision) RETURNS boolean
+      LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
     AS $body$
       WITH touched AS (
         UPDATE api_keys SET last_used_at = now()
@@ -91,6 +92,6 @@ BEGIN
 END
 $$;
 REVOKE ALL ON FUNCTION relay_api_key_lookup(bytea) FROM PUBLIC;
-REVOKE ALL ON FUNCTION relay_api_key_touch(text, integer) FROM PUBLIC;
+REVOKE ALL ON FUNCTION relay_api_key_touch(text, double precision) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION relay_api_key_lookup(bytea) TO relay_api;
-GRANT EXECUTE ON FUNCTION relay_api_key_touch(text, integer) TO relay_api;
+GRANT EXECUTE ON FUNCTION relay_api_key_touch(text, double precision) TO relay_api;
