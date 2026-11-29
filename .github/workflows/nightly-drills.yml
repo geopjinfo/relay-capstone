@@ -11,9 +11,10 @@ on:
 permissions:
   contents: read
 
+# A newer run supersedes one still going, as in ci.yml (REQ-089).
 concurrency:
   group: nightly-drills
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   gate:
