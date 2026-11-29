@@ -1,8 +1,8 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { API_KEY_SCOPES, type ApiKeyEnv, type ApiKeyScope } from '@relay/contract';
+import { API_KEY_SCOPES, type ApiKeyScope } from '@relay/contract';
 import { errorBody } from '../controllers/http-result.js';
 import { ERROR_STATUS } from '../controllers/error-map.js';
-import { looksLikeApiKey, parseApiKey } from '../lib/api-key.js';
+import { looksLikeApiKey, parseApiKey, type ApiKeyVerifier } from '../lib/api-key.js';
 import { secretEquals } from '../lib/secret-compare.js';
 import { ANY_KEY, scopeFor } from './route-scopes.js';
 
@@ -17,19 +17,6 @@ export type Actor =
       readonly workspaceId: string;
       readonly scopes: readonly ApiKeyScope[];
     };
-
-/** What the hook needs from the key store; wiring.ts builds it over the api_keys table. */
-export interface ApiKeyVerifier {
-  readonly env: ApiKeyEnv;
-  /** The workspace every request runs in until REQ-213 resolves it per request (D-282). */
-  readonly servedWorkspaceId: string;
-  /** The usable key with this hash: not revoked, not expired. */
-  find(
-    secretSha256: Buffer,
-  ): Promise<{ id: string; workspaceId: string; scopes: readonly string[] } | null>;
-  /** Records a use; debounced and fire-and-forget, so it never fails or slows a request. */
-  touch(keyId: string): void;
-}
 
 export interface PlatformAuthOptions {
   /** `RELAY_DEMO_TOKEN`, or null when `RELAY_DEMO_TOKEN_DISABLED` is on. */
@@ -86,8 +73,11 @@ export function createPlatformAuth(
 
     // From here the caller is a real key holder, so the answer may say what is missing.
     const scopes = key.scopes.filter(isKnownScope);
-    // Every later line for this request, the access log included, names the key (never the secret).
+    // Every later line for this request names the key, never the secret. Fastify writes the
+    // access log through reply.log, which exists before this hook runs, so both are rebound.
     req.log = req.log.child({ api_key_id: key.id });
+    reply.log = reply.log.child({ api_key_id: key.id });
+    // Stamped before the scope check: the key was presented, even if this route refuses it.
     keys.touch(key.id);
     if (key.workspaceId !== keys.servedWorkspaceId) {
       return forbidden(reply, "This API key's workspace is not served by this api yet");

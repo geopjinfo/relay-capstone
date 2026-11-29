@@ -1,7 +1,7 @@
 import type { ApiKeyEnv } from '@relay/contract';
 import type { ApiKeyRepository } from '@relay/db';
+import type { ApiKeyVerifier } from '../lib/api-key.js';
 import type { Logger } from '../observability/logger.js';
-import type { ApiKeyVerifier } from '../routes/auth-prehandler.js';
 
 /** `last_used_at` moves at most once a minute per key (REQ-212), so a busy key isn't a hot row. */
 export const TOUCH_DEBOUNCE_SECONDS = 60;

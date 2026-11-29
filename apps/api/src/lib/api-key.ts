@@ -7,12 +7,13 @@ import type { ApiKeyEnv } from '@relay/contract';
  *
  * - `env` is `live` or `test`, so a leaked key says where it works and secret scanners can tell
  *   the two apart.
- * - `body` is 30 base62 characters from the CSPRNG, about 178 bits.
+ * - `body` is 30 base62 characters from the CSPRNG, about 178 bits. The first 8 are the stored
+ *   display prefix, so the part never stored is 22 characters, about 131 bits.
  * - `check` is the CRC-32 of everything before it, as 6 base62 characters. It lets the api turn
  *   away a typo or a random string without a database read; it is not a security boundary.
  *
  * Only the SHA-256 of the whole key and its first 17 characters (the display prefix) are stored.
- * A fast hash is enough: the key has 178 bits of entropy, so there's nothing to brute force, and a
+ * A fast hash is enough: the unstored part alone has about 131 bits of entropy, so there's nothing to brute force, and a
  * slow KDF on every request would cost latency for no gain.
  */
 const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
@@ -82,3 +83,16 @@ export function parseApiKey(value: string, env: ApiKeyEnv): Buffer | null {
 /** `live` for NODE_ENV=production, `test` for everything else. */
 export const apiKeyEnvFor = (nodeEnv: string): ApiKeyEnv =>
   nodeEnv === 'production' ? 'live' : 'test';
+
+/** What the platform hook needs from the key store; built by the api key auth service over the api_keys table. */
+export interface ApiKeyVerifier {
+  readonly env: ApiKeyEnv;
+  /** The workspace every request runs in until REQ-213 resolves it per request (D-282). */
+  readonly servedWorkspaceId: string;
+  /** The usable key with this hash: not revoked, not expired. */
+  find(
+    secretSha256: Buffer,
+  ): Promise<{ id: string; workspaceId: string; scopes: readonly string[] } | null>;
+  /** Records a use; debounced and fire-and-forget, so it never fails or slows a request. */
+  touch(keyId: string): void;
+}

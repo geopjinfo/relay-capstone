@@ -28,7 +28,8 @@ import type { Logger } from './observability/logger.js';
 import type { ApiMetrics } from './observability/metrics.js';
 import { REQUEST_ID_HEADER, requestIdFor } from './observability/request-id.js';
 import { abortRequestSpan, endRequestSpan, startRequestSpan } from './observability/tracing.js';
-import { createPlatformAuth, type ApiKeyVerifier } from './routes/auth-prehandler.js';
+import { createPlatformAuth } from './routes/auth-prehandler.js';
+import type { ApiKeyVerifier } from './lib/api-key.js';
 import type { ServiceFailure } from './services/result.js';
 
 export type RelayFastify = FastifyInstance<

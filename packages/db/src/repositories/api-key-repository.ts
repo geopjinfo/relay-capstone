@@ -89,7 +89,8 @@ export function createApiKeyRepository(
           name: key.name,
           prefix: key.prefix,
           secret_sha256: key.secretSha256,
-          scopes: [...key.scopes],
+          // A repeated scope adds nothing, so it is stored once.
+          scopes: [...new Set(key.scopes)],
           created_by_user_id: key.createdByUserId,
           expires_at: key.expiresAt,
         })

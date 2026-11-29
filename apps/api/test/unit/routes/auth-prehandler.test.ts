@@ -1,10 +1,12 @@
 import { pino } from 'pino';
+import { z } from 'zod';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ErrorBody, type ApiKeyEnv } from '@relay/contract';
 import { buildApi, type RelayFastify, type RouteRegistrar } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { mintApiKey } from '../../../src/lib/api-key.js';
-import { actorOf, type ApiKeyVerifier } from '../../../src/routes/auth-prehandler.js';
+import { actorOf } from '../../../src/routes/auth-prehandler.js';
+import type { ApiKeyVerifier } from '../../../src/lib/api-key.js';
 
 const TOKEN = 't'.repeat(43);
 const BASE = {
@@ -57,9 +59,13 @@ afterEach(async () => {
   app = undefined;
 });
 
-function build(env: Record<string, string>, apiKeys?: ApiKeyVerifier): RelayFastify {
+function build(
+  env: Record<string, string>,
+  apiKeys?: ApiKeyVerifier,
+  logger = pino({ level: 'silent' }),
+): RelayFastify {
   app = buildApi(loadApiConfig({ ...BASE, ...env }), {
-    logger: pino({ level: 'silent' }),
+    logger,
     platformRoutes: [routes],
     publicRoutes: [],
     ...(apiKeys === undefined ? {} : { apiKeys }),
@@ -183,6 +189,24 @@ describe('platform auth', () => {
     expect(demo.body).toBe(V1_401);
     const res = await api.inject({ method: 'GET', url: '/runs', headers: bearer(key) });
     expect(res.statusCode).toBe(200);
+  });
+
+  it('REQ-212: the access log line names the key id and never the key', async () => {
+    const { key, verifier } = withKey(['runs:read']);
+    const lines: Record<string, unknown>[] = [];
+    const logger = pino(
+      { level: 'info' },
+      {
+        write: (line: string) => {
+          lines.push(z.record(z.string(), z.unknown()).parse(JSON.parse(line)));
+        },
+      },
+    );
+    const api = build({ RELAY_PROFILE: 'production' }, verifier, logger);
+    await api.inject({ method: 'GET', url: '/runs', headers: bearer(key) });
+    const done = lines.find((l) => l['msg'] === 'request completed');
+    expect(done).toMatchObject({ api_key_id: 'key_00000001' });
+    expect(JSON.stringify(lines)).not.toContain(key);
   });
 
   it('REQ-212: keys on without a key store is a build error, not an open door', () => {

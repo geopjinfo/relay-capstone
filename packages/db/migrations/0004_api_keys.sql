@@ -7,8 +7,9 @@ CREATE TABLE api_keys (
   id                  text PRIMARY KEY CHECK (id ~ '^key_'),
   workspace_id        text NOT NULL REFERENCES workspaces (id),
   name                text NOT NULL CHECK (length(name) BETWEEN 1 AND 100),
-  -- `rly_<env>_` plus the first 8 characters of the random part.
-  prefix              text NOT NULL,
+  -- `rly_<env>_` plus the first 8 characters of the random part. The shape check means a whole
+  -- key passed here by mistake is refused instead of stored in clear.
+  prefix              text NOT NULL CHECK (prefix ~ '^rly_(live|test)_[0-9A-Za-z]{8}$'),
   secret_sha256       bytea NOT NULL CHECK (length(secret_sha256) = 32),
   scopes              text[] NOT NULL CHECK (
     cardinality(scopes) >= 1

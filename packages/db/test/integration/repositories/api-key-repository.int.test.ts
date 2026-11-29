@@ -43,7 +43,7 @@ afterAll(async () => {
 });
 
 function newKey(overrides: Partial<NewApiKey> = {}): NewApiKey & { secret: string } {
-  const secret = `rly_test_${randomBytes(18).toString('base64url')}`;
+  const secret = `rly_test_${randomBytes(18).toString('hex')}`;
   return {
     id: `key_${String(++seq).padStart(8, '0')}`,
     name: 'ci',
@@ -61,7 +61,7 @@ const sha = (secret: string): Buffer => createHash('sha256').update(secret).dige
 
 describe('api key repository', () => {
   it('REQ-212: stores the hash and prefix, never the secret, in the scope workspace', async () => {
-    const k = newKey({ scopes: ['runs:read', 'runs:write'] });
+    const k = newKey({ scopes: ['runs:read', 'runs:write', 'runs:read'] });
     const made = await keys.create(k);
     expect(made).toMatchObject({
       id: k.id,
@@ -121,14 +121,14 @@ describe('api key repository', () => {
     expect(await keys.touch(k.id, 60)).toBe(true);
   });
 
-  it('REQ-212: the table refuses an unknown scope, an empty scope list, a short hash and a reused secret', async () => {
+  it('REQ-212: the table refuses an unknown scope, an empty scope list, a short hash, a reused secret and a whole key as prefix', async () => {
     const k = newKey();
     await keys.create(k);
-    const insert = (scopes: string[], hash: Buffer, id: string) =>
+    const insert = (scopes: string[], hash: Buffer, id: string, prefix = 'rly_test_abcd1234') =>
       db.pool.query(
         `INSERT INTO api_keys (id, workspace_id, name, prefix, secret_sha256, scopes)
-         VALUES ($1, 'ws_default', 'x', 'rly_test_x', $2, $3)`,
-        [id, hash, scopes],
+         VALUES ($1, 'ws_default', 'x', $4, $2, $3)`,
+        [id, hash, scopes, prefix],
       );
     await expect(insert(['root'], sha('a'), 'key_bad1')).rejects.toMatchObject({
       constraint: 'api_keys_scopes_check',
@@ -142,5 +142,9 @@ describe('api key repository', () => {
     await expect(insert(['runs:read'], k.secretSha256, 'key_bad4')).rejects.toMatchObject({
       constraint: 'api_keys_secret_key',
     });
+    // A whole key in the prefix column would be the secret in clear.
+    await expect(
+      insert(['runs:read'], sha('c'), 'key_bad5', `rly_test_${'a'.repeat(36)}`),
+    ).rejects.toMatchObject({ constraint: 'api_keys_prefix_check' });
   });
 });
