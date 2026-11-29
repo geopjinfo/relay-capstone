@@ -12,7 +12,8 @@ import {
 } from './support/in-process-stack.js';
 
 // The approval -> refund example with the api and the worker each logged in as its own role
-// (REQ-218): a privilege either one is missing fails a step the run needs.
+// (REQ-218): a privilege either one is missing fails a step the run needs. The api's role sees
+// only the workspace its transaction sets (REQ-219), so an api path that forgot to set it fails too.
 const WORKFLOW: unknown = JSON.parse(
   readFileSync(new URL('../../examples/refund-approval/workflow.json', import.meta.url), 'utf8'),
 );
@@ -97,7 +98,7 @@ afterAll(async () => {
 }, STACK_STOP_MS + 20_000);
 
 describe('api and worker as separate database roles', { timeout: 90_000 }, () => {
-  it('REQ-218: an approved refund runs to the end with the api and worker each on its own role', async () => {
+  it('REQ-218, REQ-219: an approved refund runs to the end with the api and worker each on its own role', async () => {
     const { runId, approvalId } = await parkedRun('ord_2002');
     expect((await api('POST', `/approvals/${approvalId}/approve`)).status).toBe(200);
     const done = await waitForRun(runId, 'succeeded');
@@ -111,7 +112,7 @@ describe('api and worker as separate database roles', { timeout: 90_000 }, () =>
     );
   });
 
-  it('REQ-218: reject and cancel, the api-side ends of a run, work on the api role', async () => {
+  it('REQ-218, REQ-219: reject and cancel, the api-side ends of a run, work on the api role', async () => {
     const rejected = await parkedRun('ord_2003');
     const res = await api('POST', `/approvals/${rejected.approvalId}/reject`);
     expect(res.status).toBe(200);

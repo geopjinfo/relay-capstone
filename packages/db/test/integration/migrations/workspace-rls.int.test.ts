@@ -1,0 +1,339 @@
+import { createHash, randomBytes } from 'node:crypto';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  createApiKeyRepository,
+  createDb,
+  createPool,
+  createRepositories,
+  createUnitOfWork,
+  DEFAULT_ORG_ID,
+  DEFAULT_SCOPE,
+  pendingApprovalCount,
+  WORKSPACE_SETTING,
+} from '@relay/db';
+import { insertQueuedRun, insertWorkflow, newRunId } from '../../../../../test/harness/builders.js';
+import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
+
+// REQ-219: the api's database role is held to the workspace its transaction names, whatever
+// the query says. These tests connect as a real LOGIN member of relay_api, as a deployment does.
+
+const suffix = randomBytes(4).toString('hex');
+const API_LOGIN = `relay_api_rls_${suffix}`;
+const PASSWORD = randomBytes(12).toString('hex');
+const TENANT_TABLES = ['workflows', 'runs', 'steps', 'approvals', 'jobs', 'projects', 'api_keys'];
+
+let db: TestDatabase;
+let apiPool: pg.Pool;
+let homeRun: string;
+let otherRun: string;
+let otherWf: string;
+let freeWf: string;
+let definition: unknown;
+let keyId: string;
+const keyHash = createHash('sha256')
+  .update(`rly_test_${randomBytes(16).toString('hex')}`)
+  .digest();
+
+function urlAs(login: string): string {
+  const u = new URL(db.url);
+  u.username = login;
+  u.password = PASSWORD;
+  return u.toString();
+}
+
+async function gate(runId: string, approvalId: string, workspace: string): Promise<void> {
+  await db.pool.query(
+    `INSERT INTO steps (run_id, step_seq, node_id, node_type, status, workspace_id)
+     VALUES ($1, 1, 'gate', 'approval', 'waiting', $2)`,
+    [runId, workspace],
+  );
+  await db.pool.query(
+    `INSERT INTO approvals (id, run_id, node_id, step_seq, message, workspace_id)
+     VALUES ($1, $2, 'gate', 1, 'm', $3)`,
+    [approvalId, runId, workspace],
+  );
+}
+
+/** A refusal by the api's restrictive workspace policy, not by a missing grant (also 42501). */
+async function expectRlsDenied(attempt: Promise<unknown>): Promise<void> {
+  const err: unknown = await attempt.then(
+    () => null,
+    (e: unknown) => e,
+  );
+  expect(err).toMatchObject({ code: '42501' });
+  expect(err instanceof Error ? err.message : '').toMatch(
+    /row-level security policy "\w+_api_workspace"/,
+  );
+}
+
+/** Runs `fn` as the api login in a transaction that is always rolled back. */
+async function asApi<T>(
+  workspace: string | null,
+  fn: (c: pg.PoolClient) => Promise<T>,
+): Promise<T> {
+  const client = await apiPool.connect();
+  try {
+    await client.query('BEGIN');
+    if (workspace !== null) {
+      await client.query('SELECT set_config($1, $2, true)', [WORKSPACE_SETTING, workspace]);
+    }
+    return await fn(client);
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+}
+
+async function count(c: pg.PoolClient, table: string): Promise<number> {
+  const res = await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${table}`);
+  return res.rows[0]?.n ?? -1;
+}
+
+beforeAll(async () => {
+  db = await createTestDatabase();
+  await db.pool.query(`CREATE ROLE ${API_LOGIN} LOGIN PASSWORD '${PASSWORD}' IN ROLE relay_api`);
+  apiPool = new pg.Pool({ connectionString: urlAs(API_LOGIN), max: 2 });
+  apiPool.on('error', () => undefined);
+  await db.pool.query(
+    `INSERT INTO workspaces (id, org_id, name) VALUES ('ws_other', $1, 'Other')`,
+    [DEFAULT_ORG_ID],
+  );
+  await db.pool.query(
+    `INSERT INTO projects (id, workspace_id, name) VALUES ('prj_home', 'ws_default', 'Home'),
+       ('prj_other', 'ws_other', 'Other')`,
+  );
+  const homeWf = await insertWorkflow(db.pool);
+  homeRun = await insertQueuedRun(db.pool, { workflowId: homeWf });
+  await gate(homeRun, 'apr_home', 'ws_default');
+  otherWf = await insertWorkflow(db.pool);
+  await db.pool.query(`UPDATE workflows SET workspace_id = 'ws_other' WHERE id = $1`, [otherWf]);
+  otherRun = newRunId();
+  await db.pool.query(
+    `INSERT INTO runs (id, workflow_id, definition_snapshot, trigger_type, workspace_id)
+     SELECT $1, id, definition, 'manual', workspace_id FROM workflows WHERE id = $2`,
+    [otherRun, otherWf],
+  );
+  await db.pool.query(
+    `INSERT INTO jobs (run_id, state, workspace_id) VALUES ($1, 'ready', 'ws_other')`,
+    [otherRun],
+  );
+  await gate(otherRun, 'apr_other', 'ws_other');
+  // A home workflow with no runs, so it may be written and moved; the api can write workflows.
+  freeWf = await insertWorkflow(db.pool, { status: 'draft' });
+  const def = await db.pool.query<{ definition: unknown }>(
+    'SELECT definition FROM workflows WHERE id = $1',
+    [freeWf],
+  );
+  definition = def.rows[0]?.definition;
+  const key = await createApiKeyRepository(createDb(db.pool), { workspaceId: 'ws_other' }).create({
+    id: `key_${suffix}`,
+    name: 'other',
+    prefix: 'rly_test_abcdefgh',
+    secretSha256: keyHash,
+    scopes: ['runs:read'],
+    createdByUserId: null,
+    expiresAt: null,
+  });
+  keyId = key.id;
+});
+afterAll(async () => {
+  await apiPool.end();
+  await db.pool.query(`DROP ROLE IF EXISTS ${API_LOGIN}`);
+  await db.drop();
+});
+
+describe('workspace row-level security', () => {
+  it('REQ-219: every table with a workspace_id has RLS on and a restrictive workspace policy for the api', async () => {
+    const tables = await db.pool.query<{ table_name: string }>(
+      `SELECT table_name FROM information_schema.columns
+       WHERE table_schema = current_schema() AND column_name = 'workspace_id' ORDER BY 1`,
+    );
+    // A new tenant table fails here until its migration adds the same policies.
+    expect(tables.rows.map((r) => r.table_name)).toEqual([...TENANT_TABLES].sort());
+    const res = await db.pool.query<{ relname: string; on: boolean; forced: boolean; n: number }>(
+      `SELECT c.relname, c.relrowsecurity AS on, c.relforcerowsecurity AS forced,
+              (SELECT count(*)::int FROM pg_policy p
+               WHERE p.polrelid = c.oid AND NOT p.polpermissive AND p.polcmd = '*'
+                 AND p.polroles = ARRAY['relay_api'::regrole::oid]
+                 AND pg_get_expr(p.polqual, p.polrelid) = $2
+                 AND pg_get_expr(p.polwithcheck, p.polrelid) = $2) AS n
+       FROM pg_class c WHERE c.relname = ANY($1) AND c.relnamespace = current_schema()::regnamespace
+       ORDER BY 1`,
+      [TENANT_TABLES, "(workspace_id = current_setting('relay.workspace_id'::text, true))"],
+    );
+    for (const row of res.rows) {
+      expect(row, row.relname).toEqual({ relname: row.relname, on: true, forced: false, n: 1 });
+    }
+    expect(res.rows).toHaveLength(TENANT_TABLES.length);
+  });
+
+  it('REQ-219: with no workspace set, the api sees no tenant rows and can write none', async () => {
+    for (const table of TENANT_TABLES) {
+      const owner = await db.pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${table}`);
+      expect(owner.rows[0]?.n, table).toBeGreaterThan(0);
+    }
+    await asApi(null, async (c) => {
+      for (const table of TENANT_TABLES) expect(await count(c, table), table).toBe(0);
+      const upd = await c.query(`UPDATE runs SET status = 'failed' WHERE id = $1`, [homeRun]);
+      expect(upd.rowCount).toBe(0);
+    });
+    await expectRlsDenied(
+      asApi(null, (c) =>
+        c.query(
+          `INSERT INTO workflows (id, name, status, definition, workspace_id)
+           VALUES ('wf_rls_none', 'x', 'draft', $1, 'ws_default')`,
+          [definition],
+        ),
+      ),
+    );
+  });
+
+  it("REQ-219: in one workspace, the api can't read, change or write another's rows", async () => {
+    await asApi('ws_default', async (c) => {
+      const runs = await c.query<{ id: string }>('SELECT id FROM runs ORDER BY id');
+      expect(runs.rows.map((r) => r.id)).toEqual([homeRun]);
+      const apr = await c.query<{ id: string }>('SELECT id FROM approvals');
+      expect(apr.rows.map((r) => r.id)).toEqual(['apr_home']);
+      const decide = await c.query(
+        `UPDATE approvals SET status = 'approved', decided_by = 'x', decided_at = now()
+         WHERE id = 'apr_other'`,
+      );
+      expect(decide.rowCount).toBe(0);
+      const steal = await c.query(
+        `UPDATE workflows SET name = 'stolen' WHERE id = $1 RETURNING id`,
+        [otherWf],
+      );
+      expect(steal.rowCount).toBe(0);
+      // Its own workspace's rows it may write.
+      const own = await c.query(`UPDATE workflows SET name = 'mine' WHERE id = $1`, [freeWf]);
+      expect(own.rowCount).toBe(1);
+    });
+    // A row may not be written into, or moved to, another workspace.
+    await expectRlsDenied(
+      asApi('ws_default', (c) =>
+        c.query(
+          `INSERT INTO workflows (id, name, status, definition, workspace_id)
+           VALUES ('wf_rls_other', 'x', 'draft', $1, 'ws_other')`,
+          [definition],
+        ),
+      ),
+    );
+    await expectRlsDenied(
+      asApi('ws_default', (c) =>
+        c.query(`UPDATE workflows SET workspace_id = 'ws_other' WHERE id = $1`, [freeWf]),
+      ),
+    );
+    await expect(
+      asApi('ws_default', (c) =>
+        c.query(`UPDATE api_keys SET workspace_id = 'ws_default' WHERE id = $1`, [keyId]),
+      ),
+    ).resolves.toMatchObject({ rowCount: 0 });
+    const still = await db.pool.query(`SELECT status FROM approvals WHERE id = 'apr_other'`);
+    expect(still.rows[0]).toEqual({ status: 'pending' });
+  });
+
+  it('REQ-219: a repository that forgets its workspace filter still sees only its workspace', async () => {
+    const pool = createPool(
+      {
+        connectionString: urlAs(API_LOGIN),
+        max: 1,
+        applicationName: 'relay-api:test',
+        statementTimeoutMs: 5_000,
+        idleInTransactionTimeoutMs: 15_000,
+      },
+      { onIdleClientError: () => undefined },
+    );
+    try {
+      const kdb = createDb(pool);
+      // No scope: the repositories add no workspace filter, as a bug might.
+      const scoped = createUnitOfWork(kdb, createRepositories, { workspaceId: 'ws_default' });
+      const seen = await scoped.transaction(async (r) => ({
+        ok: true,
+        other: await r.approvals.findRunId('apr_other'),
+        home: await r.approvals.findRunId('apr_home'),
+      }));
+      expect(seen).toEqual({ ok: true, other: null, home: homeRun });
+      // The setting ends with the transaction, so the next one on the same connection has none.
+      const bare = createUnitOfWork(kdb, createRepositories);
+      const after = await bare.transaction(async (r) => ({
+        ok: true,
+        home: await r.approvals.findRunId('apr_home'),
+      }));
+      expect(after).toEqual({ ok: true, home: null });
+      const leaked = await pool.query<{ v: string | null }>(
+        'SELECT current_setting($1, true) AS v',
+        [WORKSPACE_SETTING],
+      );
+      expect(leaked.rows[0]?.v ?? '').toBe('');
+      // The api's gauge reads in its own scoped transaction, so it counts its workspace's gates.
+      expect(await pendingApprovalCount(kdb)).toBe(1);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it('REQ-219: the worker and purge are not held to a workspace', async () => {
+    for (const role of ['relay_worker', 'relay_purge']) {
+      const client = await db.pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(`SET LOCAL ROLE ${role}`);
+        const res = await client.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM runs WHERE id = ANY($1)`,
+          [[homeRun, otherRun]],
+        );
+        expect(res.rows[0]?.n, role).toBe(2);
+        const write =
+          role === 'relay_worker'
+            ? await client.query(`UPDATE jobs SET run_at = run_at WHERE run_id = ANY($1)`, [
+                [homeRun, otherRun],
+              ])
+            : await client.query(`DELETE FROM runs WHERE id = ANY($1)`, [[homeRun, otherRun]]);
+        expect(write.rowCount, role).toBe(2);
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+    }
+  });
+
+  it('REQ-219: key lookup and use stamping work before the workspace is known, and only for the api', async () => {
+    const pool = createPool(
+      {
+        connectionString: urlAs(API_LOGIN),
+        max: 1,
+        applicationName: 'relay-api:test',
+        statementTimeoutMs: 5_000,
+        idleInTransactionTimeoutMs: 15_000,
+      },
+      { onIdleClientError: () => undefined },
+    );
+    try {
+      // A caller's temporary table can't stand in for api_keys inside the owner's functions.
+      await pool.query('CREATE TEMP TABLE api_keys (LIKE pg_catalog.pg_class)');
+      const keys = createApiKeyRepository(createDb(pool), DEFAULT_SCOPE);
+      expect((await keys.findUsable(keyHash))?.workspaceId).toBe('ws_other');
+      expect(await keys.touch(keyId, 60)).toBe(true);
+      expect(await keys.touch(keyId, 60)).toBe(false);
+    } finally {
+      await pool.end();
+    }
+    // Everything else on api_keys is still held to the workspace.
+    expect(await asApi(null, (c) => count(c, 'api_keys'))).toBe(0);
+    expect(await asApi('ws_other', (c) => count(c, 'api_keys'))).toBe(1);
+    for (const fn of ['relay_api_key_lookup($1::bytea)', `relay_api_key_touch('k', 1.5)`]) {
+      const client = await db.pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SET LOCAL ROLE relay_worker');
+        await expect(
+          client.query(`SELECT * FROM ${fn}`, fn.includes('$1') ? [keyHash] : []),
+        ).rejects.toMatchObject({ code: '42501' });
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+    }
+  });
+});

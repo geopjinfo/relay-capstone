@@ -76,8 +76,11 @@ function gradedDefaults(): FlagsResponse {
  * harness (D-018) both build the api through this, so tests run the production wiring.
  */
 export function wireApi(w: Wiring): ApiDeps {
-  // One workspace until REQ-213 resolves it per request (D1, D-282).
+  // One workspace until REQ-213 resolves it per request (D1, D-282). Every api transaction also
+  // sets relay.workspace_id, which the RLS policies hold the api's database role to (REQ-219,
+  // D-287); the repositories filter by the same scope.
   const hooks = {
+    workspaceId: DEFAULT_SCOPE.workspaceId,
     onRollbackError: (err: unknown) => {
       w.logger.warn({ err }, 'rollback failed');
     },
@@ -113,7 +116,8 @@ export function wireApi(w: Wiring): ApiDeps {
         ),
       ]
     : [];
-  // buildApi uses the key store only when RELAY_API_KEYS is on.
+  // buildApi uses the key store only when RELAY_API_KEYS is on. Its two calls run before the
+  // workspace is known, through the owner's functions (D-287), so they need no transaction.
   const keyStore = createApiKeyRepository(w.db, DEFAULT_SCOPE);
   const apiKeys = createApiKeyAuth({
     keys: {

@@ -784,3 +784,12 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - An end-to-end run with the api and the worker logged in as separate member roles approves, rejects and cancels the refund example.
 - `pnpm db:restore` creates the group roles before it restores, since a dump's grants and policies name them but don't create them.
 - Under `RELAY_PROFILE=graded` the stack still connects as the owner, which row-level security doesn't hold, so nothing changes.
+
+### REQ-219 Workspace row-level security (v2 Could, G1, GR)
+- Migration `0006_workspace_rls.sql` turns on row-level security for every table with a `workspace_id`: workflows, runs, steps, approvals, jobs, projects and api_keys (D-287).
+- A RESTRICTIVE policy holds `relay_api` to rows whose `workspace_id` equals `current_setting('relay.workspace_id', true)`, for reads and for writes. With the setting missing, the api sees no tenant rows and can write none. A row can't be written into, or moved to, another workspace.
+- Every api transaction sets the workspace with `set_config('relay.workspace_id', <id>, true)` at its start, so the setting ends at COMMIT or ROLLBACK and never reaches the next user of the pooled connection. The repositories keep their own workspace filters; RLS is the second line if one is forgotten.
+- `relay_worker` and `relay_purge` are not held to a workspace: the worker drains every workspace's queue and purge deletes across them. The worker's approvals policies from REQ-218 are unchanged.
+- The two API key calls that run before the api knows the caller's workspace, the lookup by hash and the debounced use stamp, go through two owner functions (`relay_api_key_lookup`, `relay_api_key_touch`) that only `relay_api` may execute. Every other api query on `api_keys` is held to the workspace.
+- A test fails when a table gains a `workspace_id` without RLS and the api's restrictive policy.
+- Under `RELAY_PROFILE=graded` the stack connects as the owner, which row-level security doesn't hold, so nothing changes.

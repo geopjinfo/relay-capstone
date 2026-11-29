@@ -58,7 +58,9 @@ const COLUMNS = [
   'last_used_at',
 ] as const;
 
-function toApiKey(row: Pick<Selectable<ApiKeysTable>, (typeof COLUMNS)[number]>): ApiKeyRecord {
+type KeyRow = Pick<Selectable<ApiKeysTable>, (typeof COLUMNS)[number]>;
+
+function toApiKey(row: KeyRow): ApiKeyRecord {
   return {
     id: row.id,
     workspaceId: row.workspace_id,
@@ -100,15 +102,11 @@ export function createApiKeyRepository(
     },
 
     async findUsable(secretSha256) {
-      const row = await db
-        .selectFrom('api_keys')
-        .select(COLUMNS)
-        .where('secret_sha256', '=', secretSha256)
-        .where('revoked_at', 'is', null)
-        .where((eb) =>
-          eb.or([eb('expires_at', 'is', null), eb('expires_at', '>', sql<Date>`now()`)]),
-        )
-        .executeTakeFirst();
+      // Through the owner's function: the api doesn't know the workspace yet, and RLS would
+      // hide every key without it (REQ-219, D-287).
+      const res = await sql<KeyRow>`SELECT ${sql.join(COLUMNS.map((c) => sql.ref(c)))}
+        FROM relay_api_key_lookup(${secretSha256})`.execute(db);
+      const row = res.rows[0];
       return row === undefined ? null : toApiKey(row);
     },
 
@@ -152,18 +150,12 @@ export function createApiKeyRepository(
     },
 
     async touch(id, debounceSeconds) {
-      const res = await db
-        .updateTable('api_keys')
-        .set({ last_used_at: sql<Date>`now()` })
-        .where('id', '=', id)
-        .where((eb) =>
-          eb.or([
-            eb('last_used_at', 'is', null),
-            eb('last_used_at', '<', sql<Date>`now() - make_interval(secs => ${debounceSeconds})`),
-          ]),
-        )
-        .executeTakeFirst();
-      return Number(res.numUpdatedRows) === 1;
+      // Any workspace, like the lookup; the function applies the same debounce in SQL.
+      const res = await sql<{ touched: boolean }>`
+        SELECT relay_api_key_touch(${id}, ${debounceSeconds}::double precision) AS touched`.execute(
+        db,
+      );
+      return res.rows[0]?.touched === true;
     },
   };
 }

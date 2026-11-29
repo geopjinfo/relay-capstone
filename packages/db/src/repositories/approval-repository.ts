@@ -2,7 +2,8 @@ import { sql, type ExpressionBuilder, type Kysely, type Selectable } from 'kysel
 import { LeaseLostError, type Lease } from '@relay/engine';
 import type { ApprovalStatusColumn, ApprovalsTable, Database } from '../schema/tables.js';
 import { leaseHeld } from './lease-guard.js';
-import type { WorkspaceScope } from './tenancy.js';
+import { withWorkspace } from '../datasource/workspace-session.js';
+import { DEFAULT_SCOPE, type WorkspaceScope } from './tenancy.js';
 
 export type ApprovalStatus = ApprovalStatusColumn;
 export type Decision = 'approved' | 'rejected';
@@ -252,4 +253,17 @@ export function createApprovalRepository(
           };
     },
   };
+}
+
+/**
+ * The pending-gate count for the api's gauge, read in its own transaction that sets the
+ * workspace, since the api's database role sees no rows without it (REQ-219).
+ */
+export function pendingApprovalCount(
+  db: Kysely<Database>,
+  scope: WorkspaceScope = DEFAULT_SCOPE,
+): Promise<number> {
+  return withWorkspace(db, scope.workspaceId, (ex) =>
+    createApprovalRepository(ex, scope).countPending(),
+  );
 }

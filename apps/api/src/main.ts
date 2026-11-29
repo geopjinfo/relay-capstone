@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { OpenAiCompatibleProvider } from '@relay/clients';
-import { createApprovalRepository, createDb, createPool, DEFAULT_SCOPE } from '@relay/db';
+import { createDb, createPool, pendingApprovalCount } from '@relay/db';
 import { flagOn } from '@relay/contract';
 import { loadCatalogs, type Catalog } from '@relay/engine';
 import { compile } from '@relay/nl-compiler';
@@ -74,10 +74,9 @@ const pool = createPool(config.database, {
 });
 const db = createDb(pool);
 const state: DrainState = { draining: false };
-const pendingApprovals = createApprovalRepository(db, DEFAULT_SCOPE);
 const metrics = createApiMetrics({
   pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
-  approvalsPending: () => pendingApprovals.countPending(),
+  approvalsPending: () => pendingApprovalCount(db),
   log: logger,
 });
 const app = buildApi(config, {
