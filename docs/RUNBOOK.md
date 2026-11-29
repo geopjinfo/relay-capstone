@@ -110,7 +110,7 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 
 ## Approvals piling up
 
-**You see.** The console's approvals page keeps growing (`relay_approvals_pending` would show it, but it's a proposed addition, not in the base metric list, SAD section 12).
+**You see.** The console's approvals page keeps growing (`relay_approvals_pending` on the api's metrics port shows the count, SAD section 12).
 
 **Check.**
 1. `SELECT a.id, a.run_id, a.node_id, a.created_at FROM approvals a WHERE a.status = 'pending' ORDER BY a.created_at;`
@@ -144,7 +144,7 @@ Applies only with `AI_PROVIDER=prism` and `--profile addons`. Checked against th
 
 ## Runs failing
 
-Alert "Runs failing" (SAD section 12): `failed` over 20% of `relay_runs_ended_total` in 15 minutes.
+Alert "Runs failing" (SAD section 12): `failed` over 20% of all endings in 15 minutes. The worker's `relay_runs_ended_total` counts its endings; the api's `relay_runs_cancelled_by_api_total` counts the cancels and rejects it ends itself.
 
 **You see.** Many runs ending `failed`; the console's run list mostly red.
 
@@ -163,7 +163,7 @@ Alert "Runs failing" (SAD section 12): `failed` over 20% of `relay_runs_ended_to
 
 ## AI steps failing
 
-Covers the alert "Model output breaking" (SAD section 12). That alert reads `relay_ai_schema_failures_total`, a proposed addition; until it exists, watch `relay_step_attempt_failures_total{node_type="ai"}` from the base list.
+Covers the alert "Model output breaking" (SAD section 12). That alert reads the worker's `relay_ai_schema_failures_total{attempt}`: a rise in `attempt="1"` alone means the repair is saving the runs, a rise in `attempt="2"` means steps are failing `ai_output_invalid`.
 
 **You see.** `ai` steps ending `failed` with `ai_output_invalid` (schema failures), or with `upstream_*` codes (provider down, refusing or rate limiting).
 

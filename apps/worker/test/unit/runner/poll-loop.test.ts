@@ -219,6 +219,7 @@ describe('poll loop', () => {
       },
     );
     let runnerErrors = 0;
+    let leasesLost = 0;
     const loop = startPollLoop(
       { pollMs: 5, concurrency: 1, retry },
       {
@@ -228,6 +229,9 @@ describe('poll loop', () => {
         metrics: {
           runnerError: () => {
             runnerErrors += 1;
+          },
+          leaseLost: () => {
+            leasesLost += 1;
           },
         },
         runHandler: async (_l, ctx) => {
@@ -244,7 +248,13 @@ describe('poll loop', () => {
     );
     await tick(opts.heartbeatMs === undefined ? 30 : opts.heartbeatMs * 8);
     await loop.stop();
-    return { leases, lines, errors: lines.filter((l) => l.level >= 50), runnerErrors };
+    return {
+      leases,
+      lines,
+      errors: lines.filter((l) => l.level >= 50),
+      runnerErrors,
+      leasesLost,
+    };
   }
 
   it('REQ-072: an unexpected runner error is logged once and released with backoff', async () => {
@@ -265,6 +275,43 @@ describe('poll loop', () => {
     expect((await failWith(new CommitFailedError(new Error('reset')))).runnerErrors).toBe(0);
     expect((await failWith(new LeaseLostError('run_bad', 1))).runnerErrors).toBe(0);
     expect((await failWith(new Error('unwinding'), { abortFirst: true })).runnerErrors).toBe(0);
+  });
+
+  it('REQ-209: relay_lease_lost_total counts lost leases only', async () => {
+    expect((await failWith(new LeaseLostError('run_bad', 1))).leasesLost).toBe(1);
+    expect((await failWith(new TypeError('x is undefined'))).leasesLost).toBe(0);
+    expect((await failWith(new CommitFailedError(new Error('reset')))).leasesLost).toBe(0);
+  });
+
+  it('REQ-209: a loss seen by the heartbeat and then by the checkpoint counts once', async () => {
+    const leases = fakeLeases([lease('run_lost')]);
+    Object.assign(leases, {
+      settings: { ...leases.settings, heartbeatMs: 5 },
+      heartbeat: (l: Lease) => Promise.reject(new LeaseLostError(l.runId, l.leaseVersion)),
+    });
+    let leasesLost = 0;
+    const loop = startPollLoop(
+      { pollMs: 5, concurrency: 1, retry },
+      {
+        leases,
+        logger: log,
+        metrics: {
+          runnerError: () => undefined,
+          leaseLost: () => {
+            leasesLost += 1;
+          },
+        },
+        runHandler: async (l, ctx) => {
+          await new Promise((r) => {
+            ctx.signal.addEventListener('abort', r);
+          });
+          throw new LeaseLostError(l.runId, l.leaseVersion);
+        },
+      },
+    );
+    await tick(60);
+    await loop.stop();
+    expect(leasesLost).toBe(1);
   });
 
   it('REQ-072: a database failure on a checkpoint is not a poison run', async () => {

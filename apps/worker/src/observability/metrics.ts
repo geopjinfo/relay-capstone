@@ -11,6 +11,12 @@ export interface WorkerMetrics {
   retryScheduled(nodeType: string): void;
   aiFallback(provider: string): void;
   aiTokens(prompt: number, completion: number): void;
+  /** One model reply that failed output_schema; `call` 1 is the first reply, 2 the repair. */
+  aiSchemaFailure(call: 1 | 2): void;
+  /** One send the receiver answered from its idempotency cache (REQ-051). */
+  idempotentReplay(nodeType: string): void;
+  /** A fenced write found another claim owned the run (SAD 9b). */
+  leaseLost(): void;
   runEnded(status: 'succeeded' | 'failed' | 'cancelled'): void;
   runnerError(): void;
 }
@@ -105,6 +111,24 @@ export function createWorkerMetrics(sources: WorkerMetricSources): WorkerMetrics
     labelNames: ['kind'],
     registers,
   });
+  const schemaFailures = new Counter({
+    name: 'relay_ai_schema_failures_total',
+    help: 'Model replies that failed output_schema, by call (1 first, 2 repair)',
+    labelNames: ['attempt'],
+    registers,
+  });
+  const replays = new Counter({
+    name: 'relay_idempotent_replays_total',
+    help: 'Side-effect sends the receiver answered from its idempotency cache',
+    labelNames: ['node_type'],
+    registers,
+  });
+  const leasesLost = new Counter({
+    name: 'relay_lease_lost_total',
+    help: 'Runs this worker stopped because another claim owned the lease',
+    registers,
+  });
+  // The one owner of this name (D-275): the api counts its own cancels under another name.
   const runsEnded = new Counter({
     name: 'relay_runs_ended_total',
     help: 'Runs this worker ended, by terminal status',
@@ -119,6 +143,7 @@ export function createWorkerMetrics(sources: WorkerMetricSources): WorkerMetrics
   // Zero-valued series from the start, so a rate() over a fresh process isn't empty.
   for (const status of ['succeeded', 'failed', 'cancelled']) runsEnded.inc({ status }, 0);
   for (const kind of ['prompt', 'completion']) tokens.inc({ kind }, 0);
+  for (const attempt of ['1', '2']) schemaFailures.inc({ attempt }, 0);
 
   return {
     registry,
@@ -141,6 +166,15 @@ export function createWorkerMetrics(sources: WorkerMetricSources): WorkerMetrics
     aiTokens(prompt, completion) {
       if (prompt > 0) tokens.inc({ kind: 'prompt' }, prompt);
       if (completion > 0) tokens.inc({ kind: 'completion' }, completion);
+    },
+    aiSchemaFailure(call) {
+      schemaFailures.inc({ attempt: String(call) });
+    },
+    idempotentReplay(nodeType) {
+      replays.inc({ node_type: nodeType });
+    },
+    leaseLost() {
+      leasesLost.inc();
     },
     runEnded(status) {
       runsEnded.inc({ status });

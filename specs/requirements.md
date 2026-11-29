@@ -659,3 +659,9 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - Every boolean feature flag is a row in one typed registry with a description, per-profile defaults, the processes that read it and a graded policy. v1 flags (`NL_COMPILER_ENABLED`, `OTEL_ENABLED`) are `settable` and keep their v1 defaults; a v2 flag is `forced_off`, and setting one on under `graded` stops the start with a message naming it.
 - A flag value other than `true` or `false` stops the start, naming the variable and never echoing the value.
 - `GET /ops/flags` behind the Bearer token returns `{profile, flags: [{name, value, source, graded, description}]}`; `/health` and `/ready` carry no profile or flag.
+
+### REQ-209 Metric fixes (v2 Should, G0)
+- `relay_runs_ended_total` has one owner, the worker. The api counts the runs it ends itself as `relay_runs_cancelled_by_api_total{via}` (`cancel` for an unleased cancel, `reject` for a reject), and never exposes `relay_runs_ended_total` (D-275).
+- The worker exposes `relay_ai_schema_failures_total{attempt}` (+1 per model reply that fails `output_schema`, `attempt` 1 or 2), `relay_idempotent_replays_total{node_type}` (+1 per send answered from the receiver's idempotency cache) and `relay_lease_lost_total` (+1 per run whose lease was lost, once even when the heartbeat and a checkpoint both see it).
+- The api exposes `relay_approvals_pending`, read from Postgres at scrape time; with the database down the scrape still answers and the gauge is `NaN`.
+- Every metric an alert rule or the runbook names is one the code defines.

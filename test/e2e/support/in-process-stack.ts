@@ -1,5 +1,12 @@
 import { readFileSync } from 'node:fs';
-import { createDb, createPool, createRepositories, createUnitOfWork, loadSeeds } from '@relay/db';
+import {
+  createApprovalRepository,
+  createDb,
+  createPool,
+  createRepositories,
+  createUnitOfWork,
+  loadSeeds,
+} from '@relay/db';
 import { loadCatalog } from '@relay/engine';
 import { buildApi } from '../../../apps/api/src/app.js';
 import { loadApiConfig } from '../../../apps/api/src/config.js';
@@ -75,6 +82,8 @@ export async function startStack(opts: {
     });
     const metrics = createApiMetrics({
       pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
+      approvalsPending: () => createApprovalRepository(db).countPending(),
+      log: logger,
     });
     const app = buildApi(config, {
       ...wireApi({

@@ -1177,10 +1177,15 @@ One gap we don't control, in the provided mock world: it checks its key cache be
 | `relay_step_retries_total` | counter | `node_type` | Retries scheduled: +1 each time a `retry_wait` checkpoint commits (9b) |
 | `relay_ai_fallbacks_total` | counter | `provider` (from `x-prism-provider`) | `ai` calls that Prism-lite answered from a fallback provider: +1 when a response carries `x-prism-fallback: true` (addons.md section 3). Always 0 with `mock` and `direct` |
 | `relay_lease_reclaims_total` | counter | | Claims that took an expired lease |
-| `relay_runs_ended_total` | counter | `status` (terminal statuses) | Runs finished |
+| `relay_runs_ended_total` | counter | `status` (terminal statuses) | Runs the worker finished. The worker is its one owner (D-275) |
 | `relay_ai_tokens_total` | counter | `kind` (`prompt`, `completion`) | Token spend |
+| `relay_ai_schema_failures_total` | counter | `attempt` (`1` first reply, `2` repair) | Model replies that failed `output_schema`, so a provider drifting off the schema shows before runs fail |
+| `relay_idempotent_replays_total` | counter | `node_type` | Side-effect sends the receiver answered from its idempotency cache: the exactly-once recovery doing its job |
+| `relay_lease_lost_total` | counter | | Runs a worker stopped because another claim owned the lease, counted once per run |
+| `relay_runs_cancelled_by_api_total` | counter | `via` (`cancel`, `reject`) | api only: runs the api itself ended `cancelled` (an unleased cancel, or a reject). Every other ending is the worker's |
+| `relay_approvals_pending` | gauge | | api only: approvals waiting for a decision, read at scrape time; `NaN` when the database can't answer |
 
-Also built: `relay_db_pool_connections{state}` (13.1.5), `relay_runner_errors_total` (poison-run catches, 9g), `relay_ai_tokens_total`, `relay_runs_ended_total`, `relay_step_attempt_failures_total` and `relay_step_schedule_to_start_seconds`. Not built: `relay_idempotent_replays_total`, `relay_ai_schema_failures_total{attempt}`, `relay_lease_lost_total`, `relay_approvals_pending`; the trace's `replayed` flag and step errors carry the same facts per run. No `run_id` labels. REQ-027 and REQ-061 cover the base list.
+Also built: `relay_db_pool_connections{state}` (13.1.5) and `relay_runner_errors_total` (poison-run catches, 9g). The last five rows came with REQ-209 (D-275), so every metric an alert rule or the runbook names exists. No `run_id` labels. REQ-027 and REQ-061 cover the base list.
 
 **API and resource metrics (REQ-082).** The list above covers the queue and steps. Two gaps:
 
@@ -1206,7 +1211,7 @@ Also built: `relay_db_pool_connections{state}` (13.1.5), `relay_runner_errors_to
 | Queue backing up | `relay_queue_depth{state="ready"}` rising for 5 minutes |
 | Workers short | p95 of `relay_step_schedule_to_start_seconds` over 5 s for 5 minutes |
 | Reclaim storm | `relay_lease_reclaims_total` up by more than 3 in 10 minutes |
-| Runs failing | `failed` over 20% of `relay_runs_ended_total` in 15 minutes |
+| Runs failing | `failed` over 20% of all endings in 15 minutes: `relay_runs_ended_total` (worker) plus `relay_runs_cancelled_by_api_total` (api) |
 | Model output breaking | `relay_ai_schema_failures_total` rate more than doubles against its last hour |
 
 **Dashboards (deferred).** The lighter equivalent now is `curl` of each `/metrics` and the SQL snippets in [docs/RUNBOOK.md](../RUNBOOK.md). Prometheus and Grafana under `--profile addons` with one dashboard is the deferred design (two new images, needs George's OK). Trigger: a hosted deploy, or a load test that needs graphs over time.
