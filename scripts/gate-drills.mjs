@@ -3,7 +3,7 @@
 // runs. Prints one summary line per drill with the duplication count; exits 1 on any failure.
 // Usage: node scripts/gate-drills.mjs   (needs RELAY_DEMO_TOKEN and `docker compose up` done)
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { request } from 'node:http';
 
 const API = process.env.RELAY_API_URL ?? 'http://localhost:8080';
@@ -20,6 +20,8 @@ const compose = (...args) =>
   execFileSync('docker', ['compose', ...args], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
+    // Above `up --wait` on a cold start, so a wedged container fails the drill instead of hanging.
+    timeout: 180_000,
   });
 const sql = (query) =>
   compose('exec', '-T', 'postgres', 'psql', '-U', 'relay', '-d', 'relay', '-tAc', query).trim();
@@ -55,7 +57,17 @@ function api(method, path, body, headers = {}) {
           const status = res.statusCode ?? 0;
           if (status < 200 || status > 299)
             reject(new Error(`${method} ${path} -> ${status} ${text}`));
-          else resolve(JSON.parse(text));
+          else {
+            try {
+              resolve(JSON.parse(text));
+            } catch (err) {
+              reject(
+                new Error(`${method} ${path} -> ${status} with a body that isn't JSON`, {
+                  cause: err,
+                }),
+              );
+            }
+          }
         });
       },
     );
@@ -94,19 +106,24 @@ const waitSucceeded = (ids, timeoutMs) =>
   );
 
 async function resetWorld() {
-  const res = await fetch(`${WORLD}/admin/reset`, { method: 'POST' });
+  const res = await fetch(`${WORLD}/admin/reset`, {
+    method: 'POST',
+    signal: AbortSignal.timeout(10_000),
+  });
   if (!res.ok) throw new Error(`mock world reset -> ${res.status}`);
 }
 function duplicationCheck() {
   const r = spawnSync('python3', ['pack/scripts/duplication_check.py', '--url', WORLD], {
     encoding: 'utf8',
+    timeout: 60_000,
   });
   const out = `${r.stdout}${r.stderr}`;
   const executed = Number(/executed: (\d+)/.exec(out)?.[1] ?? NaN);
   const replayed = Number(/replays absorbed: (\d+)/.exec(out)?.[1] ?? NaN);
   return { code: r.status, out, executed, replayed };
 }
-// Two rows for one (run, step_seq) can't exist (UNIQUE), so a duplicate shows as a gap.
+// Each run's rows must be exactly 1..n: a skipped step_seq means a lost checkpoint. A step run
+// twice would get the next step_seq instead, which the duplication check catches.
 const stepGaps = (ids) =>
   Number(
     sql(`SELECT count(*) FROM (SELECT run_id FROM steps WHERE run_id IN (${ids.map(lit).join(',')})
@@ -168,11 +185,15 @@ await drill('two workers, 20 runs', async () => {
         `SELECT coalesce(sum(reclaim_count), 0) FROM runs WHERE id IN (${ids.map(lit).join(',')})`,
       ),
     );
-    // Both containers claimed something, so this is two workers sharing the queue.
+    // Both containers claimed one of this drill's runs, so two workers shared the queue; claims
+    // from earlier steps of the gate don't count.
+    const mine = new Set(ids);
     const claimers = new Set(
       compose('logs', '--no-color', 'worker')
         .split('\n')
-        .filter((l) => l.includes('run claimed'))
+        .filter(
+          (l) => l.includes('run claimed') && mine.has(/"run_id":"([^"]+)"/.exec(l)?.[1] ?? ''),
+        )
         .map((l) => l.split('|')[0].trim()),
     );
     if (claimers.size < 2) throw new Error(`only ${claimers.size} worker claimed runs`);
@@ -181,10 +202,18 @@ await drill('two workers, 20 runs', async () => {
     if (check.code !== 0 || check.executed !== 26) throw new Error(check.out);
     return `20/20 succeeded, ${claimers.size} workers claimed, reclaims ${reclaims}, executed ${check.executed}, duplicates 0`;
   } finally {
-    compose('up', '-d', '--no-build', '--wait', '--scale', 'worker=1', 'worker');
+    // A failed scale-back is logged, so it never hides the drill's own error.
+    try {
+      compose('up', '-d', '--no-build', '--wait', '--scale', 'worker=1', 'worker');
+    } catch (err) {
+      console.error(`scaling back to one worker failed: ${String(err)}`);
+    }
   }
 });
 
 console.log('\ngate drills');
 for (const r of results) console.log(`  ${r}`);
+// gate-graded.sh repeats these lines in its final summary.
+if (process.env.RELAY_GATE_SUMMARY)
+  appendFileSync(process.env.RELAY_GATE_SUMMARY, results.map((r) => `  ${r}\n`).join(''));
 if (results.some((r) => r.startsWith('FAIL'))) process.exit(1);

@@ -13,6 +13,11 @@ if [[ -z ${RELAY_DEMO_TOKEN:-} && -f .env ]]; then set -a; . ./.env; set +a; fi
 : "${RELAY_DEMO_TOKEN:?set RELAY_DEMO_TOKEN (openssl rand -base64 32)}"
 export RELAY_DEMO_TOKEN
 skip_suite=0; [[ ${1:-} == --skip-suite ]] && skip_suite=1
+# Its own compose project, so the gate never stops or wipes a developer's `relay` stack. The
+# ports are the same, so with that stack running the gate fails at start instead.
+export COMPOSE_PROJECT_NAME=relay-gate
+summary=$(mktemp)
+export RELAY_GATE_SUMMARY=$summary
 
 results=()
 failed=0
@@ -37,13 +42,15 @@ build() {
 if (( ! skip_suite )); then step "test:graded" pnpm run --silent test:graded; fi
 # Always from a fresh volume, as a grader would start.
 docker compose down -v >/dev/null 2>&1 || true
-trap 'docker compose down -v >/dev/null 2>&1 || true' EXIT
-step "build images" bash -c "$(declare -f build); build api && build worker"
+trap 'docker compose down -v >/dev/null 2>&1 || true; rm -f "$summary"' EXIT
+build_images() { build api && build worker; }
+step "build images" build_images
 step "stack, smoke and duplication check" bash scripts/verify-stack.sh --no-build
 step "live drills" node scripts/gate-drills.mjs
 
 echo
 echo "gate:graded results"
 printf '  %s\n' "${results[@]}"
+cat "$summary"
 if (( failed )); then echo "gate:graded FAILED"; exit 1; fi
 echo "gate:graded passed"
