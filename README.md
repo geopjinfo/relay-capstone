@@ -122,7 +122,7 @@ Interactive docs: Swagger UI at [`/docs`](http://localhost:8080/docs) and the Op
 |---|---|
 | `GET /workflows`, `POST /workflows` | List workflows; create a draft in the seed shape |
 | `GET /workflows/{id}`, `PUT /workflows/{id}` | Read one (webhook secret shown as `[Redacted]`); replace its definition. A `PUT` on a published workflow moves it back to `draft` until it's published again; runs already started keep their snapshot (D-024) |
-| `POST /workflows/{id}/publish` | Validate and publish; 422 with a distinct code per problem, including a template that names an unknown node or isn't a path. Warnings (a sensitive node with no approval before it, or one approval reused by a second sensitive node) come back in `warnings` and don't block |
+| `POST /workflows/{id}/publish` | Validate and publish; 422 with a distinct code per problem, including a template that names an unknown node or isn't a path. Warnings (a sensitive node with no approval before it, one approval reused by a second sensitive node, a limit that isn't enforced yet, or an AI node in a workflow with `max_ai_tokens: 0`) come back in `warnings` and don't block |
 | `POST /workflows/{id}/trigger` | Manual trigger, body `{"input": {...}}`; 202 with `run_id` |
 | `POST /hooks/{workflowId}` | Webhook trigger, checked against `X-Relay-Secret`; 401 or 403 without the right one |
 | `GET /runs`, `GET /runs/{runId}` | Run history, newest first with a cursor; one run with its snapshot and full step trace |
@@ -298,7 +298,7 @@ What it proved on core compose ([verification report section 2](docs/verificatio
 - Nothing is purged: runs, steps (with the full prompt and model reply of every AI call) and approvals are kept for the life of the database. That suits seeds and synthetic payloads, not real customer data (D-123).
 - One shared bearer token; there are no user accounts or roles, so every approver is recorded as `demo-approver`.
 - Schedule triggers are accepted at publish but never fire.
-- `limits.timeout_seconds` and `limits.max_ai_tokens` are accepted and stored but not enforced; only `limits.max_steps` is (the pack marks the other two Good To Have). A run that parks on an approval or retries for a long time has no wall-clock deadline.
+- `limits.timeout_seconds` and `limits.max_ai_tokens` are accepted and stored but not enforced; only `limits.max_steps` is (the pack marks the other two Good To Have). Publish says so with a `limit_not_enforced` warning on each one set. A run that parks on an approval or retries for a long time has no wall-clock deadline.
 - A run that fails after a side effect doesn't undo it: there's no compensation node in the catalog. A sent email stays sent.
 - One approval unlocks one sensitive step (D-081). A workflow with approval, then refund, then replacement publishes with an `approval_already_used` warning and fails at the second step; put a gate before each sensitive node.
 - `http_request` has no SSRF controls: a definition can call any host the worker can reach, private addresses included. Only the platform token can publish one, and an address allowlist comes before any hosted deploy (SAD section 17).
