@@ -9,7 +9,7 @@ Each row in the matrix (section 3) is one REQ id. Read it left to right: where t
 
 | Column | Means |
 |---|---|
-| Pri | M = Must Have (graded), G = Good To Have, S = Stretch, A = add-on (after the `v1.0-graded` gate, never counted as Must Have) |
+| Pri | M = Must Have (graded), G = Good To Have, S = Stretch, A = add-on (after the `v1.0-graded` gate, never counted as Must Have); v2 Must, v2 Should, v2 Could = v2 ids from REQ-200 up, never counted as graded Must Have (D-270) |
 | Source | PS = [RELAY_PROBLEM_STATEMENT.md](../pack/RELAY_PROBLEM_STATEMENT.md), AC = [API_CONTRACT.md](../pack/docs/API_CONTRACT.md), DM = [DATA_MODEL.md](../pack/docs/DATA_MODEL.md), EG = [EVALUATION_GUIDE.md](../pack/docs/EVALUATION_GUIDE.md), IG = [IMPLEMENTATION_GUIDE.md](../pack/docs/IMPLEMENTATION_GUIDE.md) |
 | Design | Section of [SAD.md](architecture/SAD.md) (plain numbers) or [addons.md](architecture/addons.md) |
 | Module(s) | Package plus module, named as in the CODING_STANDARDS.md section 1.3 trees. `apps/api` is layered routes, controllers, services, then repositories (in `packages/db`) and data sources, so api rows name the file (`routes/approval-routes`, `services/approval-service`, `packages/db repositories/approval-repository`). `packages/clients` holds outbound HTTP (ADR-0001) |
@@ -186,6 +186,7 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 | REQ-140 | Publish checks template references | G | Definitions | PS §2, pack validate_pack.py | SAD 6 validate; D-261 | packages/engine validate | unit, int | apps/api/test/integration/routes/workflow-routes.int.test.ts, packages/engine/test/unit/validate/validate-definition.test.ts | smoke [3] style publish checks | done |
 | REQ-141 | Publish warns when one approval would cover two sensitive steps | G | Definitions | D-081 | SAD 6 validate; D-261 | packages/engine validate | unit, int | packages/engine/test/unit/validate/validate-definition.test.ts | smoke [3] style publish checks | done |
 | REQ-142 | Console shows the run's definition snapshot | G | Console | Audit CON-02, SAD §5.5 | SAD 5.5 | apps/console pages/run-detail-page | component | apps/console/test/component/run-detail.test.tsx | none | done |
+| REQ-200 | The graded gate is one command | v2 Must | Tooling | v2 G0, D-270 | PLAYBOOK §1 | scripts/gate-graded.sh, scripts/gate-drills.mjs, scripts/ci-local.sh | unit, drill | test/unit/tooling/ci-parity.test.ts | `pnpm gate:graded` live drills | done |
 | REQ-201 | Profile switch and typed flag registry | v2 Must | Platform | v2 G0, D-271 | SAD 13 | packages/contract flags; apps/api config, routes/ops-routes; apps/worker config | unit | packages/contract/test/unit/flags.test.ts, apps/api/test/unit/routes/ops-routes.test.ts, apps/api/test/unit/config.test.ts | none | done |
 
 ## 4. Reverse map: what gets graded or checked, and which REQs it proves

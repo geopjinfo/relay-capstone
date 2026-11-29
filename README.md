@@ -79,7 +79,8 @@ Then open the console at `http://localhost:8080/console/` and paste the token. T
 | Test (unit, integration, e2e; integration and e2e start Postgres with Docker) | `pnpm test`, or `pnpm test:unit`, `test:int`, `test:e2e` |
 | Graded suite only, no add-on tests | `pnpm test:graded` |
 | Lint, typecheck, build | `pnpm lint`, `pnpm typecheck`, `pnpm build` |
-| The whole CI gate locally | `pnpm ci:local` |
+| The whole CI gate locally | `pnpm ci:local` (needs Docker: it ends with the graded gate) |
+| Graded gate in one command: graded suite, stack with smoke and duplication check, live kill -9 and two-worker drills | `pnpm gate:graded` (`--skip-suite` skips the suite; behind a TLS proxy set `RELAY_BUILD_CA_FILE`) |
 | Smoke test, duplication check | `pnpm verify:smoke`, `pnpm verify:dup` (reset the mock world with `POST /admin/reset` before a drill, as `verify:stack` does) |
 | Build, start and verify the stack in one go | `pnpm verify:stack` (`--down` cleans up after) |
 | Kill-and-resume drill | `curl -X POST localhost:9210/admin/reset` first (the duplication check groups by action and payload, so smoke-test effects would read as duplicates), trigger `wf_slow_fulfillment`, `docker kill --signal=KILL relay-worker-1`, `docker compose up -d worker`, `pnpm verify:dup` ([procedure](docs/PLAYBOOK.md#kill--9-drill-req-008-req-009-req-026)) |

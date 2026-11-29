@@ -3,7 +3,7 @@
 
 Each requirement has an id, a source, and acceptance criteria. Tests name the id they cover (`it('REQ-012: …')`). `pnpm req:coverage` lists ids with no test.
 
-Priority: **M** = Must Have (graded), **G** = Good To Have, **S** = Stretch, **A** = add-on, excluded from `req:coverage`. Source: PS = `pack/RELAY_PROBLEM_STATEMENT.md`, AC = `pack/docs/API_CONTRACT.md`, DM = `pack/docs/DATA_MODEL.md`, EG = `pack/docs/EVALUATION_GUIDE.md`, SAD = `docs/architecture/SAD.md`.
+Priority: **M** = Must Have (graded), **G** = Good To Have, **S** = Stretch, **A** = add-on, excluded from `req:coverage`. v2 ids (REQ-200 and up) carry `v2 Must`, `v2 Should` or `v2 Could` and the plan gate, so the graded Must Have count stays as it was at `v1.0-graded` (D-270). Source: PS = `pack/RELAY_PROBLEM_STATEMENT.md`, AC = `pack/docs/API_CONTRACT.md`, DM = `pack/docs/DATA_MODEL.md`, EG = `pack/docs/EVALUATION_GUIDE.md`, SAD = `docs/architecture/SAD.md`.
 
 ## Data and definitions
 
@@ -642,6 +642,17 @@ Criteria from the production-readiness additions to the SAD: quality targets, da
 - Every port compose publishes is bound to `127.0.0.1`, and every image is pinned to an exact tag or digest. Jaeger runs the v2 image. Every service uses the `json-file` log driver with `max-size` and `max-file` set.
 - The api and worker images are multi-stage, run as `node`, contain no dev dependencies, sources or `.env`, and start with `node dist/main.js` in exec form.
 - In compose, api and worker run with `read_only: true`, `cap_drop: [ALL]` and `init: true`; `docker compose stop worker` still triggers the drain, and `docker kill --signal=KILL relay-worker-1` still works for the drill.
+
+## v2 G0 baseline
+
+v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, and every v2 change must leave `pnpm gate:graded` green (D-270).
+
+### REQ-200 The graded gate is one command (v2 Must, G0)
+- `pnpm gate:graded` runs `pnpm test:graded`, builds the api and worker images, starts core compose on a fresh volume, runs the pack's `smoke_test.py` and `duplication_check.py`, then two live drills against the stack, and stops it with its volume dropped.
+- Live drill one: the worker container is killed with SIGKILL while `wf_slow_fulfillment` waits in `pack_delay`, then started again; the run succeeds, `resume_at` is unchanged and the duplication check reports 3 executed and exits 0.
+- Live drill two: two worker containers finish 20 runs (3 fulfilment, 17 auto-approved expense), every run succeeds, both containers claim runs, no run has a `step_seq` gap, and the duplication check reports 26 executed and exits 0.
+- The output ends with one pass or fail line per step and the duplication numbers, and the command exits non-zero on any failure. After a failed step the later ones are skipped, not run against a half-started stack.
+- `pnpm ci:local` runs it on every PR after the full suite, with `--skip-suite` since the full suite is a superset of `test:graded`.
 
 ### REQ-201 Profile switch and typed flag registry (v2 Must, G0)
 - `RELAY_PROFILE` is `graded` or `production`. Unset, it is `graded`, except with `NODE_ENV=production`, where the api and worker refuse to start naming `RELAY_PROFILE`. Core compose passes `graded`, since the images set `NODE_ENV=production`.
