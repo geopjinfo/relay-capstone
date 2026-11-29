@@ -162,6 +162,23 @@ describe('catalog overlay', () => {
     expect(Object.isFrozen(ext)).toBe(true);
   });
 
+  it('REQ-207: an extension trigger loads too, and a type the extension lacks is unreachable', () => {
+    const ext = loadExtensionCatalog(
+      {
+        triggers: [{ type: 'email', config: { address: { type: 'string', required: true } } }],
+        nodes: [],
+      },
+      { nodes: [], triggers: ['email'] },
+    );
+    expect(ext.triggerTypes).toEqual(['email']);
+    expect(ext.trigger('email')).toMatchObject({ type: 'email', requiredConfig: ['address'] });
+    expect(ext.has('email')).toBe(true);
+    expect(() => ext.node('email')).toThrow(/catalog has no extension node type email/);
+    expect(() => ext.trigger('wait_event')).toThrow(
+      expect.objectContaining({ code: 'unreachable' }),
+    );
+  });
+
   it('REQ-207: an extension can never redefine a pack node or trigger type', () => {
     const http = { ...waitNode, type: 'http_request' };
     expectInvalid(
