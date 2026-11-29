@@ -12,6 +12,14 @@ export interface NewUserRequest {
   readonly orgRole: OrgRole;
 }
 
+export type NewSsoUserRequest = Omit<NewUserRequest, 'password'>;
+
+export interface UserAdminService {
+  create(req: NewUserRequest): Promise<Result<CreatedUser>>;
+  /** A user who signs in only through the OIDC provider (REQ-211): no password, no TOTP. */
+  createSsoOnly(req: NewSsoUserRequest): Promise<Result<{ readonly userId: string }>>;
+}
+
 export interface CreatedUser {
   readonly userId: string;
   /** For the authenticator app; shown once, never stored in this form or logged. */
@@ -28,13 +36,11 @@ const EMAIL = /^[^\s@]+@[^\s@]+$/;
 export function createUserAdminService(deps: {
   readonly uow: UnitOfWork<{ readonly users: UserRepository }>;
   readonly hasher: PasswordHasher;
-}): { create(req: NewUserRequest): Promise<Result<CreatedUser>> } {
+}): UserAdminService {
   return {
     async create(req) {
       const email = req.email.trim();
-      if (!EMAIL.test(email) || email.length > 254) {
-        return fail('invalid_request', 'email: must be an email address');
-      }
+      if (!validEmail(email)) return fail('invalid_request', 'email: must be an email address');
       if (req.password.length < MIN_PASSWORD_LENGTH || req.password.length > 256) {
         return fail(
           'invalid_request',
@@ -63,5 +69,27 @@ export function createUserAdminService(deps: {
         });
       });
     },
+
+    async createSsoOnly(req) {
+      const email = req.email.trim();
+      if (!validEmail(email)) return fail('invalid_request', 'email: must be an email address');
+      const userId = `usr_${randomUUID()}`;
+      return deps.uow.transaction(async ({ users }) => {
+        const outcome = await users.createSsoOnly({
+          id: userId,
+          email,
+          displayName: req.displayName,
+          orgId: req.orgId,
+          orgRole: req.orgRole,
+        });
+        if (outcome === 'email_taken')
+          return fail('invalid_request', 'email: a user with it exists');
+        return ok({ userId });
+      });
+    },
   };
+}
+
+function validEmail(email: string): boolean {
+  return EMAIL.test(email) && email.length <= 254;
 }

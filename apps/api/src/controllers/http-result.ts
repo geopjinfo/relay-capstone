@@ -5,7 +5,8 @@ import { ERROR_STATUS } from './error-map.js';
 export interface HttpResult<T> {
   readonly status: number;
   readonly body: T;
-  readonly headers?: Readonly<Record<string, string>>;
+  /** An array sends the header once per value, as two Set-Cookie lines need. */
+  readonly headers?: Readonly<Record<string, string | string[]>>;
 }
 
 /** Success statuses, the only place besides error-map.ts that knows HTTP statuses. */
@@ -33,6 +34,8 @@ export const SUCCESS_STATUS = {
   login: 200,
   getSession: 200,
   logout: 204,
+  oidcStart: 302,
+  oidcCallback: 302,
 } as const;
 
 export function errorBody(failure: ServiceFailure): ErrorBody {

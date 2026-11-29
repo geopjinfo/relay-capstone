@@ -13,6 +13,7 @@ import {
 import { loadCatalog } from '@relay/engine';
 import { buildApi, type RelayFastify } from '../../src/app.js';
 import { loadApiConfig } from '../../src/config.js';
+import { createOidcProvider, type OidcProvider } from '../../src/lib/oidc-client.js';
 import type { Logger } from '../../src/observability/logger.js';
 import { createApiMetrics, type ApiMetrics } from '../../src/observability/metrics.js';
 import { readApiVersion } from '../../src/version.js';
@@ -41,6 +42,10 @@ export interface ApiHarness {
   close(): Promise<void>;
 }
 
+function oidcDep(oidc: OidcProvider | undefined): { oidc?: OidcProvider } {
+  return oidc === undefined ? {} : { oidc };
+}
+
 /** The api in-process on a fresh test database, wired exactly like main.ts (D-018). */
 export async function startApi(
   opts: {
@@ -48,6 +53,8 @@ export async function startApi(
     readonly compile?: CompileFn;
     /** Extra env, such as RELAY_PROFILE=production for v2 behaviour. */
     readonly env?: Readonly<Record<string, string>>;
+    /** The OIDC provider, built from the config like main.ts unless a test passes one. */
+    readonly oidc?: OidcProvider;
   } = {},
 ): Promise<ApiHarness> {
   const tdb = await createTestDatabase();
@@ -77,6 +84,7 @@ export async function startApi(
         absoluteSeconds: config.auth.sessionAbsoluteSeconds,
       },
       ...(opts.compile === undefined ? {} : { compile: opts.compile }),
+      ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
     }),
     metrics,
     version: readApiVersion(),

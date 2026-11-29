@@ -168,6 +168,14 @@ export interface SessionsTable {
   user_agent: string | null;
 }
 
+/** A user's link to an OpenID Connect account: the provider's issuer and `sub` (REQ-211). */
+export interface UserIdentitiesTable {
+  issuer: string;
+  subject: string;
+  user_id: string;
+  created_at: CreatedAt;
+}
+
 export interface Database {
   workflows: WorkflowsTable;
   runs: RunsTable;
@@ -182,4 +190,5 @@ export interface Database {
   api_keys: ApiKeysTable;
   user_credentials: UserCredentialsTable;
   sessions: SessionsTable;
+  user_identities: UserIdentitiesTable;
 }

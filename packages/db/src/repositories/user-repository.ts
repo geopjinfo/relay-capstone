@@ -18,14 +18,18 @@ export interface LoginCandidate extends UserRecord {
   readonly totpLastStep: number;
 }
 
-export interface NewLocalUser {
+/** A user who signs in only through the OIDC provider: no password or TOTP secret. */
+export interface NewSsoUser {
   readonly id: string;
   readonly email: string;
   readonly displayName: string | null;
-  readonly passwordHash: string;
-  readonly totpSecret: Buffer;
   readonly orgId: string;
   readonly orgRole: OrgRole;
+}
+
+export interface NewLocalUser extends NewSsoUser {
+  readonly passwordHash: string;
+  readonly totpSecret: Buffer;
 }
 
 export type CreateUserOutcome = 'created' | 'email_taken';
@@ -39,8 +43,19 @@ export interface UserRepository {
    */
   acceptTotpStep(userId: string, step: number): Promise<boolean>;
   get(id: string): Promise<UserRecord | null>;
+  /** By email, case-insensitively, saying whether the user has local credentials. */
+  findByEmail(email: string): Promise<(UserRecord & { readonly hasLocalLogin: boolean }) | null>;
+  /** The user an OIDC account is linked to, or null (REQ-211). */
+  findByIdentity(issuer: string, subject: string): Promise<UserRecord | null>;
+  /**
+   * Links an OIDC account to a user. False when the account is already linked, or the user
+   * already has a link for this issuer; the caller re-reads to tell which.
+   */
+  linkIdentity(userId: string, issuer: string, subject: string): Promise<boolean>;
   /** The operator's create (scripts/user-create): user, credentials and org membership. */
   createLocal(user: NewLocalUser): Promise<CreateUserOutcome>;
+  /** The operator's create for a user who signs in only through OIDC: user and membership. */
+  createSsoOnly(user: NewSsoUser): Promise<CreateUserOutcome>;
 }
 
 const UNIQUE_VIOLATION = '23505';
@@ -89,32 +104,50 @@ export function createUserRepository(db: Kysely<Database>): UserRepository {
     },
 
     async get(id) {
+      return toUser(
+        await db.selectFrom('users').select(USER_COLUMNS).where('id', '=', id).executeTakeFirst(),
+      );
+    },
+
+    async findByEmail(email) {
       const row = await db
         .selectFrom('users')
-        .select(['id', 'email', 'display_name', 'disabled_at'])
-        .where('id', '=', id)
+        .leftJoin('user_credentials as c', 'c.user_id', 'users.id')
+        .select(USER_COLUMNS.map((col) => `users.${col}` as const))
+        .select('c.user_id as credential_user')
+        .where(sql<string>`lower(users.email)`, '=', email.toLowerCase())
         .executeTakeFirst();
-      return row === undefined
+      const user = toUser(row);
+      return user === null
         ? null
-        : {
-            id: row.id,
-            email: row.email,
-            displayName: row.display_name,
-            disabledAt: row.disabled_at,
-          };
+        : { ...user, hasLocalLogin: typeof row?.credential_user === 'string' };
+    },
+
+    async findByIdentity(issuer, subject) {
+      return toUser(
+        await db
+          .selectFrom('user_identities as i')
+          .innerJoin('users', 'users.id', 'i.user_id')
+          .select(USER_COLUMNS.map((c) => `users.${c}` as const))
+          .where('i.issuer', '=', issuer)
+          .where('i.subject', '=', subject)
+          .executeTakeFirst(),
+      );
+    },
+
+    async linkIdentity(userId, issuer, subject) {
+      // Either unique key may be taken; neither aborts the transaction.
+      const row = await db
+        .insertInto('user_identities')
+        .values({ user_id: userId, issuer, subject })
+        .onConflict((oc) => oc.doNothing())
+        .returning('user_id')
+        .executeTakeFirst();
+      return row !== undefined;
     },
 
     async createLocal(user) {
-      try {
-        await db
-          .insertInto('users')
-          .values({ id: user.id, email: user.email, display_name: user.displayName })
-          .execute();
-      } catch (err) {
-        // The transaction is aborted after this, so the caller must roll back.
-        if (sqlState(err) === UNIQUE_VIOLATION) return 'email_taken';
-        throw err;
-      }
+      if ((await insertUser(user)) === 'email_taken') return 'email_taken';
       await db
         .insertInto('user_credentials')
         .values({
@@ -123,11 +156,47 @@ export function createUserRepository(db: Kysely<Database>): UserRepository {
           totp_secret: user.totpSecret,
         })
         .execute();
-      await db
-        .insertInto('org_memberships')
-        .values({ user_id: user.id, org_id: user.orgId, role: user.orgRole })
-        .execute();
+      await insertMembership(user);
+      return 'created';
+    },
+
+    async createSsoOnly(user) {
+      if ((await insertUser(user)) === 'email_taken') return 'email_taken';
+      await insertMembership(user);
       return 'created';
     },
   };
+
+  async function insertUser(user: NewSsoUser): Promise<CreateUserOutcome> {
+    try {
+      await db
+        .insertInto('users')
+        .values({ id: user.id, email: user.email, display_name: user.displayName })
+        .execute();
+      return 'created';
+    } catch (err) {
+      // The transaction is aborted after this, so the caller must roll back.
+      if (sqlState(err) === UNIQUE_VIOLATION) return 'email_taken';
+      throw err;
+    }
+  }
+
+  async function insertMembership(user: NewSsoUser): Promise<void> {
+    await db
+      .insertInto('org_memberships')
+      .values({ user_id: user.id, org_id: user.orgId, role: user.orgRole })
+      .execute();
+  }
+}
+
+const USER_COLUMNS = ['id', 'email', 'display_name', 'disabled_at'] as const;
+
+function toUser(
+  row:
+    | { id: string; email: string; display_name: string | null; disabled_at: Date | null }
+    | undefined,
+): UserRecord | null {
+  return row === undefined
+    ? null
+    : { id: row.id, email: row.email, displayName: row.display_name, disabledAt: row.disabled_at };
 }

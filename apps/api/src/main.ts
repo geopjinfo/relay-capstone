@@ -9,6 +9,7 @@ import { buildApi } from './app.js';
 import { apiKeyEnvFor } from './lib/api-key.js';
 import { CONSOLE_DIST } from './console.js';
 import { ConfigError, loadApiConfigFromProcess, type ApiConfig } from './config.js';
+import { createOidcProvider } from './lib/oidc-client.js';
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
@@ -92,6 +93,7 @@ const app = buildApi(config, {
       idleSeconds: config.auth.sessionIdleSeconds,
       absoluteSeconds: config.auth.sessionAbsoluteSeconds,
     },
+    ...(config.oidc === null ? {} : { oidc: createOidcProvider(config.oidc) }),
     ...compilerFor(config.compilerAi, catalog),
   }),
   metrics,

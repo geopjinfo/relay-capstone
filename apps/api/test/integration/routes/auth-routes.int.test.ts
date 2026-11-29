@@ -339,6 +339,9 @@ describe('local login under the graded profile', () => {
       payload: JSON.stringify({ email: 'a@b.c', password: 'x', code: '123456' }),
     });
     expect(login.statusCode).toBe(404);
+    for (const url of ['/auth/oidc/start', '/auth/oidc/callback?code=a&state=b', '/auth/session']) {
+      expect((await h.app.inject({ method: 'GET', url })).statusCode, url).toBe(404);
+    }
     const runs = await h.app.inject({
       method: 'GET',
       url: '/runs',

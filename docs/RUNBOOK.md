@@ -239,6 +239,37 @@ printf '%s\n' "$PASSWORD" | DATABASE_URL="$OWNER_DATABASE_URL" docker compose ex
 
 `-e DATABASE_URL` with no value passes the variable from the environment, so the owner's credentials stay out of the process list. From a checkout, `pnpm --filter @relay/api user:create` takes the same flags. The password needs 12 to 256 characters. The tool prints an `otpauth://` link and the base32 secret once: add it to an authenticator app straight away, since it is not shown again. To end every session of a person, run `UPDATE users SET disabled_at = now() WHERE lower(email) = lower('<email>')`, which also stops new logins, or `DELETE FROM sessions WHERE user_id = '<usr_…>'` to sign them out only. To reset a lost TOTP device, delete the user and create them again (a reset command comes with the members screen, REQ-435).
 
+## OIDC sign-in
+
+Production can also sign people in through an OpenID Connect provider (REQ-211). Register Relay at the provider as a confidential web client with the authorization code flow, the redirect URI `https://<api host>/auth/oidc/callback` and the scopes `openid email profile`, then set on the api, under `RELAY_PROFILE=production`:
+
+```sh
+RELAY_OIDC_LOGIN=true
+RELAY_OIDC_ISSUER=https://idp.example.com          # the issuer, exactly as its discovery document says
+RELAY_OIDC_CLIENT_ID=relay
+RELAY_OIDC_CLIENT_SECRET=<from the provider>
+RELAY_OIDC_REDIRECT_URL=https://relay.example.com/auth/oidc/callback
+```
+
+The api refuses to start if one is missing, if the issuer or callback isn't https (plain http is allowed only for `localhost`, `127.0.0.1` or `[::1]`, for a provider on the same machine), even under `NODE_ENV=production`, so don't point a public api at a loopback issuer, or if the callback path is not `/auth/oidc/callback`. Local login can stay off; the two flags are independent and share the session settings above.
+
+There is no sign-up. Create each person first, by email, as an SSO-only user (no password, no TOTP) or as a local user:
+
+```sh
+DATABASE_URL="$OWNER_DATABASE_URL" docker compose exec -T -e DATABASE_URL api \
+  node dist/user-create.js --sso-only --email ops@example.com --name Ops --org-role owner
+```
+
+At their first sign-in the provider account is linked to that SSO-only user, only if the provider says the email is verified; from then on the link (the provider's issuer and `sub`) finds them and the email is not read again. Use a provider whose `email_verified` you trust, with a single-tenant issuer: one that marks addresses verified without checking them, or a multi-tenant issuer such as Entra ID's `/common` or `/organizations`, could link the wrong account at first sign-in. A local user (password and TOTP) is never linked by email, so the provider can't replace their second factor; to let one sign in through the provider too, link them by hand as the owner once you know their provider `sub`: `INSERT INTO user_identities (issuer, subject, user_id) VALUES ('<issuer>', '<sub>', '<usr_…>')`. To unlink, run `DELETE FROM user_identities WHERE user_id = '<usr_…>'` as the owner; an SSO-only user's next sign-in links again by email.
+
+The browser lands on `/` signed in, or on `/sign-in?error=…`. The request line logs the callback as `/auth/oidc/callback?[Redacted]`, since its query is the one-time code. The api logs each refusal as `oidc sign-in refused` with a `reason` and a `detail`:
+
+| `error` | `reason` | What it means |
+|---|---|---|
+| `sso_unavailable` | `unavailable` | Discovery, the token endpoint or the provider's keys didn't answer within `RELAY_OIDC_TIMEOUT_MS`, or answered 5xx; `detail` names the cause. Check the issuer URL and egress to it; the next sign-in retries. Also any failure inside Relay mid-callback, such as a lost database, logged as `oidc sign-in failed` |
+| `sso_failed` | `failed` | No or a stale flow cookie (more than ten minutes at the provider, or cookies blocked), a state, nonce or signature check failed, the code was used twice, the person cancelled at the provider, or they started a second sign-in in another tab, which replaces the first tab's flow. `detail` names the check |
+| `no_account` | `no_account` | The account proved itself but no enabled user matches: no user with that email, the email isn't verified, the user is disabled, the user has local login (link by hand, above), or the user is already linked to another account at this provider |
+
 ## Backup and restore
 
 The dump is the only backup (SAD section 7, Data governance). `pnpm db:backup [dir]` and `pnpm db:restore <file> --yes` run the steps below (REQ-205). The backup goes to `backups/` by default, which is gitignored, with the directory at mode 0700 and each dump at 0600; the script checks the dump with `pg_restore --list` before it keeps it. The restore refuses to run without `--yes`, because step 2 drops the current database. Keep copies outside the repo checkout and outside the volume.

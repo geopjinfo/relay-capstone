@@ -104,6 +104,63 @@ describe('api config', () => {
     ).toEqual(['RELAY_SESSION_ABSOLUTE_HOURS']);
   });
 
+  it('REQ-211: OIDC sign-in needs its provider settings, https or a loopback http issuer, and the callback path', () => {
+    const OIDC = {
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      NODE_ENV: 'production',
+      RELAY_PROFILE: 'production',
+      RELAY_OIDC_LOGIN: 'true',
+      RELAY_OIDC_ISSUER: 'https://idp.example.com/tenant',
+      RELAY_OIDC_CLIENT_ID: 'relay',
+      RELAY_OIDC_CLIENT_SECRET: 'not-a-real-secret',
+      RELAY_OIDC_REDIRECT_URL: 'https://relay.example.com/auth/oidc/callback',
+    };
+    const ok = loadApiConfig(OIDC).oidc;
+    expect(ok).toMatchObject({ clientId: 'relay', allowInsecure: false, timeoutMs: 10_000 });
+    expect(ok?.issuer.href).toBe('https://idp.example.com/tenant');
+    // Off, nothing is required and nothing is read.
+    expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).oidc).toBeNull();
+    expect(
+      errorFor({
+        ...BASE,
+        RELAY_DEMO_TOKEN: STRONG,
+        NODE_ENV: 'production',
+        RELAY_PROFILE: 'production',
+        RELAY_OIDC_LOGIN: 'true',
+      }).variables,
+    ).toEqual([
+      'RELAY_OIDC_ISSUER',
+      'RELAY_OIDC_CLIENT_ID',
+      'RELAY_OIDC_CLIENT_SECRET',
+      'RELAY_OIDC_REDIRECT_URL',
+    ]);
+    for (const issuer of ['http://idp.example.com', 'https://idp.example.com/?x=1']) {
+      expect(errorFor({ ...OIDC, RELAY_OIDC_ISSUER: issuer }).variables, issuer).toEqual([
+        'RELAY_OIDC_ISSUER',
+      ]);
+    }
+    expect(
+      loadApiConfig({ ...OIDC, RELAY_OIDC_ISSUER: 'http://127.0.0.1:9000' }).oidc?.allowInsecure,
+    ).toBe(true);
+    for (const redirect of [
+      'https://relay.example.com/auth/callback',
+      'http://relay.example.com/auth/oidc/callback',
+      'https://relay.example.com/auth/oidc/callback?next=/',
+    ]) {
+      expect(errorFor({ ...OIDC, RELAY_OIDC_REDIRECT_URL: redirect }).variables, redirect).toEqual([
+        'RELAY_OIDC_REDIRECT_URL',
+      ]);
+    }
+    // Graded refuses the flag itself, as every v2 flag.
+    expect(errorFor({ ...OIDC, RELAY_PROFILE: 'graded' }).variables).toContain('RELAY_OIDC_LOGIN');
+    // The secret never reaches a message.
+    expect(
+      errorFor({ ...OIDC, RELAY_OIDC_ISSUER: 'ftp://x', RELAY_OIDC_CLIENT_SECRET: 'sekret-value' })
+        .message,
+    ).not.toContain('sekret-value');
+  });
+
   it('REQ-070: every schema key has a line in .env.example', () => {
     const example = readFileSync(new URL('../../../../.env.example', import.meta.url), 'utf8');
     const lines = new Set(

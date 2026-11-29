@@ -63,10 +63,53 @@ export interface LoginService {
   ): Promise<Result<{ readonly sessionId: string; readonly userId: string } | null>>;
 }
 
+/** The session's view, shared by every way of signing in. */
+export function sessionDetails(
+  user: SessionDetails['user'],
+  s: { method: SessionMethod; createdAt: Date; expiresAt: Date },
+  lifetimes: SessionLifetimes,
+): SessionDetails {
+  return {
+    user,
+    method: s.method,
+    createdAt: s.createdAt,
+    expiresAt: s.expiresAt,
+    idleSeconds: lifetimes.idleSeconds,
+  };
+}
+
+const MAX_USER_AGENT = 256;
+
+/**
+ * Creates a session for a user who has just proved who they are, inside the caller's
+ * transaction. The token is returned once, for the cookie; only its hash is stored.
+ */
+export async function openSession(
+  sessions: SessionRepository,
+  user: SessionDetails['user'],
+  method: SessionMethod,
+  opts: { lifetimes: SessionLifetimes; nowMs: number; userAgent: string | null },
+): Promise<SignedIn> {
+  const minted = mintSessionToken();
+  const created = await sessions.create({
+    id: `ses_${randomUUID()}`,
+    tokenSha256: minted.tokenSha256,
+    userId: user.id,
+    method,
+    expiresAt: new Date(opts.nowMs + opts.lifetimes.absoluteSeconds * 1_000),
+    userAgent: opts.userAgent?.slice(0, MAX_USER_AGENT) ?? null,
+  });
+  const view = { id: user.id, email: user.email, displayName: user.displayName };
+  return {
+    token: minted.token,
+    sessionId: created.id,
+    session: sessionDetails(view, created, opts.lifetimes),
+  };
+}
+
 // One message for every failure, so a caller can't tell a wrong email from a wrong password,
 // a wrong code, a reused code or a disabled user (REQ-211).
 const WRONG = 'Email, password or code is wrong';
-const MAX_USER_AGENT = 256;
 
 /**
  * Local login (REQ-211, D-288). The password check runs outside any transaction, since argon2
@@ -91,13 +134,7 @@ export function createLoginService(deps: {
   const details = (
     user: SessionDetails['user'],
     s: { method: SessionMethod; createdAt: Date; expiresAt: Date },
-  ): SessionDetails => ({
-    user,
-    method: s.method,
-    createdAt: s.createdAt,
-    expiresAt: s.expiresAt,
-    idleSeconds: deps.lifetimes.idleSeconds,
-  });
+  ): SessionDetails => sessionDetails(user, s, deps.lifetimes);
 
   return {
     async login(attempt) {
@@ -115,24 +152,15 @@ export function createLoginService(deps: {
       }
       const step = verifyTotp(candidate.totpSecret, attempt.code, now());
       if (step === null || step <= candidate.totpLastStep) return fail('unauthorized', WRONG);
-      const minted = mintSessionToken();
-      const userAgent = attempt.userAgent?.slice(0, MAX_USER_AGENT) ?? null;
       return deps.uow.transaction(async ({ users, sessions }) => {
         if (!(await users.acceptTotpStep(candidate.id, step))) return fail('unauthorized', WRONG);
-        const created = await sessions.create({
-          id: `ses_${randomUUID()}`,
-          tokenSha256: minted.tokenSha256,
-          userId: candidate.id,
-          method: 'local',
-          expiresAt: new Date(now() + deps.lifetimes.absoluteSeconds * 1_000),
-          userAgent,
-        });
-        const user = {
-          id: candidate.id,
-          email: candidate.email,
-          displayName: candidate.displayName,
-        };
-        return ok({ token: minted.token, session: details(user, created), sessionId: created.id });
+        return ok(
+          await openSession(sessions, candidate, 'local', {
+            lifetimes: deps.lifetimes,
+            nowMs: now(),
+            userAgent: attempt.userAgent,
+          }),
+        );
       });
     },
 

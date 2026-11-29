@@ -64,6 +64,7 @@ export {
   createUserRepository,
   type LoginCandidate,
   type NewLocalUser,
+  type NewSsoUser,
   type OrgRole,
   type UserRecord,
   type UserRepository,
