@@ -125,7 +125,7 @@ describe('console build', () => {
     }
   });
 
-  it('REQ-083, REQ-203a: the bundle needs no eval and injects no style tag, in any quote style', () => {
+  it('REQ-083: the bundle needs no eval and injects no style tag', () => {
     const js = readdirSync(join(outDir, 'assets'))
       .filter((f) => f.endsWith('.js'))
       .map((f) => readFileSync(join(outDir, 'assets', f), 'utf8'))
@@ -157,7 +157,7 @@ describe('console build', () => {
     expect(js).not.toMatch(/["'`]data:(image|font)\//);
   });
 
-  it('REQ-083, REQ-203a: no console source uses inline style props, a style element or raw HTML', () => {
+  it('REQ-083: no console source uses inline style props or raw HTML', () => {
     const sources = readdirSync(join(consoleDir, 'src'), { recursive: true, encoding: 'utf8' })
       .filter((f) => /\.tsx?$/.test(f))
       .map((f) => readFileSync(join(consoleDir, 'src', f), 'utf8'));
