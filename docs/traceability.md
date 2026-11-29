@@ -193,6 +193,7 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 | REQ-202 | Unenforced limits are not silent | v2 Must | Definitions | v2 G0, D-272 | SAD 6 validate | packages/engine validate | unit | packages/engine/test/unit/validate/validate-definition.test.ts | none | done |
 | REQ-204 | The graded test-id set is pinned | v2 Must | Tooling | v2 G0, D-273 | PLAYBOOK §1 | scripts/graded-ids.mjs, test/graded-test-ids.txt, vitest.config.ts | unit | test/unit/tooling/graded-ids.test.ts | none | done |
 | REQ-209b | `delay.seconds` has an upper bound | v2 Must | Execution | v2 G0, D-274 | SAD 6 validate, 9f | packages/engine validate, executors/delay | unit, int | packages/engine/test/unit/validate/validate-definition.test.ts, packages/engine/test/unit/executors/condition-delay.test.ts, packages/db/test/integration/repositories/job-repository.int.test.ts | none | done |
+| REQ-209 | Metric fixes: one owner for runs ended, metrics the alerts name | v2 Should | Observability | v2 G0, D-275 | SAD 12 | apps/worker observability/metrics, runner/poll-loop, services/step-service; apps/api observability/metrics; packages/db approval-repository | unit, int | apps/worker/test/unit/observability/metrics.test.ts, apps/worker/test/unit/runner/poll-loop.test.ts, apps/worker/test/integration/metrics.int.test.ts, apps/api/test/unit/observability/metrics.test.ts, apps/api/test/integration/routes/run-end-metrics.int.test.ts, packages/db/test/integration/repositories/approval-repository.int.test.ts | none | done |
 
 ## 4. Reverse map: what gets graded or checked, and which REQs it proves
 
@@ -401,7 +402,6 @@ None of these block planning. They block a REQ from reaching done, and a row mov
 |---|---|---|
 | Publish warning for a sensitive node with no approval on its path | SAD 6 validate, D-005 | Tested under REQ-003; the reused-approval warning is REQ-141 |
 | OpenTelemetry spans and `traceparent` carried from trigger to worker | SAD 12 | REQ-027 names `trace_id` only; tracing is off by default |
-| Extra metrics not built (replays, schema failures, lease lost, approvals pending) | SAD 12 | Not in REQ-027 or REQ-061, which cover the base list. Pool connections, api RED metrics and runner errors are REQ-082 |
 | Cross-cutting items with no REQ: LISTEN/NOTIFY wake-up, retention purge, rate limit on `/hooks` (none built) | SAD 13.1 | Each waits on its section 17 row; a REQ comes with the decision. Security headers, the dependency policy and the Dockerfile standard are now REQ-083, REQ-090 and REQ-091 |
 | Deferred designs: alert rules, dashboards, queue admission, idle poll backoff, SSRF address rules, role matrix, secret rotation, SBOM, provenance, backup scripts, mutation run | SAD 18, deferred designs | Each waits on its trigger; a REQ comes with it |
 | Advisory lock fallback | SAD 10 | Documented fallback, off by default; no REQ needed |

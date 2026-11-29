@@ -34,8 +34,8 @@ import { createTriggerService } from './services/trigger-service.js';
 import { createWorkflowService } from './services/workflow-service.js';
 
 // exactOptionalPropertyTypes: pass the key only when there's a value.
-function metricsDep(metrics: Pick<ApiMetrics, 'runEnded'> | undefined): {
-  metrics?: Pick<ApiMetrics, 'runEnded'>;
+function metricsDep(metrics: Pick<ApiMetrics, 'runCancelled'> | undefined): {
+  metrics?: Pick<ApiMetrics, 'runCancelled'>;
 } {
   return metrics === undefined ? {} : { metrics };
 }
@@ -48,8 +48,8 @@ export interface Wiring {
   readonly catalog: Catalog;
   readonly logger: Logger;
   readonly state: DrainState;
-  /** Run-end counts for reject and cancel; absent in tests that don't read them. */
-  readonly metrics?: Pick<ApiMetrics, 'runEnded'>;
+  /** Counts the runs reject and cancel end; absent in tests that don't read them. */
+  readonly metrics?: Pick<ApiMetrics, 'runCancelled'>;
   /** The NL compiler, bound to its model; main.ts passes it only when NL_COMPILER_ENABLED is on. */
   readonly compile?: CompileFn;
   /** What `GET /ops/flags` reports; main.ts passes the config's, tests get the graded defaults. */
