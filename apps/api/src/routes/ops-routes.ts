@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ErrorBody } from '@relay/contract';
+import { ErrorBody, FlagsResponse } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { OpsController } from '../controllers/ops-controller.js';
 import { sendResult } from './send-result.js';
@@ -19,6 +19,28 @@ export function opsRoutes(controller: OpsController): RouteRegistrar {
       async (req, reply) => {
         return sendResult(reply, await controller.ready(req.log));
       },
+    );
+  };
+}
+
+/**
+ * Behind the Bearer check: flag values describe the deployment, so they stay off the public
+ * `/health` and `/ready` (REQ-201).
+ */
+export function opsFlagsRoutes(controller: OpsController): RouteRegistrar {
+  return (app) => {
+    app.get(
+      '/ops/flags',
+      {
+        schema: {
+          tags: ['ops'],
+          description:
+            "This api process's RELAY_PROFILE and every feature flag it reads, with each value " +
+            'and whether it came from the env or the profile default.',
+          response: { 200: FlagsResponse, 401: ErrorBody, 500: ErrorBody, 503: ErrorBody },
+        },
+      },
+      async (_req, reply) => sendResult(reply, controller.flags()),
     );
   };
 }

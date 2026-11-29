@@ -52,6 +52,14 @@ if (config.loopbackTarget !== null) {
 // Off by default; on, the SDK loads here, before compose builds anything that is traced (SAD 12).
 const tracing = startTracing({ ...config.otel, serviceName: 'relay-worker' });
 const { logger, shutdown, metrics } = composeWorker(config);
+// /ops/flags shows the api's view; this line is the worker's, so a profile mismatch is visible.
+logger.info(
+  {
+    profile: config.profile,
+    flags: Object.fromEntries(config.flags.map((f) => [f.name, f.value])),
+  },
+  'worker profile and flags',
+);
 // A metrics port clash is a failed start: drain what was claimed, then exit 1.
 const metricsServer = await startMetricsServer(metrics.registry, config.metrics, logger).catch(
   async (err: unknown) => {

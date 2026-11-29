@@ -71,7 +71,15 @@ const metrics = createApiMetrics({
   pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
 });
 const app = buildApi(config, {
-  ...wireApi({ db, catalog, logger, state, metrics, ...compilerFor(config.compilerAi, catalog) }),
+  ...wireApi({
+    db,
+    catalog,
+    logger,
+    state,
+    metrics,
+    flags: { profile: config.profile, flags: [...config.flags] },
+    ...compilerFor(config.compilerAi, catalog),
+  }),
   metrics,
   version: readApiVersion(),
   consoleDir: fileURLToPath(CONSOLE_DIST),

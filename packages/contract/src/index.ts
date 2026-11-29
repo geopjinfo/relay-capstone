@@ -71,3 +71,14 @@ export {
   CompileRefusalResponse,
   CompileRequest,
 } from './compile.js';
+export {
+  FLAG_REGISTRY,
+  FlagsResponse,
+  RELAY_PROFILES,
+  RelayProfile,
+  ResolvedFlag,
+  resolveProfile,
+  type FlagDefinition,
+  type GradedPolicy,
+  type ProfileResult,
+} from './flags.js';

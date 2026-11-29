@@ -103,4 +103,18 @@ describe('worker config', () => {
     expect(Object.keys(MIGRATE_ENV_SCHEMA.shape)).toEqual(['DATABASE_URL']);
     expect(MIGRATE_ENV_SCHEMA.safeParse({ DATABASE_URL: 'mysql://x/y' }).success).toBe(false);
   });
+
+  it('REQ-201: the worker refuses NODE_ENV=production with no RELAY_PROFILE and agrees with the registry on OTEL_ENABLED', () => {
+    expect(errorFor({ ...BASE, NODE_ENV: 'production' }).variables).toEqual(['RELAY_PROFILE']);
+    const c = loadWorkerConfig({
+      ...BASE,
+      NODE_ENV: 'production',
+      RELAY_PROFILE: 'graded',
+      OTEL_ENABLED: 'true',
+    });
+    expect(c.profile).toBe('graded');
+    expect(c.flags).toEqual([
+      expect.objectContaining({ name: 'OTEL_ENABLED', value: c.otel.enabled }),
+    ]);
+  });
 });

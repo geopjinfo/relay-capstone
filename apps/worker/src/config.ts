@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { hostname } from 'node:os';
 import { z } from 'zod';
+import { resolveProfile, type RelayProfile, type ResolvedFlag } from '@relay/contract';
 import type { DatabasePoolConfig } from '@relay/db';
 
 const int = (min = 1, max = Number.MAX_SAFE_INTEGER) => z.coerce.number().int().min(min).max(max);
@@ -11,6 +12,8 @@ const url = z.url();
 export const WORKER_ENV_SCHEMA = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    // graded or production; required with NODE_ENV=production, checked with the flags below (REQ-201).
+    RELAY_PROFILE: z.string().optional(),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
     DATABASE_URL: url.refine((v) => /^postgres(ql)?:\/\//.test(v), 'must be a postgres: URL'),
     DATABASE_POOL_MAX: int(1, 50).default(10),
@@ -77,6 +80,9 @@ export type LogLevel = z.infer<typeof WORKER_ENV_SCHEMA>['LOG_LEVEL'];
 
 export interface WorkerConfig {
   readonly nodeEnv: 'development' | 'test' | 'production';
+  readonly profile: RelayProfile;
+  /** Every registry flag this process reads, resolved for the profile (REQ-201). */
+  readonly flags: readonly ResolvedFlag[];
   readonly workerId: string;
   readonly log: { readonly level: LogLevel; readonly workerId: string };
   readonly database: DatabasePoolConfig;
@@ -130,16 +136,30 @@ export class ConfigError extends Error {
 /** Parses the worker's env once at startup; a bad value throws naming the variable (REQ-070). */
 export function loadWorkerConfig(env: Readonly<Record<string, string | undefined>>): WorkerConfig {
   const parsed = WORKER_ENV_SCHEMA.safeParse(env);
-  if (!parsed.success) {
-    const lines = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
-    const variables = [...new Set(parsed.error.issues.map((i) => i.path.join('.')))];
-    throw new ConfigError(variables, `invalid worker config\n  ${lines.join('\n  ')}`);
+  // The registry reads the raw env, so a flag's source (default or env) is known.
+  const profile = resolveProfile(env, 'worker');
+  // One message lists every problem, schema and profile alike. Messages name the variable and
+  // the rule, never the value, so a token can't reach stderr.
+  const issues = [
+    ...(parsed.success
+      ? []
+      : parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }))),
+    ...(profile.ok ? [] : profile.issues),
+  ];
+  if (!parsed.success || !profile.ok) {
+    const lines = issues.map((i) => `${i.path}: ${i.message}`);
+    throw new ConfigError(
+      [...new Set(issues.map((i) => i.path))],
+      `invalid worker config\n  ${lines.join('\n  ')}`,
+    );
   }
   const e = parsed.data;
   const workerId =
     e.WORKER_ID ?? `${hostname()}:${String(process.pid)}:${randomBytes(3).toString('hex')}`;
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
+    profile: profile.profile,
+    flags: profile.flags,
     workerId,
     log: { level: e.LOG_LEVEL, workerId },
     database: {
