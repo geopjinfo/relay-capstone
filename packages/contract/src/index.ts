@@ -73,6 +73,7 @@ export {
 } from './compile.js';
 export {
   FLAG_REGISTRY,
+  flagOn,
   FlagsResponse,
   RELAY_PROFILES,
   RelayProfile,

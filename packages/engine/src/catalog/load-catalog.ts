@@ -3,18 +3,23 @@ import { DomainError } from '../errors.js';
 import { describeIssues, toParseIssues } from '../parse-issues.js';
 import {
   BRANCHES,
+  EXTENSION_TYPES,
   isNodeType,
   isTriggerType,
   NODE_TYPES,
   PARAM_TYPES,
   TRIGGER_TYPES,
   type Catalog,
+  type ExtensionCatalog,
+  type ExtensionTypes,
+  type LoadedCatalogs,
   type NodeSpec,
   type NodeType,
   type ParamSpec,
   type TriggerSpec,
   type TriggerType,
 } from './catalog.js';
+import { EXTENSION_CATALOG_FILE } from './extension-catalog.js';
 
 // The file is pack data with prose keys (_comment, description, notes, output); those are dropped, not rejected.
 const paramFileSchema = z
@@ -45,6 +50,7 @@ const catalogFileSchema = z.object({
 });
 
 type ParamsFile = z.infer<typeof paramsFileSchema>;
+type CatalogFile = z.infer<typeof catalogFileSchema>;
 
 function toParamSpecs(params: ParamsFile): ReadonlyMap<string, ParamSpec> {
   return new Map(
@@ -68,11 +74,23 @@ function namesWhere(
   return Object.freeze([...specs.values()].filter(pick).map((p) => p.name));
 }
 
-function invalid(message: string, options?: ErrorOptions): DomainError {
-  return new DomainError('catalog_invalid', `node catalog: ${message}`, options);
+/** `node catalog` for the pack file, `extension catalog` for the overlay, so an error names its file. */
+type Source = 'node catalog' | 'extension catalog';
+
+function invalid(source: Source, message: string, options?: ErrorOptions): DomainError {
+  return new DomainError('catalog_invalid', `${source}: ${message}`, options);
+}
+
+function parseFile(source: Source, raw: unknown): CatalogFile {
+  const parsed = catalogFileSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw invalid(source, describeIssues(toParseIssues(parsed.error)), { cause: parsed.error });
+  }
+  return parsed.data;
 }
 
 function checkTypeSet(
+  source: Source,
   kind: string,
   listed: readonly string[],
   expected: readonly string[],
@@ -80,12 +98,42 @@ function checkTypeSet(
 ): void {
   const seen = new Set<string>();
   for (const type of listed) {
-    if (!known(type)) throw invalid(`unknown ${kind} type ${type}`);
-    if (seen.has(type)) throw invalid(`duplicate ${kind} type ${type}`);
+    if (!known(type)) throw invalid(source, `unknown ${kind} type ${type}`);
+    if (seen.has(type)) throw invalid(source, `duplicate ${kind} type ${type}`);
     seen.add(type);
   }
   const missing = expected.filter((t) => !seen.has(t));
-  if (missing.length > 0) throw invalid(`missing ${kind} type ${missing.join(', ')}`);
+  if (missing.length > 0) throw invalid(source, `missing ${kind} type ${missing.join(', ')}`);
+}
+
+function nodeSpec<T extends string>(type: T, n: CatalogFile['nodes'][number]): NodeSpec<T> {
+  const params = toParamSpecs(n.params);
+  return Object.freeze({
+    type,
+    sideEffect: n.side_effect,
+    requiresApproval: n.requires_approval,
+    params,
+    requiredParams: namesWhere(params, (p) => p.required),
+    templatableParams: namesWhere(params, (p) => p.templatable),
+    branches: Object.freeze([...(n.branches ?? [])]),
+  });
+}
+
+function triggerSpec<T extends string>(
+  type: T,
+  t: CatalogFile['triggers'][number],
+): TriggerSpec<T> {
+  const config = toParamSpecs(t.config);
+  return Object.freeze({ type, config, requiredConfig: namesWhere(config, (p) => p.required) });
+}
+
+function lookup<K extends string, V>(specs: ReadonlyMap<K, V>, kind: string): (type: K) => V {
+  return (type) => {
+    const spec = specs.get(type);
+    if (spec === undefined)
+      throw new DomainError('unreachable', `catalog has no ${kind} type ${type}`);
+    return spec;
+  };
 }
 
 /**
@@ -93,18 +141,17 @@ function checkTypeSet(
  * Throws `catalog_invalid` on anything the engine can't run, so a bad file stops startup.
  */
 export function loadCatalog(raw: unknown): Catalog {
-  const parsed = catalogFileSchema.safeParse(raw);
-  if (!parsed.success) {
-    throw invalid(describeIssues(toParseIssues(parsed.error)), { cause: parsed.error });
-  }
-  const file = parsed.data;
+  const file = parseFile('node catalog', raw);
+  const source = 'node catalog';
   checkTypeSet(
+    source,
     'node',
     file.nodes.map((n) => n.type),
     NODE_TYPES,
     isNodeType,
   );
   checkTypeSet(
+    source,
     'trigger',
     file.triggers.map((t) => t.type),
     TRIGGER_TYPES,
@@ -114,49 +161,76 @@ export function loadCatalog(raw: unknown): Catalog {
   const nodes = new Map<NodeType, NodeSpec>();
   for (const n of file.nodes) {
     if (!isNodeType(n.type)) continue; // checked above; this narrows the type
-    const params = toParamSpecs(n.params);
-    nodes.set(
-      n.type,
-      Object.freeze({
-        type: n.type,
-        sideEffect: n.side_effect,
-        requiresApproval: n.requires_approval,
-        params,
-        requiredParams: namesWhere(params, (p) => p.required),
-        templatableParams: namesWhere(params, (p) => p.templatable),
-        branches: Object.freeze([...(n.branches ?? [])]),
-      }),
-    );
+    nodes.set(n.type, nodeSpec(n.type, n));
   }
-
   const triggers = new Map<TriggerType, TriggerSpec>();
   for (const t of file.triggers) {
     if (!isTriggerType(t.type)) continue;
-    const config = toParamSpecs(t.config);
-    triggers.set(
-      t.type,
-      Object.freeze({
-        type: t.type,
-        config,
-        requiredConfig: namesWhere(config, (p) => p.required),
-      }),
-    );
+    triggers.set(t.type, triggerSpec(t.type, t));
   }
 
   return Object.freeze({
     nodeTypes: Object.freeze([...nodes.keys()]),
     triggerTypes: Object.freeze([...triggers.keys()]),
-    node(type: NodeType): NodeSpec {
-      const spec = nodes.get(type);
-      if (spec === undefined)
-        throw new DomainError('unreachable', `catalog has no node type ${type}`);
-      return spec;
-    },
-    trigger(type: TriggerType): TriggerSpec {
-      const spec = triggers.get(type);
-      if (spec === undefined)
-        throw new DomainError('unreachable', `catalog has no trigger type ${type}`);
-      return spec;
-    },
+    node: lookup(nodes, 'node'),
+    trigger: lookup(triggers, 'trigger'),
   });
+}
+
+/**
+ * Loads an extension catalog: the pack's file shape, holding exactly the types in `types` (the
+ * ones the engine has executors for), none of which may be a pack type. The pack catalog is
+ * loaded separately and never merged with it, so the overlay can't change a pack spec (REQ-207).
+ */
+export function loadExtensionCatalog(
+  raw: unknown,
+  types: ExtensionTypes = EXTENSION_TYPES,
+): ExtensionCatalog {
+  const source = 'extension catalog';
+  const file = parseFile(source, raw);
+  for (const n of file.nodes) {
+    if (isNodeType(n.type)) throw invalid(source, `${n.type} is a pack node type`);
+  }
+  for (const t of file.triggers) {
+    if (isTriggerType(t.type)) throw invalid(source, `${t.type} is a pack trigger type`);
+  }
+  const nodeSet = new Set(types.nodes);
+  const triggerSet = new Set(types.triggers);
+  checkTypeSet(
+    source,
+    'node',
+    file.nodes.map((n) => n.type),
+    types.nodes,
+    (t) => nodeSet.has(t),
+  );
+  checkTypeSet(
+    source,
+    'trigger',
+    file.triggers.map((t) => t.type),
+    types.triggers,
+    (t) => triggerSet.has(t),
+  );
+
+  const nodes = new Map(file.nodes.map((n) => [n.type, nodeSpec(n.type, n)]));
+  const triggers = new Map(file.triggers.map((t) => [t.type, triggerSpec(t.type, t)]));
+  return Object.freeze({
+    nodeTypes: Object.freeze([...nodes.keys()]),
+    triggerTypes: Object.freeze([...triggers.keys()]),
+    has: (type: string) => nodes.has(type) || triggers.has(type),
+    node: lookup(nodes, 'extension node'),
+    trigger: lookup(triggers, 'extension trigger'),
+  });
+}
+
+/**
+ * What api and worker call at startup. The pack catalog always loads; the extension catalog
+ * loads only when RELAY_EXT_CATALOG is on, which the flag registry refuses under graded (REQ-207).
+ */
+export function loadCatalogs(
+  packRaw: unknown,
+  opts: { readonly extension: boolean },
+): LoadedCatalogs {
+  const pack = loadCatalog(packRaw);
+  const extension = opts.extension ? loadExtensionCatalog(EXTENSION_CATALOG_FILE) : null;
+  return Object.freeze({ pack, extension });
 }

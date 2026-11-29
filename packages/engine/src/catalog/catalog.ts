@@ -40,8 +40,9 @@ export interface ParamSpec {
   readonly enum: readonly string[] | null;
 }
 
-export interface NodeSpec {
-  readonly type: NodeType;
+/** `T` is a pack type by default; an extension catalog's specs carry its own type names (REQ-207). */
+export interface NodeSpec<T extends string = NodeType> {
+  readonly type: T;
   readonly sideEffect: boolean;
   readonly requiresApproval: boolean;
   /** In catalog order, which is the order publish errors report them in. */
@@ -52,8 +53,8 @@ export interface NodeSpec {
   readonly branches: readonly Branch[];
 }
 
-export interface TriggerSpec {
-  readonly type: TriggerType;
+export interface TriggerSpec<T extends string = TriggerType> {
+  readonly type: T;
   readonly config: ReadonlyMap<string, ParamSpec>;
   readonly requiredConfig: readonly string[];
 }
@@ -63,4 +64,35 @@ export interface Catalog {
   readonly triggerTypes: readonly TriggerType[];
   node(type: NodeType): NodeSpec;
   trigger(type: TriggerType): TriggerSpec;
+}
+
+/**
+ * The node and trigger types outside the pack that the engine has an executor for. An extension
+ * catalog must list exactly these. Empty until REQ-284 adds the first (REQ-207).
+ */
+export interface ExtensionTypes {
+  readonly nodes: readonly string[];
+  readonly triggers: readonly string[];
+}
+export const EXTENSION_TYPES: ExtensionTypes = Object.freeze({
+  nodes: Object.freeze([]),
+  triggers: Object.freeze([]),
+});
+
+/**
+ * Specs that sit beside the pack catalog, never inside it: an extension type can't share a name
+ * with a pack type, so a pack lookup never sees an extension entry (REQ-207).
+ */
+export interface ExtensionCatalog {
+  readonly nodeTypes: readonly string[];
+  readonly triggerTypes: readonly string[];
+  has(type: string): boolean;
+  node(type: string): NodeSpec<string>;
+  trigger(type: string): TriggerSpec<string>;
+}
+
+/** What each app loads at startup: the pack catalog always, the extension only with RELAY_EXT_CATALOG. */
+export interface LoadedCatalogs {
+  readonly pack: Catalog;
+  readonly extension: ExtensionCatalog | null;
 }

@@ -41,7 +41,20 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     defaults: { graded: false, production: false },
     readBy: ['api', 'worker'],
   },
+  {
+    name: 'RELAY_EXT_CATALOG',
+    description:
+      'Loads the extension node catalog beside the pack catalog, never merged into it (REQ-207)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
+  },
 ];
+
+/** One resolved flag's value; a name the process doesn't read is off. */
+export function flagOn(flags: readonly ResolvedFlag[], name: string): boolean {
+  return flags.some((f) => f.name === name && f.value);
+}
 
 export const FLAG_SOURCES = ['default', 'env'] as const;
 
