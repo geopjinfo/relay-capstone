@@ -160,7 +160,17 @@ Placed here because the M1 milestone includes the two-worker test, before the v1
 - `pnpm eval:nl` runs all 15 cases from the description only and prints per-case results and accuracy in the EG §4 shape.
 - Off by default behind `NL_COMPILER_ENABLED`.
 ### REQ-102 Immutable version history (G)
+- Every publish stores an immutable version of the definition with a version number; a stored version is never updated or deleted.
+- A run records the version it executes, and `GET /runs/{id}` shows it next to the snapshot.
+- Under `RELAY_PROFILE=graded` editing behaves as D-024 says (`PUT` replaces the definition and moves it back to `draft`); the live-edit behaviour, where the published version keeps serving while a new draft is edited, is production only.
+- Built in v2 as REQ-220 (G2).
+
 ### REQ-103 Wall-clock and AI token caps (G)
+- With `limits.timeout_seconds` set, a run still running that long after it started ends `cancelled` with reason `run_timeout` through the existing cancel path; an open approval moves to `closed` (D-020).
+- With `limits.max_ai_tokens` set, an `ai` step whose call would take the run past the cap fails `ai_token_cap` (permanent), and the run total never exceeds the cap by more than one call's `max_tokens`.
+- `max_ai_tokens: 0` means no AI spend (D-272): the first `ai` step fails before calling the model.
+- No new run or step transitions. Off unless `RELAY_ENFORCE_LIMITS=true`; until then publish warns `limit_not_enforced` (REQ-202).
+- Built in v2 as REQ-234 (G3).
 ### REQ-110 Support-triage injection corpus on `wf_support_triage` (add-on)
 ### REQ-120 Prism-lite gateway (add-on, off by default)
 ### REQ-130 Relay MCP server (add-on, off by default, D-043)
@@ -279,7 +289,7 @@ Behaviour the SAD designs that the entries above don't spell out.
 - Pagination is an open decision (SAD §17). Whatever is picked is documented in the API docs.
 
 ### REQ-045 Secret redaction on every read (M, EG Additional checks, SAD §11)
-- `GET /workflows`, `GET /workflows/{id}` and `GET /runs/{id}` (snapshot included) return `trigger.secret` redacted, with the same placeholder in every response, for every seed and for created workflows. The proposed placeholder is `"[Redacted]"` (SAD §11, §17).
+- `GET /workflows`, `GET /workflows/{id}` and `GET /runs/{id}` (snapshot included) return `trigger.secret` redacted, with the same placeholder in every response, for every seed and for created workflows. The placeholder is `"[Redacted]"` (SAD §11, D-132).
 - `resolved_input` in the trace redacts `authorization`-like and `x-relay-secret` headers.
 - The webhook still authenticates against the stored secret.
 - A wrong-secret error body echoes neither the sent nor the stored value.
@@ -416,7 +426,7 @@ Fourth add-on, built last and cut first (D-043). Design: [addons.md §4](../docs
 
 ## Engine hardening (appended)
 
-Criteria the SAD's checkpoint, resume, retry and cancel design adds to the entries above. Entries marked proposal wait on a D-entry or a George decision in SAD §17; their criteria hold once it lands.
+Criteria the SAD's checkpoint, resume, retry and cancel design adds to the entries above. Entries still marked proposal wait on a D-entry or a George decision in SAD §17; the rest are decided and their D-entries are named in the criteria.
 
 ### REQ-051 One fenced transaction per checkpoint (M, PS §6, D-003, D-004, SAD §9b, §9c)
 - A side-effect step commits two checkpoints: the `dispatching` row with `{run_id}:{step_seq}` before the call, then the result. Every other step commits one. No transaction is open during a network call.
@@ -468,7 +478,7 @@ Criteria the SAD's checkpoint, resume, retry and cancel design adds to the entri
 
 ### REQ-061 Metric names and spans (G, SAD §12, PLAYBOOK §7)
 - `/metrics` exposes `relay_queue_depth{state}`, `relay_step_schedule_to_start_seconds`, `relay_step_duration_seconds{node_type,status}`, `relay_step_attempt_failures_total{node_type,class}`, `relay_step_retries_total{node_type}`, `relay_ai_fallbacks_total{provider}`, `relay_lease_reclaims_total`, `relay_runs_ended_total{status}` and `relay_ai_tokens_total{kind}`, with no `run_id` label.
-- `/metrics` isn't served on the public api port (proposal, SAD §11).
+- `/metrics` isn't served on the public api port (SAD §11, D-121).
 - With tracing on, each attempt of a step is its own span.
 
 ### REQ-062 Template lookup uses own properties only (M, PS §4, D-008, SAD §6 templates)
@@ -476,11 +486,11 @@ Criteria the SAD's checkpoint, resume, retry and cancel design adds to the entri
 
 ### REQ-063 Lease timing (G, SAD §10, §17)
 - Lease expiry is computed and compared with the database clock.
-- With the proposed numbers (heartbeat 5 s, TTL 20 s), a run whose worker is killed is claimed again within 25 s (a loose bound; the design expects about 20.5 s), well under the 90 s `wf_runaway` bound.
+- With the decided numbers (heartbeat 5 s, TTL 20 s, D-025), a run whose worker is killed is claimed again within 25 s (a loose bound; the design expects about 20.5 s), well under the 90 s `wf_runaway` bound.
 
 ### REQ-064 AI provider error classes and deadline (M, tech reqs, D-010, SAD §6)
 - `OpenAiCompatibleProvider` maps each failure to transient or permanent with the REQ-054 rule; a 401 or 404 from the provider is permanent.
-- Every call sends a deadline header with the time left on its own timeout (name proposed in SAD §17).
+- Every call sends a deadline header with the time left on its own timeout (`x-prism-timeout-ms`, D-086).
 - Each AI attempt in the trace records the provider's `finish_reason`.
 
 ### REQ-117 Triage corpus expectations about the seed (A, PS §7, EG §3, addons.md §1)
@@ -500,7 +510,7 @@ Criteria the SAD's checkpoint, resume, retry and cancel design adds to the entri
 
 ## Cross-cutting (appended)
 
-Criteria from SAD §13.1 (cross-cutting concerns). Entries marked proposal wait on a D-entry or a George decision in SAD §17; their criteria hold once it lands.
+Criteria from SAD §13.1 (cross-cutting concerns). Entries still marked proposal wait on a D-entry or a George decision in SAD §17; the rest are decided and their D-entries are named in the criteria.
 
 ### REQ-065 Read committed with guarded writes (M, PS §6, D-003, SAD §13.1.2)
 - Every transaction `uow.transaction` opens runs at READ COMMITTED; inside one, `SHOW transaction_isolation` returns `read committed`.
@@ -513,7 +523,7 @@ Criteria from SAD §13.1 (cross-cutting concerns). Entries marked proposal wait 
 - On SIGTERM the worker stops claiming. An attempt that finishes before the drain deadline commits its result checkpoint.
 - At the deadline the in-flight attempt is aborted and nothing is committed for it. Every lease still held is released (job `ready`, `run_at = now()`), and the process exits 0.
 - A run released this way is claimed again with no lease wait, and the claim isn't counted in `reclaim_count`. A side-effect step aborted by the drain is re-sent with the same key.
-- The drain deadline setting is a proposal (SAD §17).
+- The drain deadline is `WORKER_DRAIN_MS`, 30 s by default (D-072).
 
 ### REQ-067 Migrations run before api and worker start (G, SAD §13.1.6, §17)
 - In compose, a one-shot `migrate` service applies migrations, and `api` and `worker` start only after it exits successfully. If it fails, neither starts.
@@ -542,7 +552,7 @@ Criteria from SAD §13.1 (cross-cutting concerns). Entries marked proposal wait 
 
 ## Production readiness (appended)
 
-Criteria from the production-readiness additions to the SAD: quality targets, data governance, consumption bounds, operations, supply chain and the console baseline. All are proposals that wait on a D-entry or a George decision in SAD §17; their criteria hold once it lands. Entries that need a new dependency or a CI change say so.
+Criteria from the production-readiness additions to the SAD: quality targets, data governance, consumption bounds, operations, supply chain and the console baseline. Most are decided now (D-121 to D-123, D-181, D-182); the ones still marked proposal wait on a D-entry or a George decision in SAD §17. Entries that need a new dependency or a CI change say so.
 
 ### REQ-072 Poison run ends through the reclaim cap (G, SAD §9g, §10, §17)
 - An error from the step service other than `LeaseLostError` is caught by the runner, logged once at `error` with `run_id`, `step_seq` and `lease_version`, and never crashes the worker.
@@ -618,7 +628,7 @@ Criteria from the production-readiness additions to the SAD: quality targets, da
 - After each run, `duplication_check.py` exits 0 with no missing-key warning and replays absorbed greater than 0.
 - The crash entrypoint lives under `test/` and no config value or env var selects it.
 
-### REQ-087 Quality targets measured (G, proposal, SAD §2)
+### REQ-087 Quality targets measured (G, D-181, SAD §2)
 - Each SLO in SAD §2 has a recorded measurement in EXPERIMENTS.md, with commit, setup and numbers, before the `v1.0-graded` tag.
 - A missed target is either fixed or changed by a D-entry with the measurement attached; it's never left unrecorded.
 
@@ -691,3 +701,11 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - `docs/architecture/threat-model.md` lists the assets, the actors, every trust boundary of the core stack, and for each boundary the STRIDE threats with the control that stops each one, marked built (with its REQ, decision or test) or planned (with the v2 REQ that builds it).
 - It has abuse cases with the test or drill that proves each outcome, and states plainly the ones that succeed today (SSRF, webhook floods).
 - SAD section 11 and CODING_STANDARDS link to it, and a PR that adds a boundary, credential or outbound call updates it.
+
+### REQ-206 Doc debt (v2 Must, G0)
+- SAD section 17 rows say what the code does now: decided rows name their D-entry, rows a v2 REQ builds say `planned (v2)` with the REQ, and no row still reads "proposal" for something decided.
+- SAD section 18 rows that are mitigated in code say `closed`, and each deferred design whose trigger fired names the v2 REQ that builds it.
+- REQ-102 and REQ-103 have acceptance criteria, pointing at the v2 REQs that build them (REQ-220, REQ-234).
+- No doc names a `pnpm` script or a file under `scripts/` as if it exists when it doesn't.
+- DEMO.md scene 8 and the verification report describe the add-ons as built.
+- The real-model re-pin is a D-entry (D-276).

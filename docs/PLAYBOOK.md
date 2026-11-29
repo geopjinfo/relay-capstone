@@ -531,8 +531,8 @@ Goal: a clone that commits with the right identity and runs the same checks as C
 
 `.node-version` pins Node 22.23.5 (D-038); run `corepack enable` so pnpm comes from `packageManager`.
 
-Not built, needing George's OK because it adds a file or changes setup:
-- `scripts/doctor.sh`: checks Node 22, pnpm, Docker, Python 3.9+, and that ports 5432, 8080, 9001 and 9210 are free.
+Designed, not built (each needs George's OK because it adds a file or changes setup):
+- `scripts/doctor.sh` would check Node 22, pnpm, Docker, Python 3.9+, and that ports 5432, 8080, 9001 and 9210 are free.
 - `pnpm run setup` also runs `git config core.hooksPath scripts/hooks`, so nobody forgets step 2.
 
 Target: a fresh clone to a green smoke test in under 15 minutes on a laptop with Docker. It's timed once at v1.0 and the number goes in the README.
