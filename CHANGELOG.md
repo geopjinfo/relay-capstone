@@ -35,6 +35,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- The console's CSP bundle check now catches a runtime `createElement` of a style tag written with backticks, the form the minifier emits; before it matched only quotes (REQ-203a). React DOM's own style-resource path is allowed by context, and no console source may render a `<style>` element.
 - The NL compiler accepts an answer whose JSON object is followed by stray closing brackets, and its repair turn now quotes the parser's error (D-238). In the first real-model E-010 run, 6 of 15 answers were valid workflows with one `}` too many, and the generic repair message couldn't get the model to fix them.
 - The worker's `relay_db_pool_connections{state="waiting"}` read 1 on an idle worker: prom-client collects gauges in registration order, so the scrape's own queue-depth query was queued in the pool when the pool gauge read it. The pool gauge is now registered first and reads 0 at rest.
 - SAD and CODING_STANDARDS no longer say the state-machine table rejects illegal transitions at run time; the repositories' guarded updates do, and the table is the tested reference (D-263, corrects D-056).
