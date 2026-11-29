@@ -41,6 +41,13 @@ const PLAN = `# Plan
 |---|---|---|---|---|---|---|
 | REQ-500 | Tokens | long detail | Should | S | | |
 
+#### G7g Gaps
+
+| REQ | Title (from) | Acceptance (one line) | Pri | Size | GR | Depends |
+|---|---|---|---|---|---|---|
+| REQ-368 | Impact preview (P1) | lists \\| buttons | Must | S | no | REQ-230 |
+| REQ-530 | Usage API | \`group_by=key\\|model\` | Must | S | no | REQ-529 |
+
 ## 5. Real model
 | REQ-999 | after the gates | Must | S | | |
 `;
@@ -57,6 +64,7 @@ describe('board plan', () => {
       ['G0', ['REQ-200', 'REQ-209b']],
       ['G1', ['REQ-210', 'REQ-215']],
       ['G7a', ['REQ-500']],
+      ['G7g', ['REQ-368', 'REQ-530']],
     ]);
     expect(gates[0]?.reqs[1]).toEqual({
       id: 'REQ-209b',
@@ -69,12 +77,21 @@ describe('board plan', () => {
     expect(gates[2]?.reqs[0]).toMatchObject({ pri: 'Should', size: 'S', gr: false });
   });
 
+  it('REQ-576: finds a column by its first word and keeps an escaped pipe inside its cell', () => {
+    const g7g = parsePlan(PLAN)[3];
+    expect(g7g?.reqs.map((r) => [r.title, r.pri, r.size, r.deps])).toEqual([
+      ['Impact preview (P1)', 'Must', 'S', 'REQ-230'],
+      ['Usage API', 'Must', 'S', 'REQ-529'],
+    ]);
+  });
+
   it('REQ-576: one parent issue per gate, labelled by gate, with a box ticked per finished REQ', () => {
     const issues = boardIssues(parsePlan(PLAN), finishedIds(TRACE));
     expect(issues.map((i) => [i.kind, i.title, i.labels])).toEqual([
       ['gate', 'G0 Baseline', ['gate:G0', 'v2']],
       ['gate', 'G1 Identity and access', ['gate:G1', 'v2']],
       ['gate', 'G7a Brand and design system', ['gate:G7a', 'v2']],
+      ['gate', 'G7g Gaps', ['gate:G7g', 'v2']],
     ]);
     const g0 = issues[0]?.body ?? '';
     expect(g0).toContain('1 of 2 done.');

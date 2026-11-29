@@ -48,6 +48,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Fixed
 - `pnpm gate:graded` no longer hides a failed teardown or runs a drill on a stack a failed drill left behind (REQ-200). The pre-run `docker compose down -v` is a step that stops the gate when it fails, the final one prints compose's error and fails the gate, and after one live drill fails the rest are skipped.
+- `pnpm board:plan` reads every plan table (REQ-576, D-280): a column is found by its first word, so the G7g table's `Title (from)` header no longer leaves 19 titles blank, and an escaped pipe inside a cell (`key\|model` in REQ-530) stays text instead of shifting the columns.
 - The console's CSP bundle check now catches a runtime `createElement` of a style tag written with backticks, the form the minifier emits; before it matched only quotes (REQ-203a). React DOM's own style-resource path is allowed by context, and no console source may render a `<style>` element.
 - A REQ-065 job-repository test could report an unhandled `LeaseLostError` under CPU load: the stale transaction it expects to fail could reject while the test was still waiting on the first one. It's now settled at once, the pattern the other concurrency tests use.
 - `delay.seconds` is capped at 30 days (REQ-209b, D-274). Publish rejects more with `invalid_param_type`, and the executor fails such a step instead of parking it. Before, a huge value made every checkpoint fail with `interval out of range`, and the run was reclaimed until it ended `max_reclaims_exceeded`.
