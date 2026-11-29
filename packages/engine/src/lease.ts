@@ -24,8 +24,8 @@ export class LeaseLostError extends Error {
 
 /**
  * The database or the connection to it failed: lost, timed out, deadlocked, or a COMMIT whose
- * outcome is unknown. Raised only at the unit-of-work boundary, so an HTTP socket error can't
- * pass for one. The worker lets the lease lapse instead of counting a poison run (SAD 9b, 9g).
+ * outcome is unknown. Raised only where the wrapped call does SQL and nothing else (the
+ * unit-of-work boundary, and the api's key lookup), so an HTTP socket error can't pass for one. The worker lets the lease lapse instead of counting a poison run (SAD 9b, 9g).
  */
 export class DatabaseFailureError extends Error {
   override readonly name: string = 'DatabaseFailureError';

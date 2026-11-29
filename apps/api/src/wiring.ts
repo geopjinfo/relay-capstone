@@ -4,12 +4,13 @@ import {
   createRepositories,
   DEFAULT_SCOPE,
   createUnitOfWork,
+  isDatabaseFailure,
   pingDatabase,
   toRunPageKey,
   type Database,
 } from '@relay/db';
-import { resolveProfile, type ApiKeyEnv, type FlagsResponse } from '@relay/contract';
-import type { Catalog } from '@relay/engine';
+import { flagOn, resolveProfile, type ApiKeyEnv, type FlagsResponse } from '@relay/contract';
+import { DatabaseFailureError, type Catalog } from '@relay/engine';
 import type { ApiDeps } from './app.js';
 import { createApprovalController } from './controllers/approval-controller.js';
 import { createCancelController } from './controllers/cancel-controller.js';
@@ -28,6 +29,9 @@ import { runRoutes } from './routes/run-routes.js';
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
 import { workflowRoutes } from './routes/workflow-routes.js';
 import { createApiKeyAuth } from './services/api-key-auth-service.js';
+import { createApiKeyService } from './services/api-key-service.js';
+import { createApiKeyController } from './controllers/api-key-controller.js';
+import { apiKeyRoutes } from './routes/api-key-routes.js';
 import { createApprovalService } from './services/approval-service.js';
 import { createCancelService } from './services/cancel-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
@@ -73,14 +77,15 @@ function gradedDefaults(): FlagsResponse {
  */
 export function wireApi(w: Wiring): ApiDeps {
   // One workspace until REQ-213 resolves it per request (D1, D-282).
-  const uow = createUnitOfWork(w.db, (ex) => createRepositories(ex, DEFAULT_SCOPE), {
-    onRollbackError: (err) => {
+  const hooks = {
+    onRollbackError: (err: unknown) => {
       w.logger.warn({ err }, 'rollback failed');
     },
-    onDeadlockRetry: (err) => {
+    onDeadlockRetry: (err: unknown) => {
       w.logger.warn({ err }, 'deadlock, retrying the transaction once');
     },
-  });
+  };
+  const uow = createUnitOfWork(w.db, (ex) => createRepositories(ex, DEFAULT_SCOPE), hooks);
   const readiness = createReadinessService({
     state: w.state,
     ping: () => pingDatabase(w.db),
@@ -88,11 +93,45 @@ export function wireApi(w: Wiring): ApiDeps {
   });
   const workflows = createWorkflowService({ uow, catalog: w.catalog });
   const triggers = createTriggerController(createTriggerService({ uow }));
-  const ops = createOpsController(readiness, w.flags ?? gradedDefaults());
+  const flags = w.flags ?? gradedDefaults();
+  const ops = createOpsController(readiness, flags);
+  const apiKeyEnv = w.apiKeyEnv ?? 'test';
+  // Key management exists only with keys on, so the graded route set stays the v1 one.
+  const keyRoutes = flagOn(flags.flags, 'RELAY_API_KEYS')
+    ? [
+        apiKeyRoutes(
+          createApiKeyController(
+            createApiKeyService({
+              uow: createUnitOfWork(
+                w.db,
+                (ex) => ({ apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE) }),
+                hooks,
+              ),
+              env: apiKeyEnv,
+            }),
+          ),
+        ),
+      ]
+    : [];
   // buildApi uses the key store only when RELAY_API_KEYS is on.
+  const keyStore = createApiKeyRepository(w.db, DEFAULT_SCOPE);
   const apiKeys = createApiKeyAuth({
-    keys: createApiKeyRepository(w.db, DEFAULT_SCOPE),
-    env: w.apiKeyEnv ?? 'test',
+    keys: {
+      // The lookup runs outside a unit of work, so the database failure is mapped here: a lost
+      // database answers 503 database_unavailable, not 500 (SAD 9g).
+      findUsable: async (hash) => {
+        try {
+          return await keyStore.findUsable(hash);
+        } catch (err) {
+          if (isDatabaseFailure(err)) {
+            throw new DatabaseFailureError('api key lookup failed', { cause: err });
+          }
+          throw err;
+        }
+      },
+      touch: (id, secs) => keyStore.touch(id, secs),
+    },
+    env: apiKeyEnv,
     servedWorkspaceId: DEFAULT_SCOPE.workspaceId,
     logger: w.logger,
   });
@@ -116,6 +155,7 @@ export function wireApi(w: Wiring): ApiDeps {
       ),
       cancelRoutes(createCancelController(createCancelService({ uow, ...metricsDep(w.metrics) }))),
       runRoutes(createRunController(createRunService({ uow, pageKey: toRunPageKey }))),
+      ...keyRoutes,
     ],
   };
 }

@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
-import { API_KEY_SCOPES } from '@relay/contract';
+import { API_KEY_SCOPES, ErrorBody } from '@relay/contract';
 import { createDb, createPool } from '@relay/db';
 import { loadCatalog } from '@relay/engine';
-import { buildApi } from '../../../src/app.js';
+import { buildApi, type RelayFastify } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
-import { ROUTE_SCOPES, scopeFor } from '../../../src/routes/route-scopes.js';
+import { mintApiKey } from '../../../src/lib/api-key.js';
+import { NO_KEY, ROUTE_SCOPES, scopeFor } from '../../../src/routes/route-scopes.js';
 import { wireApi } from '../../../src/wiring.js';
 
 const catalog = loadCatalog(
@@ -15,49 +16,104 @@ const catalog = loadCatalog(
   ),
 );
 
-const config = loadApiConfig({
+const ENV = {
   NODE_ENV: 'test',
   DATABASE_URL: 'postgres://relay:relay@127.0.0.1:1/relay',
   RELAY_DEMO_TOKEN: 't'.repeat(43),
-});
+};
+
+/** The real wiring and buildApi over a pool that never connects, and the platform routes it adds. */
+async function platformRoutesFor(env: Record<string, string>): Promise<{
+  routes: string[];
+  inject: RelayFastify['inject'];
+  close: () => Promise<void>;
+}> {
+  const config = loadApiConfig({ ...ENV, ...env });
+  const pool = createPool(
+    {
+      connectionString: ENV.DATABASE_URL,
+      max: 1,
+      applicationName: 'relay-api:test',
+      statementTimeoutMs: 1_000,
+      idleInTransactionTimeoutMs: 1_000,
+    },
+    { onIdleClientError: () => undefined },
+  );
+  const deps = wireApi({
+    db: createDb(pool),
+    catalog,
+    logger: pino({ level: 'silent' }),
+    state: { draining: false },
+    compile: () => Promise.reject(new Error('unused')),
+    flags: { profile: config.profile, flags: [...config.flags] },
+  });
+  const seen: string[] = [];
+  // A hook in the platform group, ahead of the real routes, records each route as it is added.
+  const app = buildApi(config, {
+    ...deps,
+    platformRoutes: [
+      (platform) => {
+        platform.addHook('onRoute', (r) => {
+          for (const m of [r.method].flat()) if (m !== 'HEAD') seen.push(`${m} ${r.url}`);
+        });
+      },
+      ...deps.platformRoutes,
+    ],
+  });
+  await app.ready();
+  return {
+    routes: [...new Set(seen)].sort(),
+    inject: app.inject.bind(app),
+    close: async () => {
+      await app.close();
+      await pool.end();
+    },
+  };
+}
 
 describe('route scopes', () => {
-  it('REQ-212: the scope table lists exactly the platform routes the api registers', async () => {
-    // A pool that never connects: wiring only builds objects, nothing queries.
-    const pool = createPool(
-      {
-        connectionString: 'postgres://relay:relay@127.0.0.1:1/relay',
-        max: 1,
-        applicationName: 'relay-api:test',
-        statementTimeoutMs: 1_000,
-        idleInTransactionTimeoutMs: 1_000,
-      },
-      { onIdleClientError: () => undefined },
-    );
-    const deps = wireApi({
-      db: createDb(pool),
-      catalog,
-      logger: pino({ level: 'silent' }),
-      state: { draining: false },
-      compile: () => Promise.reject(new Error('unused')),
+  it('REQ-212: the scope table lists exactly the platform routes the production api registers', async () => {
+    const api = await platformRoutesFor({ RELAY_PROFILE: 'production' });
+    await api.close();
+    expect(api.routes).toEqual(Object.keys(ROUTE_SCOPES).sort());
+  });
+
+  it('REQ-212: under graded the key routes are not registered, so the route set is the v1 one', async () => {
+    const api = await platformRoutesFor({});
+    const res = await api.inject({
+      method: 'GET',
+      url: '/api-keys',
+      headers: { authorization: `Bearer ${ENV.RELAY_DEMO_TOKEN}` },
     });
-    const seen: string[] = [];
-    // The real buildApi, with a hook in the platform group that records each route it adds.
-    const app = buildApi(config, {
-      ...deps,
-      platformRoutes: [
-        (platform) => {
-          platform.addHook('onRoute', (r) => {
-            for (const m of [r.method].flat()) if (m !== 'HEAD') seen.push(`${m} ${r.url}`);
-          });
-        },
-        ...deps.platformRoutes,
-      ],
+    await api.close();
+    expect(api.routes.filter((r) => r.includes('/api-keys'))).toEqual([]);
+    expect(res.statusCode).toBe(404);
+  });
+
+  it('REQ-212: a key lookup that loses the database answers 503 database_unavailable', async () => {
+    const api = await platformRoutesFor({ RELAY_PROFILE: 'production' });
+    const res = await api.inject({
+      method: 'GET',
+      url: '/runs',
+      headers: { authorization: `Bearer ${mintApiKey('test').key}` },
     });
-    await app.ready();
-    await app.close();
-    await pool.end();
-    expect([...new Set(seen)].sort()).toEqual(Object.keys(ROUTE_SCOPES).sort());
+    await api.close();
+    expect(res.statusCode).toBe(503);
+    expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('database_unavailable');
+  });
+
+  it('REQ-212: no key can call any of the four key management routes', () => {
+    expect(
+      Object.entries(ROUTE_SCOPES)
+        .filter(([, scope]) => scope === NO_KEY)
+        .map(([route]) => route)
+        .sort(),
+    ).toEqual([
+      'GET /api-keys',
+      'GET /api-keys/:keyId',
+      'POST /api-keys',
+      'POST /api-keys/:keyId/revoke',
+    ]);
   });
 
   it('REQ-212: HEAD needs the GET scope and an unknown route has none', () => {
