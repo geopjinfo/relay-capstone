@@ -37,3 +37,43 @@ describe('ci parity', () => {
     }
   });
 });
+
+describe('graded gate', () => {
+  it('REQ-200: pnpm gate:graded runs the graded suite, the stack with smoke and duplication check, then the live drills', () => {
+    const pkg = read('package.json');
+    expect(pkg).toContain('"gate:graded": "bash scripts/gate-graded.sh"');
+    const gate = read('scripts/gate-graded.sh');
+    const order = [
+      'pnpm run --silent test:graded',
+      'build api && build worker',
+      'scripts/verify-stack.sh --no-build',
+      'node scripts/gate-drills.mjs',
+    ].map((s) => gate.indexOf(s));
+    expect(order.every((i) => i > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // A fresh volume, as a grader starts, and dropped again whatever happens.
+    expect(gate).toMatch(/docker compose down -v[^\n]*\ntrap 'docker compose down -v/);
+    expect(read('scripts/verify-stack.sh')).toContain('smoke_test.py');
+    expect(read('scripts/verify-stack.sh')).toContain('duplication_check.py');
+  });
+
+  it('REQ-200: the live drills kill the worker during the delay and run two workers over 20 runs, checking duplicates', () => {
+    const drills = read('scripts/gate-drills.mjs');
+    expect(drills).toContain("compose('kill', '-s', 'SIGKILL', 'worker')");
+    expect(drills).toContain("'--scale', 'worker=2'");
+    expect(drills).toMatch(/resume_at moved/);
+    expect(drills).toMatch(/check\.executed !== 3/);
+    expect(drills).toMatch(/check\.executed !== 26/);
+    expect(drills).toContain("if (results.some((r) => r.startsWith('FAIL'))) process.exit(1);");
+  });
+
+  it('REQ-200, D-270: ci:local runs the gate after the full suite and skips its suite step', () => {
+    const local = read('scripts/ci-local.sh');
+    const suite = local.indexOf('test:coverage');
+    const gate = local.indexOf('bash scripts/gate-graded.sh --skip-suite');
+    expect(suite).toBeGreaterThan(0);
+    expect(gate).toBeGreaterThan(suite);
+    // Not in ci.yml (D-270), so the parity check above can't see it as a pnpm script.
+    expect(read('.github/workflows/ci.yml')).not.toContain('gate-graded');
+  });
+});

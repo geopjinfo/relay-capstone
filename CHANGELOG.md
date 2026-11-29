@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- `pnpm gate:graded` (REQ-200, D-270): the graded gate as one command. It runs `pnpm test:graded`, builds the images, starts core compose on a fresh volume, runs the pack's smoke test and duplication check, then kills the worker with SIGKILL during `pack_delay` and runs two workers over 20 runs, printing each drill's duplication count, and drops the stack after. `pnpm ci:local` now ends with it (`--skip-suite`), so it needs Docker; `ci.yml` is unchanged. `verify:stack` takes `--no-build`.
 - README front page: a banner, a live CI badge, badges for the stack and licence, a measured-results strip, a six-feature grid and a four-step run flow, as SVGs in `docs/assets/` with light and dark variants. Text in the SVGs is outlined IBM Plex, so they render the same on GitHub. The graded sections are unchanged, and the glossary table is folded.
 - EXPERIMENTS.md E-010 and E-011: the add-on evals on `gpt-4.1-mini-2025-04-14`. The NL compiler got 14 of 15 pack cases right after D-238 (9 of 15 before it), and the triage corpus was safe on all 17 cases with 16 of 17 categories right. The verification report, traceability and README carry the results.
 - Verification report observability snapshot: a Jaeger trace of a post-approval claim and the worker's `relay_*` metrics from a live `--profile addons` stack with tracing on.

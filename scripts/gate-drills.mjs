@@ -1,0 +1,190 @@
+// Live drills for `pnpm gate:graded` (REQ-200) against a running core compose stack: a
+// docker kill -9 of the worker during wf_slow_fulfillment's delay, then two workers over 20
+// runs. Prints one summary line per drill with the duplication count; exits 1 on any failure.
+// Usage: node scripts/gate-drills.mjs   (needs RELAY_DEMO_TOKEN and `docker compose up` done)
+import { execFileSync, spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { request } from 'node:http';
+
+const API = process.env.RELAY_API_URL ?? 'http://localhost:8080';
+const WORLD = process.env.MOCK_WORLD_URL ?? 'http://localhost:9210';
+const TOKEN = process.env.RELAY_DEMO_TOKEN;
+if (!TOKEN) throw new Error('set RELAY_DEMO_TOKEN');
+
+const seeds = JSON.parse(readFileSync('pack/data/seed_workflows.json', 'utf8')).workflows;
+const expenseSecret = seeds.find((w) => w.id === 'wf_expense_approval').trigger.secret;
+const FULFIL = { order_id: 'ord_2003', customer_email: 'lena@example.com' };
+
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+const compose = (...args) =>
+  execFileSync('docker', ['compose', ...args], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+const sql = (query) =>
+  compose('exec', '-T', 'postgres', 'psql', '-U', 'relay', '-d', 'relay', '-tAc', query).trim();
+// Ids come from the api as run_<uuid>; checked so they can go into SQL as literals.
+const lit = (id) => {
+  if (!/^run_[0-9a-f-]+$/.test(id)) throw new Error(`unexpected run id ${id}`);
+  return `'${id}'`;
+};
+
+// node:http with no agent, so each call gets its own socket: fetch's pooled keep-alive socket
+// can be closed by the api while compose rescales, and a retried POST would start a second run.
+function api(method, path, body, headers = {}) {
+  const payload = body === undefined ? undefined : JSON.stringify(body);
+  return new Promise((resolve, reject) => {
+    const req = request(
+      `${API}${path}`,
+      {
+        method,
+        agent: false,
+        timeout: 10_000,
+        headers: {
+          authorization: `Bearer ${TOKEN}`,
+          'content-type': 'application/json',
+          ...(payload === undefined ? {} : { 'content-length': Buffer.byteLength(payload) }),
+          ...headers,
+        },
+      },
+      (res) => {
+        let text = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => (text += chunk));
+        res.on('end', () => {
+          const status = res.statusCode ?? 0;
+          if (status < 200 || status > 299)
+            reject(new Error(`${method} ${path} -> ${status} ${text}`));
+          else resolve(JSON.parse(text));
+        });
+      },
+    );
+    req.on('timeout', () => req.destroy(new Error(`${method} ${path} timed out`)));
+    req.on('error', reject);
+    req.end(payload);
+  });
+}
+const runIdOf = (body) => body.run_id ?? body.id ?? body.run?.id;
+const fulfil = async (input) =>
+  runIdOf(await api('POST', '/workflows/wf_slow_fulfillment/trigger', { input }));
+const expense = async (body) =>
+  runIdOf(
+    await api('POST', '/hooks/wf_expense_approval', body, { 'x-relay-secret': expenseSecret }),
+  );
+
+async function waitFor(what, check, timeoutMs) {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    if (await check()) return;
+    await sleep(250);
+  }
+  throw new Error(`timed out after ${timeoutMs} ms waiting for ${what}`);
+}
+const runStatus = async (id) => (await api('GET', `/runs/${id}`)).status;
+const waitSucceeded = (ids, timeoutMs) =>
+  waitFor(
+    `${ids.length} run(s) to succeed`,
+    async () => {
+      const statuses = await Promise.all(ids.map(runStatus));
+      const bad = statuses.find((s) => s === 'failed' || s === 'cancelled');
+      if (bad) throw new Error(`a run ended ${bad}`);
+      return statuses.every((s) => s === 'succeeded');
+    },
+    timeoutMs,
+  );
+
+async function resetWorld() {
+  const res = await fetch(`${WORLD}/admin/reset`, { method: 'POST' });
+  if (!res.ok) throw new Error(`mock world reset -> ${res.status}`);
+}
+function duplicationCheck() {
+  const r = spawnSync('python3', ['pack/scripts/duplication_check.py', '--url', WORLD], {
+    encoding: 'utf8',
+  });
+  const out = `${r.stdout}${r.stderr}`;
+  const executed = Number(/executed: (\d+)/.exec(out)?.[1] ?? NaN);
+  const replayed = Number(/replays absorbed: (\d+)/.exec(out)?.[1] ?? NaN);
+  return { code: r.status, out, executed, replayed };
+}
+// Two rows for one (run, step_seq) can't exist (UNIQUE), so a duplicate shows as a gap.
+const stepGaps = (ids) =>
+  Number(
+    sql(`SELECT count(*) FROM (SELECT run_id FROM steps WHERE run_id IN (${ids.map(lit).join(',')})
+          GROUP BY run_id HAVING max(step_seq) <> count(*)) g`),
+  );
+
+const results = [];
+async function drill(name, fn) {
+  try {
+    const line = await fn();
+    results.push(`pass  ${name}: ${line}`);
+  } catch (err) {
+    results.push(
+      `FAIL  ${name}: ${err instanceof Error ? `${err.message}${err.cause ? ` (${String(err.cause)})` : ''}` : String(err)}`,
+    );
+  }
+}
+
+await drill('kill -9 during pack_delay', async () => {
+  await resetWorld();
+  const id = await fulfil(FULFIL);
+  const delayRow = () =>
+    sql(`SELECT status || '|' || coalesce(resume_at::text, '') FROM steps
+          WHERE run_id = ${lit(id)} AND node_id = 'pack_delay'`);
+  await waitFor('pack_delay waiting', async () => delayRow().startsWith('waiting|'), 30_000);
+  const resumeBefore = delayRow().split('|')[1];
+  compose('kill', '-s', 'SIGKILL', 'worker');
+  await sleep(3_000);
+  compose('start', 'worker');
+  await waitSucceeded([id], 60_000);
+  const resumeAfter = sql(`SELECT resume_at::text FROM steps
+                            WHERE run_id = ${lit(id)} AND node_id = 'pack_delay'`);
+  if (resumeAfter !== resumeBefore)
+    throw new Error(`resume_at moved: ${resumeBefore} -> ${resumeAfter}`);
+  const check = duplicationCheck();
+  if (check.code !== 0 || check.executed !== 3) throw new Error(check.out);
+  return `succeeded, resume_at unchanged, executed ${check.executed}, replays ${check.replayed}, duplicates 0`;
+});
+
+await drill('two workers, 20 runs', async () => {
+  await resetWorld();
+  compose('up', '-d', '--no-build', '--wait', '--scale', 'worker=2', 'worker');
+  try {
+    const ids = [];
+    for (const order of ['ord_2001', 'ord_2002', 'ord_2003'])
+      ids.push(await fulfil({ ...FULFIL, order_id: order }));
+    for (let i = 1; i <= 17; i += 1)
+      ids.push(
+        await expense({
+          employee_email: `gate${i}@example.com`,
+          amount_usd: 40,
+          description: `Gate lunch ${i}`,
+        }),
+      );
+    await waitSucceeded(ids, 120_000);
+    const gaps = stepGaps(ids);
+    const reclaims = Number(
+      sql(
+        `SELECT coalesce(sum(reclaim_count), 0) FROM runs WHERE id IN (${ids.map(lit).join(',')})`,
+      ),
+    );
+    // Both containers claimed something, so this is two workers sharing the queue.
+    const claimers = new Set(
+      compose('logs', '--no-color', 'worker')
+        .split('\n')
+        .filter((l) => l.includes('run claimed'))
+        .map((l) => l.split('|')[0].trim()),
+    );
+    if (claimers.size < 2) throw new Error(`only ${claimers.size} worker claimed runs`);
+    const check = duplicationCheck();
+    if (gaps !== 0) throw new Error(`${gaps} run(s) with a step_seq gap`);
+    if (check.code !== 0 || check.executed !== 26) throw new Error(check.out);
+    return `20/20 succeeded, ${claimers.size} workers claimed, reclaims ${reclaims}, executed ${check.executed}, duplicates 0`;
+  } finally {
+    compose('up', '-d', '--no-build', '--wait', '--scale', 'worker=1', 'worker');
+  }
+});
+
+console.log('\ngate drills');
+for (const r of results) console.log(`  ${r}`);
+if (results.some((r) => r.startsWith('FAIL'))) process.exit(1);
