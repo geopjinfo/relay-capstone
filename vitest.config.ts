@@ -17,6 +17,9 @@ export const ADDON_TESTS = [
   'test/adversarial/triage-eval.test.ts',
 ];
 
+// ADDON_TESTS globs for add-ons not built yet; every other glob must match a file (REQ-204).
+export const PLANNED_ADDON_TESTS = ['apps/mcp-server/**', 'apps/api/test/**/run-token*'];
+
 // Vitest matches exclude globs against each project's root, so rewrite them per project.
 export function addonExcludes(root: string): string[] {
   if (root === '.') return ADDON_TESTS.filter((g) => !/^(apps|packages)\//.test(g));

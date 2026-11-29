@@ -191,6 +191,8 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 | REQ-203a | The CSP build check catches every quote style | v2 Must | Console | v2 G0, REQ-083 | SAD 5.9 | apps/console build | unit | apps/console/test/unit/build.test.ts | none | done |
 | REQ-208 | STRIDE threat model | v2 Must | Security | v2 G0 | SAD 11, 13.1.7 | docs/architecture/threat-model.md | review | none | docs/architecture/threat-model.md (abuse cases cite their tests) | manual |
 | REQ-202 | Unenforced limits are not silent | v2 Must | Definitions | v2 G0, D-272 | SAD 6 validate | packages/engine validate | unit | packages/engine/test/unit/validate/validate-definition.test.ts | none | done |
+| REQ-204 | The graded test-id set is pinned | v2 Must | Tooling | v2 G0, D-273 | PLAYBOOK §1 | scripts/graded-ids.mjs, test/graded-test-ids.txt, vitest.config.ts | unit | test/unit/tooling/graded-ids.test.ts | none | done |
+| REQ-209b | `delay.seconds` has an upper bound | v2 Must | Execution | v2 G0, D-274 | SAD 6 validate, 9f | packages/engine validate, executors/delay | unit, int | packages/engine/test/unit/validate/validate-definition.test.ts, packages/engine/test/unit/executors/condition-delay.test.ts, packages/db/test/integration/repositories/job-repository.int.test.ts | none | done |
 
 ## 4. Reverse map: what gets graded or checked, and which REQs it proves
 

@@ -56,7 +56,10 @@ describe('graded gate', () => {
     expect(order.every((i) => i > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     // A fresh volume, as a grader starts, and dropped again whatever happens.
-    expect(gate).toMatch(/docker compose down -v[^\n]*\ntrap 'docker compose down -v/);
+    expect(gate.indexOf('step "fresh volume" teardown')).toBeLessThan(
+      gate.indexOf('step "build images"'),
+    );
+    expect(gate).toContain('trap on_exit EXIT');
     expect(gate).toContain('cat "$summary"');
     expect(read('scripts/verify-stack.sh')).toContain('smoke_test.py');
     expect(read('scripts/verify-stack.sh')).toContain('duplication_check.py');
@@ -129,5 +132,128 @@ describe('graded gate failure handling', () => {
 
   it("REQ-200, D-270: the gate runs as its own compose project, never the developer's relay stack", () => {
     expect(read('scripts/gate-graded.sh')).toMatch(/^export COMPOSE_PROJECT_NAME=relay-gate$/m);
+  });
+});
+
+describe('graded gate teardown and drill skips', () => {
+  const repo = fileURLToPath(new URL('../../..', import.meta.url));
+  /**
+   * A docker stub good enough for an all-green gate: it answers check-image's questions, logs
+   * every call, and fails the Nth `compose down -v` (FAIL_DOWN_AT, or `all`).
+   */
+  function runGate(failDownAt: string): { code: number | null; out: string; calls: string[] } {
+    const bin = mkdtempSync(join(tmpdir(), 'relay-gate-down-'));
+    try {
+      const log = join(bin, 'calls.log');
+      const downs = join(bin, 'downs');
+      writeFileSync(log, '');
+      writeFileSync(downs, '0');
+      writeFileSync(
+        join(bin, 'docker'),
+        `#!/usr/bin/env bash
+echo "docker $*" >> "${log}"
+if [[ "$*" == "compose down -v" ]]; then
+  n=$(( $(cat "${downs}") + 1 )); echo "$n" > "${downs}"
+  if [[ "$FAIL_DOWN_AT" == all || "$FAIL_DOWN_AT" == "$n" ]]; then
+    echo "Error response from daemon: volume is in use" >&2; exit 1
+  fi
+fi
+case "$*" in
+  *"--format {{json .Config.Cmd}}"*) echo '["node","dist/main.js"]' ;;
+  *"id -un"*) echo node ;;
+  *"--format {{.State.ExitCode}}"*) echo 0 ;;
+esac
+exit 0
+`,
+      );
+      chmodSync(join(bin, 'docker'), 0o755);
+      for (const cmd of ['curl', 'python3', 'node']) {
+        writeFileSync(
+          join(bin, cmd),
+          `#!/usr/bin/env bash\necho "${cmd} $*" >> "${log}"\nexit 0\n`,
+        );
+        chmodSync(join(bin, cmd), 0o755);
+      }
+      const r = spawnSync('bash', ['scripts/gate-graded.sh', '--skip-suite'], {
+        cwd: repo,
+        encoding: 'utf8',
+        timeout: 90_000,
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env['PATH'] ?? ''}`,
+          RELAY_DEMO_TOKEN: 't'.repeat(43),
+          FAIL_DOWN_AT: failDownAt,
+        },
+      });
+      return {
+        code: r.status,
+        out: r.stdout + r.stderr,
+        calls: readFileSync(log, 'utf8').trim().split('\n'),
+      };
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  }
+
+  it('REQ-200: with every stub green the gate passes and drops the stack once at the end', () => {
+    const r = runGate('none');
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/pass {2}live drills/);
+    expect(r.out).toMatch(/pass {2}drop the stack/);
+    expect(r.calls.filter((c) => c === 'docker compose down -v')).toHaveLength(2);
+  });
+
+  it('REQ-200: a failed pre-run teardown fails the gate before anything runs on the stale volume', () => {
+    const r = runGate('1');
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/FAIL {2}fresh volume/);
+    expect(r.out).toMatch(/skip {2}build images/);
+    expect(r.out).toContain('volume is in use');
+    expect(r.calls.some((c) => c.startsWith('docker build') || c.includes('compose up'))).toBe(
+      false,
+    );
+  });
+
+  it('REQ-200: a failed final teardown turns a passing gate into exit 1 and prints the error', () => {
+    const r = runGate('2');
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/pass {2}live drills/);
+    expect(r.out).toMatch(/FAIL {2}drop the stack/);
+    expect(r.out).toContain('docker compose down -v failed: Error response from daemon');
+    expect(r.out).toMatch(/gate:graded FAILED/);
+    expect(r.out).not.toMatch(/gate:graded passed/);
+  });
+
+  it('REQ-200: once a live drill fails, the later drills are skipped, not run on that stack', () => {
+    const bin = mkdtempSync(join(tmpdir(), 'relay-drill-stub-'));
+    try {
+      const log = join(bin, 'calls.log');
+      writeFileSync(log, '');
+      writeFileSync(
+        join(bin, 'docker'),
+        `#!/usr/bin/env bash\necho "docker $*" >> "${log}"\nexit 0\n`,
+      );
+      chmodSync(join(bin, 'docker'), 0o755);
+      // Nothing listens on port 9, so the first drill's world reset fails at once.
+      const r = spawnSync(process.execPath, ['scripts/gate-drills.mjs'], {
+        cwd: repo,
+        encoding: 'utf8',
+        timeout: 60_000,
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env['PATH'] ?? ''}`,
+          RELAY_DEMO_TOKEN: 't'.repeat(43),
+          RELAY_API_URL: 'http://127.0.0.1:9',
+          MOCK_WORLD_URL: 'http://127.0.0.1:9',
+          RELAY_GATE_SUMMARY: '',
+        },
+      });
+      expect(r.status).toBe(1);
+      expect(r.stdout).toMatch(/FAIL {2}kill -9 during pack_delay/);
+      expect(r.stdout).toMatch(/skip {2}two workers, 20 runs/);
+      expect(readFileSync(log, 'utf8')).not.toContain('--scale');
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
   });
 });
