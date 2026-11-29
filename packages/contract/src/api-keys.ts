@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Timestamp } from './common.js';
 
 /**
  * What an API key may do (REQ-212). Read and write are split per resource, and deciding an
@@ -19,3 +20,37 @@ export type ApiKeyScope = z.infer<typeof ApiKeyScope>;
 /** Key environments: `live` keys are minted under the production profile, `test` keys otherwise. */
 export const API_KEY_ENVS = ['live', 'test'] as const;
 export type ApiKeyEnv = (typeof API_KEY_ENVS)[number];
+
+/** `POST /api-keys` (REQ-212). A repeated scope is stored once; `expires_at` must be ahead. */
+export const CreateApiKeyRequest = z.strictObject({
+  name: z.string().trim().min(1).max(100),
+  scopes: z
+    .array(ApiKeyScope)
+    .min(1)
+    .max(API_KEY_SCOPES.length * 2),
+  expires_at: Timestamp.nullish(),
+});
+export type CreateApiKeyRequest = z.infer<typeof CreateApiKeyRequest>;
+
+export const ApiKeyParams = z.strictObject({ keyId: z.string().min(1) });
+export type ApiKeyParams = z.infer<typeof ApiKeyParams>;
+
+/** A key as listed: never the key itself, only its display prefix. */
+export const ApiKey = z.strictObject({
+  id: z.string(),
+  name: z.string(),
+  prefix: z.string(),
+  scopes: z.array(ApiKeyScope),
+  created_at: Timestamp,
+  expires_at: Timestamp.nullable(),
+  revoked_at: Timestamp.nullable(),
+  last_used_at: Timestamp.nullable(),
+});
+export type ApiKey = z.infer<typeof ApiKey>;
+
+/** The create answer: the one time the whole key is sent. It can't be read back later. */
+export const CreatedApiKey = ApiKey.extend({ key: z.string() });
+export type CreatedApiKey = z.infer<typeof CreatedApiKey>;
+
+export const ApiKeyList = z.strictObject({ api_keys: z.array(ApiKey) });
+export type ApiKeyList = z.infer<typeof ApiKeyList>;

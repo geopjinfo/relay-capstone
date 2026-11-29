@@ -1,7 +1,7 @@
 import { pino } from 'pino';
 import { z } from 'zod';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ErrorBody, type ApiKeyEnv } from '@relay/contract';
+import { API_KEY_SCOPES, ErrorBody, type ApiKeyEnv } from '@relay/contract';
 import { buildApi, type RelayFastify, type RouteRegistrar } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { mintApiKey } from '../../../src/lib/api-key.js';
@@ -51,6 +51,7 @@ const routes: RouteRegistrar = (app) => {
   app.post('/approvals/:approvalId/approve', () => ({ ok: true }));
   app.get('/ops/flags', () => ({ ok: true }));
   app.get('/not-in-the-table', () => ({ ok: true }));
+  app.post('/api-keys', () => ({ ok: true }));
 };
 
 let app: RelayFastify | undefined;
@@ -171,6 +172,16 @@ describe('platform auth', () => {
     });
     expect(unknown.body).toBe(V1_401);
     expect(verifier.lookups).toBe(1);
+  });
+
+  it('REQ-212: a key holding every scope still cannot manage keys, so it cannot mint itself more', async () => {
+    const { key, verifier } = withKey([...API_KEY_SCOPES]);
+    const api = build({ RELAY_PROFILE: 'production' }, verifier);
+    const mint = await api.inject({ method: 'POST', url: '/api-keys', headers: bearer(key) });
+    expect(mint.statusCode).toBe(403);
+    expect(ErrorBody.parse(JSON.parse(mint.body)).error.code).toBe('forbidden');
+    const demo = await api.inject({ method: 'POST', url: '/api-keys', headers: bearer(TOKEN) });
+    expect(demo.statusCode).toBe(200);
   });
 
   it("REQ-212: a key from a workspace this api doesn't serve yet is refused", async () => {

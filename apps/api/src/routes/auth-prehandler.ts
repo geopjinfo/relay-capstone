@@ -4,7 +4,7 @@ import { errorBody } from '../controllers/http-result.js';
 import { ERROR_STATUS } from '../controllers/error-map.js';
 import { looksLikeApiKey, parseApiKey, type ApiKeyVerifier } from '../lib/api-key.js';
 import { secretEquals } from '../lib/secret-compare.js';
-import { ANY_KEY, scopeFor } from './route-scopes.js';
+import { ANY_KEY, NO_KEY, scopeFor } from './route-scopes.js';
 
 const BEARER = /^Bearer[ ]+(\S+)[ ]*$/i;
 
@@ -83,7 +83,7 @@ export function createPlatformAuth(
       return forbidden(reply, "This API key's workspace is not served by this api yet");
     }
     const needed = scopeFor(req.method, req.routeOptions.url);
-    if (needed === null) {
+    if (needed === null || needed === NO_KEY) {
       return forbidden(reply, 'API keys can not call this route');
     }
     if (needed !== ANY_KEY && !scopes.includes(needed)) {

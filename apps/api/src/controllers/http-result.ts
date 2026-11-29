@@ -26,6 +26,10 @@ export const SUCCESS_STATUS = {
   decideApproval: 200,
   compileDraft: 201,
   compileRefusal: 200,
+  createApiKey: 201,
+  listApiKeys: 200,
+  getApiKey: 200,
+  revokeApiKey: 200,
 } as const;
 
 export function errorBody(failure: ServiceFailure): ErrorBody {

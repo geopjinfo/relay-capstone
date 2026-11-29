@@ -1,0 +1,88 @@
+import { randomUUID } from 'node:crypto';
+import { API_KEY_SCOPES, type ApiKeyEnv, type ApiKeyScope } from '@relay/contract';
+import type { ApiKeyRecord, ApiKeyRepository, UnitOfWork } from '@relay/db';
+import { mintApiKey } from '../lib/api-key.js';
+import { fail, ok, type Result } from './result.js';
+
+/** A stored key as controllers see it; they never import the db package. */
+export interface ApiKeyView extends Omit<ApiKeyRecord, 'scopes'> {
+  readonly scopes: readonly ApiKeyScope[];
+}
+
+// The table's CHECK keeps stored scopes inside the contract set; this narrows the type.
+const isScope = (s: string): s is ApiKeyScope => API_KEY_SCOPES.some((k) => k === s);
+const toView = (r: ApiKeyRecord): ApiKeyView => ({ ...r, scopes: r.scopes.filter(isScope) });
+
+export interface ApiKeyRepositories {
+  readonly apiKeys: ApiKeyRepository;
+}
+
+export interface NewApiKeyRequest {
+  readonly name: string;
+  readonly scopes: readonly ApiKeyScope[];
+  readonly expiresAt: Date | null;
+}
+
+export interface CreatedKey {
+  readonly record: ApiKeyView;
+  /** The whole key: returned once, never stored or logged. */
+  readonly key: string;
+}
+
+export interface ApiKeyService {
+  create(req: NewApiKeyRequest): Promise<Result<CreatedKey>>;
+  list(): Promise<Result<readonly ApiKeyView[]>>;
+  get(id: string): Promise<Result<ApiKeyView>>;
+  /** Revoking a revoked key is a no-op that answers with the key as it is. */
+  revoke(id: string): Promise<Result<ApiKeyView>>;
+}
+
+/**
+ * Key management for the api's workspace (REQ-212). Each call is one short transaction over the
+ * api_keys table only, so it takes no lock the engine's jobs-then-runs order (D-067) cares about.
+ */
+export function createApiKeyService(deps: {
+  readonly uow: UnitOfWork<ApiKeyRepositories>;
+  readonly env: ApiKeyEnv;
+  /** For tests; Date.now otherwise. */
+  readonly now?: () => number;
+}): ApiKeyService {
+  const now = deps.now ?? Date.now;
+  const notFound = (id: string) => fail('not_found', `API key ${id} not found`);
+  return {
+    async create(req) {
+      if (req.expiresAt !== null && req.expiresAt.getTime() <= now()) {
+        return fail('invalid_request', 'body.expires_at: must be in the future', [
+          { code: 'invalid_request', path: 'body.expires_at', message: 'must be in the future' },
+        ]);
+      }
+      const minted = mintApiKey(deps.env);
+      return deps.uow.transaction(async ({ apiKeys }) => {
+        const record = await apiKeys.create({
+          id: `key_${randomUUID()}`,
+          name: req.name,
+          prefix: minted.prefix,
+          secretSha256: minted.secretSha256,
+          scopes: req.scopes,
+          // Users come with REQ-211; until then the demo token holder has no user id.
+          createdByUserId: null,
+          expiresAt: req.expiresAt,
+        });
+        return ok({ record: toView(record), key: minted.key });
+      });
+    },
+    list: () => deps.uow.transaction(async ({ apiKeys }) => ok((await apiKeys.list()).map(toView))),
+    get: (id) =>
+      deps.uow.transaction(async ({ apiKeys }) => {
+        const record = await apiKeys.get(id);
+        return record === null ? notFound(id) : ok(toView(record));
+      }),
+    revoke: (id) =>
+      deps.uow.transaction(async ({ apiKeys }) => {
+        const outcome = await apiKeys.revoke(id);
+        if (outcome === 'not_found') return notFound(id);
+        const record = await apiKeys.get(id);
+        return record === null ? notFound(id) : ok(toView(record));
+      }),
+  };
+}
