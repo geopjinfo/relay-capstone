@@ -412,7 +412,7 @@ Paths on the api, for reference:
 
 Vite's production build emits no inline script, which is what makes `default-src 'self'` workable, and CSS Modules output plain files. Check the policy against the built `index.html` before turning it on: a violation shows in the browser console as a blocked resource.
 
-**Browser check (REQ-203b, [D-281](../../DECISIONS.md)).** `pnpm test:browser`, run by `pnpm ci:local`, starts the api in-process serving the built console under its real CSP, parks a `wf_expense_approval` run at its gate, and visits the token page and every route in Chromium (Playwright). Any `securitypolicyviolation` event or CSP console error fails it; a planted inline script proves the listener reports. It isn't in `pnpm test` or ci.yml, since GitHub's runner would need a browser install.
+**Browser check (REQ-203b, [D-281](../../DECISIONS.md)).** `pnpm test:browser`, run by `pnpm ci:local` and ci.yml (which installs Chromium first), starts the api in-process serving the built console under its real CSP, parks a `wf_expense_approval` run at its gate, and visits the token page and every route in Chromium (Playwright). Any `securitypolicyviolation` event or CSP console error fails it; a planted inline script proves the listener reports. It isn't part of `pnpm test`, so the plain suite needs no browser.
 
 **Browser support.** The current and previous major versions of Chrome, Edge, Firefox and Safari. Vite's default modern build target, no polyfills.
 

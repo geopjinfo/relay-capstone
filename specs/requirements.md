@@ -680,7 +680,7 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - `pnpm test:browser` serves the built console from the api with its real `Content-Security-Policy`, and Chromium visits the token page and every route: the workflow list and detail, the runs list with and without a filter, a run waiting at an approval, the approvals list and the not-found page.
 - Any `securitypolicyviolation` event, CSP console error or page error on any of them fails the test, naming the route.
 - A planted inline script is reported as a violation and doesn't run, so the check can fail.
-- `pnpm ci:local` runs it after the build. `pnpm test`, ci.yml and the graded set don't load it (D-281).
+- `pnpm ci:local` and ci.yml run it after the build; ci.yml installs Chromium first. `pnpm test` and the graded set don't load it (D-281).
 
 ### REQ-202 Unenforced limits are not silent (v2 Must, G0)
 - Publishing a definition that sets `limits.timeout_seconds` gets the warning `limit_not_enforced` at `limits.timeout_seconds`; one that sets `limits.max_ai_tokens` gets it at `limits.max_ai_tokens`. The workflow still publishes.

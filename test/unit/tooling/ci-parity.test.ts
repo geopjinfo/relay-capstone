@@ -87,14 +87,16 @@ describe('graded gate', () => {
 });
 
 describe('browser tests', () => {
-  it('REQ-203b, D-281: ci:local runs the browser project after the build; pnpm test, ci.yml and graded never load it', async () => {
-    const local = read('scripts/ci-local.sh');
-    const browser = local.indexOf('pnpm exec vitest run --mode browser --project root:browser');
-    expect(browser).toBeGreaterThan(local.indexOf('for s in lint typecheck build test:coverage'));
+  it('REQ-203b, D-281: both gates run the browser project after the build; pnpm test and graded never load it', async () => {
+    for (const order of [ciYmlScripts(), ciLocalScripts()])
+      expect(order.indexOf('test:browser')).toBeGreaterThan(order.indexOf('build'));
     expect(read('package.json')).toContain(
       '"test:browser": "vitest run --mode browser --project root:browser"',
     );
-    expect(read('.github/workflows/ci.yml')).not.toMatch(/browser|playwright/);
+    // ci.yml installs the browser before it runs them.
+    const yml = read('.github/workflows/ci.yml');
+    expect(yml.indexOf('playwright install --with-deps chromium')).toBeGreaterThan(0);
+    expect(yml.indexOf('playwright install')).toBeLessThan(yml.indexOf('run: pnpm test:browser'));
     const { default: config } = await import('../../../vitest.config.js');
     const names = (mode: string) =>
       (config({ mode, command: 'serve' }).test?.projects ?? []).flatMap((p) =>
