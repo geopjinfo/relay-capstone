@@ -669,3 +669,8 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - Publishing a definition that sets `limits.timeout_seconds` gets the warning `limit_not_enforced` at `limits.timeout_seconds`; one that sets `limits.max_ai_tokens` gets it at `limits.max_ai_tokens`. The workflow still publishes.
 - `max_ai_tokens: 0` means the workflow is meant to spend no AI tokens (D-272). An `ai` node in such a workflow gets the warning `ai_token_budget_zero` at that node's path; the three seeds that use 0 have no AI node and get none.
 - Every seed still publishes with no errors, and no warning other than `limit_not_enforced`.
+
+### REQ-208 STRIDE threat model (v2 Must, G0)
+- `docs/architecture/threat-model.md` lists the assets, the actors, every trust boundary of the core stack, and for each boundary the STRIDE threats with the control that stops each one, marked built (with its REQ, decision or test) or planned (with the v2 REQ that builds it).
+- It has abuse cases with the test or drill that proves each outcome, and states plainly the ones that succeed today (SSRF, webhook floods).
+- SAD section 11 and CODING_STANDARDS link to it, and a PR that adds a boundary, credential or outbound call updates it.
