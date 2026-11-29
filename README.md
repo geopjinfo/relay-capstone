@@ -4,7 +4,7 @@
 </p>
 
 <p align="center">
-  <a href=".github/workflows/ci.yml"><img alt="CI: lint, typecheck, tests, secret scan" src="https://img.shields.io/badge/CI-lint%20%C2%B7%20typecheck%20%C2%B7%20tests%20%C2%B7%20secret%20scan-7a4ecf?style=flat-square&labelColor=16171a&logo=githubactions&logoColor=white"></a>
+  <a href="https://github.com/geopjinfo/relay-capstone/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/geopjinfo/relay-capstone/actions/workflows/ci.yml/badge.svg?event=pull_request"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-7a4ecf?style=flat-square&labelColor=16171a"></a>
   <img alt="TypeScript 6.0 strict" src="https://img.shields.io/badge/TypeScript-6.0%20strict-3e4043?style=flat-square&labelColor=16171a&logo=typescript&logoColor=white">
   <img alt="Node.js 22.23" src="https://img.shields.io/badge/Node.js-22.23-3e4043?style=flat-square&labelColor=16171a&logo=nodedotjs&logoColor=white">
