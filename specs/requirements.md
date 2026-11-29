@@ -659,3 +659,9 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - Every boolean feature flag is a row in one typed registry with a description, per-profile defaults, the processes that read it and a graded policy. v1 flags (`NL_COMPILER_ENABLED`, `OTEL_ENABLED`) are `settable` and keep their v1 defaults; a v2 flag is `forced_off`, and setting one on under `graded` stops the start with a message naming it.
 - A flag value other than `true` or `false` stops the start, naming the variable and never echoing the value.
 - `GET /ops/flags` behind the Bearer token returns `{profile, flags: [{name, value, source, graded, description}]}`; `/health` and `/ready` carry no profile or flag.
+
+### REQ-209b `delay.seconds` has an upper bound (v2 Must, G0, GR)
+- Publish rejects a delay node whose `seconds` is above 2,592,000 (30 days) with `invalid_param_type` at `nodes.<i>.params.seconds`; exactly 30 days publishes.
+- The delay executor fails the step (permanent, `invalid_request`) for a value above the bound, negative or not finite, so a run snapshot taken before the bound can't park with a time Postgres can't store.
+- The longest allowed delay is a valid `run_at` on the database clock; a far larger one is refused by Postgres (`interval out of range`), the failure the bound prevents.
+

@@ -1,4 +1,4 @@
-import { LeaseLostError, type Lease } from '@relay/engine';
+import { LeaseLostError, MAX_DELAY_SECONDS, type Lease } from '@relay/engine';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -141,6 +141,33 @@ describe('job repository', () => {
     await expect(inTx((r) => r.jobs.heartbeat({ ...first, leaseVersion: 7 }))).rejects.toEqual(
       new LeaseLostError(runId, 7),
     );
+  });
+
+  it('REQ-209b: the longest allowed delay (30 days) is a valid run_at on the database clock', async () => {
+    const runId = await insertQueuedRun(db.pool, { workflowId: wf });
+    const lease = await claimLease();
+    await inTx(async (r) => {
+      await r.jobs.fence(lease);
+      await r.jobs.release(lease, MAX_DELAY_SECONDS * 1_000);
+    });
+    const { rows } = await db.pool.query<{ secs: number }>(
+      'SELECT extract(epoch FROM run_at - now())::float8 AS secs FROM jobs WHERE run_id = $1',
+      [runId],
+    );
+    expect(rows[0]?.secs).toBeGreaterThan(MAX_DELAY_SECONDS - 60);
+    expect(rows[0]?.secs).toBeLessThanOrEqual(MAX_DELAY_SECONDS);
+  });
+
+  it('REQ-209b: an unbounded delay would fail every checkpoint, which is why publish caps it', async () => {
+    await insertQueuedRun(db.pool, { workflowId: wf });
+    const lease = await claimLease();
+    // 1e20 seconds overflows Postgres' interval, so this transaction can never commit.
+    await expect(
+      inTx(async (r) => {
+        await r.jobs.fence(lease);
+        await r.jobs.release(lease, 1e23);
+      }),
+    ).rejects.toThrow(/out of range/);
   });
 
   it('REQ-052: release clears the lease and sets run_at on the database clock; the next claim waits for it', async () => {

@@ -1,3 +1,4 @@
+import { MAX_DELAY_SECONDS } from '../../../src/executors/delay.js';
 import { describe, expect, it } from 'vitest';
 import { loadCatalog } from '../../../src/catalog/load-catalog.js';
 import { parseDefinition, type WorkflowDefinition } from '../../../src/definition/definition.js';
@@ -498,5 +499,24 @@ describe('validateDefinition', () => {
     expect(loopPastGate.warnings.map((w) => [w.code, w.path])).toEqual([
       ['approval_already_used', 'nodes.1'],
     ]);
+  });
+
+  it('REQ-209b: publish accepts a delay of exactly 30 days and rejects one second more', () => {
+    const delay = (seconds: number) =>
+      definition({
+        nodes: [{ id: 'n1', type: 'delay', params: { seconds }, next: null }],
+      });
+    expect(validateDefinition(delay(MAX_DELAY_SECONDS), catalog).ok).toBe(true);
+    const res = validateDefinition(delay(MAX_DELAY_SECONDS + 1), catalog);
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.errors).toEqual([
+        {
+          code: 'invalid_param_type',
+          path: 'nodes.0.params.seconds',
+          message: `param "seconds" must be at most ${String(MAX_DELAY_SECONDS)} (30 days)`,
+        },
+      ]);
+    }
   });
 });

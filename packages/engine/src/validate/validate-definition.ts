@@ -1,3 +1,4 @@
+import { MAX_DELAY_SECONDS } from '../executors/delay.js';
 import type { Catalog, NodeSpec, ParamSpec } from '../catalog/catalog.js';
 import { isNodeType, isTriggerType } from '../catalog/catalog.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
@@ -159,6 +160,16 @@ function checkParams(node: NodeDef, spec: NodeSpec, base: string, issues: IssueL
       // Every number in the catalog is a count or an amount: seconds, amount_usd.
       issues.error('invalid_param_type', path, `param "${p.name}" must not be negative`);
       continue;
+    }
+    if (spec.type === 'delay' && p.name === 'seconds' && typeof value === 'number') {
+      if (value > MAX_DELAY_SECONDS) {
+        issues.error(
+          'invalid_param_type',
+          path,
+          `param "seconds" must be at most ${String(MAX_DELAY_SECONDS)} (30 days)`,
+        );
+        continue;
+      }
     }
     if (p.enum !== null && (typeof value !== 'string' || !p.enum.includes(value))) {
       issues.error(
