@@ -57,6 +57,15 @@ describe('validateDefinition', () => {
     }
     const bare = definition({ limits: { max_steps: 5 } });
     expect(validateDefinition(bare, catalog).warnings).toEqual([]);
+    // Each limit warns on its own path only.
+    const onlyTimeout = definition({ limits: { max_steps: 5, timeout_seconds: 60 } });
+    expect(validateDefinition(onlyTimeout, catalog).warnings.map((w) => w.path)).toEqual([
+      'limits.timeout_seconds',
+    ]);
+    const onlyTokens = definition({ limits: { max_steps: 5, max_ai_tokens: 100 } });
+    expect(validateDefinition(onlyTokens, catalog).warnings.map((w) => w.path)).toEqual([
+      'limits.max_ai_tokens',
+    ]);
   });
 
   it('REQ-202, D-272: max_ai_tokens 0 with an AI node warns at that node; 0 without one does not', () => {
