@@ -266,4 +266,14 @@ describe('graph checks the eval scores on (REQ-101)', () => {
     expect(approvalDominates(loop)).toBe(false);
     expect(hasLiveBranching(loop)).toBe(false);
   });
+
+  it('REQ-101, REQ-202: limits the engine does not enforce yet never reject a draft', async () => {
+    const withLimits = {
+      ...ORDER_FLOW,
+      limits: { ...ORDER_FLOW.limits, timeout_seconds: 300, max_ai_tokens: 0 },
+    };
+    const ai = new ScriptedAi([answer(withLimits)]);
+    const result = await compile(DESCRIPTION, deps(ai));
+    expect(result).toMatchObject({ kind: 'workflow', attempts: 1 });
+  });
 });

@@ -1083,6 +1083,18 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** the rule that graded forces every v2 flag off needs one place that knows which flags are v2, and the production refusal stops a hosted deploy from silently running graded behaviour (or the reverse).
 - **Trade-off:** `NL_COMPILER_ENABLED` and `OTEL_ENABLED` are still parsed by each app's Zod schema as well, so their accepted values are written twice; a test checks the registry and the schema agree on them. Non-boolean flags (an extension catalog path, REQ-207) will need a value kind on the row.
 
+## D-272 `max_ai_tokens: 0` means "no AI spend"; unenforced limits warn at publish
+- **Date:** 2026-11-29
+- **Decision:** publish adds the warning `limit_not_enforced` for each of `limits.timeout_seconds` and `limits.max_ai_tokens` that a definition sets, until enforcement lands (REQ-234, behind `RELAY_ENFORCE_LIMITS`). `max_ai_tokens: 0`, which `wf_expense_approval`, `wf_slow_fulfillment` and `wf_runaway` use, is read as a budget of zero tokens: the workflow is not meant to call a model. None of those three has an AI node, so the reading changes nothing for them. An AI node in a workflow with 0 gets `ai_token_budget_zero`, since under enforcement its first AI step would fail.
+- **Why:** both fields were accepted and stored silently, so a reader could believe a run is bounded when it isn't. The other reading of 0, "no limit", would make the three seeds mean "unbounded", the opposite of what a zero budget on a workflow with no AI says, and the pack's own schema allows 0 (`nonnegative`).
+- **Trade-off:** every seed now publishes with two warnings. They are informational, the publish still succeeds, and the smoke test only reads the status code. The NL compiler's referee, which turns publish warnings into hard errors, skips these two codes: no repair turn can fix a limit the engine doesn't enforce.
+
+## D-273 The graded test set is pinned by id, read statically
+- **Date:** 2026-11-29
+- **Decision:** the pin is a sorted text file of `<file> > <describe > test title>` lines, made by `vitest list --mode graded --json`. `vitest list` collects without running, so `it.each` and `test.prop` titles stay as their templates (`%s`), and one line can stand for many runs. The check is a unit test in `test/unit/tooling/graded-ids.test.ts`, so it runs in `pnpm test`, `ci:local` and `ci.yml` with no CI change. The pin was taken on main after REQ-201 (814 ids), which holds every id that existed at `v1.0-graded` plus the graded tests added since. A v2 test that joins the graded suite is added with `--write`; nothing ever removes a line automatically.
+- **Why:** a count can hold steady while a v1 test is swapped for a weaker one, and a renamed title is the usual way a test quietly changes. Pinning ids makes either show up as a failing test that names the id.
+- **Trade-off:** renaming a v1 test title now needs an explicit pin edit, which is the point. Expanded cases inside one `it.each` aren't pinned one by one; dropping a row from its table isn't caught here.
+
 ## D-274 `delay.seconds` is capped at 30 days, in every profile
 - **Date:** 2026-11-29
 - **Decision:** publish rejects `delay.seconds` above 2,592,000 (30 days) with the existing `invalid_param_type` code, as it already does for a negative value, and the delay executor fails the step for anything out of range. The bound applies under `graded` too.

@@ -104,8 +104,10 @@ beforeAll(async () => {
   expect(created.status).toBe(201);
   const published = await api('POST', `/workflows/${WORKFLOW_ID}/publish`);
   expect(published.status).toBe(200);
-  // The example is gated before its one sensitive step, so publish has nothing to warn about.
-  expect(Workflow.parse(await published.json()).warnings).toEqual([]);
+  // The example is gated before its one sensitive step, so publish's only notices are the
+  // two limits it sets but the engine doesn't enforce yet (REQ-202).
+  const warnings = Workflow.parse(await published.json()).warnings ?? [];
+  expect(warnings.filter((w) => w.code !== 'limit_not_enforced')).toEqual([]);
 }, LOCK_WAIT_MS + 60_000);
 beforeEach(async () => {
   await world?.reset();

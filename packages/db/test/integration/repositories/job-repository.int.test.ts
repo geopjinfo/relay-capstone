@@ -203,15 +203,19 @@ describe('job repository', () => {
       await holdA;
     });
     await fenced;
-    // B is a stale copy of the same claim: its fence blocks on A's row lock.
+    // B is a stale copy of the same claim: its fence blocks on A's row lock. Settled at once,
+    // since B can reject while this awaits A, which would count as an unhandled rejection.
     const b = inTx(async (r) => {
       await r.jobs.fence(lease);
       await r.jobs.finish(lease);
-    });
+    }).then(
+      () => null,
+      (err: unknown) => err,
+    );
     await new Promise((r) => setTimeout(r, 200));
     releaseA();
     await a;
-    await expect(b).rejects.toBeInstanceOf(LeaseLostError);
+    expect(await b).toBeInstanceOf(LeaseLostError);
     expect(await readJob(db.pool, runId)).toMatchObject({ state: 'ready', leaseVersion: 1 });
   });
 

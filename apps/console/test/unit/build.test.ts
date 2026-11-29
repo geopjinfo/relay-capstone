@@ -13,7 +13,23 @@ afterAll(() => {
   rmSync(outDir, { recursive: true, force: true });
 });
 
+/** Each createElement('style') in the bundle that isn't React DOM's style-resource path. */
+function foreignStyleCreates(js: string): string[] {
+  return [...js.matchAll(/createElement\(\s*["'`]style["'`]\s*\)/g)]
+    .filter((m) => !js.slice(Math.max(0, m.index - 300), m.index).includes('data-precedence'))
+    .map((m) => js.slice(Math.max(0, m.index - 80), m.index + 40));
+}
+
 describe('console build', () => {
+  it('REQ-203a: the style-tag check catches every quote style and allows only React DOM resources', () => {
+    for (const q of ['"', "'", '`'])
+      expect(foreignStyleCreates(`x=document.createElement(${q}style${q});`)).toHaveLength(1);
+    const reactResource =
+      'a=S({},n,{"data-href":n.href,"data-precedence":n.precedence});r=e.createElement(`style`)';
+    expect(foreignStyleCreates(reactResource)).toEqual([]);
+    expect(foreignStyleCreates('createElement(`div`);createElement("styles")')).toEqual([]);
+  });
+
   it('REQ-042: vite build emits the console', () => {
     const vite = join(consoleDir, 'node_modules', 'vite', 'bin', 'vite.js');
     execFileSync(process.execPath, [vite, 'build', '--outDir', outDir, '--emptyOutDir'], {
@@ -115,8 +131,10 @@ describe('console build', () => {
       .map((f) => readFileSync(join(outDir, 'assets', f), 'utf8'))
       .join('\n');
     expect(js).not.toMatch(/\beval\(|new Function\(/);
-    // A runtime createElement('style') would need style-src 'unsafe-inline'.
-    expect(js).not.toMatch(/createElement\(\s*["']style["']/);
+    // A runtime createElement('style') would need style-src 'unsafe-inline'. Minifiers emit any
+    // quote, backticks included. React DOM's own one builds <style precedence> resources, which
+    // only a rendered <style> element reaches, and the source check below bans that.
+    expect(foreignStyleCreates(js)).toEqual([]);
   });
 
   it('REQ-083: assets ship as files, never as data: URIs or from another origin', () => {
@@ -146,6 +164,8 @@ describe('console build', () => {
     expect(sources.length).toBeGreaterThan(0);
     for (const source of sources) {
       expect(source).not.toMatch(/\bstyle=\{/);
+      // A rendered <style> is what would reach React DOM's createElement('style') (REQ-203a).
+      expect(source).not.toMatch(/<style[\s>]/);
       expect(source).not.toMatch(
         /dangerouslySetInnerHTML|(inner|outer)HTML\s*=|insertAdjacentHTML|srcDoc|document\.write/,
       );

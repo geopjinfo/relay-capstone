@@ -57,6 +57,7 @@ Cut order if scope must shrink, first cut first: the MCP server (D-043), then Pr
 | `pnpm req:coverage` | Lists Must Have REQs that no test names (all of them, for now) |
 | `pnpm test:coverage` | The full suite with v8 coverage over all product `src`; fails under 91% lines, 90% statements, 92% functions or 88% branches (D-264). CI and `pnpm ci:local` run it in place of `pnpm test` |
 | `pnpm coverage:engine` | Engine unit tests with v8 coverage; fails under 96% lines, 95% statements, 98% functions or 92% branches on `packages/engine/src` (D-083, D-264). `pnpm ci:local` runs it |
+| `node scripts/graded-ids.mjs --write` | Adds the graded tests `vitest list --mode graded` collects to `test/graded-test-ids.txt` (REQ-204, D-273). Run it when a v2 test joins the graded suite; it never removes a line, and a unit test fails if a pinned id disappears |
 | `pnpm gate:graded` | The graded gate (REQ-200, D-270): `pnpm test:graded`, image build, core compose on a fresh volume with the smoke test and duplication check, then a live kill -9 during `pack_delay` and two workers over 20 runs, each with its duplication count. `pnpm ci:local` runs it with `--skip-suite`. Set `RELAY_BUILD_CA_FILE` behind a TLS proxy and `RELAY_NODE_IMAGE` to pull the pinned node base from a mirror |
 | `pnpm verify:pack` | Checks the provided pack is intact |
 | `pnpm verify:smoke`, `pnpm verify:dup` | Provided smoke test and duplication check. No, until the api and worker run |
