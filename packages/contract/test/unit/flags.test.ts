@@ -24,7 +24,7 @@ describe('profile and flag registry', () => {
       expect(issuesOf(env)).toEqual([
         {
           path: 'RELAY_PROFILE',
-          message: expect.stringMatching(/required when NODE_ENV=production/),
+          message: 'is required when NODE_ENV=production (graded or production)',
         },
       ]);
     }
@@ -50,7 +50,7 @@ describe('profile and flag registry', () => {
           value: true,
           source: 'env',
           graded: 'settable',
-          description: expect.any(String),
+          description: 'OpenTelemetry traces to OTEL_EXPORTER_OTLP_ENDPOINT',
         },
       ],
     });

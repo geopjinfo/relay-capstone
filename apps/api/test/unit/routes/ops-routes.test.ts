@@ -1,4 +1,5 @@
 import { pino } from 'pino';
+import { FlagsResponse } from '@relay/contract';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApi, type RelayFastify } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
@@ -75,7 +76,7 @@ describe('ops routes', () => {
       headers: { authorization: `Bearer ${'t'.repeat(43)}` },
     });
     expect(res.statusCode).toBe(200);
-    const body = JSON.parse(res.body) as { profile: string; flags: { name: string }[] };
+    const body = FlagsResponse.parse(JSON.parse(res.body));
     expect(body.profile).toBe('graded');
     expect(body.flags.map((f) => f.name)).toEqual(['NL_COMPILER_ENABLED', 'OTEL_ENABLED']);
   });
