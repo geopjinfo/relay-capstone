@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { Kysely } from 'kysely';
 import { pino } from 'pino';
 import {
+  createApprovalRepository,
   createDb,
   createPool,
   createRepositories,
@@ -54,6 +55,8 @@ export async function startApi(
   const db = createDb(pool);
   const metrics = createApiMetrics({
     pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
+    approvalsPending: () => createApprovalRepository(db).countPending(),
+    log: pino({ level: 'silent' }),
   });
   const app = buildApi(config, {
     ...wireApi({

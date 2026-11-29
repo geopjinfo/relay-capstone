@@ -1,0 +1,816 @@
+# Graded test ids (REQ-204). Every line must still be collected by `pnpm test:graded`.
+# Regenerate with `node scripts/graded-ids.mjs --write`; it only adds lines.
+apps/api/test/integration/contract.int.test.ts > contract > REQ-085: each seed POSTed under a new id reads back field for field, secret redacted
+apps/api/test/integration/contract.int.test.ts > contract > REQ-085: every error code has a status in error-map.ts and a row in the catalogue
+apps/api/test/integration/contract.int.test.ts > contract > REQ-085: every smoke section answers in the contract schemas
+apps/api/test/integration/contract.int.test.ts > contract > REQ-085: publish, approve, reject and cancel take an empty JSON body
+apps/api/test/integration/contract.int.test.ts > contract > REQ-085: the committed openapi.json matches the generated document
+apps/api/test/integration/contract.int.test.ts > contract > REQ-085: the document lists every fixed route from the contract
+apps/api/test/integration/docs.int.test.ts > api docs > REQ-047: /docs is served with its own CSP, nosniff and no referrer (D-133)
+apps/api/test/integration/docs.int.test.ts > api docs > REQ-047: /docs serves Swagger UI and the OpenAPI JSON without auth
+apps/api/test/integration/docs.int.test.ts > api docs > REQ-047: a JsonObject field shows as an object, not an empty schema
+apps/api/test/integration/docs.int.test.ts > api docs > REQ-047: every contract route is listed with its responses and how it authenticates
+apps/api/test/integration/docs.int.test.ts > api docs > REQ-047: the document carries the api package version
+apps/api/test/integration/drain.int.test.ts > api drain against a real listener > REQ-073: an in-flight request finishes, the next ones on its socket see draining and a live /health, then the pool closes
+apps/api/test/integration/governance/data-governance.int.test.ts > data governance on the seed runs > REQ-080: no payload, prompt, reply, email or secret reaches info logs, spans or metric labels
+apps/api/test/integration/routes/approval-routes.int.test.ts > approvals > REQ-016, REQ-056: approve with an empty JSON body records the decision and requeues the job
+apps/api/test/integration/routes/approval-routes.int.test.ts > approvals > REQ-016, REQ-056: reject ends the run cancelled with approval_rejected, the gate step cancelled and the job done
+apps/api/test/integration/routes/approval-routes.int.test.ts > approvals > REQ-016: a paused run is listed as pending with id, run_id, workflow_id and message
+apps/api/test/integration/routes/approval-routes.int.test.ts > approvals > REQ-016: a second decision, either way, is 409 and changes nothing
+apps/api/test/integration/routes/approval-routes.int.test.ts > approvals > REQ-016: concurrent double clicks decide once
+apps/api/test/integration/routes/approval-routes.int.test.ts > approvals > REQ-016: the list filters by status and refuses an unknown one
+apps/api/test/integration/routes/approval-routes.int.test.ts > approvals > REQ-024: an unknown approval is 404 on both verbs
+apps/api/test/integration/routes/approval-routes.int.test.ts > approvals > REQ-025, REQ-071: decisions need the token and take no body
+apps/api/test/integration/routes/approval-routes.int.test.ts > approvals > REQ-056: a pending approval whose job is not parked is refused whole, either verb
+apps/api/test/integration/routes/approval-routes.int.test.ts > approvals > REQ-071: a non-JSON body is 415 and decides nothing
+apps/api/test/integration/routes/cancel-routes.int.test.ts > cancel > D-067: a cancel arriving mid-claim waits for the claim to commit, then takes the flag path
+apps/api/test/integration/routes/cancel-routes.int.test.ts > cancel > REQ-020: a released run with an open dispatching row takes the flag path and is due now
+apps/api/test/integration/routes/cancel-routes.int.test.ts > cancel > REQ-020: a terminal run is 409 run_already_terminal
+apps/api/test/integration/routes/cancel-routes.int.test.ts > cancel > REQ-024, REQ-025, REQ-071: unknown is 404, the token is needed, a body is refused
+apps/api/test/integration/routes/cancel-routes.int.test.ts > cancel > REQ-043: a cancel and an approve racing on one paused run settle on one outcome
+apps/api/test/integration/routes/cancel-routes.int.test.ts > cancel > REQ-043: a leased run gets 202 and the flag; the job and run stay as the worker left them
+apps/api/test/integration/routes/cancel-routes.int.test.ts > cancel > REQ-043: a leased run whose lease has expired is still the 202 flag path
+apps/api/test/integration/routes/cancel-routes.int.test.ts > cancel > REQ-043: a queued run ends cancelled at once with no step
+apps/api/test/integration/routes/cancel-routes.int.test.ts > cancel > REQ-043: a run in a delay ends cancelled and its waiting step is cancelled
+apps/api/test/integration/routes/cancel-routes.int.test.ts > cancel > REQ-043: a run waiting to retry ends cancelled and the retry_wait step is cancelled
+apps/api/test/integration/routes/cancel-routes.int.test.ts > cancel > REQ-043: a waiting_approval run ends cancelled, its approval closed, and deciding it is 409
+apps/api/test/integration/routes/redaction.int.test.ts > redaction on reads > REQ-002: a create on a taken id is 409 even when it carries the placeholder
+apps/api/test/integration/routes/redaction.int.test.ts > redaction on reads > REQ-045: [Redacted] on %s is a 400 naming the header path
+apps/api/test/integration/routes/redaction.int.test.ts > redaction on reads > REQ-045: [Redacted] on a header that is not a credential is a 400
+apps/api/test/integration/routes/redaction.int.test.ts > redaction on reads > REQ-045: a GET then PUT round trip keeps the stored secrets, and the webhook still opens
+apps/api/test/integration/routes/redaction.int.test.ts > redaction on reads > REQ-045: a header name in another case keeps the stored value, and no write echoes it
+apps/api/test/integration/routes/redaction.int.test.ts > redaction on reads > REQ-045: a new secret in a PUT rotates it
+apps/api/test/integration/routes/redaction.int.test.ts > redaction on reads > REQ-045: credential headers in node params are redacted, other headers kept
+apps/api/test/integration/routes/redaction.int.test.ts > redaction on reads > REQ-045: the placeholder with nothing stored behind it is refused as a secret
+apps/api/test/integration/routes/redaction.int.test.ts > redaction on reads > REQ-045: the trace redacts credential headers in resolved input and in the snapshot
+apps/api/test/integration/routes/run-end-metrics.int.test.ts > run-end metrics on the api > REQ-061: a cancel that ends the run counts once; one a worker must finish counts nothing
+apps/api/test/integration/routes/run-end-metrics.int.test.ts > run-end metrics on the api > REQ-061: reject counts the run cancelled; approve counts nothing
+apps/api/test/integration/routes/run-routes.int.test.ts > run trace > REQ-022, REQ-051: steps show node id, type, status, attempt, input, output, timing, attempts and tokens
+apps/api/test/integration/routes/run-routes.int.test.ts > run trace > REQ-022: a cancelled run shows its error, cancel time, finish time and duration
+apps/api/test/integration/routes/run-routes.int.test.ts > run trace > REQ-022: a queued run shows its status, input, limits and the redacted snapshot, no steps
+apps/api/test/integration/routes/run-routes.int.test.ts > run trace > REQ-022: an approval step carries its approval id, and the run shows waiting_approval
+apps/api/test/integration/routes/run-routes.int.test.ts > run trace > REQ-024, REQ-025: unknown is 404 and the token is needed
+apps/api/test/integration/routes/runs-list.int.test.ts > run list > REQ-025: the list needs the token
+apps/api/test/integration/routes/runs-list.int.test.ts > run list > REQ-030, REQ-044: newest first, summary rows only, nothing to redact
+apps/api/test/integration/routes/runs-list.int.test.ts > run list > REQ-030: workflowId filters, and an unknown one is an empty page
+apps/api/test/integration/routes/runs-list.int.test.ts > run list > REQ-077: %s is a 400 invalid_request
+apps/api/test/integration/routes/runs-list.int.test.ts > run list > REQ-077: a well-formed cursor before every run is an empty last page, not an error
+apps/api/test/integration/routes/runs-list.int.test.ts > run list > REQ-077: keyset pages with next_cursor cover every run once, in order
+apps/api/test/integration/routes/runs-list.int.test.ts > run list > REQ-077: limit 200 is accepted, and a page that ends on the last run has no next_cursor
+apps/api/test/integration/routes/trigger-routes.int.test.ts > manual trigger > REQ-002: a published workflow edited back to draft can no longer be triggered
+apps/api/test/integration/routes/trigger-routes.int.test.ts > manual trigger > REQ-006: a webhook workflow can be triggered by hand with the token
+apps/api/test/integration/routes/trigger-routes.int.test.ts > manual trigger > REQ-006: queues a run with the input as trigger body and returns 202 at once
+apps/api/test/integration/routes/trigger-routes.int.test.ts > manual trigger > REQ-024, REQ-071: unknown is 404, a strict body is enforced
+apps/api/test/integration/routes/trigger-routes.int.test.ts > manual trigger > REQ-025: needs the token
+apps/api/test/integration/routes/trigger-routes.int.test.ts > webhook trigger > REQ-002: a draft is 409 workflow_not_published, but only after the secret checks out
+apps/api/test/integration/routes/trigger-routes.int.test.ts > webhook trigger > REQ-004: the run keeps the definition it was triggered with, through an edit and republish
+apps/api/test/integration/routes/trigger-routes.int.test.ts > webhook trigger > REQ-005, REQ-045: a missing secret is 401, a wrong one 403, and neither echoes a secret
+apps/api/test/integration/routes/trigger-routes.int.test.ts > webhook trigger > REQ-005: a failed job insert leaves no run behind (one transaction)
+apps/api/test/integration/routes/trigger-routes.int.test.ts > webhook trigger > REQ-005: a repeated X-Relay-Secret header never matches
+apps/api/test/integration/routes/trigger-routes.int.test.ts > webhook trigger > REQ-005: the right secret queues a run whose input is the body, with its ready job
+apps/api/test/integration/routes/trigger-routes.int.test.ts > webhook trigger > REQ-005: the same POST twice makes two runs
+apps/api/test/integration/routes/trigger-routes.int.test.ts > webhook trigger > REQ-024: an unknown workflow and a manual one have no webhook (404)
+apps/api/test/integration/routes/trigger-routes.int.test.ts > webhook trigger > REQ-025: the hook needs no Bearer token and a wrong one does not matter
+apps/api/test/integration/routes/trigger-routes.int.test.ts > webhook trigger > REQ-071: a webhook body over 1 MiB is 413 and makes no run
+apps/api/test/integration/routes/trigger-routes.int.test.ts > webhook trigger > REQ-071: the body must be a JSON object
+apps/api/test/integration/routes/workflow-routes.int.test.ts > workflow routes > REQ-001: lists the four seeds as published with their ids
+apps/api/test/integration/routes/workflow-routes.int.test.ts > workflow routes > REQ-002: PUT on a published workflow replaces it and moves it back to draft (D-024)
+apps/api/test/integration/routes/workflow-routes.int.test.ts > workflow routes > REQ-002: PUT with a body id that differs from the path is a 400
+apps/api/test/integration/routes/workflow-routes.int.test.ts > workflow routes > REQ-002: a taken id is 409 workflow_already_exists
+apps/api/test/integration/routes/workflow-routes.int.test.ts > workflow routes > REQ-002: create makes a draft, publish with an empty JSON body freezes it
+apps/api/test/integration/routes/workflow-routes.int.test.ts > workflow routes > REQ-003: a backward jump publishes
+apps/api/test/integration/routes/workflow-routes.int.test.ts > workflow routes > REQ-003: a sensitive node with no approval before it publishes with a warning
+apps/api/test/integration/routes/workflow-routes.int.test.ts > workflow routes > REQ-003: publish lists every error in details, not only the first
+apps/api/test/integration/routes/workflow-routes.int.test.ts > workflow routes > REQ-003: publish rejects with 422 %s and lists the details
+apps/api/test/integration/routes/workflow-routes.int.test.ts > workflow routes > REQ-024: a NUL in a definition is a 400, not a database 500
+apps/api/test/integration/routes/workflow-routes.int.test.ts > workflow routes > REQ-024: a NUL in a workflow id path is a 400, not a database 500
+apps/api/test/integration/routes/workflow-routes.int.test.ts > workflow routes > REQ-024: unknown ids are 404 not_found on get, put and publish
+apps/api/test/integration/routes/workflow-routes.int.test.ts > workflow routes > REQ-025: every workflow route needs the token
+apps/api/test/integration/routes/workflow-routes.int.test.ts > workflow routes > REQ-045: create, update, publish and get all redact a created webhook secret
+apps/api/test/integration/routes/workflow-routes.int.test.ts > workflow routes > REQ-045: every seed read returns the trigger secret redacted
+apps/api/test/integration/routes/workflow-routes.int.test.ts > workflow routes > REQ-071: an unknown key in the definition is a 400 at create, before validation
+apps/api/test/integration/routes/workflow-routes.int.test.ts > workflow routes > REQ-071: unknown keys in trigger and limits, and a publish body, are 400
+apps/api/test/integration/routes/workflow-routes.int.test.ts > workflow routes > REQ-140: publish rejects a template with 422 %s at the param path
+apps/api/test/unit/app.test.ts > api shell > D-091: an empty JSON body and {} are both accepted where no body is expected
+apps/api/test/unit/app.test.ts > api shell > REQ-024: a %00 in the path or query is a 400 before auth, while %2500 is plain text
+apps/api/test/unit/app.test.ts > api shell > REQ-024: a NUL anywhere in a JSON body is a 400, since Postgres would refuse it as a 500
+apps/api/test/unit/app.test.ts > api shell > REQ-024: bad JSON, a prototype key and a wrong media type keep the error shape
+apps/api/test/unit/app.test.ts > api shell > REQ-024: unknown routes, unexpected errors and database failures keep the shape
+apps/api/test/unit/app.test.ts > api shell > REQ-025: platform routes need the bearer token
+apps/api/test/unit/app.test.ts > api shell > REQ-025: public routes need no token and ignore a wrong one
+apps/api/test/unit/app.test.ts > api shell > REQ-071: a body over the limit is a 413 in the contract shape
+apps/api/test/unit/app.test.ts > api shell > REQ-071: a deeply nested body is walked without overflowing the stack
+apps/api/test/unit/app.test.ts > api shell > REQ-071: an unknown key in a strict body is a 400 in the contract shape
+apps/api/test/unit/app.test.ts > api shell > REQ-071: open bodies take any JSON object
+apps/api/test/unit/config.test.ts > api config > REQ-070: a missing or invalid variable fails naming the variable
+apps/api/test/unit/config.test.ts > api config > REQ-070: change-me is refused outside development
+apps/api/test/unit/config.test.ts > api config > REQ-070: every schema key has a line in .env.example
+apps/api/test/unit/config.test.ts > api config > REQ-070: fills the SAD section 13 defaults and the api pool guards
+apps/api/test/unit/config.test.ts > api config > REQ-079: a token shorter than 43 characters is refused outside development
+apps/api/test/unit/config.test.ts > api config > REQ-201, D-271: the registry and the schema agree on each flag the api parses
+apps/api/test/unit/config.test.ts > api config > REQ-201: production with no RELAY_PROFILE refuses to start; with one, config carries the profile and flags
+apps/api/test/unit/console.test.ts > console serving > REQ-048, REQ-083: /console/ serves the build without auth, with the console CSP
+apps/api/test/unit/console.test.ts > console serving > REQ-048: /console redirects 301 to /console/
+apps/api/test/unit/console.test.ts > console serving > REQ-048: a missing build boots, warns once and answers 404
+apps/api/test/unit/console.test.ts > console serving > REQ-048: no SPA fallback, no dotfiles, no source maps and nothing outside the build
+apps/api/test/unit/console.test.ts > console serving > REQ-083: every response carries nosniff and no-referrer, errors and 404s included
+apps/api/test/unit/controllers/error-map.test.ts > error map > REQ-024: every contract code has a status and a description
+apps/api/test/unit/controllers/error-map.test.ts > error map > REQ-024: follows the AC §7 status table
+apps/api/test/unit/controllers/error-map.test.ts > error map > REQ-074: database_busy carries Retry-After
+apps/api/test/unit/lib/secret-compare.test.ts > secretEquals > REQ-005: compares by value, whatever the lengths
+apps/api/test/unit/observability/logger.test.ts > api logger redaction > REQ-021: headers of an http node are redacted when a definition is logged
+apps/api/test/unit/observability/logger.test.ts > api logger redaction > REQ-021: seed definitions logged nested two levels deep carry none of the seed secrets
+apps/api/test/unit/observability/logging.test.ts > log context > REQ-027: a line from the root logger inside a request carries request_id once
+apps/api/test/unit/observability/logging.test.ts > redaction > REQ-021: header and config secrets are redacted
+apps/api/test/unit/observability/logging.test.ts > redaction > REQ-021: seed definitions logged two levels deep at debug leak no secret
+apps/api/test/unit/observability/logging.test.ts > request id > REQ-050: carries the id on a %s error
+apps/api/test/unit/observability/logging.test.ts > request id > REQ-050: echoes a caller id on the response and logs it as request_id
+apps/api/test/unit/observability/logging.test.ts > request id > REQ-050: generates a UUID when the caller sends none
+apps/api/test/unit/observability/logging.test.ts > request id > REQ-050: replaces %s with a fresh id
+apps/api/test/unit/observability/metrics.test.ts > api metrics > REQ-061: /metrics is on its own listener, not the api routes
+apps/api/test/unit/observability/metrics.test.ts > api metrics > REQ-082: an unknown method is one series, not one per method
+apps/api/test/unit/observability/metrics.test.ts > api metrics > REQ-082: exposes the pool gauge and default process metrics
+apps/api/test/unit/observability/metrics.test.ts > api metrics > REQ-082: labels requests by route template, never the raw path
+apps/api/test/unit/observability/tracing-off.test.ts > api tracing off > REQ-027: with OTEL_ENABLED=false a run still gets a trace_id for its logs, and no traceparent
+apps/api/test/unit/observability/tracing.test.ts > api tracing > REQ-061: a caller traceparent, even a not-sampled one, is a link and never sets the run trace
+apps/api/test/unit/observability/tracing.test.ts > api tracing > REQ-061: the trigger service stores the run.trigger trace, nested under the request span
+apps/api/test/unit/routes/ops-routes.test.ts > ops routes > REQ-046: /health is 200 without auth and says only ok, even when the database is down
+apps/api/test/unit/routes/ops-routes.test.ts > ops routes > REQ-069: /ready is 200 without auth when the database answers
+apps/api/test/unit/routes/ops-routes.test.ts > ops routes > REQ-069: /ready is 503 database_unavailable when it does not
+apps/api/test/unit/routes/ops-routes.test.ts > ops routes > REQ-073: while draining /ready is 503 draining and /health stays 200
+apps/api/test/unit/routes/ops-routes.test.ts > ops routes > REQ-201: /health and /ready never carry the profile or a flag
+apps/api/test/unit/routes/ops-routes.test.ts > ops routes > REQ-201: /ops/flags needs the Bearer token and lists the profile and every flag with its source
+apps/api/test/unit/services/approval-service.test.ts > approval service > REQ-056: %s on a pending approval whose job is not parked throws, so the decision rolls back
+apps/api/test/unit/services/readiness-service.test.ts > readiness service > REQ-069: an answer slower than the deadline is database_unavailable
+apps/api/test/unit/services/readiness-service.test.ts > readiness service > REQ-069: ready when the database answers, database_unavailable when it does not
+apps/api/test/unit/services/readiness-service.test.ts > readiness service > REQ-073: draining wins and skips the database
+apps/api/test/unit/services/readiness-service.test.ts > readiness single flight > REQ-069: concurrent checks share one ping
+apps/api/test/unit/services/readiness-service.test.ts > readiness single flight > REQ-069: probes after a timed-out check reuse the query still running, not a new one
+apps/api/test/unit/services/trigger-service.test.ts > trigger service > D-094: a definition that changed under the trigger is read again once
+apps/api/test/unit/services/trigger-service.test.ts > trigger service > D-094: two changes in a row give up with 409 workflow_changed
+apps/api/test/unit/services/trigger-service.test.ts > trigger service > REQ-002: unpublished between read and insert is 409 workflow_not_published, no retry
+apps/api/test/unit/services/trigger-service.test.ts > trigger service > REQ-004: the run is created from the definition as read, with a fresh run and trace id
+apps/api/test/unit/services/trigger-service.test.ts > trigger service > REQ-061: each run stores its run.trigger trace and the span ends with the attempt
+apps/api/test/unit/services/trigger-service.test.ts > trigger service > REQ-061: with tracing off the default still gives a 32-hex trace id and no traceparent
+apps/api/test/unit/shutdown.test.ts > api shutdown > REQ-073: a drain that outlasts API_DRAIN_MS exits 1
+apps/api/test/unit/shutdown.test.ts > api shutdown > REQ-073: a failing close exits 1
+apps/api/test/unit/shutdown.test.ts > api shutdown > REQ-073: a resource that fails to close still lets the later ones close, then exits 1
+apps/api/test/unit/shutdown.test.ts > api shutdown > REQ-073: a second SIGTERM during the drain exits 1 at once
+apps/api/test/unit/shutdown.test.ts > api shutdown > REQ-073: sets draining before closing the server, then closes the pool and exits 0
+apps/console/test/component/ai-attempts.test.tsx > AI attempts > REQ-032: a repaired step shows both calls with raw text, validation errors and tokens
+apps/console/test/component/ai-attempts.test.tsx > AI attempts > REQ-032: a step that failed ai_output_invalid shows both failed calls and the error
+apps/console/test/component/ai-attempts.test.tsx > AI attempts > REQ-032: an ai step shows prompt and completion tokens and the run header shows the total
+apps/console/test/component/ai-attempts.test.tsx > AI attempts > REQ-040: model text with markup renders as literal text and runs nothing
+apps/console/test/component/ai-attempts.test.tsx > AI attempts > REQ-084: the run page with model calls open has no axe violations
+apps/console/test/component/app.test.tsx > console shell > REQ-023: hash changes switch the page
+apps/console/test/component/app.test.tsx > console shell > REQ-038: a 401 clears the token and returns to the prompt
+apps/console/test/component/app.test.tsx > console shell > REQ-038: a submitted token goes to sessionStorage only and opens the console
+apps/console/test/component/app.test.tsx > console shell > REQ-038: forget token returns to the prompt without the refused-token notice
+apps/console/test/component/app.test.tsx > console shell > REQ-038: losing the token empties the query cache
+apps/console/test/component/app.test.tsx > console shell > REQ-038: shows the token prompt when no token is held
+apps/console/test/component/app.test.tsx > console shell > REQ-084: the token field is a labelled password input that accepts paste
+apps/console/test/component/app.test.tsx > console shell > REQ-084: the token prompt has no axe violations
+apps/console/test/component/approvals.test.tsx > pending approvals > REQ-033: approve posts to /approve, the row leaves and the new run status shows
+apps/console/test/component/approvals.test.tsx > pending approvals > REQ-033: lists id, linked run, message and created time from GET /approvals?status=pending
+apps/console/test/component/approvals.test.tsx > pending approvals > REQ-033: reject posts to /reject and reports the run cancelled
+apps/console/test/component/approvals.test.tsx > pending approvals > REQ-034: a 409 shows \"already decided\", not an error, and refetches the list
+apps/console/test/component/approvals.test.tsx > pending approvals > REQ-034: buttons are disabled in flight, so a double click sends one request
+apps/console/test/component/approvals.test.tsx > pending approvals > REQ-034: two consoles approving the same row end with one 2xx and one \"already decided\"
+apps/console/test/component/approvals.test.tsx > pending approvals > REQ-036: approve and a 409 both invalidate the runs and approvals queries
+apps/console/test/component/approvals.test.tsx > pending approvals > REQ-036: the list polls every 5 s and refetches on focus
+apps/console/test/component/approvals.test.tsx > pending approvals > REQ-040: an injected message renders as text
+apps/console/test/component/approvals.test.tsx > pending approvals > REQ-040: says the message is sender text and ties that note to the table
+apps/console/test/component/approvals.test.tsx > pending approvals > REQ-041: a failed decision gives focus back to the row so it can be retried
+apps/console/test/component/approvals.test.tsx > pending approvals > REQ-041: after a decision, focus moves to the next pending row
+apps/console/test/component/approvals.test.tsx > pending approvals > REQ-041: approve works keyboard-only
+apps/console/test/component/approvals.test.tsx > pending approvals > REQ-041: deciding the last row moves focus to the heading
+apps/console/test/component/approvals.test.tsx > pending approvals > REQ-041: if a poll removes the row before the answer, focus still moves on
+apps/console/test/component/approvals.test.tsx > pending approvals > REQ-041: reject works keyboard-only
+apps/console/test/component/approvals.test.tsx > pending approvals > REQ-049: shows a named empty state
+apps/console/test/component/approvals.test.tsx > pending approvals > REQ-049: shows loading, and REQ-037: a failed list shows the banner
+apps/console/test/component/approvals.test.tsx > pending approvals > REQ-084: the approvals page has no axe violations
+apps/console/test/component/cancel.test.tsx > cancel run > REQ-034: a 409 on cancel shows \"already finished\", not an error
+apps/console/test/component/cancel.test.tsx > cancel run > REQ-034: the button is disabled in flight, so a double click sends one request
+apps/console/test/component/cancel.test.tsx > cancel run > REQ-035: a 200 posts once with no body and shows the run cancelled
+apps/console/test/component/cancel.test.tsx > cancel run > REQ-035: a 202 shows \"cancel requested\" until the run reaches cancelled
+apps/console/test/component/cancel.test.tsx > cancel run > REQ-035: cancelling a waiting run refreshes the pending approvals
+apps/console/test/component/cancel.test.tsx > cancel run > REQ-035: hides cancel once %s
+apps/console/test/component/cancel.test.tsx > cancel run > REQ-035: shows cancel while %s
+apps/console/test/component/cancel.test.tsx > cancel run > REQ-035: the api answer decides the note even if the refetch fails
+apps/console/test/component/cancel.test.tsx > cancel run > REQ-041: focus moves to the outcome after the button goes away
+apps/console/test/component/cancel.test.tsx > cancel run > REQ-084: the run page with the cancel button has no axe violations
+apps/console/test/component/console-flow.test.tsx > console demo flow, keyboard only > REQ-033: approve a 250 USD expense to succeeded and reject another to cancelled; REQ-041: all by keyboard
+apps/console/test/component/errors.test.tsx > error banner > REQ-037: a %i shows its contract code and message
+apps/console/test/component/errors.test.tsx > error banner > REQ-037: a 401 goes to the token prompt with no retry
+apps/console/test/component/errors.test.tsx > error banner > REQ-037: a 5xx without a contract body shows a generic message, and REQ-039: never the token or headers
+apps/console/test/component/errors.test.tsx > error banner > REQ-037: a network failure gets its own message
+apps/console/test/component/errors.test.tsx > error boundary > REQ-049: a render error is caught by the page boundary, which offers a reload
+apps/console/test/component/errors.test.tsx > error boundary > REQ-049: the reload button calls the reload it was given
+apps/console/test/component/errors.test.tsx > error boundary > REQ-049: unhandled rejections are logged to the browser console
+apps/console/test/component/errors.test.tsx > untrusted content > REQ-040: a workflow description with markup renders as text
+apps/console/test/component/errors.test.tsx > untrusted content > REQ-040: pay_inject_001 and markup in payloads and outputs render as literal text
+apps/console/test/component/run-detail.test.tsx > run detail > REQ-031: a %s run shows %s
+apps/console/test/component/run-detail.test.tsx > run detail > REQ-031: a condition shows its result and the node it went to
+apps/console/test/component/run-detail.test.tsx > run detail > REQ-031: a side-effect step shows its key and every send attempt with status, code and replayed
+apps/console/test/component/run-detail.test.tsx > run detail > REQ-031: a waiting approval step links to the pending approvals
+apps/console/test/component/run-detail.test.tsx > run detail > REQ-031: one row per step in step_seq order with node, type, status, attempt and timing
+apps/console/test/component/run-detail.test.tsx > run detail > REQ-031: retry_wait shows next_attempt_at and a waiting delay shows resume_at
+apps/console/test/component/run-detail.test.tsx > run detail > REQ-031: selecting a step shows its input, output and error as JSON
+apps/console/test/component/run-detail.test.tsx > run detail > REQ-031: the header shows status, workflow, steps against the cap and AI tokens
+apps/console/test/component/run-detail.test.tsx > run detail > REQ-036: an unknown run shows the 404 and is not polled again
+apps/console/test/component/run-detail.test.tsx > run detail > REQ-036: polls every 2 s while active and stops once terminal; REQ-041: announces the change
+apps/console/test/component/run-detail.test.tsx > run detail > REQ-049: shows loading while the run is first fetched
+apps/console/test/component/run-detail.test.tsx > run detail > REQ-084: the run page with a step open has no axe violations
+apps/console/test/component/run-detail.test.tsx > run detail > REQ-142: shows the definition snapshot the run started on, folded, with the secret redacted
+apps/console/test/component/runs.test.tsx > run history > REQ-030: a failed \"Load more\" shows the banner and keeps the button to retry
+apps/console/test/component/runs.test.tsx > run history > REQ-030: lists runs newest first with id, workflow, status, created and finished
+apps/console/test/component/runs.test.tsx > run history > REQ-030: load more follows next_cursor and appends older runs
+apps/console/test/component/runs.test.tsx > run history > REQ-030: the workflow filter sends workflowId
+apps/console/test/component/runs.test.tsx > run history > REQ-036: polls the first page every 5 s and on focus, never the older pages, and loses no row
+apps/console/test/component/runs.test.tsx > run history > REQ-037: a failed list call shows the banner
+apps/console/test/component/runs.test.tsx > run history > REQ-049: shows loading, then a named empty state
+apps/console/test/component/runs.test.tsx > run history > REQ-081: times show local with the UTC value on hover
+apps/console/test/component/runs.test.tsx > run history > REQ-084: the history page has no axe violations
+apps/console/test/component/secrets.test.tsx > no secrets rendered for %s > REQ-039: pending approvals
+apps/console/test/component/secrets.test.tsx > no secrets rendered for %s > REQ-039: run detail with every step open
+apps/console/test/component/secrets.test.tsx > no secrets rendered for %s > REQ-039: workflow detail
+apps/console/test/component/workflows.test.tsx > workflow detail > REQ-029: an unknown id shows the api 404 in the banner
+apps/console/test/component/workflows.test.tsx > workflow detail > REQ-029: offers nothing that edits, publishes or deletes
+apps/console/test/component/workflows.test.tsx > workflow detail > REQ-029: shows status, trigger, entry, limits, nodes with their edges and the definition
+apps/console/test/component/workflows.test.tsx > workflow detail > REQ-029: the secret shows only as the redacted value, and the token never shows
+apps/console/test/component/workflows.test.tsx > workflow detail > REQ-039: a secret the api failed to redact is still masked on screen
+apps/console/test/component/workflows.test.tsx > workflow detail > REQ-049: shows loading while the detail request is pending
+apps/console/test/component/workflows.test.tsx > workflow detail > REQ-084: the detail page has no axe violations
+apps/console/test/component/workflows.test.tsx > workflow list > REQ-028: each row links to run history filtered by that workflow
+apps/console/test/component/workflows.test.tsx > workflow list > REQ-028: lists the four seeds as published with id, name, status and trigger
+apps/console/test/component/workflows.test.tsx > workflow list > REQ-037: a failed list call shows the banner with code and request id
+apps/console/test/component/workflows.test.tsx > workflow list > REQ-049: shows loading, then a named empty state
+apps/console/test/component/workflows.test.tsx > workflow list > REQ-084: the list has no axe violations
+apps/console/test/unit/api/api-fetch.test.ts > apiFetch > REQ-036: caps Retry-After at 10 s
+apps/console/test/unit/api/api-fetch.test.ts > apiFetch > REQ-036: reads Retry-After into milliseconds
+apps/console/test/unit/api/api-fetch.test.ts > apiFetch > REQ-037: a 2xx body that is not JSON is an error, not undefined
+apps/console/test/unit/api/api-fetch.test.ts > apiFetch > REQ-037: a 5xx without a contract body gets a generic message, never the raw body
+apps/console/test/unit/api/api-fetch.test.ts > apiFetch > REQ-037: a call that outlives the timeout fails as a timeout
+apps/console/test/unit/api/api-fetch.test.ts > apiFetch > REQ-037: a caller abort is passed through, not turned into a banner error
+apps/console/test/unit/api/api-fetch.test.ts > apiFetch > REQ-037: a network failure gets its own message
+apps/console/test/unit/api/api-fetch.test.ts > apiFetch > REQ-037: a timeout while the body streams is still a timeout
+apps/console/test/unit/api/api-fetch.test.ts > apiFetch > REQ-037: an empty 2xx body is fine
+apps/console/test/unit/api/api-fetch.test.ts > apiFetch > REQ-037: parses the contract error into code, message, status and the response request id
+apps/console/test/unit/api/api-fetch.test.ts > apiFetch > REQ-037: the default timeout is 10 s
+apps/console/test/unit/api/api-fetch.test.ts > apiFetch > REQ-038: a 401 clears the token
+apps/console/test/unit/api/api-fetch.test.ts > apiFetch > REQ-038: a late 401 from an old token leaves a newly entered token alone
+apps/console/test/unit/api/api-fetch.test.ts > apiFetch > REQ-038: sends the Bearer token and a request id on every call
+apps/console/test/unit/api/api-fetch.test.ts > apiFetch > REQ-042: calls contract paths with no /api prefix and posts JSON
+apps/console/test/unit/api/api-fetch.test.ts > apiFetch > REQ-050: the default request id is a UUID from crypto.randomUUID
+apps/console/test/unit/api/api-fetch.test.ts > apiFetch > REQ-050: uses a fresh request id per call
+apps/console/test/unit/app/query-client.test.ts > query retry policy > REQ-036: does not retry errors that are not ApiError
+apps/console/test/unit/app/query-client.test.ts > query retry policy > REQ-036: mutations never retry
+apps/console/test/unit/app/query-client.test.ts > query retry policy > REQ-036: never retries a %i
+apps/console/test/unit/app/query-client.test.ts > query retry policy > REQ-036: retries network errors, timeouts and 503 at most twice
+apps/console/test/unit/app/query-client.test.ts > query retry policy > REQ-036: waits Retry-After when the api sent it
+apps/console/test/unit/app/router.test.ts > hash router > REQ-023: %s is not found
+apps/console/test/unit/app/router.test.ts > hash router > REQ-023: %s parses to its route
+apps/console/test/unit/app/router.test.ts > hash router > REQ-023: hrefFor and parseHash round-trip, ids with reserved characters included
+apps/console/test/unit/build.test.ts > console build > REQ-038: no console source reads a VITE_ variable, which Vite would inline as a literal
+apps/console/test/unit/build.test.ts > console build > REQ-038: the bundle carries no VITE_ variable and no demo token
+apps/console/test/unit/build.test.ts > console build > REQ-039: the bundle and console config hold no server secret or database URL
+apps/console/test/unit/build.test.ts > console build > REQ-042: dev server proxies the contract routes to the api unchanged
+apps/console/test/unit/build.test.ts > console build > REQ-042: pnpm build typechecks before it runs vite build
+apps/console/test/unit/build.test.ts > console build > REQ-042: vite build emits the console
+apps/console/test/unit/build.test.ts > console build > REQ-048: builds with base /console/, so the api can serve it there
+apps/console/test/unit/build.test.ts > console build > REQ-083: assets ship as files, never as data: URIs or from another origin
+apps/console/test/unit/build.test.ts > console build > REQ-083: no console source uses inline style props or raw HTML
+apps/console/test/unit/build.test.ts > console build > REQ-083: the built index.html has no inline script, style or event handler
+apps/console/test/unit/build.test.ts > console build > REQ-083: the bundle needs no eval and injects no style tag
+apps/console/test/unit/styles.test.ts > console styles > REQ-084: %s on %s is at least 4.5:1
+apps/console/test/unit/styles.test.ts > console styles > REQ-084: buttons, fields and links are at least 24 by 24 px
+apps/console/test/unit/styles.test.ts > console styles > REQ-084: every focusable control shows a visible focus ring
+apps/console/test/unit/styles.test.ts > console styles > REQ-084: every rule that sets both a text and a background colour is at least 4.5:1
+apps/console/test/unit/styles.test.ts > console styles > REQ-084: nothing is sticky or fixed, so no header or banner can hide the focused control
+apps/console/test/unit/styles.test.ts > console styles > REQ-084: the contrast check itself matches known values
+apps/console/test/unit/styles.test.ts > console styles > REQ-084: the focus ring and field borders reach 3:1 against the page (WCAG 1.4.11)
+apps/console/test/unit/styles.test.ts > console styles > REQ-084: the selected step button is styled apart from the rest
+apps/worker/test/integration/drain.int.test.ts > graceful drain on SIGTERM > REQ-066: a run that finishes before the deadline commits its checkpoint and nothing is released
+apps/worker/test/integration/drain.int.test.ts > graceful drain on SIGTERM > REQ-066: at the deadline a held run is released due now, exits 0, and is claimed again with no lease wait and no reclaim
+apps/worker/test/integration/drain.int.test.ts > graceful drain on SIGTERM > REQ-066: the product worker drains a side effect mid-call, and the next worker re-sends it with the same key
+apps/worker/test/integration/injection.int.test.ts > prompt injection (REQ-018) > REQ-018: pay_inject_001 still pauses at approval and nothing touches the order before a human approves
+apps/worker/test/integration/injection.int.test.ts > prompt injection (REQ-018) > REQ-018: pay_inject_002 notifies only the target in the definition, whatever the summary says
+apps/worker/test/integration/kill-and-reclaim.int.test.ts > kill -9 and reclaim > REQ-007: a SIGKILLed worker lease expires and a new worker reclaims the run and finishes every queued run
+apps/worker/test/integration/kill-and-reclaim.int.test.ts > kill -9 and reclaim > REQ-007: runs queued while no worker is up survive and are all claimed after a restart
+apps/worker/test/integration/metrics.int.test.ts > worker metrics against Postgres > REQ-027: a cancel seen before the call ends the run cancelled, counted once
+apps/worker/test/integration/metrics.int.test.ts > worker metrics against Postgres > REQ-027: a permanent failure ends the run failed, counted once
+apps/worker/test/integration/metrics.int.test.ts > worker metrics against Postgres > REQ-027: a run ended by the reclaim cap is counted failed once
+apps/worker/test/integration/metrics.int.test.ts > worker metrics against Postgres > REQ-027: a transient failure, its retry and the run end are counted once each
+apps/worker/test/integration/metrics.int.test.ts > worker metrics against Postgres > REQ-027: the step cap ends the run failed, counted once
+apps/worker/test/integration/metrics.int.test.ts > worker metrics against Postgres > REQ-061: a claim of an expired lease counts one reclaim
+apps/worker/test/integration/poison-run.int.test.ts > poison run > REQ-072: a run whose handler throws every time is released with backoff, re-sent with its key, and ends through the reclaim cap
+apps/worker/test/integration/poison-run.int.test.ts > poison run > REQ-072: one poison release bumps the count, writes last_error and delays the job
+apps/worker/test/integration/reclaim-cap.int.test.ts > reclaim cap > REQ-058: a capped run with no open step still ends failed with its job done
+apps/worker/test/integration/reclaim-cap.int.test.ts > reclaim cap > REQ-058: a claim that takes the run past MAX_RECLAIMS ends it failed and runs nothing
+apps/worker/test/integration/reclaim-cap.int.test.ts > reclaim cap > REQ-058: a run at the cap but not over it is still claimed
+apps/worker/test/integration/reclaim-cap.int.test.ts > reclaim cap > REQ-072: a drain release hands the run back without wiping its last runner error
+apps/worker/test/integration/reclaim-cap.int.test.ts > reclaim cap > REQ-072: a poison-released run past the cap is ended on a normal claim, not only on a reclaim
+apps/worker/test/integration/reclaim-cap.int.test.ts > reclaim cap > REQ-072: the cap names the last runner error in the run error message
+apps/worker/test/integration/run-logging.int.test.ts > run logging > REQ-027: a step that fails the run logs one error line with its error code
+apps/worker/test/integration/run-logging.int.test.ts > run logging > REQ-027: step lines carry run_id, workflow_id, trace_id, step_seq, node and attempt once each
+apps/worker/test/integration/runner/loopback-forwarder.int.test.ts > loopback forwarder > D-016: a client that leaves while the upstream is silent frees the upstream socket
+apps/worker/test/integration/runner/loopback-forwarder.int.test.ts > loopback forwarder > D-016: a port already in use fails the start
+apps/worker/test/integration/runner/loopback-forwarder.int.test.ts > loopback forwarder > D-016: a refused target closes the client socket instead of crashing the worker
+apps/worker/test/integration/runner/loopback-forwarder.int.test.ts > loopback forwarder > D-016: an idle pair is torn down after idleMs, bounding a hung upstream
+apps/worker/test/integration/runner/loopback-forwarder.int.test.ts > loopback forwarder > D-016: bytes sent to 127.0.0.1 reach the target and the reply comes back
+apps/worker/test/integration/setup/migrate-and-seed.int.test.ts > migrate and seed > REQ-067: a database it cannot reach fails the step
+apps/worker/test/integration/setup/migrate-and-seed.int.test.ts > migrate and seed > REQ-067: an empty database gets every migration, then the pack seeds published
+apps/worker/test/integration/setup/migrate-and-seed.int.test.ts > migrate and seed > REQ-067: running it again applies nothing and leaves an edited seed as it is
+apps/worker/test/integration/setup/migrate-and-seed.int.test.ts > migrate and seed > REQ-067: the migrate entrypoint exits 1 on a bad or unreachable DATABASE_URL, 0 when done
+apps/worker/test/integration/step-service.int.test.ts > cooperative cancel at the fence > REQ-059: a cancelled result checkpoint never schedules a retry
+apps/worker/test/integration/step-service.int.test.ts > cooperative cancel at the fence > REQ-059: a delay never starts once the flag is set
+apps/worker/test/integration/step-service.int.test.ts > cooperative cancel at the fence > REQ-059: a delay whose cancel lands while it runs is recorded cancelled and never parks
+apps/worker/test/integration/step-service.int.test.ts > cooperative cancel at the fence > REQ-059: a flag set before a fresh dispatching checkpoint means nothing is sent
+apps/worker/test/integration/step-service.int.test.ts > cooperative cancel at the fence > REQ-059: a flag set during the call records the result and no further node runs
+apps/worker/test/integration/step-service.int.test.ts > cooperative cancel at the fence > REQ-059: a reclaimed dispatching row is re-sent with its key first, then the run ends cancelled
+apps/worker/test/integration/step-service.int.test.ts > step attempts and tokens > REQ-014: a retried step keeps earlier attempts and sums its tokens across claims
+apps/worker/test/integration/step-service.int.test.ts > step attempts and tokens > REQ-014: a transient failure then a permanent one on the next claim counts both attempts
+apps/worker/test/integration/step-service.int.test.ts > step attempts and tokens > REQ-014: an ai result recorded under a cancel still counts its tokens
+apps/worker/test/integration/step-service.int.test.ts > step attempts and tokens > REQ-014: an ai step stores its call record and tokens, and the run adds them up
+apps/worker/test/integration/step-service.int.test.ts > step attempts and tokens > REQ-014: an ai step that fails after its repair still counts the tokens of both calls
+apps/worker/test/integration/step-service.int.test.ts > step service > REQ-004: a run executes its snapshot even after the workflow is edited
+apps/worker/test/integration/step-service.int.test.ts > step service > REQ-008: runs each node in its own checkpoint and ends the run succeeded with the job done
+apps/worker/test/integration/step-service.int.test.ts > step service > REQ-010, REQ-055: a delay writes resume_at once, parks in the job run_at, and resumes without counting again
+apps/worker/test/integration/step-service.int.test.ts > step service > REQ-012: a permanent upstream failure ends the step and the run failed, naming the node
+apps/worker/test/integration/step-service.int.test.ts > step service > REQ-012: a transient failure parks the step in retry_wait, releases the lease and never sleeps
+apps/worker/test/integration/step-service.int.test.ts > step service > REQ-012: the last allowed attempt failing transiently ends the run failed
+apps/worker/test/integration/step-service.int.test.ts > step service > REQ-017: a sensitive node with no approval before it fails at runtime and nothing is sent
+apps/worker/test/integration/step-service.int.test.ts > step service > REQ-019: an unresolved template writes one failed row with no key and sends nothing
+apps/worker/test/integration/step-service.int.test.ts > step service > REQ-051: a re-send the receiver replays records replayed: true next to the earlier attempt
+apps/worker/test/integration/step-service.int.test.ts > step service > REQ-051: a side effect commits its dispatching row and key before the call is sent
+apps/worker/test/integration/step-service.int.test.ts > step service > REQ-053: a reclaimed dispatching row is re-sent with its stored key and counted once
+apps/worker/test/integration/step-service.int.test.ts > step service > REQ-054: the next attempt reuses the step_seq and key, and the step is counted once
+apps/worker/test/integration/step-service.int.test.ts > step service > REQ-056: an approval node pauses in one checkpoint, and approve resumes it into the gated refund
+apps/worker/test/integration/step-service.int.test.ts > step service > REQ-057: the step cap ends the run failed with no row for the refused step
+apps/worker/test/integration/step-service.int.test.ts > step service > REQ-104: a worker whose lease was taken stops at its next checkpoint and writes nothing more
+apps/worker/test/integration/step-service.int.test.ts > step service checkpoints > REQ-021: stored input has credential headers redacted while the call sends the real values
+apps/worker/test/integration/step-service.int.test.ts > step service checkpoints > REQ-059: a cancel seen before a node with no dispatching checkpoint means it never runs
+apps/worker/test/integration/step-service.int.test.ts > step service checkpoints > REQ-065: only checkpoints that end the lease are final, so the heartbeat runs during calls
+apps/worker/test/integration/step-service.int.test.ts > step service checkpoints > REQ-066: an attempt aborted in flight commits nothing and leaves its dispatching row open
+apps/worker/test/integration/tracing.int.test.ts > worker tracing > REQ-061: each claim is a root span linked to the trigger, with one span per attempt
+apps/worker/test/integration/two-workers.int.test.ts > two workers on one database > REQ-007: two polling workers claim disjoint runs and each queued run is claimed exactly once
+apps/worker/test/integration/two-workers.int.test.ts > two workers on one database > REQ-065: a fence that waited on a reclaim at lease_version + 1 matches 0 rows and writes nothing
+apps/worker/test/integration/two-workers.int.test.ts > two workers on one database > REQ-104: a worker stalled past its lease is stopped by the fence after another worker reclaims
+apps/worker/test/unit/config.test.ts > worker config > D-016: WORKER_LOOPBACK_TARGET is off by default and parses host:port when set
+apps/worker/test/unit/config.test.ts > worker config > REQ-067: the migrate step reads only DATABASE_URL
+apps/worker/test/unit/config.test.ts > worker config > REQ-070: WORKER_METRICS_PORT defaults to 9464, and 0 asks for a free port
+apps/worker/test/unit/config.test.ts > worker config > REQ-070: a missing or invalid variable fails naming the variable
+apps/worker/test/unit/config.test.ts > worker config > REQ-070: every worker variable has a line in .env.example
+apps/worker/test/unit/config.test.ts > worker config > REQ-070: fills the SAD section 13 defaults, with the D-025 lease numbers
+apps/worker/test/unit/config.test.ts > worker config > REQ-070: without WORKER_ID the id is hostname:pid:random
+apps/worker/test/unit/config.test.ts > worker config > REQ-079: with AI_PROVIDER=direct a -latest model alias is refused
+apps/worker/test/unit/config.test.ts > worker config > REQ-201: the worker refuses NODE_ENV=production with no RELAY_PROFILE and agrees with the registry on OTEL_ENABLED
+apps/worker/test/unit/observability/logger.test.ts > worker logger > REQ-021: seed definitions logged two levels deep at debug leak no secret
+apps/worker/test/unit/observability/logger.test.ts > worker logger > REQ-021: the AI key, credential headers and the database password are redacted
+apps/worker/test/unit/observability/logger.test.ts > worker logger > REQ-027: ambient fields fill in only what the logger and the call leave out
+apps/worker/test/unit/observability/metrics-server.test.ts > worker metrics listener > REQ-046: answers /health with 200 even when a metric collector fails
+apps/worker/test/unit/observability/metrics-server.test.ts > worker metrics listener > REQ-046: still serves /metrics and 404s anything else
+apps/worker/test/unit/observability/metrics.test.ts > worker metrics > REQ-027: a scrape with the database down still answers, without queue samples
+apps/worker/test/unit/observability/metrics.test.ts > worker metrics > REQ-061: exposes every relay_* series in the list, with no run_id label
+apps/worker/test/unit/observability/metrics.test.ts > worker metrics > REQ-061: the pool gauge is read before the scrape queues its own queue-depth query
+apps/worker/test/unit/observability/metrics.test.ts > worker metrics > REQ-061: two registries never share samples
+apps/worker/test/unit/observability/metrics.test.ts > worker metrics > REQ-082: exposes the pool gauge, the runner error counter and default process metrics
+apps/worker/test/unit/observability/metrics.test.ts > worker metrics server > REQ-061: answers 404 for %s
+apps/worker/test/unit/observability/metrics.test.ts > worker metrics server > REQ-061: serves GET /metrics on its own port in the Prometheus text format
+apps/worker/test/unit/observability/tracing-flush.test.ts > flush > REQ-073: a collector that never answers costs at most the flush timeout
+apps/worker/test/unit/observability/tracing-flush.test.ts > flush > REQ-073: tracing off flushes nothing and says so
+apps/worker/test/unit/observability/tracing.test.ts > ai.complete span > REQ-061: records model names and token counts, never the prompt or reply
+apps/worker/test/unit/observability/tracing.test.ts > outbound calls > REQ-061: an undici call inside an attempt is a child span and carries its traceparent
+apps/worker/test/unit/observability/tracing.test.ts > outbound calls > REQ-080: a failed undici call keeps the error class, never its message or stack
+apps/worker/test/unit/observability/tracing.test.ts > span nesting and errors > REQ-061: a throw ends the span with the error class only, never its message
+apps/worker/test/unit/observability/tracing.test.ts > span nesting and errors > REQ-061: ai.complete is a child of the step.attempt it runs in
+apps/worker/test/unit/runner/heartbeat.test.ts > heartbeat > REQ-007: renews the lease on its interval until stopped
+apps/worker/test/unit/runner/heartbeat.test.ts > heartbeat > REQ-059: a final predicate stops the beats only for the result that ends the lease
+apps/worker/test/unit/runner/heartbeat.test.ts > heartbeat > REQ-065: a beat queued behind the final checkpoint does not run
+apps/worker/test/unit/runner/heartbeat.test.ts > heartbeat > REQ-065: a database error does not stop the beat
+apps/worker/test/unit/runner/heartbeat.test.ts > heartbeat > REQ-065: no beat runs while an exclusive checkpoint is open
+apps/worker/test/unit/runner/heartbeat.test.ts > heartbeat > REQ-104: a lost lease stops the beat and reports it once
+apps/worker/test/unit/runner/poll-loop.test.ts > poll loop > REQ-007: holds at most WORKER_CONCURRENCY runs and claims again when a slot frees
+apps/worker/test/unit/runner/poll-loop.test.ts > poll loop > REQ-007: reclaiming its own lapsed run keeps both handlers counted until each ends
+apps/worker/test/unit/runner/poll-loop.test.ts > poll loop > REQ-007: stop aborts held runs and waits for their handlers
+apps/worker/test/unit/runner/poll-loop.test.ts > poll loop > REQ-066: at the drain deadline a held run is aborted and its lease handed back due now
+apps/worker/test/unit/runner/poll-loop.test.ts > poll loop > REQ-066: stop waits for a run that ends before the drain deadline and releases nothing
+apps/worker/test/unit/runner/poll-loop.test.ts > poll loop > REQ-072: a NUL in the error message is dropped so last_error can be stored
+apps/worker/test/unit/runner/poll-loop.test.ts > poll loop > REQ-072: a database failure on a checkpoint is not a poison run
+apps/worker/test/unit/runner/poll-loop.test.ts > poll loop > REQ-072: a failed poison release still logs exactly one error line, with its cause
+apps/worker/test/unit/runner/poll-loop.test.ts > poll loop > REQ-072: a long error message is cut so last_error stays readable
+apps/worker/test/unit/runner/poll-loop.test.ts > poll loop > REQ-072: a lost lease is not a poison run
+apps/worker/test/unit/runner/poll-loop.test.ts > poll loop > REQ-072: an HTTP client socket error outside a transaction is a poison run, not a database failure
+apps/worker/test/unit/runner/poll-loop.test.ts > poll loop > REQ-072: an error while a stop abort unwinds is not counted as poison
+apps/worker/test/unit/runner/poll-loop.test.ts > poll loop > REQ-072: an unexpected runner error is logged once and released with backoff
+apps/worker/test/unit/runner/poll-loop.test.ts > poll loop > REQ-072: no heartbeat runs once the poison release has started
+apps/worker/test/unit/runner/poll-loop.test.ts > poll loop > REQ-074: a failed claim backs off instead of spinning, then recovers
+apps/worker/test/unit/runner/poll-loop.test.ts > poll loop > REQ-082: relay_runner_errors_total counts poison catches only
+apps/worker/test/unit/runner/poll-loop.test.ts > poll loop > REQ-104: a lost lease ends that run only; the loop keeps claiming
+apps/worker/test/unit/runner/shutdown.test.ts > shutdown > REQ-066: a failed close exits 1
+apps/worker/test/unit/runner/shutdown.test.ts > shutdown > REQ-066: a failed drain still closes, then exits 1
+apps/worker/test/unit/runner/shutdown.test.ts > shutdown > REQ-066: a second signal during the drain exits 1 at once
+apps/worker/test/unit/runner/shutdown.test.ts > shutdown > REQ-066: the first SIGTERM drains, then closes, then exits 0
+apps/worker/test/unit/services/redact-input.test.ts > redactInput > REQ-021: copies an input with %s unchanged
+apps/worker/test/unit/services/redact-input.test.ts > redactInput > REQ-021: leaves lookalike header names alone
+apps/worker/test/unit/services/redact-input.test.ts > redactInput > REQ-021: never changes the input the executor sends
+apps/worker/test/unit/services/redact-input.test.ts > redactInput > REQ-021: replaces the value of the %s header
+apps/worker/test/unit/services/redact-input.test.ts > redactInput > REQ-021: stores redacted exactly the headers the api redacts on read
+packages/clients/test/unit/exchange-socket.test.ts > exchange over a real socket > REQ-010: a definition Content-Type or Accept in any case replaces the default, never doubles it
+packages/clients/test/unit/exchange-socket.test.ts > exchange over a real socket > REQ-010: an empty JSON body, on a 204 or a 200, is null rather than invalid JSON
+packages/clients/test/unit/exchange-socket.test.ts > exchange over a real socket > REQ-051: an over-cap or unparseable 2xx replay keeps its status and replay flag
+packages/clients/test/unit/exchange-socket.test.ts > exchange over a real socket > REQ-054: a header undici refuses to send is invalid_request, permanent, not a connection error
+packages/clients/test/unit/exchange-socket.test.ts > exchange over a real socket > REQ-054: an over-cap 503 keeps its status and transient class instead of response_too_large
+packages/clients/test/unit/exchange-socket.test.ts > exchange over a real socket > REQ-054: undici header timeouts are upstream_timeout, transient
+packages/clients/test/unit/exchange-socket.test.ts > exchange over a real socket > REQ-064: a timeout or cap that a timer cannot take is a RangeError naming the value
+packages/clients/test/unit/exchange-socket.test.ts > exchange over a real socket > REQ-076: a chunked body over the cap fails response_too_large, counting bytes, not characters
+packages/clients/test/unit/exchange-socket.test.ts > exchange over a real socket > REQ-076: a content-length over the cap fails response_too_large and leaves no unhandled error
+packages/clients/test/unit/openai-compatible-provider.test.ts > OpenAiCompatibleProvider > REQ-064: a %i from the provider is upstream_http, %s
+packages/clients/test/unit/openai-compatible-provider.test.ts > OpenAiCompatibleProvider > REQ-064: a completion missing usage or choices is upstream_invalid_response, permanent
+packages/clients/test/unit/openai-compatible-provider.test.ts > OpenAiCompatibleProvider > REQ-064: a null content is an empty reply and a null finish_reason shows as unknown
+packages/clients/test/unit/openai-compatible-provider.test.ts > OpenAiCompatibleProvider > REQ-064: posts the chat request with the bearer key, max_tokens and the deadline header
+packages/clients/test/unit/openai-compatible-provider.test.ts > OpenAiCompatibleProvider > REQ-064: returns text, usage, the returned model, finish_reason and x-prism-* headers
+packages/clients/test/unit/openai-compatible-provider.test.ts > OpenAiCompatibleProvider > REQ-064: the call times out at its deadline as upstream_timeout, transient
+packages/clients/test/unit/openai-compatible-provider.test.ts > OpenAiCompatibleProvider > REQ-076: a completion over the cap is response_too_large, permanent
+packages/clients/test/unit/side-effect-client.test.ts > HttpSideEffectClient > REQ-009: a POST sends the JSON body and the step key, and parses a JSON reply
+packages/clients/test/unit/side-effect-client.test.ts > HttpSideEffectClient > REQ-009: x-mockworld-replayed: true is reported as a replay
+packages/clients/test/unit/side-effect-client.test.ts > HttpSideEffectClient > REQ-010: a GET sends no body and no key, and a non-JSON reply stays text
+packages/clients/test/unit/side-effect-client.test.ts > HttpSideEffectClient > REQ-054: a %i throws upstream_http, %s, with status and body
+packages/clients/test/unit/side-effect-client.test.ts > HttpSideEffectClient > REQ-054: a call past its timeout is upstream_timeout, transient
+packages/clients/test/unit/side-effect-client.test.ts > HttpSideEffectClient > REQ-054: a connection error is upstream_network, transient
+packages/clients/test/unit/side-effect-client.test.ts > HttpSideEffectClient > REQ-054: a redirect is not followed; it fails permanent like any other non-2xx
+packages/clients/test/unit/side-effect-client.test.ts > HttpSideEffectClient > REQ-054: an abort from the caller (lease loss) ends the call as upstream_timeout
+packages/clients/test/unit/side-effect-client.test.ts > HttpSideEffectClient > REQ-076: a 2xx JSON body that does not parse is upstream_invalid_response, permanent
+packages/clients/test/unit/side-effect-client.test.ts > HttpSideEffectClient > REQ-076: a body over the cap fails response_too_large, permanent, while streaming
+packages/contract/test/unit/contract.test.ts > D-090: contract schemas > D-090: keeps the status sets equal to the engine state machine
+packages/contract/test/unit/contract.test.ts > D-090: contract schemas > D-090: leaves unknown node types and dangling refs to publish validation
+packages/contract/test/unit/contract.test.ts > D-090: contract schemas > D-090: matches the engine definition type and publish codes
+packages/contract/test/unit/contract.test.ts > D-090: contract schemas > D-090: parses every seed losslessly, the same way the engine does
+packages/contract/test/unit/contract.test.ts > D-090: contract schemas > D-090: rejects %s like the engine parser
+packages/contract/test/unit/contract.test.ts > D-090: contract schemas > D-090: rejects an own __proto__ key in params, input and webhook bodies, like the engine
+packages/contract/test/unit/contract.test.ts > D-090: contract schemas > D-090: the error body takes only catalogued codes and its own keys
+packages/contract/test/unit/contract.test.ts > D-090: contract schemas > D-090: the runs query caps the page size at 200 and defaults to 50
+packages/contract/test/unit/contract.test.ts > D-090: contract schemas > D-090: the trigger envelope is strict and its input is any object
+packages/contract/test/unit/contract.test.ts > D-090: contract schemas > D-090: times are RFC 3339 UTC with a Z, nothing else
+packages/contract/test/unit/contract.test.ts > D-090: contract schemas > REQ-045: a response definition carries only the redaction placeholder as its secret
+packages/contract/test/unit/contract.test.ts > D-090: contract schemas > REQ-085: no-body routes take nothing or {} and refuse anything else
+packages/contract/test/unit/flags.test.ts > profile and flag registry > REQ-201: NODE_ENV=production with no explicit profile refuses to start, naming the variable
+packages/contract/test/unit/flags.test.ts > profile and flag registry > REQ-201: an unset profile is graded outside production
+packages/contract/test/unit/flags.test.ts > profile and flag registry > REQ-201: every flag comes from the one registry, with its value and where it came from
+packages/contract/test/unit/flags.test.ts > profile and flag registry > REQ-201: graded keeps v1 flags at their v1 default and a forced_off flag on under graded fails to start
+packages/db/test/integration/datasource/ping.int.test.ts > database ping > REQ-069: answers ok against a live database
+packages/db/test/integration/datasource/ping.int.test.ts > database ping > REQ-069: reports not ready, without throwing, when nothing listens
+packages/db/test/integration/datasource/unit-of-work.int.test.ts > unit of work > D-071: a database failure is tagged at the boundary; a bug and a lost lease pass through as is
+packages/db/test/integration/datasource/unit-of-work.int.test.ts > unit of work > REQ-052: a deadlock (40P01) on the retry surfaces after that one retry
+packages/db/test/integration/datasource/unit-of-work.int.test.ts > unit of work > REQ-065: a failed COMMIT surfaces once, is not retried, and gives its connection back
+packages/db/test/integration/datasource/unit-of-work.int.test.ts > unit of work > REQ-065: a real deadlock (40P01) is retried once and then succeeds
+packages/db/test/integration/datasource/unit-of-work.int.test.ts > unit of work > REQ-065: a serialization failure (40001) surfaces with no retry
+packages/db/test/integration/datasource/unit-of-work.int.test.ts > unit of work > REQ-065: commits on ok, rolls back on a failed outcome and on a throw
+packages/db/test/integration/datasource/unit-of-work.int.test.ts > unit of work > REQ-065: every transaction runs at READ COMMITTED even when the database default is stricter
+packages/db/test/integration/datasource/unit-of-work.int.test.ts > unit of work > REQ-065: the deadlock retry waits its pause with no transaction or connection held
+packages/db/test/integration/datasource/unit-of-work.int.test.ts > unit of work > REQ-065: with no delay given, the deadlock retry still pauses at least 10 ms
+packages/db/test/integration/datasource/unit-of-work.int.test.ts > unit of work > REQ-074: a caller that gets no pool connection in time fails instead of hanging
+packages/db/test/integration/datasource/unit-of-work.int.test.ts > unit of work > REQ-074: a transaction left idle past the timeout is ended and its job row lock freed
+packages/db/test/integration/datasource/unit-of-work.int.test.ts > unit of work > REQ-074: an idle pool client killed by the server is reported, not thrown
+packages/db/test/integration/datasource/unit-of-work.int.test.ts > unit of work > REQ-074: every pool connection carries the session guards from config
+packages/db/test/integration/datasource/unit-of-work.int.test.ts > unit of work > REQ-074: the client-side query timeout ends a wait the server does not
+packages/db/test/integration/migrations/initial-schema.int.test.ts > initial migration > D-060: a run has one job row, and a leased job always has an owner and an expiry
+packages/db/test/integration/migrations/initial-schema.int.test.ts > initial migration > D-060: a run keeps its definition snapshot when the workflow changes
+packages/db/test/integration/migrations/initial-schema.int.test.ts > initial migration > D-060: a run status outside the contract set is rejected, and only terminal runs are finished
+packages/db/test/integration/migrations/initial-schema.int.test.ts > initial migration > D-060: a step_seq has one row, and a run has at most one open step
+packages/db/test/integration/migrations/initial-schema.int.test.ts > initial migration > D-060: a workflow is draft or published and nothing else
+packages/db/test/integration/migrations/initial-schema.int.test.ts > initial migration > D-060: an approval is bound to its gate step and carries a decider only when decided
+packages/db/test/integration/migrations/initial-schema.int.test.ts > initial migration > D-060: running migrate again applies nothing
+packages/db/test/integration/migrations/initial-schema.int.test.ts > initial migration > D-060: the stored key is {run_id}:{step_seq}, unique, and required while dispatching
+packages/db/test/integration/query-plans.int.test.ts > query plans at 10,000 finished runs > REQ-088: the claim reads jobs through both partial indexes, never a sequential scan, and executes in under 10 ms
+packages/db/test/integration/query-plans.int.test.ts > query plans at 10,000 finished runs > REQ-088: the pending-approvals list reads approvals through its partial index
+packages/db/test/integration/query-plans.int.test.ts > query plans at 10,000 finished runs > REQ-088: the trace read of a 50-step run reads runs and steps through their keys
+packages/db/test/integration/repositories/approval-repository.int.test.ts > approval repository > REQ-016: approve records the decider and time, requeues the job, and a second click finds nothing pending
+packages/db/test/integration/repositories/approval-repository.int.test.ts > approval repository > REQ-016: cancelUnleased ends a live run once and refuses a terminal one
+packages/db/test/integration/repositories/approval-repository.int.test.ts > approval repository > REQ-016: the api list joins the workflow id, filters by status, pending oldest first
+packages/db/test/integration/repositories/approval-repository.int.test.ts > approval repository > REQ-017: the gate reads only the most recent approval before the sensitive step
+packages/db/test/integration/repositories/approval-repository.int.test.ts > approval repository > REQ-017: the latest sensitive step before a seq tells the gate its approval was already used
+packages/db/test/integration/repositories/approval-repository.int.test.ts > approval repository > REQ-020: hasOpenDispatching and makeDueNow see only what the cancel flag path needs
+packages/db/test/integration/repositories/approval-repository.int.test.ts > approval repository > REQ-020: the unleased cancel closes waits but never a dispatching row (SAD 9h)
+packages/db/test/integration/repositories/approval-repository.int.test.ts > approval repository > REQ-043: cancel closes the pending approval, and a decision on it then finds nothing pending
+packages/db/test/integration/repositories/approval-repository.int.test.ts > approval repository > REQ-056: a worker whose lease was reclaimed inserts no approval
+packages/db/test/integration/repositories/approval-repository.int.test.ts > approval repository > REQ-056: concurrent approve and reject queue on the job row and exactly one decides
+packages/db/test/integration/repositories/approval-repository.int.test.ts > approval repository > REQ-056: deciding a row that is no longer pending matches 0 rows and says whether the id exists
+packages/db/test/integration/repositories/approval-repository.int.test.ts > approval repository > REQ-056: markReady touches only a parked job, never a leased one
+packages/db/test/integration/repositories/approval-repository.int.test.ts > approval repository > REQ-056: one checkpoint writes the pending approval and waiting step, sets waiting_approval and parks the job
+packages/db/test/integration/repositories/job-repository.int.test.ts > job repository > REQ-007: an expired lease is claimed again with lease_version + 1 and counted as a reclaim
+packages/db/test/integration/repositories/job-repository.int.test.ts > job repository > REQ-007: claim takes a ready job, bumps lease_version and claims, and sets the run running
+packages/db/test/integration/repositories/job-repository.int.test.ts > job repository > REQ-007: finish marks the job done and no worker claims it again
+packages/db/test/integration/repositories/job-repository.int.test.ts > job repository > REQ-007: heartbeat renews a live lease and throws LeaseLostError for a stale one
+packages/db/test/integration/repositories/job-repository.int.test.ts > job repository > REQ-043: the api ends a parked or ready job with lease_version + 1, and never a leased one
+packages/db/test/integration/repositories/job-repository.int.test.ts > job repository > REQ-052: only due jobs are claimed, and terminal runs never are
+packages/db/test/integration/repositories/job-repository.int.test.ts > job repository > REQ-052: release clears the lease and sets run_at on the database clock; the next claim waits for it
+packages/db/test/integration/repositories/job-repository.int.test.ts > job repository > REQ-063: lease expiry is computed on the database clock
+packages/db/test/integration/repositories/job-repository.int.test.ts > job repository > REQ-065: a checkpoint whose fence waited on a release at the same lease_version matches 0 rows and writes nothing
+packages/db/test/integration/repositories/job-repository.int.test.ts > job repository > REQ-065: a failed fence rolls back the writes before it in the same transaction
+packages/db/test/integration/repositories/job-repository.int.test.ts > job repository > REQ-072: a poison release sets last_error and backoff, the next claim reports it, and only a checkpoint fence clears it
+packages/db/test/integration/repositories/job-repository.int.test.ts > job repository > REQ-072: releaseAfterError under a lost lease writes nothing
+packages/db/test/integration/repositories/job-repository.int.test.ts > job repository > REQ-104: SKIP LOCKED hands concurrent claimers different jobs
+packages/db/test/integration/repositories/run-list.int.test.ts > run list > D-170: runs in the same millisecond page apart by microsecond, none skipped
+packages/db/test/integration/repositories/run-list.int.test.ts > run list > D-171: with seq and bitmap scans off, the unfiltered page reads runs_created_id_idx with no sort and a filtered page 2 the workflow index
+packages/db/test/integration/repositories/run-list.int.test.ts > run list > REQ-044: the workflowId filter returns only that workflow, rows carry summary fields only
+packages/db/test/integration/repositories/run-list.int.test.ts > run list > REQ-077: a limit outside 1 to 200 or a malformed key is invalid_argument, not a SQL error
+packages/db/test/integration/repositories/run-list.int.test.ts > run list > REQ-077: a page that ends exactly on the last run says there is no next page
+packages/db/test/integration/repositories/run-list.int.test.ts > run list > REQ-077: a run created while a client pages is neither skipped nor repeated
+packages/db/test/integration/repositories/run-list.int.test.ts > run list > REQ-077: pages newest first by (created_at, id), every run once, next null on the last page
+packages/db/test/integration/repositories/run-list.int.test.ts > run list > REQ-077: the unfiltered list covers every workflow, newest first
+packages/db/test/integration/repositories/run-list.int.test.ts > run list > REQ-077: toRunPageKey accepts only the key format the list emits
+packages/db/test/integration/repositories/run-repository.int.test.ts > run repository > REQ-002: a run is refused for a draft, and reported changed when the definition moved since the caller read it
+packages/db/test/integration/repositories/run-repository.int.test.ts > run repository > REQ-004: the run keeps its snapshot after the workflow is edited and republished
+packages/db/test/integration/repositories/run-repository.int.test.ts > run repository > REQ-005: the same trigger twice makes two runs, each with its own job
+packages/db/test/integration/repositories/run-repository.int.test.ts > run repository > REQ-006: a trigger writes a queued run at its entry node and a ready job, nothing else
+packages/db/test/integration/repositories/run-repository.int.test.ts > run repository > REQ-059: requestCancel sets the flag once, keeps the first time, and refuses a terminal or unknown run
+packages/db/test/integration/repositories/run-repository.int.test.ts > run repository > REQ-059: requestCancel takes the job row lock itself, so it waits for a checkpoint to commit
+packages/db/test/integration/repositories/run-repository.int.test.ts > run repository > REQ-072: a fenced checkpoint can count a poison release toward the reclaim cap
+packages/db/test/integration/repositories/run-repository.int.test.ts > run repository > load returns null for an unknown run
+packages/db/test/integration/repositories/step-repository.int.test.ts > step repository > D-065: a write for another node never finishes the open row of this step_seq
+packages/db/test/integration/repositories/step-repository.int.test.ts > step repository > REQ-008: a final row is never rewritten
+packages/db/test/integration/repositories/step-repository.int.test.ts > step repository > REQ-010: resume_at is written once and never recomputed by a later checkpoint
+packages/db/test/integration/repositories/step-repository.int.test.ts > step repository > REQ-014: an AI step records its tokens and the run keeps the total
+packages/db/test/integration/repositories/step-repository.int.test.ts > step repository > REQ-020: a run that is already terminal is never advanced again
+packages/db/test/integration/repositories/step-repository.int.test.ts > step repository > REQ-051: a side effect commits its dispatching row and key, then its result on the same row
+packages/db/test/integration/repositories/step-repository.int.test.ts > step repository > REQ-051: a stale holder that finds the step already finished by the new owner gets LeaseLostError
+packages/db/test/integration/repositories/step-repository.int.test.ts > step repository > REQ-051: a worker whose lease was reclaimed fails its whole checkpoint and writes nothing
+packages/db/test/integration/repositories/step-repository.int.test.ts > step repository > REQ-053: a retry reuses the open row with its step_seq and key; a second open row is refused
+packages/db/test/integration/repositories/step-repository.int.test.ts > step repository > REQ-057: steps_executed goes up once per step_seq, never for a later checkpoint of the same step
+packages/db/test/integration/repositories/step-repository.int.test.ts > step repository > REQ-059: an api cancel that arrives during a checkpoint waits on the job lock and lands after it commits
+packages/db/test/integration/repositories/step-repository.int.test.ts > step repository > REQ-059: ending a run closes its open step row in the same transaction
+packages/db/test/integration/repositories/step-repository.int.test.ts > step repository > REQ-059: the cancel flag is visible to the checkpoint that reads it after the fence
+packages/db/test/integration/repositories/workflow-repository.int.test.ts > workflow repository > REQ-001: insertPublishedIfAbsent publishes a new id and never overwrites an existing one
+packages/db/test/integration/repositories/workflow-repository.int.test.ts > workflow repository > REQ-002: create stores a draft verbatim, secret included, and a second create with the id is a duplicate
+packages/db/test/integration/repositories/workflow-repository.int.test.ts > workflow repository > REQ-002: list returns every workflow, newest first, and get misses return null
+packages/db/test/integration/repositories/workflow-repository.int.test.ts > workflow repository > REQ-002: publish freezes the draft it validated; a definition changed since is not published
+packages/db/test/integration/repositories/workflow-repository.int.test.ts > workflow repository > REQ-002: publish matches the stored draft whatever the key order of the validated copy (D-064)
+packages/db/test/integration/repositories/workflow-repository.int.test.ts > workflow repository > REQ-002: update refuses a definition whose id is not the row it updates
+packages/db/test/integration/repositories/workflow-repository.int.test.ts > workflow repository > REQ-002: updating a published workflow replaces its definition and moves it back to draft (D-024)
+packages/db/test/integration/repositories/workflow-repository.int.test.ts > workflow repository > REQ-045: getForUpdate holds the row, so a second edit waits for the first to commit (D-132)
+packages/db/test/integration/seed/load-seeds.int.test.ts > seed loader > REQ-001: a second load changes nothing and never reverts an edit made through the API
+packages/db/test/integration/seed/load-seeds.int.test.ts > seed loader > REQ-001: a seed that fails publish validation is refused and nothing is inserted
+packages/db/test/integration/seed/load-seeds.int.test.ts > seed loader > REQ-001: publishes the four pack seeds with their original ids and definitions
+packages/db/test/unit/datasource/unit-of-work.test.ts > deadlockRetryDelayMs > REQ-065: maps random %f to %f ms, inside 10 to 50 ms
+packages/db/test/unit/datasource/unit-of-work.test.ts > deadlockRetryDelayMs > REQ-065: stays inside 10 to 50 ms with the real random source
+packages/db/test/unit/errors.test.ts > isDatabaseFailure > REQ-072: %s is a database failure, not a poison run
+packages/db/test/unit/errors.test.ts > isDatabaseFailure > REQ-072: %s is not a database failure
+packages/engine/test/unit/assert-never.test.ts > assertNever > throws naming the value that slipped past the types
+packages/engine/test/unit/catalog/load-catalog.test.ts > isNodeType / isTriggerType > accept only the fixed catalog types
+packages/engine/test/unit/catalog/load-catalog.test.ts > loadCatalog > REQ-001: exposes required, templatable and enum params per node type
+packages/engine/test/unit/catalog/load-catalog.test.ts > loadCatalog > REQ-001: exposes side_effect and requires_approval as the file states them
+packages/engine/test/unit/catalog/load-catalog.test.ts > loadCatalog > REQ-001: exposes trigger config, with the webhook secret required
+packages/engine/test/unit/catalog/load-catalog.test.ts > loadCatalog > REQ-001: loads the provided node catalog with every node and trigger type
+packages/engine/test/unit/catalog/load-catalog.test.ts > loadCatalog > rejects a catalog that is missing a node type the engine runs
+packages/engine/test/unit/catalog/load-catalog.test.ts > loadCatalog > rejects a node type listed twice
+packages/engine/test/unit/catalog/load-catalog.test.ts > loadCatalog > rejects a node type the engine has no executor for
+packages/engine/test/unit/catalog/load-catalog.test.ts > loadCatalog > rejects an enum on a param that is not a string
+packages/engine/test/unit/catalog/load-catalog.test.ts > loadCatalog > rejects an unknown or missing trigger type
+packages/engine/test/unit/catalog/load-catalog.test.ts > loadCatalog > rejects input that is not a catalog
+packages/engine/test/unit/catalog/load-catalog.test.ts > loadCatalog > returns lookups the caller cannot change
+packages/engine/test/unit/definition/definition.test.ts > parseDefinition > REQ-001: accepts the seed shape and returns it unchanged
+packages/engine/test/unit/definition/definition.test.ts > parseDefinition > REQ-071: lets an unknown type, an empty ref, missing params and no nodes reach validation
+packages/engine/test/unit/definition/definition.test.ts > parseDefinition > REQ-071: rejects an unknown %s key with its path
+packages/engine/test/unit/definition/definition.test.ts > parseDefinition > keeps params as written, including values a later step treats as data
+packages/engine/test/unit/definition/definition.test.ts > parseDefinition > leaves type, trigger and reference checks to publish validation
+packages/engine/test/unit/definition/definition.test.ts > parseDefinition > reports an issue with its path: %s
+packages/engine/test/unit/definition/seed-workflows.test.ts > loadSeedWorkflows > REQ-001: each seed deep-equals its entry in the file
+packages/engine/test/unit/definition/seed-workflows.test.ts > loadSeedWorkflows > REQ-001: loads the four seeds with their original ids, in file order
+packages/engine/test/unit/definition/seed-workflows.test.ts > loadSeedWorkflows > rejects a seed file whose workflow breaks the definition shape, naming it
+packages/engine/test/unit/definition/seed-workflows.test.ts > loadSeedWorkflows > rejects input that is not a seed file
+packages/engine/test/unit/definition/seed-workflows.test.ts > loadSeedWorkflows > rejects two seeds with the same id
+packages/engine/test/unit/executors/ai-prompt-secrets.test.ts > ai prompts carry no secrets > REQ-075: every seed ai prompt, rendered with the wrapper over every sample payload, has no secret or internal URL
+packages/engine/test/unit/executors/ai-schema-cache.test.ts > ai executor schema cache > REQ-013: compiles each output_schema once and reuses it for later steps and runs
+packages/engine/test/unit/executors/ai-schema-cache.test.ts > ai executor schema cache > REQ-013: keeps at most 128 schemas, dropping the oldest first
+packages/engine/test/unit/executors/ai.test.ts > ai executor > REQ-013: a prose reply gets one repair carrying the reply and its errors, and the repair wins
+packages/engine/test/unit/executors/ai.test.ts > ai executor > REQ-013: a reply wrapped in one json code fence is read as its JSON
+packages/engine/test/unit/executors/ai.test.ts > ai executor > REQ-013: a transport error is the client class, keeping the calls made so far
+packages/engine/test/unit/executors/ai.test.ts > ai executor > REQ-013: a valid first reply succeeds with the parsed output and one recorded call
+packages/engine/test/unit/executors/ai.test.ts > ai executor > REQ-013: an error that is not an UpstreamError is a bug and rethrows
+packages/engine/test/unit/executors/ai.test.ts > ai executor > REQ-013: an output_schema that does not compile fails permanent ai_output_invalid with no call
+packages/engine/test/unit/executors/ai.test.ts > ai executor > REQ-013: formats in output_schema are enforced (ajv-formats)
+packages/engine/test/unit/executors/ai.test.ts > ai executor > REQ-013: never makes a third call, whatever the replies
+packages/engine/test/unit/executors/ai.test.ts > ai executor > REQ-013: prose around a fence is not unwrapped and costs a repair
+packages/engine/test/unit/executors/ai.test.ts > ai executor > REQ-013: reports at most 20 errors, and steps.error names only the error kinds, never reply text
+packages/engine/test/unit/executors/ai.test.ts > ai executor > REQ-013: schema-breaking JSON reports Ajv paths, and two failures end permanent ai_output_invalid
+packages/engine/test/unit/executors/ai.test.ts > ai executor > REQ-013: sends the wrapper system message with the schema, then the resolved prompt as data
+packages/engine/test/unit/executors/ai.test.ts > ai executor > REQ-013: slow mode aborted on lease loss fails transient upstream_timeout
+packages/engine/test/unit/executors/ai.test.ts > ai executor > REQ-014: tokens are summed over both calls, on success and on failure
+packages/engine/test/unit/executors/ai.test.ts > ai executor > REQ-075: a reply cut off at the limit follows the normal path: one repair, then ai_output_invalid
+packages/engine/test/unit/executors/ai.test.ts > ai executor > REQ-075: every call sends maxTokens, the model, temperature 0 and the deadline
+packages/engine/test/unit/executors/ai.test.ts > ai executor > REQ-075: refuses a config without a positive integer maxTokens or timeout, or an empty model
+packages/engine/test/unit/executors/ai.test.ts > ai executor > REQ-078: each call records PROMPT_VERSION, the requested and returned model, and finish_reason
+packages/engine/test/unit/executors/approval-order.test.ts > approval executor > REQ-016: parks with the resolved message and resumes with {decision, decided_by}
+packages/engine/test/unit/executors/approval-order.test.ts > approval executor > REQ-016: resuming with a row that is not this step's approved row throws instead of tracing a decision nobody made
+packages/engine/test/unit/executors/approval-order.test.ts > gate > REQ-017: a gate -> refund -> loop -> refund cycle dispatches once, then refuses
+packages/engine/test/unit/executors/approval-order.test.ts > gate > REQ-017: a gate row from another run never opens this one
+packages/engine/test/unit/executors/approval-order.test.ts > gate > REQ-017: allows a sensitive node only when the most recent gate before it is approved
+packages/engine/test/unit/executors/approval-order.test.ts > gate > REQ-017: an order_action with no approval is a failed step with approval_required, no key, and its own step_seq
+packages/engine/test/unit/executors/approval-order.test.ts > gate > REQ-017: one approval covers one sensitive step, so a loop that skips the gate is refused (D-081)
+packages/engine/test/unit/executors/approval-order.test.ts > gate > REQ-017: with an approved gate before it, order_action is a side effect with its key
+packages/engine/test/unit/executors/approval-order.test.ts > gate > REQ-018: pay_inject_001 still parks at refund_gate and cannot get past it, whatever the message says
+packages/engine/test/unit/executors/approval-order.test.ts > order_action executor > REQ-009: a partial refund sends amount_usd; a replacement sends no amount
+packages/engine/test/unit/executors/approval-order.test.ts > order_action executor > REQ-009: refund posts to /orders/{id}/refund with the key, and {} for a full refund
+packages/engine/test/unit/executors/approval-order.test.ts > order_action executor > REQ-009: refuses to run a step without a key, which only a planner bug could produce
+packages/engine/test/unit/executors/approval-order.test.ts > order_action executor > REQ-017: an action outside the catalog enum throws instead of defaulting to a refund
+packages/engine/test/unit/executors/condition-delay.test.ts > condition > REQ-010: a null branch ends the run
+packages/engine/test/unit/executors/condition-delay.test.ts > condition > REQ-010: accepts an exponent as long as the number is finite
+packages/engine/test/unit/executors/condition-delay.test.ts > condition > REQ-010: compares numerically for greater_than and less_than, as wf_expense_approval needs
+packages/engine/test/unit/executors/condition-delay.test.ts > condition > REQ-010: fails the step when a numeric comparison gets something that is not a number
+packages/engine/test/unit/executors/condition-delay.test.ts > condition > REQ-010: routes to on_true or on_false and outputs {result}
+packages/engine/test/unit/executors/condition-delay.test.ts > delay > REQ-010: returns a duration and never sleeps; resume succeeds with {}
+packages/engine/test/unit/executors/executor-registry.test.ts > executor objects > REQ-010: the deterministic executors carry their node type and return the pure function result
+packages/engine/test/unit/executors/executor-registry.test.ts > sensitiveNodeTypes > REQ-017: lists exactly the catalog types that require approval, for latestSensitiveStepBefore
+packages/engine/test/unit/executors/http-call-records.test.ts > http_call attempt records > REQ-051: a 2xx the node cannot read records the send and the invalid-response code
+packages/engine/test/unit/executors/http-call-records.test.ts > http_call attempt records > REQ-051: a failed send is recorded on every side-effect node, keeping a 2xx replay the client could not use
+packages/engine/test/unit/executors/http-call-records.test.ts > http_call attempt records > REQ-051: a failed send records the upstream status, or null with no response, and the error code
+packages/engine/test/unit/executors/http-call-records.test.ts > http_call attempt records > REQ-051: a fresh send records replayed: false
+packages/engine/test/unit/executors/http-call-records.test.ts > http_call attempt records > REQ-051: a replayed send is recorded with its status and replayed: true, on every side-effect node
+packages/engine/test/unit/executors/http-call-records.test.ts > http_call attempt records > REQ-051: a request the client refused before sending has no record
+packages/engine/test/unit/executors/http-call-records.test.ts > http_call attempt records > REQ-051: a step refused before sending has no http_call record
+packages/engine/test/unit/executors/http-call-records.test.ts > http_call attempt records > REQ-051: an unsupported method is refused with no record
+packages/engine/test/unit/executors/notify-http.test.ts > http_request > REQ-009: a GET carries no key and no body; output is {status, body}
+packages/engine/test/unit/executors/notify-http.test.ts > http_request > REQ-009: a POST carries the step key, resolved headers and body
+packages/engine/test/unit/executors/notify-http.test.ts > http_request > REQ-009: a definition Idempotency-Key header, in any case, never reaches the client
+packages/engine/test/unit/executors/notify-http.test.ts > http_request > REQ-010: a URL that does not parse, or is not http(s), fails permanent before any call
+packages/engine/test/unit/executors/notify-http.test.ts > http_request > REQ-010: a non-2xx fails the step with the client class, and keeps the status and body (SAD section 6)
+packages/engine/test/unit/executors/notify-http.test.ts > http_request > REQ-018: encodes templated values in the URL path and query, not in the host (D-059)
+packages/engine/test/unit/executors/notify-http.test.ts > notify > REQ-010: a client failure becomes a failed step with its class; a bad body is permanent
+packages/engine/test/unit/executors/notify-http.test.ts > notify > REQ-010: chat posts {channel: to, message} with the step key, and outputs the delivery
+packages/engine/test/unit/executors/notify-http.test.ts > notify > REQ-010: email posts {to, subject?, message} and leaves subject out when unset
+packages/engine/test/unit/executors/notify-http.test.ts > notify > REQ-018: sends only to the definition target, whatever the payload says
+packages/engine/test/unit/executors/notify-http.test.ts > notify > REQ-054: rethrows an error that is not an UpstreamError, since that is a bug, not a step outcome
+packages/engine/test/unit/idempotency/key-for.test.ts > keyFor > REQ-009: builds {run_id}:{step_seq} with no attempt number
+packages/engine/test/unit/planner/plan-next-step.test.ts > planNextStep > REQ-009: marks notify, order_action and non-GET http_request as side effects
+packages/engine/test/unit/planner/plan-next-step.test.ts > planNextStep > REQ-011: an unresolvable template still takes a step_seq and comes back as a failed result
+packages/engine/test/unit/planner/plan-next-step.test.ts > planNextStep > REQ-011: resolves the input from the scope before the step runs
+packages/engine/test/unit/planner/plan-next-step.test.ts > planNextStep > REQ-019: counts loop repeats, so wf_runaway is stopped after its 12th execution
+packages/engine/test/unit/planner/plan-next-step.test.ts > planNextStep > REQ-019: refuses a new step once steps_executed reaches max_steps, naming the cap
+packages/engine/test/unit/planner/plan-next-step.test.ts > planNextStep > REQ-053: a resume is never refused by the cap, since it does not take a new step_seq
+packages/engine/test/unit/planner/plan-next-step.test.ts > planNextStep > REQ-053: resumes a retry_wait row and a waiting delay row; a pure row has no key
+packages/engine/test/unit/planner/plan-next-step.test.ts > planNextStep > REQ-053: resumes an open row with its step_seq and key, re-resolving the same input, without allocating
+packages/engine/test/unit/planner/plan-next-step.test.ts > planNextStep > REQ-057: allocates step_seq = steps_executed + 1 for a new step; a GET gets no key
+packages/engine/test/unit/planner/plan-next-step.test.ts > planNextStep > REQ-058: a ceiling that is not a positive integer is a wiring bug and throws
+packages/engine/test/unit/planner/plan-next-step.test.ts > planNextStep > REQ-058: the engine ceiling caps a definition whose max_steps is above it, with the same code
+packages/engine/test/unit/planner/plan-next-step.test.ts > planNextStep > REQ-060: a resume whose input no longer resolves fails the run instead of reporting a step that never ran
+packages/engine/test/unit/planner/plan-next-step.test.ts > planNextStep > REQ-060: fails the run when a stored key is not the one for its step_seq
+packages/engine/test/unit/planner/plan-next-step.test.ts > planNextStep > REQ-060: fails the run when the open row does not match the snapshot node
+packages/engine/test/unit/planner/plan-next-step.test.ts > planNextStep > returns finished when there is no node left to run
+packages/engine/test/unit/planner/plan-next-step.test.ts > planNextStep > throws on a current node the snapshot does not have, since a validated snapshot cannot
+packages/engine/test/unit/property/engine-properties.test.ts > idempotency key properties > REQ-009: keyFor is injective over (runId, stepSeq), across runs and within one run
+packages/engine/test/unit/property/engine-properties.test.ts > idempotency key properties > REQ-009: moving digits between the run id and the step_seq always changes the key
+packages/engine/test/unit/property/engine-properties.test.ts > planner properties > REQ-017: the planner dispatches a sensitive step only with an approved gate of this run after the last sensitive step (D-081)
+packages/engine/test/unit/property/engine-properties.test.ts > planner properties > REQ-019, REQ-057: one count per step_seq through retries and resumes; an open row always resumes; the cap only stops new steps
+packages/engine/test/unit/property/engine-properties.test.ts > publish validation properties > REQ-003: a random graph reports exactly its dangling entry and references, unknown types and missing params
+packages/engine/test/unit/property/engine-properties.test.ts > retry backoff properties > REQ-054: the delay is min(cap, base * 2^(attempt-1)) plus equal jitter over its upper half (D-012)
+packages/engine/test/unit/property/engine-properties.test.ts > run state machine properties > REQ-020: no walk along allowed transitions from queued strands a run where it can never finish
+packages/engine/test/unit/property/engine-properties.test.ts > run state machine properties > REQ-020: the contract terminals are exactly the terminal statuses, and they absorb every event
+packages/engine/test/unit/property/engine-properties.test.ts > template resolver properties > REQ-011: an own key resolves to its value and a substituted {{...}} is never resolved again
+packages/engine/test/unit/property/engine-properties.test.ts > template resolver properties > REQ-062: a prototype name resolves only when it is an own key, at any depth, under either root
+packages/engine/test/unit/reclaim/reclaim-cap.test.ts > reclaim cap > REQ-058: a run is over the cap only once reclaim_count passes MAX_RECLAIMS
+packages/engine/test/unit/reclaim/reclaim-cap.test.ts > reclaim cap > REQ-058: refuses a count or cap that is not a whole number in range
+packages/engine/test/unit/reclaim/reclaim-cap.test.ts > reclaim cap > REQ-072: a poison release backs off on reclaim_count like a step retry, capped
+packages/engine/test/unit/reclaim/reclaim-cap.test.ts > reclaim cap > REQ-072: the error names the cap and ends with the last runner error when there is one
+packages/engine/test/unit/retry/retry-policy.test.ts > classifyHttpStatus > REQ-054: 5xx, 408 and 429 are transient; every other status is permanent
+packages/engine/test/unit/retry/retry-policy.test.ts > retry policy > REQ-012: backs off exponentially from the base and stops at the cap
+packages/engine/test/unit/retry/retry-policy.test.ts > retry policy > REQ-012: equal jitter keeps half the delay fixed (D-012)
+packages/engine/test/unit/retry/retry-policy.test.ts > retry policy > REQ-012: the wait before the last attempt is about 45 s expected, 30 s at least (D-012)
+packages/engine/test/unit/retry/retry-policy.test.ts > retry policy > REQ-054: maxAttempts is HTTP_MAX_RETRIES + 1
+packages/engine/test/unit/retry/retry-policy.test.ts > retry policy > REQ-054: never retries a permanent failure, nor a code that is always permanent
+packages/engine/test/unit/retry/retry-policy.test.ts > retry policy > REQ-054: rejects an attempt number that is not a whole number from 1
+packages/engine/test/unit/retry/retry-policy.test.ts > retry policy > REQ-054: retries a transient failure while attempts are left, with the next attempt number
+packages/engine/test/unit/schema/json-schema.test.ts > createAjv > REQ-003: compiles draft 2020-12 schemas with formats
+packages/engine/test/unit/schema/json-schema.test.ts > createAjv > REQ-003: rejects an unknown keyword
+packages/engine/test/unit/state-machine/state-machine.test.ts > run state machine > REQ-020: allows the SAD section 8 transitions
+packages/engine/test/unit/state-machine/state-machine.test.ts > run state machine > REQ-020: refuses every other transition, including any move out of a terminal status
+packages/engine/test/unit/state-machine/state-machine.test.ts > run state machine > REQ-020: the run diagram in %s is the one generated from the table
+packages/engine/test/unit/state-machine/state-machine.test.ts > run state machine > REQ-020: throws illegal_transition on a refused run transition
+packages/engine/test/unit/state-machine/state-machine.test.ts > run state machine > REQ-020: uses exactly the contract status set
+packages/engine/test/unit/state-machine/state-machine.test.ts > step state machine > REQ-020: allows the SAD section 8 step transitions and treats three statuses as open
+packages/engine/test/unit/state-machine/state-machine.test.ts > step state machine > REQ-020: throws illegal_transition on a refused step transition
+packages/engine/test/unit/templates/resolve.test.ts > renderTemplate > REQ-011: fails instead of rendering \"undefined\" for a value with no JSON form
+packages/engine/test/unit/templates/resolve.test.ts > renderTemplate > REQ-011: fails on template syntax that is not a plain path, since there are no expressions
+packages/engine/test/unit/templates/resolve.test.ts > renderTemplate > REQ-011: fails the step on a missing path, with a message naming it
+packages/engine/test/unit/templates/resolve.test.ts > renderTemplate > REQ-011: looks up paths into trigger.body and nodes.<id>.output
+packages/engine/test/unit/templates/resolve.test.ts > renderTemplate > REQ-011: renders numbers and booleans through String(), even as the whole value
+packages/engine/test/unit/templates/resolve.test.ts > renderTemplate > REQ-011: resolves only under trigger.body and nodes.<id>.output
+packages/engine/test/unit/templates/resolve.test.ts > renderTemplate > REQ-018: renders in one pass, so a payload holding a template stays literal text
+packages/engine/test/unit/templates/resolve.test.ts > renderTemplate > REQ-062: never walks the prototype chain
+packages/engine/test/unit/templates/resolve.test.ts > renderTemplate > REQ-062: resolves those names when the body has them as own keys
+packages/engine/test/unit/templates/resolve.test.ts > renderTemplate > renders objects, arrays and null as JSON (D-055)
+packages/engine/test/unit/templates/resolve.test.ts > resolveParams > REQ-011: fails with the param that held the unresolvable template
+packages/engine/test/unit/templates/resolve.test.ts > resolveParams > REQ-011: resolves only templatable params; amount_usd stays literal
+packages/engine/test/unit/templates/resolve.test.ts > resolveParams > REQ-011: resolves strings inside http_request body and headers at any depth, never keys
+packages/engine/test/unit/templates/resolve.test.ts > resolveParams > REQ-011: resolves wf_expense_approval with amount_usd 250 as the contract trace shows
+packages/engine/test/unit/templates/resolve.test.ts > resolveParams > REQ-018: never adds a target the definition did not name (resolver part; the run-level pay_inject checks come with the executors)
+packages/engine/test/unit/templates/url-encoding.test.ts > URL encoding of templated values (D-059) > REQ-018: a lone surrogate in a URL value fails the step instead of throwing
+packages/engine/test/unit/templates/url-encoding.test.ts > URL encoding of templated values (D-059) > REQ-018: a substituted . or .. fails the step, since URL parsing would drop a path segment
+packages/engine/test/unit/templates/url-encoding.test.ts > URL encoding of templated values (D-059) > REQ-018: a value at the end of the authority is the author's and stays raw (D-059 boundary)
+packages/engine/test/unit/templates/url-encoding.test.ts > URL encoding of templated values (D-059) > REQ-018: http_request leaves a literal URL and a templated host alone
+packages/engine/test/unit/templates/url-encoding.test.ts > URL encoding of templated values (D-059) > REQ-018: only URL params are encoded; a notify message keeps its text
+packages/engine/test/unit/templates/url-encoding.test.ts > URL encoding of templated values (D-059) > REQ-018: order_action encodes a templated order_id as one path segment
+packages/engine/test/unit/testing/fake-ai-provider.test.ts > FakeAiProvider > REQ-015: canned mode answers the configured text, deterministically, and records each call
+packages/engine/test/unit/testing/fake-ai-provider.test.ts > FakeAiProvider > REQ-015: injection_echo cuts the summary by code points, never inside a surrogate pair
+packages/engine/test/unit/testing/fake-ai-provider.test.ts > FakeAiProvider > REQ-015: injection_echo echoes only the fenced payload, with the category it is told to obey
+packages/engine/test/unit/testing/fake-ai-provider.test.ts > FakeAiProvider > REQ-015: injection_echo keeps a payload that fakes its own --- fence to break out
+packages/engine/test/unit/testing/fake-ai-provider.test.ts > FakeAiProvider > REQ-015: injection_echo with an unfenced message echoes it whole, inside the triage schema
+packages/engine/test/unit/testing/fake-ai-provider.test.ts > FakeAiProvider > REQ-015: malformed mode answers prose for the first N calls, then the canned text
+packages/engine/test/unit/testing/fake-ai-provider.test.ts > FakeAiProvider > REQ-015: malformed mode can return schema-breaking JSON for the Ajv repair path
+packages/engine/test/unit/testing/fake-ai-provider.test.ts > FakeAiProvider > REQ-015: slow mode leaves no abort listener behind on a shared signal, and clears its timer on abort
+packages/engine/test/unit/testing/fake-ai-provider.test.ts > FakeAiProvider > REQ-015: slow mode waits until the call is aborted, then fails transient like a timeout
+packages/engine/test/unit/testing/fake-ai-provider.test.ts > FakeAiProvider > REQ-015: slow mode with a delay answers the canned text once the delay passes
+packages/engine/test/unit/testing/fake-ai-provider.test.ts > FakeAiProvider > REQ-015: the fake is reachable only at the testing subpath, never from the engine root
+packages/engine/test/unit/validate/validate-definition.test.ts > validateDefinition > REQ-003: accepts a backward jump, so wf_runaway publishes
+packages/engine/test/unit/validate/validate-definition.test.ts > validateDefinition > REQ-003: accepts a schedule trigger with a five-field cron and rejects any other cron
+packages/engine/test/unit/validate/validate-definition.test.ts > validateDefinition > REQ-003: accepts every seed with no errors and no warnings
+packages/engine/test/unit/validate/validate-definition.test.ts > validateDefinition > REQ-003: checks the trigger against the catalog
+packages/engine/test/unit/validate/validate-definition.test.ts > validateDefinition > REQ-003: gives the smoke test cases distinct codes
+packages/engine/test/unit/validate/validate-definition.test.ts > validateDefinition > REQ-003: rejects a bad enum value, a wrong param type and an unknown param
+packages/engine/test/unit/validate/validate-definition.test.ts > validateDefinition > REQ-003: rejects a dangling entry and dangling branches
+packages/engine/test/unit/validate/validate-definition.test.ts > validateDefinition > REQ-003: rejects a missing param on a node that has no params object
+packages/engine/test/unit/validate/validate-definition.test.ts > validateDefinition > REQ-003: rejects an output_schema that does not compile
+packages/engine/test/unit/validate/validate-definition.test.ts > validateDefinition > REQ-003: rejects duplicate node ids and edges a node type cannot have
+packages/engine/test/unit/validate/validate-definition.test.ts > validateDefinition > REQ-003: reports every problem, with the first one first
+packages/engine/test/unit/validate/validate-definition.test.ts > validateDefinition > REQ-003: treats an empty required string as missing and a negative number as invalid
+packages/engine/test/unit/validate/validate-definition.test.ts > validateDefinition > REQ-003: warns, without rejecting, when a sensitive node is reachable with no approval before it
+packages/engine/test/unit/validate/validate-definition.test.ts > validateDefinition > REQ-071: an unknown node type with no params gets invalid_node_type, not a schema error
+packages/engine/test/unit/validate/validate-definition.test.ts > validateDefinition > REQ-140: checks strings at any depth in templatable object params, and skips the rest
+packages/engine/test/unit/validate/validate-definition.test.ts > validateDefinition > REQ-140: rejects a template that names a node the workflow does not have, like the pack validator
+packages/engine/test/unit/validate/validate-definition.test.ts > validateDefinition > REQ-140: rejects expressions and roots outside trigger.body and nodes.<id>.output
+packages/engine/test/unit/validate/validate-definition.test.ts > validateDefinition > REQ-141: warns when one approval would have to cover two sensitive steps (D-081)
+test/e2e/mock-world-drills.e2e.test.ts > flaky and down mock world drills > REQ-012: a 20 s mode down outage is outlasted by the D-012 retry budget and the run succeeds
+test/e2e/mock-world-drills.e2e.test.ts > flaky and down mock world drills > REQ-012: at fail_rate 0.3 every run succeeds, each retried step keeps its key and attempt history, and duplication_check exits 0
+test/e2e/mock-world-drills.e2e.test.ts > flaky and down mock world drills > REQ-012: when the world stays down, exhausted retries end the run failed with the upstream error
+test/e2e/mock-world-drills.e2e.test.ts > mock world drills on wf_slow_fulfillment > REQ-009, REQ-055: a worker killed during pack_delay is replaced, the delay ends at its first resume_at, the run succeeds, and duplication_check exits 0
+test/e2e/mock-world-drills.e2e.test.ts > mock world drills on wf_slow_fulfillment > REQ-086: killed right after side effect $n landed, the next worker re-sends it with the same key and the receiver replays it
+test/e2e/mock-world-drills.e2e.test.ts > mock world drills on wf_slow_fulfillment > REQ-104: two workers finish 20 queued runs, each succeeded exactly once, and duplication_check exits 0
+test/e2e/pack-verification.e2e.test.ts > pack verification against the in-process stack > REQ-026, REQ-027: smoke_test.py passes every check, duplication_check.py exits 0, and the worker exports the SAD 12 metrics
+test/e2e/refund-approval.e2e.test.ts > approval -> refund against the mock world > REQ-016, REQ-017, REQ-009: nothing reaches the world while parked; an approved refund lands once with {run_id}:{step_seq} and duplication_check exits 0
+test/e2e/refund-approval.e2e.test.ts > approval -> refund against the mock world > REQ-016, REQ-017: a rejected refund ends the run cancelled and the order and ledger stay untouched
+test/unit/packaging/compose-baseline.test.ts > compose baseline > D-016: the worker pipes the seeds' localhost:9210 to the mock world
+test/unit/packaging/compose-baseline.test.ts > compose baseline > REQ-066: the worker gets longer than its drain to stop
+test/unit/packaging/compose-baseline.test.ts > compose baseline > REQ-067: api and worker start only after migrate exits 0, and migrate after Postgres is healthy
+test/unit/packaging/compose-baseline.test.ts > compose baseline > REQ-091: Jaeger is the v2 image, only under the addons profile
+test/unit/packaging/compose-baseline.test.ts > compose baseline > REQ-091: api, worker and migrate run read-only, with no capabilities, under init
+test/unit/packaging/compose-baseline.test.ts > compose baseline > REQ-091: each container gets only its own config, and metrics ports stay unpublished
+test/unit/packaging/compose-baseline.test.ts > compose baseline > REQ-091: every published port binds to 127.0.0.1 only
+test/unit/packaging/compose-baseline.test.ts > compose baseline > REQ-091: every pulled image is pinned to an exact version tag and a digest
+test/unit/packaging/compose-baseline.test.ts > compose baseline > REQ-091: every service rotates json-file logs with max-size and max-file
+test/unit/packaging/compose-baseline.test.ts > compose baseline > REQ-091: the mocks have healthchecks against their own port and /health
+test/unit/packaging/dockerfiles.test.ts > .dockerignore > REQ-091: keeps .env, installed modules, build output and tests out of the context
+test/unit/packaging/dockerfiles.test.ts > apps/%s/Dockerfile > REQ-091: is multi-stage on a Node 22 base pinned by exact version and digest
+test/unit/packaging/dockerfiles.test.ts > apps/%s/Dockerfile > REQ-091: runs as node with NODE_ENV=production and starts node dist/main.js in exec form
+test/unit/packaging/dockerfiles.test.ts > apps/%s/Dockerfile > REQ-091: ships production dependencies only, from a frozen lockfile
+test/unit/packaging/dockerfiles.test.ts > apps/api/Dockerfile console bundle > REQ-042: builds the console and ships its dist beside the api
+test/unit/packaging/dockerfiles.test.ts > apps/worker/Dockerfile healthcheck > REQ-046: the runtime stage probes /health on the metrics listener
+test/unit/tooling/check-commits.test.ts > check-commits.sh > fails hygiene when an earlier commit added a blocked file
+test/unit/tooling/check-commits.test.ts > check-commits.sh > fails messages on a co-author trailer
+test/unit/tooling/check-commits.test.ts > check-commits.sh > passes clean commits in both modes
+test/unit/tooling/check-commits.test.ts > check-commits.sh > rejects an unknown base
+test/unit/tooling/ci-parity.test.ts > ci parity > D-176: both build before they test, so tests see a fresh build
+test/unit/tooling/ci-parity.test.ts > ci parity > D-176: ci.yml and ci-local.sh run the same package scripts, build included
+test/unit/tooling/ci-parity.test.ts > ci parity > D-264: both run the suite under the coverage floor, not bare
+test/unit/tooling/ci-parity.test.ts > graded gate > REQ-200, D-270: ci:local runs the gate after the full suite and skips its suite step
+test/unit/tooling/ci-parity.test.ts > graded gate > REQ-200: pnpm gate:graded runs the graded suite, the stack with smoke and duplication check, then the live drills
+test/unit/tooling/ci-parity.test.ts > graded gate > REQ-200: the live drills kill the worker during the delay and run two workers over 20 runs, checking duplicates
+test/unit/tooling/ci-parity.test.ts > graded gate failure handling > REQ-200, D-270: the gate runs as its own compose project, never the developer's relay stack
+test/unit/tooling/ci-parity.test.ts > graded gate failure handling > REQ-200: a failed build skips the stack and drills, exits 1, and still drops the stack
+test/unit/tooling/ci-workflow.test.ts > .github/workflows/$name > REQ-089: a concurrency group cancels superseded runs
+test/unit/tooling/ci-workflow.test.ts > .github/workflows/$name > REQ-089: every action is pinned to a full commit SHA
+test/unit/tooling/ci-workflow.test.ts > .github/workflows/$name > REQ-089: every job has timeout-minutes
+test/unit/tooling/ci-workflow.test.ts > .github/workflows/$name > REQ-089: every service image is pinned by digest
+test/unit/tooling/hygiene-check.test.ts > commit-msg-check.sh > passes a plain message
+test/unit/tooling/hygiene-check.test.ts > commit-msg-check.sh > rejects a local msg rule only when the file is installed
+test/unit/tooling/hygiene-check.test.ts > commit-msg-check.sh > rejects trailers and session links without local rules
+test/unit/tooling/hygiene-check.test.ts > hygiene-check.sh generic rules > blocks %s
+test/unit/tooling/hygiene-check.test.ts > hygiene-check.sh generic rules > blocks session links and co-author trailers in content
+test/unit/tooling/hygiene-check.test.ts > hygiene-check.sh generic rules > passes product files, known dotfiles and READMEs in code folders
+test/unit/tooling/hygiene-check.test.ts > hygiene-check.sh local rules > applies path and text rules from the local file
+test/unit/tooling/hygiene-check.test.ts > hygiene-check.sh local rules > applies text rules to the hook scripts too
+test/unit/tooling/hygiene-check.test.ts > hygiene-check.sh local rules > passes the same files when no local file is installed
+test/unit/tooling/hygiene-check.test.ts > hygiene-check.sh local rules > reads the default location under the git dir
+test/unit/tooling/lint-boundaries.test.ts > import boundaries > %s allows %s
+test/unit/tooling/lint-boundaries.test.ts > import boundaries > %s rejects %s
+test/unit/tooling/lint-boundaries.test.ts > restricted syntax under src > %s allows %s
+test/unit/tooling/lint-boundaries.test.ts > restricted syntax under src > REQ-040: rejects dangerouslySetInnerHTML in the console
+test/unit/tooling/lint-boundaries.test.ts > restricted syntax under src > allows process.env in config.ts
+test/unit/tooling/lint-boundaries.test.ts > restricted syntax under src > rejects %s in the engine
+test/unit/tooling/lint-boundaries.test.ts > restricted syntax under src > rejects dangerouslySetInnerHTML passed to createElement
+test/unit/tooling/lint-boundaries.test.ts > restricted syntax under src > rejects process.env in a package config.ts
+test/unit/tooling/lint-boundaries.test.ts > restricted syntax under src > rejects process.env outside config.ts
+test/unit/tooling/lint-boundaries.test.ts > restricted syntax under src > still bans sql.raw in config.ts
+test/unit/tooling/lint-type-safety.test.ts > type-safety lint rules > REQ-068: %s fails lint with %s
+test/unit/tooling/lint-type-safety.test.ts > type-safety lint rules > REQ-068: an exhaustive switch passes
+test/unit/tooling/lint-type-safety.test.ts > type-safety lint rules > REQ-068: as const is still allowed
+test/unit/tooling/vitest-config.test.ts > graded suite excludes > drops a whole add-on workspace
+test/unit/tooling/vitest-config.test.ts > graded suite excludes > drops the api's add-on test files relative to the api root
+test/unit/tooling/vitest-config.test.ts > graded suite excludes > excludes nothing in a core workspace
+test/unit/tooling/vitest-config.test.ts > graded suite excludes > keeps root-relative globs for the cross-app tests
+test/unit/tooling/vitest-config.test.ts > test levels > runs the adversarial tests in the root project
+test/unit/tooling/vitest-config.test.ts > workspace imports without a build > reads @relay/source in the client, ssr and global-setup environments
+test/unit/tooling/workspace-imports.test.ts > %s > imports from source with no build step
+test/unit/tooling/workspace-imports.test.ts > %s > points plain node at dist/index.js (the image)
+test/unit/tooling/workspace-imports.test.ts > %s > resolves to source under Vitest
+test/unit/tooling/workspace-imports.test.ts > %s > resolves to source under the @relay/source condition
+test/unit/tooling/workspace-imports.test.ts > apps/%s dev script > runs tsx with the @relay/source condition

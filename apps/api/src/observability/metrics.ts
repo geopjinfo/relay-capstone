@@ -5,12 +5,18 @@ export interface ApiMetrics {
   readonly registry: Registry;
   /** `route` is the route template (`/runs/:id`), never the raw path (REQ-082). */
   observeRequest(route: string, method: string, statusCode: number, seconds: number): void;
-  /** Reject and cancel end runs on the api side; the worker counts the rest. */
-  runEnded(status: 'succeeded' | 'failed' | 'cancelled'): void;
+  /**
+   * A run the api itself ended `cancelled`: a cancel of an unleased run, or a reject. The worker
+   * owns `relay_runs_ended_total` and counts every other ending (D-275).
+   */
+  runCancelled(via: 'cancel' | 'reject'): void;
 }
 
 export interface ApiMetricSources {
   readonly pool: () => { readonly total: number; readonly idle: number; readonly waiting: number };
+  /** Pending approvals, read at scrape time (`relay_approvals_pending`). */
+  readonly approvalsPending: () => Promise<number>;
+  readonly log: { warn(obj: object, msg: string): void };
 }
 
 // OpenTelemetry's recommended HTTP server buckets, in seconds.
@@ -41,13 +47,30 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
       this.set({ state: 'waiting' }, p.waiting);
     },
   });
-  const runsEnded = new Counter({
-    name: 'relay_runs_ended_total',
-    help: 'Runs the api ended, by terminal status',
-    labelNames: ['status'],
+  // After the pool gauge, for the same reason as the worker's queue depth: its query takes a
+  // pool client, which the pool gauge would otherwise read as waiting.
+  new Gauge({
+    name: 'relay_approvals_pending',
+    help: 'Approvals waiting for a decision',
+    registers,
+    async collect() {
+      try {
+        this.set(await sources.approvalsPending());
+      } catch (err) {
+        // A scrape with the database down still answers. An unlabelled gauge always has a
+        // sample, so NaN says "unknown" where 0 would claim nobody is waiting.
+        this.set(Number.NaN);
+        sources.log.warn({ err }, 'pending approvals unavailable for metrics');
+      }
+    },
+  });
+  const cancelled = new Counter({
+    name: 'relay_runs_cancelled_by_api_total',
+    help: 'Runs the api ended cancelled, by how (cancel or reject)',
+    labelNames: ['via'],
     registers,
   });
-  runsEnded.inc({ status: 'cancelled' }, 0);
+  for (const via of ['cancel', 'reject']) cancelled.inc({ via }, 0);
 
   return {
     registry,
@@ -56,8 +79,8 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
       const m = METHODS.has(method) ? method : 'other';
       requests.observe({ route, method: m, status_code: String(statusCode) }, seconds);
     },
-    runEnded(status) {
-      runsEnded.inc({ status });
+    runCancelled(via) {
+      cancelled.inc({ via });
     },
   };
 }

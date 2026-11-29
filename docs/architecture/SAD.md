@@ -451,7 +451,7 @@ Node executor notes:
 
 - `http_request`: a side effect when `method` isn't `GET`. Only then is the key sent and a `dispatching` row written first. Response `{status, body}` (catalog output `"body": "object|string"`, `pack/data/node_catalog.json:32`). The body is parsed as JSON when the response `content-type` is `application/json` (parameters such as `; charset=utf-8` ignored) (the mock world always sends it, `pack/scripts/mock_world.py:85`) and kept as a string otherwise; the parsed value is `output.body`, so `{{nodes.create_shipment.output.body.shipment_id}}` and `{{nodes.check_order.output.body.status}}` resolve (`pack/data/seed_workflows.json:159`, `:182`). Non-2xx follows the `retry` row: 5xx, 408 and 429 are transient, any other non-2xx fails the step with `upstream_http`, with the status and body in `steps.error` (CODING_STANDARDS section 6). A workflow can't branch on a non-2xx status (D-059). A resolved `url` that isn't an absolute `http` or `https` URL fails the step with `invalid_url` (permanent) before any call. A definition's own `Idempotency-Key` header, in any case, is dropped, so the step's key is the only one sent. The client reads at most the upstream response cap; a bigger body fails the step with `response_too_large` (below).
 - `condition`: `greater_than`/`less_than` compare numerically when both sides parse as numbers, otherwise the step fails. Output `{result}` picks `on_true` or `on_false`.
-- `delay`: returns `wait_until` with `delayMs = seconds * 1000` and never sleeps in-process; the checkpoint computes `resume_at` from the database clock (section 9f, D-058).
+- `delay`: returns `wait_until` with `delayMs = seconds * 1000` and never sleeps in-process; the checkpoint computes `resume_at` from the database clock (section 9f, D-058). `seconds` is capped at `MAX_DELAY_SECONDS` (2,592,000, 30 days): publish rejects a larger value with `invalid_param_type`, and a value that isn't finite, is negative or is above the cap fails the step `invalid_request` (permanent) before any checkpoint (D-274).
 - `notify`: `email` to `{MOCK_WORLD_URL}/email/send`, `chat` to `/chat/message`. Targets come from the resolved definition params, never from anywhere else.
 - `order_action`: `refund` or `replacement` on `/orders/{order_id}/...`. Gate first, then dispatch. `order_id` is templatable and lands in a URL path segment; `amount_usd` isn't templatable in the catalog, so it's a literal or omitted (full refund). A templated `order_id` is percent-encoded as one segment (D-059); a literal one is the author's and is sent as written.
 - `approval`: returns `wait_approval(message)`. On resume it reads the decision and outputs `{decision, decided_by}`.
@@ -1004,7 +1004,7 @@ Offline note, about the pack's mock LLM on 9001 (`AI_PROVIDER=mock`):
 
 ### 9f. Delay that survives a restart
 
-The `delay` executor returns `wait_until` with a duration (`delayMs`), and the checkpoint computes `resume_at = now() + delayMs` on the database clock (D-058). The checkpoint writes the step `waiting` with `resume_at`, keeps the run `running`, and sets the job `ready` with `run_at = resume_at`, lease cleared. `resume_at` is written once and never recomputed: a resume reads it, it doesn't add `seconds` again. No worker holds the run during the wait, so a `kill -9` during `wf_slow_fulfillment`'s 20 s delay loses nothing, and a restarted worker claims it once `run_at` passes. The resumed step goes `succeeded` with output `{}` and doesn't count again toward the cap.
+The `delay` executor returns `wait_until` with a duration (`delayMs`, at most 30 days; a larger `seconds` fails the step `invalid_request` instead of parking it, D-274), and the checkpoint computes `resume_at = now() + delayMs` on the database clock (D-058). The checkpoint writes the step `waiting` with `resume_at`, keeps the run `running`, and sets the job `ready` with `run_at = resume_at`, lease cleared. `resume_at` is written once and never recomputed: a resume reads it, it doesn't add `seconds` again. No worker holds the run during the wait, so a `kill -9` during `wf_slow_fulfillment`'s 20 s delay loses nothing, and a restarted worker claims it once `run_at` passes. The resumed step goes `succeeded` with output `{}` and doesn't count again toward the cap.
 
 ### 9g. Step cap
 
@@ -1160,7 +1160,7 @@ One gap we don't control, in the provided mock world: it checks its key cache be
 - **Body limits.** Fastify's default body limit (1 MiB) stays unless we decide otherwise.
 - **Response headers.** `nosniff` and `no-referrer` on every response, and a strict CSP on `/console/`, set in one `onSend` hook. The table and the checks are in 5.9.
 - **Rate limits (not built).** `POST /hooks/{id}` is the one route reachable with only a per-workflow secret, so it's the first candidate for a per-IP limit with `@fastify/rate-limit` (needs George's OK). Whether other routes get one is open in section 17. A rejected request gets 429 in the contract error shape.
-- **Threat model.** The OWASP API Top 10 mapping and the dependency policy are in 13.1.7.
+- **Threat model.** The STRIDE model (assets, trust boundaries, threats per boundary, abuse cases and residual risk) is [threat-model.md](threat-model.md) (REQ-208). The OWASP API Top 10 mapping and the dependency policy are in 13.1.7.
 
 ## 12. Observability
 
@@ -1177,10 +1177,15 @@ One gap we don't control, in the provided mock world: it checks its key cache be
 | `relay_step_retries_total` | counter | `node_type` | Retries scheduled: +1 each time a `retry_wait` checkpoint commits (9b) |
 | `relay_ai_fallbacks_total` | counter | `provider` (from `x-prism-provider`) | `ai` calls that Prism-lite answered from a fallback provider: +1 when a response carries `x-prism-fallback: true` (addons.md section 3). Always 0 with `mock` and `direct` |
 | `relay_lease_reclaims_total` | counter | | Claims that took an expired lease |
-| `relay_runs_ended_total` | counter | `status` (terminal statuses) | Runs finished |
+| `relay_runs_ended_total` | counter | `status` (terminal statuses) | Runs the worker finished. The worker is its one owner (D-275) |
 | `relay_ai_tokens_total` | counter | `kind` (`prompt`, `completion`) | Token spend |
+| `relay_ai_schema_failures_total` | counter | `attempt` (`1` first reply, `2` repair) | Model replies that failed `output_schema`, so a provider drifting off the schema shows before runs fail |
+| `relay_idempotent_replays_total` | counter | `node_type` | Side-effect sends the receiver answered from its idempotency cache: the exactly-once recovery doing its job |
+| `relay_lease_lost_total` | counter | | Runs a worker stopped because another claim owned the lease while it ran them, counted once per claim |
+| `relay_runs_cancelled_by_api_total` | counter | `via` (`cancel`, `reject`) | api only: runs the api itself ended `cancelled` (an unleased cancel, or a reject). Every other ending is the worker's |
+| `relay_approvals_pending` | gauge | | api only: approvals waiting for a decision, read at scrape time; `NaN` when the database can't answer |
 
-Also built: `relay_db_pool_connections{state}` (13.1.5), `relay_runner_errors_total` (poison-run catches, 9g), `relay_ai_tokens_total`, `relay_runs_ended_total`, `relay_step_attempt_failures_total` and `relay_step_schedule_to_start_seconds`. Not built: `relay_idempotent_replays_total`, `relay_ai_schema_failures_total{attempt}`, `relay_lease_lost_total`, `relay_approvals_pending`; the trace's `replayed` flag and step errors carry the same facts per run. No `run_id` labels. REQ-027 and REQ-061 cover the base list.
+Also built: `relay_db_pool_connections{state}` (13.1.5) and `relay_runner_errors_total` (poison-run catches, 9g). The last five rows came with REQ-209 (D-275), so every metric an alert rule or the runbook names exists. No `run_id` labels. REQ-027 and REQ-061 cover the base list.
 
 **API and resource metrics (REQ-082).** The list above covers the queue and steps. Two gaps:
 
@@ -1206,7 +1211,7 @@ Also built: `relay_db_pool_connections{state}` (13.1.5), `relay_runner_errors_to
 | Queue backing up | `relay_queue_depth{state="ready"}` rising for 5 minutes |
 | Workers short | p95 of `relay_step_schedule_to_start_seconds` over 5 s for 5 minutes |
 | Reclaim storm | `relay_lease_reclaims_total` up by more than 3 in 10 minutes |
-| Runs failing | `failed` over 20% of `relay_runs_ended_total` in 15 minutes |
+| Runs failing | `failed` over 20% of all endings in 15 minutes: `relay_runs_ended_total` (worker) plus `relay_runs_cancelled_by_api_total` (api) |
 | Model output breaking | `relay_ai_schema_failures_total` rate more than doubles against its last hour |
 
 **Dashboards (deferred).** The lighter equivalent now is `curl` of each `/metrics` and the SQL snippets in [docs/RUNBOOK.md](../RUNBOOK.md). Prometheus and Grafana under `--profile addons` with one dashboard is the deferred design (two new images, needs George's OK). Trigger: a hosted deploy, or a load test that needs graphs over time.
