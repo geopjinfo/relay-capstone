@@ -88,11 +88,11 @@ Each row is one threat. **Built** cites the control and its test or decision; **
 |---|---|---|---|
 | S | A stale worker writes as if it still held the run | Every checkpoint is fenced by `lease_version`; the loser gets `LeaseLostError` and stops (SAD 10, REQ-065) | Built, drilled by `gate:graded` (kill -9 and two workers, duplicates 0) |
 | T | SQL injection through any input | Kysely parameters only, `sql.raw` banned by lint (CODING_STANDARDS 9) | Built |
-| T | The worker forges an approval decision | The worker only inserts `pending`; the api decides. Both share one role today, so this is a code rule, not a grant | Partial. Separate roles planned (REQ-218, G1) |
+| T | The worker forges an approval decision | The worker only inserts `pending`; the api decides. With separate roles the worker has no UPDATE on approvals and an RLS policy refuses a non-pending insert (REQ-218, D-285) | Built for a deployment that uses the roles. The graded stack still runs both as the owner |
 | R | A row changes with no record of who changed it | Run and step rows are append-style by `step_seq` and keep their history; definitions have no history | Partial. `audit_events` planned (REQ-215) |
 | I | Personal data at rest | Postgres on a local volume, loopback port, no encryption at rest | Accepted for a local demo. Retention and purge planned (REQ-267, G5) |
 | D | Exhaust connections or hold locks | Bounded pools, statement and idle-in-transaction timeouts, lock timeout mapped to 503 `database_busy` (SAD 13.1.5) | Built |
-| E | One process escalates through the shared role | Same role for api, worker and migrations | Accepted. REQ-218 and REQ-597 (Prism-lite's own role) planned |
+| E | One process escalates through the shared role | `relay_api`, `relay_worker` and `relay_purge` with pinned table grants; migrations alone run as the owner (REQ-218) | Built; the graded stack keeps one owner role on purpose. Prism-lite's own role planned (REQ-597) |
 
 ### B5 Upstream HTTP
 
@@ -151,7 +151,7 @@ Each case is a story an attacker would try end to end, with the test or drill th
 | One shared token for every persona | The v1 contract allows it and there is one tenant | G1: REQ-210 to REQ-216 (workspaces, login, API keys, roles, approver identity, audit events, security event logging) |
 | No SSRF guard | Authors are trusted | G2: REQ-268 |
 | No rate limit | Not needed for a local demo | G5: REQ-260 |
-| One database role | Simpler migrations in v1 | G1: REQ-218; G5: REQ-597 for Prism-lite |
+| One database role | Simpler migrations in v1 | Roles built (REQ-218); the graded stack still uses the owner. G5: REQ-597 for Prism-lite |
 | Personal data to the model and at rest | Demo data only | REQ-571 (input redaction), REQ-267 (retention) |
 | No encryption at rest or off-host backups | Local volume | REQ-205 (backup and restore scripts), REQ-272 (encrypted off-host backups) |
 
