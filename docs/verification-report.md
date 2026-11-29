@@ -3,7 +3,7 @@
 
 Results of the pack's verification, in the order [EVALUATION_GUIDE.md](../pack/docs/EVALUATION_GUIDE.md) "What to Include in Your Verification Report" lists them. The REQs each part proves are in [traceability.md section 4](traceability.md#4-reverse-map-what-gets-graded-or-checked-and-which-reqs-it-proves).
 
-**Status: recorded on the mocks for the `v1.0-graded` tag.** Every result below was pasted from a run; nothing is typed by hand. The live runs are on core `docker compose up` at commit `2e14db0` on 2026-11-27. The harness drills in section 2 are from `feature/kill-drill`, which is on main. The gate re-run below repeats the smoke test, both live kills and the two-worker run on the gate branch. The add-on evals ran on `gpt-4.1-mini-2025-04-14` on 2026-11-29 (sections 3 and 4, EXPERIMENTS.md E-010 and E-011). The live injection traces and the real-model demo scenes are still open; section 9 lists them as exceptions. The load scenarios ran on core compose at commit `94adf1b` (EXPERIMENTS.md E-003).
+**Status: recorded on the mocks for the `v1.0-graded` tag.** Every result below was pasted from a run; nothing is typed by hand. The live runs are on core `docker compose up` at commit `2e14db0` on 2026-11-27. The harness drills in section 2 are from `feature/kill-drill`, which is on main. The gate re-run below repeats the smoke test, both live kills and the two-worker run on the gate branch. The add-on evals ran on `gpt-4.1-mini-2025-04-14` on 2026-11-29 (sections 3 and 4, EXPERIMENTS.md E-010 and E-011). The live injection traces and the real-model demo scenes are still open; section 9 lists them as exceptions. The load scenarios ran on core compose at commit `94adf1b` (EXPERIMENTS.md E-003). Section 10 records the exit check of each v2 gate.
 
 ## Run details
 
@@ -406,3 +406,29 @@ Boxes in the [v1.0 readiness checklist](PLAYBOOK.md#v10-readiness-checklist) tha
 | Rollback tested: the previous tag runs on the current schema | There's no previous tag | `v1.0-graded` is the first tag, so it becomes the rollback target for the next one |
 
 Two more things in the M3 scope aren't checklist boxes: the dry-run video is George's to record, and the ASVS gaps in section 8 (no TLS on the local stack, no lockout, one role) are accepted as stated there.
+
+## 10. v2 gate exits
+
+Each v2 gate ends with its exit check from the v2 plan, run on main after the gate's last merge. The numbers below are pasted from that run.
+
+### G0 Baseline
+
+On main `2109464`, 2026-11-29, `pnpm ci:local` with every step passing. All 15 G0 requirements are merged (REQ-200 to REQ-209b and REQ-576 to REQ-578), and the graded profile is unchanged.
+
+| Exit check | Result |
+|---|---|
+| `pnpm gate:graded` green (REQ-200) | Fresh volume, images built, smoke test 28 passed, 0 warnings, 0 failed; `duplication_check.py` exit 0. Live drills: kill -9 during `pack_delay` succeeded with `resume_at` unchanged, 3 executed, 0 duplicates; two workers, 20 runs, 20 succeeded, both workers claimed, 26 executed, 0 duplicates |
+| v1 test-id set pinned (REQ-204) | `test/graded-test-ids.txt` holds 814 ids; `graded-ids.test.ts` checks that each one is still collected by `pnpm test:graded` and that every `ADDON_TESTS` exclusion matches a file or is listed as planned |
+| CSP regex fixed (REQ-203a, REQ-203b) | The console build check catches every quote style of a runtime style tag and allows only React DOM's own. `pnpm test:browser` loads every console route in Chromium under the api's real CSP: 3 tests passed, 0 violations, and a planted inline script is reported and doesn't run |
+| No-op limits warn at publish (REQ-202) | Publishing a definition that sets `limits.timeout_seconds` or `limits.max_ai_tokens` returns a `limit_not_enforced` warning for each; `max_ai_tokens: 0` with an AI node warns at that node (D-272) |
+| Profile switch refuses unsafe production starts (REQ-201) | With `NODE_ENV=production` and no `RELAY_PROFILE`, the api and the worker refuse to start; flags are listed on the authenticated `/ops/flags` only |
+| Docs and board current (REQ-576, REQ-577, REQ-578) | `docs:check` passes (traceability, changelog, links, limitations). The board has one parent issue per v2 gate with its REQ checklist, and the v1 issues are closed or re-filed. The wiki is rebuilt from this commit |
+
+| Suite | Result |
+|---|---|
+| `pnpm test:coverage` | 143 files, 1358 tests; 92.6% lines, 89.94% branches |
+| `pnpm coverage:engine` | 24 files, 206 tests; 97.91% lines, 94.61% branches, 99.4% functions |
+| `req:coverage --strict` | 53 of 53 Must Haves covered |
+| `verify:pack` | 7 node types, 3 trigger types, 4 seed workflows, 8 sample payloads, 15 NL eval cases |
+
+No README known limitation closes at G0. The `limits` bullet names REQ-202 and REQ-234; REQ-202 made both limits warn at publish, and the bullet closes when REQ-234 enforces them in G3.
