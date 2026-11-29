@@ -1,5 +1,6 @@
 import type { Kysely } from 'kysely';
 import {
+  createApiKeyRepository,
   createRepositories,
   DEFAULT_SCOPE,
   createUnitOfWork,
@@ -7,7 +8,7 @@ import {
   toRunPageKey,
   type Database,
 } from '@relay/db';
-import { resolveProfile, type FlagsResponse } from '@relay/contract';
+import { resolveProfile, type ApiKeyEnv, type FlagsResponse } from '@relay/contract';
 import type { Catalog } from '@relay/engine';
 import type { ApiDeps } from './app.js';
 import { createApprovalController } from './controllers/approval-controller.js';
@@ -26,6 +27,7 @@ import { opsFlagsRoutes, opsRoutes } from './routes/ops-routes.js';
 import { runRoutes } from './routes/run-routes.js';
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
 import { workflowRoutes } from './routes/workflow-routes.js';
+import { createApiKeyAuth } from './services/api-key-auth-service.js';
 import { createApprovalService } from './services/approval-service.js';
 import { createCancelService } from './services/cancel-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
@@ -55,6 +57,8 @@ export interface Wiring {
   readonly compile?: CompileFn;
   /** What `GET /ops/flags` reports; main.ts passes the config's, tests get the graded defaults. */
   readonly flags?: FlagsResponse;
+  /** Which keys this api accepts, `live` or `test` (REQ-212); `test` when absent. */
+  readonly apiKeyEnv?: ApiKeyEnv;
 }
 
 function gradedDefaults(): FlagsResponse {
@@ -85,8 +89,16 @@ export function wireApi(w: Wiring): ApiDeps {
   const workflows = createWorkflowService({ uow, catalog: w.catalog });
   const triggers = createTriggerController(createTriggerService({ uow }));
   const ops = createOpsController(readiness, w.flags ?? gradedDefaults());
+  // buildApi uses the key store only when RELAY_API_KEYS is on.
+  const apiKeys = createApiKeyAuth({
+    keys: createApiKeyRepository(w.db, DEFAULT_SCOPE),
+    env: w.apiKeyEnv ?? 'test',
+    servedWorkspaceId: DEFAULT_SCOPE.workspaceId,
+    logger: w.logger,
+  });
   return {
     logger: w.logger,
+    apiKeys,
     publicRoutes: [opsRoutes(ops), webhookRoutes(triggers)],
     platformRoutes: [
       opsFlagsRoutes(ops),

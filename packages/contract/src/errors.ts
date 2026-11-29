@@ -22,6 +22,7 @@ export const PUBLISH_ERROR_CODES = [
 /** Every `error.code` the api can send. The status for each lives in the api's error map. */
 export const API_ERROR_CODES = [
   'unauthorized',
+  'forbidden',
   'webhook_secret_missing',
   'webhook_secret_invalid',
   'not_found',

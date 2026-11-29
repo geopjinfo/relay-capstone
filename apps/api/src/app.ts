@@ -16,7 +16,7 @@ import {
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
 import { context, type Span } from '@opentelemetry/api';
-import type { ErrorDetail } from '@relay/contract';
+import { flagOn, type ErrorDetail } from '@relay/contract';
 import { DatabaseFailureError } from '@relay/engine';
 import type { ApiConfig } from './config.js';
 import { registerConsole } from './console.js';
@@ -28,7 +28,8 @@ import type { Logger } from './observability/logger.js';
 import type { ApiMetrics } from './observability/metrics.js';
 import { REQUEST_ID_HEADER, requestIdFor } from './observability/request-id.js';
 import { abortRequestSpan, endRequestSpan, startRequestSpan } from './observability/tracing.js';
-import { createRequireToken } from './routes/auth-prehandler.js';
+import { createPlatformAuth } from './routes/auth-prehandler.js';
+import type { ApiKeyVerifier } from './lib/api-key.js';
 import type { ServiceFailure } from './services/result.js';
 
 export type RelayFastify = FastifyInstance<
@@ -44,7 +45,7 @@ export type RouteRegistrar = (app: RelayFastify) => void;
 
 export interface ApiDeps {
   readonly logger: Logger;
-  /** Routes behind `Authorization: Bearer <RELAY_DEMO_TOKEN>` (REQ-025). */
+  /** Routes behind `Authorization: Bearer <RELAY_DEMO_TOKEN>` or an API key (REQ-025, REQ-212). */
   readonly platformRoutes: readonly RouteRegistrar[];
   /** Routes without the token: `/hooks` (its own secret), `/health`, `/ready`, `/docs`. */
   readonly publicRoutes: readonly RouteRegistrar[];
@@ -54,6 +55,8 @@ export interface ApiDeps {
   readonly metrics?: Pick<ApiMetrics, 'observeRequest'>;
   /** The console build to serve under `/console/`; absent means no console (REQ-048). */
   readonly consoleDir?: string;
+  /** The API key store; required when `RELAY_API_KEYS` is on, ignored when it is off (REQ-212). */
+  readonly apiKeys?: ApiKeyVerifier;
 }
 
 /** Fastify's default, set explicitly so the 413 rule is visible here (SAD 11, REQ-071). */
@@ -272,7 +275,16 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
     done();
   });
 
-  const requireToken = createRequireToken(config.auth.relayDemoToken);
+  const keysOn = flagOn(config.flags, 'RELAY_API_KEYS');
+  if (keysOn && deps.apiKeys === undefined) {
+    throw new Error('RELAY_API_KEYS is on but the api was built without an API key store');
+  }
+  const requireToken = createPlatformAuth({
+    demoToken: flagOn(config.flags, 'RELAY_DEMO_TOKEN_DISABLED')
+      ? null
+      : config.auth.relayDemoToken,
+    keys: keysOn ? (deps.apiKeys ?? null) : null,
+  });
   void app.register((platform: RelayFastify, _opts, done) => {
     // onRequest runs before the body is read, so an unauthenticated caller costs no parsing.
     platform.addHook('onRequest', requireToken);

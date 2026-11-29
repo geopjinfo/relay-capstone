@@ -74,6 +74,8 @@ describe('profile and flag registry', () => {
       ['NL_COMPILER_ENABLED', false, 'default'],
       ['OTEL_ENABLED', false, 'default'],
       ['RELAY_EXT_CATALOG', false, 'default'],
+      ['RELAY_API_KEYS', false, 'default'],
+      ['RELAY_DEMO_TOKEN_DISABLED', false, 'default'],
     ]);
     expect(issuesOf({ OTEL_ENABLED: 'yes' })).toEqual([
       { path: 'OTEL_ENABLED', message: 'must be true or false' },
@@ -132,5 +134,30 @@ describe('profile and flag registry', () => {
     expect(flagOn([], 'RELAY_EXT_CATALOG')).toBe(false);
     // flagOn's name type is FLAG_NAMES, so it has to list the registry exactly.
     expect(FLAG_REGISTRY.map((f) => f.name)).toEqual([...FLAG_NAMES]);
+  });
+
+  it('REQ-212: API keys are on by default under production, the demo token stays on, and graded refuses both', () => {
+    expect(FLAG_REGISTRY.find((f) => f.name === 'RELAY_API_KEYS')).toMatchObject({
+      graded: 'forced_off',
+      defaults: { graded: false, production: true },
+      readBy: ['api'],
+    });
+    expect(FLAG_REGISTRY.find((f) => f.name === 'RELAY_DEMO_TOKEN_DISABLED')).toMatchObject({
+      graded: 'forced_off',
+      defaults: { graded: false, production: false },
+      readBy: ['api'],
+    });
+    const prod = resolveProfile({ RELAY_PROFILE: 'production' }, 'api');
+    expect(prod.ok && flagOn(prod.flags, 'RELAY_API_KEYS')).toBe(true);
+    expect(prod.ok && flagOn(prod.flags, 'RELAY_DEMO_TOKEN_DISABLED')).toBe(false);
+    for (const name of ['RELAY_API_KEYS', 'RELAY_DEMO_TOKEN_DISABLED']) {
+      expect(resolveProfile({ [name]: 'true' }, 'api')).toEqual({
+        ok: false,
+        issues: [{ path: name, message: 'can not be on under RELAY_PROFILE=graded' }],
+      });
+    }
+    // The worker never authenticates callers, so it doesn't read either.
+    const worker = resolveProfile({ RELAY_PROFILE: 'production' }, 'worker');
+    expect(worker.ok && worker.flags.map((f) => f.name)).not.toContain('RELAY_API_KEYS');
   });
 });

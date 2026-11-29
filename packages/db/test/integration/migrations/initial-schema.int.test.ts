@@ -37,6 +37,7 @@ describe('initial migration', () => {
       '0001_init',
       '0002_runs_list_index',
       '0003_tenancy',
+      '0004_api_keys',
     ]);
   });
 

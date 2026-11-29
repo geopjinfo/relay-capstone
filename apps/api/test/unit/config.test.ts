@@ -148,4 +148,15 @@ describe('api config', () => {
     });
     expect(c.flags.find((f) => f.name === 'RELAY_EXT_CATALOG')).toMatchObject({ value: true });
   });
+
+  it('REQ-212: turning the demo token off without API keys leaves no way in, so the api refuses to start', () => {
+    const prod = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    const err = errorFor({ ...prod, RELAY_DEMO_TOKEN_DISABLED: 'true', RELAY_API_KEYS: 'false' });
+    expect(err.variables).toEqual(['RELAY_DEMO_TOKEN_DISABLED']);
+    expect(err.message).toContain('needs RELAY_API_KEYS=true');
+    expect(() => loadApiConfig({ ...prod, RELAY_DEMO_TOKEN_DISABLED: 'true' })).not.toThrow();
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_API_KEYS: 'true' }).variables,
+    ).toEqual(['RELAY_API_KEYS']);
+  });
 });

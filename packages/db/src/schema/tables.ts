@@ -132,6 +132,20 @@ export interface OrgMembershipsTable {
   created_at: CreatedAt;
 }
 
+export interface ApiKeysTable {
+  id: string;
+  workspace_id: string;
+  name: string;
+  prefix: string;
+  secret_sha256: Buffer;
+  scopes: string[];
+  created_by_user_id: string | null;
+  created_at: CreatedAt;
+  expires_at: Timestamp | null;
+  revoked_at: Timestamp | null;
+  last_used_at: Timestamp | null;
+}
+
 export interface Database {
   workflows: WorkflowsTable;
   runs: RunsTable;
@@ -143,4 +157,5 @@ export interface Database {
   projects: ProjectsTable;
   users: UsersTable;
   org_memberships: OrgMembershipsTable;
+  api_keys: ApiKeysTable;
 }
