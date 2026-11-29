@@ -33,8 +33,12 @@ function build(metrics: ApiMetrics): RelayFastify {
   return app;
 }
 
-function metrics(): ApiMetrics {
-  return createApiMetrics({ pool: () => ({ total: 2, idle: 1, waiting: 0 }) });
+function metrics(approvalsPending = () => Promise.resolve(4)): ApiMetrics {
+  return createApiMetrics({
+    pool: () => ({ total: 2, idle: 1, waiting: 0 }),
+    approvalsPending,
+    log,
+  });
 }
 
 describe('api metrics', () => {
@@ -83,5 +87,36 @@ describe('api metrics', () => {
     const scrape = await fetch(`http://127.0.0.1:${String(server.port)}/metrics`);
     expect(scrape.status).toBe(200);
     expect(await scrape.text()).toContain('# TYPE http_server_request_duration_seconds histogram');
+  });
+
+  it('REQ-209: relay_approvals_pending is read at scrape time', async () => {
+    let pending = 1;
+    const m = metrics(() => Promise.resolve(pending));
+    expect(await m.registry.metrics()).toContain('relay_approvals_pending 1');
+    pending = 3;
+    expect(await m.registry.metrics()).toContain('relay_approvals_pending 3');
+  });
+
+  it('REQ-209: a scrape with the database down still answers, with the pending count unknown', async () => {
+    const warnings: string[] = [];
+    const m = createApiMetrics({
+      pool: () => ({ total: 2, idle: 1, waiting: 0 }),
+      approvalsPending: () => Promise.reject(new Error('connection refused')),
+      log: { warn: (_obj, msg) => warnings.push(msg) },
+    });
+    const text = await m.registry.metrics();
+    expect(text).toContain('# TYPE relay_approvals_pending gauge');
+    // prom-client writes `Nan`; the Prometheus parser reads any case of NaN.
+    expect(text).toMatch(/^relay_approvals_pending nan$/im);
+    expect(warnings).toEqual(['pending approvals unavailable for metrics']);
+  });
+
+  it('REQ-209: the api names its own cancels and leaves relay_runs_ended_total to the worker', async () => {
+    const m = metrics();
+    m.runCancelled('reject');
+    const text = await m.registry.metrics();
+    expect(text).toContain('relay_runs_cancelled_by_api_total{via="reject"} 1');
+    expect(text).toContain('relay_runs_cancelled_by_api_total{via="cancel"} 0');
+    expect(text).not.toContain('relay_runs_ended_total');
   });
 });

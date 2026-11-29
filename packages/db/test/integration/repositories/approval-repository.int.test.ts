@@ -403,4 +403,22 @@ describe('approval repository', () => {
     expect(await read((r) => r.steps.hasOpenDispatching(lease.runId))).toBe(false);
     expect(await read((r) => r.jobs.makeDueNow(lease.runId))).toBe(false);
   });
+
+  it('REQ-209: countPending counts pending approvals only', async () => {
+    const count = async (): Promise<number> =>
+      (await uow.transaction(async (r) => ({ ok: true, n: await r.approvals.countPending() }))).n;
+    const before = await count();
+    const first = await claimedRun();
+    await pause(first, 1);
+    // claimedRun retires every other job, so only the second run stays parked for a decision.
+    const second = await pause(await claimedRun(), 1);
+    expect(await count()).toBe(before + 2);
+    expect((await decide(second.approvalId, 'rejected')).ok).toBe(true);
+    expect(await count()).toBe(before + 1);
+    await uow.transaction(async (r) => ({
+      ok: true,
+      n: await r.approvals.closePending(first.runId),
+    }));
+    expect(await count()).toBe(before);
+  });
 });

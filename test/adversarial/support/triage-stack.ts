@@ -1,7 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { Writable } from 'node:stream';
 import { HttpSideEffectClient } from '@relay/clients';
-import { createDb, createPool, createRepositories, createUnitOfWork, loadSeeds } from '@relay/db';
+import {
+  createApprovalRepository,
+  createDb,
+  createPool,
+  createRepositories,
+  createUnitOfWork,
+  loadSeeds,
+} from '@relay/db';
 import {
   aiExecutor,
   approvalExecutor,
@@ -109,6 +116,8 @@ export async function startTriageStack(opts: {
         idle: apiPool.idleCount,
         waiting: apiPool.waitingCount,
       }),
+      approvalsPending: () => createApprovalRepository(db).countPending(),
+      log: apiLog,
     });
     const catalog = loadCatalog(readPack('node_catalog.json'));
     const app = buildApi(config, {

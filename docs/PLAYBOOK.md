@@ -357,6 +357,11 @@ Postgres is both the store and the queue (D-002). Most durability bugs are a rul
 | `relay_lease_reclaims_total` | counter | |
 | `relay_runs_ended_total` | counter | `status` |
 | `relay_ai_tokens_total` | counter | `kind` (prompt, completion) |
+| `relay_ai_schema_failures_total` | counter | `attempt` (1, 2) |
+| `relay_idempotent_replays_total` | counter | `node_type` |
+| `relay_lease_lost_total` | counter | |
+| `relay_runs_cancelled_by_api_total` (api) | counter | `via` (cancel, reject) |
+| `relay_approvals_pending` (api) | gauge | |
 
   The pool gauge, runner errors, the api and resource metrics, and the log level table are in [SAD.md section 12](architecture/SAD.md#12-observability). What to check when a metric looks wrong is in [docs/RUNBOOK.md](RUNBOOK.md).
 
@@ -400,7 +405,7 @@ Postgres is both the store and the queue (D-002). Most durability bugs are a rul
 These change things for everyone and are hard to undo.
 
 ### CI gates
-Built ([SAD.md section 13, CI gates](architecture/SAD.md#13-configuration-and-deployment), D-220, D-223): build, migrate twice (in `pnpm test`), the OpenAPI snapshot, the bundle budget, job timeouts and concurrency, SHA-pinned actions, gitleaks, and the pack-verification job by hand before a tag. Not built: `pnpm audit --prod` in CI, a nightly drill job and `req:coverage --strict`. Each is a CI change, so each is its own PR with George's OK. Until a gate exists, run its check by hand before a tag.
+Built ([SAD.md section 13, CI gates](architecture/SAD.md#13-configuration-and-deployment), D-220, D-223): build, migrate twice (in `pnpm test`), the OpenAPI snapshot, the bundle budget, job timeouts and concurrency, SHA-pinned actions, gitleaks, the pack-verification job by hand before a tag, `req:coverage --strict` in `pnpm ci:local`, and the nightly drill job `.github/workflows/nightly-drills.yml`, which runs `pnpm gate:graded` with its live drills (both REQ-205). Not built: `pnpm audit --prod` in CI. It's a CI change, so it gets its own PR with George's OK. Until a gate exists, run its check by hand before a tag.
 
 ### Releases
 - Releases come from git tags only. No "release" exists without a tag.
@@ -526,8 +531,8 @@ Goal: a clone that commits with the right identity and runs the same checks as C
 
 `.node-version` pins Node 22.23.5 (D-038); run `corepack enable` so pnpm comes from `packageManager`.
 
-Not built, needing George's OK because it adds a file or changes setup:
-- `scripts/doctor.sh`: checks Node 22, pnpm, Docker, Python 3.9+, and that ports 5432, 8080, 9001 and 9210 are free.
+Designed, not built (each needs George's OK because it adds a file or changes setup):
+- `scripts/doctor.sh` would check Node 22, pnpm, Docker, Python 3.9+, and that ports 5432, 8080, 9001 and 9210 are free.
 - `pnpm run setup` also runs `git config core.hooksPath scripts/hooks`, so nobody forgets step 2.
 
 Target: a fresh clone to a green smoke test in under 15 minutes on a laptop with Docker. It's timed once at v1.0 and the number goes in the README.

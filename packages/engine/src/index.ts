@@ -80,7 +80,7 @@ export type {
 } from './types.js';
 export { aiExecutor, aiMessages, PROMPT_VERSION, type AiExecutorDeps } from './executors/ai.js';
 export { conditionExecutor, runCondition } from './executors/condition.js';
-export { delayExecutor, resumeDelay, runDelay } from './executors/delay.js';
+export { delayExecutor, MAX_DELAY_SECONDS, resumeDelay, runDelay } from './executors/delay.js';
 export { nextOf, type ExecutionContext, type NodeExecutor } from './executors/executor.js';
 export { httpRequestExecutor } from './executors/http-request.js';
 export { notifyExecutor } from './executors/notify.js';

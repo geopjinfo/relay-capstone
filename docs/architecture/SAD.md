@@ -74,7 +74,7 @@ This is how Relay is built: the processes, the modules inside them, the tables, 
 - [16. Architecture decisions](#16-architecture-decisions)
 - [17. Open decisions (each needs a D-entry)](#17-open-decisions-each-needs-a-d-entry)
   - [Needs a D-entry](#needs-a-d-entry)
-  - [Graded, proposed](#graded-proposed)
+  - [Graded decisions](#graded-decisions)
   - [Other open items](#other-open-items)
 - [18. Risks and known limitations](#18-risks-and-known-limitations)
   - [Deferred designs and their triggers](#deferred-designs-and-their-triggers)
@@ -451,7 +451,7 @@ Node executor notes:
 
 - `http_request`: a side effect when `method` isn't `GET`. Only then is the key sent and a `dispatching` row written first. Response `{status, body}` (catalog output `"body": "object|string"`, `pack/data/node_catalog.json:32`). The body is parsed as JSON when the response `content-type` is `application/json` (parameters such as `; charset=utf-8` ignored) (the mock world always sends it, `pack/scripts/mock_world.py:85`) and kept as a string otherwise; the parsed value is `output.body`, so `{{nodes.create_shipment.output.body.shipment_id}}` and `{{nodes.check_order.output.body.status}}` resolve (`pack/data/seed_workflows.json:159`, `:182`). Non-2xx follows the `retry` row: 5xx, 408 and 429 are transient, any other non-2xx fails the step with `upstream_http`, with the status and body in `steps.error` (CODING_STANDARDS section 6). A workflow can't branch on a non-2xx status (D-059). A resolved `url` that isn't an absolute `http` or `https` URL fails the step with `invalid_url` (permanent) before any call. A definition's own `Idempotency-Key` header, in any case, is dropped, so the step's key is the only one sent. The client reads at most the upstream response cap; a bigger body fails the step with `response_too_large` (below).
 - `condition`: `greater_than`/`less_than` compare numerically when both sides parse as numbers, otherwise the step fails. Output `{result}` picks `on_true` or `on_false`.
-- `delay`: returns `wait_until` with `delayMs = seconds * 1000` and never sleeps in-process; the checkpoint computes `resume_at` from the database clock (section 9f, D-058).
+- `delay`: returns `wait_until` with `delayMs = seconds * 1000` and never sleeps in-process; the checkpoint computes `resume_at` from the database clock (section 9f, D-058). `seconds` is capped at `MAX_DELAY_SECONDS` (2,592,000, 30 days): publish rejects a larger value with `invalid_param_type`, and a value that isn't finite, is negative or is above the cap fails the step `invalid_request` (permanent) before any checkpoint (D-274).
 - `notify`: `email` to `{MOCK_WORLD_URL}/email/send`, `chat` to `/chat/message`. Targets come from the resolved definition params, never from anywhere else.
 - `order_action`: `refund` or `replacement` on `/orders/{order_id}/...`. Gate first, then dispatch. `order_id` is templatable and lands in a URL path segment; `amount_usd` isn't templatable in the catalog, so it's a literal or omitted (full refund). A templated `order_id` is percent-encoded as one segment (D-059); a literal one is the author's and is sent as written.
 - `approval`: returns `wait_approval(message)`. On resume it reads the decision and outputs `{decision, decided_by}`.
@@ -725,12 +725,12 @@ REQ-021 and REQ-045 are the secret rule applied to definitions and responses.
 
 **Backups and restore (designed, scripts deferred).**
 
-- **When.** No schedule, because there's no always-on database. A dump is taken by hand with `pnpm db:backup` at these triggers: before each demo rehearsal and each recording, before running a new migration on a database whose runs we want to keep, and before any `docker compose down -v`.
+- **When.** No schedule, because there's no always-on database. A dump is taken by hand (`pnpm db:backup`, REQ-205; RUNBOOK, Backup and restore) at these triggers: before each demo rehearsal and each recording, before running a new migration on a database whose runs we want to keep, and before any `docker compose down -v`.
 - **RPO and RTO.** RPO is the age of the last dump, so at most one working session, given the triggers above. Runs triggered after it are lost on a restore. RTO is minutes: an empty volume, the restore, then a green smoke test. Both are right for a demo.
-- **How.** `pg_dump -Fc` from the Postgres container to `backups/relay-<UTC timestamp>.dump` on the host, outside the volume. Restore into a fresh volume with `pg_restore --no-owner -d relay backups/relay-<timestamp>.dump` (no `--clean`, because a fresh database has nothing to drop; restoring over an existing one needs `--clean --if-exists`), then `pnpm verify:smoke`.
+- **How.** `pg_dump -Fc` from the Postgres container to `backups/relay-<UTC timestamp>.dump` on the host, outside the volume. Restore into a fresh volume with `pnpm db:restore <file> --yes`, which drops the volume, starts Postgres alone and runs `pg_restore --no-owner --exit-on-error -d relay` (no `--clean`, because a fresh database has nothing to drop; restoring over an existing one needs `--clean --if-exists`), then `pnpm verify:smoke`.
 - **Handling.** A dump is Secret class (definitions' secrets, unredacted) and holds every personal field. The script creates `backups/` with mode `0700` and each file with `0600`. `backups/` goes in `.gitignore` in the same PR as the script, so a dump can't be committed. Keep the three most recent dumps and delete older ones by hand; delete them all when the demo database is retired.
 
-Backup and restore run `pg_dump` and `pg_restore` through `docker compose exec` ([RUNBOOK.md](../RUNBOOK.md#backup-and-restore)); `pnpm db:backup` and `pnpm db:restore` wrappers aren't built. One restore drill runs before the demo and its time to green goes in [EXPERIMENTS.md](../../EXPERIMENTS.md) (PLAYBOOK v1.0 readiness checklist). Point-in-time recovery with WAL archiving is deferred (section 18, "Deliberately not built"). Trigger: a hosted deploy holding data someone else created.
+Backup and restore run `pg_dump` and `pg_restore` through `docker compose exec` ([RUNBOOK.md](../RUNBOOK.md#backup-and-restore)), wrapped by `pnpm db:backup` and `pnpm db:restore` (REQ-205). The backup writes mode 0600 into a 0700 `backups/` directory, refuses an empty dump and checks it with `pg_restore --list`; `backups/` is gitignored. One restore drill runs before the demo and its time to green goes in [EXPERIMENTS.md](../../EXPERIMENTS.md) (PLAYBOOK v1.0 readiness checklist). Point-in-time recovery with WAL archiving is deferred (section 18, "Deliberately not built"). Trigger: a hosted deploy holding data someone else created.
 
 ## 8. Run state machine
 
@@ -1004,7 +1004,7 @@ Offline note, about the pack's mock LLM on 9001 (`AI_PROVIDER=mock`):
 
 ### 9f. Delay that survives a restart
 
-The `delay` executor returns `wait_until` with a duration (`delayMs`), and the checkpoint computes `resume_at = now() + delayMs` on the database clock (D-058). The checkpoint writes the step `waiting` with `resume_at`, keeps the run `running`, and sets the job `ready` with `run_at = resume_at`, lease cleared. `resume_at` is written once and never recomputed: a resume reads it, it doesn't add `seconds` again. No worker holds the run during the wait, so a `kill -9` during `wf_slow_fulfillment`'s 20 s delay loses nothing, and a restarted worker claims it once `run_at` passes. The resumed step goes `succeeded` with output `{}` and doesn't count again toward the cap.
+The `delay` executor returns `wait_until` with a duration (`delayMs`, at most 30 days; a larger `seconds` fails the step `invalid_request` instead of parking it, D-274), and the checkpoint computes `resume_at = now() + delayMs` on the database clock (D-058). The checkpoint writes the step `waiting` with `resume_at`, keeps the run `running`, and sets the job `ready` with `run_at = resume_at`, lease cleared. `resume_at` is written once and never recomputed: a resume reads it, it doesn't add `seconds` again. No worker holds the run during the wait, so a `kill -9` during `wf_slow_fulfillment`'s 20 s delay loses nothing, and a restarted worker claims it once `run_at` passes. The resumed step goes `succeeded` with output `{}` and doesn't count again toward the cap.
 
 ### 9g. Step cap
 
@@ -1160,7 +1160,7 @@ One gap we don't control, in the provided mock world: it checks its key cache be
 - **Body limits.** Fastify's default body limit (1 MiB) stays unless we decide otherwise.
 - **Response headers.** `nosniff` and `no-referrer` on every response, and a strict CSP on `/console/`, set in one `onSend` hook. The table and the checks are in 5.9.
 - **Rate limits (not built).** `POST /hooks/{id}` is the one route reachable with only a per-workflow secret, so it's the first candidate for a per-IP limit with `@fastify/rate-limit` (needs George's OK). Whether other routes get one is open in section 17. A rejected request gets 429 in the contract error shape.
-- **Threat model.** The OWASP API Top 10 mapping and the dependency policy are in 13.1.7.
+- **Threat model.** The STRIDE model (assets, trust boundaries, threats per boundary, abuse cases and residual risk) is [threat-model.md](threat-model.md) (REQ-208). The OWASP API Top 10 mapping and the dependency policy are in 13.1.7.
 
 ## 12. Observability
 
@@ -1177,10 +1177,15 @@ One gap we don't control, in the provided mock world: it checks its key cache be
 | `relay_step_retries_total` | counter | `node_type` | Retries scheduled: +1 each time a `retry_wait` checkpoint commits (9b) |
 | `relay_ai_fallbacks_total` | counter | `provider` (from `x-prism-provider`) | `ai` calls that Prism-lite answered from a fallback provider: +1 when a response carries `x-prism-fallback: true` (addons.md section 3). Always 0 with `mock` and `direct` |
 | `relay_lease_reclaims_total` | counter | | Claims that took an expired lease |
-| `relay_runs_ended_total` | counter | `status` (terminal statuses) | Runs finished |
+| `relay_runs_ended_total` | counter | `status` (terminal statuses) | Runs the worker finished. The worker is its one owner (D-275) |
 | `relay_ai_tokens_total` | counter | `kind` (`prompt`, `completion`) | Token spend |
+| `relay_ai_schema_failures_total` | counter | `attempt` (`1` first reply, `2` repair) | Model replies that failed `output_schema`, so a provider drifting off the schema shows before runs fail |
+| `relay_idempotent_replays_total` | counter | `node_type` | Side-effect sends the receiver answered from its idempotency cache: the exactly-once recovery doing its job |
+| `relay_lease_lost_total` | counter | | Runs a worker stopped because another claim owned the lease while it ran them, counted once per claim |
+| `relay_runs_cancelled_by_api_total` | counter | `via` (`cancel`, `reject`) | api only: runs the api itself ended `cancelled` (an unleased cancel, or a reject). Every other ending is the worker's |
+| `relay_approvals_pending` | gauge | | api only: approvals waiting for a decision, read at scrape time; `NaN` when the database can't answer |
 
-Also built: `relay_db_pool_connections{state}` (13.1.5), `relay_runner_errors_total` (poison-run catches, 9g), `relay_ai_tokens_total`, `relay_runs_ended_total`, `relay_step_attempt_failures_total` and `relay_step_schedule_to_start_seconds`. Not built: `relay_idempotent_replays_total`, `relay_ai_schema_failures_total{attempt}`, `relay_lease_lost_total`, `relay_approvals_pending`; the trace's `replayed` flag and step errors carry the same facts per run. No `run_id` labels. REQ-027 and REQ-061 cover the base list.
+Also built: `relay_db_pool_connections{state}` (13.1.5) and `relay_runner_errors_total` (poison-run catches, 9g). The last five rows came with REQ-209 (D-275), so every metric an alert rule or the runbook names exists. No `run_id` labels. REQ-027 and REQ-061 cover the base list.
 
 **API and resource metrics (REQ-082).** The list above covers the queue and steps. Two gaps:
 
@@ -1206,7 +1211,7 @@ Also built: `relay_db_pool_connections{state}` (13.1.5), `relay_runner_errors_to
 | Queue backing up | `relay_queue_depth{state="ready"}` rising for 5 minutes |
 | Workers short | p95 of `relay_step_schedule_to_start_seconds` over 5 s for 5 minutes |
 | Reclaim storm | `relay_lease_reclaims_total` up by more than 3 in 10 minutes |
-| Runs failing | `failed` over 20% of `relay_runs_ended_total` in 15 minutes |
+| Runs failing | `failed` over 20% of all endings in 15 minutes: `relay_runs_ended_total` (worker) plus `relay_runs_cancelled_by_api_total` (api) |
 | Model output breaking | `relay_ai_schema_failures_total` rate more than doubles against its last hour |
 
 **Dashboards (deferred).** The lighter equivalent now is `curl` of each `/metrics` and the SQL snippets in [docs/RUNBOOK.md](../RUNBOOK.md). Prometheus and Grafana under `--profile addons` with one dashboard is the deferred design (two new images, needs George's OK). Trigger: a hosted deploy, or a load test that needs graphs over time.
@@ -2078,7 +2083,7 @@ Each was a **candidate, needs decision**. Rows whose lean starts with **Approved
 
 ## 17. Open decisions (each needs a D-entry)
 
-**Status.** `open`: no lean yet, or the options are still being weighed. `proposed`: a lean and a design exist in this doc, waiting for George. `built`: the lean is what the code does. `deferred`: designed, not built, with its trigger in the row. `needs D-entry`: decided in the design, only the D-entry is missing. Nothing here is decided until its D-entry is in [DECISIONS.md](../../DECISIONS.md). **Graded** `yes` marks rows a grader's run depends on: the smoke test, the kill-and-resume drill, an EG check or a demo scene. Those come first. Drafts of their D-entries are prepared for George's review; each lands in DECISIONS.md only when he accepts it.
+**Status.** `planned (v2)`: a v2 REQ builds it (PLAN-v2 gate in the row). `open`: no lean yet, or the options are still being weighed. `proposed`: a lean and a design exist in this doc, waiting for George. `built`: the lean is what the code does. `deferred`: designed, not built, with its trigger in the row. `needs D-entry`: decided in the design, only the D-entry is missing. Nothing here is decided until its D-entry is in [DECISIONS.md](../../DECISIONS.md). **Graded** `yes` marks rows a grader's run depends on: the smoke test, the kill-and-resume drill, an EG check or a demo scene. Those come first. Drafts of their D-entries are prepared for George's review; each lands in DECISIONS.md only when he accepts it.
 
 ### Needs a D-entry
 
@@ -2092,7 +2097,7 @@ Decided in the design. All five now have their D-entries (2026-11-26).
 | Step-cap counting | One per `step_seq` (loop repeats count, retry attempts and resumes don't), or count every attempt | Decided: one per `step_seq` (9g) | Step cap work | decided ([D-023](../../DECISIONS.md)) | yes |
 | Transaction isolation | READ COMMITTED (the default, set explicitly in `uow.transaction`), or REPEATABLE READ / SERIALIZABLE | Decided: READ COMMITTED, with row locks, guarded UPDATEs and unique constraints doing the work (13.1.2); tested by REQ-065 | `packages/db` | decided ([D-037](../../DECISIONS.md)) | - |
 
-### Graded, proposed
+### Graded decisions
 
 Rows a grader's run depends on. Most have a lean and a design. Editing a published workflow, the seed URLs inside compose, retry delays, the `.env.example` AI defaults and the test harness are decided (2026-11-26).
 
@@ -2113,7 +2118,7 @@ Rows a grader's run depends on. Most have a lean and a design. Editing a publish
 | Seeding | `pnpm db:seed` only, or also at api startup | Lean: the one-shot `migrate` step runs an insert-if-absent seed loader, so a second run changes nothing and never reverts an API edit (13.1.3) | `packages/db` | decided ([D-026](../../DECISIONS.md)) | yes |
 | Console serving | api static, separate container, or dev server only | Decided: api static (5.9, option 1); the api image must copy `apps/console/dist` to the path the api reads | Console work | decided ([D-136](../../DECISIONS.md)) | - |
 | List pagination for `GET /runs` | limit/offset, cursor, or none | Decided: keyset on `(created_at, id)` descending, `limit` default 50 and maximum 200, opaque `next_cursor` (13.1.8, REQ-077), under George's autonomous-mode instruction of 2026-11-27 | Runs API work | decided ([D-137](../../DECISIONS.md)) | - |
-| Lease numbers | Keep 30 s TTL / 10 s heartbeat from `.env.example`, or 20 s TTL / 5 s heartbeat on the database clock | Proposal: 20 s / 5 s, and change `.env.example` to `WORKER_LEASE_MS=20000`, `WORKER_HEARTBEAT_MS=5000` in the same PR (section 10). Adopted by D-025 | Worker work | decided ([D-025](../../DECISIONS.md)) | yes |
+| Lease numbers | Keep 30 s TTL / 10 s heartbeat from `.env.example`, or 20 s TTL / 5 s heartbeat on the database clock | Decided: 20 s / 5 s on the database clock; `.env.example` sets `WORKER_LEASE_MS=20000` and `WORKER_HEARTBEAT_MS=5000` (section 10) | Worker work | decided ([D-025](../../DECISIONS.md)) | yes |
 | Inbound idempotency | None, or an opt-in `Idempotency-Key` header on the manual trigger, stored per workflow with a window. Webhooks are never deduplicated (EG webhook replay) | None for v1.0; manual-trigger key designed and deferred (13.1.3, 13.1.8). Requests without the header keep making a new run each time (REQ-005) | After v1.0 | decided ([D-220](../../DECISIONS.md)) | yes |
 | How migrations run in deploy | A one-shot `migrate` compose service, or the api migrating at boot | One-shot service from the worker image that api and worker depend on; expand/contract only (D-174, REQ-067) | Before api/worker go in compose | decided ([D-174](../../DECISIONS.md)) | yes |
 | Data classification and personal data | Undocumented, or four classes with handling rules | Adopted: section 7, Data governance; a seed-run test checks info logs, spans and metric labels (REQ-080) | AI node work | decided ([D-123](../../DECISIONS.md)) | yes |
@@ -2130,18 +2135,18 @@ Not graded. Each has a lean or is waiting on George.
 | Migration policy | Forward-only, or allow down migrations | Forward-only (PLAYBOOK section 6) | With `packages/db` | built | - |
 | Approval status on cancel | Add `closed`, or reuse `rejected` | Decided: `closed` | Cancel work | decided ([D-066](../../DECISIONS.md)) | yes |
 | TypeScript version | PROJECT_PROFILE.md says 5.x; the dependency request pins 6.0.3 | Decided: 6.0.3 everywhere; PROJECT_PROFILE.md matches | Before first install | decided ([D-038](../../DECISIONS.md)) | - |
-| `/metrics` exposure | Unauthenticated on an internal port, or behind the Bearer token | Proposal: internal port (section 11) | Worker and api scaffolding | decided ([D-121](../../DECISIONS.md)) | - |
+| `/metrics` exposure | Unauthenticated on an internal port, or behind the Bearer token | Decided: internal port (section 11) | Worker and api scaffolding | decided ([D-121](../../DECISIONS.md)) | - |
 | Schedule triggers at publish | Reject, or accept with a five-field cron check and never fire | Decided: accept, document as a limitation (section 6, `validate`); lets `nl_002`/`nl_012` drafts publish | Publish work | decided ([D-053](../../DECISIONS.md)) | - |
 | `output_schema` compile check at publish | Add a distinct error code, or leave it to runtime | Decided: add `invalid_output_schema`, compiled with the AI node's Ajv setup | Publish work | decided ([D-054](../../DECISIONS.md)) | - |
 | `http_request` host allowlist | None, or an env allowlist | None for Must Have. Address-range design written and deferred; it must allow `localhost:9210` and the `MOCK_WORLD_URL` host (section 11). Build before any hosted deploy | Before deploy | deferred | - |
 | Worker metrics port and worker id | New env vars | `WORKER_METRICS_PORT=9464`, `API_METRICS_PORT=9465`, `WORKER_ID` defaulting to `hostname:pid:random`; in `.env.example` (section 13) | Worker work | decided ([D-121](../../DECISIONS.md)) | - |
-| Separate DB roles | One role, or api and worker roles with limited grants | Not decided | `packages/db` | open | - |
+| Separate DB roles | One role, or api and worker roles with limited grants | Planned in v2: api, worker, migrate and purge roles, the worker only inserting `pending` approvals (REQ-218, G1); Prism-lite gets its own role (REQ-597, G5) | `packages/db` | planned (v2) | - |
 | Console contract types | `packages/contract`, generated OpenAPI types, hand-written | Decided: `packages/contract` (5.4) | Before console work | decided ([D-039](../../DECISIONS.md)) | - |
 | Console response validation | Trust the contract type (the console imports `packages/contract` with `import type` only, CODING_STANDARDS section 4), or allow a runtime import and parse every response with its Zod schema, as the project's "Zod at boundaries" rule reads | Not decided. Today's docs say `import type` only, so the console casts once in `api-fetch.ts` and relies on the api's contract tests (REQ-085) | Before console work | open | - |
 | Console router | Hash router, or a library | Hash router | Console work | built | - |
-| Console e2e | Playwright, or API e2e plus demo checklist | Decide when console exists | Console work | open | - |
+| Console e2e | Playwright, or API e2e plus demo checklist | Playwright is approved for v2 (D5); the first use is the per-route CSP smoke (REQ-203b, G0) | Console work | planned (v2) | - |
 | Outbound client placement | `packages/clients` shared by worker and api, or a `src/clients/` folder per app | Decided: `packages/clients` ([CODING_STANDARDS.md 1.2](../CODING_STANDARDS.md#12-per-module)); PROJECT_PROFILE.md has the row | Scaffolding PR | decided ([D-039](../../DECISIONS.md)) | - |
-| NL compiler location, Prism-lite location and storage | See [addons.md](addons.md) | | After v1.0 | open | - |
+| NL compiler location, Prism-lite location and storage | See [addons.md](addons.md) | Built: `packages/nl-compiler` (D-232) and `apps/prism-lite` with its own `prism` schema (D-235) | open | built
 | Engine-wide step ceiling | None, or a config ceiling applied as `min(limits.max_steps, ceiling)` | Decided: add it at 1000, 20 times the seeds' largest cap (50). The planner names whichever cap bit | Step cap work | decided ([D-082](../../DECISIONS.md)) | - |
 | Reclaim cap | None, or `runs.reclaim_count` over 10 ends the run `failed` with `max_reclaims_exceeded` | Decided: 10, far above what the kill -9 drill needs (9g); the engine owns the check and the error text | Worker work | decided ([D-082](../../DECISIONS.md), [D-068](../../DECISIONS.md)) | - |
 | Redaction placeholder | `"[Redacted]"` (pino's default `censor`), or another fixed string, shared by logs and API responses | Decided: `"[Redacted]"` (section 11), in logs and responses; REQ-045's test uses it | Webhook work | decided ([D-132](../../DECISIONS.md)) | - |
@@ -2149,9 +2154,9 @@ Not graded. Each has a lean or is waiting on George.
 | AI deadline header | `x-prism-timeout-ms`, or a Relay-named header Prism-lite also reads | Decided: `x-prism-timeout-ms`, the deadline minus 250 ms, sent on every call and ignored by targets that don't know it (section 6) | AI node work | decided ([D-086](../../DECISIONS.md)) | - |
 | Rendering a resolved object, array or `null` inside a template | `JSON.stringify` it, or fail the step with a distinct code | Decided: `JSON.stringify`; a value with no JSON form fails with `template_unresolved`. The pack only says values are "interpolated into strings" (`pack/docs/IMPLEMENTATION_GUIDE.md:119`) | Template work | decided ([D-055](../../DECISIONS.md)) | - |
 | `http_request` non-2xx | Fail the step per the `retry` row (today's design), or return `{status, body}` so a `condition` can branch on the status, as `nl_002` in `pack/data/nl_eval.jsonl` describes | Decided: fail it per the `retry` row (5xx, 408, 429 transient; other non-2xx permanent `upstream_http`). The catalog output has `status` either way (`node_catalog.json:32`) | `http_request` executor work | decided ([D-059](../../DECISIONS.md)) | - |
-| REQ-104 priority | Keep S, or raise to M, since the M1 milestone and the project rule for engine, db and worker PRs need the two-worker test | Not decided; the criteria are written either way (REQ-104) | Before M1 | open | - |
+| REQ-104 priority | Keep S, or raise to M, since the M1 milestone and the project rule for engine, db and worker PRs need the two-worker test | Kept at S; the two-worker test runs anyway, in every `gate:graded` (REQ-200) | Before M1 | decided (REQ-200) | - |
 | Templated values in URL segments | A path-only resolver doesn't URL-encode, so a value with `/`, `?` or `&` reshapes an `http_request` or `order_action` URL. Encode, reject, or pass through | Decided: `order_action` encodes a templated `order_id` with `encodeURIComponent` (a literal one is the author's); `http_request` encodes every value substituted after the URL's authority (path, query, fragment) and leaves a templated scheme or host alone; a substituted `.` or `..` fails with `template_unresolved`; documented in the README | `http_request` and `order_action` executor work | decided ([D-059](../../DECISIONS.md)) | - |
-| Prism-lite expired reservations | Release the hold to 0, or charge the input cost on the guess that the call reached the provider | Not decided ([addons.md section 3](addons.md#3-prism-lite-gateway-req-120)) | Prism-lite work | open | - |
+| Prism-lite expired reservations | Release the hold to 0, or charge the input cost on the guess that the call reached the provider | Decided: an expired hold costs nothing (D-237) | Prism-lite work | decided ([D-237](../../DECISIONS.md)) | - |
 | Server and database timeouts | Defaults, or explicit Fastify request and keep-alive timeouts plus `idle_in_transaction_session_timeout`, `lock_timeout` and `statement_timeout` on pool connections | Decided: api `requestTimeout` 15 s and `keepAliveTimeout` 5 s on top of the D-062 pool guards (13.1.2, REQ-074) | `packages/db` and api scaffolding | decided ([D-092](../../DECISIONS.md)) | - |
 | Client-side database timeouts | Rely on `statement_timeout` only, or also node-postgres `query_timeout` and `connectionTimeoutMillis` on both pools | Set both: `query_timeout` 6 s and `connectionTimeoutMillis` 2 s; on the api either maps to 503 `database_unavailable`, so a paused Postgres gives a 503, not a hang (13.1.2, REQ-074) | `packages/db` | built | - |
 | Heartbeat during a checkpoint | Let a heartbeat queue behind its run's checkpoint, or serialise them per run | Serialise per run, and ignore a 0-row heartbeat for a job the runner already released (13.1.2) | Worker work | built | - |
@@ -2166,10 +2171,10 @@ Not graded. Each has a lean or is waiting on George.
 | Readiness endpoint | `/health` only, or also `/ready` checking the database | Decided: `/ready` runs `select 1` within 1 s: 200, 503 `database_unavailable`, or 503 `draining` once the drain starts; no auth. `/health` stays liveness (REQ-069) | Api scaffolding | decided ([D-092](../../DECISIONS.md)) | - |
 | Node base image | `node:22` variant (slim, alpine) and tag-vs-digest pinning | `node:22.23.5-slim` pinned by digest (D-172); compose adds `read_only`, `cap_drop: [ALL]`, `init: true` (13.1.6, REQ-091) | Before api/worker go in compose | decided | - |
 | Security headers | Hand-set in an `onSend` hook, or `@fastify/helmet` (needs George's OK); CSP for `/console/` | Decided: hand-set; `nosniff` and `no-referrer` on every response, the REQ-083 CSP on `/console/`, a policy of its own on `/docs` (5.9, REQ-083) | Console serving work | decided ([D-136](../../DECISIONS.md)) | - |
-| Rate limiting | None, `@fastify/rate-limit` on `/hooks` only (needs George's OK), or on every route | `/hooks` only, per IP, limit value not decided (11) | Webhook work | proposed | - |
-| Dependency policy | Lockfile + frozen install only, or also `save-exact`, `pnpm audit --prod` in CI, Renovate or Dependabot, `pnpm.onlyBuiltDependencies` | All of them, plus `pnpm audit --prod --audit-level high`, Dependabot for npm and actions, and SHA-pinned actions; the CI steps and the update bot need George's OK (13.1.7, REQ-090) | Scaffolding PR | proposed | - |
+| Rate limiting | None, `@fastify/rate-limit` on `/hooks` only (needs George's OK), or on every route | Planned in v2: a Postgres fixed-window limiter, `/hooks` per IP and per workflow, platform routes per API key, 429 `rate_limited`, off under graded (REQ-260, G5) | Webhook work | planned (v2) | - |
+| Dependency policy | Lockfile + frozen install only, or also `save-exact`, `pnpm audit --prod` in CI, Renovate or Dependabot, `pnpm.onlyBuiltDependencies` | `save-exact` is set and installs are frozen. `pnpm.onlyBuiltDependencies` allows only `esbuild` (REQ-205). `pnpm audit --prod` and an update bot are not in yet; they need George's OK (13.1.7, REQ-090) | Scaffolding PR | partly built | - |
 | Unknown keys in node `params` | Ignore them, or reject at publish with a distinct `error.code` | Decided: reject with `unknown_param`. The definition envelope and node objects are strict too ([CODING_STANDARDS.md section 7](../CODING_STANDARDS.md#7-validation)) | Publish work | decided ([D-052](../../DECISIONS.md)) | - |
-| Branded ids | Plain `string` ids, or branded `RunId`, `WorkflowId`, `ApprovalId` types | Branded, type-only, so the wire format doesn't change ([CODING_STANDARDS.md section 5](../CODING_STANDARDS.md#5-typescript)) | Scaffolding PR | proposed | - |
+| Branded ids | Plain `string` ids, or branded `RunId`, `WorkflowId`, `ApprovalId` types | Not taken in v1: ids are plain `string` in code and on the wire. Revisit with the v2 workspace ids (REQ-210) | Scaffolding PR | deferred | - |
 | Quality targets | The SLOs and budgets in section 2, or no numeric targets | Adopted section 2's numbers, with the completion bound changed by D-182; all met in the first load test and drills (REQ-087, REQ-088) | Before v1.0 | decided ([D-181](../../DECISIONS.md)) | - |
 | Poison-run handling | Let the lease lapse and reclaim, or catch, release with backoff and count toward the reclaim cap | Decided: catch and release (9g), `jobs.last_error`, exit code stays `max_reclaims_exceeded` with the last error in the message (REQ-072); the engine gives the backoff and the error text | Worker work | decided ([D-082](../../DECISIONS.md), [D-068](../../DECISIONS.md), [D-071](../../DECISIONS.md)) | - |
 | Api graceful shutdown | Fastify defaults, or an explicit drain with `API_DRAIN_MS` | Decided: drain flag first, then `fastify.close()` and the pool, under `API_DRAIN_MS` 8 s; a second signal or an overrun exits 1 (REQ-073) | Api scaffolding | decided ([D-092](../../DECISIONS.md)) | - |
@@ -2194,7 +2199,7 @@ Not graded. Each has a lean or is waiting on George.
 | Coverage floor | None, global, or engine only | `packages/engine` only, 90% lines and branches (section 13) | Engine work | decided ([D-083](../../DECISIONS.md)) | - |
 | Console accessibility target | Basics (REQ-041), or WCAG 2.2 AA with an automated axe pass | WCAG 2.2 AA with `axe-core` (approved in section 15; 5.6, REQ-084) | Console work | built | - |
 | Load-test tooling | An undici script, or `autocannon` | undici script under `scripts/`, no new dependency (section 2) | Before v1.0 | built | - |
-| Backups and restore | None, `pg_dump` plus a restore drill, or point-in-time recovery | `pg_dump` and one drill before the demo; PITR not built (section 7) | Before the demo | built | - |
+| Backups and restore | None, `pg_dump` plus a restore drill, or point-in-time recovery | `pg_dump` behind `pnpm db:backup` and `pnpm db:restore` (REQ-205) and one drill before the demo; PITR not built (section 7) | Before the demo | built | - |
 | Queue admission control | None, or 503 `queue_full` over `MAX_READY_JOBS` | Designed and deferred; must never trip in the smoke test (13.1.4) | After v1.0 | deferred | - |
 | Idle poll backoff | Fixed 500 ms, or stretch to 2 s after empty polls | Deferred (13.1.4) | After v1.0 | deferred | - |
 | `jobs` fillfactor | Default, or 80 | Default. Heartbeats change the indexed `lease_expires_at`, so they aren't HOT updates and 80 wouldn't help; vacuum tuning deferred (13.1.5) | `packages/db` | built | - |
@@ -2203,7 +2208,7 @@ Considered and not taken: a runs-first lock order with the fence on `runs`, and 
 
 ## 18. Risks and known limitations
 
-This is the risk register. Owner is George for every row (solo project). Likelihood and impact are high, medium or low, judged now and revisited at each tag. Status: `open` (no mitigation in place yet, which is every row until code exists), `watching` (mitigation designed, the trigger hasn't fired), `accepted` (a known limitation we keep and document). The PLAYBOOK points here instead of keeping its own list.
+This is the risk register. Owner is George for every row (solo project). Likelihood and impact are high, medium or low, judged now and revisited at each tag. Status: `open` (no mitigation in place yet), `closed` (mitigated in code, kept for the record), `watching` (mitigation designed, the trigger hasn't fired), `accepted` (a known limitation we keep and document). The PLAYBOOK points here instead of keeping its own list.
 
 | Risk or limitation | Likelihood | Impact | Mitigation | Trigger to act | Status |
 |---|---|---|---|---|---|
@@ -2211,7 +2216,7 @@ This is the risk register. Owner is George for every row (solo project). Likelih
 | Kill -9 recovery waits for the lease | High | Low: up to one lease TTL (20 s) before a run resumes | Expected; graceful shutdown releases at once; drill notes say so | Recovery over 25 s in a drill (section 2) | accepted |
 | Mock world checks its key cache before execute and stores after | Low | Medium: two requests with the same key that arrive almost together (a stalled worker overlapping a reclaim) both execute | Backoff longer than typical mock latency, abort on timeout and lease loss, documented as a limitation of the provided mock, measured by the duplication check (section 10) | A non-replayed duplicate in the flaky-world drill | accepted |
 | Mock world key cache and ledger are in memory | Low | High: a mock-world restart between a landed call and its result checkpoint lets the re-send execute again, and the new ledger hides it | Drills use `mode: down`, never a process stop; RUNBOOK and DEMO say never restart it mid-drill; a result after a restart is void (9c, "Mock world state") | The mock world restarts during a drill | accepted |
-| Seed `localhost:9210` URLs inside containers | High | High: the drill fails in compose | Decide the networking option before compose gets api and worker (section 17) | api and worker added to compose | open |
+| Seed `localhost:9210` URLs inside containers | High | High: the drill fails in compose | Decide the networking option before compose gets api and worker (section 17) | Loopback forwarder in the worker container (section 13, deployment view); `gate:graded` runs the drills in compose on every PR (REQ-200) | closed by [D-016](../../DECISIONS.md), [D-175](../../DECISIONS.md) |
 | Mock LLM can't produce JSON | Certain | Medium: no offline AI happy path over HTTP | `FakeAiProvider` for those tests; real model for the demo | - | accepted |
 | No access to a real model on demo day | Medium | High: demo scenes 2 to 4 and 8 can't run live | Pre-recorded take plus the offline test output ([docs/DEMO.md](../DEMO.md)); a second provider configured as a spare | Real-model key not working at the M3 dry-run video | open |
 | AI step re-run after a crash | Medium | Low: tokens counted twice for that step | Documented; cost is small at demo scale | - | accepted |
@@ -2221,17 +2226,17 @@ This is the risk register. Owner is George for every row (solo project). Likelih
 | Approval reused across loop iterations | Low | High: a later sensitive node rides on an old approval | Most-recent-gate binding (9d), adversarial test with a looping gate. A loop that re-enters a sensitive node without passing any gate again still uses the latest gate's approval; the adversarial corpus includes that shape | - | watching |
 | Secrets inside definitions | Medium | High: leak through `GET /workflows/{id}` or traces | Redact on every read; test for each seed secret | A secret in any response or log | watching |
 | Personal data sent to a third-party model | Certain with `direct` or `prism` | Medium: payload text leaves the machine | Documented (section 7, Data governance; README known limitations); mock and fake stay local | Any real customer data in a payload | accepted |
-| A bug in the worker path churns a run through reclaims | Medium | Medium: about 200 s of lease churn and no clear error | Poison-run rule (9g) | `relay_runner_errors_total` above 0 | open |
+| A bug in the worker path churns a run through reclaims | Medium | Medium: about 200 s of lease churn and no clear error | Poison-run rule (9g) | Poison-run rule (9g, REQ-072): caught, released with backoff, ended by the reclaim cap with `jobs.last_error` | watching |
 | Connections run out with more workers | Low | Medium: claims and checkpoints wait on the pool, then time out | Pool budget in 13.1.5, `relay_db_pool_connections` gauge, `DATABASE_POOL_MAX` | Pool `waiting` above 0 for a minute | watching |
 | Docker stops the worker before an `ai` attempt finishes | Medium | Low: the attempt is lost and rerun; the lease waits out its TTL | Drain deadline and `stop_grace_period` (13.1.4); the crash path is safe either way | - | watching |
 | Single api process, polling console | Certain | Low: no push updates | Fine for the demo; SSE is Good To Have | - | accepted |
 | Schedule triggers not built | Certain | Low: NL-compiled schedule workflows publish but never fire | Documented; Good To Have | - | accepted |
 | No compensation after a failed run | Certain | Low: a sent email stays sent | Gate before `order_action`, idempotent receivers (13.1.4); in README known limitations | - | accepted |
-| Jaeger v1 image is out of support | Certain | Low: tracing is optional and local, but the image gets no security fixes | Jaeger v2 image proposal (section 13) | Approval of the compose baseline | open |
-| Compose ports open on every interface | Certain today | Medium: Postgres with password `relay` reachable from the local network | Bind to `127.0.0.1` (section 13) | Approval of the compose baseline | open |
-| Add-ons eat graded time | Medium | High: missed Must Haves | v1.0 gate first, D-011 cut order, flags and profiles | Gate date slips | watching |
-| Console work eats durability time | Medium | High | Console after the worker loop (PLAYBOOK milestones: console is M2, after M1); console polish is cut first (5.10) | Console work starting before the M1 kill -9 and two-worker drills are green | watching |
-| Dependencies not approved yet | High | High: scaffolding blocked | Section 15 is the full list for George to approve in one pass | Still unapproved when the M0 decisions are written and scaffolding is next | open |
+| Jaeger v1 image is out of support | Certain | Low: tracing is optional and local, but the image gets no security fixes | Jaeger v2 image proposal (section 13) | Jaeger v2 (`jaegertracing/jaeger:2.23.0`, pinned by digest) in compose (section 13) | closed |
+| Compose ports open on every interface | Certain today | Medium: Postgres with password `relay` reachable from the local network | Bind to `127.0.0.1` (section 13) | Every published port binds to `127.0.0.1` (section 13, D-173) | closed |
+| Add-ons eat graded time | Medium | High: missed Must Haves | v1.0 gate first, D-011 cut order, flags and profiles | The `v1.0-graded` tag came first; v2 keeps graded behaviour behind `RELAY_PROFILE=graded` and `gate:graded` (D-270, D-271) | closed |
+| Console work eats durability time | Medium | High | Console after the worker loop (PLAYBOOK milestones: console is M2, after M1); console polish is cut first (5.10) | M1 drills passed before console work; v1.0-graded is tagged | closed |
+| Dependencies not approved yet | High | High: scaffolding blocked | Section 15 is the full list for George to approve in one pass | Section 15 approved; v2 dependencies are listed in PLAN-v2 and pinned at each gate | closed |
 | TypeScript 5 vs 6 not settled | High | Medium: the install can't start | George settles it; then fix whichever doc is wrong (section 17) | First install | closed by [D-038](../../DECISIONS.md) |
 
 ### Deferred designs and their triggers
@@ -2242,9 +2247,9 @@ Everything designed in this doc but not built for v1.0. Each one has its design 
 |---|---|---|---|
 | API component diagram | Section 4 | Every api route is a straight layer slice | The api grows a background task or a second data source |
 | Error budget burn-rate alerting | Section 2 | No traffic to burn a budget | A hosted deploy with real users |
-| Retention purge `pnpm db:purge --older-than` | Section 7, 13.1.5 | Demo data belongs to nobody | A deploy holding payloads someone else submitted |
-| Backup and restore scripts | Section 7 | The commands work by hand; the one restore drill runs before the demo either way | `packages/db` lands |
-| SSRF address-range rules and allowlist | Section 11 | Authors are trusted while there's one token | A hosted deploy or a second author |
+| Retention purge `pnpm db:purge --older-than` | Section 7, 13.1.5 | Demo data belongs to nobody | Building in v2: REQ-267 (G5) |
+| Encrypted off-host backups | Section 7 | Local `db:backup` and `db:restore` are built (REQ-205); demo data needs no copy off the machine | Building in v2: REQ-272 (G5) |
+| SSRF address-range rules and allowlist | Section 11 | Authors are trusted while there's one token | Building in v2: REQ-268 (G2) |
 | Alert rules | Section 12 | Nobody is paged for a demo | A hosted environment someone relies on |
 | Prometheus and Grafana dashboards | Section 12 | `curl /metrics` and runbook SQL cover the demo | A hosted deploy, or a load test that needs graphs |
 | Ratio or tail trace sampling | Section 12 | A few runs at a time | Real traffic volume |
@@ -2260,8 +2265,8 @@ Everything designed in this doc but not built for v1.0. Each one has its design 
 | Webhook secret rotation | 13.1.7 | Depends on D-024; under A a published workflow can't be updated | A secret someone outside the project knows |
 | SBOM | 13.1.7 | Tags carry no artifacts | The first tagged release with images |
 | SLSA Build L2 provenance and signing | 13.1.7 | No registry, no image consumers | Images pushed for the demo deploy |
-| OpenSSF Scorecard | 13.1.7 | Needs a public repo | The repo goes public |
-| ASVS self-assessment | 13.1.7 | Done once, at the gate | The `v1.0-graded` gate |
+| OpenSSF Scorecard | 13.1.7 | Needs a public repo | The repo went public on 2026-11-29, so the trigger has fired; running it is a CI change for George |
+| ASVS self-assessment | 13.1.7 | Done once, at the gate | Done at the `v1.0-graded` gate (verification report section 8); Level 2 is REQ-276 (G5) |
 | Manual-trigger `Idempotency-Key` | 13.1.3, 13.1.8 | No client retries triggers | A client that retries manual triggers |
 | Optional price table for an estimated cost per step in the trace | This row; Prism-lite keeps its own table ([addons.md section 3](addons.md#3-prism-lite-gateway-req-120)) | Tokens are the core measure (REQ-014); cost accounting is Stretch | The Stretch cost item is picked up |
 
@@ -2276,7 +2281,7 @@ Production practices we skip on purpose, with what we do instead. Revisit one on
 | Burn-rate alerting, Alertmanager, paging | No production traffic, one owner | SLOs measured in drills; alert rules written, not deployed (sections 2, 12) | A hosted deploy others rely on |
 | On-call rotation | One person | The runbook, and a daily readiness check if hosted | A second maintainer |
 | Signed images, cosign, SLSA L3 | No registry, no consumers of images | SLSA L1 through CI builds; the L2 design is written (13.1.7) | Images pushed for the demo deploy |
-| Devcontainer | Testcontainers inside it needs Docker-in-Docker; one developer | `.node-version`, corepack, a `scripts/doctor.sh` that isn't built (PLAYBOOK section 14) | A second contributor on a different OS |
+| Devcontainer | Testcontainers inside it needs Docker-in-Docker; one developer | `.node-version` and corepack; a `scripts/doctor.sh` is designed, not built (PLAYBOOK section 14) | A second contributor on a different OS |
 | Conventional Commits and semantic-release | A hand-kept CHANGELOG reads better | Imperative subjects, Keep a Changelog | Frequent releases |
 | API URL versioning | Conflicts with the fixed contract | Additive-only compatibility rule (13.1.8) | A second client |
 | RFC 9457 problem details | Conflicts with the contract's error shape | Optional `error.details` (13.1.8) | Never while the pack contract holds |

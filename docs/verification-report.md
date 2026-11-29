@@ -368,7 +368,7 @@ The README's list at the gate:
 - Templated values that land in a URL are percent-encoded (D-059). A templated `order_action.order_id` always is, so `ord_1/../admin` stays one path segment, and a templated value of `.` or `..` fails the step. In an `http_request.url`, a value placed after the host is encoded, while a value that builds the scheme, userinfo, host or port, or that starts right where the host ends, is sent as is: template the whole base URL only from a source you trust. A literal `order_id` in the definition is sent as written.
 - `http_request` has no SSRF controls: a definition can call any host the worker can reach, private addresses included. Only the platform token can publish one.
 - `http_request` fails the step on any non-2xx, so a workflow can't branch on the status, and a resolved URL that isn't `http` or `https` fails with `invalid_url`.
-- The add-ons (support-triage injection corpus, NL workflow compiler, Prism-lite) aren't built yet; they come after the `v1.0-graded` gate (D-011).
+- The add-ons are built after the `v1.0-graded` tag and stay off by default: the support-triage corpus and `pnpm eval:triage` (sections 3 and 4, E-011), the NL compiler behind `NL_COMPILER_ENABLED` (E-010) and Prism-lite under `--profile addons`. The MCP server add-on is design only.
 
 ## 8. Security self-assessment (OWASP ASVS 5.0, Level 1)
 
