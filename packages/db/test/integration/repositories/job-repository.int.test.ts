@@ -161,7 +161,7 @@ describe('job repository', () => {
   it('REQ-209b: an unbounded delay would fail every checkpoint, which is why publish caps it', async () => {
     await insertQueuedRun(db.pool, { workflowId: wf });
     const lease = await claimLease();
-    // 1e20 seconds overflows Postgres' interval, so this transaction can never commit.
+    // 1e23 ms (1e20 seconds) overflows Postgres' interval, so this transaction can never commit.
     await expect(
       inTx(async (r) => {
         await r.jobs.fence(lease);
