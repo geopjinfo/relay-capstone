@@ -23,6 +23,7 @@
     "eval:nl": "node --conditions=@relay/source --import tsx examples/nl-eval/run.ts",
     "eval:triage": "node --conditions=@relay/source --import tsx examples/support-triage/run-eval.ts",
     "req:coverage": "node scripts/req-coverage.mjs",
+    "docs:check": "node scripts/docs-check.mjs",
     "coverage:engine": "vitest run --project engine:unit --coverage.enabled --coverage.provider=v8 --coverage.include='src/**/*.ts' --coverage.thresholds.lines=96 --coverage.thresholds.branches=92 --coverage.thresholds.statements=95 --coverage.thresholds.functions=98 --coverage.reporter=text-summary",
     "hygiene": "bash scripts/hygiene-check.sh",
     "verify:pack": "python3 pack/scripts/validate_pack.py",

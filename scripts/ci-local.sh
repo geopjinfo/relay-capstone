@@ -60,6 +60,10 @@ run "gate:graded --skip-suite" bash scripts/gate-graded.sh --skip-suite
 # The engine coverage floor (D-083, D-264); the include path is relative to the engine project root.
 if has_script "coverage:engine"; then run "coverage:engine" pnpm run --silent coverage:engine; fi
 run "hygiene-check --all" bash scripts/hygiene-check.sh --all
+# Traceability, CHANGELOG, internal links and README limitations (REQ-577). Called as node, not
+# `pnpm run`, because ci.yml doesn't run it (no new Actions step) and the parity test compares
+# the two lists of pnpm scripts.
+run "docs:check since $base" node scripts/docs-check.mjs --base "$base"
 run "verify:pack" pnpm run --silent verify:pack
 
 # The same script GitHub CI runs, so both gates check commits the same way.
