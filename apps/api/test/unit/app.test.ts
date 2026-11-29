@@ -32,6 +32,7 @@ const platform: RouteRegistrar = (app) => {
   app.get('/db', () => {
     throw new DatabaseFailureError('connection terminated');
   });
+  app.get('/item/:id', () => ({ ok: true }));
 };
 const publicRoutes: RouteRegistrar = (app) => {
   app.post('/open', { schema: { body: WebhookBody } }, (req) => ({ keys: Object.keys(req.body) }));
@@ -192,6 +193,22 @@ describe('api shell', () => {
     }
     const plain = await api.inject({ method: 'GET', url: '/nope?x=%2500' });
     expect(plain.statusCode).toBe(404);
+  });
+
+  it('REQ-024: a path parameter over the router limit is a 400 that does not echo it', async () => {
+    const api = build();
+    const id = `secret${'x'.repeat(120)}`;
+    const res = await api.inject({ method: 'GET', url: `/item/${id}`, headers: AUTH });
+    expect(res.statusCode).toBe(400);
+    expect(errorOf(res.body)).toEqual({
+      code: 'invalid_request',
+      message: 'A path parameter is too long',
+    });
+    expect(res.body).not.toContain('secret');
+    expect(res.headers['x-request-id']).toBeDefined();
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    const short = await api.inject({ method: 'GET', url: '/item/abc', headers: AUTH });
+    expect(short.statusCode).toBe(200);
   });
 
   it('REQ-071: a deeply nested body is walked without overflowing the stack', () => {

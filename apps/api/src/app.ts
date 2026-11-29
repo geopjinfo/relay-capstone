@@ -175,6 +175,11 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
         void send(reply, { code: 'invalid_request', message: 'Malformed URL' });
         return;
       }
+      // Over the router's 100-character limit: the caller sent it, so a 400, not a 500.
+      if (err.code === 'FST_ERR_MAX_PARAM_LENGTH') {
+        void send(reply, { code: 'invalid_request', message: 'A path parameter is too long' });
+        return;
+      }
       req.log.error({ err }, 'framework error');
       void send(reply, { code: 'internal_error', message: 'Internal error' });
     },

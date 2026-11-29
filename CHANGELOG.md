@@ -52,6 +52,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- A path parameter longer than the router's 100-character limit answered 500 `internal_error` on every route (D-286). It is now a 400 `invalid_request` ("A path parameter is too long") that doesn't echo the path, in both profiles.
 - `pnpm gate:graded` no longer hides a failed teardown or runs a drill on a stack a failed drill left behind (REQ-200). The pre-run `docker compose down -v` is a step that stops the gate when it fails, the final one prints compose's error and fails the gate, and after one live drill fails the rest are skipped.
 - `pnpm board:plan` reads every plan table (REQ-576, D-280): a column is found by its first word, so the G7g table's `Title (from)` header no longer leaves 19 titles blank, and an escaped pipe inside a cell (`key\|model` in REQ-530) stays text instead of shifting the columns.
 - The console's CSP bundle check now catches a runtime `createElement` of a style tag written with backticks, the form the minifier emits; before it matched only quotes (REQ-203a). React DOM's own style-resource path is allowed by context, and no console source may render a `<style>` element.
