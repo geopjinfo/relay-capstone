@@ -660,6 +660,11 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - A flag value other than `true` or `false` stops the start, naming the variable and never echoing the value.
 - `GET /ops/flags` behind the Bearer token returns `{profile, flags: [{name, value, source, graded, description}]}`; `/health` and `/ready` carry no profile or flag.
 
+### REQ-203a The CSP build check catches every quote style (v2 Must, G0)
+- The bundle check for a runtime `createElement('style')` matches double quotes, single quotes and backticks, the form the minifier emits.
+- React DOM's own occurrence, which builds `<style precedence>` resources, is allowed by its context (`data-precedence` just before it); any other occurrence fails with the surrounding text.
+- No console source renders a `<style>` element, so that React DOM path is never reached.
+
 ### REQ-209 Metric fixes (v2 Should, G0)
 - `relay_runs_ended_total` has one owner, the worker. The api counts the runs it ends itself as `relay_runs_cancelled_by_api_total{via}` (`cancel` for an unleased cancel, `reject` for a reject), and never exposes `relay_runs_ended_total` (D-275).
 - The worker exposes `relay_ai_schema_failures_total{attempt}` (+1 per model reply that fails `output_schema`, `attempt` 1 or 2), `relay_idempotent_replays_total{node_type}` (+1 per send answered from the receiver's idempotency cache) and `relay_lease_lost_total` (+1 per run whose lease was lost, once even when the heartbeat and a checkpoint both see it).
