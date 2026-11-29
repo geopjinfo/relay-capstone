@@ -40,6 +40,7 @@ describe('initial migration', () => {
       '0004_api_keys',
       '0005_db_roles',
       '0006_workspace_rls',
+      '0007_local_login',
     ]);
   });
 

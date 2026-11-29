@@ -52,6 +52,23 @@ export {
 } from './repositories/job-repository.js';
 export { createRepositories, type Repositories } from './repositories/repositories.js';
 export {
+  type ActiveSession,
+  createSessionRepository,
+  type NewSession,
+  type SessionMethod,
+  type SessionRecord,
+  type SessionRepository,
+} from './repositories/session-repository.js';
+export {
+  type CreateUserOutcome,
+  createUserRepository,
+  type LoginCandidate,
+  type NewLocalUser,
+  type OrgRole,
+  type UserRecord,
+  type UserRepository,
+} from './repositories/user-repository.js';
+export {
   DEFAULT_ORG_ID,
   DEFAULT_SCOPE,
   DEFAULT_WORKSPACE_ID,

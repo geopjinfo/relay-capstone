@@ -30,6 +30,9 @@ export const SUCCESS_STATUS = {
   listApiKeys: 200,
   getApiKey: 200,
   revokeApiKey: 200,
+  login: 200,
+  getSession: 200,
+  logout: 204,
 } as const;
 
 export function errorBody(failure: ServiceFailure): ErrorBody {

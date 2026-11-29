@@ -30,6 +30,7 @@ import { REQUEST_ID_HEADER, requestIdFor } from './observability/request-id.js';
 import { abortRequestSpan, endRequestSpan, startRequestSpan } from './observability/tracing.js';
 import { createPlatformAuth } from './routes/auth-prehandler.js';
 import type { ApiKeyVerifier } from './lib/api-key.js';
+import type { SessionVerifier } from './lib/session-token.js';
 import type { ServiceFailure } from './services/result.js';
 
 export type RelayFastify = FastifyInstance<
@@ -57,6 +58,8 @@ export interface ApiDeps {
   readonly consoleDir?: string;
   /** The API key store; required when `RELAY_API_KEYS` is on, ignored when it is off (REQ-212). */
   readonly apiKeys?: ApiKeyVerifier;
+  /** The session store; required when `RELAY_LOCAL_LOGIN` is on, ignored when it is off (REQ-211). */
+  readonly sessions?: SessionVerifier;
 }
 
 /** Fastify's default, set explicitly so the 413 rule is visible here (SAD 11, REQ-071). */
@@ -284,11 +287,16 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
   if (keysOn && deps.apiKeys === undefined) {
     throw new Error('RELAY_API_KEYS is on but the api was built without an API key store');
   }
+  const sessionsOn = flagOn(config.flags, 'RELAY_LOCAL_LOGIN');
+  if (sessionsOn && deps.sessions === undefined) {
+    throw new Error('RELAY_LOCAL_LOGIN is on but the api was built without a session store');
+  }
   const requireToken = createPlatformAuth({
     demoToken: flagOn(config.flags, 'RELAY_DEMO_TOKEN_DISABLED')
       ? null
       : config.auth.relayDemoToken,
     keys: keysOn ? (deps.apiKeys ?? null) : null,
+    sessions: sessionsOn ? (deps.sessions ?? null) : null,
   });
   void app.register((platform: RelayFastify, _opts, done) => {
     // onRequest runs before the body is read, so an unauthenticated caller costs no parsing.

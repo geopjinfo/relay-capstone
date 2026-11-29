@@ -75,8 +75,33 @@ describe('api config', () => {
         RELAY_PROFILE: 'graded',
         RELAY_DEMO_TOKEN: STRONG,
       }).auth,
-    ).toEqual({ relayDemoToken: STRONG });
+    ).toEqual({
+      relayDemoToken: STRONG,
+      sessionIdleSeconds: 1_800,
+      sessionAbsoluteSeconds: 43_200,
+    });
     expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: short }).nodeEnv).toBe('development');
+  });
+
+  it('REQ-211: session lifetimes have bounds, and the idle one may not outlast the absolute one', () => {
+    expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).auth).toMatchObject({
+      sessionIdleSeconds: 1_800,
+      sessionAbsoluteSeconds: 43_200,
+    });
+    expect(
+      errorFor({
+        ...BASE,
+        RELAY_DEMO_TOKEN: 'dev',
+        RELAY_SESSION_IDLE_MINUTES: '1440',
+        RELAY_SESSION_ABSOLUTE_HOURS: '12',
+      }).variables,
+    ).toEqual(['RELAY_SESSION_IDLE_MINUTES']);
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_SESSION_IDLE_MINUTES: '4' }).variables,
+    ).toEqual(['RELAY_SESSION_IDLE_MINUTES']);
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_SESSION_ABSOLUTE_HOURS: '721' }).variables,
+    ).toEqual(['RELAY_SESSION_ABSOLUTE_HOURS']);
   });
 
   it('REQ-070: every schema key has a line in .env.example', () => {

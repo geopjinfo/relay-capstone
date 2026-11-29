@@ -88,6 +88,10 @@ const app = buildApi(config, {
     metrics,
     flags: { profile: config.profile, flags: [...config.flags] },
     apiKeyEnv: apiKeyEnvFor(config.nodeEnv),
+    sessionLifetimes: {
+      idleSeconds: config.auth.sessionIdleSeconds,
+      absoluteSeconds: config.auth.sessionAbsoluteSeconds,
+    },
     ...compilerFor(config.compilerAi, catalog),
   }),
   metrics,

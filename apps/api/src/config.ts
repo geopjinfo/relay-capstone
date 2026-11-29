@@ -38,6 +38,9 @@ export const API_ENV_SCHEMA = z
     AI_TIMEOUT_MS: int().default(30_000),
     // A whole workflow is longer than a step's answer.
     AI_MAX_TOKENS: int().default(4_096),
+    // Session lifetimes for local login (REQ-211); ASVS L2's ceilings by default.
+    RELAY_SESSION_IDLE_MINUTES: int(5, 1_440).default(30),
+    RELAY_SESSION_ABSOLUTE_HOURS: int(1, 720).default(12),
     OTEL_ENABLED: bool.default(false),
     OTEL_EXPORTER_OTLP_ENDPOINT: z.url().default('http://localhost:4318'),
   })
@@ -59,6 +62,13 @@ export const API_ENV_SCHEMA = z
           });
         }
       }
+    }
+    if (env.RELAY_SESSION_IDLE_MINUTES > env.RELAY_SESSION_ABSOLUTE_HOURS * 60) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RELAY_SESSION_IDLE_MINUTES'],
+        message: 'must not be longer than RELAY_SESSION_ABSOLUTE_HOURS',
+      });
     }
     if (env.NODE_ENV === 'development') return;
     if (env.RELAY_DEMO_TOKEN === PLACEHOLDER_TOKEN) {
@@ -87,7 +97,11 @@ export interface ApiConfig {
   readonly database: DatabasePoolConfig;
   readonly http: { readonly host: string; readonly port: number; readonly drainMs: number };
   readonly metrics: { readonly host: string; readonly port: number };
-  readonly auth: { readonly relayDemoToken: string };
+  readonly auth: {
+    readonly relayDemoToken: string;
+    readonly sessionIdleSeconds: number;
+    readonly sessionAbsoluteSeconds: number;
+  };
   readonly nlCompilerEnabled: boolean;
   /** Set only when the compiler is on. */
   readonly compilerAi: {
@@ -152,7 +166,11 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
     },
     http: { host: e.RELAY_API_HOST, port: e.RELAY_API_PORT, drainMs: e.API_DRAIN_MS },
     metrics: { host: e.METRICS_HOST, port: e.API_METRICS_PORT },
-    auth: { relayDemoToken: e.RELAY_DEMO_TOKEN },
+    auth: {
+      relayDemoToken: e.RELAY_DEMO_TOKEN,
+      sessionIdleSeconds: e.RELAY_SESSION_IDLE_MINUTES * 60,
+      sessionAbsoluteSeconds: e.RELAY_SESSION_ABSOLUTE_HOURS * 3_600,
+    },
     nlCompilerEnabled: e.NL_COMPILER_ENABLED,
     compilerAi:
       e.NL_COMPILER_ENABLED && e.AI_MODEL !== undefined && e.AI_API_KEY !== undefined
@@ -166,6 +184,19 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
         : null,
     otel: { enabled: e.OTEL_ENABLED, endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT },
   });
+}
+
+/** The operator's user tool reads only the database URL, which must be the owner's (REQ-211). */
+export function loadUserToolDatabaseUrl(env: Readonly<Record<string, string | undefined>>): string {
+  const parsed = API_ENV_SCHEMA.shape.DATABASE_URL.safeParse(env['DATABASE_URL']);
+  if (!parsed.success)
+    throw new ConfigError(['DATABASE_URL'], 'DATABASE_URL: must be a postgres: URL');
+  return parsed.data;
+}
+
+/** The user tool's env, read here so the lint rule keeps one place that reads it. */
+export function userToolDatabaseUrlFromProcess(): string {
+  return loadUserToolDatabaseUrl(process.env);
 }
 
 /** The process's env, read here only, so the lint rule has one place to allow. */

@@ -8,6 +8,8 @@ import {
   pingDatabase,
   toRunPageKey,
   type Database,
+  createSessionRepository,
+  createUserRepository,
 } from '@relay/db';
 import { flagOn, resolveProfile, type ApiKeyEnv, type FlagsResponse } from '@relay/contract';
 import { DatabaseFailureError, type Catalog } from '@relay/engine';
@@ -32,6 +34,15 @@ import { createApiKeyAuth } from './services/api-key-auth-service.js';
 import { createApiKeyService } from './services/api-key-service.js';
 import { createApiKeyController } from './controllers/api-key-controller.js';
 import { apiKeyRoutes } from './routes/api-key-routes.js';
+import { createAuthController } from './controllers/auth-controller.js';
+import { createArgon2Hasher, type PasswordHasher } from './lib/password.js';
+import { authRoutes } from './routes/auth-routes.js';
+import {
+  createLoginService,
+  DEFAULT_SESSION_LIFETIMES,
+  type SessionLifetimes,
+} from './services/login-service.js';
+import { createSessionAuth } from './services/session-auth-service.js';
 import { createApprovalService } from './services/approval-service.js';
 import { createCancelService } from './services/cancel-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
@@ -63,6 +74,10 @@ export interface Wiring {
   readonly flags?: FlagsResponse;
   /** Which keys this api accepts, `live` or `test` (REQ-212); `test` when absent. */
   readonly apiKeyEnv?: ApiKeyEnv;
+  /** Session idle and absolute lifetimes (REQ-211); the config's defaults when absent. */
+  readonly sessionLifetimes?: SessionLifetimes;
+  /** argon2id by default; tests may pass a cheaper one. */
+  readonly passwords?: PasswordHasher;
 }
 
 function gradedDefaults(): FlagsResponse {
@@ -139,10 +154,53 @@ export function wireApi(w: Wiring): ApiDeps {
     servedWorkspaceId: DEFAULT_SCOPE.workspaceId,
     logger: w.logger,
   });
+  // Local login (REQ-211): users and sessions carry no workspace_id, so these reads need no
+  // workspace RLS; the unit of work still sets it, like every api transaction.
+  const loginOn = flagOn(flags.flags, 'RELAY_LOCAL_LOGIN');
+  const lifetimes = w.sessionLifetimes ?? DEFAULT_SESSION_LIFETIMES;
+  const sessionStore = createSessionRepository(w.db);
+  const sessions = createSessionAuth({
+    sessions: {
+      findActive: async (hash, idle) => {
+        try {
+          return await sessionStore.findActive(hash, idle);
+        } catch (err) {
+          if (isDatabaseFailure(err)) {
+            throw new DatabaseFailureError('session lookup failed', { cause: err });
+          }
+          throw err;
+        }
+      },
+      touch: (id, secs) => sessionStore.touch(id, secs),
+    },
+    idleSeconds: lifetimes.idleSeconds,
+    logger: w.logger,
+  });
+  const loginRoutes = loginOn
+    ? [
+        authRoutes(
+          createAuthController(
+            createLoginService({
+              uow: createUnitOfWork(
+                w.db,
+                (ex) => ({
+                  users: createUserRepository(ex),
+                  sessions: createSessionRepository(ex),
+                }),
+                hooks,
+              ),
+              hasher: w.passwords ?? createArgon2Hasher(),
+              lifetimes,
+            }),
+          ),
+        ),
+      ]
+    : [];
   return {
     logger: w.logger,
     apiKeys,
-    publicRoutes: [opsRoutes(ops), webhookRoutes(triggers)],
+    sessions,
+    publicRoutes: [opsRoutes(ops), webhookRoutes(triggers), ...loginRoutes],
     platformRoutes: [
       opsFlagsRoutes(ops),
       compileRoutes(

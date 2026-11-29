@@ -84,6 +84,7 @@ describe('ops routes', () => {
       'RELAY_EXT_CATALOG',
       'RELAY_API_KEYS',
       'RELAY_DEMO_TOKEN_DISABLED',
+      'RELAY_LOCAL_LOGIN',
     ]);
   });
 
