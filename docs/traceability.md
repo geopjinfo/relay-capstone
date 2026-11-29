@@ -38,7 +38,7 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 
 ## 2. Coverage summary
 
-130 ids. 53 of 53 Must Haves have a test that names them, which matches `pnpm req:coverage`. `done` means a test file names the id; `manual` means it's proved by a drill or a check in the Demo/verification column; `not built` is a G, S or add-on id with no code yet.
+126 ids. 53 of 53 Must Haves have a test that names them, which matches `pnpm req:coverage`. `done` means a test file names the id; `manual` means it's proved by a drill or a check in the Demo/verification column; `not built` is a G, S or add-on id with no code yet.
 
 | Area | M | G | S | A | Total | done | manual | not built |
 |---|---|---|---|---|---|---|---|---|
@@ -189,6 +189,9 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 | REQ-200 | The graded gate is one command | v2 Must | Tooling | v2 G0, D-270 | PLAYBOOK §1 | scripts/gate-graded.sh, scripts/gate-drills.mjs, scripts/ci-local.sh | unit, drill | test/unit/tooling/ci-parity.test.ts | `pnpm gate:graded` live drills | done |
 | REQ-201 | Profile switch and typed flag registry | v2 Must | Platform | v2 G0, D-271 | SAD 13 | packages/contract flags; apps/api config, routes/ops-routes; apps/worker config | unit | packages/contract/test/unit/flags.test.ts, apps/api/test/unit/routes/ops-routes.test.ts, apps/api/test/unit/config.test.ts, apps/worker/test/unit/config.test.ts | none | done |
 | REQ-203a | The CSP build check catches every quote style | v2 Must | Console | v2 G0, REQ-083 | SAD 5.9 | apps/console build | unit | apps/console/test/unit/build.test.ts | none | done |
+| REQ-202 | Unenforced limits are not silent | v2 Must | Definitions | v2 G0, D-272 | SAD 6 validate | packages/engine validate | unit | packages/engine/test/unit/validate/validate-definition.test.ts | none | done |
+| REQ-204 | The graded test-id set is pinned | v2 Must | Tooling | v2 G0, D-273 | PLAYBOOK §1 | scripts/graded-ids.mjs, test/graded-test-ids.txt, vitest.config.ts | unit | test/unit/tooling/graded-ids.test.ts | none | done |
+| REQ-209b | `delay.seconds` has an upper bound | v2 Must | Execution | v2 G0, D-274 | SAD 6 validate, 9f | packages/engine validate, executors/delay | unit, int | packages/engine/test/unit/validate/validate-definition.test.ts, packages/engine/test/unit/executors/condition-delay.test.ts, packages/db/test/integration/repositories/job-repository.int.test.ts | none | done |
 | REQ-209 | Metric fixes: one owner for runs ended, metrics the alerts name | v2 Should | Observability | v2 G0, D-275 | SAD 12 | apps/worker observability/metrics, runner/poll-loop, services/step-service; apps/api observability/metrics; packages/db approval-repository | unit, int | apps/worker/test/unit/observability/metrics.test.ts, apps/worker/test/unit/runner/poll-loop.test.ts, apps/worker/test/integration/metrics.int.test.ts, apps/api/test/unit/observability/metrics.test.ts, apps/api/test/integration/routes/run-end-metrics.int.test.ts, packages/db/test/integration/repositories/approval-repository.int.test.ts | none | done |
 
 ## 4. Reverse map: what gets graded or checked, and which REQs it proves

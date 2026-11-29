@@ -1,3 +1,4 @@
+import { MAX_DELAY_SECONDS } from '../executors/delay.js';
 import type { Catalog, NodeSpec, ParamSpec } from '../catalog/catalog.js';
 import { isNodeType, isTriggerType } from '../catalog/catalog.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
@@ -22,7 +23,8 @@ export type PublishErrorCode =
   | 'dangling_reference'
   | 'invalid_template';
 
-export type PublishWarningCode = 'approval_path_missing' | 'approval_already_used';
+export type PublishWarningCode =
+  'approval_path_missing' | 'approval_already_used' | 'limit_not_enforced' | 'ai_token_budget_zero';
 
 export interface PublishIssue<C extends string> {
   readonly code: C;
@@ -159,6 +161,16 @@ function checkParams(node: NodeDef, spec: NodeSpec, base: string, issues: IssueL
       // Every number in the catalog is a count or an amount: seconds, amount_usd.
       issues.error('invalid_param_type', path, `param "${p.name}" must not be negative`);
       continue;
+    }
+    if (spec.type === 'delay' && p.name === 'seconds' && typeof value === 'number') {
+      if (value > MAX_DELAY_SECONDS) {
+        issues.error(
+          'invalid_param_type',
+          path,
+          `param "seconds" must be at most ${String(MAX_DELAY_SECONDS)} (30 days)`,
+        );
+        continue;
+      }
     }
     if (p.enum !== null && (typeof value !== 'string' || !p.enum.includes(value))) {
       issues.error(
@@ -318,6 +330,37 @@ function checkApprovalPaths(
   }
 }
 
+// timeout_seconds and max_ai_tokens are accepted (the pack's seeds set them) but nothing enforces
+// them yet, so publish says so instead of letting a reader assume a bound (REQ-202, D-272).
+function checkLimits(def: WorkflowDefinition, issues: IssueList): void {
+  const { timeout_seconds: timeout, max_ai_tokens: tokens } = def.limits;
+  if (timeout !== undefined) {
+    issues.warn(
+      'limit_not_enforced',
+      'limits.timeout_seconds',
+      'timeout_seconds is recorded but not enforced: a run is not stopped when it passes it',
+    );
+  }
+  if (tokens === undefined) return;
+  issues.warn(
+    'limit_not_enforced',
+    'limits.max_ai_tokens',
+    'max_ai_tokens is recorded but not enforced: AI steps are not stopped when the run passes it',
+  );
+  // 0 means the workflow is meant to spend no AI tokens (D-272), so an AI node contradicts it.
+  if (tokens === 0) {
+    def.nodes.forEach((node, index) => {
+      if (node.type === 'ai') {
+        issues.warn(
+          'ai_token_budget_zero',
+          `nodes.${String(index)}`,
+          `AI node "${node.id}" is in a workflow whose max_ai_tokens is 0; once limits are enforced it fails`,
+        );
+      }
+    });
+  }
+}
+
 /**
  * Structural publish validation (D-005): every problem with its own code, in definition order.
  * Cycles are allowed. A sensitive node with no approval on some path is a warning, not an error.
@@ -366,6 +409,7 @@ export function validateDefinition(def: WorkflowDefinition, catalog: Catalog): V
   });
 
   checkApprovalPaths(def, catalog, byId, issues);
+  checkLimits(def, issues);
 
   const warnings = Object.freeze(issues.warnings);
   const [first, ...rest] = issues.errors;

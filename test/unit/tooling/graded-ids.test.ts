@@ -1,0 +1,30 @@
+import { globSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { ADDON_TESTS, PLANNED_ADDON_TESTS } from '../../../vitest.config.js';
+import { currentGradedIds, pinnedIds } from '../../../scripts/graded-ids.mjs';
+
+const root = fileURLToPath(new URL('../../..', import.meta.url));
+
+describe('pinned graded test ids', () => {
+  it('REQ-204: every pinned graded test id is still collected by pnpm test:graded', () => {
+    const pinned = pinnedIds(root);
+    // The pin is never empty, or this test would pass by deleting the file.
+    expect(pinned.length).toBeGreaterThan(800);
+    const current = new Set(currentGradedIds(root));
+    expect(pinned.filter((id) => !current.has(id))).toEqual([]);
+  }, 120_000);
+
+  it('REQ-204: every ADDON_TESTS exclusion matches a file, unless it is listed as planned', () => {
+    for (const glob of PLANNED_ADDON_TESTS) expect(ADDON_TESTS).toContain(glob);
+    const unmatched = ADDON_TESTS.filter(
+      (glob) => !PLANNED_ADDON_TESTS.includes(glob) && globSync(glob, { cwd: root }).length === 0,
+    );
+    expect(unmatched).toEqual([]);
+  });
+
+  it('REQ-204: a planned exclusion that now matches files has to leave the planned list', () => {
+    const built = PLANNED_ADDON_TESTS.filter((glob) => globSync(glob, { cwd: root }).length > 0);
+    expect(built).toEqual([]);
+  });
+});

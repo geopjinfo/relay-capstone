@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { runCondition } from '../../../src/executors/condition.js';
-import { resumeDelay, runDelay } from '../../../src/executors/delay.js';
+import { MAX_DELAY_SECONDS, resumeDelay, runDelay } from '../../../src/executors/delay.js';
 import { plannedNode } from '../../support/plan.js';
 
 function cond(
@@ -91,5 +91,21 @@ describe('delay', () => {
       kind: 'wait_until',
       delayMs: 250,
     });
+  });
+
+  it('REQ-209b: a delay above 30 days, negative or not a number fails the step instead of parking it', () => {
+    expect(
+      runDelay(plannedNode({ type: 'delay', params: { seconds: MAX_DELAY_SECONDS } })),
+    ).toEqual({
+      kind: 'wait_until',
+      delayMs: MAX_DELAY_SECONDS * 1000,
+    });
+    for (const seconds of [MAX_DELAY_SECONDS + 1, 1e20, -1, Number.NaN, Infinity]) {
+      expect(runDelay(plannedNode({ type: 'delay', params: { seconds } }))).toMatchObject({
+        kind: 'failed',
+        class: 'permanent',
+        error: { code: 'invalid_request' },
+      });
+    }
   });
 });

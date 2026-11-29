@@ -59,7 +59,7 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   invalid_node_type: 'Publish: node type not in the catalog',
   missing_required_param: 'Publish: a required catalog param is missing',
   unknown_param: 'Publish: a param the catalog does not list',
-  invalid_param_type: 'Publish: a param has the wrong type',
+  invalid_param_type: 'Publish: a param has the wrong type or is out of range',
   invalid_enum_value: 'Publish: a param is outside its enum',
   invalid_output_schema: 'Publish: output_schema does not compile',
   invalid_edge: 'Publish: an edge key the node type does not take',

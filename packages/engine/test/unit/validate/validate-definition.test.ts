@@ -1,3 +1,4 @@
+import { MAX_DELAY_SECONDS } from '../../../src/executors/delay.js';
 import { describe, expect, it } from 'vitest';
 import { loadCatalog } from '../../../src/catalog/load-catalog.js';
 import { parseDefinition, type WorkflowDefinition } from '../../../src/definition/definition.js';
@@ -38,7 +39,52 @@ const notify = { channel: 'chat', to: '#x', message: 'hi' };
 describe('validateDefinition', () => {
   it('REQ-003: accepts every seed with no errors and no warnings', () => {
     for (const seed of loadSeedWorkflows(readPackJson('seed_workflows.json'))) {
-      expect(validateDefinition(seed, catalog), seed.id).toEqual({ ok: true, warnings: [] });
+      const res = validateDefinition(seed, catalog);
+      expect(res.ok, seed.id).toBe(true);
+      // Every seed sets the two unenforced limits; that notice is the only warning (REQ-202).
+      expect(
+        res.warnings.filter((w) => w.code !== 'limit_not_enforced'),
+        seed.id,
+      ).toEqual([]);
+    }
+  });
+
+  it('REQ-202: publish warns that timeout_seconds and max_ai_tokens are not enforced', () => {
+    for (const seed of loadSeedWorkflows(readPackJson('seed_workflows.json'))) {
+      expect(validateDefinition(seed, catalog).warnings, seed.id).toEqual([
+        expect.objectContaining({ code: 'limit_not_enforced', path: 'limits.timeout_seconds' }),
+        expect.objectContaining({ code: 'limit_not_enforced', path: 'limits.max_ai_tokens' }),
+      ]);
+    }
+    const bare = definition({ limits: { max_steps: 5 } });
+    expect(validateDefinition(bare, catalog).warnings).toEqual([]);
+    // Each limit warns on its own path only.
+    const onlyTimeout = definition({ limits: { max_steps: 5, timeout_seconds: 60 } });
+    expect(validateDefinition(onlyTimeout, catalog).warnings.map((w) => w.path)).toEqual([
+      'limits.timeout_seconds',
+    ]);
+    const onlyTokens = definition({ limits: { max_steps: 5, max_ai_tokens: 100 } });
+    expect(validateDefinition(onlyTokens, catalog).warnings.map((w) => w.path)).toEqual([
+      'limits.max_ai_tokens',
+    ]);
+  });
+
+  it('REQ-202, D-272: max_ai_tokens 0 with an AI node warns at that node; 0 without one does not', () => {
+    const seeds = loadSeedWorkflows(readPackJson('seed_workflows.json'));
+    const triage = seeds.find((s) => s.id === 'wf_support_triage');
+    if (triage === undefined) throw new Error('wf_support_triage missing');
+    const zero = { ...triage, limits: { ...triage.limits, max_ai_tokens: 0 } };
+    const aiIndex = zero.nodes.findIndex((n) => n.type === 'ai');
+    const res = validateDefinition(zero, catalog);
+    expect(res.ok).toBe(true);
+    expect(res.warnings).toContainEqual(
+      expect.objectContaining({ code: 'ai_token_budget_zero', path: `nodes.${String(aiIndex)}` }),
+    );
+    // The three seeds with max_ai_tokens 0 have no AI node, so they get no such warning.
+    for (const seed of seeds.filter((s) => s.limits.max_ai_tokens === 0)) {
+      expect(validateDefinition(seed, catalog).warnings.map((w) => w.code)).not.toContain(
+        'ai_token_budget_zero',
+      );
     }
   });
 
@@ -498,5 +544,24 @@ describe('validateDefinition', () => {
     expect(loopPastGate.warnings.map((w) => [w.code, w.path])).toEqual([
       ['approval_already_used', 'nodes.1'],
     ]);
+  });
+
+  it('REQ-209b: publish accepts a delay of exactly 30 days and rejects one second more', () => {
+    const delay = (seconds: number) =>
+      definition({
+        nodes: [{ id: 'n1', type: 'delay', params: { seconds }, next: null }],
+      });
+    expect(validateDefinition(delay(MAX_DELAY_SECONDS), catalog).ok).toBe(true);
+    const res = validateDefinition(delay(MAX_DELAY_SECONDS + 1), catalog);
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.errors).toEqual([
+        {
+          code: 'invalid_param_type',
+          path: 'nodes.0.params.seconds',
+          message: `param "seconds" must be at most ${String(MAX_DELAY_SECONDS)} (30 days)`,
+        },
+      ]);
+    }
   });
 });

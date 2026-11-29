@@ -651,7 +651,8 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - `pnpm gate:graded` runs `pnpm test:graded`, builds the api and worker images, starts core compose on a fresh volume, runs the pack's `smoke_test.py` and `duplication_check.py`, then two live drills against the stack, and stops it with its volume dropped.
 - Live drill one: the worker container is killed with SIGKILL while `wf_slow_fulfillment` waits in `pack_delay`, then started again; the run succeeds, `resume_at` is unchanged and the duplication check reports 3 executed and exits 0.
 - Live drill two: two worker containers finish 20 runs (3 fulfilment, 17 auto-approved expense), every run succeeds, both containers claim runs, no run has a `step_seq` gap, and the duplication check reports 26 executed and exits 0.
-- The output ends with one pass or fail line per step and the duplication numbers, and the command exits non-zero on any failure. After a failed step the later ones are skipped, not run against a half-started stack.
+- The output ends with one pass or fail line per step and the duplication numbers, and the command exits non-zero on any failure. After a failed step the later ones are skipped, not run against a half-started stack, and the same holds between the live drills.
+- The pre-run `docker compose down -v` is a step: if it fails, nothing runs on the stale volume. The final teardown always runs, prints compose's error if it fails, and a failed teardown fails the gate even when every step passed.
 - `pnpm ci:local` runs it on every PR after the full suite, with `--skip-suite` since the full suite is a superset of `test:graded`.
 
 ### REQ-201 Profile switch and typed flag registry (v2 Must, G0)
@@ -664,6 +665,21 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - The bundle check for a runtime `createElement('style')` matches double quotes, single quotes and backticks, the form the minifier emits.
 - React DOM's own occurrence, which builds `<style precedence>` resources, is allowed by its context (`data-precedence` just before it); any other occurrence fails with the surrounding text.
 - No console source renders a `<style>` element, so that React DOM path is never reached.
+
+### REQ-202 Unenforced limits are not silent (v2 Must, G0)
+- Publishing a definition that sets `limits.timeout_seconds` gets the warning `limit_not_enforced` at `limits.timeout_seconds`; one that sets `limits.max_ai_tokens` gets it at `limits.max_ai_tokens`. The workflow still publishes.
+- `max_ai_tokens: 0` means the workflow is meant to spend no AI tokens (D-272). An `ai` node in such a workflow gets the warning `ai_token_budget_zero` at that node's path; the three seeds that use 0 have no AI node and get none.
+- Every seed still publishes with no errors, and no warning other than `limit_not_enforced`.
+
+### REQ-204 The graded test-id set is pinned (v2 Must, G0)
+- `test/graded-test-ids.txt` lists every test `pnpm test:graded` collects, as `<file> > <full name>`, read with `vitest list` (D-273). A unit test fails, naming each id, if any pinned id is no longer collected, so a v1 test can't be renamed, moved or dropped by accident.
+- `node scripts/graded-ids.mjs --write` only adds ids. Removing one is a hand edit to the file, visible in review with a D-entry.
+- Every `ADDON_TESTS` exclusion glob matches at least one file, or is on `PLANNED_ADDON_TESTS`; a planned glob that starts matching files has to leave the planned list.
+
+### REQ-209b `delay.seconds` has an upper bound (v2 Must, G0, GR)
+- Publish rejects a delay node whose `seconds` is above 2,592,000 (30 days) with `invalid_param_type` at `nodes.<i>.params.seconds`; exactly 30 days publishes.
+- The delay executor fails the step (permanent, `invalid_request`) for a value above the bound, negative or not finite, so a run snapshot taken before the bound can't park with a time Postgres can't store.
+- The longest allowed delay is a valid `run_at` on the database clock; a far larger one is refused by Postgres (`interval out of range`), the failure the bound prevents.
 
 ### REQ-209 Metric fixes (v2 Should, G0)
 - `relay_runs_ended_total` has one owner, the worker. The api counts the runs it ends itself as `relay_runs_cancelled_by_api_total{via}` (`cancel` for an unleased cancel, `reject` for a reject), and never exposes `relay_runs_ended_total` (D-275).
