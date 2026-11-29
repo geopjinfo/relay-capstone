@@ -10,6 +10,8 @@ cd "$(git rev-parse --show-toplevel)"
 if [[ -z ${RELAY_DEMO_TOKEN:-} && -f .env ]]; then set -a; . ./.env; set +a; fi
 : "${RELAY_DEMO_TOKEN:?set RELAY_DEMO_TOKEN (openssl rand -base64 32)}"
 export RELAY_DEMO_TOKEN
+# The pack's checks are graded checks, so the stack runs the graded profile (REQ-201).
+export RELAY_PROFILE=graded
 down=0; build=--build
 for arg in "$@"; do
   case $arg in

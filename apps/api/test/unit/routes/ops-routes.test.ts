@@ -1,9 +1,10 @@
 import { pino } from 'pino';
+import { FlagsResponse } from '@relay/contract';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApi, type RelayFastify } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { createOpsController } from '../../../src/controllers/ops-controller.js';
-import { opsRoutes } from '../../../src/routes/ops-routes.js';
+import { opsFlagsRoutes, opsRoutes } from '../../../src/routes/ops-routes.js';
 import {
   createReadinessService,
   type DrainState,
@@ -27,10 +28,11 @@ function build(state: DrainState, up: boolean): RelayFastify {
       Promise.resolve(up ? { ok: true } : { ok: false, reason: 'error', cause: new Error('down') }),
     timeoutMs: 1_000,
   });
+  const ops = createOpsController(readiness, { profile: config.profile, flags: [...config.flags] });
   app = buildApi(config, {
     logger: pino({ level: 'silent' }),
-    platformRoutes: [],
-    publicRoutes: [opsRoutes(createOpsController(readiness))],
+    platformRoutes: [opsFlagsRoutes(ops)],
+    publicRoutes: [opsRoutes(ops)],
   });
   return app;
 }
@@ -62,5 +64,28 @@ describe('ops routes', () => {
     expect(ready.statusCode).toBe(503);
     expect(JSON.parse(ready.body)).toMatchObject({ error: { code: 'draining' } });
     expect((await api.inject({ method: 'GET', url: '/health' })).statusCode).toBe(200);
+  });
+
+  it('REQ-201: /ops/flags needs the Bearer token and lists the profile and every flag with its source', async () => {
+    const api = build({ draining: false }, true);
+    const anon = await api.inject({ method: 'GET', url: '/ops/flags' });
+    expect(anon.statusCode).toBe(401);
+    const res = await api.inject({
+      method: 'GET',
+      url: '/ops/flags',
+      headers: { authorization: `Bearer ${'t'.repeat(43)}` },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = FlagsResponse.parse(JSON.parse(res.body));
+    expect(body.profile).toBe('graded');
+    expect(body.flags.map((f) => f.name)).toEqual(['NL_COMPILER_ENABLED', 'OTEL_ENABLED']);
+  });
+
+  it('REQ-201: /health and /ready never carry the profile or a flag', async () => {
+    const api = build({ draining: false }, true);
+    for (const url of ['/health', '/ready']) {
+      const res = await api.inject({ method: 'GET', url });
+      expect(res.body).not.toMatch(/profile|graded|_ENABLED|flags/i);
+    }
   });
 });

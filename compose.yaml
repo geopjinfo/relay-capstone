@@ -101,6 +101,8 @@ services:
     image: relay-api:local
     environment:
       DATABASE_URL: postgres://relay:relay@postgres:5432/relay
+      # The images set NODE_ENV=production, which needs an explicit profile (REQ-201, D-271).
+      RELAY_PROFILE: ${RELAY_PROFILE:-graded}
       RELAY_API_HOST: 0.0.0.0
       RELAY_API_PORT: "8080"
       # The image runs production, which refuses a weak token (REQ-079).
@@ -133,6 +135,7 @@ services:
     <<: [*app, *worker-image]
     environment:
       DATABASE_URL: postgres://relay:relay@postgres:5432/relay
+      RELAY_PROFILE: ${RELAY_PROFILE:-graded}
       MOCK_WORLD_URL: http://mock-world:9210
       WORKER_LOOPBACK_TARGET: mock-world:9210
       AI_PROVIDER: mock
