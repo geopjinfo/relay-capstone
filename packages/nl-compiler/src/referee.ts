@@ -289,9 +289,11 @@ function judgeWorkflow(
       issues.push({ code: `publish:${e.code}`, path: e.path, message: e.message });
     }
   }
-  // approval_path_missing, publish's only warning: a warning for people, a hard error for
-  // compiler output (REQ-101).
+  // An approval warning is a warning for people and a hard error for compiler output (REQ-101).
+  // The limit notices (REQ-202) say what the engine doesn't enforce yet; no repair can fix them,
+  // so they don't reject a candidate.
   for (const w of result.warnings) {
+    if (w.code === 'limit_not_enforced' || w.code === 'ai_token_budget_zero') continue;
     issues.push({
       code: 'approval_required',
       path: w.path,

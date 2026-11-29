@@ -660,6 +660,16 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - A flag value other than `true` or `false` stops the start, naming the variable and never echoing the value.
 - `GET /ops/flags` behind the Bearer token returns `{profile, flags: [{name, value, source, graded, description}]}`; `/health` and `/ready` carry no profile or flag.
 
+### REQ-203a The CSP build check catches every quote style (v2 Must, G0)
+- The bundle check for a runtime `createElement('style')` matches double quotes, single quotes and backticks, the form the minifier emits.
+- React DOM's own occurrence, which builds `<style precedence>` resources, is allowed by its context (`data-precedence` just before it); any other occurrence fails with the surrounding text.
+- No console source renders a `<style>` element, so that React DOM path is never reached.
+
+### REQ-202 Unenforced limits are not silent (v2 Must, G0)
+- Publishing a definition that sets `limits.timeout_seconds` gets the warning `limit_not_enforced` at `limits.timeout_seconds`; one that sets `limits.max_ai_tokens` gets it at `limits.max_ai_tokens`. The workflow still publishes.
+- `max_ai_tokens: 0` means the workflow is meant to spend no AI tokens (D-272). An `ai` node in such a workflow gets the warning `ai_token_budget_zero` at that node's path; the three seeds that use 0 have no AI node and get none.
+- Every seed still publishes with no errors, and no warning other than `limit_not_enforced`.
+
 ### REQ-204 The graded test-id set is pinned (v2 Must, G0)
 - `test/graded-test-ids.txt` lists every test `pnpm test:graded` collects, as `<file> > <full name>`, read with `vitest list` (D-273). A unit test fails, naming each id, if any pinned id is no longer collected, so a v1 test can't be renamed, moved or dropped by accident.
 - `node scripts/graded-ids.mjs --write` only adds ids. Removing one is a hand edit to the file, visible in review with a D-entry.
