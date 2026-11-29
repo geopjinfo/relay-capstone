@@ -1,0 +1,177 @@
+import type pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { insertQueuedRun, insertWorkflow } from '../../../../../test/harness/builders.js';
+import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
+
+let db: TestDatabase;
+
+beforeAll(async () => {
+  db = await createTestDatabase();
+});
+afterAll(async () => {
+  await db.drop();
+});
+
+const ROLES = ['relay_api', 'relay_worker', 'relay_purge'] as const;
+type Role = (typeof ROLES)[number];
+
+/** Runs `fn` as `role` in a transaction that is always rolled back. */
+async function as(role: Role, fn: (client: pg.PoolClient) => Promise<unknown>): Promise<void> {
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`SET LOCAL ROLE ${role}`);
+    await fn(client);
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+}
+
+async function denied(role: Role, sql: string, params: unknown[] = []): Promise<string> {
+  try {
+    await as(role, (c) => c.query(sql, params));
+  } catch (err) {
+    expect(err).toMatchObject({ code: '42501' });
+    return err instanceof Error ? err.message : '';
+  }
+  throw new Error(`${role} was allowed: ${sql}`);
+}
+
+async function allowed(role: Role, sql: string, params: unknown[] = []): Promise<void> {
+  await as(role, (c) => c.query(sql, params));
+}
+
+async function gateStep(): Promise<string> {
+  const wf = await insertWorkflow(db.pool);
+  const runId = await insertQueuedRun(db.pool, { workflowId: wf });
+  await db.pool.query(
+    `INSERT INTO steps (run_id, step_seq, node_id, node_type, status)
+     VALUES ($1, 1, 'gate', 'approval', 'waiting')`,
+    [runId],
+  );
+  return runId;
+}
+
+const INSERT_APPROVAL = `INSERT INTO approvals (id, run_id, node_id, step_seq, message, status, decided_by, decided_at)
+  VALUES ($1, $2, 'gate', 1, 'm', $3, $4, $5) RETURNING id`;
+
+// Every table the runtime roles may touch, and exactly how. A new table fails this until its
+// migration grants what it needs, so nothing is reachable by accident.
+const EXPECTED: Record<Role, Record<string, string[]>> = {
+  relay_api: {
+    api_keys: ['INSERT', 'SELECT', 'UPDATE'],
+    approvals: ['SELECT', 'UPDATE'],
+    jobs: ['INSERT', 'SELECT', 'UPDATE'],
+    org_memberships: ['SELECT'],
+    organizations: ['SELECT'],
+    projects: ['SELECT'],
+    runs: ['INSERT', 'SELECT', 'UPDATE'],
+    steps: ['SELECT', 'UPDATE'],
+    users: ['SELECT'],
+    workflows: ['INSERT', 'SELECT', 'UPDATE'],
+    workspaces: ['SELECT'],
+  },
+  relay_worker: {
+    approvals: ['INSERT', 'SELECT'],
+    jobs: ['SELECT', 'UPDATE'],
+    runs: ['SELECT', 'UPDATE'],
+    steps: ['INSERT', 'SELECT', 'UPDATE'],
+    workflows: ['SELECT'],
+  },
+  relay_purge: {
+    approvals: ['DELETE', 'SELECT'],
+    jobs: ['DELETE', 'SELECT'],
+    runs: ['DELETE', 'SELECT'],
+    steps: ['DELETE', 'SELECT'],
+  },
+};
+
+describe('database roles', () => {
+  it('REQ-218: each runtime role holds exactly its listed table privileges, and none is a login role', async () => {
+    for (const role of ROLES) {
+      const res = await db.pool.query<{ table_name: string; privilege_type: string }>(
+        `SELECT table_name, privilege_type FROM information_schema.role_table_grants
+         WHERE grantee = $1 AND table_schema = current_schema() ORDER BY 1, 2`,
+        [role],
+      );
+      const got: Record<string, string[]> = {};
+      for (const r of res.rows) (got[r.table_name] ??= []).push(r.privilege_type);
+      expect(got, role).toEqual(EXPECTED[role]);
+    }
+    const roles = await db.pool.query<{ rolname: string; rolcanlogin: boolean; rolsuper: boolean }>(
+      `SELECT rolname, rolcanlogin, rolsuper FROM pg_roles WHERE rolname = ANY($1) ORDER BY 1`,
+      [[...ROLES]],
+    );
+    expect(roles.rows).toEqual([
+      { rolname: 'relay_api', rolcanlogin: false, rolsuper: false },
+      { rolname: 'relay_purge', rolcanlogin: false, rolsuper: false },
+      { rolname: 'relay_worker', rolcanlogin: false, rolsuper: false },
+    ]);
+  });
+
+  it('REQ-218: the worker opens a pending gate but can never decide one', async () => {
+    const runId = await gateStep();
+    await allowed('relay_worker', INSERT_APPROVAL, ['apr_w1', runId, 'pending', null, null]);
+    const policy = await denied('relay_worker', INSERT_APPROVAL, [
+      'apr_w2',
+      runId,
+      'approved',
+      'worker',
+      new Date(),
+    ]);
+    expect(policy).toContain('row-level security');
+    await db.pool.query(INSERT_APPROVAL, ['apr_w3', runId, 'pending', null, null]);
+    await denied('relay_worker', `UPDATE approvals SET status = 'approved' WHERE id = 'apr_w3'`);
+    await denied('relay_worker', `DELETE FROM approvals WHERE id = 'apr_w3'`);
+    // It still reads gates, as it must after a decision.
+    await as('relay_worker', async (c) => {
+      const res = await c.query(`SELECT id FROM approvals WHERE id = 'apr_w3'`);
+      expect(res.rowCount).toBe(1);
+    });
+  });
+
+  it("REQ-218: the worker can't read identity or keys, or delete runs; the api deletes nothing", async () => {
+    for (const table of ['api_keys', 'users', 'org_memberships', 'pgmigrations']) {
+      await denied('relay_worker', `SELECT 1 FROM ${table} LIMIT 1`);
+    }
+    const runId = await gateStep();
+    await denied('relay_worker', 'DELETE FROM runs WHERE id = $1', [runId]);
+    for (const table of ['runs', 'workflows', 'steps', 'approvals', 'jobs', 'api_keys']) {
+      await denied('relay_api', `DELETE FROM ${table}`);
+    }
+    await denied('relay_api', 'TRUNCATE runs CASCADE');
+    await denied('relay_api', 'CREATE TABLE sneaky (id int)');
+    await denied('relay_worker', 'ALTER TABLE approvals DISABLE ROW LEVEL SECURITY');
+  });
+
+  it('REQ-218: the api decides a gate; purge deletes a run and its rows go with it', async () => {
+    const runId = await gateStep();
+    await db.pool.query(INSERT_APPROVAL, ['apr_p1', runId, 'pending', null, null]);
+    await allowed(
+      'relay_api',
+      `UPDATE approvals SET status = 'approved', decided_by = 'demo', decided_at = now() WHERE id = 'apr_p1'`,
+    );
+    await as('relay_purge', async (c) => {
+      await c.query('DELETE FROM runs WHERE id = $1', [runId]);
+      const left = await c.query<{ n: number }>(
+        `SELECT (SELECT count(*) FROM steps WHERE run_id = $1)::int
+              + (SELECT count(*) FROM approvals WHERE run_id = $1)::int
+              + (SELECT count(*) FROM jobs WHERE run_id = $1)::int AS n`,
+        [runId],
+      );
+      expect(left.rows[0]?.n).toBe(0);
+    });
+    await denied('relay_purge', `UPDATE runs SET status = 'failed' WHERE id = $1`, [runId]);
+    await denied('relay_purge', 'SELECT 1 FROM workflows LIMIT 1');
+  });
+
+  it('REQ-218: the owner, which the graded stack connects as, is not held by the new policy', async () => {
+    const runId = await gateStep();
+    await db.pool.query(INSERT_APPROVAL, ['apr_o1', runId, 'approved', 'demo', new Date()]);
+    const res = await db.pool.query<{ relforcerowsecurity: boolean }>(
+      `SELECT relforcerowsecurity FROM pg_class WHERE relname = 'approvals'`,
+    );
+    expect(res.rows[0]?.relforcerowsecurity).toBe(false);
+  });
+});

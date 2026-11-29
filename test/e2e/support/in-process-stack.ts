@@ -58,6 +58,8 @@ async function closeAll(steps: readonly (() => Promise<unknown>)[]): Promise<voi
 
 export async function startStack(opts: {
   readonly databaseUrl: string;
+  /** The worker's own connection, to run it as another database role (REQ-218); the api's if absent. */
+  readonly workerDatabaseUrl?: string;
   readonly mockWorldUrl: string;
   /** The built console to serve under /console/, as main.ts does; left out, there is none. */
   readonly consoleDir?: string;
@@ -105,7 +107,7 @@ export async function startStack(opts: {
     const workerConfig = loadWorkerConfig({
       NODE_ENV: 'test',
       LOG_LEVEL: 'error',
-      DATABASE_URL: opts.databaseUrl,
+      DATABASE_URL: opts.workerDatabaseUrl ?? opts.databaseUrl,
       WORKER_ID: 'pack-e2e',
       WORKER_POLL_MS: '100',
       WORKER_DRAIN_MS: String(WORKER_DRAIN_MS),

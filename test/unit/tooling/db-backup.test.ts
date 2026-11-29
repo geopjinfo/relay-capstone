@@ -106,15 +106,21 @@ describe('db:restore', () => {
     expect(r.calls).toEqual([]);
   });
 
-  it('REQ-205: drops the volume, restores into Postgres alone, then starts the rest', () => {
+  it('REQ-205, REQ-218: drops the volume, creates the group roles, restores into Postgres alone, then starts the rest', () => {
     const r = run('scripts/db-restore.sh', [dump(), '--yes']);
     expect(r.code).toBe(0);
     expect(r.calls).toEqual([
       'docker compose down -v',
       'docker compose up -d --wait postgres',
+      'docker compose exec -T postgres psql -U relay -d relay -v ON_ERROR_STOP=1 -q',
       'docker compose exec -T postgres pg_restore -U relay --no-owner --exit-on-error -d relay',
       'docker compose up -d --wait',
     ]);
+  });
+  it('REQ-218: the restore creates the same group roles migration 0005 does', () => {
+    const roles = /ARRAY\['relay_api', 'relay_worker', 'relay_purge'\]/;
+    expect(read('scripts/db-restore.sh')).toMatch(roles);
+    expect(read('packages/db/migrations/0005_db_roles.sql')).toMatch(roles);
   });
 });
 

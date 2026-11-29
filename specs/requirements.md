@@ -772,3 +772,14 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - No API key can call the `/api-keys` routes, whatever its scopes (403 `forbidden`), so a key can't mint itself more power. Until roles (REQ-213), the demo token manages keys.
 - Under `graded` the `/api-keys` routes are not registered (404), and the committed `openapi.json`, which is the graded document, doesn't list them. The production api's `/docs` does.
 - A database failure during a key lookup answers 503 `database_unavailable`, as on any other route.
+
+
+### REQ-218 Separate database roles (v2 Should, G1, GR)
+- Migration `0005_db_roles.sql` creates three NOLOGIN group roles, if they don't exist yet: `relay_api`, `relay_worker` and `relay_purge` (D-285). A deployment logs each process in as its own member role; migrations keep running as the owner.
+- `relay_api` reads the tables it serves and inserts and updates workflows, runs, jobs and API keys, updates steps and approvals, and deletes nothing.
+- `relay_worker` reads workflows, updates runs and jobs, inserts and updates steps, and inserts approvals. It can't update or delete an approval, and row-level security lets it insert only a `pending` one with no decider. It can't read users, memberships, API keys or the migrations table.
+- `relay_purge` reads and deletes runs, steps, approvals and jobs, and nothing else.
+- A test lists every table privilege each role holds and fails on any change, so a new table is unreachable until its migration grants what it needs.
+- An end-to-end run with the api and the worker logged in as separate member roles approves, rejects and cancels the refund example.
+- `pnpm db:restore` creates the group roles before it restores, since a dump's grants and policies name them but don't create them.
+- Under `RELAY_PROFILE=graded` the stack still connects as the owner, which row-level security doesn't hold, so nothing changes.

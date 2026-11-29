@@ -29,6 +29,20 @@ fi
 docker compose down -v
 # Postgres alone: the migrate service would create the tables first and the restore would conflict.
 docker compose up -d --wait postgres
+# Roles are cluster-wide, so a dump doesn't carry them, but its grants and policies name them
+# (REQ-218): create the three group roles on the fresh cluster first, as migration 0005 does.
+docker compose exec -T postgres psql -U relay -d relay -v ON_ERROR_STOP=1 -q <<'SQL'
+DO $$
+DECLARE r text;
+BEGIN
+  FOREACH r IN ARRAY ARRAY['relay_api', 'relay_worker', 'relay_purge'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+      EXECUTE format('CREATE ROLE %I NOLOGIN', r);
+    END IF;
+  END LOOP;
+END
+$$;
+SQL
 # A fresh database has nothing to drop, so no --clean.
 docker compose exec -T postgres pg_restore -U relay --no-owner --exit-on-error -d relay < "$file"
 # migrate finds the migrations applied and the seeds present, and changes nothing.
