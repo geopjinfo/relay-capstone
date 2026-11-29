@@ -25,7 +25,7 @@ export interface PlatformAuthOptions {
   readonly demoToken: string | null;
   /** Present only when `RELAY_API_KEYS` is on, which the graded profile refuses. */
   readonly keys: ApiKeyVerifier | null;
-  /** Present only when `RELAY_LOCAL_LOGIN` is on, which the graded profile refuses (REQ-211). */
+  /** Present only when a sign-in flag is on, which the graded profile refuses (REQ-211). */
   readonly sessions?: SessionVerifier | null;
 }
 

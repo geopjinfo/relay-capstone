@@ -1,0 +1,123 @@
+import type { SessionRepository, UnitOfWork, UserRepository } from '@relay/db';
+import {
+  OidcRejectedError,
+  OidcUnavailableError,
+  type OidcAccount,
+  type OidcProvider,
+} from '../lib/oidc-client.js';
+import type { OidcFlow } from '../lib/oidc-flow.js';
+import { openSession, type SessionLifetimes, type SignedIn } from './login-service.js';
+
+/**
+ * Why a sign-in through the provider didn't finish. The console shows one line for each; the
+ * detail goes to the log only.
+ *  - `unavailable`: the provider's metadata or keys couldn't be fetched.
+ *  - `failed`: no flow cookie, a state, nonce or signature check failed, or the code was refused.
+ *  - `no_account`: the account proved itself but no enabled Relay user matches it.
+ */
+export type OidcFailureReason = 'unavailable' | 'failed' | 'no_account';
+
+export type OidcOutcome =
+  | { readonly ok: true; readonly signedIn: SignedIn; readonly linked: boolean }
+  | { readonly ok: false; readonly reason: OidcFailureReason; readonly detail: string };
+
+export interface OidcLoginService {
+  start(): Promise<
+    | { readonly ok: true; readonly url: URL; readonly flow: OidcFlow }
+    | { readonly ok: false; readonly reason: 'unavailable'; readonly detail: string }
+  >;
+  finish(attempt: {
+    readonly callbackQuery: string;
+    readonly flow: OidcFlow | null;
+    readonly userAgent: string | null;
+  }): Promise<OidcOutcome>;
+}
+
+/** The error and its cause's message, for the log: which check failed or what didn't answer. */
+function describe(err: Error): string {
+  return err.cause instanceof Error ? `${err.message}: ${err.cause.message}` : err.message;
+}
+
+const refuse = (reason: OidcFailureReason, detail: string): OidcOutcome => ({
+  ok: false,
+  reason,
+  detail,
+});
+
+/**
+ * OIDC sign-in (REQ-211 part two, D-289). A user signs in through the provider only if an
+ * operator created them first: there is no sign-up. The provider account is found by its
+ * issuer and `sub`. On an account's first sign-in it is linked to the SSO-only user (no local
+ * password) with the same email, and only when the provider says that email is verified; after that the email claim is never
+ * read again, so a changed or reassigned address at the provider can't move the account.
+ */
+export function createOidcLoginService(deps: {
+  readonly provider: OidcProvider;
+  readonly uow: UnitOfWork<{
+    readonly users: UserRepository;
+    readonly sessions: SessionRepository;
+  }>;
+  readonly lifetimes: SessionLifetimes;
+  readonly now?: () => number;
+}): OidcLoginService {
+  const now = deps.now ?? Date.now;
+  return {
+    async start() {
+      try {
+        const { url, flow } = await deps.provider.begin();
+        return { ok: true, url, flow };
+      } catch (err) {
+        if (err instanceof OidcUnavailableError) {
+          return { ok: false, reason: 'unavailable', detail: describe(err) };
+        }
+        throw err;
+      }
+    },
+
+    async finish(attempt) {
+      if (attempt.flow === null) return refuse('failed', 'no sign-in in progress');
+      let account: OidcAccount;
+      try {
+        account = await deps.provider.finish(attempt.callbackQuery, attempt.flow);
+      } catch (err) {
+        if (err instanceof OidcUnavailableError) return refuse('unavailable', describe(err));
+        if (err instanceof OidcRejectedError) return refuse('failed', describe(err));
+        throw err;
+      }
+      return deps.uow.transaction(async ({ users, sessions }) => {
+        let user = await users.findByIdentity(account.issuer, account.subject);
+        let linked = false;
+        if (user === null) {
+          if (account.email === null || !account.emailVerified) {
+            return refuse('no_account', 'unlinked account without a verified email');
+          }
+          const candidate = await users.findByEmail(account.email);
+          if (candidate === null) return refuse('no_account', 'no user with that email');
+          if (candidate.disabledAt !== null) return refuse('no_account', 'user is disabled');
+          // A local user's password and TOTP must not be bypassed by whoever proves the same
+          // email at the provider; an operator links such a user by hand (RUNBOOK).
+          if (candidate.hasLocalLogin) {
+            return refuse('no_account', 'user has local login, so is not linked by email');
+          }
+          if (!(await users.linkIdentity(candidate.id, account.issuer, account.subject))) {
+            // Another sign-in may have just made this same link; anything else is a clash.
+            const holder = await users.findByIdentity(account.issuer, account.subject);
+            if (holder?.id !== candidate.id) {
+              return refuse('no_account', 'user is linked to another account at this provider');
+            }
+          } else {
+            linked = true;
+          }
+          user = candidate;
+        }
+        if (user.disabledAt !== null) return refuse('no_account', 'user is disabled');
+        const signedIn = await openSession(sessions, user, 'oidc', {
+          lifetimes: deps.lifetimes,
+          nowMs: now(),
+          userAgent: attempt.userAgent,
+        });
+        return { ok: true, signedIn, linked };
+      });
+    },
+  };
+}

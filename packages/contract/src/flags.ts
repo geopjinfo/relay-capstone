@@ -74,6 +74,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     defaults: { graded: false, production: false },
     readBy: ['api'],
   },
+  {
+    name: 'RELAY_OIDC_LOGIN',
+    description:
+      'Console sign-in through an OpenID Connect provider, with session cookies on platform routes (REQ-211)',
+    graded: 'forced_off',
+    // Off until an operator configures a provider; it needs RELAY_OIDC_ISSUER and the client.
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -84,6 +93,7 @@ export const FLAG_NAMES = [
   'RELAY_API_KEYS',
   'RELAY_DEMO_TOKEN_DISABLED',
   'RELAY_LOCAL_LOGIN',
+  'RELAY_OIDC_LOGIN',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

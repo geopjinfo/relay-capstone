@@ -85,6 +85,7 @@ describe('ops routes', () => {
       'RELAY_API_KEYS',
       'RELAY_DEMO_TOKEN_DISABLED',
       'RELAY_LOCAL_LOGIN',
+      'RELAY_OIDC_LOGIN',
     ]);
   });
 

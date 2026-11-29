@@ -12,12 +12,14 @@ import { createUserAdminService } from './services/user-admin-service.js';
 
 // The operator's tool for a local user (REQ-211, RUNBOOK "Local login"):
 //   printf '%s\n' "$PASSWORD" | node dist/user-create.js --email ops@example.com [--name Ops] [--org-role owner]
+// or, for a user who signs in only through the OIDC provider (no password, no TOTP):
+//   node dist/user-create.js --sso-only --email ops@example.com
 // The password comes on stdin, so it is never in argv or shell history. Run it with the
 // owner's DATABASE_URL: the api's own role can't create users. The TOTP enrolment link is
 // printed once, to stdout; nothing else prints a secret.
 
 const USAGE =
-  'usage: user-create --email <address> [--name <display name>] [--org-role owner|admin|member] < password';
+  'usage: user-create [--sso-only] --email <address> [--name <display name>] [--org-role owner|admin|member] [< password]';
 const ORG_ROLES = ['owner', 'admin', 'member'] as const;
 const isOrgRole = (v: string): v is (typeof ORG_ROLES)[number] => ORG_ROLES.some((r) => r === v);
 
@@ -36,6 +38,7 @@ async function run(): Promise<number> {
       email: { type: 'string' },
       name: { type: 'string' },
       'org-role': { type: 'string', default: 'member' },
+      'sso-only': { type: 'boolean', default: false },
     },
     strict: true,
   });
@@ -44,7 +47,8 @@ async function run(): Promise<number> {
     process.stderr.write(`${USAGE}\n`);
     return 2;
   }
-  const password = await readStdinLine();
+  const ssoOnly = values['sso-only'];
+  const password = ssoOnly ? '' : await readStdinLine();
   const pool = createPool(
     {
       connectionString: userToolDatabaseUrlFromProcess(),
@@ -61,13 +65,24 @@ async function run(): Promise<number> {
       uow: createUnitOfWork(db, (ex) => ({ users: createUserRepository(ex) })),
       hasher: createArgon2Hasher(),
     });
-    const res = await service.create({
+    const user = {
       email: values.email,
       displayName: values.name ?? null,
-      password,
       orgId: DEFAULT_ORG_ID,
       orgRole: role,
-    });
+    };
+    if (ssoOnly) {
+      const made = await service.createSsoOnly(user);
+      if (!made.ok) {
+        process.stderr.write(`user-create: ${made.error.message}\n`);
+        return 1;
+      }
+      process.stdout.write(
+        `Created ${made.value.userId}. They sign in through the OIDC provider with that email.\n`,
+      );
+      return 0;
+    }
+    const res = await service.create({ ...user, password });
     if (!res.ok) {
       process.stderr.write(`user-create: ${res.error.message}\n`);
       return 1;

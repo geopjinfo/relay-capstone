@@ -24,7 +24,7 @@ import { registerDocs } from './docs.js';
 import { errorBody } from './controllers/http-result.js';
 import { ERROR_STATUS } from './controllers/error-map.js';
 import { withLogFields } from './observability/log-context.js';
-import type { Logger } from './observability/logger.js';
+import { REDACTED, type Logger } from './observability/logger.js';
 import type { ApiMetrics } from './observability/metrics.js';
 import { REQUEST_ID_HEADER, requestIdFor } from './observability/request-id.js';
 import { abortRequestSpan, endRequestSpan, startRequestSpan } from './observability/tracing.js';
@@ -58,7 +58,7 @@ export interface ApiDeps {
   readonly consoleDir?: string;
   /** The API key store; required when `RELAY_API_KEYS` is on, ignored when it is off (REQ-212). */
   readonly apiKeys?: ApiKeyVerifier;
-  /** The session store; required when `RELAY_LOCAL_LOGIN` is on, ignored when it is off (REQ-211). */
+  /** The session store; required when `RELAY_LOCAL_LOGIN` or `RELAY_OIDC_LOGIN` is on, ignored otherwise (REQ-211). */
   readonly sessions?: SessionVerifier;
 }
 
@@ -155,12 +155,44 @@ function handleError(err: FastifyError, req: FastifyRequest, reply: FastifyReply
   return send(reply, { code: 'internal_error', message: 'Internal error' });
 }
 
+// The OIDC callback's query is the provider's one-time code and the flow's state (REQ-211):
+// the request line logs the path only, so neither reaches a log.
+const QUERY_NOT_LOGGED = new Set(['/auth/oidc/callback']);
+
+class RelayLogController extends LogController {
+  override incomingRequest(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    metadata?: Record<string, unknown>,
+  ): void {
+    const q = request.url.indexOf('?');
+    if (q === -1 || !QUERY_NOT_LOGGED.has(request.url.slice(0, q))) {
+      super.incomingRequest(request, reply, metadata);
+      return;
+    }
+    if (this.isLogDisabled(request)) return;
+    request.log.info(
+      {
+        req: {
+          method: request.method,
+          url: `${request.url.slice(0, q)}?${REDACTED}`,
+          headers: request.headers,
+          host: request.host,
+          ip: request.ip,
+          socket: request.socket,
+        },
+      },
+      'incoming request',
+    );
+  }
+}
+
 /** Builds the api without listening, so tests drive it with inject() (CODING_STANDARDS §10). */
 export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
   const app = fastify({
     loggerInstance: deps.logger,
     genReqId: requestIdFor,
-    logController: new LogController({ requestIdLogLabel: 'request_id' }),
+    logController: new RelayLogController({ requestIdLogLabel: 'request_id' }),
     bodyLimit: BODY_LIMIT_BYTES,
     requestTimeout: REQUEST_TIMEOUT_MS,
     keepAliveTimeout: KEEP_ALIVE_TIMEOUT_MS,
@@ -287,9 +319,11 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
   if (keysOn && deps.apiKeys === undefined) {
     throw new Error('RELAY_API_KEYS is on but the api was built without an API key store');
   }
-  const sessionsOn = flagOn(config.flags, 'RELAY_LOCAL_LOGIN');
+  // Either way of signing in makes sessions; the cookie is read only then (REQ-211).
+  const sessionsOn =
+    flagOn(config.flags, 'RELAY_LOCAL_LOGIN') || flagOn(config.flags, 'RELAY_OIDC_LOGIN');
   if (sessionsOn && deps.sessions === undefined) {
-    throw new Error('RELAY_LOCAL_LOGIN is on but the api was built without a session store');
+    throw new Error('sign-in is on but the api was built without a session store');
   }
   const requireToken = createPlatformAuth({
     demoToken: flagOn(config.flags, 'RELAY_DEMO_TOKEN_DISABLED')

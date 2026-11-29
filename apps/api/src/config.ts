@@ -41,6 +41,12 @@ export const API_ENV_SCHEMA = z
     // Session lifetimes for local login (REQ-211); ASVS L2's ceilings by default.
     RELAY_SESSION_IDLE_MINUTES: int(5, 1_440).default(30),
     RELAY_SESSION_ABSOLUTE_HOURS: int(1, 720).default(12),
+    // OIDC sign-in (REQ-211 part two, D-289); required and used only with RELAY_OIDC_LOGIN on.
+    RELAY_OIDC_ISSUER: z.url().optional(),
+    RELAY_OIDC_CLIENT_ID: z.string().min(1).max(255).optional(),
+    RELAY_OIDC_CLIENT_SECRET: z.string().min(1).optional(),
+    RELAY_OIDC_REDIRECT_URL: z.url().optional(),
+    RELAY_OIDC_TIMEOUT_MS: int(1_000, 60_000).default(10_000),
     OTEL_ENABLED: bool.default(false),
     OTEL_EXPORTER_OTLP_ENDPOINT: z.url().default('http://localhost:4318'),
   })
@@ -102,6 +108,15 @@ export interface ApiConfig {
     readonly sessionIdleSeconds: number;
     readonly sessionAbsoluteSeconds: number;
   };
+  /** Set only when RELAY_OIDC_LOGIN is on (REQ-211). */
+  readonly oidc: {
+    readonly issuer: URL;
+    readonly clientId: string;
+    readonly clientSecret: string;
+    readonly redirectUrl: URL;
+    readonly allowInsecure: boolean;
+    readonly timeoutMs: number;
+  } | null;
   readonly nlCompilerEnabled: boolean;
   /** Set only when the compiler is on. */
   readonly compilerAi: {
@@ -142,6 +157,9 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
     !flagOn(profile.flags, 'RELAY_API_KEYS')
       ? [{ path: 'RELAY_DEMO_TOKEN_DISABLED', message: 'needs RELAY_API_KEYS=true' }]
       : []),
+    ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_OIDC_LOGIN')
+      ? oidcIssues(parsed.data)
+      : []),
   ];
   if (!parsed.success || !profile.ok || issues.length > 0) {
     const lines = issues.map((i) => `${i.path}: ${i.message}`);
@@ -171,6 +189,7 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
       sessionIdleSeconds: e.RELAY_SESSION_IDLE_MINUTES * 60,
       sessionAbsoluteSeconds: e.RELAY_SESSION_ABSOLUTE_HOURS * 3_600,
     },
+    oidc: flagOn(profile.flags, 'RELAY_OIDC_LOGIN') ? oidcSettings(e) : null,
     nlCompilerEnabled: e.NL_COMPILER_ENABLED,
     compilerAi:
       e.NL_COMPILER_ENABLED && e.AI_MODEL !== undefined && e.AI_API_KEY !== undefined
@@ -184,6 +203,79 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
         : null,
     otel: { enabled: e.OTEL_ENABLED, endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT },
   });
+}
+
+type ApiEnv = z.infer<typeof API_ENV_SCHEMA>;
+const OIDC_VARIABLES = [
+  'RELAY_OIDC_ISSUER',
+  'RELAY_OIDC_CLIENT_ID',
+  'RELAY_OIDC_CLIENT_SECRET',
+  'RELAY_OIDC_REDIRECT_URL',
+] as const;
+export const OIDC_CALLBACK_PATH = '/auth/oidc/callback';
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** https, or http on a loopback host only, for a provider or callback on the same machine. */
+function secureOrLoopback(url: URL): boolean {
+  return url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK.has(url.hostname));
+}
+
+function oidcIssues(e: ApiEnv): { path: string; message: string }[] {
+  const issues = OIDC_VARIABLES.filter((name) => e[name] === undefined).map((name) => ({
+    path: name,
+    message: 'is required when RELAY_OIDC_LOGIN=true',
+  }));
+  if (e.RELAY_OIDC_ISSUER !== undefined) {
+    const issuer = new URL(e.RELAY_OIDC_ISSUER);
+    if (!secureOrLoopback(issuer) || issuer.search !== '' || issuer.hash !== '') {
+      issues.push({
+        path: 'RELAY_OIDC_ISSUER',
+        message: 'must be an https URL (http only on localhost), with no query or fragment',
+      });
+    }
+  }
+  if (e.RELAY_OIDC_REDIRECT_URL !== undefined) {
+    const redirect = new URL(e.RELAY_OIDC_REDIRECT_URL);
+    if (
+      !secureOrLoopback(redirect) ||
+      redirect.pathname !== OIDC_CALLBACK_PATH ||
+      redirect.search !== '' ||
+      redirect.hash !== ''
+    ) {
+      issues.push({
+        path: 'RELAY_OIDC_REDIRECT_URL',
+        message: `must be the api's https URL ending in ${OIDC_CALLBACK_PATH} (http only on localhost)`,
+      });
+    }
+  }
+  return issues;
+}
+
+function oidcSettings(e: ApiEnv): NonNullable<ApiConfig['oidc']> {
+  // oidcIssues has refused a config without these, so they are present here.
+  const {
+    RELAY_OIDC_ISSUER,
+    RELAY_OIDC_CLIENT_ID,
+    RELAY_OIDC_CLIENT_SECRET,
+    RELAY_OIDC_REDIRECT_URL,
+  } = e;
+  if (
+    RELAY_OIDC_ISSUER === undefined ||
+    RELAY_OIDC_CLIENT_ID === undefined ||
+    RELAY_OIDC_CLIENT_SECRET === undefined ||
+    RELAY_OIDC_REDIRECT_URL === undefined
+  ) {
+    throw new ConfigError([...OIDC_VARIABLES], 'invalid api config: OIDC settings missing');
+  }
+  const issuer = new URL(RELAY_OIDC_ISSUER);
+  return {
+    issuer,
+    clientId: RELAY_OIDC_CLIENT_ID,
+    clientSecret: RELAY_OIDC_CLIENT_SECRET,
+    redirectUrl: new URL(RELAY_OIDC_REDIRECT_URL),
+    allowInsecure: issuer.protocol === 'http:',
+    timeoutMs: e.RELAY_OIDC_TIMEOUT_MS,
+  };
 }
 
 /** The operator's user tool reads only the database URL, which must be the owner's (REQ-211). */

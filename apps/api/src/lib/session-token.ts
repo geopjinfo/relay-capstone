@@ -22,20 +22,26 @@ export function hashSessionToken(token: string): Buffer {
 }
 
 /**
- * The session token from a Cookie header, or null. Only the exact `__Host-` name counts, the
- * value must have the minted shape, and a header naming the cookie twice is refused, since a
- * second copy is how a sibling path or an injected cookie would try to shadow the real one.
+ * One cookie's value from a Cookie header, or null. Only the exact name counts, and a header
+ * naming the cookie twice is refused, since a second copy is how a sibling path or an injected
+ * cookie would try to shadow the real one.
  */
-export function sessionTokenFrom(cookieHeader: string | undefined): string | null {
+export function cookieFrom(cookieHeader: string | undefined, name: string): string | null {
   if (cookieHeader === undefined || cookieHeader.length > 8_192) return null;
   let found: string | null = null;
   for (const part of cookieHeader.split(';')) {
     const eq = part.indexOf('=');
     if (eq === -1) continue;
-    if (part.slice(0, eq).trim() !== SESSION_COOKIE) continue;
+    if (part.slice(0, eq).trim() !== name) continue;
     if (found !== null) return null;
     found = part.slice(eq + 1).trim();
   }
+  return found;
+}
+
+/** The session token from a Cookie header, or null unless it has the minted shape. */
+export function sessionTokenFrom(cookieHeader: string | undefined): string | null {
+  const found = cookieFrom(cookieHeader, SESSION_COOKIE);
   return found !== null && TOKEN_SHAPE.test(found) ? found : null;
 }
 

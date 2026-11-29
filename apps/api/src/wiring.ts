@@ -35,6 +35,9 @@ import { createApiKeyService } from './services/api-key-service.js';
 import { createApiKeyController } from './controllers/api-key-controller.js';
 import { apiKeyRoutes } from './routes/api-key-routes.js';
 import { createAuthController } from './controllers/auth-controller.js';
+import { createOidcController } from './controllers/oidc-controller.js';
+import type { OidcProvider } from './lib/oidc-client.js';
+import { createOidcLoginService } from './services/oidc-login-service.js';
 import { createArgon2Hasher, type PasswordHasher } from './lib/password.js';
 import { authRoutes } from './routes/auth-routes.js';
 import {
@@ -78,6 +81,8 @@ export interface Wiring {
   readonly sessionLifetimes?: SessionLifetimes;
   /** argon2id by default; tests may pass a cheaper one. */
   readonly passwords?: PasswordHasher;
+  /** The OIDC provider; main.ts passes it only when RELAY_OIDC_LOGIN is on (REQ-211). */
+  readonly oidc?: OidcProvider;
 }
 
 function gradedDefaults(): FlagsResponse {
@@ -154,9 +159,13 @@ export function wireApi(w: Wiring): ApiDeps {
     servedWorkspaceId: DEFAULT_SCOPE.workspaceId,
     logger: w.logger,
   });
-  // Local login (REQ-211): users and sessions carry no workspace_id, so these reads need no
+  // Sign-in (REQ-211): users and sessions carry no workspace_id, so these reads need no
   // workspace RLS; the unit of work still sets it, like every api transaction.
-  const loginOn = flagOn(flags.flags, 'RELAY_LOCAL_LOGIN');
+  const localOn = flagOn(flags.flags, 'RELAY_LOCAL_LOGIN');
+  const oidcOn = flagOn(flags.flags, 'RELAY_OIDC_LOGIN');
+  if (oidcOn && w.oidc === undefined) {
+    throw new Error('RELAY_OIDC_LOGIN is on but the api was wired without an OIDC provider');
+  }
   const lifetimes = w.sessionLifetimes ?? DEFAULT_SESSION_LIFETIMES;
   const sessionStore = createSessionRepository(w.db);
   const sessions = createSessionAuth({
@@ -176,26 +185,34 @@ export function wireApi(w: Wiring): ApiDeps {
     idleSeconds: lifetimes.idleSeconds,
     logger: w.logger,
   });
-  const loginRoutes = loginOn
-    ? [
-        authRoutes(
-          createAuthController(
-            createLoginService({
-              uow: createUnitOfWork(
-                w.db,
-                (ex) => ({
-                  users: createUserRepository(ex),
-                  sessions: createSessionRepository(ex),
-                }),
-                hooks,
-              ),
-              hasher: w.passwords ?? createArgon2Hasher(),
-              lifetimes,
-            }),
+  const loginUow = createUnitOfWork(
+    w.db,
+    (ex) => ({ users: createUserRepository(ex), sessions: createSessionRepository(ex) }),
+    hooks,
+  );
+  const loginRoutes =
+    localOn || oidcOn
+      ? [
+          authRoutes(
+            createAuthController(
+              createLoginService({
+                uow: loginUow,
+                hasher: w.passwords ?? createArgon2Hasher(),
+                lifetimes,
+              }),
+            ),
+            {
+              local: localOn,
+              oidc:
+                oidcOn && w.oidc !== undefined
+                  ? createOidcController(
+                      createOidcLoginService({ provider: w.oidc, uow: loginUow, lifetimes }),
+                    )
+                  : null,
+            },
           ),
-        ),
-      ]
-    : [];
+        ]
+      : [];
   return {
     logger: w.logger,
     apiKeys,

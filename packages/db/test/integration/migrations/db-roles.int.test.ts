@@ -72,6 +72,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     steps: ['SELECT', 'UPDATE'],
     // UPDATE only on totp_last_step and updated_at, a column grant (checked below).
     user_credentials: ['SELECT'],
+    // The first OIDC sign-in links the account (REQ-211); a link is never changed or removed.
+    user_identities: ['INSERT', 'SELECT'],
     users: ['SELECT'],
     workflows: ['INSERT', 'SELECT', 'UPDATE'],
     workspaces: ['SELECT'],
@@ -157,14 +159,24 @@ describe('database roles', () => {
       'pgmigrations',
       'sessions',
       'user_credentials',
+      'user_identities',
     ]) {
       await denied('relay_worker', `SELECT 1 FROM ${table} LIMIT 1`);
     }
     const runId = await gateStep();
     await denied('relay_worker', 'DELETE FROM runs WHERE id = $1', [runId]);
-    for (const table of ['runs', 'workflows', 'steps', 'approvals', 'jobs', 'api_keys']) {
+    for (const table of [
+      'runs',
+      'workflows',
+      'steps',
+      'approvals',
+      'jobs',
+      'api_keys',
+      'user_identities',
+    ]) {
       await denied('relay_api', `DELETE FROM ${table}`);
     }
+    await denied('relay_api', `UPDATE user_identities SET subject = 'other'`);
     await denied('relay_api', 'TRUNCATE runs CASCADE');
     // Gates are the worker's to open; the api only decides them.
     await denied('relay_api', INSERT_APPROVAL, ['apr_a1', runId, 'pending', null, null]);

@@ -138,6 +138,54 @@ describe('users and credentials', () => {
   });
 });
 
+describe('OIDC identities', () => {
+  const ISS = 'https://idp.example.com';
+
+  it('REQ-211: an SSO-only user has no local credentials and is found by email and by link', async () => {
+    const id = `usr_${randomUUID()}`;
+    expect(
+      await users.createSsoOnly({
+        id,
+        email: 'Sso@Example.com',
+        displayName: 'Sso',
+        orgId: DEFAULT_ORG_ID,
+        orgRole: 'member',
+      }),
+    ).toBe('created');
+    expect(await users.findLoginCandidate('sso@example.com')).toBeNull();
+    expect(await users.findByEmail('SSO@example.COM')).toMatchObject({ id, hasLocalLogin: false });
+    expect(await users.findByIdentity(ISS, 'sub-1')).toBeNull();
+    expect(await users.linkIdentity(id, ISS, 'sub-1')).toBe(true);
+    expect(await users.findByIdentity(ISS, 'sub-1')).toMatchObject({
+      id,
+      email: 'Sso@Example.com',
+    });
+    // The same issuer's other account can't attach itself, and an account links once.
+    expect(await users.linkIdentity(id, ISS, 'sub-2')).toBe(false);
+    const other = await newUser('other-sso@example.com');
+    expect((await users.findByEmail('other-sso@example.com'))?.hasLocalLogin).toBe(true);
+    expect(await users.linkIdentity(other, ISS, 'sub-1')).toBe(false);
+    // Another issuer is a separate link.
+    expect(await users.linkIdentity(id, 'https://other.example.com', 'sub-1')).toBe(true);
+    expect(
+      await users.createSsoOnly({
+        id: `usr_${randomUUID()}`,
+        email: 'sso@example.com',
+        displayName: null,
+        orgId: DEFAULT_ORG_ID,
+        orgRole: 'member',
+      }),
+    ).toBe('email_taken');
+  });
+
+  it('REQ-211: deleting a user deletes their links', async () => {
+    const id = await newUser('linked-gone@example.com');
+    expect(await users.linkIdentity(id, ISS, 'gone')).toBe(true);
+    await db.pool.query('DELETE FROM users WHERE id = $1', [id]);
+    expect(await users.findByIdentity(ISS, 'gone')).toBeNull();
+  });
+});
+
 describe('sessions', () => {
   it('REQ-211: an active session is found by its token hash, with its user', async () => {
     const uid = await newUser('s1@example.com');
@@ -216,6 +264,9 @@ describe('as the relay_api role', () => {
     expect((await apiUsers.findLoginCandidate('api-role@example.com'))?.id).toBe(uid);
     expect((await apiUsers.get(uid))?.id).toBe(uid);
     expect(await apiUsers.acceptTotpStep(uid, 7)).toBe(true);
+    expect((await apiUsers.findByEmail('API-ROLE@example.com'))?.id).toBe(uid);
+    expect(await apiUsers.linkIdentity(uid, 'https://idp.example.com', 'api-role')).toBe(true);
+    expect((await apiUsers.findByIdentity('https://idp.example.com', 'api-role'))?.id).toBe(uid);
     const token = randomBytes(32).toString('base64url');
     const made = await apiSessions.create({
       id: `ses_${randomUUID()}`,

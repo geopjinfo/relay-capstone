@@ -1,0 +1,89 @@
+import { clearedFlowCookie, flowCookie, flowFrom } from '../lib/oidc-flow.js';
+import { sessionCookie } from '../lib/session-token.js';
+import type { Logger } from '../observability/logger.js';
+import type {
+  OidcFailureReason,
+  OidcLoginService,
+  OidcOutcome,
+} from '../services/oidc-login-service.js';
+import { SUCCESS_STATUS, type HttpResult } from './http-result.js';
+
+export interface OidcController {
+  start(log: Logger): Promise<HttpResult<null>>;
+  callback(
+    callbackQuery: string,
+    cookieHeader: string | undefined,
+    userAgent: string | null,
+    log: Logger,
+  ): Promise<HttpResult<null>>;
+}
+
+/** Where the browser lands; the console's sign-in page reads `error` (REQ-211). */
+export const SIGNED_IN_PATH = '/';
+export const SIGN_IN_PATH = '/sign-in';
+const ERROR_PARAM: Record<OidcFailureReason, string> = {
+  unavailable: 'sso_unavailable',
+  failed: 'sso_failed',
+  no_account: 'no_account',
+};
+
+const NO_STORE = { 'cache-control': 'no-store' };
+
+function redirect(status: number, location: string, cookies: string[]): HttpResult<null> {
+  return { status, body: null, headers: { ...NO_STORE, location, 'set-cookie': cookies } };
+}
+
+/**
+ * The browser side of OIDC sign-in: both answers are redirects, never JSON, since a person's
+ * browser follows them. Every failure lands on the sign-in page with a reason code and clears
+ * the flow cookie, so a refused callback can't be retried with the same state.
+ */
+export function createOidcController(
+  service: OidcLoginService,
+  now: () => number = Date.now,
+): OidcController {
+  const failed = (reason: OidcFailureReason): HttpResult<null> =>
+    redirect(SUCCESS_STATUS.oidcCallback, `${SIGN_IN_PATH}?error=${ERROR_PARAM[reason]}`, [
+      clearedFlowCookie(),
+    ]);
+  return {
+    async start(log) {
+      const res = await service.start();
+      if (!res.ok) {
+        log.warn({ reason: res.reason, detail: res.detail }, 'oidc sign-in could not start');
+        return failed(res.reason);
+      }
+      return redirect(SUCCESS_STATUS.oidcStart, res.url.href, [flowCookie(res.flow, now())]);
+    },
+
+    async callback(callbackQuery, cookieHeader, userAgent, log) {
+      let res: OidcOutcome;
+      try {
+        res = await service.finish({
+          callbackQuery,
+          flow: flowFrom(cookieHeader, now()),
+          userAgent,
+        });
+      } catch (err) {
+        // A browser followed this redirect, so even a database failure answers with one, and
+        // the flow cookie still goes.
+        log.error({ err }, 'oidc sign-in failed');
+        return failed('unavailable');
+      }
+      if (!res.ok) {
+        // The reason and the check that failed; never the code, a token or a claim.
+        log.info({ reason: res.reason, detail: res.detail }, 'oidc sign-in refused');
+        return failed(res.reason);
+      }
+      const { session, sessionId, token } = res.signedIn;
+      log.info(
+        { user_id: session.user.id, session_id: sessionId, method: 'oidc', linked: res.linked },
+        'signed in',
+      );
+      return redirect(SUCCESS_STATUS.oidcCallback, SIGNED_IN_PATH, [
+        sessionCookie(token, (session.expiresAt.getTime() - now()) / 1_000),
+        clearedFlowCookie(),
+      ]);
+    },
+  };
+}

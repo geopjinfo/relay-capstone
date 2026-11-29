@@ -1,0 +1,142 @@
+import * as oidc from 'openid-client';
+import type { OidcFlow } from './oidc-flow.js';
+
+// The api's one adapter over openid-client (REQ-211 part two, D-289). Authorization code flow
+// with PKCE (S256), state and nonce; openid-client checks the state, and the ID token's
+// signature against the provider's JWKS, its issuer, audience, expiry and nonce, before this
+// returns.
+
+export interface OidcSettings {
+  readonly issuer: URL;
+  readonly clientId: string;
+  readonly clientSecret: string;
+  /** The api's own callback, exactly as registered at the provider. */
+  readonly redirectUrl: URL;
+  /** Plain http, allowed by the config only for a loopback issuer (a local or test provider). */
+  readonly allowInsecure: boolean;
+  readonly timeoutMs: number;
+}
+
+/** The provider account a callback proved, from the verified ID token. */
+export interface OidcAccount {
+  readonly issuer: string;
+  readonly subject: string;
+  readonly email: string | null;
+  /** True only when the provider says so; an absent claim is unverified. */
+  readonly emailVerified: boolean;
+  readonly name: string | null;
+}
+
+export interface OidcProvider {
+  /** A fresh flow and the provider's authorization URL for it. */
+  begin(): Promise<{ readonly url: URL; readonly flow: OidcFlow }>;
+  /** Exchanges the callback's code and returns the account; throws OidcRejectedError. */
+  finish(callbackQuery: string, flow: OidcFlow): Promise<OidcAccount>;
+}
+
+/** The provider's metadata or keys couldn't be fetched; a retry later may work. */
+export class OidcUnavailableError extends Error {
+  override readonly name = 'OidcUnavailableError';
+}
+
+/** The callback failed a check, or the provider refused the code. */
+export class OidcRejectedError extends Error {
+  override readonly name = 'OidcRejectedError';
+}
+
+const SCOPE = 'openid email profile';
+
+/**
+ * A failure to reach the provider, not a refusal by it: a network error, a timeout, or a 5xx
+ * from the token or keys endpoint. An OAuth error answer (`invalid_grant` and the like) is a
+ * refusal, whatever its status.
+ */
+function providerUnreachable(err: unknown): boolean {
+  for (let e: unknown = err, depth = 0; e instanceof Error && depth < 4; e = e.cause, depth += 1) {
+    if (e instanceof oidc.ResponseBodyError || e instanceof oidc.AuthorizationResponseError) {
+      return false;
+    }
+    if (e.name === 'AbortError' || e.name === 'TimeoutError') return true;
+    // fetch reports a refused connection or a DNS failure as a TypeError.
+    if (e instanceof TypeError && e.message === 'fetch failed') return true;
+    if (e.cause instanceof Response && e.cause.status >= 500) return true;
+  }
+  return false;
+}
+
+export function createOidcProvider(s: OidcSettings): OidcProvider {
+  // Discovered on first use, so the api starts while the provider is down; a failure is not
+  // cached, so the next sign-in tries again.
+  let configuration: Promise<oidc.Configuration> | null = null;
+  const config = (): Promise<oidc.Configuration> => {
+    configuration ??= oidc
+      .discovery(s.issuer, s.clientId, s.clientSecret, undefined, {
+        timeout: Math.ceil(s.timeoutMs / 1_000),
+        // The ID token's signature is checked against the provider's JWKS even though it comes
+        // straight from the token endpoint, which OIDC Core would let TLS alone vouch for.
+        execute: s.allowInsecure
+          ? // eslint-disable-next-line @typescript-eslint/no-deprecated -- marked deprecated only as a warning; the config allows it for a loopback issuer, never a remote one.
+            [oidc.enableNonRepudiationChecks, oidc.allowInsecureRequests]
+          : [oidc.enableNonRepudiationChecks],
+      })
+      .catch((err: unknown) => {
+        configuration = null;
+        throw new OidcUnavailableError('OIDC discovery failed', { cause: err });
+      });
+    return configuration;
+  };
+
+  return {
+    async begin() {
+      const cfg = await config();
+      const flow: OidcFlow = {
+        state: oidc.randomState(),
+        nonce: oidc.randomNonce(),
+        codeVerifier: oidc.randomPKCECodeVerifier(),
+      };
+      const url = oidc.buildAuthorizationUrl(cfg, {
+        redirect_uri: s.redirectUrl.href,
+        scope: SCOPE,
+        response_type: 'code',
+        code_challenge: await oidc.calculatePKCECodeChallenge(flow.codeVerifier),
+        code_challenge_method: 'S256',
+        state: flow.state,
+        nonce: flow.nonce,
+      });
+      return { url, flow };
+    },
+
+    async finish(callbackQuery, flow) {
+      const cfg = await config();
+      // The configured callback plus the query the provider sent; the Host header is never
+      // trusted to say where the api lives.
+      const current = new URL(s.redirectUrl.href);
+      current.search = callbackQuery;
+      let claims: oidc.IDToken | undefined;
+      try {
+        const tokens = await oidc.authorizationCodeGrant(cfg, current, {
+          pkceCodeVerifier: flow.codeVerifier,
+          expectedState: flow.state,
+          expectedNonce: flow.nonce,
+          idTokenExpected: true,
+        });
+        claims = tokens.claims();
+      } catch (err) {
+        if (providerUnreachable(err)) {
+          throw new OidcUnavailableError('OIDC provider unreachable', { cause: err });
+        }
+        throw new OidcRejectedError('OIDC callback refused', { cause: err });
+      }
+      if (claims === undefined) throw new OidcRejectedError('no ID token');
+      const email = typeof claims['email'] === 'string' ? claims['email'] : null;
+      const name = typeof claims['name'] === 'string' ? claims['name'] : null;
+      return {
+        issuer: claims.iss,
+        subject: claims.sub,
+        email,
+        emailVerified: claims['email_verified'] === true,
+        name,
+      };
+    },
+  };
+}
