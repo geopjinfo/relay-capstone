@@ -1,9 +1,60 @@
 <!-- doc: vetted 2026-11-29 -->
+<p align="center">
+  <img alt="Relay: durable AI workflows that survive kill -9" src="docs/assets/banner.svg" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/geopjinfo/relay-capstone/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/geopjinfo/relay-capstone/actions/workflows/ci.yml/badge.svg?event=pull_request"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-7a4ecf?style=flat-square&labelColor=16171a"></a>
+  <img alt="TypeScript 6.0 strict" src="https://img.shields.io/badge/TypeScript-6.0%20strict-3e4043?style=flat-square&labelColor=16171a&logo=typescript&logoColor=white">
+  <img alt="Node.js 22.23" src="https://img.shields.io/badge/Node.js-22.23-3e4043?style=flat-square&labelColor=16171a&logo=nodedotjs&logoColor=white">
+  <img alt="pnpm 9.15" src="https://img.shields.io/badge/pnpm-9.15-3e4043?style=flat-square&labelColor=16171a&logo=pnpm&logoColor=white">
+  <img alt="PostgreSQL 16" src="https://img.shields.io/badge/PostgreSQL-16-3e4043?style=flat-square&labelColor=16171a&logo=postgresql&logoColor=white">
+  <img alt="Fastify 5" src="https://img.shields.io/badge/Fastify-5-3e4043?style=flat-square&labelColor=16171a&logo=fastify&logoColor=white">
+  <img alt="React 19" src="https://img.shields.io/badge/React-19-3e4043?style=flat-square&labelColor=16171a&logo=react&logoColor=white">
+  <img alt="Vitest 5" src="https://img.shields.io/badge/Vitest-5-3e4043?style=flat-square&labelColor=16171a&logo=vitest&logoColor=white">
+  <a href="#api-documentation"><img alt="OpenAPI 3.1" src="https://img.shields.io/badge/OpenAPI-3.1-3e4043?style=flat-square&labelColor=16171a&logo=openapiinitiative&logoColor=white"></a>
+  <a href="#setup"><img alt="Docker Compose with offline mocks" src="https://img.shields.io/badge/Docker%20Compose-offline%20mocks-3e4043?style=flat-square&labelColor=16171a&logo=docker&logoColor=white"></a>
+</p>
+
+<p align="center">
+  <a href="#setup"><b>Quickstart</b></a> ·
+  <a href="#api-documentation"><b>API</b></a> ·
+  <a href="#architecture"><b>Architecture</b></a> ·
+  <a href="#run-state-machine"><b>State machine</b></a> ·
+  <a href="#exactly-once-recovery-approach"><b>Recovery</b></a> ·
+  <a href="#known-limitations"><b>Limitations</b></a> ·
+  <a href="#docs"><b>Docs</b></a>
+</p>
+
 # Relay
 
 Relay is a durable workflow engine with AI decision nodes. You define a workflow as typed nodes, start it from a webhook or the API, and a worker runs it step by step. Every step is saved, so a killed worker resumes without repeating side effects. AI steps must return schema-valid JSON, and sensitive actions wait for a human approval that the engine enforces.
 
 It's a pnpm TypeScript monorepo: `apps/api` (Fastify), `apps/worker`, `apps/console` (React), `packages/engine`, `packages/db`, `packages/contract` and `packages/clients`, on Postgres 16. The provided pack (contract, seeds, mock world, mock LLM, smoke test) is in [pack/](pack/), unedited.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/stats-dark.svg">
+  <img alt="0 duplicate effects after a live kill -9 drill, 28 of 28 pack smoke checks, 53 of 53 Must Have requirements with a test, 87 s from a fresh clone to a green smoke test" src="docs/assets/stats-light.svg" width="100%">
+</picture>
+
+The numbers come from the [verification report](docs/verification-report.md), recorded on core compose for the `v1.0-graded` tag.
+
+## What it does
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/features-dark.svg">
+  <img alt="Six capabilities: Postgres queue with leased workers, effectively-once side effects, approval gates in the database, schema-checked AI steps, loops with a step cap, and stored run traces" src="docs/assets/features-light.svg" width="100%">
+</picture>
+
+## How a run moves
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/flow-dark.svg">
+  <img alt="Define typed nodes with POST /workflows, trigger with POST /hooks/{id}, a worker claims the job with FOR UPDATE SKIP LOCKED, and after kill -9 another worker reclaims it and the receiver replays the reused Idempotency-Key" src="docs/assets/flow-light.svg" width="100%">
+</picture>
+
+Each step has a detailed section below: [API documentation](#api-documentation) for the routes, [Architecture](#architecture) for the processes, [Run state machine](#run-state-machine) for the statuses and [Exactly-once recovery approach](#exactly-once-recovery-approach) for the crash window.
 
 ## Setup
 
@@ -255,6 +306,9 @@ What it proved on core compose ([verification report section 2](docs/verificatio
 
 ## Glossary
 
+<details>
+<summary>The terms the engine docs use, from checkpoint to snapshot</summary>
+
 | Term | Means |
 |---|---|
 | Checkpoint | One fenced transaction that moves a run forward: a step row, the run's position and the job's state commit together. A side-effect step has two |
@@ -272,6 +326,8 @@ What it proved on core compose ([verification report section 2](docs/verificatio
 | Transient, permanent | Error classes. Transient errors (timeouts, connection errors, 5xx, 408, 429) are retried; everything else fails the step |
 | Snapshot | The copy of the definition a run takes at trigger time and executes, whatever happens to the workflow later |
 
+</details>
+
 ## Docs
 
 | Doc | For |
@@ -288,3 +344,14 @@ What it proved on core compose ([verification report section 2](docs/verificatio
 ## License
 
 MIT, see [LICENSE](LICENSE). `pack/` is the provided starter pack and isn't covered by it.
+
+<br>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+    <img alt="Relay" src="docs/assets/logo-light.svg" width="40">
+  </picture>
+  <br>
+  <sub>Relay, by George Joseph</sub>
+</p>
