@@ -710,6 +710,19 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - DEMO.md scene 8 and the verification report describe the add-ons as built.
 - The real-model re-pin is a D-entry (D-276).
 
+### REQ-207 Catalog overlay seam (v2 Must, G0, GR)
+- `pack/data/node_catalog.json` stays byte-identical; a unit test pins its SHA-256.
+- The api and the worker load the pack catalog from `pack/data` as before, so the images' copy of `pack/data` keeps working, and every pack lookup returns the same spec whether the extension is on or off.
+- The extension catalog loads only when `RELAY_EXT_CATALOG` is on. It is a v2 flag, so setting it on under `RELAY_PROFILE=graded` stops both processes at startup; it is off by default under `production`.
+- An extension catalog lists exactly the extension types the engine has an executor for. A pack type name, an unknown type, a duplicate or a missing type is `catalog_invalid` naming the extension catalog, and stops startup (D-277).
+
+### REQ-577 `pnpm docs:check` in `ci:local` (v2 Must, G0)
+- Every `### REQ-` section in `specs/requirements.md` has exactly one row in `docs/traceability.md`, and every row has a section. A `done` row lists at least one test file; every listed file exists and names the id. A `manual` row names its drill or check.
+- When a file under `apps/*/src/` or `packages/*/src/` changed since the base, the CHANGELOG `[Unreleased]` section changed too.
+- Every relative link in the repo's Markdown (outside `pack/`) points at a file that exists, and an anchor into a Markdown file matches one of its headings as GitHub builds them.
+- Each README known limitation carries the v2 outcome and REQs from the plan's limitations table as `<!-- v2: <outcome>; REQ-... -->`. Once every REQ it names is done, the bullet must be revised for the production profile and the tag marked `; updated` (D-278).
+- `pnpm ci:local` runs it with its base; no Actions workflow changes.
+
 ### REQ-578 Wiki rebuild script (v2 Should, G0)
 - `pnpm wiki:build --out <dir>` writes every wiki page from main: README sections as pages, RUNBOOK, DEMO and the verification report whole, and an Architecture page that ends with a map of every SAD section. Home and the sidebar are generated.
 - Links to a doc that has a wiki page stay wiki links; other repo files become `blob/main` (folders `tree/main`) URLs, and images load from raw. The `<!-- doc: -->` and `<!-- v2: -->` markers are dropped.

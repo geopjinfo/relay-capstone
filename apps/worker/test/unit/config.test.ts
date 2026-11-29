@@ -115,6 +115,18 @@ describe('worker config', () => {
     expect(c.profile).toBe('graded');
     expect(c.flags).toEqual([
       expect.objectContaining({ name: 'OTEL_ENABLED', value: c.otel.enabled }),
+      expect.objectContaining({ name: 'RELAY_EXT_CATALOG', value: false }),
     ]);
+  });
+
+  it('REQ-207: RELAY_EXT_CATALOG on under graded stops the worker; production allows it', () => {
+    expect(errorFor({ ...BASE, RELAY_EXT_CATALOG: 'true' }).variables).toEqual([
+      'RELAY_EXT_CATALOG',
+    ]);
+    const c = loadWorkerConfig({ ...BASE, RELAY_PROFILE: 'production', RELAY_EXT_CATALOG: 'true' });
+    expect(c.flags.find((f) => f.name === 'RELAY_EXT_CATALOG')).toMatchObject({
+      value: true,
+      source: 'env',
+    });
   });
 });

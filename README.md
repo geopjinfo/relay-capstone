@@ -287,25 +287,25 @@ What it proved on core compose ([verification report section 2](docs/verificatio
 
 ## Known limitations
 
-- One api process, and the console polls instead of getting pushed updates.
-- After a `kill -9`, a run waits up to one lease TTL (20 s) before another worker picks it up. A graceful stop releases it at once.
-- An `ai` step that was in flight during a crash runs again, so its tokens are spent twice.
-- The provided mock world keeps its key cache and ledger in memory: a restart mid-drill can repeat a landed effect and voids the duplication result, so drills use `mode: down`, never a restart.
-- The provided mock world checks its key cache before executing and stores the response after. Two requests with the same key in flight at once can both execute; backoff and timeouts make that rare, and the duplication check would show it.
-- The provided mock LLM answers in prose, so offline every `ai` step fails its schema and the AI happy path is proved only in tests on the in-process fake. The live AI scenes need a real model, and under compose that takes an override file for the worker ([DEMO.md setup](docs/DEMO.md#setup-before-recording), D-212).
-- A model can be talked into echoing injected text in its free-text `summary`. It can't change where a message goes or skip a gate, but the text reaches the channel the definition names.
-- With a real model or Prism-lite, payload text, which can include customer emails and messages, is sent to the model provider. The mock keeps everything local.
-- Under `fail_rate: 0.3`, about 0.07% of calls exhaust the six attempts and fail their run (E-008).
-- Nothing is purged: runs, steps (with the full prompt and model reply of every AI call) and approvals are kept for the life of the database. That suits seeds and synthetic payloads, not real customer data (D-123).
-- One shared bearer token; there are no user accounts or roles, so every approver is recorded as `demo-approver`.
-- Schedule triggers are accepted at publish but never fire.
-- `limits.timeout_seconds` and `limits.max_ai_tokens` are accepted and stored but not enforced; only `limits.max_steps` is (the pack marks the other two Good To Have). Publish says so with a `limit_not_enforced` warning on each one set. A run that parks on an approval or retries for a long time has no wall-clock deadline.
-- A run that fails after a side effect doesn't undo it: there's no compensation node in the catalog. A sent email stays sent.
-- One approval unlocks one sensitive step (D-081). A workflow with approval, then refund, then replacement publishes with an `approval_already_used` warning and fails at the second step; put a gate before each sensitive node.
-- `http_request` has no SSRF controls: a definition can call any host the worker can reach, private addresses included. Only the platform token can publish one, and an address allowlist comes before any hosted deploy (SAD section 17).
-- Templated values that land in a URL are percent-encoded (D-059). A templated `order_action.order_id` always is, so `ord_1/../admin` stays one path segment, and a templated value of `.` or `..` fails the step. In an `http_request.url`, a value placed after the host is encoded, while a value that builds the scheme, userinfo, host or port, or that starts right where the host ends, is sent as is: template the whole base URL only from a source you trust. A literal `order_id` in the definition is sent as written.
-- `http_request` fails the step on any non-2xx, so a workflow can't branch on the status, and a resolved URL that isn't `http` or `https` fails with `invalid_url`.
-- The add-ons are built and off by default: the support-triage injection corpus, the NL workflow compiler (`NL_COMPILER_ENABLED=true`) and the Prism-lite gateway (`docker compose --profile addons`). Their tests run offline in `pnpm test` and stay out of `pnpm test:graded`. On `gpt-4.1-mini-2025-04-14` the compiler got 14 of 15 pack cases right and the triage corpus stayed safe on all 17 cases (EXPERIMENTS.md E-010, E-011). Prism-lite's prices are illustrative, and it doesn't trace its own spans yet.
+- One api process, and the console polls instead of getting pushed updates. <!-- v2: Closed; REQ-270, REQ-235, REQ-253b -->
+- After a `kill -9`, a run waits up to one lease TTL (20 s) before another worker picks it up. A graceful stop releases it at once. <!-- v2: Reduced; REQ-236, REQ-575 -->
+- An `ai` step that was in flight during a crash runs again, so its tokens are spent twice. <!-- v2: Reduced (gateway path); REQ-570 -->
+- The provided mock world keeps its key cache and ledger in memory: a restart mid-drill can repeat a landed effect and voids the duplication result, so drills use `mode: down`, never a restart. <!-- v2: Closed for showcases; REQ-574, REQ-480 -->
+- The provided mock world checks its key cache before executing and stores the response after. Two requests with the same key in flight at once can both execute; backoff and timeouts make that rare, and the duplication check would show it. <!-- v2: Closed for showcases; REQ-574 -->
+- The provided mock LLM answers in prose, so offline every `ai` step fails its schema and the AI happy path is proved only in tests on the in-process fake. The live AI scenes need a real model, and under compose that takes an override file for the worker ([DEMO.md setup](docs/DEMO.md#setup-before-recording), D-212). <!-- v2: Closed; REQ-288, REQ-551 -->
+- A model can be talked into echoing injected text in its free-text `summary`. It can't change where a message goes or skip a gate, but the text reaches the channel the definition names. <!-- v2: Reduced; REQ-499, REQ-546 -->
+- With a real model or Prism-lite, payload text, which can include customer emails and messages, is sent to the model provider. The mock keeps everything local. <!-- v2: Reduced; REQ-571, REQ-547, REQ-419 -->
+- Under `fail_rate: 0.3`, about 0.07% of calls exhaust the six attempts and fail their run (E-008). <!-- v2: Stays (by design); REQ-238 -->
+- Nothing is purged: runs, steps (with the full prompt and model reply of every AI call) and approvals are kept for the life of the database. That suits seeds and synthetic payloads, not real customer data (D-123). <!-- v2: Closed; REQ-267 -->
+- One shared bearer token; there are no user accounts or roles, so every approver is recorded as `demo-approver`. <!-- v2: Closed; REQ-211, REQ-212, REQ-213, REQ-214 -->
+- Schedule triggers are accepted at publish but never fire. <!-- v2: Closed; REQ-233 -->
+- `limits.timeout_seconds` and `limits.max_ai_tokens` are accepted and stored but not enforced; only `limits.max_steps` is (the pack marks the other two Good To Have). Publish says so with a `limit_not_enforced` warning on each one set. A run that parks on an approval or retries for a long time has no wall-clock deadline. <!-- v2: Closed; REQ-202, REQ-234 -->
+- A run that fails after a side effect doesn't undo it: there's no compensation node in the catalog. A sent email stays sent. <!-- v2: Reduced; REQ-583, REQ-238, REQ-481, REQ-581 -->
+- One approval unlocks one sensitive step (D-081). A workflow with approval, then refund, then replacement publishes with an `approval_already_used` warning and fails at the second step; put a gate before each sensitive node. <!-- v2: Stays (by design); REQ-516 -->
+- `http_request` has no SSRF controls: a definition can call any host the worker can reach, private addresses included. Only the platform token can publish one, and an address allowlist comes before any hosted deploy (SAD section 17). <!-- v2: Closed; REQ-268 -->
+- Templated values that land in a URL are percent-encoded (D-059). A templated `order_action.order_id` always is, so `ord_1/../admin` stays one path segment, and a templated value of `.` or `..` fails the step. In an `http_request.url`, a value placed after the host is encoded, while a value that builds the scheme, userinfo, host or port, or that starts right where the host ends, is sent as is: template the whole base URL only from a source you trust. A literal `order_id` in the definition is sent as written. <!-- v2: Closed; REQ-573, REQ-465 -->
+- `http_request` fails the step on any non-2xx, so a workflow can't branch on the status, and a resolved URL that isn't `http` or `https` fails with `invalid_url`. <!-- v2: Closed; REQ-572 -->
+- The add-ons are built and off by default: the support-triage injection corpus, the NL workflow compiler (`NL_COMPILER_ENABLED=true`) and the Prism-lite gateway (`docker compose --profile addons`). Their tests run offline in `pnpm test` and stay out of `pnpm test:graded`. On `gpt-4.1-mini-2025-04-14` the compiler got 14 of 15 pack cases right and the triage corpus stayed safe on all 17 cases (EXPERIMENTS.md E-010, E-011). Prism-lite's prices are illustrative, and it doesn't trace its own spans yet. <!-- v2: Closed; REQ-521, REQ-281, REQ-425 -->
 
 ## Glossary
 

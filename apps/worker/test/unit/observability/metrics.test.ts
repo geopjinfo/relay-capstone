@@ -89,6 +89,16 @@ describe('worker metrics', () => {
     expect(await sample(m, 'relay_runs_ended_total{status="failed"}')).toBe(0);
   });
 
+  it('REQ-209: counts the AI schema failures, idempotent replays and lost leases the alert rules name', async () => {
+    const m = metrics();
+    m.aiSchemaFailure(2);
+    m.idempotentReplay('notify');
+    m.leaseLost();
+    expect(await sample(m, 'relay_ai_schema_failures_total{attempt="2"}')).toBe(1);
+    expect(await sample(m, 'relay_idempotent_replays_total{node_type="notify"}')).toBe(1);
+    expect(await sample(m, 'relay_lease_lost_total')).toBe(1);
+  });
+
   it('REQ-082: exposes the pool gauge, the runner error counter and default process metrics', async () => {
     const m = metrics();
     m.runnerError();

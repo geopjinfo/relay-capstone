@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { OpenAiCompatibleProvider } from '@relay/clients';
 import { createApprovalRepository, createDb, createPool } from '@relay/db';
-import { loadCatalog, type Catalog } from '@relay/engine';
+import { flagOn } from '@relay/contract';
+import { loadCatalogs, type Catalog } from '@relay/engine';
 import { compile } from '@relay/nl-compiler';
 import { buildApi } from './app.js';
 import { CONSOLE_DIST } from './console.js';
@@ -59,7 +60,12 @@ function compilerFor(ai: ApiConfig['compilerAi'], catalog: Catalog): { compile?:
 const config = configOrExit();
 const logger = createLogger(config.log);
 const tracing = startTracing({ ...config.otel, serviceName: 'relay-api' });
-const catalog = loadCatalog(JSON.parse(readFileSync(CATALOG_URL, 'utf8')));
+// The pack catalog always; the extension one beside it only with RELAY_EXT_CATALOG (REQ-207).
+const catalogs = loadCatalogs(JSON.parse(readFileSync(CATALOG_URL, 'utf8')), {
+  extension: flagOn(config.flags, 'RELAY_EXT_CATALOG'),
+});
+const catalog = catalogs.pack;
+logger.info({ extension_catalog: catalogs.extension?.nodeTypes ?? null }, 'node catalogs loaded');
 const pool = createPool(config.database, {
   onIdleClientError: (err) => {
     logger.warn({ err }, 'idle database client lost');

@@ -42,6 +42,21 @@ describe.each(['api', 'worker'])('apps/%s/Dockerfile', (app) => {
   });
 });
 
+describe.each([
+  ['api', 'apps/api/src/main.ts'],
+  ['worker', 'apps/worker/src/compose.ts'],
+])('%s catalog wiring', (app, source) => {
+  it('REQ-207: reads the pack catalog from pack/data, which the image still copies, and the extension only behind its flag', () => {
+    const text = read(source);
+    expect(text).toContain("new URL('../../../pack/data/node_catalog.json', import.meta.url)");
+    expect(text).toContain("extension: flagOn(config.flags, 'RELAY_EXT_CATALOG')");
+    expect(text).not.toMatch(/\bloadCatalog\(/);
+    expect(instructions(read(`apps/${app}/Dockerfile`))).toContain(
+      'COPY --from=build /src/pack/data /relay/pack/data',
+    );
+  });
+});
+
 describe('.dockerignore', () => {
   const ignored = instructions(read('.dockerignore'));
 
