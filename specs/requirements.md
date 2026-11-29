@@ -659,3 +659,9 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - Every boolean feature flag is a row in one typed registry with a description, per-profile defaults, the processes that read it and a graded policy. v1 flags (`NL_COMPILER_ENABLED`, `OTEL_ENABLED`) are `settable` and keep their v1 defaults; a v2 flag is `forced_off`, and setting one on under `graded` stops the start with a message naming it.
 - A flag value other than `true` or `false` stops the start, naming the variable and never echoing the value.
 - `GET /ops/flags` behind the Bearer token returns `{profile, flags: [{name, value, source, graded, description}]}`; `/health` and `/ready` carry no profile or flag.
+
+### REQ-204 The graded test-id set is pinned (v2 Must, G0)
+- `test/graded-test-ids.txt` lists every test `pnpm test:graded` collects, as `<file> > <full name>`, read with `vitest list` (D-273). A unit test fails, naming each id, if any pinned id is no longer collected, so a v1 test can't be renamed, moved or dropped by accident.
+- `node scripts/graded-ids.mjs --write` only adds ids. Removing one is a hand edit to the file, visible in review with a D-entry.
+- Every `ADDON_TESTS` exclusion glob matches at least one file, or is on `PLANNED_ADDON_TESTS`; a planned glob that starts matching files has to leave the planned list.
+
