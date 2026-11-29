@@ -14,7 +14,9 @@ export {
   type Outcome,
   type UnitOfWork,
   type UnitOfWorkHooks,
+  type UnitOfWorkOptions,
 } from './datasource/unit-of-work.js';
+export { setWorkspace, withWorkspace, WORKSPACE_SETTING } from './datasource/workspace-session.js';
 export {
   isDatabaseFailure,
   RepositoryError,
@@ -39,6 +41,7 @@ export {
   type Decision,
   type GateApproval,
   type NewApproval,
+  pendingApprovalCount,
 } from './repositories/approval-repository.js';
 export {
   createJobRepository,

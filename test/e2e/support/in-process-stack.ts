@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
 import {
-  createApprovalRepository,
+  pendingApprovalCount,
   createDb,
   createPool,
   createRepositories,
   createUnitOfWork,
+  DEFAULT_WORKSPACE_ID,
   loadSeeds,
 } from '@relay/db';
 import { loadCatalog } from '@relay/engine';
@@ -80,13 +81,17 @@ export async function startStack(opts: {
   try {
     const db = createDb(pool);
     // The migrate step publishes the seeds before the api starts (D-026).
-    await loadSeeds(createUnitOfWork(db, createRepositories), {
-      catalog: readPack('node_catalog.json'),
-      seeds: readPack('seed_workflows.json'),
-    });
+    // Seeds belong to the default workspace; naming it lets a run as relay_api seed (REQ-219).
+    await loadSeeds(
+      createUnitOfWork(db, createRepositories, { workspaceId: DEFAULT_WORKSPACE_ID }),
+      {
+        catalog: readPack('node_catalog.json'),
+        seeds: readPack('seed_workflows.json'),
+      },
+    );
     const metrics = createApiMetrics({
       pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
-      approvalsPending: () => createApprovalRepository(db).countPending(),
+      approvalsPending: () => pendingApprovalCount(db),
       log: logger,
     });
     const app = buildApi(config, {

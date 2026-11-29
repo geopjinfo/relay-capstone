@@ -78,7 +78,7 @@ Each row is one threat. **Built** cites the control and its test or decision; **
 | T | Approve twice, or approve a run that was cancelled | Conditional update on `status = 'pending'` under the job row lock, so exactly one decision wins (REQ-056, SAD 9d) | Built |
 | R | An approver denies a decision | `decided_by` and `decided_at` are stored, but every approver is the same token | Accepted. Approver identity planned (REQ-214, G1) |
 | I | Responses leak secrets | Response mappers redact `trigger.secret` and every credential header (REQ-045); `/metrics` is off the public port (D-121) | Built |
-| I | Any token holder reads any object (BOLA) | Single tenant and one role, stated | Accepted. Workspaces are built: the schema keeps a run's rows in its workspace and the api's repositories are scoped to one (REQ-210, D-282). API keys are built (REQ-212); roles planned (REQ-213, G1) |
+| I | Any token holder reads any object (BOLA) | Single tenant and one role, stated | Accepted. Workspaces are built: the schema keeps a run's rows in its workspace and the api's repositories are scoped to one (REQ-210, D-282); with the roles, row-level security holds the api's role to the workspace its transaction sets, so a repository that forgets its filter still can't cross (REQ-219, D-287). API keys are built (REQ-212); roles planned (REQ-213, G1) |
 | D | Expensive list or trace reads | List `limit` at most 200 (SAD 13.1.9), statement timeout on the pool | Built |
 | E | An operator triggers a refund without a human decision | Not possible: the gate is a database row, and the token holder is the human. Self-approval is the same token by design in v1 | Accepted. Optional no-self-approval planned (REQ-214) |
 

@@ -2,6 +2,7 @@ import type { Kysely } from 'kysely';
 import { DatabaseFailureError } from '@relay/engine';
 import { isDatabaseFailure, sqlState } from '../errors.js';
 import type { Database } from '../schema/tables.js';
+import { setWorkspace } from './workspace-session.js';
 
 /** What a transaction callback returns: `ok: false` rolls back, like a thrown error. */
 export interface Outcome {
@@ -26,6 +27,14 @@ export interface UnitOfWorkHooks {
    * 0); tests pin it. Defaults to `deadlockRetryDelayMs`.
    */
   readonly deadlockRetryDelayMs?: () => number;
+}
+
+export interface UnitOfWorkOptions extends UnitOfWorkHooks {
+  /**
+   * Sets `relay.workspace_id` at the start of every transaction (REQ-219), which the workspace
+   * row-level security policies hold the api role to. The worker leaves it unset.
+   */
+  readonly workspaceId?: string;
 }
 
 const DEADLOCK = '40P01';
@@ -68,13 +77,14 @@ function asDatabaseFailure(err: unknown): unknown {
 export function createUnitOfWork<R>(
   db: Kysely<Database>,
   createRepositories: (executor: Kysely<Database>) => R,
-  hooks: UnitOfWorkHooks = {},
+  hooks: UnitOfWorkOptions = {},
 ): UnitOfWork<R> {
   async function once<T extends Outcome>(fn: (repos: R) => Promise<T>): Promise<T> {
     // Set on every transaction, so a role or database default can't change it (D-037).
     const trx = await db.startTransaction().setIsolationLevel('read committed').execute();
     let result: T;
     try {
+      if (hooks.workspaceId !== undefined) await setWorkspace(trx, hooks.workspaceId);
       result = await fn(createRepositories(trx));
     } catch (err) {
       await trx
