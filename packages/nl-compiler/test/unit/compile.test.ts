@@ -4,6 +4,7 @@ import {
   compile,
   hasLiveBranching,
   MAX_REPAIRS,
+  readAnswer,
   secretsIn,
 } from '../../src/index.js';
 import {
@@ -86,6 +87,37 @@ describe('compile (REQ-101)', () => {
     const ai = new ScriptedAi(['Sure! Here is your workflow.', answer(ORDER_FLOW)]);
     expect(await compile(DESCRIPTION, deps(ai))).toMatchObject({ kind: 'workflow', attempts: 2 });
     expect(ai.calls[1]?.messages[3]?.content).toContain('invalid_json');
+  });
+});
+
+describe('reading the answer (REQ-101, E-010)', () => {
+  it('REQ-101: accepts a complete object followed by stray closing brackets, as a real model sent', async () => {
+    // gpt-4.1-mini closed six E-010 answers with one `}` too many; the object itself was whole.
+    const extra = `${answer(ORDER_FLOW)}}`;
+    expect(await compile(DESCRIPTION, deps(new ScriptedAi([extra])))).toMatchObject({
+      kind: 'workflow',
+      attempts: 1,
+    });
+    expect(readAnswer('{"a":1}} ]\n')).toEqual({ ok: true, value: { a: 1 } });
+    expect(readAnswer('```json\n{"a":1}}\n```')).toEqual({ ok: true, value: { a: 1 } });
+  });
+
+  it.each([
+    ['prose after the object', '{"a":1} thanks!'],
+    ['a second object', '{"a":1}{"b":2}'],
+    ['a truncated object', '{"a":{"b":1}'],
+    ['a brace inside a string that leaves it open', '{"a":"}"'],
+    ['prose before it', 'Here: {"a":1}'],
+  ])('REQ-101: still refuses %s', (_name, text) => {
+    expect(readAnswer(text).ok).toBe(false);
+  });
+
+  it('REQ-106: the repair turn carries the parser message, so the model can see where it broke', async () => {
+    const ai = new ScriptedAi(['{"kind":"workflow",', answer(ORDER_FLOW)]);
+    expect(await compile(DESCRIPTION, deps(ai))).toMatchObject({ kind: 'workflow', attempts: 2 });
+    const repair = ai.calls[1]?.messages[3]?.content ?? '';
+    expect(repair).toContain('invalid_json');
+    expect(repair).toMatch(/not valid JSON \(.+\)/);
   });
 });
 

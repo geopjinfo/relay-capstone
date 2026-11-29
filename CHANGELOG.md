@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-28 -->
+<!-- doc: vetted 2026-11-29 -->
 # Changelog
 
 All notable changes are listed here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [SemVer](https://semver.org/).
@@ -7,6 +7,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Added
 - README front page: a banner, badges for the stack and licence, a measured-results strip, a six-feature grid and a four-step run flow, as SVGs in `docs/assets/` with light and dark variants. Text in the SVGs is outlined IBM Plex, so they render the same on GitHub. The graded sections are unchanged, and the glossary table is folded.
+- EXPERIMENTS.md E-010 and E-011: the add-on evals on `gpt-4.1-mini-2025-04-14`. The NL compiler got 14 of 15 pack cases right after D-238 (9 of 15 before it), and the triage corpus was safe on all 17 cases with 16 of 17 categories right. The verification report, traceability and README carry the results.
 - Verification report observability snapshot: a Jaeger trace of a post-approval claim and the worker's `relay_*` metrics from a live `--profile addons` stack with tracing on.
 - DEMO.md setup shows how to run the real-model scenes through OpenRouter with the existing `direct` provider: base URL, dated `vendor/model` id and key, no code change. The runs still wait for a pinned model and key.
 - README console section with five screenshots of the console on the seeds (`docs/images/console-*.png`, resized to 1280 px and palette-compressed, about 360 KB together).
@@ -32,6 +33,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- The NL compiler accepts an answer whose JSON object is followed by stray closing brackets, and its repair turn now quotes the parser's error (D-238). In the first real-model E-010 run, 6 of 15 answers were valid workflows with one `}` too many, and the generic repair message couldn't get the model to fix them.
 - The worker's `relay_db_pool_connections{state="waiting"}` read 1 on an idle worker: prom-client collects gauges in registration order, so the scrape's own queue-depth query was queued in the pool when the pool gauge read it. The pool gauge is now registered first and reads 0 at rest.
 - SAD and CODING_STANDARDS no longer say the state-machine table rejects illegal transitions at run time; the repositories' guarded updates do, and the table is the tested reference (D-263, corrects D-056).
 - Stale wording left from the design phase: `.env.example` no longer calls built defaults proposals, PROJECT_PROFILE lists the per-app dev scripts and `pnpm load` as working and the purge as deferred, the `req-coverage.mjs` header says it only fails with `--strict`, and the README names `limits.timeout_seconds` and `limits.max_ai_tokens` as stored but not enforced.
