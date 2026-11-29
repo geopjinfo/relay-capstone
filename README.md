@@ -86,6 +86,7 @@ Then open the console at `http://localhost:8080/console/` and paste the token. T
 | Kill-and-resume drill | `curl -X POST localhost:9210/admin/reset` first (the duplication check groups by action and payload, so smoke-test effects would read as duplicates), trigger `wf_slow_fulfillment`, `docker kill --signal=KILL relay-worker-1`, `docker compose up -d worker`, `pnpm verify:dup` ([procedure](docs/PLAYBOOK.md#kill--9-drill-req-008-req-009-req-026)) |
 | Mock world and mock LLM without compose | `pnpm mock:world`, `pnpm mock:llm` |
 | Migrate and seed a host database | `pnpm db:migrate`, `pnpm db:seed` |
+| Back up and restore the compose database | `pnpm db:backup`, `pnpm db:restore <file> --yes` (RUNBOOK, Backup and restore) |
 
 Behind a TLS-intercepting proxy, the image build's `pnpm install` needs the proxy's CA: build each image with `docker build --secret id=extra_ca,src=<ca.pem> -f apps/<api|worker>/Dockerfile -t relay-<api|worker>:local .`, then `docker compose up -d --wait`.
 

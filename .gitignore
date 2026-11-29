@@ -19,6 +19,8 @@ __pycache__/
 *.pyc
 
 # Env and local data
+# db:backup dumps hold unredacted secrets and personal data (SAD 7)
+backups/
 .env
 .env.*
 !.env.example

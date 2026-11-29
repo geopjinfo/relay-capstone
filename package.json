@@ -35,7 +35,9 @@
     "ci:local": "bash scripts/ci-local.sh",
     "gate:graded": "bash scripts/gate-graded.sh",
     "db:migrate": "node --conditions=@relay/source --import tsx scripts/db-migrate.mjs",
-    "db:seed": "node --conditions=@relay/source --import tsx scripts/db-seed.mjs"
+    "db:seed": "node --conditions=@relay/source --import tsx scripts/db-seed.mjs",
+    "db:backup": "bash scripts/db-backup.sh",
+    "db:restore": "bash scripts/db-restore.sh"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -58,5 +60,10 @@
     "typescript-eslint": "8.74.0",
     "vite": "8.3.8",
     "vitest": "5.1.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
   }
 }

@@ -675,3 +675,10 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - `node scripts/graded-ids.mjs --write` only adds ids. Removing one is a hand edit to the file, visible in review with a D-entry.
 - Every `ADDON_TESTS` exclusion glob matches at least one file, or is on `PLANNED_ADDON_TESTS`; a planned glob that starts matching files has to leave the planned list.
 
+### REQ-205 Close the fired triggers (v2 Must, G0)
+- `pnpm.onlyBuiltDependencies` in the root `package.json` allows install scripts for `esbuild` only, and `pnpm install --frozen-lockfile` still passes.
+- `pnpm ci:local` runs `req:coverage --strict`, so a Must Have with no test fails the gate.
+- A nightly GitHub workflow runs `pnpm gate:graded` in full (graded suite, images, stack, smoke, duplication check, kill -9 and two-worker drills) on main, and can be started by hand.
+- `pnpm db:backup [dir]` writes `relay-<UTC>.dump` with `pg_dump -Fc`, checks it with `pg_restore --list`, and keeps it at mode 0600 in a 0700 directory; an empty dump fails and leaves nothing. `backups/` is gitignored.
+- `pnpm db:restore <file> --yes` drops the volume, restores into Postgres alone, then starts the stack; without `--yes`, or with a missing or empty file, it changes nothing.
+- The worker image's healthcheck is already built (REQ-046).

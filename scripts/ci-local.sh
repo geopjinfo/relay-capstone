@@ -46,7 +46,8 @@ for s in lint typecheck build test:coverage; do
   else results+=("n/a   $s: not defined yet (scaffolding adds it)"); fi
 done
 
-run "req:coverage" pnpm run --silent req:coverage
+# --strict: a Must Have with no test fails the gate instead of only being reported (REQ-205).
+run "req:coverage --strict" pnpm run --silent req:coverage --strict
 # The graded gate on every PR (REQ-200): core compose, smoke, live kill -9 and two workers. The
 # suite above is a superset of test:graded, so it isn't run twice. Local only, not in ci.yml (D-270).
 export RELAY_DEMO_TOKEN=${RELAY_DEMO_TOKEN:-$(openssl rand -base64 32)}
