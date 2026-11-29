@@ -149,7 +149,7 @@ describe('database roles', () => {
     });
   });
 
-  it("REQ-218: the worker can't read identity or keys, or delete runs; the api deletes nothing", async () => {
+  it("REQ-218: the worker can't read identity or keys, or delete runs; the api deletes nothing but sessions", async () => {
     for (const table of [
       'api_keys',
       'users',

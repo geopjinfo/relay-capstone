@@ -58,7 +58,7 @@ function registerAuth(app: RelayFastify, controller: AuthController): void {
   );
   app.post(
     '/auth/logout',
-    { schema: { tags: ['auth'], body: NoBody, response: writes } },
+    { schema: { tags: ['auth'], body: NoBody, response: { 204: NoBody, ...writes } } },
     async (req, reply) =>
       sendResult(reply, await controller.logout(sessionTokenFrom(req.headers.cookie), req.log)),
   );

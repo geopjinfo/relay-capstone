@@ -16,6 +16,9 @@ let db: TestDatabase;
 let pool: pg.Pool;
 let users: UserRepository;
 let sessions: SessionRepository;
+let apiPool: pg.Pool;
+const API_LOGIN = `relay_api_login_${randomBytes(4).toString('hex')}`;
+const API_PASSWORD = randomBytes(12).toString('hex');
 
 const sha = (s: string): Buffer => createHash('sha256').update(s).digest();
 const HASH = '$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNoaGFzaA';
@@ -61,9 +64,27 @@ beforeAll(async () => {
   );
   users = createUserRepository(createDb(pool));
   sessions = createSessionRepository(createDb(pool));
+  await db.pool.query(
+    `CREATE ROLE ${API_LOGIN} LOGIN PASSWORD '${API_PASSWORD}' IN ROLE relay_api`,
+  );
+  const url = new URL(db.url);
+  url.username = API_LOGIN;
+  url.password = API_PASSWORD;
+  apiPool = createPool(
+    {
+      connectionString: url.toString(),
+      max: 2,
+      applicationName: 'relay-api:test',
+      statementTimeoutMs: 5_000,
+      idleInTransactionTimeoutMs: 15_000,
+    },
+    { onIdleClientError: () => undefined },
+  );
 });
 afterAll(async () => {
+  await apiPool.end();
   await pool.end();
+  await db.pool.query(`DROP ROLE IF EXISTS ${API_LOGIN}`);
   await db.drop();
 });
 
@@ -84,7 +105,17 @@ describe('users and credentials', () => {
     ]);
     expect(m.rows).toEqual([{ org_id: DEFAULT_ORG_ID, role: 'member' }]);
     // The same email in another case is the same person.
-    await expect(newUser('OPS@example.com')).rejects.toThrow();
+    expect(
+      await users.createLocal({
+        id: `usr_${randomUUID()}`,
+        email: 'OPS@example.com',
+        displayName: null,
+        passwordHash: HASH,
+        totpSecret: randomBytes(20),
+        orgId: DEFAULT_ORG_ID,
+        orgRole: 'member',
+      }),
+    ).toBe('email_taken');
   });
 
   it('REQ-211: a TOTP step is accepted once, and never an older one', async () => {
@@ -157,8 +188,8 @@ describe('sessions', () => {
       [s.id],
     );
     expect(await sessions.touch(s.id, 60)).toBe(true);
-    expect(await sessions.deleteByToken(sha(token))).toBe(true);
-    expect(await sessions.deleteByToken(sha(token))).toBe(false);
+    expect(await sessions.deleteByToken(sha(token))).toEqual({ sessionId: s.id, userId: uid });
+    expect(await sessions.deleteByToken(sha(token))).toBeNull();
     expect(await sessions.findActive(sha(token), 1_800)).toBeNull();
   });
 
@@ -172,5 +203,49 @@ describe('sessions', () => {
       [uid],
     );
     expect(left.rows[0]?.n).toBe(0);
+  });
+});
+
+describe('as the relay_api role', () => {
+  // The grants in 0007 are column-level; this runs every call the api makes through a real
+  // LOGIN member of relay_api, so a missing grant fails here and not first in a deployment.
+  it('REQ-211: every login and session call the api makes works under its own grants', async () => {
+    const uid = await newUser('api-role@example.com');
+    const apiUsers = createUserRepository(createDb(apiPool));
+    const apiSessions = createSessionRepository(createDb(apiPool));
+    expect((await apiUsers.findLoginCandidate('api-role@example.com'))?.id).toBe(uid);
+    expect((await apiUsers.get(uid))?.id).toBe(uid);
+    expect(await apiUsers.acceptTotpStep(uid, 7)).toBe(true);
+    const token = randomBytes(32).toString('base64url');
+    const made = await apiSessions.create({
+      id: `ses_${randomUUID()}`,
+      tokenSha256: sha(token),
+      userId: uid,
+      method: 'local',
+      expiresAt: new Date(Date.now() + 3_600_000),
+      userAgent: null,
+    });
+    expect((await apiSessions.findActive(sha(token), 1_800))?.session.id).toBe(made.id);
+    await db.pool.query(
+      `UPDATE sessions SET last_seen_at = now() - interval '2 minutes' WHERE id = $1`,
+      [made.id],
+    );
+    expect(await apiSessions.touch(made.id, 60)).toBe(true);
+    expect(await apiSessions.deleteByToken(sha(token))).toEqual({
+      sessionId: made.id,
+      userId: uid,
+    });
+    // Creating users stays with the operator tool, which connects as the owner.
+    await expect(
+      createUserRepository(createDb(apiPool)).createLocal({
+        id: `usr_${randomUUID()}`,
+        email: 'denied@example.com',
+        displayName: null,
+        passwordHash: HASH,
+        totpSecret: randomBytes(20),
+        orgId: DEFAULT_ORG_ID,
+        orgRole: 'member',
+      }),
+    ).rejects.toMatchObject({ code: '42501' });
   });
 });

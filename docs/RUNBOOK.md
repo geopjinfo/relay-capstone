@@ -233,11 +233,11 @@ Production can sign people in to the console with email, password and a TOTP cod
 Add a user with the owner's database URL (the api's role can't create users), passing the password on stdin so it stays out of argv and shell history:
 
 ```sh
-printf '%s\n' "$PASSWORD" | docker compose exec -T -e DATABASE_URL="$OWNER_DATABASE_URL" api \
+printf '%s\n' "$PASSWORD" | DATABASE_URL="$OWNER_DATABASE_URL" docker compose exec -T -e DATABASE_URL api \
   node dist/user-create.js --email ops@example.com --name Ops --org-role owner
 ```
 
-From a checkout, `pnpm --filter @relay/api user:create` takes the same flags. The password needs 12 to 256 characters. The tool prints an `otpauth://` link and the base32 secret once: add it to an authenticator app straight away, since it is not shown again. To end every session of a person, run `UPDATE users SET disabled_at = now() WHERE lower(email) = lower('<email>')`, which also stops new logins, or `DELETE FROM sessions WHERE user_id = '<usr_…>'` to sign them out only. To reset a lost TOTP device, delete the user and create them again (a reset command comes with the members screen, REQ-435).
+`-e DATABASE_URL` with no value passes the variable from the environment, so the owner's credentials stay out of the process list. From a checkout, `pnpm --filter @relay/api user:create` takes the same flags. The password needs 12 to 256 characters. The tool prints an `otpauth://` link and the base32 secret once: add it to an authenticator app straight away, since it is not shown again. To end every session of a person, run `UPDATE users SET disabled_at = now() WHERE lower(email) = lower('<email>')`, which also stops new logins, or `DELETE FROM sessions WHERE user_id = '<usr_…>'` to sign them out only. To reset a lost TOTP device, delete the user and create them again (a reset command comes with the members screen, REQ-435).
 
 ## Backup and restore
 

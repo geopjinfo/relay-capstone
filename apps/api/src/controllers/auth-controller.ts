@@ -57,8 +57,10 @@ export function createAuthController(
         : toErrorResult(res.error);
     },
     async logout(token, log) {
-      const ended = token === null ? false : (await service.logout(token)).ok;
-      if (ended) log.info('signed out');
+      const res = token === null ? null : await service.logout(token);
+      if (res?.ok === true && res.value !== null) {
+        log.info({ user_id: res.value.userId, session_id: res.value.sessionId }, 'signed out');
+      }
       // The cookie is cleared whatever the row's state, so a stale cookie goes too.
       return {
         status: SUCCESS_STATUS.logout,

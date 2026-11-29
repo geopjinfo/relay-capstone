@@ -54,8 +54,13 @@ export interface LoginService {
   login(attempt: LoginAttempt): Promise<Result<SignedIn>>;
   /** The session a token names, if it is still active. */
   current(token: string): Promise<Result<SessionDetails>>;
-  /** Deletes the session row; an unknown token is not an error, so logout is idempotent. */
-  logout(token: string): Promise<Result<{ readonly ended: boolean }>>;
+  /**
+   * Deletes the session row; an unknown token is not an error, so logout is idempotent. The
+   * ended session's ids, or null when there was none.
+   */
+  logout(
+    token: string,
+  ): Promise<Result<{ readonly sessionId: string; readonly userId: string } | null>>;
 }
 
 // One message for every failure, so a caller can't tell a wrong email from a wrong password,
@@ -78,9 +83,10 @@ export function createLoginService(deps: {
   readonly now?: () => number;
 }): LoginService {
   const now = deps.now ?? Date.now;
-  let dummy: Promise<string> | undefined;
-  const dummyHash = (): Promise<string> =>
-    (dummy ??= deps.hasher.hash(randomBytes(32).toString('base64url')));
+  // Made at creation, so even the first unknown email costs one verify and no hash.
+  const dummy = deps.hasher.hash(randomBytes(32).toString('base64url'));
+  dummy.catch(() => undefined);
+  const dummyHash = (): Promise<string> => dummy;
 
   const details = (
     user: SessionDetails['user'],
@@ -143,7 +149,7 @@ export function createLoginService(deps: {
 
     logout: (token) =>
       deps.uow.transaction(async ({ sessions }) =>
-        ok({ ended: await sessions.deleteByToken(hashSessionToken(token)) }),
+        ok(await sessions.deleteByToken(hashSessionToken(token))),
       ),
   };
 }

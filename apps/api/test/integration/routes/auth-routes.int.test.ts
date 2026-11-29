@@ -78,7 +78,7 @@ describe('local login (production profile, RELAY_LOCAL_LOGIN on)', () => {
     expect(res.headers['cache-control']).toBe('no-store');
     const set = String(res.headers['set-cookie']);
     expect(set).toMatch(
-      /^__Host-relay_session=[A-Za-z0-9_-]{43}; Path=\/; Max-Age=4319\d; Secure; HttpOnly; SameSite=Lax$/,
+      /^__Host-relay_session=[A-Za-z0-9_-]{43}; Path=\/; Max-Age=43(19\d|200); Secure; HttpOnly; SameSite=Lax$/,
     );
     const view = SessionView.parse(JSON.parse(res.body));
     expect(view).toMatchObject({
@@ -169,6 +169,76 @@ describe('local login (production profile, RELAY_LOCAL_LOGIN on)', () => {
       payload: body,
     });
     expect(bearer.statusCode).toBe(404);
+  });
+
+  it('REQ-217: the CSRF check holds for every write and header value, and stays off public routes', async () => {
+    const u = await user();
+    const res = await login({ email: u.email, password: PASSWORD, code: totpAt(u.secret, step()) });
+    const cookie = cookieOf(res.headers['set-cookie']);
+    const def = JSON.stringify({ name: 'x', nodes: [], edges: [] });
+    const put = await h.app.inject({
+      method: 'PUT',
+      url: '/workflows/wf_none',
+      headers: { cookie, 'content-type': 'application/json' },
+      payload: def,
+    });
+    expect(put.statusCode).toBe(403);
+    for (const value of ['0', 'true', '']) {
+      const wrong = await h.app.inject({
+        method: 'PUT',
+        url: '/workflows/wf_none',
+        headers: { cookie, 'content-type': 'application/json', 'x-relay-csrf': value },
+        payload: def,
+      });
+      expect(wrong.statusCode, `x-relay-csrf: ${value}`).toBe(403);
+    }
+    const logout = await h.app.inject({ method: 'POST', url: '/auth/logout', headers: { cookie } });
+    expect(logout.statusCode).toBe(403);
+    // The session survived the refused logout.
+    expect(
+      (await h.app.inject({ method: 'GET', url: '/runs', headers: { cookie } })).statusCode,
+    ).toBe(200);
+    // /health and /hooks sit outside the auth plugin's scope: no 403 for a missing header.
+    const health = await h.app.inject({ method: 'GET', url: '/health' });
+    expect(health.statusCode).toBe(200);
+    const hook = await h.app.inject({
+      method: 'POST',
+      url: '/hooks/wf_none',
+      headers: { 'content-type': 'application/json' },
+      payload: '{}',
+    });
+    expect(hook.statusCode).not.toBe(403);
+  });
+
+  it('REQ-211: an empty Authorization header or a doubled cookie is refused, not read as a session', async () => {
+    const u = await user();
+    const res = await login({ email: u.email, password: PASSWORD, code: totpAt(u.secret, step()) });
+    const cookie = cookieOf(res.headers['set-cookie']);
+    const empty = await h.app.inject({
+      method: 'GET',
+      url: '/runs',
+      headers: { cookie, authorization: '' },
+    });
+    expect(empty.statusCode).toBe(401);
+    const doubled = await h.app.inject({
+      method: 'GET',
+      url: '/runs',
+      headers: { cookie: `${cookie}; ${cookie}` },
+    });
+    expect(doubled.statusCode).toBe(401);
+  });
+
+  it('REQ-211: two logins racing with one code get exactly one session', async () => {
+    const u = await user();
+    const body = { email: u.email, password: PASSWORD, code: totpAt(u.secret, step()) };
+    const both = await Promise.all([login(body), login(body)]);
+    expect(both.map((r) => r.statusCode).sort()).toEqual([200, 401]);
+    const n = await h.db
+      .selectFrom('sessions')
+      .select((eb) => eb.fn.countAll<string>().as('n'))
+      .where('user_id', '=', u.id)
+      .executeTakeFirstOrThrow();
+    expect(Number(n.n)).toBe(1);
   });
 
   it('REQ-211: logout deletes the session and clears the cookie; the cookie stops working at once', async () => {

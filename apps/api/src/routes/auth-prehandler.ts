@@ -129,6 +129,8 @@ async function sessionAuth(
   if (!csrfHeaderOk(req)) {
     return forbidden(reply, `A signed-in change needs the ${CSRF_HEADER}: 1 header`);
   }
+  // Caches treat Authorization as private by rule but not cookies, so say it outright.
+  void reply.header('cache-control', 'private, no-store');
   sessions.touch(found.sessionId);
   actors.set(req, { kind: 'session', sessionId: found.sessionId, userId: found.userId });
 }

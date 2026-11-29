@@ -37,8 +37,10 @@ export interface SessionRepository {
   findActive(tokenSha256: Buffer, idleSeconds: number): Promise<ActiveSession | null>;
   /** Moves `last_seen_at`, at most once per `debounceSeconds`. True when it wrote. */
   touch(id: string, debounceSeconds: number): Promise<boolean>;
-  /** Logout and revoke: deleting the row ends the session at once. True when a row went. */
-  deleteByToken(tokenSha256: Buffer): Promise<boolean>;
+  /** Logout and revoke: deleting the row ends the session at once. The row's ids, or null. */
+  deleteByToken(
+    tokenSha256: Buffer,
+  ): Promise<{ readonly sessionId: string; readonly userId: string } | null>;
 }
 
 /** Sessions belong to users, not workspaces, so there is no workspace scope here (D-288). */
@@ -117,11 +119,12 @@ export function createSessionRepository(db: Kysely<Database>): SessionRepository
     },
 
     async deleteByToken(tokenSha256) {
-      const res = await db
+      const row = await db
         .deleteFrom('sessions')
         .where('token_sha256', '=', tokenSha256)
+        .returning(['id', 'user_id'])
         .executeTakeFirst();
-      return Number(res.numDeletedRows) === 1;
+      return row === undefined ? null : { sessionId: row.id, userId: row.user_id };
     },
   };
 }
