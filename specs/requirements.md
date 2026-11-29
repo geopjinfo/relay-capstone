@@ -753,6 +753,6 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 ### REQ-210 Organizations, workspaces and projects (v2 Must, G1, GR)
 - Migration `0003_tenancy.sql` adds `organizations`, `workspaces` (with `org_id`), `projects` (folders, with `workspace_id`), `users` (email unique ignoring case, no `org_id`) and `org_memberships` (user, org, role `owner`, `admin` or `member`). It creates one default organization and one default workspace in it (D1, D-282).
 - `workflows`, `runs`, `steps`, `approvals` and `jobs` each get a NOT NULL `workspace_id` that defaults to the default workspace, so every existing row and every v1 write lands there. `workflows` gets a nullable `project_id`, which must name a project in the workflow's own workspace.
-- A run is in its workflow's workspace, and a run's steps, approvals and job are in the run's workspace; the database refuses a row that isn't. Moving a workflow moves its runs and their rows with it.
+- A run is in its workflow's workspace, and a run's steps, approvals and job are in the run's workspace; the database refuses a row that isn't, and refuses to move a workflow that has runs to another workspace.
 - The api's repositories are scoped to one workspace: they read, list, start, cancel, edit, publish and decide only that workspace's workflows, runs and approvals, and anything else reads as not found. The worker's and the seeder's repositories are unscoped.
 - Under `RELAY_PROFILE=graded` nothing changes: `pnpm gate:graded` is green, with 0 duplicates.

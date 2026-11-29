@@ -12,7 +12,7 @@ import {
   type Repositories,
   type UnitOfWork,
 } from '@relay/db';
-import { insertQueuedRun, insertWorkflow, newRunId } from '../../../../../test/harness/builders.js';
+import { insertWorkflow, newRunId } from '../../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
 
 let db: TestDatabase;
@@ -44,9 +44,18 @@ beforeAll(async () => {
   );
   homeWf = await insertWorkflow(db.pool);
   otherWf = await insertWorkflow(db.pool);
-  otherRun = await insertQueuedRun(db.pool, { workflowId: otherWf });
-  // Moving the workflow carries its run and job with it (ON UPDATE CASCADE).
+  // A workflow with no runs yet may change workspace; its run is then written there.
   await db.pool.query(`UPDATE workflows SET workspace_id = 'ws_other' WHERE id = $1`, [otherWf]);
+  otherRun = newRunId();
+  await db.pool.query(
+    `INSERT INTO runs (id, workflow_id, definition_snapshot, trigger_type, workspace_id)
+     SELECT $1, id, definition, 'manual', workspace_id FROM workflows WHERE id = $2`,
+    [otherRun, otherWf],
+  );
+  await db.pool.query(
+    `INSERT INTO jobs (run_id, state, workspace_id) VALUES ($1, 'ready', 'ws_other')`,
+    [otherRun],
+  );
   await db.pool.query(
     `INSERT INTO steps (run_id, step_seq, node_id, node_type, status, workspace_id)
      VALUES ($1, 1, 'gate', 'approval', 'waiting', 'ws_other')`,
@@ -74,16 +83,13 @@ async function definitionOf(id: string) {
 }
 
 describe('workspace-scoped repositories', () => {
-  it('REQ-210: moving a workflow moved its run and job with it', async () => {
-    const res = await db.pool.query<{ t: string; ws: string }>(
-      `SELECT 'run' AS t, workspace_id AS ws FROM runs WHERE id = $1
-       UNION ALL SELECT 'job', workspace_id FROM jobs WHERE run_id = $1 ORDER BY 1`,
-      [otherRun],
-    );
-    expect(res.rows).toEqual([
-      { t: 'job', ws: 'ws_other' },
-      { t: 'run', ws: 'ws_other' },
-    ]);
+  it('REQ-210: a workflow that has runs cannot change workspace', async () => {
+    await expect(
+      db.pool.query(`UPDATE workflows SET workspace_id = $1 WHERE id = $2`, [
+        DEFAULT_WORKSPACE_ID,
+        otherWf,
+      ]),
+    ).rejects.toMatchObject({ constraint: 'runs_workflow_workspace_fk' });
   });
 
   it("REQ-210: a scoped workflow repository can't see or change another workspace's workflow", async () => {
@@ -206,6 +212,41 @@ describe('workspace-scoped repositories', () => {
       [OTHER_APPROVAL],
     );
     expect(res.rows[0]?.status).toBe('pending');
+  });
+
+  it("REQ-210: a scope other than the default writes its own workspace, and a run takes its workflow's", async () => {
+    const other = createUnitOfWork(createDb(pool), (ex) =>
+      createRepositories(ex, { workspaceId: 'ws_other' }),
+    );
+    const def = { ...(await definitionOf(otherWf)), id: 'wf_other_new' };
+    const snapshot = await definitionOf(otherWf);
+    const runId = newRunId();
+    const out = await other.transaction(async (r) => ({
+      ok: true as const,
+      created: (await r.workflows.create(def)).kind,
+      started: (
+        await r.runs.createQueued({
+          runId,
+          workflowId: otherWf,
+          snapshot,
+          triggerType: 'manual',
+          input: {},
+          traceId: 'c'.repeat(32),
+          traceParent: null,
+        })
+      ).kind,
+      home: await r.workflows.get(homeWf),
+    }));
+    expect(out).toMatchObject({ created: 'created', started: 'created', home: null });
+    const res = await db.pool.query<{ t: string; ws: string }>(
+      `SELECT 'run' AS t, workspace_id AS ws FROM runs WHERE id = $1
+       UNION ALL SELECT 'workflow', workspace_id FROM workflows WHERE id = $2 ORDER BY 1`,
+      [runId, def.id],
+    );
+    expect(res.rows).toEqual([
+      { t: 'run', ws: 'ws_other' },
+      { t: 'workflow', ws: 'ws_other' },
+    ]);
   });
 
   it("REQ-210: the worker's unscoped repositories see every workspace, since it drains one queue", async () => {

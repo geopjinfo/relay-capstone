@@ -68,19 +68,17 @@ ALTER TABLE workflows ADD CONSTRAINT workflows_project_workspace_fk
   FOREIGN KEY (project_id, workspace_id) REFERENCES projects (id, workspace_id);
 
 -- Each child row is in its parent's workspace, so a default that is wrong fails the write
--- instead of filing a row under another tenant. ON UPDATE CASCADE lets a run move with its workflow.
+-- instead of filing a row under another tenant. No ON UPDATE CASCADE: a cascaded move would lock
+-- runs before jobs (against D-067), and the worker's default-workspace writes would then fail, so
+-- a workflow that has runs can't change workspace.
 ALTER TABLE runs ADD CONSTRAINT runs_workflow_workspace_fk
-  FOREIGN KEY (workflow_id, workspace_id) REFERENCES workflows (id, workspace_id)
-  ON UPDATE CASCADE;
+  FOREIGN KEY (workflow_id, workspace_id) REFERENCES workflows (id, workspace_id);
 ALTER TABLE steps ADD CONSTRAINT steps_run_workspace_fk
-  FOREIGN KEY (run_id, workspace_id) REFERENCES runs (id, workspace_id)
-  ON UPDATE CASCADE ON DELETE CASCADE;
+  FOREIGN KEY (run_id, workspace_id) REFERENCES runs (id, workspace_id) ON DELETE CASCADE;
 ALTER TABLE approvals ADD CONSTRAINT approvals_run_workspace_fk
-  FOREIGN KEY (run_id, workspace_id) REFERENCES runs (id, workspace_id)
-  ON UPDATE CASCADE ON DELETE CASCADE;
+  FOREIGN KEY (run_id, workspace_id) REFERENCES runs (id, workspace_id) ON DELETE CASCADE;
 ALTER TABLE jobs ADD CONSTRAINT jobs_run_workspace_fk
-  FOREIGN KEY (run_id, workspace_id) REFERENCES runs (id, workspace_id)
-  ON UPDATE CASCADE ON DELETE CASCADE;
+  FOREIGN KEY (run_id, workspace_id) REFERENCES runs (id, workspace_id) ON DELETE CASCADE;
 
 CREATE INDEX workflows_workspace_created_idx ON workflows (workspace_id, created_at DESC, id);
 CREATE INDEX workflows_project_idx ON workflows (project_id) WHERE project_id IS NOT NULL;

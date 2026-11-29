@@ -139,6 +139,11 @@ describe('tenancy migration', () => {
       'org_memberships_pkey',
     );
     await rejects(
+      `INSERT INTO org_memberships (user_id, org_id, role) VALUES ('usr_a', 'org_none', 'superuser')`,
+      [],
+      'org_memberships_role_check',
+    );
+    await rejects(
       `INSERT INTO org_memberships (user_id, org_id, role) VALUES ('usr_a', 'org_none', 'member')`,
       [],
       'org_memberships_org_id_fkey',

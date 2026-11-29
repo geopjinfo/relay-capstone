@@ -1,7 +1,7 @@
 import { Kysely, PostgresDialect, type CompiledQuery } from 'kysely';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createPool, createRepositories, type Database } from '@relay/db';
+import { createPool, createRepositories, DEFAULT_SCOPE, type Database } from '@relay/db';
 import { insertWorkflow } from '../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 
@@ -67,7 +67,8 @@ async function capture(
   await kdb
     .transaction()
     .execute(async (trx) => {
-      await fn(createRepositories(trx));
+      // Scoped as the api builds them, so the plans include the workspace filter (REQ-210).
+      await fn(createRepositories(trx, DEFAULT_SCOPE));
       throw new RolledBack();
     })
     .catch((err: unknown) => {
