@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- `pnpm board:plan <PLAN-v2.md> [--gate <id>]` (REQ-576, D-280): prints the v2 board's issues from the plan, one parent per gate with a REQ checklist ticked from traceability, and one issue per REQ of a gate when it starts. The GitHub board now has a parent issue per v2 gate, and the v1 issues are closed or re-filed.
 - `pnpm db:backup` and `pnpm db:restore <file> --yes` (REQ-205): a checked `pg_dump` of the compose database into gitignored `backups/` (directory 0700, file 0600), and a restore into a fresh volume that refuses to drop the database without `--yes`. A nightly workflow runs `pnpm gate:graded` in full on main. `pnpm ci:local` now runs `req:coverage --strict`, and only `esbuild` may run an install script (`pnpm.onlyBuiltDependencies`).
 - The graded test-id set is pinned (REQ-204, D-273): `test/graded-test-ids.txt` holds the 814 ids `pnpm test:graded` collects, and a unit test fails if any of them disappears. `node scripts/graded-ids.mjs --write` adds new ones. Every `ADDON_TESTS` exclusion must match a file or be on the new `PLANNED_ADDON_TESTS` list.
 - Metrics the alert rules and runbook name (REQ-209, D-275): the worker exposes `relay_ai_schema_failures_total{attempt}`, `relay_idempotent_replays_total{node_type}` and `relay_lease_lost_total`, and the api exposes `relay_approvals_pending`.
