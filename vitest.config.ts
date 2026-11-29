@@ -80,6 +80,22 @@ function projectsFor(
     }));
 }
 
+// Real-browser tests (REQ-203b, D-281) need Chromium, so they run only with `--mode browser`
+// (`pnpm test:browser`, which `pnpm ci:local` runs) and stay out of `pnpm test`, ci.yml and the
+// graded set. Postgres as for e2e.
+export const BROWSER_TESTS = 'test/browser/**/*.browser.test.ts';
+const BROWSER_PROJECT: TestProjectInlineConfiguration = {
+  extends: true,
+  test: {
+    name: 'root:browser',
+    root: '.',
+    include: [BROWSER_TESTS],
+    globalSetup: [POSTGRES_SETUP],
+    fileParallelism: false,
+    exclude: ['**/node_modules/**', '**/dist/**'],
+  },
+};
+
 export default defineConfig(({ mode }) => ({
   // Workspace imports read src, so tests never need a build (ADR-0001). Node tests resolve
   // through ssr, DOM tests through resolve; listing conditions replaces Vite's defaults.
@@ -102,6 +118,7 @@ export default defineConfig(({ mode }) => ({
       thresholds: { lines: 91, statements: 90, functions: 92, branches: 88 },
     },
     projects: [
+      ...(mode === 'browser' ? [BROWSER_PROJECT] : []),
       ...projectsFor('.', 'root', mode === 'graded'),
       ...workspaces.flatMap((dir) => projectsFor(dir, dir.split('/')[1] ?? dir, mode === 'graded')),
     ],

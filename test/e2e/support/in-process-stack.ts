@@ -59,6 +59,8 @@ async function closeAll(steps: readonly (() => Promise<unknown>)[]): Promise<voi
 export async function startStack(opts: {
   readonly databaseUrl: string;
   readonly mockWorldUrl: string;
+  /** The built console to serve under /console/, as main.ts does; left out, there is none. */
+  readonly consoleDir?: string;
 }): Promise<InProcessStack> {
   const config = loadApiConfig({
     NODE_ENV: 'test',
@@ -95,6 +97,7 @@ export async function startStack(opts: {
       }),
       metrics,
       version: readApiVersion(),
+      ...(opts.consoleDir === undefined ? {} : { consoleDir: opts.consoleDir }),
     });
     cleanups.unshift(() => app.close());
     const url = await app.listen({ host: '127.0.0.1', port: 0 });

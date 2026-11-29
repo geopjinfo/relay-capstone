@@ -412,6 +412,8 @@ Paths on the api, for reference:
 
 Vite's production build emits no inline script, which is what makes `default-src 'self'` workable, and CSS Modules output plain files. Check the policy against the built `index.html` before turning it on: a violation shows in the browser console as a blocked resource.
 
+**Browser check (REQ-203b, [D-281](../../DECISIONS.md)).** `pnpm test:browser`, run by `pnpm ci:local`, starts the api in-process serving the built console under its real CSP, parks a `wf_expense_approval` run at its gate, and visits the token page and every route in Chromium (Playwright). Any `securitypolicyviolation` event or CSP console error fails it; a planted inline script proves the listener reports. It isn't in `pnpm test` or ci.yml, since GitHub's runner would need a browser install.
+
 **Browser support.** The current and previous major versions of Chrome, Edge, Firefox and Safari. Vite's default modern build target, no polyfills.
 
 **Bundle budget.** Initial JavaScript under 200 KB gzipped (section 2), checked after `vite build` by a short script over `dist/`, no dependency. It runs in CI only if George adds it with the build step (section 13, CI gates).
@@ -425,7 +427,7 @@ Vite's production build emits no inline script, which is what makes `default-src
 | Console and api drift on response shapes | Shared contract types (5.4) |
 | UI work eats durability time | Console starts after the worker loop, in milestone M2 of the PLAYBOOK milestones; console polish is one of the first things cut if scope must shrink |
 | Stale status after a decision | Invalidate on mutation, poll until terminal |
-| The CSP blocks the console's own assets | Check against the built `index.html` before enabling; `/docs` has its own policy |
+| The CSP blocks the console's own assets | Checked in a real browser on every route by `pnpm test:browser` (REQ-203b); `/docs` has its own policy |
 | A password manager can't fill the token field | Plain labelled password input, paste allowed (WCAG 3.3.8, 5.6) |
 
 ## 6. Engine internals
@@ -2145,7 +2147,7 @@ Not graded. Each has a lean or is waiting on George.
 | Console contract types | `packages/contract`, generated OpenAPI types, hand-written | Decided: `packages/contract` (5.4) | Before console work | decided ([D-039](../../DECISIONS.md)) | - |
 | Console response validation | Trust the contract type (the console imports `packages/contract` with `import type` only, CODING_STANDARDS section 4), or allow a runtime import and parse every response with its Zod schema, as the project's "Zod at boundaries" rule reads | Not decided. Today's docs say `import type` only, so the console casts once in `api-fetch.ts` and relies on the api's contract tests (REQ-085) | Before console work | open | - |
 | Console router | Hash router, or a library | Hash router | Console work | built | - |
-| Console e2e | Playwright, or API e2e plus demo checklist | Playwright is approved for v2 (D5); the first use is the per-route CSP smoke (REQ-203b, G0) | Console work | planned (v2) | - |
+| Console e2e | Playwright, or API e2e plus demo checklist | Playwright 1.63.0 as a library under Vitest; the first use is the per-route CSP smoke (REQ-203b, D-281) | Console work | decided ([D-281](../../DECISIONS.md)) | - |
 | Outbound client placement | `packages/clients` shared by worker and api, or a `src/clients/` folder per app | Decided: `packages/clients` ([CODING_STANDARDS.md 1.2](../CODING_STANDARDS.md#12-per-module)); PROJECT_PROFILE.md has the row | Scaffolding PR | decided ([D-039](../../DECISIONS.md)) | - |
 | NL compiler location, Prism-lite location and storage | See [addons.md](addons.md) | Built: `packages/nl-compiler` (D-232) and `apps/prism-lite` with its own `prism` schema (D-235) | open | built
 | Engine-wide step ceiling | None, or a config ceiling applied as `min(limits.max_steps, ceiling)` | Decided: add it at 1000, 20 times the seeds' largest cap (50). The planner names whichever cap bit | Step cap work | decided ([D-082](../../DECISIONS.md)) | - |

@@ -86,6 +86,25 @@ describe('graded gate', () => {
   });
 });
 
+describe('browser tests', () => {
+  it('REQ-203b, D-281: ci:local runs the browser project after the build; pnpm test, ci.yml and graded never load it', async () => {
+    const local = read('scripts/ci-local.sh');
+    const browser = local.indexOf('pnpm exec vitest run --mode browser --project root:browser');
+    expect(browser).toBeGreaterThan(local.indexOf('for s in lint typecheck build test:coverage'));
+    expect(read('package.json')).toContain(
+      '"test:browser": "vitest run --mode browser --project root:browser"',
+    );
+    expect(read('.github/workflows/ci.yml')).not.toMatch(/browser|playwright/);
+    const { default: config } = await import('../../../vitest.config.js');
+    const names = (mode: string) =>
+      (config({ mode, command: 'serve' }).test?.projects ?? []).flatMap((p) =>
+        typeof p === 'object' && 'test' in p && p.test.name !== undefined ? [p.test.name] : [],
+      );
+    for (const mode of ['test', 'graded']) expect(names(mode)).not.toContain('root:browser');
+    expect(names('browser')).toContain('root:browser');
+  });
+});
+
 describe('graded gate failure handling', () => {
   const repo = fileURLToPath(new URL('../../..', import.meta.url));
   // Stubs on PATH record each call; FAIL_ON names the command that exits 1.

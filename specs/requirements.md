@@ -676,6 +676,12 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - React DOM's own occurrence, which builds `<style precedence>` resources, is allowed by its context (`data-precedence` just before it); any other occurrence fails with the surrounding text.
 - No console source renders a `<style>` element, so that React DOM path is never reached.
 
+### REQ-203b The console runs under its CSP in a real browser (v2 Must, G0)
+- `pnpm test:browser` serves the built console from the api with its real `Content-Security-Policy`, and Chromium visits the token page and every route: the workflow list and detail, the runs list with and without a filter, a run waiting at an approval, the approvals list and the not-found page.
+- Any `securitypolicyviolation` event, CSP console error or page error on any of them fails the test, naming the route.
+- A planted inline script is reported as a violation and doesn't run, so the check can fail.
+- `pnpm ci:local` runs it after the build. `pnpm test`, ci.yml and the graded set don't load it (D-281).
+
 ### REQ-202 Unenforced limits are not silent (v2 Must, G0)
 - Publishing a definition that sets `limits.timeout_seconds` gets the warning `limit_not_enforced` at `limits.timeout_seconds`; one that sets `limits.max_ai_tokens` gets it at `limits.max_ai_tokens`. The workflow still publishes.
 - `max_ai_tokens: 0` means the workflow is meant to spend no AI tokens (D-272). An `ai` node in such a workflow gets the warning `ai_token_budget_zero` at that node's path; the three seeds that use 0 have no AI node and get none.
