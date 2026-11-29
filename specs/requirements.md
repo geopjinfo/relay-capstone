@@ -675,3 +675,8 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - `node scripts/graded-ids.mjs --write` only adds ids. Removing one is a hand edit to the file, visible in review with a D-entry.
 - Every `ADDON_TESTS` exclusion glob matches at least one file, or is on `PLANNED_ADDON_TESTS`; a planned glob that starts matching files has to leave the planned list.
 
+### REQ-209b `delay.seconds` has an upper bound (v2 Must, G0, GR)
+- Publish rejects a delay node whose `seconds` is above 2,592,000 (30 days) with `invalid_param_type` at `nodes.<i>.params.seconds`; exactly 30 days publishes.
+- The delay executor fails the step (permanent, `invalid_request`) for a value above the bound, negative or not finite, so a run snapshot taken before the bound can't park with a time Postgres can't store.
+- The longest allowed delay is a valid `run_at` on the database clock; a far larger one is refused by Postgres (`interval out of range`), the failure the bound prevents.
+

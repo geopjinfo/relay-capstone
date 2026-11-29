@@ -1095,3 +1095,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** a count can hold steady while a v1 test is swapped for a weaker one, and a renamed title is the usual way a test quietly changes. Pinning ids makes either show up as a failing test that names the id.
 - **Trade-off:** renaming a v1 test title now needs an explicit pin edit, which is the point. Expanded cases inside one `it.each` aren't pinned one by one; dropping a row from its table isn't caught here.
 
+## D-274 `delay.seconds` is capped at 30 days, in every profile
+- **Date:** 2026-11-29
+- **Decision:** publish rejects `delay.seconds` above 2,592,000 (30 days) with the existing `invalid_param_type` code, as it already does for a negative value, and the delay executor fails the step for anything out of range. The bound applies under `graded` too.
+- **Why:** an unbounded value reached the checkpoint as `now() + n * interval '1 millisecond'`. Past Postgres' interval range that transaction fails on every claim, so the run would be reclaimed until `MAX_RECLAIMS`, a poison loop. The pack's seeds use 20 s, the smoke test none, so the bound changes no graded result; it only turns a stuck run into a clear publish error. 30 days is far above any demo or test, and longer waits belong to schedules (REQ-233), not a parked run.
+- **Trade-off:** a definition that published before this with a huge delay now fails at that step instead of looping. Reusing `invalid_param_type` keeps the publish error codes, the error catalogue and the OpenAPI document unchanged, at the cost of a less specific code.
+
