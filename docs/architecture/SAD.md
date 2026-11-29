@@ -263,7 +263,7 @@ Inside each app, code is layered **routes -> controllers -> services -> reposito
 
 ### Worker components (C4 level 3)
 
-The worker gets a component diagram because it's where the crash windows live. File names follow the [CODING_STANDARDS.md 1.3](../CODING_STANDARDS.md#13-directory-trees-planned) tree.
+The worker gets a component diagram because it's where the crash windows live. File names follow the [CODING_STANDARDS.md 1.3](../CODING_STANDARDS.md#13-directory-trees) tree.
 
 ```mermaid
 flowchart TB

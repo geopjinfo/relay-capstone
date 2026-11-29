@@ -1,0 +1,234 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  anchorsOf,
+  checkChangelog,
+  checkLimitations,
+  checkLinks,
+  checkTraceability,
+  docsCheck,
+  unreleased,
+} from '../../../scripts/docs-check.mjs';
+
+const repo = fileURLToPath(new URL('../../..', import.meta.url));
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+/** A throwaway tree with the given files. */
+function tree(files: Record<string, string>): string {
+  const root = mkdtempSync(join(tmpdir(), 'relay-docs-check-'));
+  dirs.push(root);
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  return root;
+}
+
+const row = (id: string, tests: string, evidence: string, status: string): string =>
+  `| ${id} | t | v2 Must | A | v2 G0 | SAD 6 | m | unit | ${tests} | ${evidence} | ${status} |`;
+
+describe('docs:check on this repo', () => {
+  it('REQ-577: the repo passes every check except the CHANGELOG one, which needs a base', () => {
+    expect(docsCheck(repo, null)).toEqual({
+      traceability: [],
+      changelog: [],
+      links: [],
+      limitations: [],
+    });
+  });
+
+  it('REQ-577: ci:local runs it with its base, as node so ci.yml needs no new step', () => {
+    const local = readFileSync(join(repo, 'scripts/ci-local.sh'), 'utf8');
+    expect(local).toContain(
+      'run "docs:check since $base" node scripts/docs-check.mjs --base "$base"',
+    );
+    expect(readFileSync(join(repo, 'package.json'), 'utf8')).toContain(
+      '"docs:check": "node scripts/docs-check.mjs"',
+    );
+    expect(readFileSync(join(repo, '.github/workflows/ci.yml'), 'utf8')).not.toContain(
+      'docs-check',
+    );
+  });
+});
+
+describe('traceability', () => {
+  const spec = '### REQ-300 A (v2 Must, G0)\n- x\n\n### REQ-301 B (v2 Must, G0)\n- y\n';
+
+  it('REQ-577: every spec id has one row, and a done row lists a test that exists and names the id', () => {
+    const root = tree({
+      'specs/requirements.md': spec,
+      'docs/traceability.md': [
+        row('REQ-300', 'test/a.test.ts', 'none', 'done'),
+        row('REQ-301', 'test/b.test.ts', 'none', 'done'),
+        row('REQ-302', 'none', 'none', 'not built'),
+      ].join('\n'),
+      'test/a.test.ts': "it('REQ-300: works')",
+      'test/b.test.ts': "it('REQ-299: something else')",
+    });
+    expect(checkTraceability(root)).toEqual([
+      'REQ-302: has a traceability row but no specs section',
+      'REQ-301: test/b.test.ts never names REQ-301',
+    ]);
+  });
+
+  it('REQ-577: a missing row, a missing test file, a done row with no test and a manual row with no proof all fail', () => {
+    const root = tree({
+      'specs/requirements.md': `${spec}\n### REQ-303 C (v2 Must, G0)\n`,
+      'docs/traceability.md': [
+        row('REQ-300', 'test/gone.test.ts', 'none', 'done'),
+        row('REQ-301', 'none', 'none', 'done'),
+        row('REQ-301', 'none (manual)', 'none', 'manual'),
+      ].join('\n'),
+    });
+    expect(checkTraceability(root)).toEqual([
+      'REQ-303: in specs but has no traceability row',
+      'REQ-301: has 2 traceability rows',
+      'REQ-300: test file test/gone.test.ts does not exist',
+      'REQ-301: done, but lists no test file',
+      'REQ-301: manual, but names no drill or check',
+    ]);
+  });
+});
+
+describe('CHANGELOG', () => {
+  function gitRepo(): string {
+    const root = tree({
+      'CHANGELOG.md': '# Changelog\n\n## [Unreleased]\n\n### Added\n- old\n\n## [1.0.0]\n- first\n',
+      'apps/api/src/a.ts': 'export {};\n',
+      'docs/x.md': 'x\n',
+    });
+    const g = (...args: string[]) =>
+      execFileSync('git', [
+        '-C',
+        root,
+        '-c',
+        'user.name=t',
+        '-c',
+        'user.email=t@example.invalid',
+        ...args,
+      ]);
+    g('init', '-q', '-b', 'main');
+    g('add', '.');
+    g('commit', '-q', '-m', 'base');
+    g('checkout', '-q', '-b', 'feature/x');
+    return root;
+  }
+  const commit = (root: string, files: Record<string, string>) => {
+    for (const [p, t] of Object.entries(files)) writeFileSync(join(root, p), t);
+    execFileSync('git', ['-C', root, 'add', '.']);
+    execFileSync('git', [
+      '-C',
+      root,
+      '-c',
+      'user.name=t',
+      '-c',
+      'user.email=t@example.invalid',
+      'commit',
+      '-q',
+      '-m',
+      'c',
+    ]);
+  };
+
+  it('REQ-577: a src change with no [Unreleased] edit fails; docs-only changes and a real entry pass', () => {
+    const root = gitRepo();
+    commit(root, { 'docs/x.md': 'y\n' });
+    expect(checkChangelog(root, 'main')).toEqual([]);
+    commit(root, { 'apps/api/src/a.ts': 'export const a = 1;\n' });
+    expect(checkChangelog(root, 'main')).toEqual([
+      'CHANGELOG [Unreleased] is unchanged since main, but src changed: apps/api/src/a.ts',
+    ]);
+    // An edit to an older release section doesn't count.
+    commit(root, {
+      'CHANGELOG.md':
+        '# Changelog\n\n## [Unreleased]\n\n### Added\n- old\n\n## [1.0.0]\n- first, fixed\n',
+    });
+    expect(checkChangelog(root, 'main')).toHaveLength(1);
+    commit(root, {
+      'CHANGELOG.md':
+        '# Changelog\n\n## [Unreleased]\n\n### Added\n- new\n- old\n\n## [1.0.0]\n- first, fixed\n',
+    });
+    expect(checkChangelog(root, 'main')).toEqual([]);
+  });
+
+  it('REQ-577: [Unreleased] runs to the next release heading, or the end of the file', () => {
+    expect(unreleased('## [Unreleased]\n- a\n## [1.0.0]\n- b\n')).toBe('- a\n');
+    expect(unreleased('## [Unreleased]\n- a\n')).toBe('- a\n');
+  });
+});
+
+describe('internal links', () => {
+  it('REQ-577: a link to a missing file or a missing heading fails; URLs, code spans and fences are skipped', () => {
+    const root = tree({
+      'README.md': [
+        '# Relay',
+        '[ok](docs/a.md#two-words) [same](#relay) [web](https://example.com/x.md)',
+        '[gone](docs/gone.md) [bad anchor](docs/a.md#nope)',
+        '`[code](docs/nope.md)`',
+        '```',
+        '[fenced](docs/nope.md)',
+        '```',
+      ].join('\n'),
+      'docs/a.md': '## Two `words`\n[up](../README.md#relay)\n',
+    });
+    expect(checkLinks(root, ['README.md', 'docs/a.md'])).toEqual([
+      'README.md:3: docs/gone.md does not exist',
+      'README.md:3: docs/a.md has no heading #nope',
+    ]);
+  });
+
+  it('REQ-577: anchors follow GitHub: lower case, punctuation dropped, repeats numbered', () => {
+    expect([...anchorsOf('## 1.3 Directory trees\n## A, b\n## A, b\n<a id="x"></a>\n')]).toEqual([
+      '13-directory-trees',
+      'a-b',
+      'a-b-1',
+      'x',
+    ]);
+  });
+});
+
+describe('README known limitations', () => {
+  const trace = [
+    row('REQ-268', 't', 'none', 'done'),
+    row('REQ-234', 't', 'none', 'not built'),
+  ].join('\n');
+  const readme = (bullets: string[]) =>
+    `# R\n\n## Known limitations\n\n${bullets.join('\n')}\n\n## Glossary\n`;
+
+  it('REQ-577: each bullet carries its v2 outcome and REQs, as the plan lists them', () => {
+    expect(
+      checkLimitations(
+        readme([
+          '- No SSRF controls. <!-- v2: Closed; REQ-268; updated -->',
+          '- Limits not enforced. <!-- v2: Closed; REQ-202, REQ-234 -->',
+          '- By design. <!-- v2: Stays (by design); REQ-268 -->',
+          '- Untagged.',
+          '- Odd. <!-- v2: Gone; REQ-234 -->',
+        ]),
+        trace,
+      ),
+    ).toEqual([
+      'README known limitation 4 (Untagged....): no <!-- v2: <outcome>; REQ-... --> tag',
+      "README known limitation 5 (Odd. <!-- v2: Gone; REQ-234 -->...): outcome 'Gone' is not one of Closed, Closed for showcases, Reduced, Reduced (gateway path), Stays (by design)",
+    ]);
+  });
+
+  it('REQ-577: once every REQ a limitation names is done, the bullet has to be revised and marked updated', () => {
+    expect(
+      checkLimitations(readme(['- No SSRF controls. <!-- v2: Closed; REQ-268 -->']), trace),
+    ).toEqual([
+      "README known limitation 1 (No SSRF controls. <!-- v2: Closed; REQ-268 -->...): REQ-268 are done; revise the bullet for the production profile and mark the tag '; updated'",
+    ]);
+    expect(checkLimitations('# R\n', trace)).toEqual([
+      'README: no Known limitations section with bullets',
+    ]);
+  });
+});

@@ -1,0 +1,18 @@
+export interface TraceabilityRow {
+  id: string;
+  tests: string;
+  evidence: string;
+  status: string;
+}
+export declare const OUTCOMES: readonly string[];
+export declare function traceabilityRows(text: string): TraceabilityRow[];
+export declare function checkTraceability(root: string): string[];
+export declare function unreleased(changelog: string): string;
+export declare function checkChangelog(root: string, base: string): string[];
+export declare function anchorsOf(markdown: string): Set<string>;
+export declare function checkLinks(root: string, files: readonly string[]): string[];
+export declare function checkLimitations(readme: string, traceability: string): string[];
+export declare function docsCheck(
+  root: string,
+  base: string | null,
+): Record<'traceability' | 'changelog' | 'links' | 'limitations', string[]>;

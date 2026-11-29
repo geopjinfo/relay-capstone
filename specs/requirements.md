@@ -710,6 +710,13 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - DEMO.md scene 8 and the verification report describe the add-ons as built.
 - The real-model re-pin is a D-entry (D-276).
 
+### REQ-577 `pnpm docs:check` in `ci:local` (v2 Must, G0)
+- Every `### REQ-` section in `specs/requirements.md` has exactly one row in `docs/traceability.md`, and every row has a section. A `done` row lists at least one test file; every listed file exists and names the id. A `manual` row names its drill or check.
+- When a file under `apps/*/src/` or `packages/*/src/` changed since the base, the CHANGELOG `[Unreleased]` section changed too.
+- Every relative link in the repo's Markdown (outside `pack/`) points at a file that exists, and an anchor into a Markdown file matches one of its headings as GitHub builds them.
+- Each README known limitation carries the v2 outcome and REQs from the plan's limitations table as `<!-- v2: <outcome>; REQ-... -->`. Once every REQ it names is done, the bullet must be revised for the production profile and the tag marked `; updated` (D-278).
+- `pnpm ci:local` runs it with its base; no Actions workflow changes.
+
 ### REQ-205 Close the fired triggers (v2 Must, G0)
 - `pnpm.onlyBuiltDependencies` in the root `package.json` allows install scripts for `esbuild` only, and `pnpm install --frozen-lockfile` still passes.
 - `pnpm ci:local` runs `req:coverage --strict`, so a Must Have with no test fails the gate.
