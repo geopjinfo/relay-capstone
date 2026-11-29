@@ -729,6 +729,17 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - Each README known limitation carries the v2 outcome and REQs from the plan's limitations table as `<!-- v2: <outcome>; REQ-... -->`. Once every REQ it names is done, the bullet must be revised for the production profile and the tag marked `; updated` (D-278).
 - `pnpm ci:local` runs it with its base; no Actions workflow changes.
 
+### REQ-578 Wiki rebuild script (v2 Should, G0)
+- `pnpm wiki:build --out <dir>` writes every wiki page from main: README sections as pages, RUNBOOK, DEMO and the verification report whole, and an Architecture page that ends with a map of every SAD section. Home and the sidebar are generated.
+- Links to a doc that has a wiki page stay wiki links; other repo files become `blob/main` (folders `tree/main`) URLs, and images load from raw. The `<!-- doc: -->` and `<!-- v2: -->` markers are dropped.
+- The build fails when the README gains a section with no page, or the SAD gains or loses a section the map doesn't list.
+- `--diff <wiki-clone>` names the pages that changed, are new, or exist only in the wiki, so the output is read before it is posted at each gate exit.
+
+### REQ-576 v2 project board from the plan (v2 Must, G0)
+- `pnpm board:plan <PLAN-v2.md>` reads every gate's REQ table by column name and prints one parent issue per gate (G7's sub-gates are gates), labelled `gate:<id>` and `v2`, whose body is a checklist of the gate's REQs with priority, size and graded risk; a box is ticked when `docs/traceability.md` marks the REQ done or manual.
+- `--gate <id>` adds one issue per REQ of that gate, labelled by gate and priority (and `graded-risk`), closed when the REQ is done, created when the gate starts.
+- The v1 issues #2 to #22 are closed as done, or closed and re-filed under the v2 gate that now holds the work (D-280).
+
 ### REQ-205 Close the fired triggers (v2 Must, G0)
 - `pnpm.onlyBuiltDependencies` in the root `package.json` allows install scripts for `esbuild` only, and `pnpm install --frozen-lockfile` still passes.
 - `pnpm ci:local` runs `req:coverage --strict`, so a Must Have with no test fails the gate.
