@@ -54,6 +54,9 @@ describe('worker metrics', () => {
     m.retryScheduled('http_request');
     m.aiFallback('beta');
     m.aiTokens(10, 5);
+    m.aiSchemaFailure(2);
+    m.idempotentReplay('notify');
+    m.leaseLost();
     m.runEnded('succeeded');
     const text = await m.registry.metrics();
     for (const name of [
@@ -66,6 +69,9 @@ describe('worker metrics', () => {
       'relay_lease_reclaims_total',
       'relay_runs_ended_total',
       'relay_ai_tokens_total',
+      'relay_ai_schema_failures_total',
+      'relay_idempotent_replays_total',
+      'relay_lease_lost_total',
     ]) {
       expect(text).toContain(`# TYPE ${name} `);
     }

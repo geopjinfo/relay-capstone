@@ -681,3 +681,8 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - The delay executor fails the step (permanent, `invalid_request`) for a value above the bound, negative or not finite, so a run snapshot taken before the bound can't park with a time Postgres can't store.
 - The longest allowed delay is a valid `run_at` on the database clock; a far larger one is refused by Postgres (`interval out of range`), the failure the bound prevents.
 
+### REQ-209 Metric fixes (v2 Should, G0)
+- `relay_runs_ended_total` has one owner, the worker. The api counts the runs it ends itself as `relay_runs_cancelled_by_api_total{via}` (`cancel` for an unleased cancel, `reject` for a reject), and never exposes `relay_runs_ended_total` (D-275).
+- The worker exposes `relay_ai_schema_failures_total{attempt}` (+1 per model reply that fails `output_schema`, `attempt` 1 or 2), `relay_idempotent_replays_total{node_type}` (+1 per send answered from the receiver's idempotency cache) and `relay_lease_lost_total` (+1 per run whose lease was lost, once even when the heartbeat and a checkpoint both see it).
+- The api exposes `relay_approvals_pending`, read from Postgres at scrape time; with the database down the scrape still answers and the gauge is `NaN`.
+- Every metric an alert rule or the runbook names is one the code defines.

@@ -357,6 +357,11 @@ Postgres is both the store and the queue (D-002). Most durability bugs are a rul
 | `relay_lease_reclaims_total` | counter | |
 | `relay_runs_ended_total` | counter | `status` |
 | `relay_ai_tokens_total` | counter | `kind` (prompt, completion) |
+| `relay_ai_schema_failures_total` | counter | `attempt` (1, 2) |
+| `relay_idempotent_replays_total` | counter | `node_type` |
+| `relay_lease_lost_total` | counter | |
+| `relay_runs_cancelled_by_api_total` (api) | counter | `via` (cancel, reject) |
+| `relay_approvals_pending` (api) | gauge | |
 
   The pool gauge, runner errors, the api and resource metrics, and the log level table are in [SAD.md section 12](architecture/SAD.md#12-observability). What to check when a metric looks wrong is in [docs/RUNBOOK.md](RUNBOOK.md).
 

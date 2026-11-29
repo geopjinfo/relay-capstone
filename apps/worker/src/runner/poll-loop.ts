@@ -29,7 +29,7 @@ export interface PollLoopDeps {
   readonly logger: Logger;
   /** A number in [0, 1) for the poison-release jitter; injectable for tests. */
   readonly random?: () => number;
-  readonly metrics?: Pick<WorkerMetrics, 'runnerError'>;
+  readonly metrics?: Pick<WorkerMetrics, 'runnerError' | 'leaseLost'>;
 }
 
 export interface PollLoop {
@@ -82,10 +82,18 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
   async function runOne(lease: Lease, controller: AbortController): Promise<void> {
     const log = logger.child({ run_id: lease.runId, lease_version: lease.leaseVersion });
     log.info({ reclaimed: lease.reclaimed }, 'run claimed');
+    // The heartbeat and a fenced checkpoint can both see the same loss: count the run once.
+    let lostCounted = false;
+    const countLost = (): void => {
+      if (lostCounted) return;
+      lostCounted = true;
+      deps.metrics?.leaseLost();
+    };
     const heartbeat = startHeartbeat(lease, leases.settings.heartbeatMs, {
       beat: (l) => leases.heartbeat(l),
       onLost: (err) => {
         log.warn({ err }, 'lease lost');
+        countLost();
         controller.abort(err);
       },
       log,
@@ -100,6 +108,7 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
     } catch (err) {
       if (err instanceof LeaseLostError) {
         lost = true;
+        countLost();
         log.warn({ err }, 'lease lost');
       } else if (controller.signal.aborted) {
         // Stop or a lost lease aborted the run first; the error is that abort unwinding.

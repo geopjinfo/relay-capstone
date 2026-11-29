@@ -54,7 +54,14 @@ export interface StepServiceDeps {
 
 export type StepMetrics = Pick<
   WorkerMetrics,
-  'stepFinished' | 'attemptFailed' | 'retryScheduled' | 'aiFallback' | 'aiTokens' | 'runEnded'
+  | 'stepFinished'
+  | 'attemptFailed'
+  | 'retryScheduled'
+  | 'aiFallback'
+  | 'aiTokens'
+  | 'aiSchemaFailure'
+  | 'idempotentReplay'
+  | 'runEnded'
 >;
 
 /** What the worker holds in memory between checkpoints; rebuilt from the database on every claim. */
@@ -794,6 +801,10 @@ function recordMetrics(
     if (record.kind === 'ai_call' && record.meta?.['x-prism-fallback'] === 'true') {
       metrics.aiFallback(providerLabel(record.meta['x-prism-provider']));
     }
+    if (record.kind === 'ai_call' && record.validationErrors.length > 0) {
+      metrics.aiSchemaFailure(record.call);
+    }
+    if (record.kind === 'http_call' && record.replayed) metrics.idempotentReplay(nodeType);
   }
 }
 

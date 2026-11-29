@@ -10,6 +10,7 @@ import {
   type UnitOfWork,
 } from '@relay/db';
 import {
+  aiExecutor,
   loadCatalog,
   notifyExecutor,
   retryPolicy,
@@ -18,6 +19,7 @@ import {
   type OutboundResponse,
   type WorkflowDefinition,
 } from '@relay/engine';
+import { FakeAiProvider } from '@relay/engine/testing';
 import { newRunId } from '../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import { createWorkerMetrics, type WorkerMetrics } from '../../src/observability/metrics.js';
@@ -269,5 +271,73 @@ describe('worker metrics against Postgres', () => {
     expect(await leases.claim()).toBeNull();
     expect(await ended()).toEqual({ succeeded: 0, failed: 1, cancelled: 0 });
     expect(await sample('relay_lease_reclaims_total')).toBe(1);
+  });
+
+  it('REQ-209: a send the receiver answered from its idempotency cache counts one replay', async () => {
+    await trigger();
+    await runOnce(
+      serviceWith(() =>
+        Promise.resolve({
+          status: 200,
+          body: { delivered: true, notification_id: 'n_1' },
+          replayed: true,
+        }),
+      ),
+    );
+    expect(await sample('relay_idempotent_replays_total{node_type="notify"}')).toBe(1);
+    expect(await ended()).toEqual({ succeeded: 1, failed: 0, cancelled: 0 });
+  });
+
+  it('REQ-209: a reply that breaks output_schema counts per call, and a good one counts nothing', async () => {
+    const classify = {
+      id: 'hello',
+      type: 'ai',
+      params: {
+        prompt: 'Classify this',
+        output_schema: {
+          type: 'object',
+          properties: { category: { type: 'string' } },
+          required: ['category'],
+        },
+      },
+    } as const;
+    const aiService = (mode: 'canned' | 'malformed', malformedCalls?: number) =>
+      createStepService({
+        uow,
+        catalog,
+        stepCeiling: 1_000,
+        retry: retryPolicy({ httpMaxRetries: 0, retryBaseMs: 1, retryCapMs: 1 }),
+        metrics,
+        executors: {
+          ai: aiExecutor({
+            provider: new FakeAiProvider(
+              mode === 'canned'
+                ? { mode }
+                : { mode, ...(malformedCalls === undefined ? {} : { malformedCalls }) },
+            ),
+            model: 'alpha-small',
+            maxTokens: 512,
+            timeoutMs: 15_000,
+          }),
+        },
+      });
+
+    await trigger([classify]);
+    await runOnce(aiService('canned'));
+    expect(await sample('relay_ai_schema_failures_total{attempt="1"}')).toBe(0);
+    expect(await sample('relay_ai_schema_failures_total{attempt="2"}')).toBe(0);
+
+    await trigger([classify]);
+    await runOnce(aiService('malformed'));
+    expect(await sample('relay_ai_schema_failures_total{attempt="1"}')).toBe(1);
+    expect(await sample('relay_ai_schema_failures_total{attempt="2"}')).toBe(1);
+    expect(await ended()).toEqual({ succeeded: 1, failed: 1, cancelled: 0 });
+
+    // The repair saves the step: only the first reply counts, and the run still succeeds.
+    await trigger([classify]);
+    await runOnce(aiService('malformed', 1));
+    expect(await sample('relay_ai_schema_failures_total{attempt="1"}')).toBe(2);
+    expect(await sample('relay_ai_schema_failures_total{attempt="2"}')).toBe(1);
+    expect(await ended()).toEqual({ succeeded: 2, failed: 1, cancelled: 0 });
   });
 });

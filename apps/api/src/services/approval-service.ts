@@ -55,7 +55,7 @@ class ApprovalInvariantError extends Error {
 export function createApprovalService(deps: {
   readonly uow: UnitOfWork<ApprovalRepositories>;
   /** Counts a run a reject ended, after the commit (D-121). */
-  readonly metrics?: Pick<ApiMetrics, 'runEnded'>;
+  readonly metrics?: Pick<ApiMetrics, 'runCancelled'>;
 }): ApprovalService {
   const { uow } = deps;
   return {
@@ -111,7 +111,7 @@ export function createApprovalService(deps: {
           runStatus: run.status,
         });
       });
-      if (result.ok && decision === 'rejected') deps.metrics?.runEnded('cancelled');
+      if (result.ok && decision === 'rejected') deps.metrics?.runCancelled('reject');
       return result;
     },
   };

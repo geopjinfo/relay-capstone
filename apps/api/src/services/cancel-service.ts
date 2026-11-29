@@ -44,7 +44,7 @@ class CancelInvariantError extends Error {
 export function createCancelService(deps: {
   readonly uow: UnitOfWork<CancelRepositories>;
   /** Counts a run this cancel ended, after the commit (D-121). */
-  readonly metrics?: Pick<ApiMetrics, 'runEnded'>;
+  readonly metrics?: Pick<ApiMetrics, 'runCancelled'>;
 }): CancelService {
   return {
     cancel: async (runId, log) => {
@@ -99,7 +99,7 @@ export function createCancelService(deps: {
         });
       });
       // A flagged leased run is ended, and counted, by the worker that holds it.
-      if (result.ok && result.value.kind === 'ended') deps.metrics?.runEnded('cancelled');
+      if (result.ok && result.value.kind === 'ended') deps.metrics?.runCancelled('cancel');
       return result;
     },
   };
