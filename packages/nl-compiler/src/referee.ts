@@ -59,15 +59,62 @@ const fail = (code: CompileIssueCode, path: string, message: string): Judged => 
   issues: [{ code, path, message }],
 });
 
-/** The model's text as JSON: the whole answer, or one fenced ```json block. */
-export function parseAnswer(text: string): unknown {
-  const trimmed = text.trim();
-  const fenced = /^```(?:json)?\s*\n([\s\S]*?)\n```$/.exec(trimmed);
-  try {
-    return JSON.parse(fenced?.[1] ?? trimmed);
-  } catch {
-    return undefined;
+/**
+ * Where the first top-level JSON object in `text` ends (the index after its closing brace), or
+ * undefined when `text` doesn't start with one that closes. Strings and escapes are skipped,
+ * so a brace inside a string doesn't count.
+ */
+function objectEnd(text: string): number | undefined {
+  if (!text.startsWith('{')) return undefined;
+  let depth = 0;
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inString) {
+      if (c === '\\') i++;
+      else if (c === '"') inString = false;
+    } else if (c === '"') inString = true;
+    else if (c === '{' || c === '[') depth++;
+    else if (c === '}' || c === ']') {
+      depth--;
+      if (depth === 0) return i + 1;
+    }
   }
+  return undefined;
+}
+
+// After a complete object, only stray closers may follow: models sometimes add one `}` too many
+// (E-010). Anything else after the object is still an error.
+const STRAY_CLOSERS = /^[\s}\]]*$/;
+
+/**
+ * The model's text as JSON: the whole answer, or one fenced ```json block, allowing stray
+ * closing brackets after a complete object. The error is the parser's own, for the repair turn.
+ */
+export function readAnswer(
+  text: string,
+): { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly error: string } {
+  const trimmed = text.trim();
+  const body = /^```(?:json)?\s*\n([\s\S]*?)\n```$/.exec(trimmed)?.[1] ?? trimmed;
+  try {
+    return { ok: true, value: JSON.parse(body) };
+  } catch (err) {
+    const end = objectEnd(body);
+    if (end !== undefined && STRAY_CLOSERS.test(body.slice(end))) {
+      try {
+        return { ok: true, value: JSON.parse(body.slice(0, end)) };
+      } catch {
+        // Not valid inside either; report the first error.
+      }
+    }
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** The parsed answer, or undefined when it isn't JSON (see readAnswer). */
+export function parseAnswer(text: string): unknown {
+  const read = readAnswer(text);
+  return read.ok ? read.value : undefined;
 }
 
 // Strings that look like a credential. `needsDigit` marks the shapes that ordinary prose can
@@ -272,7 +319,16 @@ export function judge(
     readonly secrets: readonly string[];
   },
 ): Judged {
-  const raw = parseAnswer(answer);
+  const read = readAnswer(answer);
+  // The parser's message tells the model where its JSON broke, so a repair can fix it.
+  if (!read.ok) {
+    return fail(
+      'invalid_json',
+      '',
+      `the answer is not valid JSON (${read.error.slice(0, 200)}); answer with exactly one JSON object and nothing else`,
+    );
+  }
+  const raw = read.value;
   if (!isRecord(raw))
     return fail('invalid_json', '', 'answer with one JSON object and nothing else');
   const text = JSON.stringify(raw);

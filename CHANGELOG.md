@@ -31,6 +31,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- The NL compiler accepts an answer whose JSON object is followed by stray closing brackets, and its repair turn now quotes the parser's error (D-238). In the first real-model E-010 run, 6 of 15 answers were valid workflows with one `}` too many, and the generic repair message couldn't get the model to fix them.
 - The worker's `relay_db_pool_connections{state="waiting"}` read 1 on an idle worker: prom-client collects gauges in registration order, so the scrape's own queue-depth query was queued in the pool when the pool gauge read it. The pool gauge is now registered first and reads 0 at rest.
 - SAD and CODING_STANDARDS no longer say the state-machine table rejects illegal transitions at run time; the repositories' guarded updates do, and the table is the tested reference (D-263, corrects D-056).
 - Stale wording left from the design phase: `.env.example` no longer calls built defaults proposals, PROJECT_PROFILE lists the per-app dev scripts and `pnpm load` as working and the purge as deferred, the `req-coverage.mjs` header says it only fails with `--strict`, and the README names `limits.timeout_seconds` and `limits.max_ai_tokens` as stored but not enforced.

@@ -9,6 +9,7 @@ export { catalogDigest } from './digest.js';
 export {
   judge,
   parseAnswer,
+  readAnswer,
   secretsIn,
   type Candidate,
   type CompileIssue,
