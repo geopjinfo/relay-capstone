@@ -132,6 +132,12 @@ const stepGaps = (ids) =>
 
 const results = [];
 async function drill(name, fn) {
+  // A failed drill can leave the stack broken (a worker down, a half-scaled service), so later
+  // drills would report on that, not on Relay: skip them, as gate-graded.sh skips its steps.
+  if (results.some((r) => r.startsWith('FAIL'))) {
+    results.push(`skip  ${name}`);
+    return;
+  }
   try {
     const line = await fn();
     results.push(`pass  ${name}: ${line}`);

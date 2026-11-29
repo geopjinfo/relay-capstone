@@ -651,7 +651,8 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - `pnpm gate:graded` runs `pnpm test:graded`, builds the api and worker images, starts core compose on a fresh volume, runs the pack's `smoke_test.py` and `duplication_check.py`, then two live drills against the stack, and stops it with its volume dropped.
 - Live drill one: the worker container is killed with SIGKILL while `wf_slow_fulfillment` waits in `pack_delay`, then started again; the run succeeds, `resume_at` is unchanged and the duplication check reports 3 executed and exits 0.
 - Live drill two: two worker containers finish 20 runs (3 fulfilment, 17 auto-approved expense), every run succeeds, both containers claim runs, no run has a `step_seq` gap, and the duplication check reports 26 executed and exits 0.
-- The output ends with one pass or fail line per step and the duplication numbers, and the command exits non-zero on any failure. After a failed step the later ones are skipped, not run against a half-started stack.
+- The output ends with one pass or fail line per step and the duplication numbers, and the command exits non-zero on any failure. After a failed step the later ones are skipped, not run against a half-started stack, and the same holds between the live drills.
+- The pre-run `docker compose down -v` is a step: if it fails, nothing runs on the stale volume. The final teardown always runs, prints compose's error if it fails, and a failed teardown fails the gate even when every step passed.
 - `pnpm ci:local` runs it on every PR after the full suite, with `--skip-suite` since the full suite is a superset of `test:graded`.
 
 ### REQ-201 Profile switch and typed flag registry (v2 Must, G0)
