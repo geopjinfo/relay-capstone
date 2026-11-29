@@ -95,6 +95,36 @@ button:disabled {
   cursor: not-allowed;
 }
 
+/* A link that starts a sign-in, drawn as the page's main action (REQ-211). */
+a.button {
+  padding: 0.25rem 0.75rem;
+  color: var(--button-text);
+  text-decoration: none;
+  background: var(--button-bg);
+  border-radius: 4px;
+}
+
+/* A button that reads as a link, for a secondary choice beside a form. */
+button.link {
+  padding: 0;
+  color: var(--link);
+  text-decoration: underline;
+  background: var(--bg);
+  border: none;
+}
+
+/* The sign-in form: one field per line, label above. */
+form[aria-label='Sign in with email'] {
+  display: grid;
+  gap: 0.25rem;
+  max-width: 24rem;
+}
+
+form[aria-label='Sign in with email'] button {
+  justify-self: start;
+  margin-top: 0.5rem;
+}
+
 input {
   padding: 0.25rem 0.5rem;
   font: inherit;

@@ -24,7 +24,7 @@ describe('OIDC controller', () => {
       body: null,
       headers: {
         'cache-control': 'no-store',
-        location: '/sign-in?error=sso_unavailable',
+        location: '/console/#/sign-in?error=sso_unavailable',
         'set-cookie': [FLOW_CLEARED],
       },
     });

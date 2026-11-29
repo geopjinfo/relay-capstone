@@ -2,7 +2,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, type UserConfig } from 'vite';
 
 // The contract has no /api prefix, so dev proxies these paths as they are (REQ-042).
-export const CONTRACT_ROUTES = ['/workflows', '/runs', '/approvals', '/hooks'] as const;
+export const CONTRACT_ROUTES = ['/workflows', '/runs', '/approvals', '/hooks', '/auth'] as const;
 const API_ORIGIN = 'http://localhost:8080';
 
 export const consoleConfig: UserConfig = {

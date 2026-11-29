@@ -1,3 +1,4 @@
+import type { SignInError } from '@relay/contract';
 import { clearedFlowCookie, flowCookie, flowFrom } from '../lib/oidc-flow.js';
 import { sessionCookie } from '../lib/session-token.js';
 import type { Logger } from '../observability/logger.js';
@@ -18,10 +19,13 @@ export interface OidcController {
   ): Promise<HttpResult<null>>;
 }
 
-/** Where the browser lands; the console's sign-in page reads `error` (REQ-211). */
-export const SIGNED_IN_PATH = '/';
-export const SIGN_IN_PATH = '/sign-in';
-const ERROR_PARAM: Record<OidcFailureReason, string> = {
+/**
+ * Where the browser lands: the console, which the api serves under /console/ with hash routes,
+ * or its sign-in page, which reads `error` (REQ-211, D-290).
+ */
+export const SIGNED_IN_PATH = '/console/';
+export const SIGN_IN_PATH = '/console/#/sign-in';
+const ERROR_PARAM: Record<OidcFailureReason, SignInError> = {
   unavailable: 'sso_unavailable',
   failed: 'sso_failed',
   no_account: 'no_account',

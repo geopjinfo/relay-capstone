@@ -241,6 +241,8 @@ printf '%s\n' "$PASSWORD" | DATABASE_URL="$OWNER_DATABASE_URL" docker compose ex
 
 ## OIDC sign-in
 
+People sign in at the console, `https://<api host>/console/`. With either sign-in flag on, a tab that holds no token shows the sign-in page: "Sign in with SSO" when OIDC is on, the email, password and code form when local login is on, and "Use an API token instead" for the demo token or an API key. With both flags off, and always under graded, the console shows the token prompt, as v1 did.
+
 Production can also sign people in through an OpenID Connect provider (REQ-211). Register Relay at the provider as a confidential web client with the authorization code flow, the redirect URI `https://<api host>/auth/oidc/callback` and the scopes `openid email profile`, then set on the api, under `RELAY_PROFILE=production`:
 
 ```sh
@@ -262,7 +264,7 @@ DATABASE_URL="$OWNER_DATABASE_URL" docker compose exec -T -e DATABASE_URL api \
 
 At their first sign-in the provider account is linked to that SSO-only user, only if the provider says the email is verified; from then on the link (the provider's issuer and `sub`) finds them and the email is not read again. Use a provider whose `email_verified` you trust, with a single-tenant issuer: one that marks addresses verified without checking them, or a multi-tenant issuer such as Entra ID's `/common` or `/organizations`, could link the wrong account at first sign-in. A local user (password and TOTP) is never linked by email, so the provider can't replace their second factor; to let one sign in through the provider too, link them by hand as the owner once you know their provider `sub`: `INSERT INTO user_identities (issuer, subject, user_id) VALUES ('<issuer>', '<sub>', '<usr_…>')`. To unlink, run `DELETE FROM user_identities WHERE user_id = '<usr_…>'` as the owner; an SSO-only user's next sign-in links again by email.
 
-The browser lands on `/` signed in, or on `/sign-in?error=…`. The request line logs the callback as `/auth/oidc/callback?[Redacted]`, since its query is the one-time code. The api logs each refusal as `oidc sign-in refused` with a `reason` and a `detail`:
+The browser lands on the console (`/console/`) signed in, or on its sign-in page (`/console/#/sign-in?error=…`), which says in words what went wrong. The request line logs the callback as `/auth/oidc/callback?[Redacted]`, since its query is the one-time code. The api logs each refusal as `oidc sign-in refused` with a `reason` and a `detail`:
 
 | `error` | `reason` | What it means |
 |---|---|---|

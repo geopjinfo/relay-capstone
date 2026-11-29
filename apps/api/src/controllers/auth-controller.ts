@@ -1,4 +1,4 @@
-import type { ErrorBody, LoginRequest, SessionView } from '@relay/contract';
+import type { AuthMethods, ErrorBody, LoginRequest, SessionView } from '@relay/contract';
 import { clearedSessionCookie, sessionCookie } from '../lib/session-token.js';
 import type { Logger } from '../observability/logger.js';
 import type { LoginService, SessionDetails } from '../services/login-service.js';
@@ -12,6 +12,7 @@ export interface AuthController {
   ): Promise<HttpResult<SessionView | ErrorBody>>;
   session(token: string | null): Promise<HttpResult<SessionView | ErrorBody>>;
   logout(token: string | null, log: Logger): Promise<HttpResult<null | ErrorBody>>;
+  methods(): HttpResult<AuthMethods>;
 }
 
 function toWire(s: SessionDetails): SessionView {
@@ -29,9 +30,11 @@ const NO_STORE = { 'cache-control': 'no-store' };
 
 export function createAuthController(
   service: LoginService,
+  methods: AuthMethods,
   now: () => number = Date.now,
 ): AuthController {
   return {
+    methods: () => ({ status: SUCCESS_STATUS.authMethods, body: methods, headers: NO_STORE }),
     async login(body, userAgent, log) {
       const res = await service.login({ ...body, userAgent });
       if (!res.ok) return toErrorResult(res.error);

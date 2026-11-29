@@ -34,6 +34,7 @@ export const SUCCESS_STATUS = {
   login: 200,
   getSession: 200,
   logout: 204,
+  authMethods: 200,
   oidcStart: 302,
   oidcCallback: 302,
 } as const;

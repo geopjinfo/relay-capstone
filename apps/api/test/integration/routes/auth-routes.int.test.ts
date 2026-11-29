@@ -92,6 +92,8 @@ describe('local login (production profile, RELAY_LOCAL_LOGIN on)', () => {
     expect(runs.statusCode).toBe(200);
     const me = await h.app.inject({ method: 'GET', url: '/auth/session', headers: cookie });
     expect(SessionView.parse(JSON.parse(me.body)).user.id).toBe(u.id);
+    const methods = await h.app.inject({ method: 'GET', url: '/auth/methods' });
+    expect(JSON.parse(methods.body)).toEqual({ local: true, oidc: false });
     // The token never reaches a log line; the ids do.
     const token = cookieOf(res.headers['set-cookie']).split('=')[1] ?? '';
     expect(logLines.join('\n')).not.toContain(token);
@@ -339,7 +341,12 @@ describe('local login under the graded profile', () => {
       payload: JSON.stringify({ email: 'a@b.c', password: 'x', code: '123456' }),
     });
     expect(login.statusCode).toBe(404);
-    for (const url of ['/auth/oidc/start', '/auth/oidc/callback?code=a&state=b', '/auth/session']) {
+    for (const url of [
+      '/auth/oidc/start',
+      '/auth/oidc/callback?code=a&state=b',
+      '/auth/session',
+      '/auth/methods',
+    ]) {
       expect((await h.app.inject({ method: 'GET', url })).statusCode, url).toBe(404);
     }
     const runs = await h.app.inject({

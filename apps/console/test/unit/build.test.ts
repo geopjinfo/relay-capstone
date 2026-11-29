@@ -98,7 +98,13 @@ describe('console build', () => {
 
   it('REQ-042: dev server proxies the contract routes to the api unchanged', () => {
     const proxy: Record<string, string | ProxyOptions> = consoleConfig.server?.proxy ?? {};
-    expect(Object.keys(proxy).sort()).toEqual(['/approvals', '/hooks', '/runs', '/workflows']);
+    expect(Object.keys(proxy).sort()).toEqual([
+      '/approvals',
+      '/auth',
+      '/hooks',
+      '/runs',
+      '/workflows',
+    ]);
     for (const route of CONTRACT_ROUTES) {
       const entry = proxy[route];
       expect(typeof entry === 'object' ? entry.target : entry).toBe('http://localhost:8080');

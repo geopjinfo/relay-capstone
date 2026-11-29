@@ -37,6 +37,8 @@ export class ApiError extends Error {
 export interface ApiClientDeps {
   fetch: typeof fetch;
   tokens: TokenStore;
+  /** Called when the api refuses the session cookie on a data call (REQ-211). */
+  onSessionEnded?: () => void;
   newRequestId?: () => string;
   timeoutMs?: number;
 }
@@ -45,6 +47,8 @@ export interface RequestOptions {
   method?: 'GET' | 'POST';
   body?: unknown;
   signal?: AbortSignal;
+  /** Sends no bearer token, so the call is the cookie's alone and its 401 can't clear one. */
+  cookieOnly?: boolean;
 }
 
 /** The answer and its status; cancel tells 200 from 202 by it (REQ-035). */
@@ -95,8 +99,10 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
       const headers: Record<string, string> = {
         accept: 'application/json',
         'x-request-id': requestId,
+        // A signed-in change must carry it (REQ-217); only script on this origin can add it.
+        'x-relay-csrf': '1',
       };
-      const token = deps.tokens.get();
+      const token = options.cookieOnly === true ? null : deps.tokens.get();
       if (token !== null) headers.authorization = `Bearer ${token}`;
       if (options.body !== undefined) headers['content-type'] = 'application/json';
 
@@ -142,6 +148,15 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
       // Only the token this request sent is cleared; a late 401 mustn't wipe a newer one.
       if (response.status === 401 && token !== null && deps.tokens.get() === token) {
         deps.tokens.clear();
+      }
+      // With no token, a 401 on a data call means the session cookie stopped working.
+      if (
+        response.status === 401 &&
+        token === null &&
+        options.cookieOnly !== true &&
+        !path.startsWith('/auth/')
+      ) {
+        deps.onSessionEnded?.();
       }
       const parsed = body.kind === 'json' ? contractError(body.value) : null;
       const fallback = response.ok

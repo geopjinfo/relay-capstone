@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createApiClient } from './api/api-fetch.js';
+import { createSessionStore } from './api/session-store.js';
 import { createTokenStore } from './api/token-store.js';
 import { App } from './app/app.js';
 import { installGlobalErrorLogging } from './app/global-errors.js';
@@ -13,10 +14,15 @@ if (!root) throw new Error('index.html is missing #root');
 installGlobalErrorLogging(window);
 const tokens = createTokenStore(window.sessionStorage);
 // Bound, so the browser's fetch keeps its `this` when called through the client.
-const client = createApiClient({ fetch: window.fetch.bind(window), tokens });
+const sessions = createSessionStore();
+const client = createApiClient({
+  fetch: window.fetch.bind(window),
+  tokens,
+  onSessionEnded: sessions.ended,
+});
 
 createRoot(root).render(
   <StrictMode>
-    <App services={{ client, tokens }} queryClient={createQueryClient()} />
+    <App services={{ client, tokens, sessions }} queryClient={createQueryClient()} />
   </StrictMode>,
 );
