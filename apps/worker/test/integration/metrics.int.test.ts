@@ -301,7 +301,7 @@ describe('worker metrics against Postgres', () => {
         },
       },
     } as const;
-    const aiService = (mode: 'canned' | 'malformed') =>
+    const aiService = (mode: 'canned' | 'malformed', malformedCalls?: number) =>
       createStepService({
         uow,
         catalog,
@@ -310,7 +310,11 @@ describe('worker metrics against Postgres', () => {
         metrics,
         executors: {
           ai: aiExecutor({
-            provider: new FakeAiProvider({ mode }),
+            provider: new FakeAiProvider(
+              mode === 'canned'
+                ? { mode }
+                : { mode, ...(malformedCalls === undefined ? {} : { malformedCalls }) },
+            ),
             model: 'alpha-small',
             maxTokens: 512,
             timeoutMs: 15_000,
@@ -328,5 +332,12 @@ describe('worker metrics against Postgres', () => {
     expect(await sample('relay_ai_schema_failures_total{attempt="1"}')).toBe(1);
     expect(await sample('relay_ai_schema_failures_total{attempt="2"}')).toBe(1);
     expect(await ended()).toEqual({ succeeded: 1, failed: 1, cancelled: 0 });
+
+    // The repair saves the step: only the first reply counts, and the run still succeeds.
+    await trigger([classify]);
+    await runOnce(aiService('malformed', 1));
+    expect(await sample('relay_ai_schema_failures_total{attempt="1"}')).toBe(2);
+    expect(await sample('relay_ai_schema_failures_total{attempt="2"}')).toBe(1);
+    expect(await ended()).toEqual({ succeeded: 2, failed: 1, cancelled: 0 });
   });
 });

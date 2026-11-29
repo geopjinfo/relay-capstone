@@ -38,7 +38,7 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 
 ## 2. Coverage summary
 
-126 ids. 53 of 53 Must Haves have a test that names them, which matches `pnpm req:coverage`. `done` means a test file names the id; `manual` means it's proved by a drill or a check in the Demo/verification column; `not built` is a G, S or add-on id with no code yet.
+130 ids. 53 of 53 Must Haves have a test that names them, which matches `pnpm req:coverage`. `done` means a test file names the id; `manual` means it's proved by a drill or a check in the Demo/verification column; `not built` is a G, S or add-on id with no code yet.
 
 | Area | M | G | S | A | Total | done | manual | not built |
 |---|---|---|---|---|---|---|---|---|
@@ -398,7 +398,6 @@ None of these block planning. They block a REQ from reaching done, and a row mov
 |---|---|---|
 | Publish warning for a sensitive node with no approval on its path | SAD 6 validate, D-005 | Tested under REQ-003; the reused-approval warning is REQ-141 |
 | OpenTelemetry spans and `traceparent` carried from trigger to worker | SAD 12 | REQ-027 names `trace_id` only; tracing is off by default |
-| Extra metrics not built (replays, schema failures, lease lost, approvals pending) | SAD 12 | Not in REQ-027 or REQ-061, which cover the base list. Pool connections, api RED metrics and runner errors are REQ-082 |
 | Cross-cutting items with no REQ: LISTEN/NOTIFY wake-up, retention purge, rate limit on `/hooks` (none built) | SAD 13.1 | Each waits on its section 17 row; a REQ comes with the decision. Security headers, the dependency policy and the Dockerfile standard are now REQ-083, REQ-090 and REQ-091 |
 | Deferred designs: alert rules, dashboards, queue admission, idle poll backoff, SSRF address rules, role matrix, secret rotation, SBOM, provenance, backup scripts, mutation run | SAD 18, deferred designs | Each waits on its trigger; a REQ comes with it |
 | Advisory lock fallback | SAD 10 | Documented fallback, off by default; no REQ needed |

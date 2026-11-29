@@ -1181,7 +1181,7 @@ One gap we don't control, in the provided mock world: it checks its key cache be
 | `relay_ai_tokens_total` | counter | `kind` (`prompt`, `completion`) | Token spend |
 | `relay_ai_schema_failures_total` | counter | `attempt` (`1` first reply, `2` repair) | Model replies that failed `output_schema`, so a provider drifting off the schema shows before runs fail |
 | `relay_idempotent_replays_total` | counter | `node_type` | Side-effect sends the receiver answered from its idempotency cache: the exactly-once recovery doing its job |
-| `relay_lease_lost_total` | counter | | Runs a worker stopped because another claim owned the lease, counted once per run |
+| `relay_lease_lost_total` | counter | | Runs a worker stopped because another claim owned the lease while it ran them, counted once per claim |
 | `relay_runs_cancelled_by_api_total` | counter | `via` (`cancel`, `reject`) | api only: runs the api itself ended `cancelled` (an unleased cancel, or a reject). Every other ending is the worker's |
 | `relay_approvals_pending` | gauge | | api only: approvals waiting for a decision, read at scrape time; `NaN` when the database can't answer |
 

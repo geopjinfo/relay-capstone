@@ -42,8 +42,10 @@ const post = (url: string) => h.app.inject({ method: 'POST', url, headers: AUTH 
 describe('run-end metrics on the api', () => {
   it('REQ-061: a cancel that ends the run counts once; one a worker must finish counts nothing', async () => {
     const start = await cancelledCount();
+    const viaCancel = await sample('relay_runs_cancelled_by_api_total{via="cancel"}');
     expect((await post(`/runs/${await queuedRun()}/cancel`)).statusCode).toBe(200);
     expect(await cancelledCount()).toBe(start + 1);
+    expect(await sample('relay_runs_cancelled_by_api_total{via="cancel"}')).toBe(viaCancel + 1);
 
     const leased = await queuedRun();
     await w().claim(leased);
@@ -53,10 +55,12 @@ describe('run-end metrics on the api', () => {
 
   it('REQ-061: reject counts the run cancelled; approve counts nothing', async () => {
     const start = await cancelledCount();
+    const viaReject = await sample('relay_runs_cancelled_by_api_total{via="reject"}');
     const rejected = await queuedRun();
     await w().pause(await w().claim(rejected), 'apr_metrics_reject');
     expect((await post('/approvals/apr_metrics_reject/reject')).statusCode).toBe(200);
     expect(await cancelledCount()).toBe(start + 1);
+    expect(await sample('relay_runs_cancelled_by_api_total{via="reject"}')).toBe(viaReject + 1);
 
     const approved = await queuedRun();
     await w().pause(await w().claim(approved), 'apr_metrics_approve');
@@ -66,11 +70,12 @@ describe('run-end metrics on the api', () => {
 
   it('REQ-209: relay_approvals_pending follows pending approvals as they are decided', async () => {
     const before = await sample('relay_approvals_pending');
+    const viaReject = await sample('relay_runs_cancelled_by_api_total{via="reject"}');
     const run = await queuedRun();
     await w().pause(await w().claim(run), 'apr_metrics_pending');
     expect(await sample('relay_approvals_pending')).toBe(before + 1);
     expect((await post('/approvals/apr_metrics_pending/reject')).statusCode).toBe(200);
     expect(await sample('relay_approvals_pending')).toBe(before);
-    expect(await sample('relay_runs_cancelled_by_api_total{via="reject"}')).toBeGreaterThan(0);
+    expect(await sample('relay_runs_cancelled_by_api_total{via="reject"}')).toBe(viaReject + 1);
   });
 });
