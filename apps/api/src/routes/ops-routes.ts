@@ -29,8 +29,18 @@ export function opsRoutes(controller: OpsController): RouteRegistrar {
  */
 export function opsFlagsRoutes(controller: OpsController): RouteRegistrar {
   return (app) => {
-    app.get('/ops/flags', { schema: { response: { 200: FlagsResponse } } }, () => {
-      return controller.flags().body;
-    });
+    app.get(
+      '/ops/flags',
+      {
+        schema: {
+          tags: ['ops'],
+          description:
+            "This api process's RELAY_PROFILE and every feature flag it reads, with each value " +
+            'and whether it came from the env or the profile default.',
+          response: { 200: FlagsResponse, 401: ErrorBody, 500: ErrorBody, 503: ErrorBody },
+        },
+      },
+      async (_req, reply) => sendResult(reply, controller.flags()),
+    );
   };
 }

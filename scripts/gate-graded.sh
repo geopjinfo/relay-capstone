@@ -16,6 +16,8 @@ skip_suite=0; [[ ${1:-} == --skip-suite ]] && skip_suite=1
 # Its own compose project, so the gate never stops or wipes a developer's `relay` stack. The
 # ports are the same, so with that stack running the gate fails at start instead.
 export COMPOSE_PROJECT_NAME=relay-gate
+# The graded gate proves graded behaviour, whatever .env or the shell says (REQ-201).
+export RELAY_PROFILE=graded
 summary=$(mktemp)
 export RELAY_GATE_SUMMARY=$summary
 

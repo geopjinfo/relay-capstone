@@ -136,17 +136,20 @@ export class ConfigError extends Error {
 /** Parses the worker's env once at startup; a bad value throws naming the variable (REQ-070). */
 export function loadWorkerConfig(env: Readonly<Record<string, string | undefined>>): WorkerConfig {
   const parsed = WORKER_ENV_SCHEMA.safeParse(env);
-  if (!parsed.success) {
-    const lines = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
-    const variables = [...new Set(parsed.error.issues.map((i) => i.path.join('.')))];
-    throw new ConfigError(variables, `invalid worker config\n  ${lines.join('\n  ')}`);
-  }
   // The registry reads the raw env, so a flag's source (default or env) is known.
   const profile = resolveProfile(env, 'worker');
-  if (!profile.ok) {
-    const lines = profile.issues.map((i) => `${i.path}: ${i.message}`);
+  // One message lists every problem, schema and profile alike. Messages name the variable and
+  // the rule, never the value, so a token can't reach stderr.
+  const issues = [
+    ...(parsed.success
+      ? []
+      : parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }))),
+    ...(profile.ok ? [] : profile.issues),
+  ];
+  if (!parsed.success || !profile.ok) {
+    const lines = issues.map((i) => `${i.path}: ${i.message}`);
     throw new ConfigError(
-      [...new Set(profile.issues.map((i) => i.path))],
+      [...new Set(issues.map((i) => i.path))],
       `invalid worker config\n  ${lines.join('\n  ')}`,
     );
   }

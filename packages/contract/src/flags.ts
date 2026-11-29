@@ -71,7 +71,11 @@ type Env = Readonly<Record<string, string | undefined>>;
  * Resolves the profile and the flags one process reads. Production builds set
  * NODE_ENV=production, so an unset profile there is refused rather than guessed (REQ-201).
  */
-export function resolveProfile(env: Env, process: 'api' | 'worker'): ProfileResult {
+export function resolveProfile(
+  env: Env,
+  reader: 'api' | 'worker',
+  registry: readonly FlagDefinition[] = FLAG_REGISTRY,
+): ProfileResult {
   const issues: { path: string; message: string }[] = [];
   const raw = env['RELAY_PROFILE'];
   let profile: RelayProfile = 'graded';
@@ -89,8 +93,8 @@ export function resolveProfile(env: Env, process: 'api' | 'worker'): ProfileResu
   }
 
   const flags: ResolvedFlag[] = [];
-  for (const def of FLAG_REGISTRY) {
-    if (!def.readBy.includes(process)) continue;
+  for (const def of registry) {
+    if (!def.readBy.includes(reader)) continue;
     const value = env[def.name];
     if (value !== undefined && value !== 'true' && value !== 'false') {
       issues.push({ path: def.name, message: 'must be true or false' });

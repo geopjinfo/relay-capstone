@@ -48,14 +48,24 @@ describe('api config', () => {
 
   it('REQ-070: change-me is refused outside development', () => {
     for (const NODE_ENV of ['test', 'production']) {
-      const err = errorFor({ ...BASE, NODE_ENV, RELAY_DEMO_TOKEN: 'change-me' });
+      const err = errorFor({
+        ...BASE,
+        NODE_ENV,
+        RELAY_PROFILE: 'graded',
+        RELAY_DEMO_TOKEN: 'change-me',
+      });
       expect(err.variables).toEqual(['RELAY_DEMO_TOKEN']);
     }
   });
 
   it('REQ-079: a token shorter than 43 characters is refused outside development', () => {
     const short = 'k'.repeat(MIN_TOKEN_LENGTH - 1);
-    const err = errorFor({ ...BASE, NODE_ENV: 'production', RELAY_DEMO_TOKEN: short });
+    const err = errorFor({
+      ...BASE,
+      NODE_ENV: 'production',
+      RELAY_PROFILE: 'graded',
+      RELAY_DEMO_TOKEN: short,
+    });
     expect(err.variables).toEqual(['RELAY_DEMO_TOKEN']);
     expect(err.message).not.toContain(short);
     expect(
@@ -84,6 +94,14 @@ describe('api config', () => {
   it('REQ-201: production with no RELAY_PROFILE refuses to start; with one, config carries the profile and flags', () => {
     const err = errorFor({ ...BASE, NODE_ENV: 'production', RELAY_DEMO_TOKEN: STRONG });
     expect(err.variables).toEqual(['RELAY_PROFILE']);
+    // A schema problem and a profile problem come back in one message.
+    const both = errorFor({
+      ...BASE,
+      NODE_ENV: 'production',
+      RELAY_DEMO_TOKEN: STRONG,
+      LOG_LEVEL: 'loud',
+    });
+    expect(both.variables).toEqual(['LOG_LEVEL', 'RELAY_PROFILE']);
     const c = loadApiConfig({
       ...BASE,
       NODE_ENV: 'production',

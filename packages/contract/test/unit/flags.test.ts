@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { FLAG_REGISTRY, resolveProfile, type FlagDefinition } from '../../src/flags.js';
 
-const issuesOf = (env: Record<string, string>, proc: 'api' | 'worker' = 'api') => {
-  const res = resolveProfile(env, proc);
+const issuesOf = (
+  env: Record<string, string>,
+  registry: readonly FlagDefinition[] = FLAG_REGISTRY,
+) => {
+  const res = resolveProfile(env, 'api', registry);
   return res.ok ? [] : res.issues;
 };
 
@@ -77,21 +80,16 @@ describe('profile and flag registry', () => {
       defaults: { graded: false, production: true },
       readBy: ['api'],
     };
-    const registry = FLAG_REGISTRY as FlagDefinition[];
-    registry.push(v2);
-    try {
-      expect(issuesOf({ RELAY_TEST_V2: 'true' })).toEqual([
-        { path: 'RELAY_TEST_V2', message: 'can not be on under RELAY_PROFILE=graded' },
-      ]);
-      const prod = resolveProfile({ RELAY_PROFILE: 'production' }, 'api');
-      expect(prod.ok && prod.flags.find((f) => f.name === 'RELAY_TEST_V2')).toMatchObject({
-        value: true,
-        source: 'default',
-      });
-      const graded = resolveProfile({}, 'api');
-      expect(graded.ok && graded.flags.find((f) => f.name === 'RELAY_TEST_V2')?.value).toBe(false);
-    } finally {
-      registry.pop();
-    }
+    const registry = [...FLAG_REGISTRY, v2];
+    expect(issuesOf({ RELAY_TEST_V2: 'true' }, registry)).toEqual([
+      { path: 'RELAY_TEST_V2', message: 'can not be on under RELAY_PROFILE=graded' },
+    ]);
+    const prod = resolveProfile({ RELAY_PROFILE: 'production' }, 'api', registry);
+    expect(prod.ok && prod.flags.find((f) => f.name === 'RELAY_TEST_V2')).toMatchObject({
+      value: true,
+      source: 'default',
+    });
+    const graded = resolveProfile({}, 'api', registry);
+    expect(graded.ok && graded.flags.find((f) => f.name === 'RELAY_TEST_V2')?.value).toBe(false);
   });
 });
