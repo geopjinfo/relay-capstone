@@ -653,3 +653,8 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - Live drill two: two worker containers finish 20 runs (3 fulfilment, 17 auto-approved expense), every run succeeds, both containers claim runs, no run has a `step_seq` gap, and the duplication check reports 26 executed and exits 0.
 - The output ends with one pass or fail line per step and the duplication numbers, and the command exits non-zero on any failure. After a failed step the later ones are skipped, not run against a half-started stack.
 - `pnpm ci:local` runs it on every PR after the full suite, with `--skip-suite` since the full suite is a superset of `test:graded`.
+
+### REQ-203a The CSP build check catches every quote style (v2 Must, G0)
+- The bundle check for a runtime `createElement('style')` matches double quotes, single quotes and backticks, the form the minifier emits.
+- React DOM's own occurrence, which builds `<style precedence>` resources, is allowed by its context (`data-precedence` just before it); any other occurrence fails with the surrounding text.
+- No console source renders a `<style>` element, so that React DOM path is never reached.
