@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ErrorBody } from '@relay/contract';
+import { ErrorBody, FlagsResponse } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { OpsController } from '../controllers/ops-controller.js';
 import { sendResult } from './send-result.js';
@@ -20,5 +20,17 @@ export function opsRoutes(controller: OpsController): RouteRegistrar {
         return sendResult(reply, await controller.ready(req.log));
       },
     );
+  };
+}
+
+/**
+ * Behind the Bearer check: flag values describe the deployment, so they stay off the public
+ * `/health` and `/ready` (REQ-201).
+ */
+export function opsFlagsRoutes(controller: OpsController): RouteRegistrar {
+  return (app) => {
+    app.get('/ops/flags', { schema: { response: { 200: FlagsResponse } } }, () => {
+      return controller.flags().body;
+    });
   };
 }

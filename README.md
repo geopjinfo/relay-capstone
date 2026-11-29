@@ -129,6 +129,7 @@ Interactive docs: Swagger UI at [`/docs`](http://localhost:8080/docs) and the Op
 | `GET /approvals?status=pending` | Pending approvals |
 | `POST /approvals/{id}/approve`, `/reject` | Decide once; a second decision gets 409 `approval_already_decided` |
 | `GET /health`, `GET /ready` | Liveness; readiness, which checks Postgres |
+| `GET /ops/flags` | The api's `RELAY_PROFILE` and every feature flag with its value and source (`default` or `env`); behind the Bearer token, never on `/health` or `/ready` |
 
 The routes from the provided [API_CONTRACT.md](pack/docs/API_CONTRACT.md) keep its paths and shapes, unversioned at the root.
 

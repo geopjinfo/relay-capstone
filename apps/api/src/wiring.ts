@@ -6,6 +6,7 @@ import {
   toRunPageKey,
   type Database,
 } from '@relay/db';
+import { resolveProfile, type FlagsResponse } from '@relay/contract';
 import type { Catalog } from '@relay/engine';
 import type { ApiDeps } from './app.js';
 import { createApprovalController } from './controllers/approval-controller.js';
@@ -20,7 +21,7 @@ import type { ApiMetrics } from './observability/metrics.js';
 import { approvalRoutes } from './routes/approval-routes.js';
 import { cancelRoutes } from './routes/cancel-routes.js';
 import { compileRoutes } from './routes/compile-routes.js';
-import { opsRoutes } from './routes/ops-routes.js';
+import { opsFlagsRoutes, opsRoutes } from './routes/ops-routes.js';
 import { runRoutes } from './routes/run-routes.js';
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
 import { workflowRoutes } from './routes/workflow-routes.js';
@@ -51,6 +52,14 @@ export interface Wiring {
   readonly metrics?: Pick<ApiMetrics, 'runEnded'>;
   /** The NL compiler, bound to its model; main.ts passes it only when NL_COMPILER_ENABLED is on. */
   readonly compile?: CompileFn;
+  /** What `GET /ops/flags` reports; main.ts passes the config's, tests get the graded defaults. */
+  readonly flags?: FlagsResponse;
+}
+
+function gradedDefaults(): FlagsResponse {
+  const res = resolveProfile({}, 'api');
+  if (!res.ok) throw new Error('the empty env must resolve to the graded defaults');
+  return { profile: res.profile, flags: [...res.flags] };
 }
 
 /**
@@ -73,10 +82,12 @@ export function wireApi(w: Wiring): ApiDeps {
   });
   const workflows = createWorkflowService({ uow, catalog: w.catalog });
   const triggers = createTriggerController(createTriggerService({ uow }));
+  const ops = createOpsController(readiness, w.flags ?? gradedDefaults());
   return {
     logger: w.logger,
-    publicRoutes: [opsRoutes(createOpsController(readiness)), webhookRoutes(triggers)],
+    publicRoutes: [opsRoutes(ops), webhookRoutes(triggers)],
     platformRoutes: [
+      opsFlagsRoutes(ops),
       compileRoutes(
         createCompileController(
           w.compile === undefined

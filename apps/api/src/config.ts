@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { resolveProfile, type RelayProfile, type ResolvedFlag } from '@relay/contract';
 import type { DatabasePoolConfig } from '@relay/db';
 
 const int = (min = 1, max = Number.MAX_SAFE_INTEGER) => z.coerce.number().int().min(min).max(max);
@@ -12,6 +13,8 @@ const PLACEHOLDER_TOKEN = 'change-me';
 export const API_ENV_SCHEMA = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    // graded or production; required with NODE_ENV=production, checked with the flags below (REQ-201).
+    RELAY_PROFILE: z.string().optional(),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
     DATABASE_URL: z.url().refine((v) => /^postgres(ql)?:\/\//.test(v), 'must be a postgres: URL'),
     DATABASE_POOL_MAX: int(1, 50).default(10),
@@ -77,6 +80,9 @@ export type LogLevel = z.infer<typeof API_ENV_SCHEMA>['LOG_LEVEL'];
 
 export interface ApiConfig {
   readonly nodeEnv: 'development' | 'test' | 'production';
+  readonly profile: RelayProfile;
+  /** Every registry flag this process reads, resolved for the profile (REQ-201). */
+  readonly flags: readonly ResolvedFlag[];
   readonly log: { readonly level: LogLevel };
   readonly database: DatabasePoolConfig;
   readonly http: { readonly host: string; readonly port: number; readonly drainMs: number };
@@ -113,9 +119,20 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
     const variables = [...new Set(parsed.error.issues.map((i) => i.path.join('.')))];
     throw new ConfigError(variables, `invalid api config\n  ${lines.join('\n  ')}`);
   }
+  // The registry reads the raw env, so a flag's source (default or env) is known.
+  const profile = resolveProfile(env, 'api');
+  if (!profile.ok) {
+    const lines = profile.issues.map((i) => `${i.path}: ${i.message}`);
+    throw new ConfigError(
+      [...new Set(profile.issues.map((i) => i.path))],
+      `invalid api config\n  ${lines.join('\n  ')}`,
+    );
+  }
   const e = parsed.data;
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
+    profile: profile.profile,
+    flags: profile.flags,
     log: { level: e.LOG_LEVEL },
     database: {
       connectionString: e.DATABASE_URL,

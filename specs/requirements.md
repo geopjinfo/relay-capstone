@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-28 -->
+<!-- doc: vetted 2026-11-29 -->
 # Requirements
 
 Each requirement has an id, a source, and acceptance criteria. Tests name the id they cover (`it('REQ-012: …')`). `pnpm req:coverage` lists ids with no test.
@@ -642,3 +642,9 @@ Criteria from the production-readiness additions to the SAD: quality targets, da
 - Every port compose publishes is bound to `127.0.0.1`, and every image is pinned to an exact tag or digest. Jaeger runs the v2 image. Every service uses the `json-file` log driver with `max-size` and `max-file` set.
 - The api and worker images are multi-stage, run as `node`, contain no dev dependencies, sources or `.env`, and start with `node dist/main.js` in exec form.
 - In compose, api and worker run with `read_only: true`, `cap_drop: [ALL]` and `init: true`; `docker compose stop worker` still triggers the drain, and `docker kill --signal=KILL relay-worker-1` still works for the drill.
+
+### REQ-201 Profile switch and typed flag registry (v2 Must, G0)
+- `RELAY_PROFILE` is `graded` or `production`. Unset, it is `graded`, except with `NODE_ENV=production`, where the api and worker refuse to start naming `RELAY_PROFILE`. Core compose passes `graded`, since the images set `NODE_ENV=production`.
+- Every boolean feature flag is a row in one typed registry with a description, per-profile defaults, the processes that read it and a graded policy. v1 flags (`NL_COMPILER_ENABLED`, `OTEL_ENABLED`) are `settable` and keep their v1 defaults; a v2 flag is `forced_off`, and setting one on under `graded` stops the start with a message naming it.
+- A flag value other than `true` or `false` stops the start, naming the variable and never echoing the value.
+- `GET /ops/flags` behind the Bearer token returns `{profile, flags: [{name, value, source, graded, description}]}`; `/health` and `/ready` carry no profile or flag.

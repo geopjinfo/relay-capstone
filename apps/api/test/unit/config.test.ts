@@ -59,7 +59,12 @@ describe('api config', () => {
     expect(err.variables).toEqual(['RELAY_DEMO_TOKEN']);
     expect(err.message).not.toContain(short);
     expect(
-      loadApiConfig({ ...BASE, NODE_ENV: 'production', RELAY_DEMO_TOKEN: STRONG }).auth,
+      loadApiConfig({
+        ...BASE,
+        NODE_ENV: 'production',
+        RELAY_PROFILE: 'graded',
+        RELAY_DEMO_TOKEN: STRONG,
+      }).auth,
     ).toEqual({ relayDemoToken: STRONG });
     expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: short }).nodeEnv).toBe('development');
   });
@@ -74,5 +79,42 @@ describe('api config', () => {
     );
     const missing = Object.keys(API_ENV_SCHEMA.shape).filter((k) => !lines.has(k));
     expect(missing).toEqual([]);
+  });
+
+  it('REQ-201: production with no RELAY_PROFILE refuses to start; with one, config carries the profile and flags', () => {
+    const err = errorFor({ ...BASE, NODE_ENV: 'production', RELAY_DEMO_TOKEN: STRONG });
+    expect(err.variables).toEqual(['RELAY_PROFILE']);
+    const c = loadApiConfig({
+      ...BASE,
+      NODE_ENV: 'production',
+      RELAY_PROFILE: 'production',
+      RELAY_DEMO_TOKEN: STRONG,
+      NL_COMPILER_ENABLED: 'false',
+    });
+    expect(c.profile).toBe('production');
+    expect(c.flags.find((f) => f.name === 'NL_COMPILER_ENABLED')).toMatchObject({
+      value: false,
+      source: 'env',
+    });
+  });
+
+  it('REQ-201, D-271: the registry and the schema agree on each flag the api parses', () => {
+    for (const value of ['true', 'false']) {
+      const env = {
+        ...BASE,
+        RELAY_DEMO_TOKEN: STRONG,
+        NL_COMPILER_ENABLED: value,
+        OTEL_ENABLED: value,
+        AI_MODEL: 'm',
+        AI_API_KEY: 'k',
+      };
+      const c = loadApiConfig(env);
+      const flag = (name: string) => c.flags.find((f) => f.name === name)?.value;
+      expect(flag('NL_COMPILER_ENABLED')).toBe(c.nlCompilerEnabled);
+      expect(flag('OTEL_ENABLED')).toBe(c.otel.enabled);
+    }
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, OTEL_ENABLED: 'yes' }).message,
+    ).not.toContain('yes');
   });
 });
