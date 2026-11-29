@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- README front page: a banner, badges for the stack and licence, a measured-results strip, a six-feature grid and a four-step run flow, as SVGs in `docs/assets/` with light and dark variants. Text in the SVGs is outlined IBM Plex, so they render the same on GitHub. The graded sections are unchanged, and the glossary table is folded.
 - Verification report observability snapshot: a Jaeger trace of a post-approval claim and the worker's `relay_*` metrics from a live `--profile addons` stack with tracing on.
 - DEMO.md setup shows how to run the real-model scenes through OpenRouter with the existing `direct` provider: base URL, dated `vendor/model` id and key, no code change. The runs still wait for a pinned model and key.
 - README console section with five screenshots of the console on the seeds (`docs/images/console-*.png`, resized to 1280 px and palette-compressed, about 360 KB together).
