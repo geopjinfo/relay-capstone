@@ -202,6 +202,7 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 | REQ-578 | Wiki rebuild script | v2 Should | Docs | v2 G0, D-279 | PLAYBOOK §1 | scripts/wiki-build.mjs | unit | test/unit/tooling/wiki-build.test.ts | none | done |
 | REQ-576 | v2 project board from the plan | v2 Must | Docs | v2 G0, D-280 | PLAYBOOK §1 | scripts/board-plan.mjs | unit | test/unit/tooling/board-plan.test.ts | none | done |
 | REQ-205 | Close the fired triggers | v2 Must | Tooling | v2 G0 | SAD 7, 13.1.7 | scripts/db-backup.sh, scripts/db-restore.sh, scripts/ci-local.sh, .github/workflows/nightly-drills.yml, package.json | unit, drill | test/unit/tooling/db-backup.test.ts | restore drill (RUNBOOK, Backup and restore) | done |
+| REQ-210 | Organizations, workspaces and projects | v2 Must | Platform | v2 G1, D1, D-282 | SAD 7 Tenancy, threat model | packages/db migrations 0003_tenancy, repositories (tenancy, workflow, run, approval); apps/api wiring | int | packages/db/test/integration/migrations/tenancy.int.test.ts, packages/db/test/integration/repositories/workspace-scope.int.test.ts | gate:graded | done |
 
 ## 4. Reverse map: what gets graded or checked, and which REQs it proves
 

@@ -690,6 +690,35 @@ Index for the claim: `(run_at) WHERE state = 'ready'` and `(lease_expires_at) WH
 
 Not built: `workflow_versions` (REQ-102, Good To Have; the snapshot gives the same guarantee for Must Have), `schedules` (schedule triggers are Good To Have). Storing full prompts and responses is a deliberate choice the pack asks us to document: we keep the resolved prompt and the raw model text in `attempts` for debugging. What that means for privacy, and how long it's kept, is in Data governance below.
 
+### Tenancy (v2, REQ-210)
+
+Migration `0003_tenancy.sql` adds the hierarchy George chose (D1): organization, then workspace, then project (a folder), then workflow ([D-282](../../DECISIONS.md)). It is expand only. v2 ships with one organization (`org_default`) and one workspace (`ws_default`), and every existing row lands in that workspace.
+
+```mermaid
+erDiagram
+  organizations ||--o{ workspaces : "owns"
+  organizations ||--o{ org_memberships : "members"
+  users ||--o{ org_memberships : "joins"
+  workspaces ||--o{ projects : "folders"
+  workspaces ||--o{ workflows : "isolates"
+  projects |o--o{ workflows : "groups"
+  workflows ||--o{ runs : "same workspace"
+```
+
+| Table or column | Notes |
+|---|---|
+| `organizations` | `org_` id and a name. Billing, SSO, org admins and the default AI gateway policy attach here in later gates |
+| `workspaces` | `ws_` id, `org_id`. The isolation boundary: members, roles, secrets and keys attach to a workspace |
+| `projects` | `prj_` id, `workspace_id`. A folder with no secrets of its own. UNIQUE `(id, workspace_id)` |
+| `users` | `usr_` id, email unique ignoring case, `disabled_at`. Credentials and sessions come with REQ-211. No `org_id`, so one person can join several organizations later |
+| `org_memberships` | `(user_id, org_id)` key, `role` in (`owner`, `admin`, `member`) |
+| `workspace_id` on `workflows`, `runs`, `steps`, `approvals`, `jobs` | NOT NULL, default `ws_default`. A constant default is stored in the catalog, so adding it didn't rewrite the tables |
+| `workflows.project_id` | Null, or a project in the workflow's own workspace (FK on `(project_id, workspace_id)`) |
+
+**Composite keys keep a run's rows in one workspace.** `runs (workflow_id, workspace_id)` references `workflows (id, workspace_id)`, and `steps`, `approvals` and `jobs` reference `runs (id, workspace_id)`, all `ON UPDATE CASCADE`. The worker still writes steps, approvals and jobs without naming a workspace, so they take the default. If a run were in another workspace, that write would fail rather than file a row under the wrong tenant. Before a second workspace is turned on, those writes must carry the run's workspace.
+
+**Repositories enforce the scope.** `createRepositories(executor, scope)` takes an optional `WorkspaceScope`. The api always passes one (`DEFAULT_SCOPE` until REQ-213 resolves it per request). Its workflow, run and approval reads, lists and api-side writes then see only that workspace, and a run starts only from that workspace's workflow, in that workspace. The worker and the seeder pass no scope, because the worker drains one queue for every workspace and seeds belong to the default workspace. The worker's lease-fenced writes go by run id and lease, as before. Ids stay globally unique, so a workflow id can't be reused in a second workspace yet.
+
 ### Data governance
 
 [DATA_MODEL.md](../../pack/docs/DATA_MODEL.md) "Storage Expectations" asks: if full prompts are stored, document retention and privacy. We store them, so here it is. Status: decided in [D-123](../../DECISIONS.md). The classification and handling rules are tested end to end on the seed runs (REQ-080), and the retention rule below is decided for v1.0.
@@ -2177,7 +2206,7 @@ Not graded. Each has a lean or is waiting on George.
 | Rate limiting | None, `@fastify/rate-limit` on `/hooks` only (needs George's OK), or on every route | Planned in v2: a Postgres fixed-window limiter, `/hooks` per IP and per workflow, platform routes per API key, 429 `rate_limited`, off under graded (REQ-260, G5) | Webhook work | planned (v2) | - |
 | Dependency policy | Lockfile + frozen install only, or also `save-exact`, `pnpm audit --prod` in CI, Renovate or Dependabot, `pnpm.onlyBuiltDependencies` | `save-exact` is set and installs are frozen. `pnpm.onlyBuiltDependencies` allows only `esbuild` (REQ-205). `pnpm audit --prod` and an update bot are not in yet; they need George's OK (13.1.7, REQ-090) | Scaffolding PR | partly built | - |
 | Unknown keys in node `params` | Ignore them, or reject at publish with a distinct `error.code` | Decided: reject with `unknown_param`. The definition envelope and node objects are strict too ([CODING_STANDARDS.md section 7](../CODING_STANDARDS.md#7-validation)) | Publish work | decided ([D-052](../../DECISIONS.md)) | - |
-| Branded ids | Plain `string` ids, or branded `RunId`, `WorkflowId`, `ApprovalId` types | Not taken in v1: ids are plain `string` in code and on the wire. Revisit with the v2 workspace ids (REQ-210) | Scaffolding PR | deferred | - |
+| Branded ids | Plain `string` ids, or branded `RunId`, `WorkflowId`, `ApprovalId` types | Not taken in v1: ids are plain `string` in code and on the wire. Still plain with the v2 workspace ids, which are prefixed (`org_`, `ws_`, `prj_`, `usr_`) and checked in SQL (REQ-210, D-282) | Scaffolding PR | deferred | - |
 | Quality targets | The SLOs and budgets in section 2, or no numeric targets | Adopted section 2's numbers, with the completion bound changed by D-182; all met in the first load test and drills (REQ-087, REQ-088) | Before v1.0 | decided ([D-181](../../DECISIONS.md)) | - |
 | Poison-run handling | Let the lease lapse and reclaim, or catch, release with backoff and count toward the reclaim cap | Decided: catch and release (9g), `jobs.last_error`, exit code stays `max_reclaims_exceeded` with the last error in the message (REQ-072); the engine gives the backoff and the error text | Worker work | decided ([D-082](../../DECISIONS.md), [D-068](../../DECISIONS.md), [D-071](../../DECISIONS.md)) | - |
 | Api graceful shutdown | Fastify defaults, or an explicit drain with `API_DRAIN_MS` | Decided: drain flag first, then `fastify.close()` and the pool, under `API_DRAIN_MS` 8 s; a second signal or an overrun exits 1 (REQ-073) | Api scaffolding | decided ([D-092](../../DECISIONS.md)) | - |

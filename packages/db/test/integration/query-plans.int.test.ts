@@ -235,7 +235,10 @@ describe('query plans at 10,000 finished runs', () => {
     const plans = await Promise.all(queries.map(explain));
     const found = plans.flatMap((p) => scans(p.Plan));
     expect(found.filter((s) => s.node === 'Seq Scan')).toEqual([]);
-    expect(indexNames(found)).toEqual(expect.arrayContaining(['runs_pkey', 'steps_run_seq_key']));
+    const names = indexNames(found);
+    expect(names).toContain('steps_run_seq_key');
+    // Both are unique on the run id; runs_id_workspace_key is the tenancy key (REQ-210).
+    expect(names.some((n) => n === 'runs_pkey' || n === 'runs_id_workspace_key')).toBe(true);
   });
 
   it('REQ-088: the pending-approvals list reads approvals through its partial index', async () => {
