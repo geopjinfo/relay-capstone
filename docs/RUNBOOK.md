@@ -224,7 +224,7 @@ CREATE ROLE relay_api_login LOGIN PASSWORD '<from the secret store>' IN ROLE rel
 CREATE ROLE relay_worker_login LOGIN PASSWORD '<from the secret store>' IN ROLE relay_worker;
 ```
 
-Keep `DATABASE_URL` for the migrate step on the owner. A `permission denied for table …` (SQLSTATE 42501) in a process's log means a migration added a table without granting it: add the grant in a new migration and the row in `db-roles.int.test.ts`. `new row violates row-level security policy for table "approvals"` from the worker means it tried to write a decided approval, which it must never do: treat it as a bug and keep the run's gate as it is. The graded compose stack connects every process as the owner, so none of this applies there.
+Keep `DATABASE_URL` for the migrate step on the owner. Roles belong to the cluster, not the database, and every role can connect to every database by default: give each environment its own cluster, or run `REVOKE CONNECT ON DATABASE <db> FROM PUBLIC` and grant `CONNECT` to that environment's logins only, so a staging login can't reach production's tables. A `permission denied for table …` (SQLSTATE 42501) in a process's log means a migration added a table without granting it: add the grant in a new migration and the row in `db-roles.int.test.ts`. `new row violates row-level security policy for table "approvals"` from the worker means it tried to write a decided approval, which it must never do: treat it as a bug and keep the run's gate as it is. The graded compose stack connects every process as the owner, so none of this applies there.
 
 ## Backup and restore
 

@@ -141,6 +141,8 @@ describe('database roles', () => {
       await denied('relay_api', `DELETE FROM ${table}`);
     }
     await denied('relay_api', 'TRUNCATE runs CASCADE');
+    // Gates are the worker's to open; the api only decides them.
+    await denied('relay_api', INSERT_APPROVAL, ['apr_a1', runId, 'pending', null, null]);
     await denied('relay_api', 'CREATE TABLE sneaky (id int)');
     await denied('relay_worker', 'ALTER TABLE approvals DISABLE ROW LEVEL SECURITY');
   });
