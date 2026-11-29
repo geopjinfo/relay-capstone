@@ -6,12 +6,13 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+// A cell may hold an escaped pipe (`a\\|b`), which is text, not a column break.
 const cells = (line) =>
   line
     .trim()
     .replace(/^\||\|$/g, '')
-    .split('|')
-    .map((c) => c.trim());
+    .split(/(?<!\\)\|/)
+    .map((c) => c.trim().replace(/\\\|/g, '|'));
 
 /**
  * Gates in plan order, each with its REQ rows. A `### G<n>` or `#### G<n><letter>` heading starts
@@ -42,7 +43,8 @@ export function parsePlan(markdown) {
       continue;
     }
     if (header === null || !/^REQ-\d{3}[a-z]?$/.test(c[0] ?? '')) continue;
-    const col = (name) => c[header.indexOf(name)] ?? '';
+    // Headers vary by table ("Title", "Title (from)"), so a column is found by its first word.
+    const col = (name) => c[header.findIndex((h) => h.split(' ')[0] === name)] ?? '';
     gate.reqs.push({
       id: c[0],
       title: col('Title'),
