@@ -37,7 +37,8 @@ const Doc = z.looseObject({
   ),
 });
 async function triggerDoc(h: ApiHarness) {
-  const res = await h.app.inject({ method: 'GET', url: '/docs/json' });
+  // Production puts /docs behind a credential (REQ-269), so ask with the demo token.
+  const res = await h.app.inject({ method: 'GET', url: '/docs/json', headers: AUTH });
   const op = Doc.parse(JSON.parse(res.body)).paths['/workflows/{workflowId}/trigger']?.post;
   if (op === undefined) throw new Error('trigger route missing from the document');
   return op;
