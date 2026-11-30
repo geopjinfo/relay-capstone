@@ -191,7 +191,13 @@ beforeAll(async () => {
   uow = createUnitOfWork(kysely, createRepositories);
   leases = createLeaseService(
     uow,
-    { owner: 'w1', leaseMs: 30_000, heartbeatMs: 5_000, maxReclaims: 10 },
+    {
+      owner: 'w1',
+      leaseMs: 30_000,
+      heartbeatMs: 5_000,
+      maxReclaims: 10,
+      features: ['secret_refs'],
+    },
     { log },
   );
 });
@@ -280,7 +286,26 @@ describe('secret resolution at step time', () => {
     expect((await stepOf(runId)).run?.status).toBe('succeeded');
   });
 
-  it('REQ-223: a worker with the store off retries a pinned step instead of sending the reference', async () => {
+  it('REQ-223b: a worker with the store off declares no features and never claims a pinned run', async () => {
+    const version = await put('NOT_HERE', 'v');
+    const runId = await trigger(callWith({ Authorization: { $secret: 'NOT_HERE' } }), {
+      NOT_HERE: version,
+    });
+    const stepOne = createLeaseService(
+      uow,
+      { owner: 'w-off', leaseMs: 30_000, heartbeatMs: 5_000, maxReclaims: 10 },
+      { log },
+    );
+    expect(await stepOne.claim()).toBeNull();
+    // The run waits, ready, for a worker that declares secret_refs.
+    const job = await db.pool.query<{ state: string }>('SELECT state FROM jobs WHERE run_id = $1', [
+      runId,
+    ]);
+    expect(job.rows[0]?.state).toBe('ready');
+    expect((await claim(runId)).runId).toBe(runId);
+  });
+
+  it('REQ-223: behind the claim guard, a step service without the resolver still retries a pinned step instead of sending the reference', async () => {
     const version = await put('OFF_HERE', 'v');
     const runId = await trigger(callWith({ Authorization: { $secret: 'OFF_HERE' } }), {
       OFF_HERE: version,

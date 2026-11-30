@@ -854,6 +854,7 @@ WITH next AS (
   WHERE j.run_at <= now()                                   -- only due jobs
     AND r.status NOT IN ('succeeded', 'failed', 'cancelled')
     AND (j.state = 'ready' OR (j.state = 'leased' AND j.lease_expires_at < now()))
+    AND r.required_features <@ $3::text[]                   -- only runs this worker can run (REQ-223b)
   ORDER BY j.run_at
   FOR UPDATE OF j SKIP LOCKED                               -- locks the job row only: jobs first
   LIMIT 1
@@ -870,6 +871,8 @@ RETURNING j.run_id, j.lease_version, next.reclaimed;
 ```
 
 `claimNext` is one transaction in `JobRepository`. The claim takes only due jobs (`run_at <= now()`) whose run isn't terminal, and an expired lease counts as claimable, so recovery is the normal claim (crash-only design). The run filter is `NOT IN` the terminal statuses rather than `IN ('queued', 'running')`, because an approved run is still `waiting_approval` when its job goes `ready`; the claim is what moves it to `running`. The job state and due time do the real filtering: a `parked` or `done` job is never claimed. The `SELECT` locks only the job row; the `runs` join is a plain read. The same transaction then updates the run: status `running`, and, when `reclaimed` is true, `reclaim_count + 1`; then, on every claim whether or not it bumped, the reclaim cap is applied to the current count (9g), because a poison release bumps the count itself and the next claim of that `ready` job is not a reclaim. Lock order stays jobs, then runs. All times come from the database clock (`now()`), never the worker's.
+
+Rolling-deploy guard (v2, REQ-223b, [D-313](../../DECISIONS.md)): a run records in `runs.required_features` the engine features it needs (today only `secret_refs`, for a run with pinned secrets), set by `createQueued` from what the trigger pinned. The claim passes the features this worker declares as `$3` and skips a run that needs one it lacks, so a worker without the code or the config never starts a run it can't finish. A run that needs nothing (`'{}'`) is claimed by every worker, so every v1-shaped run and every graded run keeps the v1 claim. Under the production profile each worker keeps a row in `worker_presence` (owner, claim protocol, declared features, `seen_at` refreshed every 15 s, deleted on a clean stop). Before the api starts with a flag whose runs need a feature, it calls `relay_workers_lacking(feature, 60)`, which names every live worker that doesn't declare it: a fresh presence row without it, or an unexpired lease held by an owner with no fresh row (a worker from before the guard, which never announces). Any name refuses the start.
 
 ```mermaid
 sequenceDiagram
@@ -1450,7 +1453,7 @@ Seed URLs inside compose ([D-016](../../DECISIONS.md)): `wf_slow_fulfillment` an
 |---|---|---|
 | `pnpm build` (includes `vite build`), in `ci.yml` (D-176) | `check`, every PR | A broken bundle or compile error would otherwise pass CI (REQ-042) |
 | Migrate an empty database, then migrate again and expect no change | `check`, every PR, against the service Postgres | Proves migrations apply from scratch and are idempotent (REQ-067) |
-| OpenAPI snapshot diff | `check`, every PR | The committed `openapi.json` must match what the routes generate (REQ-085) |
+| OpenAPI snapshot diff | `check`, every PR | The committed `openapi.json` (graded) and `openapi.production.json` must match what the routes generate (REQ-085, REQ-228), and `@relay/sdk`'s generated types must match the production one |
 | Bundle budget script over `apps/console/dist` | `check`, after the build | Initial JS under 200 KB gzipped (section 2) |
 | `pnpm audit --prod --audit-level high` | `check`, every PR | Known vulnerabilities in production dependencies (13.1.7) |
 | `pack-verification` job: migrate, start api, worker and the mock world, run `smoke_test.py` | By hand before each tag (D-223), not every PR | It's slow; it's the contract check a grader runs (REQ-026) |
@@ -1492,7 +1495,8 @@ Edge case: if the crash lands before the mock world stored its response (it stor
 
 - Seed round-trip: POST each seed definition, read it back, compare field by field with `trigger.secret` redacted.
 - Every response from a fixed route parses with the `packages/contract` schemas (or whichever typed source the console-types decision picks).
-- OpenAPI snapshot: the generated `openapi.json` is committed, regenerated in a test, and must match. A test asserts it lists every fixed route from [API_CONTRACT.md](../../pack/docs/API_CONTRACT.md).
+- OpenAPI snapshot: the generated `openapi.json` is committed, regenerated in a test, and must match. A test asserts it lists every fixed route from [API_CONTRACT.md](../../pack/docs/API_CONTRACT.md). The production profile's document is committed beside it as `openapi.production.json` and must list every route in `ROUTE_PERMISSIONS` (REQ-228).
+- API versioning (REQ-228, [D-320](../../DECISIONS.md)): the pack routes stay unprefixed and frozen in shape. v2 adds routes and optional fields only, never renames or removes, so a client generated from an older production document keeps working. A breaking change would need a new path, not a new meaning for an old one.
 - Error catalogue: every code in the service failure union maps to a status in `error-map.ts`, and the catalogue in 13.1.8 matches it.
 - Empty JSON body: `POST /workflows/{id}/publish`, `POST /approvals/{id}/approve`, `/reject` and `POST /runs/{id}/cancel` with `Content-Type: application/json` and no body succeed (the smoke test sends exactly that, `pack/scripts/smoke_test.py:51`, `:139`), through the api's own app-wide content-type parser (CODING_STANDARDS section 7).
 
@@ -1981,6 +1985,13 @@ Versions were approved by George on 2026-11-26 (D-040) and are pinned exactly on
 |---|---|---|---|
 | zod | 4.6.7 | Request and response schemas, error shape (5.4) | approved |
 
+### packages/sdk
+
+| Package | Version | Purpose | Status |
+|---|---|---|---|
+| openapi-fetch | 0.17.0 | Typed `fetch` wrapper over the generated `paths` (REQ-228); its one dependency is types only | approved by George ([D-320](../../DECISIONS.md)) |
+| openapi-typescript | 7.13.0 (dev) | Generates `src/generated/api.ts` from `apps/api/openapi.production.json` in a test | approved by George ([D-320](../../DECISIONS.md)) |
+
 ### packages/engine
 
 | Package | Version | Purpose | Status |
@@ -1989,6 +2000,13 @@ Versions were approved by George on 2026-11-26 (D-040) and are pinned exactly on
 | ajv-formats | 3.0.1 | `email`, `date-time` | approved |
 | zod | 4.6.7 | Definition parsing | approved |
 | fast-check | 4.11.0 (dev) | Property tests (section 13, test strategy) | approved |
+
+### apps/cli
+
+| Package | Version | Purpose | Status |
+|---|---|---|---|
+| @relay/sdk, @relay/contract | workspace | The typed client, and the definition schema `validate` checks a file against first (REQ-228) | approved |
+| zod | 4.6.7 | `RELAY_URL` and `RELAY_TOKEN` config | approved |
 
 ### apps/api
 

@@ -119,6 +119,32 @@ The four seeds from the pack load on first start, published, with their ids unch
 
 Interactive docs: Swagger UI at [`/docs`](http://localhost:8080/docs) and the OpenAPI JSON at `/docs/json`, generated from the route schemas and served without auth. The committed snapshot is [apps/api/openapi.json](apps/api/openapi.json); a test fails when the routes drift from it, and `pnpm openapi:update` rewrites it.
 
+The production profile's document is committed as [apps/api/openapi.production.json](apps/api/openapi.production.json), and `@relay/sdk` ([packages/sdk](packages/sdk)) is a typed client generated from it with openapi-typescript and openapi-fetch:
+
+```ts
+import { createRelayClient } from '@relay/sdk';
+
+const relay = createRelayClient({ baseUrl: 'http://localhost:8080', token: process.env.RELAY_TOKEN });
+const { data, error } = await relay.POST('/workflows/{workflowId}/trigger', {
+  params: { path: { workflowId: 'wf_order_fulfillment' } },
+  body: { input: { order_id: 'ord_1' } },
+});
+```
+
+Paths, parameters, bodies and responses are all typed, and an error status comes back as `error` rather than a throw.
+
+The `relay` CLI ([apps/cli](apps/cli)) runs on the same client. It reads `RELAY_URL` and `RELAY_TOKEN`:
+
+```bash
+export RELAY_TOKEN=<demo token or API key>
+pnpm relay validate my-workflow.json        # publish's checks, nothing stored
+pnpm relay publish wf_order_fulfillment
+pnpm relay trigger wf_order_fulfillment --input '{"order_id":"ord_1"}' --tail
+pnpm relay tail run_01J...                  # follow a run until it ends
+```
+
+Exit codes: 0 success, 1 refused or the run didn't succeed, 2 usage, 3 `tail` timed out. Versioning: the pack routes stay unprefixed and frozen, and v2 only adds routes and optional fields ([D-320](DECISIONS.md)).
+
 | Route | Does |
 |---|---|
 | `GET /workflows`, `POST /workflows` | List workflows; create a draft in the seed shape |

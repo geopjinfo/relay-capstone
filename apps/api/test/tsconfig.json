@@ -19,6 +19,7 @@
     { "path": ".." },
     { "path": "../../../packages/contract" },
     { "path": "../../../packages/db" },
-    { "path": "../../../packages/engine" }
+    { "path": "../../../packages/engine" },
+    { "path": "../../../packages/sdk" }
   ]
 }

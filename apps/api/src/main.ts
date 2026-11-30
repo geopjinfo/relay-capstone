@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { OpenAiCompatibleProvider } from '@relay/clients';
-import { createDb, createPool, pendingApprovalCount } from '@relay/db';
+import {
+  createDb,
+  createPool,
+  createWorkerPresenceRepository,
+  pendingApprovalCount,
+} from '@relay/db';
 import { flagOn } from '@relay/contract';
 import { loadCatalogs, type Catalog } from '@relay/engine';
 import { compile } from '@relay/nl-compiler';
@@ -20,6 +25,7 @@ import type { CompileFn } from './services/compile-service.js';
 import type { DrainState } from './services/readiness-service.js';
 import { createShutdown } from './shutdown.js';
 import { readApiVersion } from './version.js';
+import { describeRefusals, featureRefusals } from './services/feature-guard-service.js';
 import { wireApi } from './wiring.js';
 
 // Same depth from src/ and dist/, so dev and the built image both find the pack.
@@ -77,6 +83,37 @@ const pool = createPool(config.database, {
   },
 });
 const db = createDb(pool);
+// Rolling-deploy guard, step two (REQ-223b, D-313): a flag whose runs need an engine feature
+// stays off while a live worker can't run it, so the api refuses to start with it on.
+const refusals = await featureRefusals(config.flags, createWorkerPresenceRepository(db)).catch(
+  async (err: unknown) => {
+    // 42883: relay_workers_lacking() doesn't exist, so migration 0019 hasn't run yet.
+    const missing =
+      typeof err === 'object' && err !== null && 'code' in err && err.code === '42883';
+    logger.error(
+      { err },
+      missing
+        ? 'feature check needs migration 0019_engine_features: run migrations first'
+        : 'feature check could not reach the database',
+    );
+    await pool.end();
+    process.exit(1);
+  },
+);
+if (refusals.length > 0) {
+  logger.error(
+    {
+      refusals: refusals.map((r) => ({
+        flag: r.flag,
+        feature: r.feature,
+        workers: r.workers.map((w) => w.owner),
+      })),
+    },
+    describeRefusals(refusals),
+  );
+  await pool.end();
+  process.exit(1);
+}
 const state: DrainState = { draining: false };
 const metrics = createApiMetrics({
   pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),

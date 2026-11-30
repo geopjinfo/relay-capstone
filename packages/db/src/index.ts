@@ -66,6 +66,12 @@ export {
 } from './repositories/job-repository.js';
 export { createRepositories, type Repositories } from './repositories/repositories.js';
 export {
+  createWorkerPresenceRepository,
+  type LackingWorker,
+  type WorkerAnnouncement,
+  type WorkerPresenceRepository,
+} from './repositories/worker-presence-repository.js';
+export {
   createTriggerKeyRepository,
   type TriggerKeyClaim,
   type TriggerKeyOutcome,
