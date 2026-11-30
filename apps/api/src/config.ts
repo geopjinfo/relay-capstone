@@ -101,6 +101,14 @@ export const API_ENV_SCHEMA = z
     // match, and how many runs one api process works per second across every bulk action.
     RELAY_BULK_MAX_RUNS: int(1, 10_000).default(1_000),
     RELAY_BULK_RATE_PER_SECOND: int(1, 200).default(10),
+    // Run retention (REQ-267, D-328); read only with RELAY_RETENTION on. Runs per purge batch
+    // (one transaction each), how often the job looks, and the relay_purge login it deletes as.
+    RELAY_PURGE_BATCH: int(1, 5_000).default(500),
+    RELAY_PURGE_EVERY_SECONDS: int(60, 86_400).default(3_600),
+    DATABASE_PURGE_URL: z
+      .url()
+      .refine((v) => /^postgres(ql)?:\/\//.test(v), 'must be a postgres: URL')
+      .optional(),
     OTEL_ENABLED: bool.default(false),
     OTEL_EXPORTER_OTLP_ENDPOINT: z.url().default('http://localhost:4318'),
   })
@@ -207,9 +215,30 @@ export interface ApiConfig {
   };
   /** The limits sweeper (REQ-234); null unless RELAY_ENFORCE_LIMITS is on. */
   readonly limits: { readonly queueTtlSeconds: number; readonly sweepMs: number } | null;
+  /** Run retention (REQ-267); null unless RELAY_RETENTION is on. */
+  readonly retention: {
+    readonly batch: number;
+    readonly everyMs: number;
+    /**
+     * The purge job's pool: DATABASE_PURGE_URL, else DATABASE_URL switched to the relay_purge role,
+     * so the job never deletes with more than that role holds (REQ-218).
+     */
+    readonly purgeDatabase: DatabasePoolConfig;
+  } | null;
   /** Bulk cancel and re-run (REQ-232); null under graded, which has no bulk routes. */
   readonly bulk: { readonly maxRuns: number; readonly ratePerSecond: number } | null;
   readonly otel: { readonly enabled: boolean; readonly endpoint: string };
+}
+
+/**
+ * DATABASE_URL's login, acting as relay_purge for the whole connection. A login that isn't a
+ * member of the role fails to connect, so the retention pass logs the refusal and deletes nothing.
+ */
+export function asPurgeRole(databaseUrl: string): string {
+  const url = new URL(databaseUrl);
+  const prior = url.searchParams.get('options');
+  url.searchParams.set('options', `${prior === null ? '' : `${prior} `}-c role=relay_purge`);
+  return url.toString();
 }
 
 export class ConfigError extends Error {
@@ -331,6 +360,21 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
       ? {
           queueTtlSeconds: e.RELAY_QUEUE_TTL_SECONDS,
           sweepMs: e.RELAY_LIMITS_SWEEP_SECONDS * 1_000,
+        }
+      : null,
+    retention: flagOn(profile.flags, 'RELAY_RETENTION')
+      ? {
+          batch: e.RELAY_PURGE_BATCH,
+          everyMs: e.RELAY_PURGE_EVERY_SECONDS * 1_000,
+          purgeDatabase: {
+            connectionString: e.DATABASE_PURGE_URL ?? asPurgeRole(e.DATABASE_URL),
+            // The job runs one batch at a time.
+            max: 2,
+            applicationName: 'relay-purge',
+            statementTimeoutMs: e.DATABASE_STATEMENT_TIMEOUT_MS,
+            idleInTransactionTimeoutMs: e.DATABASE_IDLE_TX_TIMEOUT_MS,
+            lockTimeoutMs: e.DATABASE_LOCK_TIMEOUT_MS,
+          },
         }
       : null,
     bulk:

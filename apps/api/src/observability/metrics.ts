@@ -26,6 +26,8 @@ export interface ApiMetrics {
   changeFeedPass(consumer: string, count: number, lagSeconds: number): void;
   /** One run a bulk action worked (REQ-232), by action and outcome (done, skipped, failed, retry). */
   bulkItem(action: 'cancel' | 'rerun', outcome: 'done' | 'skipped' | 'failed' | 'retry'): void;
+  /** Runs the retention job deleted (REQ-267). */
+  runsPurged(count: number): void;
 }
 
 export interface ApiMetricSources {
@@ -95,6 +97,7 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
   let limited: Counter | undefined;
   // Lazy as well: only a production api works bulk actions.
   let bulkItems: Counter | undefined;
+  let purged: Counter | undefined;
   // Registered at the first pass: a process with no feed consumer carries neither.
   let relayed: { events: Counter; lag: Gauge } | undefined;
 
@@ -134,6 +137,15 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
         registers,
       });
       bulkItems.inc({ action, outcome });
+    },
+    runsPurged(count) {
+      // Lazy, so a graded scrape shows exactly v1's series.
+      purged ??= new Counter({
+        name: 'relay_runs_purged_total',
+        help: 'Finished runs the retention job deleted (REQ-267)',
+        registers,
+      });
+      purged.inc(count);
     },
     rateLimited(scope) {
       // Lazy too, so a graded scrape shows exactly v1's series.

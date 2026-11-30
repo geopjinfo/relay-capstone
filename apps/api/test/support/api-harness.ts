@@ -22,7 +22,8 @@ import { readApiVersion } from '../../src/version.js';
 import type { CompileFn } from '../../src/services/compile-service.js';
 import type { ScheduleService } from '../../src/services/schedule-service.js';
 import type { BulkProcessor } from '../../src/services/bulk-action-service.js';
-import { wireApi, type EventStreamTuning } from '../../src/wiring.js';
+import type { RetentionJob } from '../../src/services/retention-service.js';
+import { wireApi, wireRetentionJob, type EventStreamTuning } from '../../src/wiring.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 
 export const TOKEN = 'test-token-'.padEnd(43, 'x');
@@ -47,6 +48,8 @@ export interface ApiHarness {
   readonly scheduler?: Pick<ScheduleService, 'fireNext' | 'reconcile'>;
   /** The bulk processor main.ts would start under production (REQ-232); tests tick it by hand. */
   readonly bulkProcessor?: BulkProcessor;
+  /** The retention job main.ts would start with RELAY_RETENTION on (REQ-267); tests pass it by hand. */
+  readonly retentionJob?: RetentionJob;
   close(): Promise<void>;
 }
 
@@ -113,6 +116,21 @@ export async function startApi(
     version: readApiVersion(),
   });
   await app.ready();
+  // As main.ts does: its own pool, acting as relay_purge (REQ-218).
+  const purgePool =
+    config.retention === null
+      ? null
+      : createPool(config.retention.purgeDatabase, { onIdleClientError: () => undefined });
+  const retentionJob =
+    config.retention === null || purgePool === null
+      ? undefined
+      : wireRetentionJob({
+          db,
+          purgeDb: createDb(purgePool),
+          logger: opts.logger ?? pino({ level: 'silent' }),
+          metrics,
+          retention: config.retention,
+        });
   return {
     app,
     tdb,
@@ -120,6 +138,7 @@ export async function startApi(
     metrics,
     ...(wired.scheduler === undefined ? {} : { scheduler: wired.scheduler }),
     ...(wired.bulkProcessor === undefined ? {} : { bulkProcessor: wired.bulkProcessor }),
+    ...(retentionJob === undefined ? {} : { retentionJob }),
     seed: async () => {
       await loadSeeds(createUnitOfWork(db, createRepositories), {
         catalog: catalogJson,
@@ -128,6 +147,7 @@ export async function startApi(
     },
     close: async () => {
       await app.close();
+      await purgePool?.end();
       await db.destroy();
       // A borrowed database is dropped by the harness that made it.
       if (opts.database === undefined) await tdb.drop();
