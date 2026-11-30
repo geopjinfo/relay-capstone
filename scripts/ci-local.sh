@@ -13,7 +13,23 @@ fi
 
 # A clean checkout, so uncommitted or untracked files can't make the gate pass.
 tmp=$(mktemp -d)
-cleanup() { git -C "$repo" worktree remove --force "$tmp" >/dev/null 2>&1 || rm -rf "$tmp"; }
+# After the run, give back the disk Docker and pnpm hold for nothing (D-298): stopped containers,
+# dangling images, unused volumes, build cache older than a day and unreferenced store packages.
+# Running containers and tagged images (Postgres, node) stay. RELAY_CI_PRUNE=0 keeps it all.
+prune() {
+  [[ ${RELAY_CI_PRUNE:-1} == 0 ]] && return 0
+  if docker info >/dev/null 2>&1; then
+    docker container prune -f >/dev/null 2>&1 || true
+    docker image prune -f >/dev/null 2>&1 || true
+    docker volume prune -f >/dev/null 2>&1 || true
+    docker builder prune -f --filter until=24h >/dev/null 2>&1 || true
+  fi
+  pnpm store prune >/dev/null 2>&1 || true
+}
+cleanup() {
+  git -C "$repo" worktree remove --force "$tmp" >/dev/null 2>&1 || rm -rf "$tmp"
+  prune
+}
 trap cleanup EXIT
 git worktree add --quiet --detach "$tmp" HEAD
 cd "$tmp"
