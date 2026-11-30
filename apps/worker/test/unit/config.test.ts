@@ -248,6 +248,16 @@ describe('worker config', () => {
         RELAY_SMTP_REQUIRE_TLS: 'false',
       }).email.smtp.requireTls,
     ).toBe(false);
+    // A user means AUTH, which must not cross a connection that never upgraded.
+    const clear = {
+      ...smtp,
+      RELAY_SMTP_URL: 'smtp://relay@mail.test:587',
+      RELAY_SMTP_REQUIRE_TLS: 'false',
+    };
+    expect(errorFor(clear).variables).toEqual(['RELAY_SMTP_REQUIRE_TLS']);
+    expect(
+      loadWorkerConfig({ ...clear, RELAY_SMTP_URL: 'smtps://relay@mail.test' }).email.smtp.url,
+    ).toBe('smtps://relay@mail.test');
   });
 
   it('REQ-268: an allowlist IP entry is stored the way a request URL spells it, so it can match', () => {

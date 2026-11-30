@@ -158,6 +158,17 @@ export const WORKER_ENV_SCHEMA = z
     if (env.RELAY_EMAIL_TRANSPORT === 'smtp' && env.RELAY_SMTP_URL === undefined) {
       issue('RELAY_SMTP_URL', 'is required when RELAY_EMAIL_TRANSPORT is smtp');
     }
+    if (
+      env.RELAY_SMTP_URL !== undefined &&
+      !env.RELAY_SMTP_REQUIRE_TLS &&
+      /^smtp:\/\/[^@/]+@/i.test(env.RELAY_SMTP_URL)
+    ) {
+      // AUTH over a connection that never upgraded sends the password in clear (REQ-627).
+      issue(
+        'RELAY_SMTP_REQUIRE_TLS',
+        'must stay true while RELAY_SMTP_URL names a user over smtp://',
+      );
+    }
     if (env.RELAY_EMAIL_TRANSPORT !== 'none' && env.RELAY_EMAIL_FROM === undefined) {
       issue('RELAY_EMAIL_FROM', 'is required when RELAY_EMAIL_TRANSPORT is not none');
     }

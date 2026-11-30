@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { createServer, type Server, type Socket } from 'node:net';
+import { afterEach, describe, expect, it } from 'vitest';
 import { UpstreamError } from '@relay/engine';
 import {
   smtpFailure,
@@ -82,6 +83,7 @@ describe('SMTP transport (REQ-627)', () => {
           messageId: '<run_01J.3@shop.test>',
           disableFileAccess: true,
           disableUrlAccess: true,
+          signal: expect.any(AbortSignal) as AbortSignal,
         },
         closed: true,
       },
@@ -107,6 +109,44 @@ describe('SMTP transport (REQ-627)', () => {
     expect(() => new SmtpTransport({ url: 'http://h', requireTls: true, timeoutMs: 1 })).toThrow(
       /smtp/,
     );
+  });
+
+  it('REQ-627: a user over smtp:// without STARTTLS stops the worker, since AUTH would go in clear', () => {
+    expect(() => new SmtpTransport({ url: 'smtp://u@h', requireTls: false, timeoutMs: 1 })).toThrow(
+      /RELAY_SMTP_REQUIRE_TLS/,
+    );
+    // No user, or TLS from the first byte, sends no password in clear.
+    expect(
+      () => new SmtpTransport({ url: 'smtp://h', requireTls: false, timeoutMs: 1 }),
+    ).not.toThrow();
+    expect(
+      () => new SmtpTransport({ url: 'smtps://u@h', requireTls: false, timeoutMs: 1 }),
+    ).not.toThrow();
+  });
+
+  it('REQ-627: an IDN sender domain goes into the Message-ID as punycode', async () => {
+    const f = fake((mail) => Promise.resolve({ messageId: mail.messageId }));
+    const receipt = await new SmtpTransport({
+      url: 'smtp://h',
+      requireTls: true,
+      timeoutMs: 1,
+      connect: f.connect,
+    }).send({ ...message, from: 'Shop <support@bücher.de>' }, options);
+    expect(receipt.messageId).toBe('<run_01J.3@xn--bcher-kva.de>');
+  });
+
+  it('REQ-627: a signal that already fired never connects', async () => {
+    const f = fake((mail) => Promise.resolve({ messageId: mail.messageId }));
+    const err = await new SmtpTransport({
+      url: 'smtp://h',
+      requireTls: true,
+      timeoutMs: 1,
+      connect: f.connect,
+    })
+      .send(message, { ...options, signal: AbortSignal.abort() })
+      .catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'upstream_timeout', class: 'transient' });
+    expect(f.seen).toEqual([]);
   });
 
   it('REQ-627: a user with no credential is refused before connecting', async () => {
@@ -144,6 +184,19 @@ describe('SMTP transport (REQ-627)', () => {
       code: 'upstream_network',
       class: 'transient',
     });
+    expect(smtpFailure(Object.assign(new Error('a'), { code: 'EABORT' }))).toMatchObject({
+      code: 'upstream_timeout',
+      class: 'transient',
+    });
+    // A dropped handshake may clear; a bad certificate won't.
+    expect(
+      smtpFailure(Object.assign(new Error('Connection closed'), { code: 'ETLS' })),
+    ).toMatchObject({ code: 'upstream_network', class: 'transient' });
+    const cert = new Error('Error initiating TLS - certificate has expired');
+    expect(smtpFailure(Object.assign(cert, { code: 'ETLS' }))).toMatchObject({
+      code: 'upstream_network',
+      class: 'permanent',
+    });
     expect(smtpFailure(Object.assign(new Error('m'), { code: 'EMESSAGE' }))).toMatchObject({
       code: 'invalid_request',
       class: 'permanent',
@@ -163,5 +216,59 @@ describe('SMTP transport (REQ-627)', () => {
     expect(err).toBeInstanceOf(UpstreamError);
     expect(err).toMatchObject({ class: 'transient', status: 451 });
     expect(f.seen[0]?.closed).toBe(true);
+  });
+
+  it('REQ-627: the server reply names the refusal, without control characters', () => {
+    const err = Object.assign(new Error('x'), {
+      code: 'EENVELOPE',
+      responseCode: 554,
+      command: 'RCPT TO',
+      response: '554 5.7.1 Relay access denied\r\n',
+    });
+    expect(smtpFailure(err).message).toBe(
+      'SMTP server answered 554 (RCPT TO: 554 5.7.1 Relay access denied)',
+    );
+  });
+});
+
+describe('SMTP transport against a real socket (REQ-627)', () => {
+  let server: Server | null = null;
+  const sockets: Socket[] = [];
+  afterEach(async () => {
+    for (const s of sockets.splice(0)) s.destroy();
+    await new Promise<void>((resolve) => {
+      if (server === null) resolve();
+      else server.close(() => resolve());
+    });
+    server = null;
+  });
+
+  /** A server that accepts and never greets, so a send waits until something stops it. */
+  async function silentServer(): Promise<number> {
+    const s = createServer((socket) => sockets.push(socket));
+    server = s;
+    await new Promise<void>((resolve) => s.listen(0, '127.0.0.1', resolve));
+    const address = s.address();
+    if (address === null || typeof address === 'string') throw new Error('no port');
+    return address.port;
+  }
+
+  it('REQ-627: an abort mid-send drops the connection at once, not at the timeout', async () => {
+    const port = await silentServer();
+    const transport = new SmtpTransport({
+      url: `smtp://127.0.0.1:${String(port)}`,
+      requireTls: false,
+      timeoutMs: 30_000,
+    });
+    const controller = new AbortController();
+    const started = Date.now();
+    const sending = transport
+      .send(message, { ...options, credential: null, signal: controller.signal })
+      .catch((e: unknown) => e);
+    await new Promise((r) => setTimeout(r, 100));
+    controller.abort();
+    const err = await sending;
+    expect(err).toMatchObject({ code: 'upstream_timeout', class: 'transient' });
+    expect(Date.now() - started).toBeLessThan(5_000);
   });
 });

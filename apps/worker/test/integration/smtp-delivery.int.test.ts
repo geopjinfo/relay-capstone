@@ -32,6 +32,10 @@ import { createStepService } from '../../src/services/step-service.js';
 // message and the step's checkpoint sends it twice. The step key is the Message-ID, so the two
 // copies are recognizable, and this test counts them instead of claiming there are none.
 const run = promisify(execFile);
+// A Mailpit the environment already runs (a CI service, a remote docker host): both set, and no
+// container is started. Otherwise the test starts the pinned image with the local docker CLI.
+const EXTERNAL_SMTP = process.env['RELAY_TEST_MAILPIT_SMTP'];
+const EXTERNAL_API = process.env['RELAY_TEST_MAILPIT_API'];
 const IMAGE =
   process.env['RELAY_TEST_MAILPIT_IMAGE'] ??
   'axllent/mailpit:v1.33.1@sha256:aef2aacc11f075ec0fb6874275ee4a421e688e11a96ebb296134d1735c7761ce';
@@ -44,8 +48,8 @@ const { pack, extension } = loadCatalogs(
   { extension: true },
 );
 
-let db: TestDatabase;
-let pool: { end(): Promise<void> };
+let db: TestDatabase | undefined;
+let pool: { end(): Promise<void> } | undefined;
 let uow: UnitOfWork<Repositories>;
 let leases: LeaseService;
 let container = '';
@@ -89,8 +93,13 @@ async function inbox(): Promise<readonly MailpitMessage[]> {
   });
 }
 
-function transport(): SmtpTransport {
-  return new SmtpTransport({ url: smtpUrl, requireTls: false, timeoutMs: 5_000 });
+function transport(requireTls = false): SmtpTransport {
+  return new SmtpTransport({ url: smtpUrl, requireTls, timeoutMs: 5_000 });
+}
+
+function testDb(): TestDatabase {
+  if (db === undefined) throw new Error('the test database did not start');
+  return db;
 }
 
 function service(mail: EmailTransport) {
@@ -159,28 +168,39 @@ async function claim(runId: string): Promise<Lease> {
 }
 
 async function runStatus(runId: string): Promise<string | undefined> {
-  const res = await db.pool.query<{ status: string }>('SELECT status FROM runs WHERE id = $1', [
-    runId,
-  ]);
+  const res = await testDb().pool.query<{ status: string }>(
+    'SELECT status FROM runs WHERE id = $1',
+    [runId],
+  );
   return res.rows[0]?.status;
 }
 
 beforeAll(async () => {
-  const started = await run('docker', [
-    'run',
-    '-d',
-    '--rm',
-    '-p',
-    '127.0.0.1::1025',
-    '-p',
-    '127.0.0.1::8025',
-    IMAGE,
-  ]);
-  container = started.stdout.trim();
-  const port = async (inner: number) =>
-    (await run('docker', ['port', container, String(inner)])).stdout.trim().split('\n')[0] ?? '';
-  smtpUrl = `smtp://${await port(1025)}`;
-  apiUrl = `http://${await port(8025)}`;
+  if (EXTERNAL_SMTP !== undefined && EXTERNAL_API !== undefined) {
+    smtpUrl = EXTERNAL_SMTP;
+    apiUrl = EXTERNAL_API;
+  } else {
+    const started = await run('docker', [
+      'run',
+      '-d',
+      '--rm',
+      '-p',
+      '127.0.0.1::1025',
+      '-p',
+      '127.0.0.1::8025',
+      IMAGE,
+    ]).catch((err: unknown) => {
+      throw new Error(
+        'REQ-627 needs Mailpit: a local docker CLI, or RELAY_TEST_MAILPIT_SMTP and RELAY_TEST_MAILPIT_API',
+        { cause: err },
+      );
+    });
+    container = started.stdout.trim();
+    const port = async (inner: number) =>
+      (await run('docker', ['port', container, String(inner)])).stdout.trim().split('\n')[0] ?? '';
+    smtpUrl = `smtp://${await port(1025)}`;
+    apiUrl = `http://${await port(8025)}`;
+  }
   for (let i = 0; ; i++) {
     const ready = await fetch(`${apiUrl}/readyz`).then(
       (r) => r.ok,
@@ -219,9 +239,13 @@ beforeEach(async () => {
   await fetch(`${apiUrl}/api/v1/messages`, { method: 'DELETE' });
 });
 afterAll(async () => {
-  await pool.end();
-  await db.drop();
-  if (container !== '') await run('docker', ['rm', '-f', container]);
+  // The container first: a beforeAll that failed half way still leaves nothing running.
+  try {
+    if (container !== '') await run('docker', ['rm', '-f', container]);
+  } finally {
+    await pool?.end();
+    await db?.drop();
+  }
 });
 
 describe('send_email over SMTP (REQ-627)', () => {
@@ -235,7 +259,7 @@ describe('send_email over SMTP (REQ-627)', () => {
       MessageID: `${runId}.1@shop.test`,
       To: [{ Address: 'ana@example.com' }],
     });
-    const step = await db.pool.query<{ output: unknown }>(
+    const step = await testDb().pool.query<{ output: unknown }>(
       'SELECT output FROM steps WHERE run_id = $1',
       [runId],
     );
@@ -259,7 +283,7 @@ describe('send_email over SMTP (REQ-627)', () => {
     await expect(service(dying).runHandler(await claim(runId), ctx())).rejects.toThrow(
       'worker killed',
     );
-    await db.pool.query(
+    await testDb().pool.query(
       `UPDATE jobs SET lease_expires_at = now() - interval '1 second' WHERE run_id = $1`,
       [runId],
     );
@@ -268,5 +292,23 @@ describe('send_email over SMTP (REQ-627)', () => {
     const ids = (await inbox()).map((m) => m.MessageID);
     // The duplicate the drill records: SMTP can't promise zero, only a matching Message-ID.
     expect(ids).toEqual([`${runId}.1@shop.test`, `${runId}.1@shop.test`]);
+  });
+
+  it('REQ-627: with RELAY_SMTP_REQUIRE_TLS on, a server without STARTTLS gets nothing and the step fails for good', async () => {
+    // Mailpit offers no TLS, so a send that requires it stops before MAIL FROM: no AUTH, no body.
+    const runId = await trigger();
+    await service(transport(true)).runHandler(await claim(runId), ctx());
+    expect(await runStatus(runId)).toBe('failed');
+    expect(await inbox()).toEqual([]);
+    const step = await testDb().pool.query<{ status: string; error: unknown }>(
+      'SELECT status, error FROM steps WHERE run_id = $1',
+      [runId],
+    );
+    expect(step.rows).toEqual([
+      {
+        status: 'failed',
+        error: expect.objectContaining({ code: 'upstream_http', status: 502 }) as unknown,
+      },
+    ]);
   });
 });
