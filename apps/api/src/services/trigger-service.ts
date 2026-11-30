@@ -334,21 +334,22 @@ export function createTriggerService(deps: {
       ),
     webhook: async (workflowId, secret, body, log, signed) => {
       // The limit is asked outside the trigger's transaction, so a request waiting for the
-      // limiter's connection never holds one the run insert needs. A short read checks the
-      // secret first; a refusal here is left to the transaction, which refuses the same way.
+      // limiter's connection never holds one the run insert needs. A short read checks
+      // X-Relay-Secret first, and its refusal is the answer: junk costs one read, never the
+      // limit or a second transaction. The signature, when there is one, is checked later.
       if (deps.admitWebhook !== undefined) {
         const read = await deps.uow.transaction(async (repos) => ({
           ok: true,
           target: await repos.workflows.getTriggerTarget(workflowId),
         }));
-        if (checkWebhook(read.target, workflowId, secret) === null) {
-          const verdict = await deps.admitWebhook(workflowId);
-          if (!verdict.allowed) {
-            return {
-              ok: false,
-              error: { ...RATE_LIMITED, retryAfterSeconds: verdict.retryAfterSeconds },
-            };
-          }
+        const refused = checkWebhook(read.target, workflowId, secret);
+        if (refused !== null) return { ok: false, error: refused };
+        const verdict = await deps.admitWebhook(workflowId);
+        if (!verdict.allowed) {
+          return {
+            ok: false,
+            error: { ...RATE_LIMITED, retryAfterSeconds: verdict.retryAfterSeconds },
+          };
         }
       }
       return trigger(

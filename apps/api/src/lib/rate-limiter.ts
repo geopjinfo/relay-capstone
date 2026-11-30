@@ -71,7 +71,8 @@ export function createRateLimiter(deps: RateLimiterDeps): RateLimiter {
       })
       .finally(() => {
         sweeping = false;
-      });
+      })
+      .catch(() => undefined);
   };
   return {
     async check(scope, id) {
