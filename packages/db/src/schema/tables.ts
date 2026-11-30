@@ -398,6 +398,7 @@ export interface BulkActionRunsTable {
   code: string | null;
   new_run_id: string | null;
   attempts: Defaulted<number>;
+  retry_after: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
   seq: number;
   done_at: Timestamp | null;
 }

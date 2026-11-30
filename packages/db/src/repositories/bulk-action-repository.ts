@@ -96,8 +96,11 @@ export interface BulkActionRepository {
   claimNext(): Promise<ClaimedBulkItem | null>;
   /** Records an item's outcome; false when it already has one. */
   finishItem(bulkActionId: string, runId: string, result: BulkItemResult): Promise<boolean>;
-  /** Counts a transient failure; the new count. */
-  bumpAttempts(bulkActionId: string, runId: string): Promise<number>;
+  /**
+   * Counts a transient failure and holds the item back `delaySeconds`; the new count, or null
+   * when the item already has an outcome (stopped, or finished by another process meanwhile).
+   */
+  bumpAttempts(bulkActionId: string, runId: string, delaySeconds: number): Promise<number | null>;
   /** Marks every queued or running action with no pending item done; how many. */
   finishDrained(): Promise<number>;
 }
@@ -268,6 +271,9 @@ export function createBulkActionRepository(
         ])
         .where('i.workspace_id', '=', ws)
         .where('i.outcome', 'is', null)
+        .where((eb) =>
+          eb.or([eb('i.retry_after', 'is', null), eb('i.retry_after', '<=', sql<Date>`now()`)]),
+        )
         .where('a.status', 'in', ['queued', 'running'])
         .orderBy('a.created_at')
         .orderBy('i.bulk_action_id')
@@ -328,36 +334,48 @@ export function createBulkActionRepository(
       return res.numUpdatedRows > 0n;
     },
 
-    async bumpAttempts(bulkActionId, runId) {
+    async bumpAttempts(bulkActionId, runId, delaySeconds) {
       const row = await db
         .updateTable('bulk_action_runs')
-        .set((eb) => ({ attempts: eb('attempts', '+', 1) }))
+        .set((eb) => ({
+          attempts: eb('attempts', '+', 1),
+          retry_after: sql<Date>`now() + make_interval(secs => ${delaySeconds})`,
+        }))
         .where('bulk_action_id', '=', bulkActionId)
         .where('run_id', '=', runId)
         .where('workspace_id', '=', ws)
         .where('outcome', 'is', null)
         .returning('attempts')
         .executeTakeFirst();
-      return row?.attempts ?? 0;
+      return row?.attempts ?? null;
     },
 
     async finishDrained() {
+      // SKIP LOCKED: a row another process holds (its first item marking it running) is left
+      // for a later tick rather than waited on.
       const res = await db
-        .updateTable('bulk_actions as a')
+        .updateTable('bulk_actions')
         .set({ status: 'done', finished_at: sql<Date>`now()` })
-        .where('a.workspace_id', '=', ws)
-        .where('a.status', 'in', ['queued', 'running'])
-        .where((eb) =>
-          eb.not(
-            eb.exists(
-              eb
-                .selectFrom('bulk_action_runs as i')
-                .select('i.run_id')
-                .whereRef('i.bulk_action_id', '=', 'a.id')
-                .whereRef('i.workspace_id', '=', 'a.workspace_id')
-                .where('i.outcome', 'is', null),
-            ),
-          ),
+        .where('id', 'in', (eb) =>
+          eb
+            .selectFrom('bulk_actions as a')
+            .select('a.id')
+            .where('a.workspace_id', '=', ws)
+            .where('a.status', 'in', ['queued', 'running'])
+            .where((w) =>
+              w.not(
+                w.exists(
+                  w
+                    .selectFrom('bulk_action_runs as i')
+                    .select('i.run_id')
+                    .whereRef('i.bulk_action_id', '=', 'a.id')
+                    .whereRef('i.workspace_id', '=', 'a.workspace_id')
+                    .where('i.outcome', 'is', null),
+                ),
+              ),
+            )
+            .forUpdate()
+            .skipLocked(),
         )
         .executeTakeFirst();
       return Number(res.numUpdatedRows);

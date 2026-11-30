@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { DatabaseFailureError } from '@relay/engine';
 import type {
   BulkAction,
   BulkActionKind,
@@ -189,7 +190,7 @@ export interface BulkProcessor {
   /** One tick: works up to `perTick` items, then marks drained actions done; items worked. */
   tick(): Promise<number>;
   start(): void;
-  /** Stops the timer and waits for a tick in flight. */
+  /** Stops the timer; a tick in flight ends after its current item, and is waited for. */
   stop(): Promise<void>;
 }
 
@@ -199,14 +200,15 @@ const SKIP: ReadonlySet<ApiErrorCode> = new Set([
   'run_not_finished',
   'not_found',
 ]);
-/** Worth another try: a publish in between, or the database's trouble (D-094). */
-const TRANSIENT: ReadonlySet<ApiErrorCode> = new Set([
-  'workflow_changed',
-  'database_busy',
-  'database_unavailable',
-]);
+/**
+ * Worth another try: a publish in between (D-094). A database failure or any other throw is
+ * retried too, on the throw path, since it never comes back as a result.
+ */
+const TRANSIENT: ReadonlySet<ApiErrorCode> = new Set(['workflow_changed']);
 /** Tries per item before a transient failure is recorded as `failed`. */
 export const BULK_MAX_ATTEMPTS = 3;
+/** Seconds an item waits after its n-th transient failure: n times this, so 5 s then 10 s. */
+export const BULK_RETRY_STEP_SECONDS = 5;
 
 /**
  * Works bulk actions in the background (REQ-232, D-327). Each run is one transaction: lock the
@@ -217,24 +219,39 @@ export const BULK_MAX_ATTEMPTS = 3;
 export function createBulkProcessor(opts: BulkProcessorOptions): BulkProcessor {
   type Worked = { readonly item: ClaimedBulkItem; readonly ended: boolean } | null;
 
+  let running = false;
+  let stopping = false;
+  let timer: NodeJS.Timeout | undefined;
+  let inFlight: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Records a refused or failed item after its transaction rolled back. Null when the item
+   * already has an outcome: a stop, or another process, finished it in between.
+   */
   async function settle(
     item: ClaimedBulkItem,
     code: ApiErrorCode,
     transient: boolean,
-  ): Promise<'skipped' | 'failed' | 'retry'> {
+  ): Promise<'skipped' | 'failed' | 'retry' | null> {
     const res = await opts.uow.transaction(async (repos) => {
+      const { bulkActionId, runId } = item;
       if (transient) {
-        const attempts = await repos.bulkActions.bumpAttempts(item.bulkActionId, item.runId);
+        const attempts = await repos.bulkActions.bumpAttempts(
+          bulkActionId,
+          runId,
+          BULK_RETRY_STEP_SECONDS * (item.attempts + 1),
+        );
+        if (attempts === null) return ok(null);
         if (attempts < BULK_MAX_ATTEMPTS) return ok('retry' as const);
-        await repos.bulkActions.finishItem(item.bulkActionId, item.runId, {
+        const done = await repos.bulkActions.finishItem(bulkActionId, runId, {
           outcome: 'failed',
           code,
         });
-        return ok('failed' as const);
+        return ok(done ? ('failed' as const) : null);
       }
       const outcome = SKIP.has(code) ? ('skipped' as const) : ('failed' as const);
-      await repos.bulkActions.finishItem(item.bulkActionId, item.runId, { outcome, code });
-      return ok(outcome);
+      const done = await repos.bulkActions.finishItem(bulkActionId, runId, { outcome, code });
+      return ok(done ? outcome : null);
     });
     if (!res.ok) throw new Error(`bulk item settle failed: ${res.error.code}`);
     return res.value;
@@ -280,8 +297,9 @@ export function createBulkProcessor(opts: BulkProcessorOptions): BulkProcessor {
         { err, bulk_action_id: item.bulkActionId, run_id: item.runId },
         'bulk item threw',
       );
-      const outcome = await settle(item, 'internal_error', true);
-      opts.metrics?.bulkItem(item.action, outcome);
+      const code = err instanceof DatabaseFailureError ? 'database_unavailable' : 'internal_error';
+      const outcome = await settle(item, code, true);
+      if (outcome !== null) opts.metrics?.bulkItem(item.action, outcome);
       return true;
     }
     if (res.ok) {
@@ -304,13 +322,14 @@ export function createBulkProcessor(opts: BulkProcessorOptions): BulkProcessor {
       },
       'bulk item not done',
     );
-    opts.metrics?.bulkItem(item.action, outcome);
+    if (outcome !== null) opts.metrics?.bulkItem(item.action, outcome);
     return true;
   }
 
   async function tick(): Promise<number> {
     let worked = 0;
-    while (worked < opts.perTick && (await workOne())) worked += 1;
+    // A stop ends the tick after the item in flight, so shutdown never waits out a whole tick.
+    while (!stopping && worked < opts.perTick && (await workOne())) worked += 1;
     await opts.uow.transaction(async (repos) => {
       const n = await repos.bulkActions.finishDrained();
       if (n > 0) opts.log.info({ count: n }, 'bulk actions finished');
@@ -318,10 +337,6 @@ export function createBulkProcessor(opts: BulkProcessorOptions): BulkProcessor {
     });
     return worked;
   }
-
-  let running = false;
-  let timer: NodeJS.Timeout | undefined;
-  let inFlight: Promise<unknown> = Promise.resolve();
 
   function schedule(): void {
     if (!running) return;
@@ -343,10 +358,12 @@ export function createBulkProcessor(opts: BulkProcessorOptions): BulkProcessor {
     start() {
       if (running) return;
       running = true;
+      stopping = false;
       schedule();
     },
     async stop() {
       running = false;
+      stopping = true;
       clearTimeout(timer);
       await inFlight;
     },

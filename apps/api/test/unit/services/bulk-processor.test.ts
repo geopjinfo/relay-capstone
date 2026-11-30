@@ -16,7 +16,8 @@ type Behaviour = 'ok' | 'changed' | 'throw' | 'refused';
 
 /** Pending items in memory; `behaviour` says what each run's re-run does. */
 function setup(behaviour: Record<string, Behaviour>, perTick = 10) {
-  const pending = Object.keys(behaviour).map((runId) => ({ runId, attempts: 0 }));
+  const pending = Object.keys(behaviour).map((runId) => ({ runId, attempts: 0, held: false }));
+  const delays: number[] = [];
   const finished = new Map<string, BulkItemResult>();
   const metrics: string[] = [];
   const item = (runId: string, attempts: number): ClaimedBulkItem => ({
@@ -27,17 +28,13 @@ function setup(behaviour: Record<string, Behaviour>, perTick = 10) {
     attempts,
     source: { actorType: 'system', actorId: null, channel: 'api', requestId: null, traceId: null },
   });
-  let next = 0;
   const bulkActions: BulkActionRepository = {
     create: unused,
     get: unused,
     stop: unused,
+    // Lowest seq first, like the real claim; an item held back by a retry waits.
     claimNext: () => {
-      // Round-robin over what is still pending, as SKIP LOCKED order would after a rollback.
-      const open = pending.filter((p) => !finished.has(p.runId));
-      if (open.length === 0) return Promise.resolve(null);
-      const p = open[next % open.length];
-      next += 1;
+      const p = pending.find((x) => !finished.has(x.runId) && !x.held);
       return Promise.resolve(p === undefined ? null : item(p.runId, p.attempts));
     },
     finishItem: (_id, runId, result) => {
@@ -45,10 +42,12 @@ function setup(behaviour: Record<string, Behaviour>, perTick = 10) {
       finished.set(runId, result);
       return Promise.resolve(true);
     },
-    bumpAttempts: (_id, runId) => {
+    bumpAttempts: (_id, runId, delaySeconds) => {
       const p = pending.find((x) => x.runId === runId);
-      if (p === undefined) return Promise.resolve(0);
+      if (p === undefined || finished.has(runId)) return Promise.resolve(null);
       p.attempts += 1;
+      p.held = true;
+      delays.push(delaySeconds);
       return Promise.resolve(p.attempts);
     },
     finishDrained: () => Promise.resolve(0),
@@ -98,7 +97,11 @@ function setup(behaviour: Record<string, Behaviour>, perTick = 10) {
       runCancelled: () => undefined,
     },
   });
-  return { processor, finished, metrics };
+  /** The retry delay passing: held items may be claimed again. */
+  const release = () => {
+    for (const p of pending) p.held = false;
+  };
+  return { processor, finished, metrics, delays, release };
 }
 
 describe('bulk processor (REQ-232)', () => {
@@ -111,11 +114,23 @@ describe('bulk processor (REQ-232)', () => {
     expect(finished.get('a')).toEqual({ outcome: 'done', newRunId: 'new_a' });
   });
 
-  it('REQ-232: a transient failure or a throw is tried again, then recorded as failed', async () => {
-    const { processor, finished, metrics } = setup({ moved: 'changed', down: 'throw' }, 1);
-    for (let i = 0; i < 2 * BULK_MAX_ATTEMPTS; i += 1) await processor.tick();
+  it('REQ-232: a transient failure or a throw is held back, tried again later, then recorded as failed', async () => {
+    const { processor, finished, metrics, delays, release } = setup(
+      { moved: 'changed', down: 'throw' },
+      10,
+    );
+    // Each item is tried once per tick: a retried one waits for its delay, not the next claim.
+    expect(await processor.tick()).toBe(2);
+    expect(finished.size).toBe(0);
+    expect(await processor.tick()).toBe(0);
+    for (let i = 1; i < BULK_MAX_ATTEMPTS; i += 1) {
+      release();
+      expect(await processor.tick()).toBe(2);
+    }
     expect(finished.get('moved')).toEqual({ outcome: 'failed', code: 'workflow_changed' });
     expect(finished.get('down')).toEqual({ outcome: 'failed', code: 'internal_error' });
+    // 5 s after the first failure, 10 s after the second.
+    expect(delays).toEqual([5, 5, 10, 10, 15, 15]);
     expect(metrics.filter((m) => m === 'rerun:retry')).toHaveLength(2 * (BULK_MAX_ATTEMPTS - 1));
     expect(metrics.filter((m) => m === 'rerun:failed')).toHaveLength(2);
   });

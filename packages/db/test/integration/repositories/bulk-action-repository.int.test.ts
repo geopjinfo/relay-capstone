@@ -203,18 +203,23 @@ describe('bulk action repository', () => {
     });
   });
 
-  it('REQ-232: counts attempts, and an item finishes once', async () => {
+  it('REQ-232: counts attempts and holds a retried item back, and an item finishes once', async () => {
     await clearActive();
     const wf = await insertWorkflow(db.pool);
     const id = await run(wf, 'failed', '2026-11-01T00:00:00Z');
     const a = bulk(wf);
     await tx((r) => r.bulkActions.create(a));
-    expect(await tx((r) => r.bulkActions.bumpAttempts(a.id, id))).toBe(1);
-    expect(await tx((r) => r.bulkActions.bumpAttempts(a.id, id))).toBe(2);
+    expect(await tx((r) => r.bulkActions.bumpAttempts(a.id, id, 60))).toBe(1);
+    // Held back: not claimed again until its retry time.
+    expect(await tx((r) => r.bulkActions.claimNext())).toBeNull();
+    expect(await tx((r) => r.bulkActions.bumpAttempts(a.id, id, 0))).toBe(2);
+    expect(await tx((r) => r.bulkActions.claimNext())).toMatchObject({ runId: id, attempts: 2 });
     expect(
       await tx((r) => r.bulkActions.finishItem(a.id, id, { outcome: 'done', newRunId: 'run_x' })),
     ).toBe(true);
     expect(await tx((r) => r.bulkActions.finishItem(a.id, id, { outcome: 'failed' }))).toBe(false);
+    // A finished item is not counted again.
+    expect(await tx((r) => r.bulkActions.bumpAttempts(a.id, id, 0))).toBeNull();
     const row = await db.pool.query<{ outcome: string; new_run_id: string; attempts: number }>(
       'SELECT outcome, new_run_id, attempts FROM bulk_action_runs WHERE bulk_action_id = $1',
       [a.id],

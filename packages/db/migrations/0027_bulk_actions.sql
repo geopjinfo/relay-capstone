@@ -51,6 +51,8 @@ CREATE TABLE bulk_action_runs (
   new_run_id     text,
   -- Transient failures (a publish in between, a database error) before it is given up.
   attempts       smallint NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  -- After a transient failure the item waits until then, so its next try isn't in the same tick.
+  retry_after    timestamptz,
   -- The order the filter listed it in; items are worked oldest run first.
   seq            integer NOT NULL CHECK (seq >= 0),
   done_at        timestamptz,
