@@ -30,7 +30,7 @@ export const USAGE_EXAMPLE_MAX_BYTES = 16 * 1024;
  * Same as the engine's jsonBytesUpTo (the api test keeps them in step). Compact JSON size in bytes, counted without recursion so a deeply nested value can't overflow
  * the stack. Stops counting once past `limit` and returns `limit + 1`.
  */
-function jsonBytesUpTo(value: unknown, limit: number): number {
+export function jsonBytesUpTo(value: unknown, limit: number): number {
   const enc = new TextEncoder();
   const stack: unknown[] = [value];
   let total = 0;
@@ -81,7 +81,9 @@ export const WorkflowUsage = z.strictObject({
     },
   )
     .optional()
-    .describe('JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object'),
+    .describe(
+      'JSON Schema (draft 2020-12) for `trigger.body`, at most 8 KiB: an object root, and only type, properties, required, additionalProperties, items, enum and const of scalars, format (date, time, date-time, duration, email, hostname, ipv4, ipv6, uri, uuid), size and number limits, title, description and $comment; up to 16 levels, 100 properties and 100 enum values per subschema',
+    ),
   examples: z
     .array(UsageExample)
     .max(10)

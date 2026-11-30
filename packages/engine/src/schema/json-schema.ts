@@ -1,19 +1,32 @@
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import type { ErrorObject, ValidateFunction } from 'ajv';
-import addFormats from 'ajv-formats';
+import addFormats, { type FormatName } from 'ajv-formats';
 
 /** Ajv for draft 2020-12, shared by the publish check and the AI node so both read a schema the same way. */
-export function createAjv(opts: { readonly validateSchema?: boolean } = {}): Ajv2020 {
+export function createAjv(
+  opts: {
+    readonly allErrors?: boolean;
+    readonly formats?: readonly FormatName[];
+    /** Own properties only, so `constructor` or `toString` in a body isn't read off the prototype. */
+    readonly ownProperties?: boolean;
+    /** Decimal places multipleOf compares to, so 0.07 is a multiple of 0.01. */
+    readonly multipleOfPrecision?: number;
+  } = {},
+): Ajv2020 {
   // strictSchema rejects unknown keywords (a typo like "requried"); strictTypes and strictTuples are off, since they only warn about legal schemas.
   const ajv = new Ajv2020({
-    allErrors: true,
+    allErrors: opts.allErrors ?? true,
+    ...(opts.ownProperties === true ? { ownProperties: true } : {}),
+    ...(opts.multipleOfPrecision === undefined
+      ? {}
+      : { multipleOfPrecision: opts.multipleOfPrecision }),
     strictSchema: true,
     strictTypes: false,
     strictTuples: false,
-    ...(opts.validateSchema === false ? { validateSchema: false } : {}),
   });
   // ajv-formats is CommonJS; under NodeNext its default import is the module, which carries the plugin as .default.
-  addFormats.default(ajv);
+  if (opts.formats === undefined) addFormats.default(ajv);
+  else addFormats.default(ajv, [...opts.formats]);
   return ajv;
 }
 
@@ -41,65 +54,169 @@ export function compileOutputSchema(schema: Readonly<Record<string, unknown>>): 
   return { ok: true, validate };
 }
 
-// input_schema runs on untrusted bodies in the api, so its cost must be bounded by its own size
-// times the body's (D-360). Refused: regexes (the native RegExp has no backtracking limit),
-// uniqueItems (pairwise over objects), and every reference keyword, so a schema is a finite tree
-// that can't revisit a value through a cycle or a shared definition.
-const INPUT_SCHEMA_REFUSED = [
-  'pattern',
-  'patternProperties',
-  'uniqueItems',
-  '$ref',
-  '$dynamicRef',
-  '$recursiveRef',
-  '$defs',
-  'definitions',
-  '$id',
-  '$anchor',
-  '$dynamicAnchor',
+// input_schema runs on untrusted bodies in the api, so it is a small grammar, not all of JSON
+// Schema (D-360). Each value in a body is checked against at most one subschema: there are no
+// combinators (allOf, anyOf, oneOf, not, if), no references, no regexes and no pairwise checks,
+// and each keyword costs a bounded amount per value. So a check is linear in the body.
+const SCALAR_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'null', 'object', 'array']);
+/** Formats with a linear check; ajv-formats' `url` backtracks quadratically, so it isn't here. */
+export const INPUT_SCHEMA_FORMATS: readonly FormatName[] = [
+  'date',
+  'time',
+  'date-time',
+  'duration',
+  'email',
+  'hostname',
+  'ipv4',
+  'ipv6',
+  'uri',
+  'uuid',
+];
+const FORMAT_SET: ReadonlySet<string> = new Set(INPUT_SCHEMA_FORMATS);
+const COUNT_KEYWORDS = new Set([
+  'minLength',
+  'maxLength',
+  'minItems',
+  'maxItems',
+  'minProperties',
+  'maxProperties',
+]);
+const NUMBER_KEYWORDS = new Set([
+  'minimum',
+  'maximum',
+  'exclusiveMinimum',
+  'exclusiveMaximum',
+  'multipleOf',
+]);
+const NOTE_KEYWORDS = new Set(['title', 'description', '$comment']);
+const DRAFT_2020_12 = 'https://json-schema.org/draft/2020-12/schema';
+/** Keywords input_schema may use, for the error message. */
+export const INPUT_SCHEMA_KEYWORDS = [
+  'type',
+  'properties',
+  'required',
+  'additionalProperties',
+  'items',
+  'enum',
+  'const',
+  'format',
+  ...COUNT_KEYWORDS,
+  ...NUMBER_KEYWORDS,
+  ...NOTE_KEYWORDS,
 ] as const;
+/** Bounds on one subschema, so each value's check is a bounded amount of work. */
+export const INPUT_SCHEMA_LIMITS = Object.freeze({
+  depth: 16,
+  properties: 100,
+  enum: 100,
+});
+
+const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+const isScalar = (v: unknown): boolean =>
+  v === null || typeof v === 'string' || typeof v === 'boolean' || Number.isFinite(v);
+
+/** The first way `schema` leaves the input_schema grammar, as `<path>: <reason>`, or null. */
+function grammarProblem(schema: unknown, path: string, depth: number): string | null {
+  if (depth > INPUT_SCHEMA_LIMITS.depth) {
+    return `${path}: nested more than ${String(INPUT_SCHEMA_LIMITS.depth)} levels`;
+  }
+  if (!isRecord(schema)) {
+    return `${path}: a subschema must be an object`;
+  }
+  for (const [key, value] of Object.entries(schema)) {
+    const at = `${path}/${key}`;
+    if (NOTE_KEYWORDS.has(key)) {
+      if (typeof value !== 'string') return `${at}: must be a string`;
+    } else if (COUNT_KEYWORDS.has(key)) {
+      if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+        return `${at}: must be a whole number`;
+      }
+    } else if (NUMBER_KEYWORDS.has(key)) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) return `${at}: must be a number`;
+      if (key === 'multipleOf' && value <= 0) return `${at}: must be greater than 0`;
+    } else if (key === '$schema' && depth === 1) {
+      if (value !== DRAFT_2020_12) return `${at}: only ${DRAFT_2020_12} is accepted`;
+    } else if (key === 'type') {
+      const types = Array.isArray(value) ? value : [value];
+      if (types.length === 0 || !types.every((t) => typeof t === 'string' && SCALAR_TYPES.has(t))) {
+        return `${at}: must name JSON types`;
+      }
+      if (new Set(types).size !== types.length) return `${at}: names a type twice`;
+    } else if (key === 'format') {
+      if (typeof value !== 'string' || !FORMAT_SET.has(value)) {
+        return `${at}: format must be one of ${INPUT_SCHEMA_FORMATS.join(', ')}`;
+      }
+    } else if (key === 'enum') {
+      if (!Array.isArray(value) || value.length === 0 || !value.every(isScalar)) {
+        return `${at}: enum must list strings, numbers, booleans or null`;
+      }
+      if (value.length > INPUT_SCHEMA_LIMITS.enum) {
+        return `${at}: enum lists at most ${String(INPUT_SCHEMA_LIMITS.enum)} values`;
+      }
+    } else if (key === 'const') {
+      if (!isScalar(value)) return `${at}: const must be a string, number, boolean or null`;
+    } else if (key === 'required') {
+      if (!Array.isArray(value) || !value.every((n) => typeof n === 'string')) {
+        return `${at}: required must list property names`;
+      }
+      if (new Set(value).size !== value.length) return `${at}: names a property twice`;
+      if (value.length > INPUT_SCHEMA_LIMITS.properties) {
+        return `${at}: required lists at most ${String(INPUT_SCHEMA_LIMITS.properties)} names`;
+      }
+    } else if (key === 'properties') {
+      if (!isRecord(value)) {
+        return `${at}: properties must be an object`;
+      }
+      const entries = Object.entries(value);
+      if (entries.length > INPUT_SCHEMA_LIMITS.properties) {
+        return `${at}: at most ${String(INPUT_SCHEMA_LIMITS.properties)} properties`;
+      }
+      for (const [name, sub] of entries) {
+        const problem = grammarProblem(sub, `${at}/${name}`, depth + 1);
+        if (problem !== null) return problem;
+      }
+    } else if (key === 'additionalProperties') {
+      if (typeof value !== 'boolean') {
+        const problem = grammarProblem(value, at, depth + 1);
+        if (problem !== null) return problem;
+      }
+    } else if (key === 'items') {
+      const problem = grammarProblem(value, at, depth + 1);
+      if (problem !== null) return problem;
+    } else {
+      return `${at}: input_schema can't use "${key}"; it allows ${INPUT_SCHEMA_KEYWORDS.join(', ')}`;
+    }
+  }
+  return null;
+}
 
 /**
- * Compiles a workflow's `usage.input_schema` (REQ-620): the output-schema rules, plus a root
- * `type: "object"`, since `trigger.body` is always a JSON object and any other root can't match.
- * The keywords in INPUT_SCHEMA_REFUSED are removed from this Ajv, so strict mode refuses them as
- * unknown keywords wherever they sit in keyword position.
- * `enum`, `const`, `format` and length limits cover routing needs without one.
+ * Compiles a workflow's `usage.input_schema` (REQ-620): a grammar of type, properties, required,
+ * additionalProperties, items, enum, const, format and size limits, with an object root, since
+ * `trigger.body` is always a JSON object. Anything else is refused with the path that leaves it.
+ * Errors stop at the first one, so a body that fails everywhere costs no more than one that
+ * passes (D-360).
  */
 export function compileInputSchema(schema: Readonly<Record<string, unknown>>): CompiledSchema {
   if (schema.type !== 'object') {
     return { ok: false, reason: 'the root of input_schema must be {"type": "object"}' };
   }
-  // The draft 2020-12 meta-schema itself uses `pattern`, so the meta check runs on a full Ajv
-  // first, and the restricted one compiles without re-checking against the meta-schema.
-  const meta = createAjv();
+  const problem = grammarProblem(schema, '#', 1);
+  if (problem !== null) return { ok: false, reason: problem };
+  // The grammar should leave Ajv nothing to refuse; strict mode stays on as a second check.
+  const ajv = createAjv({
+    allErrors: false,
+    formats: INPUT_SCHEMA_FORMATS,
+    ownProperties: true,
+    multipleOfPrecision: 9,
+  });
   try {
-    if (meta.validateSchema(schema) !== true) {
-      return { ok: false, reason: `schema is invalid: ${meta.errorsText(meta.errors)}` };
-    }
+    return { ok: true, validate: ajv.compile(schema) };
   } catch (err) {
-    // An unknown $schema throws rather than failing validation.
     return { ok: false, reason: err instanceof Error ? err.message : String(err) };
   }
-  const ajv = createAjv({ validateSchema: false });
-  for (const keyword of INPUT_SCHEMA_REFUSED) ajv.removeKeyword(keyword);
-  let validate: ValidateFunction;
-  try {
-    validate = ajv.compile(schema);
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    const refused = INPUT_SCHEMA_REFUSED.some((k) => reason.includes(`"${k}"`));
-    return refused
-      ? {
-          ok: false,
-          reason: `${reason}: input_schema can't use ${INPUT_SCHEMA_REFUSED.join(', ')}; write the shape out with type, properties, enum, const, format and length limits`,
-        }
-      : { ok: false, reason };
-  }
-  if ('$async' in validate && validate.$async === true) {
-    return { ok: false, reason: 'async schemas ($async) are not supported' };
-  }
-  return { ok: true, validate };
 }
 
 /** The largest input_schema and example input, as compact JSON (D-360). */
