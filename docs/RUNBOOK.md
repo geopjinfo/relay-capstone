@@ -306,6 +306,19 @@ Some v2 features change what a run needs from the worker that runs it: today, se
 - **The api exits with `feature check needs migration 0019_engine_features`.** Migrations haven't run on this database yet: run them (the worker's migrate step), then start the api.
 - **Rolling back.** Turn the api flag off first, then the workers. Runs already queued with the feature still need a worker that declares it, so keep one until they finish.
 
+## Re-running a run
+
+`POST /runs/{id}/rerun` with `{"confirm": true}` (production profile) starts a finished run again as a new run (REQ-230, D-326).
+
+- **Which version.** By default the version the original ran (`workflow_version` in the answer). Send `"version": "current"` to run what serves now, for example after a fix was published.
+- **Changed input.** Send `"input": {...}` to replace it; otherwise the original input is reused.
+- **409 `run_not_finished`.** The run is still queued, running or waiting on an approval. Cancel it first, or wait.
+- **409 `workflow_not_published`.** The workflow is a draft now. Publish it, then re-run.
+- **400 naming `"version": "current"`.** The run is from before workflow versions (REQ-220), so only the current version can run; send `"version": "current"`.
+- **422 `secret_missing`.** A secret the workflow references has no active version now; secrets are pinned at their current versions, as for a trigger. `PUT` it, then re-run.
+- **Side effects run again.** A re-run has new step keys, so an email or refund the original sent is sent again. Check the steps of the original first. To check a drill that re-runs on purpose, run `python3 pack/scripts/duplication_check.py --since <seq>` with the ledger seq from before the re-run.
+- **Find re-runs of a run.** `SELECT id, status, created_at FROM runs WHERE rerun_of = '<run>' ORDER BY created_at;`
+
 ## Schedules
 
 With `RELAY_SCHEDULES` on (production profile, on by default) every api replica fires published schedule triggers (REQ-233, D-325). Scaling the api scales the scheduler; nothing else to run.
