@@ -162,8 +162,28 @@ describe('workflow usage block (REQ-620)', () => {
     expect(
       refused({ type: 'object', anyOf: [{ properties: { a: { items: { pattern: 'x' } } } }] }),
     ).toEqual([{ code: 'invalid_input_schema', path: 'usage.input_schema' }]);
-    // A field that happens to be called "pattern" is just a field.
+    // Nested under fields or $defs named like keywords: Ajv, not a name check, decides.
+    for (const name of ['properties', '$defs']) {
+      expect(
+        refused({ type: 'object', properties: { [name]: { type: 'string', pattern: '^(a+)+$' } } }),
+        name,
+      ).toEqual([{ code: 'invalid_input_schema', path: 'usage.input_schema' }]);
+    }
+    expect(
+      refused({
+        type: 'object',
+        $defs: { properties: { type: 'string', pattern: '^(a+)+$' } },
+        properties: { t: { $ref: '#/$defs/properties' } },
+      }),
+    ).toEqual([{ code: 'invalid_input_schema', path: 'usage.input_schema' }]);
+    expect(refused({ type: 'object', propertyNames: { pattern: '^x' } })).toEqual([
+      { code: 'invalid_input_schema', path: 'usage.input_schema' },
+    ]);
+    // A field called "pattern", or data that holds the word, is no regex.
     expect(refused({ type: 'object', properties: { pattern: { type: 'string' } } })).toEqual([]);
+    expect(refused({ type: 'object', properties: { t: { enum: [{ pattern: 'x' }] } } })).toEqual(
+      [],
+    );
   });
 
   it('REQ-620: an example with a misspelled key names that key', () => {

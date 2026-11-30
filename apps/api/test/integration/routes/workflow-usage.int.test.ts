@@ -136,7 +136,8 @@ describe('workflow usage block (REQ-620)', () => {
   });
 
   it('REQ-620: a run snapshot leaves the usage block out, since the worker never reads it', async () => {
-    const res = await post(prod, '/workflows/wf_usage_ok/trigger', { input: {} });
+    expect((await createAndPublish(prod, definition('wf_usage_snap'))).statusCode).toBe(200);
+    const res = await post(prod, '/workflows/wf_usage_snap/trigger', { input: {} });
     expect(res.statusCode).toBe(202);
     const runId = TriggerResponse.parse(JSON.parse(res.body)).run_id;
     const row = await sql<{ has_usage: boolean }>`
