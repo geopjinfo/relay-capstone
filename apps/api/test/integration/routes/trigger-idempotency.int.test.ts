@@ -15,7 +15,15 @@ beforeAll(async () => {
   [prod, graded, off] = await Promise.all([
     startApi({ env: { RELAY_PROFILE: 'production' } }),
     startApi(),
-    startApi({ env: { RELAY_PROFILE: 'production', RELAY_TRIGGER_IDEMPOTENCY: 'false' } }),
+    // The input check (REQ-622) declares its own 422 on this route, so it is off here too: this
+    // harness is production with nothing that changes the trigger's v1 document.
+    startApi({
+      env: {
+        RELAY_PROFILE: 'production',
+        RELAY_TRIGGER_IDEMPOTENCY: 'false',
+        RELAY_WORKFLOW_USAGE: 'false',
+      },
+    }),
   ]);
   await Promise.all([prod.seed(), graded.seed(), off.seed()]);
 });
