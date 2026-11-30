@@ -23132,6 +23132,13 @@ export interface paths {
                 message: string;
                 path: string;
               }[];
+              lint: {
+                /** @description templated_url_origin */
+                code: string;
+                message: string;
+                node_id: string;
+                path: string;
+              }[];
               valid: boolean;
               warnings: {
                 code: string;
