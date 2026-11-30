@@ -18,11 +18,13 @@ import {
   createRunEventRepository,
   createUnitOfWork,
   createWebhookDeriveRepository,
+  DELIVERY_INSERT_CHUNK,
 } from '@relay/db';
 import type pg from 'pg';
 import { createLogger } from '../../../src/observability/logger.js';
 import { createChangeFeedRelay } from '../../../src/services/change-feed-service.js';
 import { createWebhookDeriver, WEBHOOK_CONSUMER } from '../../../src/services/webhook-deriver.js';
+import { WEBHOOK_ENDPOINT_LIMIT } from '../../../src/services/webhook-service.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 // REQ-237 part one, D-339: endpoint management behind RELAY_WEBHOOKS, the signing secret sealed
@@ -30,6 +32,7 @@ import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 const JSON_AUTH = { ...AUTH, 'content-type': 'application/json' };
 const KEK = Buffer.alloc(32, 5);
+const KEK_ID = createLocalKeyWrapper(KEK).currentKekId;
 const errorOf = (body: string) => ErrorBody.parse(JSON.parse(body)).error;
 
 let h: ApiHarness;
@@ -117,13 +120,15 @@ async function trigger(workflow: string, input: Record<string, unknown>): Promis
   return TriggerResponse.parse(JSON.parse(res.body)).run_id;
 }
 
+const feedRepos = (ex: Parameters<typeof createRepositories>[0]) => ({
+  ...createRepositories(ex),
+  webhookDerive: createWebhookDeriveRepository(ex),
+});
+
 function relay() {
   const db = createDb(feedPool);
-  return createChangeFeedRelay({
-    uow: createUnitOfWork(db, (ex) => ({
-      ...createRepositories(ex),
-      webhookDerive: createWebhookDeriveRepository(ex),
-    })),
+  return createChangeFeedRelay<ReturnType<typeof feedRepos>>({
+    uow: createUnitOfWork(db, feedRepos),
     events: createRunEventRepository(db),
     consumers: [createWebhookDeriver()],
     pollMs: 20,
@@ -157,6 +162,23 @@ async function untilDerived(
     );
     if ((res.rows[0]?.n ?? 0) >= n) return;
     if (Date.now() > deadline) throw new Error(`deliveries to ${endpointId} not derived`);
+    await sleep(25);
+  }
+}
+
+/** Ticks until the feed has passed `runId`'s first event, whatever it derived. */
+async function untilFeedPasses(r: ReturnType<typeof relay>, runId: string): Promise<void> {
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    await r.tick();
+    const res = await h.tdb.pool.query<{ passed: boolean }>(
+      `SELECT (c.xact_id, c.event_id) >= (e.xact_id, e.id) AS passed
+         FROM run_event_cursors c, run_events e
+        WHERE c.name = $1 AND e.run_id = $2 AND e.seq = 1`,
+      [WEBHOOK_CONSUMER, runId],
+    );
+    if (res.rows[0]?.passed === true) return;
+    if (Date.now() > deadline) throw new Error(`the feed did not pass ${runId}`);
     await sleep(25);
   }
 }
@@ -203,6 +225,9 @@ describe('/webhooks (production profile, RELAY_WEBHOOKS on)', () => {
         summary: {
           origin: 'https://hooks.example.com',
           event_types: ['run.succeeded', 'run.failed'],
+          workflow_id: null,
+          // The workspace's first sealed value made its data key; the audit row says so.
+          workspace_key: { change: 'created', after: { kek_id: KEK_ID } },
         },
       },
     ]);
@@ -386,6 +411,147 @@ describe('/webhooks (production profile, RELAY_WEBHOOKS on)', () => {
       headers: AUTH,
     });
     expect(cross.statusCode).toBe(404);
+  });
+  it('REQ-237: an endpoint created while the relay lags gets nothing from before it, and a workflow filter leaves other workflows out', async () => {
+    const r = relay();
+    await r.tick();
+    const early = await trigger('wf_expense_approval', {
+      employee_email: 'dev1@example.com',
+      amount_usd: 100,
+    });
+    const late = await created({
+      url: 'https://example.com/late',
+      event_types: ['run.queued'],
+      workflow_id: 'wf_expense_approval',
+    });
+    const after = await trigger('wf_expense_approval', {
+      employee_email: 'dev1@example.com',
+      amount_usd: 120,
+    });
+    const other = await trigger('wf_slow_fulfillment', { order_id: 'ord_late' });
+    // The relay first sees all three runs now, after the endpoint exists.
+    await untilDerived(r, late.id, 1);
+    await untilFeedPasses(r, other);
+    const runs = await h.tdb.pool.query<{ run_id: string }>(
+      `SELECT payload->'data'->>'run_id' AS run_id FROM webhook_deliveries WHERE endpoint_id = $1`,
+      [late.id],
+    );
+    expect(runs.rows.map((x) => x.run_id)).toEqual([after]);
+    expect(early).not.toBe(after);
+  });
+
+  it('REQ-237: enabling an auto-disabled endpoint clears the failure streak; disabling by hand records manual', async () => {
+    const hook = await created({ url: 'https://example.com/f', event_types: ['run.failed'] });
+    await h.tdb.pool.query(
+      `UPDATE webhook_endpoints SET disabled_at = now(), disabled_reason = 'failing',
+              failing_since = now() - interval '6 days' WHERE id = $1`,
+      [hook.id],
+    );
+    const failing = Webhook.parse(
+      JSON.parse(
+        (await h.app.inject({ method: 'GET', url: `/webhooks/${hook.id}`, headers: AUTH })).body,
+      ),
+    );
+    expect(failing).toMatchObject({ enabled: false, disabled_reason: 'failing' });
+    expect(failing.failing_since).not.toBeNull();
+    const patch = (body: Record<string, unknown>) =>
+      h.app.inject({
+        method: 'PATCH',
+        url: `/webhooks/${hook.id}`,
+        headers: JSON_AUTH,
+        payload: JSON.stringify(body),
+      });
+    expect(Webhook.parse(JSON.parse((await patch({ enabled: true })).body))).toMatchObject({
+      enabled: true,
+      disabled_reason: null,
+      failing_since: null,
+    });
+    await h.tdb.pool.query(
+      `UPDATE webhook_endpoints SET disabled_at = now(), disabled_reason = 'failing' WHERE id = $1`,
+      [hook.id],
+    );
+    expect(Webhook.parse(JSON.parse((await patch({ enabled: false })).body))).toMatchObject({
+      enabled: false,
+      disabled_reason: 'manual',
+    });
+  });
+
+  it('REQ-237: a workflow filter must name a workflow of the workspace', async () => {
+    const res = await create({
+      url: 'https://example.com/x',
+      event_types: ['run.failed'],
+      workflow_id: 'wf_does_not_exist',
+    });
+    expect(res.statusCode).toBe(404);
+    expect(errorOf(res.body).code).toBe('not_found');
+    const hook = await created({ url: 'https://example.com/y', event_types: ['run.failed'] });
+    const patch = await h.app.inject({
+      method: 'PATCH',
+      url: `/webhooks/${hook.id}`,
+      headers: JSON_AUTH,
+      payload: JSON.stringify({ workflow_id: 'wf_does_not_exist' }),
+    });
+    expect(patch.statusCode).toBe(404);
+  });
+
+  it('REQ-237: redeliver of a delivery a worker is sending now answers 409 and leaves the lease alone', async () => {
+    const hook = await created({ url: 'https://example.com/lease', event_types: ['run.failed'] });
+    const id = 'msg_0000000000000000000000ab';
+    await h.tdb.pool.query(
+      `INSERT INTO webhook_deliveries (id, workspace_id, endpoint_id, event_id, event_type, payload,
+                                       lease_owner, lease_expires_at)
+       VALUES ($1, 'ws_default', $2, '9-9', 'run.failed', '{}', 'worker-x', now() + interval '1 minute')`,
+      [id, hook.id],
+    );
+    const res = await h.app.inject({
+      method: 'POST',
+      url: `/webhooks/${hook.id}/deliveries/${id}/redeliver`,
+      headers: AUTH,
+    });
+    expect(res.statusCode).toBe(409);
+    expect(errorOf(res.body).code).toBe('delivery_in_flight');
+    const lease = await h.tdb.pool.query<{ lease_owner: string | null }>(
+      'SELECT lease_owner FROM webhook_deliveries WHERE id = $1',
+      [id],
+    );
+    expect(lease.rows[0]?.lease_owner).toBe('worker-x');
+  });
+
+  it('REQ-237: a derive batch larger than one insert goes in chunks, so many endpoints never stall the feed', async () => {
+    const hook = await created({ url: 'https://example.com/bulk', event_types: ['run.failed'] });
+    const total = DELIVERY_INSERT_CHUNK * 2 + 500;
+    const rows = Array.from({ length: total }, (_, i) => ({
+      id: `msg_${(0xb000000 + i).toString(16).padStart(24, '0')}`,
+      endpointId: hook.id,
+      eventId: `7-${String(i + 1)}`,
+      eventType: 'run.failed',
+      payload: { i },
+    }));
+    const uow = createUnitOfWork(h.db, (ex) => ({ derive: createWebhookDeriveRepository(ex) }));
+    const { n } = await uow.transaction(async ({ derive }) => ({
+      ok: true,
+      n: await derive.insert('ws_default', rows),
+    }));
+    expect(n).toBe(total);
+    // The same batch again (a retried pass) adds nothing.
+    const again = await uow.transaction(async ({ derive }) => ({
+      ok: true,
+      n: await derive.insert('ws_default', rows),
+    }));
+    expect(again.n).toBe(0);
+    await h.app.inject({ method: 'DELETE', url: `/webhooks/${hook.id}`, headers: AUTH });
+  });
+
+  it('REQ-237: a workspace has at most 20 endpoints; the 21st is refused with 409', async () => {
+    const have = WebhookList.parse(
+      JSON.parse((await h.app.inject({ method: 'GET', url: '/webhooks', headers: AUTH })).body),
+    ).webhooks.length;
+    for (let i = have; i < WEBHOOK_ENDPOINT_LIMIT; i += 1) {
+      await created({ url: `https://example.com/n${String(i)}`, event_types: ['run.failed'] });
+    }
+    const res = await create({ url: 'https://example.com/over', event_types: ['run.failed'] });
+    expect(res.statusCode).toBe(409);
+    expect(errorOf(res.body).code).toBe('webhook_limit_reached');
   });
 });
 

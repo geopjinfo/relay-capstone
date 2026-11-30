@@ -74,10 +74,22 @@ export interface WebhookRepository {
   ): Promise<readonly WebhookDeliveryRecord[]>;
   /**
    * Makes a delivery due now again, whatever its state: a fresh run of attempts with the same id
-   * and body, so a receiver that saw it already dedupes. Null when it isn't this endpoint's.
+   * and body, so a receiver that saw it already can tell. `in_flight` while a worker holds an
+   * unexpired lease on it, so a send in progress is never doubled; null when it isn't this
+   * endpoint's.
    */
-  redeliver(endpointId: string, deliveryId: string): Promise<WebhookDeliveryRecord | null>;
+  redeliver(
+    endpointId: string,
+    deliveryId: string,
+  ): Promise<WebhookDeliveryRecord | 'in_flight' | null>;
+  /** The scope's endpoint count, for the per-workspace cap. */
+  count(): Promise<number>;
+  /** Whether the scope has this workflow, so an endpoint can't filter on one that isn't there. */
+  workflowExists(workflowId: string): Promise<boolean>;
 }
+
+/** Rows per delivery insert: 6 parameters each stays far under Postgres's 65,535. */
+export const DELIVERY_INSERT_CHUNK = 1_000;
 
 const ENDPOINT_COLUMNS = [
   'id',
@@ -205,8 +217,9 @@ export function createWebhookRepository(
             : {}),
           ...(p.enabled === false
             ? {
+                // A disable by hand is recorded as such, even over an auto-disable.
                 disabled_at: sql<Date>`coalesce(disabled_at, now())`,
-                disabled_reason: sql<string>`coalesce(disabled_reason, 'manual')`,
+                disabled_reason: 'manual',
               }
             : {}),
           ...(p.secret === undefined
@@ -255,9 +268,40 @@ export function createWebhookRepository(
         .where('workspace_id', '=', ws)
         .where('endpoint_id', '=', endpointId)
         .where('id', '=', deliveryId)
+        .where((eb) =>
+          eb.or([
+            eb('lease_expires_at', 'is', null),
+            eb('lease_expires_at', '<=', sql<Date>`now()`),
+          ]),
+        )
         .returning(DELIVERY_COLUMNS)
         .executeTakeFirst();
-      return row === undefined ? null : toDelivery(row);
+      if (row !== undefined) return toDelivery(row);
+      const held = await db
+        .selectFrom('webhook_deliveries')
+        .select('id')
+        .where('workspace_id', '=', ws)
+        .where('endpoint_id', '=', endpointId)
+        .where('id', '=', deliveryId)
+        .executeTakeFirst();
+      return held === undefined ? null : 'in_flight';
+    },
+    async count() {
+      const row = await db
+        .selectFrom('webhook_endpoints')
+        .select((eb) => eb.fn.countAll<string>().as('n'))
+        .where('workspace_id', '=', ws)
+        .executeTakeFirstOrThrow();
+      return Number(row.n);
+    },
+    async workflowExists(workflowId) {
+      const row = await db
+        .selectFrom('workflows')
+        .select('id')
+        .where('workspace_id', '=', ws)
+        .where('id', '=', workflowId)
+        .executeTakeFirst();
+      return row !== undefined;
     },
   };
 }
@@ -295,21 +339,25 @@ export function createWebhookDeriveRepository(db: Kysely<Database>): WebhookDeri
     async insert(workspaceId, deliveries) {
       if (deliveries.length === 0) return 0;
       await setWorkspace(db, workspaceId);
-      const res = await db
-        .insertInto('webhook_deliveries')
-        .values(
-          deliveries.map((d) => ({
-            id: d.id,
-            workspace_id: workspaceId,
-            endpoint_id: d.endpointId,
-            event_id: d.eventId,
-            event_type: d.eventType,
-            payload: JSON.stringify(d.payload),
-          })),
-        )
-        .onConflict((oc) => oc.columns(['endpoint_id', 'event_id']).doNothing())
-        .executeTakeFirst();
-      return Number(res.numInsertedOrUpdatedRows ?? 0n);
+      let inserted = 0;
+      for (let i = 0; i < deliveries.length; i += DELIVERY_INSERT_CHUNK) {
+        const res = await db
+          .insertInto('webhook_deliveries')
+          .values(
+            deliveries.slice(i, i + DELIVERY_INSERT_CHUNK).map((d) => ({
+              id: d.id,
+              workspace_id: workspaceId,
+              endpoint_id: d.endpointId,
+              event_id: d.eventId,
+              event_type: d.eventType,
+              payload: JSON.stringify(d.payload),
+            })),
+          )
+          .onConflict((oc) => oc.columns(['endpoint_id', 'event_id']).doNothing())
+          .executeTakeFirst();
+        inserted += Number(res.numInsertedOrUpdatedRows ?? 0n);
+      }
+      return inserted;
     },
   };
 }

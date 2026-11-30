@@ -14,7 +14,7 @@ import { SecretsUnavailableError, type SecretCipher } from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
-import { workspaceDataKey } from './workspace-key.js';
+import { workspaceDataKey, type KeyChange } from './workspace-key.js';
 
 /** Views controllers see; they never import the db package. */
 export type WebhookView = Omit<WebhookEndpointRecord, 'eventTypes' | 'secretCiphertext'> & {
@@ -70,6 +70,9 @@ export const webhookSecretRef = (workspaceId: string, endpointId: string, versio
   version,
 });
 
+/** Endpoints per workspace: each matching event becomes one delivery row per endpoint. */
+export const WEBHOOK_ENDPOINT_LIMIT = 20;
+
 /** Standard Webhooks' secret form: `whsec_` and base64 of 32 random bytes. */
 const newSecret = (): string => `whsec_${randomBytes(32).toString('base64')}`;
 const newEndpointId = (): string => `whk_${randomBytes(12).toString('hex')}`;
@@ -94,13 +97,18 @@ export function createWebhookService(deps: {
     repos: WebhookRepositories,
     endpointId: string,
     version: number,
-  ): Promise<{ readonly secret: string; readonly ciphertext: Buffer }> {
-    const { key } = await workspaceDataKey(repos.secrets, cipher, ws);
+  ): Promise<{
+    readonly secret: string;
+    readonly ciphertext: Buffer;
+    readonly keyChange: KeyChange | null;
+  }> {
+    const { key, keyChange } = await workspaceDataKey(repos.secrets, cipher, ws);
     try {
       const secret = newSecret();
       return {
         secret,
         ciphertext: cipher.seal(key, webhookSecretRef(ws, endpointId, version), secret),
+        keyChange,
       };
     } finally {
       key.fill(0);
@@ -120,8 +128,16 @@ export function createWebhookService(deps: {
     create: (input, source) =>
       guarded(() =>
         deps.uow.transaction(async (repos) => {
+          if (input.workflowId !== null && !(await repos.webhooks.workflowExists(input.workflowId)))
+            return fail('not_found', `workflow ${input.workflowId} not found`);
           const id = newEndpointId();
-          const { secret, ciphertext } = await sealNew(repos, id, 1);
+          // Sealing locks the workspace key row, so concurrent creates count one at a time.
+          const { secret, ciphertext, keyChange } = await sealNew(repos, id, 1);
+          if ((await repos.webhooks.count()) >= WEBHOOK_ENDPOINT_LIMIT)
+            return fail(
+              'webhook_limit_reached',
+              `a workspace has at most ${String(WEBHOOK_ENDPOINT_LIMIT)} webhook endpoints`,
+            );
           const webhook = await repos.webhooks.create({
             id,
             url: input.url,
@@ -137,7 +153,12 @@ export function createWebhookService(deps: {
             action: 'endpoint_created',
             targetType: 'webhook',
             targetId: id,
-            summary: { origin: originOf(input.url), event_types: [...input.eventTypes] },
+            summary: {
+              origin: originOf(input.url),
+              event_types: [...input.eventTypes],
+              workflow_id: input.workflowId,
+              ...(keyChange === null ? {} : { workspace_key: keyChange }),
+            },
           });
           return ok({ webhook: toView(webhook), secret });
         }),
@@ -153,6 +174,12 @@ export function createWebhookService(deps: {
     },
     async update(id, changes, source) {
       return deps.uow.transaction(async (repos) => {
+        if (
+          changes.workflowId !== undefined &&
+          changes.workflowId !== null &&
+          !(await repos.webhooks.workflowExists(changes.workflowId))
+        )
+          return fail('not_found', `workflow ${changes.workflowId} not found`);
         const updated = await repos.webhooks.update(id, changes);
         if (updated === null) return notFound(id);
         await recordAudit(repos.audit, source, {
@@ -175,7 +202,7 @@ export function createWebhookService(deps: {
           const current = await repos.webhooks.getForUpdate(id);
           if (current === null) return notFound(id);
           const version = current.secretVersion + 1;
-          const { secret, ciphertext } = await sealNew(repos, id, version);
+          const { secret, ciphertext, keyChange } = await sealNew(repos, id, version);
           const webhook = await repos.webhooks.update(id, { secret: { version, ciphertext } });
           if (webhook === null) return notFound(id);
           await recordAudit(repos.audit, source, {
@@ -183,7 +210,10 @@ export function createWebhookService(deps: {
             action: 'secret_rotated',
             targetType: 'webhook',
             targetId: id,
-            summary: { secret_version: version },
+            summary: {
+              secret_version: version,
+              ...(keyChange === null ? {} : { workspace_key: keyChange }),
+            },
           });
           return ok({ webhook: toView(webhook), secret });
         }),
@@ -212,6 +242,11 @@ export function createWebhookService(deps: {
         const delivery = await repos.webhooks.redeliver(id, deliveryId);
         if (delivery === null)
           return fail('not_found', `delivery ${deliveryId} of webhook ${id} not found`);
+        if (delivery === 'in_flight')
+          return fail(
+            'delivery_in_flight',
+            `delivery ${deliveryId} is being sent now; try again once the attempt ends`,
+          );
         await recordAudit(repos.audit, source, {
           area: 'webhooks',
           action: 'delivery_redelivered',

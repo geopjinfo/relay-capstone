@@ -35,6 +35,8 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   idempotency_key_reused: 422,
   approval_already_decided: 409,
   run_already_terminal: 409,
+  webhook_limit_reached: 409,
+  delivery_in_flight: 409,
   feature_disabled: 404,
   rate_limited: 429,
   range_too_large: 422,
@@ -94,6 +96,10 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Compile: the model still broke a rule after the last repair; details lists the issues',
   compile_upstream_failed: 'Compile: the model call failed or timed out',
   run_already_terminal: 'Cancel of a succeeded, failed or cancelled run',
+  webhook_limit_reached:
+    'Create of a webhook endpoint past the 20 a workspace may have (REQ-237, production profile)',
+  delivery_in_flight:
+    'Redeliver of a webhook delivery a worker is sending right now; retry once the attempt ends',
   webhook_signature_missing:
     'A signed webhook (REQ-224) without webhook-id, webhook-timestamp and webhook-signature',
   webhook_signature_invalid:
