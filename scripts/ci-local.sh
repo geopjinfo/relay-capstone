@@ -23,6 +23,8 @@ prune() {
     docker image prune -f >/dev/null 2>&1 || true
     docker volume prune -f >/dev/null 2>&1 || true
     docker builder prune -f --filter until=24h >/dev/null 2>&1 || true
+    # Age alone let a busy day's cache reach 61 GB and fill the disk (D-293): cap it by size too.
+    docker builder prune -f --max-used-space "${RELAY_CI_BUILD_CACHE_MAX:-10gb}" >/dev/null 2>&1 || true
   fi
   pnpm store prune >/dev/null 2>&1 || true
 }
