@@ -6,6 +6,14 @@ export {
 } from './ai/openai-compatible-provider.js';
 export { ResendTransport, type ResendTransportConfig } from './email/resend-transport.js';
 export {
+  smtpFailure,
+  SmtpTransport,
+  type SmtpConnection,
+  type SmtpMail,
+  type SmtpMailer,
+  type SmtpTransportConfig,
+} from './email/smtp-transport.js';
+export {
   exchange,
   type ExchangeOptions,
   type ExchangeRequest,

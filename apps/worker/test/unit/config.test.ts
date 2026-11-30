@@ -186,6 +186,7 @@ describe('worker config', () => {
       transport: 'none',
       from: null,
       resendUrl: 'https://api.resend.com',
+      smtp: { url: null, requireTls: true, timeoutMs: 10_000 },
       allowedDomains: [],
     });
     const on = loadWorkerConfig({
@@ -205,9 +206,31 @@ describe('worker config', () => {
     expect(errorFor({ ...BASE, RELAY_EMAIL_FROM: 'a@b.test\r\nBcc: c@d.test' }).variables).toEqual([
       'RELAY_EMAIL_FROM',
     ]);
-    expect(errorFor({ ...BASE, RELAY_EMAIL_TRANSPORT: 'smtp' }).variables).toContain(
+    expect(errorFor({ ...BASE, RELAY_EMAIL_TRANSPORT: 'sendgrid' }).variables).toContain(
       'RELAY_EMAIL_TRANSPORT',
     );
+  });
+
+  it('REQ-627: smtp needs RELAY_SMTP_URL without a password, and requires TLS unless told not to', () => {
+    const smtp = { ...BASE, RELAY_EMAIL_TRANSPORT: 'smtp', RELAY_EMAIL_FROM: 'a@shop.test' };
+    expect(errorFor(smtp).variables).toEqual(['RELAY_SMTP_URL']);
+    expect(errorFor({ ...smtp, RELAY_SMTP_URL: 'smtp://user:pw@mail.test:587' }).variables).toEqual(
+      ['RELAY_SMTP_URL'],
+    );
+    expect(
+      loadWorkerConfig({ ...smtp, RELAY_SMTP_URL: 'smtp://relay@mail.test:587' }).email.smtp,
+    ).toEqual({
+      url: 'smtp://relay@mail.test:587',
+      requireTls: true,
+      timeoutMs: 10_000,
+    });
+    expect(
+      loadWorkerConfig({
+        ...smtp,
+        RELAY_SMTP_URL: 'smtp://mailpit:1025',
+        RELAY_SMTP_REQUIRE_TLS: 'false',
+      }).email.smtp.requireTls,
+    ).toBe(false);
   });
 
   it('REQ-268: an allowlist IP entry is stored the way a request URL spells it, so it can match', () => {
