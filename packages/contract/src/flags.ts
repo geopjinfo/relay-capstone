@@ -92,6 +92,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['worker'],
   },
   {
+    name: 'RELAY_LIVE_EDIT',
+    description:
+      'Editing a published workflow changes only its draft; the published version keeps serving triggers and hooks until the next publish (REQ-220)',
+    graded: 'forced_off',
+    // Off until an operator opts in: an edit that keeps serving is a change in what PUT means.
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+  },
+  {
     name: 'RELAY_SECRETS',
     description:
       'The secrets store: per-workspace values sealed under a data key wrapped by RELAY_SECRETS_KEK, managed at /secrets (REQ-223)',
@@ -128,6 +137,7 @@ export const FLAG_NAMES = [
   'RELAY_LOCAL_LOGIN',
   'RELAY_OIDC_LOGIN',
   'RELAY_SSRF_GUARD',
+  'RELAY_LIVE_EDIT',
   'RELAY_SECRETS',
   'RELAY_TRIGGER_IDEMPOTENCY',
   'RELAY_NO_SELF_APPROVAL',

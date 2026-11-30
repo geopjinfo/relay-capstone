@@ -132,6 +132,7 @@ describe('worker tracing', () => {
         runId,
         workflowId: def.id,
         snapshot: def,
+        workflowVersion: 1,
         triggerType: 'manual',
         input: {},
         traceId: RUN_TRACE_ID,

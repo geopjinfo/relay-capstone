@@ -137,8 +137,13 @@ export function wireApi(w: Wiring): ApiDeps {
     ping: () => pingDatabase(w.db),
     timeoutMs: READY_PING_TIMEOUT_MS,
   });
-  const workflows = createWorkflowService({ uow, catalog: w.catalog, pageKey: toWorkflowPageKey });
   const flags = w.flags ?? gradedDefaults();
+  const workflows = createWorkflowService({
+    uow,
+    catalog: w.catalog,
+    pageKey: toWorkflowPageKey,
+    liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
+  });
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
   const triggers = createTriggerController(createTriggerService({ uow }), {
     idempotencyKeys,

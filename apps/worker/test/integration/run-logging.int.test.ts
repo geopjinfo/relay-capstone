@@ -90,6 +90,7 @@ async function trigger(def: WorkflowDefinition): Promise<string> {
       runId,
       workflowId: def.id,
       snapshot: def,
+      workflowVersion: 1,
       triggerType: 'manual',
       input: {},
       traceId: TRACE_ID,

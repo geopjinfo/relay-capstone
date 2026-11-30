@@ -43,9 +43,7 @@ beforeAll(async () => {
     [DEFAULT_ORG_ID],
   );
   homeWf = await insertWorkflow(db.pool);
-  otherWf = await insertWorkflow(db.pool);
-  // A workflow with no runs yet may change workspace; its run is then written there.
-  await db.pool.query(`UPDATE workflows SET workspace_id = 'ws_other' WHERE id = $1`, [otherWf]);
+  otherWf = await insertWorkflow(db.pool, { workspaceId: 'ws_other' });
   otherRun = newRunId();
   await db.pool.query(
     `INSERT INTO runs (id, workflow_id, definition_snapshot, trigger_type, workspace_id)
@@ -138,6 +136,7 @@ describe('workspace-scoped repositories', () => {
           runId: newRunId(),
           workflowId: otherWf,
           snapshot,
+          workflowVersion: 1,
           triggerType: 'manual',
           input: {},
           traceId: 'a'.repeat(32),
@@ -171,6 +170,7 @@ describe('workspace-scoped repositories', () => {
           runId,
           workflowId: homeWf,
           snapshot,
+          workflowVersion: 1,
           triggerType: 'manual',
           input: {},
           traceId: 'b'.repeat(32),
@@ -233,6 +233,7 @@ describe('workspace-scoped repositories', () => {
           runId,
           workflowId: otherWf,
           snapshot,
+          workflowVersion: 1,
           triggerType: 'manual',
           input: {},
           traceId: 'c'.repeat(32),

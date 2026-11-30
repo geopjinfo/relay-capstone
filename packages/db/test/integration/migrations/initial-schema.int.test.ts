@@ -47,7 +47,8 @@ describe('initial migration', () => {
       '0011_approval_list_index',
       '0012_trigger_idempotency',
       '0013_approver_identity',
-      '0014_secrets',
+      '0015_workflow_versions',
+      '0016_secrets',
     ]);
   });
 

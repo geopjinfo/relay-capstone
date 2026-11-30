@@ -65,7 +65,8 @@ describe('seed loader', () => {
 
   it('REQ-001: a second load changes nothing and never reverts an edit made through the API', async () => {
     await db.pool.query(
-      `UPDATE workflows SET name = 'Edited', status = 'draft', published_at = NULL WHERE id = 'wf_runaway'`,
+      `UPDATE workflows SET name = 'Edited', status = 'draft', published_at = NULL, published_version = NULL
+       WHERE id = 'wf_runaway'`,
     );
     expect(await loadSeeds(uow, { catalog, seeds })).toEqual({ inserted: [], existing: SEED_IDS });
     const row = await db.pool.query<{ name: string }>(
@@ -75,6 +76,8 @@ describe('seed loader', () => {
   });
 
   it('REQ-001: a seed that fails publish validation is refused and nothing is inserted', async () => {
+    await db.pool.query("UPDATE workflows SET status = 'draft', published_version = NULL");
+    await db.pool.query('DELETE FROM workflow_versions');
     await db.pool.query('DELETE FROM workflows');
     const broken = {
       workflows: seedEntries(seeds).map((w) =>
