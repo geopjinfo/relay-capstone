@@ -9,7 +9,8 @@
   ],
   "scripts": {
     "dev": "tsx watch --conditions=@relay/source src/main.ts",
-    "user:create": "tsx --conditions=@relay/source src/user-create.ts"
+    "user:create": "tsx --conditions=@relay/source src/user-create.ts",
+    "user:access": "tsx --conditions=@relay/source src/user-access.ts"
   },
   "dependencies": {
     "@fastify/static": "10.1.12",

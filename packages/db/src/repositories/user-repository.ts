@@ -1,6 +1,6 @@
 import { sql, type Kysely } from 'kysely';
 import { sqlState } from '../errors.js';
-import type { Database } from '../schema/tables.js';
+import type { Database, WorkspaceRoleColumn } from '../schema/tables.js';
 
 export type OrgRole = 'owner' | 'admin' | 'member';
 
@@ -25,6 +25,9 @@ export interface NewSsoUser {
   readonly displayName: string | null;
   readonly orgId: string;
   readonly orgRole: OrgRole;
+  /** The workspace the user joins, and their role there (REQ-213). */
+  readonly workspaceId: string;
+  readonly workspaceRole: WorkspaceRoleColumn;
 }
 
 export interface NewLocalUser extends NewSsoUser {
@@ -52,7 +55,7 @@ export interface UserRepository {
    * already has a link for this issuer; the caller re-reads to tell which.
    */
   linkIdentity(userId: string, issuer: string, subject: string): Promise<boolean>;
-  /** The operator's create (scripts/user-create): user, credentials and org membership. */
+  /** The operator's create (scripts/user-create): user, credentials and both memberships. */
   createLocal(user: NewLocalUser): Promise<CreateUserOutcome>;
   /** The operator's create for a user who signs in only through OIDC: user and membership. */
   createSsoOnly(user: NewSsoUser): Promise<CreateUserOutcome>;
@@ -185,6 +188,10 @@ export function createUserRepository(db: Kysely<Database>): UserRepository {
     await db
       .insertInto('org_memberships')
       .values({ user_id: user.id, org_id: user.orgId, role: user.orgRole })
+      .execute();
+    await db
+      .insertInto('workspace_memberships')
+      .values({ workspace_id: user.workspaceId, user_id: user.id, role: user.workspaceRole })
       .execute();
   }
 }

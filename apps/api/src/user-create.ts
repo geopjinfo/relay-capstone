@@ -5,23 +5,27 @@ import {
   createUnitOfWork,
   createUserRepository,
   DEFAULT_ORG_ID,
+  DEFAULT_WORKSPACE_ID,
 } from '@relay/db';
+import { WORKSPACE_ROLES, type WorkspaceRole } from '@relay/contract';
 import { userToolDatabaseUrlFromProcess } from './config.js';
 import { createArgon2Hasher } from './lib/password.js';
 import { createUserAdminService } from './services/user-admin-service.js';
 
 // The operator's tool for a local user (REQ-211, RUNBOOK "Local login"):
-//   printf '%s\n' "$PASSWORD" | node dist/user-create.js --email ops@example.com [--name Ops] [--org-role owner]
+//   printf '%s\n' "$PASSWORD" | node dist/user-create.js --email ops@example.com [--name Ops] [--org-role owner] [--role owner]
 // or, for a user who signs in only through the OIDC provider (no password, no TOTP):
 //   node dist/user-create.js --sso-only --email ops@example.com
 // The password comes on stdin, so it is never in argv or shell history. Run it with the
 // owner's DATABASE_URL: the api's own role can't create users. The TOTP enrolment link is
-// printed once, to stdout; nothing else prints a secret.
+// printed once, to stdout; nothing else prints a secret. `--role` is the user's role in the
+// workspace (REQ-213), viewer unless given; `user-access` changes it later.
 
 const USAGE =
-  'usage: user-create [--sso-only] --email <address> [--name <display name>] [--org-role owner|admin|member] [< password]';
+  'usage: user-create [--sso-only] --email <address> [--name <display name>] [--org-role owner|admin|member] [--role owner|admin|editor|approver|viewer] [< password]';
 const ORG_ROLES = ['owner', 'admin', 'member'] as const;
 const isOrgRole = (v: string): v is (typeof ORG_ROLES)[number] => ORG_ROLES.some((r) => r === v);
+const isWorkspaceRole = (v: string): v is WorkspaceRole => WORKSPACE_ROLES.some((r) => r === v);
 
 async function readStdinLine(): Promise<string> {
   const chunks: Buffer[] = [];
@@ -38,12 +42,14 @@ async function run(): Promise<number> {
       email: { type: 'string' },
       name: { type: 'string' },
       'org-role': { type: 'string', default: 'member' },
+      role: { type: 'string', default: 'viewer' },
       'sso-only': { type: 'boolean', default: false },
     },
     strict: true,
   });
   const role = values['org-role'];
-  if (values.email === undefined || !isOrgRole(role)) {
+  const workspaceRole = values.role;
+  if (values.email === undefined || !isOrgRole(role) || !isWorkspaceRole(workspaceRole)) {
     process.stderr.write(`${USAGE}\n`);
     return 2;
   }
@@ -70,6 +76,8 @@ async function run(): Promise<number> {
       displayName: values.name ?? null,
       orgId: DEFAULT_ORG_ID,
       orgRole: role,
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      workspaceRole,
     };
     if (ssoOnly) {
       const made = await service.createSsoOnly(user);
