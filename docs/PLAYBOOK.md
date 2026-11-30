@@ -196,6 +196,7 @@ The layout and naming rules apply from the first test. Each package has `src/` b
 | End to end | `test/e2e/` | `pnpm test:e2e` | The test harness below: api and worker in-process with an injected fake provider, mock world as a child process |
 | Adversarial | `test/adversarial/` | part of `pnpm test` (project `root:adversarial`) | Injection payloads (`pay_inject_001/002`), runaway loops, bad schemas |
 
+- Resources (D-298): one Postgres container serves the whole run, every project included, with one migrated template that each test file clones. Vitest uses half the cores (`RELAY_TEST_MAX_WORKERS` overrides it, as a count or a percentage). `pnpm ci:local` prunes stopped containers, dangling images, unused volumes, day-old build cache and the pnpm store when it ends; `RELAY_CI_PRUNE=0` keeps them. Run one `ci:local` at a time per checkout, never beside the same checkout's e2e (port 9210), and check `df -h /` first: under 4 GB free, run `docker system prune -af --volumes` and remove merged worktrees.
 - Cross-app tests live only in the root `test/e2e/` and `test/adversarial/`. Nothing under a package's `src/` is a test file.
 - Every test title starts with the REQ id it covers: `REQ-017: order_action without approval fails at runtime`. [scripts/req-coverage.mjs](../scripts/req-coverage.mjs) greps for these, so an id typo means the REQ looks uncovered.
 - `pnpm req:coverage` lists Must Have REQs with no test. Run it before every PR. `--strict` makes it fail; turning that on in CI is a CI change waiting on George.
