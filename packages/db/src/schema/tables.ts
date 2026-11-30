@@ -7,6 +7,10 @@ type CreatedAt = ColumnType<Date, Date | string | undefined, never>;
 type Defaulted<T> = ColumnType<T, T | undefined, T>;
 type Json = ColumnType<unknown, string, string>;
 
+/** Why the limits sweeper cancelled a run (REQ-234, migration 0023). */
+export const CANCEL_REASONS = ['run_timeout', 'queue_ttl_expired'] as const;
+export type CancelReason = (typeof CANCEL_REASONS)[number];
+
 export type RunStatusColumn =
   'queued' | 'running' | 'waiting_approval' | 'succeeded' | 'failed' | 'cancelled';
 export type StepStatusColumn =
@@ -41,6 +45,8 @@ export interface RunsTable {
   ai_tokens_used: Defaulted<number>;
   error: ColumnType<unknown, string | null, string | null>;
   cancel_requested_at: Timestamp | null;
+  /** REQ-234: why the limits sweeper cancelled it; null for a person's cancel. */
+  cancel_reason: CancelReason | null;
   reclaim_count: Defaulted<number>;
   trace_id: string | null;
   trace_parent: string | null;

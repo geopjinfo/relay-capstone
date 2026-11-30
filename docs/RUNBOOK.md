@@ -400,6 +400,13 @@ docker compose exec -T postgres psql -U relay -c \
   "SELECT id, workflow_id, ai_tokens_used, definition_snapshot->'limits'->'max_ai_tokens' AS cap FROM runs WHERE error->>'code' = 'ai_token_cap' ORDER BY finished_at DESC LIMIT 20"
 ```
 
+With the flag on, the api also checks every `RELAY_LIMITS_SWEEP_SECONDS` (15) for runs past `limits.timeout_seconds` since they started, and runs still queued, never started, `RELAY_QUEUE_TTL_SECONDS` (86,400; 0 turns it off) after they were created. It cancels each through the normal cancel path with reason `run_timeout` or `queue_ttl_expired`: a run no worker holds ends at once and its pending approval closes; a running one ends at its worker's next checkpoint, so it can overrun by one call plus a sweep interval. Each one leaves an audit row with actor `system` and the reason in its summary, and runs the api ended count in `relay_runs_cancelled_by_api_total{via="limit"}`. A queue TTL firing on many runs at once means the workers are down or far behind: check `relay_queue_depth` and the workers before raising the TTL. To see them:
+
+```sh
+docker compose exec -T postgres psql -U relay -c \
+  "SELECT id, workflow_id, cancel_reason, created_at, started_at, finished_at FROM runs WHERE cancel_reason IS NOT NULL ORDER BY cancel_requested_at DESC LIMIT 20"
+```
+
 ## Rate limits
 
 Under `RELAY_PROFILE=production`, `RELAY_RATE_LIMITS` is on by default (REQ-260). Each fixed window of `RELAY_RATE_WINDOW_SECONDS` (60) allows `RELAY_RATE_HOOK_IP` (300) hooks per client address (an IPv6 address counts as its /64), `RELAY_RATE_HOOK_WORKFLOW` (600) accepted hooks per workflow (only requests with the right secret count), and `RELAY_RATE_API_KEY` (600) platform requests per API key. Over a limit is 429 `rate_limited` with `Retry-After`. The demo token and console sessions aren't limited.

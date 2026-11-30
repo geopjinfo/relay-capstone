@@ -8,6 +8,7 @@ import {
   createRunEventRepository,
   createUnitOfWork,
   createWorkerPresenceRepository,
+  DEFAULT_SCOPE,
   pendingApprovalCount,
 } from '@relay/db';
 import { flagOn } from '@relay/contract';
@@ -26,7 +27,9 @@ import { startMetricsServer } from './observability/metrics-server.js';
 import { startTracing } from './observability/tracing.js';
 import type { CompileFn } from './services/compile-service.js';
 import type { DrainState } from './services/readiness-service.js';
+import { createCancelService } from './services/cancel-service.js';
 import { createChangeFeedRelay } from './services/change-feed-service.js';
+import { createLimitsSweeper } from './services/limits-sweeper-service.js';
 import { createShutdown } from './shutdown.js';
 import { readApiVersion } from './version.js';
 import { describeRefusals, featureRefusals } from './services/feature-guard-service.js';
@@ -173,6 +176,22 @@ const changeFeed = createChangeFeedRelay({
     metrics.changeFeedPass(consumer, count, lag);
   },
 });
+// The limits sweeper (REQ-234, D-381): production with RELAY_ENFORCE_LIMITS on only, so graded
+// never runs it. It cancels through the same service as POST /runs/{id}/cancel.
+const limitsSweeper =
+  config.limits === null
+    ? null
+    : createLimitsSweeper({
+        uow: createUnitOfWork(db, (ex) => createRepositories(ex, DEFAULT_SCOPE)),
+        cancel: createCancelService({
+          uow: createUnitOfWork(db, (ex) => createRepositories(ex, DEFAULT_SCOPE)),
+          metrics,
+        }),
+        queueTtlSeconds: config.limits.queueTtlSeconds,
+        everyMs: config.limits.sweepMs,
+        batch: 100,
+        log: logger,
+      });
 // Its own listener, before the api's, so a port clash fails the start (SAD 11).
 const metricsServer = await startMetricsServer(metrics.registry, config.metrics, logger);
 
@@ -185,6 +204,9 @@ const shutdown = createShutdown({
   closeResources: [
     // Before the pool, so a batch in flight commits or rolls back on a live connection.
     () => changeFeed.stop(),
+    async () => {
+      await limitsSweeper?.stop();
+    },
     () => db.destroy(),
     () => metricsServer.close(),
     // Bounded and never rejects: a collector that is down costs a warning, not exit 1.
@@ -203,3 +225,4 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
 
 await app.listen({ host: config.http.host, port: config.http.port });
 changeFeed.start();
+limitsSweeper?.start();

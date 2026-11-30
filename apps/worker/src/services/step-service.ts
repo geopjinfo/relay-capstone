@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type {
+  CancelReason,
   Repositories,
   RunError,
   RunState,
@@ -111,22 +112,37 @@ interface RunEnding {
 
 const CANCELLED = { code: 'cancelled', message: 'run cancelled' } as const satisfies RunError;
 
+/** Limit cancels carry their reason as the code (REQ-234); a person's cancel stays `cancelled`. */
+const LIMIT_MESSAGES: Readonly<Record<CancelReason, string>> = {
+  run_timeout: 'run exceeded limits.timeout_seconds',
+  queue_ttl_expired: 'run waited in the queue longer than its time to live',
+};
+
+/** The error a cancelled run records, read under the same fence as the flag. */
+async function cancelError(repos: Repositories, lease: Lease): Promise<RunError> {
+  const reason = await repos.runs.cancelReason(lease);
+  return reason === null ? CANCELLED : { code: reason, message: LIMIT_MESSAGES[reason] };
+}
+
 /**
  * Ends the run `cancelled` inside a checkpoint that already fenced and read the flag (SAD 9h):
- * any open row goes `cancelled`, the run records `error.code='cancelled'`, the job is done.
+ * any open row goes `cancelled`, the run records `error.code='cancelled'` (or the limit that
+ * cancelled it, REQ-234), the job is done.
  */
 async function endCancelled(
   repos: Repositories,
   lease: Lease,
   countStep: boolean,
   addTokens = 0,
+  error?: RunError,
 ): Promise<void> {
-  await repos.steps.closeOpen(lease, 'cancelled', CANCELLED);
+  const err = error ?? (await cancelError(repos, lease));
+  await repos.steps.closeOpen(lease, 'cancelled', err);
   await repos.runs.advance(lease, {
     countStep,
     addTokens,
     status: 'cancelled',
-    error: CANCELLED,
+    error: err,
     currentNodeId: null,
   });
   await repos.jobs.finish(lease);
@@ -256,7 +272,10 @@ async function failRun(
 }
 
 /** How a result is recorded when the run is cancelled at its checkpoint. */
-function cancelledRow(result: StepResult): Pick<StepWrite, 'status' | 'output' | 'error'> {
+function cancelledRow(
+  result: StepResult,
+  error: RunError,
+): Pick<StepWrite, 'status' | 'output' | 'error'> {
   switch (result.kind) {
     case 'succeeded':
       return { status: 'succeeded', output: result.output, error: null };
@@ -264,7 +283,7 @@ function cancelledRow(result: StepResult): Pick<StepWrite, 'status' | 'output' |
       return { status: 'failed', error: result.error };
     case 'wait_until':
     case 'wait_approval':
-      return { status: 'cancelled', error: CANCELLED };
+      return { status: 'cancelled', error };
   }
 }
 
@@ -495,8 +514,12 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
           // Read right after the fence (SAD 9h): the attempt is recorded as it ended, then the run
           // ends cancelled; a wait never parks and a failure never retries.
           if (await repos.runs.cancelRequested(lease)) {
-            const outcome = await repos.steps.write(lease, { ...base, ...cancelledRow(result) });
-            await endCancelled(repos, lease, outcome === 'inserted', spent);
+            const err = await cancelError(repos, lease);
+            const outcome = await repos.steps.write(lease, {
+              ...base,
+              ...cancelledRow(result, err),
+            });
+            await endCancelled(repos, lease, outcome === 'inserted', spent, err);
             return { ok: true, done: true, inserted: outcome === 'inserted', cancelled: true };
           }
           return { ok: true, cancelled: false, ...(await checkpoint(repos)) };

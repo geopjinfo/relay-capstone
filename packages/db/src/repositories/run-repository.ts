@@ -9,7 +9,7 @@ import {
 } from '@relay/engine';
 import { RepositoryError } from '../errors.js';
 import { leaseHeld, requireLease } from './lease-guard.js';
-import type { Database, RunsTable, RunStatusColumn } from '../schema/tables.js';
+import type { CancelReason, Database, RunsTable, RunStatusColumn } from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
 
 export type RunStatus = RunStatusColumn;
@@ -171,12 +171,23 @@ export interface RunRepository {
   advance(lease: Lease, change: RunChange): Promise<void>;
   /** Read right after the fence, so the flag can't change before commit (SAD 9b). */
   cancelRequested(lease: Lease): Promise<boolean>;
+  /** Why the cancel was asked for, read with the run's lease (REQ-234); null for a person's. */
+  cancelReason(lease: Lease): Promise<CancelReason | null>;
+  /**
+   * Live runs past a limit and not yet asked to cancel (REQ-234): started more than their
+   * `limits.timeout_seconds` ago, or still queued, never started, `queueTtlSeconds` after they
+   * were created (0 turns that off). Oldest first.
+   */
+  overLimits(query: {
+    readonly queueTtlSeconds: number;
+    readonly limit: number;
+  }): Promise<readonly { readonly runId: string; readonly reason: CancelReason }[]>;
   /**
    * The api's flag path (SAD 9h). Takes the job row lock itself first (a no-op if the caller
    * already holds it), so the flag can't land between a worker's fence and its commit. Keeps the
    * first request time, so a second click changes nothing.
    */
-  requestCancel(runId: string): Promise<CancelRequestOutcome>;
+  requestCancel(runId: string, reason?: CancelReason): Promise<CancelRequestOutcome>;
   /**
    * The api ends a run no worker holds (reject, and cancel of an unleased run): `cancelled` with
    * `error` and `finished_at`. Call after `jobs.lockForUpdate` and `jobs.endUnleased`, and only
@@ -429,7 +440,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
       return Number(res.numUpdatedRows) === 1;
     },
 
-    async requestCancel(runId) {
+    async requestCancel(runId, reason) {
       // Jobs first (D-067): waits out a checkpoint in progress.
       await db
         .selectFrom('jobs')
@@ -440,7 +451,11 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
         .execute();
       const res = await db
         .updateTable('runs')
-        .set({ cancel_requested_at: sql<Date>`coalesce(cancel_requested_at, now())` })
+        .set({
+          cancel_requested_at: sql<Date>`coalesce(cancel_requested_at, now())`,
+          // The first request's reason, like its time: both read the row as it was.
+          cancel_reason: sql<CancelReason | null>`CASE WHEN cancel_requested_at IS NULL THEN ${reason ?? null}::text ELSE cancel_reason END`,
+        })
         .where('id', '=', runId)
         .where(runInWorkspace)
         .where('status', 'not in', TERMINAL)
@@ -519,6 +534,61 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
         next:
           rows.length > limit && last !== undefined ? emittedKey(last.created_key, last.id) : null,
       };
+    },
+
+    async cancelReason(lease) {
+      const row = await db
+        .selectFrom('runs')
+        .select('cancel_reason')
+        .where('id', '=', lease.runId)
+        .executeTakeFirst();
+      if (row === undefined)
+        throw new RepositoryError('unexpected_row', `run ${lease.runId} not found`);
+      return row.cancel_reason;
+    },
+
+    async overLimits({ queueTtlSeconds, limit }) {
+      // Live runs only (the status index), so the scan is the live set, not history.
+      const timeout = sql<number>`(definition_snapshot -> 'limits' ->> 'timeout_seconds')::double precision`;
+      const rows = await db
+        .selectFrom('runs')
+        .select([
+          'id',
+          sql<CancelReason>`CASE WHEN started_at IS NULL THEN 'queue_ttl_expired' ELSE 'run_timeout' END`.as(
+            'reason',
+          ),
+        ])
+        .where(runInWorkspace)
+        .where('status', 'in', ['queued', 'running', 'waiting_approval'])
+        .where('cancel_requested_at', 'is', null)
+        .where((eb) =>
+          eb.or([
+            eb.and([
+              eb('started_at', 'is not', null),
+              eb(
+                sql`jsonb_typeof(definition_snapshot -> 'limits' -> 'timeout_seconds')`,
+                '=',
+                'number',
+              ),
+              eb(sql`started_at + make_interval(secs => ${timeout})`, '<=', sql`now()`),
+            ]),
+            eb.and([
+              eb(sql`${queueTtlSeconds}::integer`, '>', 0),
+              eb('started_at', 'is', null),
+              eb('status', '=', 'queued'),
+              eb(
+                sql`created_at + make_interval(secs => ${queueTtlSeconds}::integer)`,
+                '<=',
+                sql`now()`,
+              ),
+            ]),
+          ]),
+        )
+        .orderBy('created_at')
+        .orderBy('id')
+        .limit(limit)
+        .execute();
+      return rows.map((r) => ({ runId: r.id, reason: r.reason }));
     },
 
     async cancelRequested(lease) {
