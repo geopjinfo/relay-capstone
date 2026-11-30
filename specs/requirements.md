@@ -168,7 +168,7 @@ Placed here because the M1 milestone includes the two-worker test, before the v1
 
 ### REQ-103 Wall-clock and AI token caps (G)
 - With `limits.timeout_seconds` set, a run still running that long after it started ends `cancelled` with reason `run_timeout` through the existing cancel path; an open approval moves to `closed` (D-020).
-- With `limits.max_ai_tokens` set, an `ai` step whose call would take the run past the cap fails `ai_token_cap` (permanent), and the run total never exceeds the cap by more than one call's `max_tokens`.
+- With `limits.max_ai_tokens` set, an `ai` step that would start a call with the run's budget spent fails `ai_token_cap` (permanent), and the run total never exceeds the cap by more than one call's usage (REQ-234, D-380).
 - `max_ai_tokens: 0` means no AI spend (D-272): the first `ai` step fails before calling the model.
 - No new run or step transitions. Off unless `RELAY_ENFORCE_LIMITS=true`; until then publish warns `limit_not_enforced` (REQ-202).
 - Built in v2 as REQ-234 (G3).
@@ -833,6 +833,41 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The v2 flag `RELAY_NO_SELF_APPROVAL` (off by default, refused under `graded`) refuses a decision by the person who started the run: 403 `forbidden`, "You started this run, so someone else must decide its approval". It is checked after the pending check, so a decided approval is still 409.
 - The decision keeps the lock order jobs, approvals, runs (D-067) and stays one conditional UPDATE (SAD 9d).
 
+### REQ-215 Audit events (v2 Must, G1, GR)
+
+- Migration `0020_audit_events.sql` adds `audit_events`, one append-only row per audited action: when, the writing transaction (`tx_id`), workspace, actor type (`user`, `api_key`, `demo_token`, `system`) and id, channel (`console`, `api`, `cli`, `scheduler`, `system`), area, action, target type and id, outcome, a redacted before/after `summary` (a JSON object of at most 8 KB), request id and trace id (D-294). The table is partitioned by month on `occurred_at`, with a default partition so an insert never fails for want of one.
+- An action and its row commit or roll back together: the api appends in the action's own transaction, last, after its D-067 locks. In this task that covers workflow create, update, publish and rollback (and a compiled draft), secret version add and revoke (with any workspace key it made or moved on the way, by KEK id), manual trigger, cancel, approve and reject, API key create and revoke, and the operator tools' user creation, role, grant, revoke and removal. A refused or failed request rolls back and leaves no row; auth events come with REQ-216 through the same writer.
+- The summary never holds a definition body, a key or its hash, a secret, a password, a TOTP secret or an email. A person is named by user id. The one free text is an approval decision's comment, the decider's own words.
+- A session acts through the `console` channel as its user, a key through `api` as its key id, the demo token through `api` with no id, and the command-line tools through `cli` as the system.
+- Nobody may change or delete a row: the api may only insert and read its workspace's rows (row-level security, REQ-219), the worker may only read, and no role holds UPDATE, DELETE or TRUNCATE. An API key created by a signed-in person records them as its creator.
+- A worker sealer (every `AUDIT_SEAL_MS`, 10 s by default) hashes every row whose transaction ended before its snapshot's xmin into `audit_seals`, one SHA-256 chain per workspace (`prev_hash` to `hash`). Writers take no lock the sealer holds, and a row from a transaction still open is sealed by a later pass, never skipped. One sealer runs at a time across workers (an advisory lock); the others skip the pass. Each workspace's seal starts where its previous one ended, so its chain covers one contiguous range of transactions. A pass seals about 10,000 rows at most and never splits a transaction.
+- The api can't set a row's `id`, `occurred_at` or `tx_id`: its INSERT grant leaves those columns out. Partitions are UTC months whatever the session's time zone.
+- The sealer also creates this month's partition and the next three, at most hourly, with a 2 s lock timeout.
+- Retention drops whole monthly partitions older than a given number of months, only when every row in them is sealed, through `relay_audit_drop_partitions(n)`, which only `relay_purge` may run. Seals are kept, so a retired range still verifies as retired rather than missing.
+- The KEK rewrap tool (REQ-223) writes one row per workspace key it moved, in that key's workspace, as the system through `cli`, naming the old and new KEK ids. A run that moves nothing writes nothing, and so does a repeat revoke.
+- A change to a sealed row breaks its chain, which REQ-215b's verify reports.
+- Auth events (D-303), production profile, where the login routes exist: a local or OIDC sign-in writes an `auth`/`login` `success` row as its user, in the transaction that opens the session; a logout that ends a session writes `auth`/`logout` naming the session. A refused sign-in writes an `auth`/`login` row in its own short transaction once the answer has gone, so neither its time nor its failure changes the answer: `failure` for a wrong email, password or code, a disabled user or a refused OIDC callback, `denied` for a locked or throttled account. It is the system's record of an anonymous attempt (actor `system`, channel `console`), targets the user when the account is known, and its summary holds the method, the reason, the first 16 hex of the email's SHA-256 and `locked: true` on the failure that locks; never the email. Refusals that name no account (unknown email, throttled, an OIDC callback that matched no user) are sampled to at most 10 rows of each kind a minute per api process, and the next row written says how many were skipped (`unsampled_before`). An OIDC refusal that matched a user names it and is sampled in a kind of its own, since no lockout caps it. Shutdown waits for refusal rows still being written. A provider outage writes no row.
+
+### REQ-215b Audit API (v2 Must, G1)
+
+- Production profile only: `GET /audit-events`, `GET /audit-events/verify` and `GET /audit-events/export` are not registered under graded, so the v1 route set and its OpenAPI are unchanged.
+- They need `audit:read`, which only admins and owners hold (and the demo token, which keeps its v1 reach, D-291). No API key may call them, whatever its scopes, because the trail names every actor and key.
+- The list is newest first by time, then id, served by the workspace index. `limit` is 1 to 200 (default 50). `next_cursor` is opaque and null on the last page. A cursor the api didn't issue is a 400.
+- List filters combine with AND: `from` (inclusive) and `to` (exclusive), as UTC times with at most microseconds; `actorType`; `actorId`; `area`; `action`; `targetType`; `targetId`; `channel`; and `outcome`. An unknown filter or value is a 400.
+- Each event carries its fields as stored, plus `sealed`, which is true once the sealer has hashed it into the chain.
+- Verify takes an optional `from` and `to`. It checks every seal over the range's sealed events, and every seal written during the range (to a day after `to`), so a seal whose rows were all deleted still counts; with no range it checks the whole chain. Each seal must link to the one before: the next number, starting at the last one's `tx_to`, with its `prev_hash`. Its rows, read in one query exactly as the sealer read them, must match its count, first and last id, and hash.
+- Verify answers `verified`, `pending` (none of the range's events is sealed yet), `empty`, or `broken` with the first failing seal and a reason:
+  - `hash_mismatch`: a row was changed.
+  - `count_mismatch`: a row was added.
+  - `rows_missing`: rows were deleted.
+  - `chain_gap`: a seal is missing or out of order.
+  - `unsealed_gap`: sealed-range rows that no seal covers.
+- Leading seals written before a day into the oldest monthly partition still attached may have lost rows to retention. They are linked but not rehashed, and counted in `seals_retired`, not broken.
+- Verify also reports how many events it checked and how many are still unsealed. A window whose seals hold more than 100,000 events is a 422 `range_too_large`.
+- Export takes the list's filters and `format` (`jsonl`, the default, or `csv`). It answers a file: `application/x-ndjson` or `text/csv`, with `content-disposition: attachment` and `cache-control: no-store`. It holds at most 50,000 events; more is a 422 `range_too_large`.
+- CSV cells that a spreadsheet would read as a formula get a leading `'`.
+- Each export appends `data/audit_exported` in the same transaction as its read. The row names the exporter, the format, the row count and the filters, and never the rows.
+
 ### REQ-218 Separate database roles (v2 Should, G1, GR)
 - Migration `0005_db_roles.sql` creates three NOLOGIN group roles, if they don't exist yet: `relay_api`, `relay_worker` and `relay_purge` (D-285). A deployment logs each process in as its own member role; migrations keep running as the owner.
 - `relay_api` reads the tables it serves and inserts and updates workflows, runs, jobs and API keys, updates steps and approvals, and deletes nothing.
@@ -952,12 +987,69 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Migration `0012_trigger_idempotency.sql` stores the key, the body's digest and the run; the run reference cascades, so purge deleting a run removes its key. The api may read, insert and update keys and delete none; the worker can't read them; row-level security holds the api to its workspace.
 - `POST /hooks/{id}` never reads the header (REQ-005), and under `graded` the manual trigger ignores it, so two requests are two runs, as in v1.
 
+### REQ-233 Schedules (v2 Must, G3, GR)
+- Under `RELAY_PROFILE=production`, the v2 flag `RELAY_SCHEDULES` (on by default there, refused under `graded`) makes a published `schedule` trigger fire. The trigger takes a five-field `cron` read as wall-clock time in `timezone` (an IANA zone, default `UTC`), `overlap` (`skip`, the default, or `allow`) and `catch_up` (`once`, the default, or `none`). Publish checks the cron compiles in the zone: a bad cron is 422 `invalid_cron` at `trigger.cron`, a bad zone the same code at `trigger.timezone`, a bad policy `invalid_enum_value` (D-325).
+- Day of month and day of week together match either one. A fixed time inside a spring-forward gap fires once at the first instant after the gap; one inside a fall-back repeat fires once, at its first occurrence. A wildcard or step cron follows real elapsed time through both changes.
+- Every api replica polls every 5 s with no leader. A fire claims one due schedule `FOR UPDATE SKIP LOCKED`, queues the run and its job through the trigger path (serving version, secret pins, required features), and advances `next_fire_at`, all in one transaction. A run records its `scheduled_for`, unique per workflow, so each occurrence starts at most one run however many replicas race or crash.
+- `overlap: skip` reads (never locks) the previous scheduled run and skips the occurrence while that run is live. `catch_up: once` fires one run for the first missed occurrence after downtime and moves to the next occurrence after now; `catch_up: none` drops an occurrence more than 60 s late. A refusal that can pass later (`workflow_changed`) or a fire that throws is rolled back and that schedule alone is retried a little later, so it never holds up the others; any other refusal drops the occurrence with a log line.
+- `GET /workflows/{id}/schedule` reads the schedule; `POST .../schedule/pause` stops it and `.../resume` starts it again from now, without catching up what was missed while paused. A publish keeps a pause. Each fired run is audited as triggered by the system through the `scheduler` channel, and a pause or resume that changes the state is audited with its caller (REQ-215). Publishing another trigger type removes the schedule; a draft never fires, and a workflow published again after being a draft starts from now. When the scheduler starts it gives every published schedule trigger its schedule (one published before the upgrade or while the flag was off) and removes any a workflow no longer serves.
+- Migration `0023_schedules.sql` adds `schedules` (row-level security, api grants only) and `runs.scheduled_for`, and widens the `runs.trigger_type` check to `schedule` with `NOT VALID` then `VALIDATE` (in the migration's one transaction). Under `graded` a schedule trigger publishes and never fires, as in v1.
+### REQ-234 Limits enforcement (v2 Should, G3, GR)
+- The v2 flag `RELAY_ENFORCE_LIMITS` (off by default under `production`, refused under `graded`) enforces a definition's `limits`, read by the api and the worker. Graded runs behave as v1.
+- AI token cap (part one, D-380): with `limits.max_ai_tokens` set, an `ai` step gets the run's remaining budget, `max(0, max_ai_tokens - ai_tokens_used)`. A model call starts only while the step's calls so far spent less than that, so the run total passes the cap by at most one call's usage (its prompt plus at most `AI_MAX_TOKENS`). Out of budget, the step fails permanent `ai_token_cap`, keeping any call it made, and the run ends `failed` with that code: no new run or step transition. With `max_ai_tokens: 0` the first `ai` step fails before calling the model (D-272).
+- The budget counts every claim's tokens: it starts from the stored `runs.ai_tokens_used` and grows with each step this claim commits.
+- Every live worker must enforce: the worker declares the `enforced_limits` engine feature when the flag is on, and the api refuses to start with the flag on while a live worker lacks it (D-313). No run requires the feature, so the claim is unchanged.
+- Publish stops warning `limit_not_enforced` for each limit that is enforced, and `ai_token_budget_zero` says the step fails before calling the model.
+- Run timeout and queue TTL (part two): a run past `limits.timeout_seconds` after it started, or queued past the queue TTL without starting, ends `cancelled` with `run_timeout` or `queue_ttl_expired` through the cancel path, closing an open approval (D-020).
+
+### REQ-235 Change feed (v2 Must, G3, GR)
+- Every run status change, including the insert of a run, writes one `run_events` row in the same transaction, from a trigger on `runs`, with the run's workspace, workflow, a per-run `seq` starting at 1, the old and new status, the current node and the error code. A change that rolls back writes nothing. Updates that leave the status alone write nothing (D-335).
+- A reader pages on `(xact_id, id)` below the oldest running transaction, so a transaction that commits after a later one is never skipped: its events are held back until it ends, then read in order.
+- A named consumer keeps its position in `run_event_cursors`. The api's relay locks it with SKIP LOCKED, so two api processes never handle the same events, and the consumer's writes commit in the transaction that moves the cursor. A new consumer starts at the head.
+- Drill: with the relay stopped across an approval, a rejection, a completion, a failure and a cancel, then restarted, every transition reaches the consumer once, in order, matching `run_events`. The same holds when the relay's connection is killed mid-batch, and with two relays racing on one cursor.
+- Retention deletes events older than `RELAY_RUN_EVENTS_RETENTION_HOURS` (72 by default) that every cursor has passed, at most 5,000 a call. Events outlive their run's purge until then.
+- No runtime role may read or write `run_events` directly; the api reads it only through owner functions. The table has the workspace row-level security policy for the api role.
+- Part two: SSE `/events` with `Last-Event-ID`, cookie or fetch-stream auth, a principal re-check every 60 s and close on revoke; LISTEN on a direct connection, never through PgBouncer.
+
 ### REQ-269 Body limits, TLS at a proxy, security headers, `/docs` behind auth (v2 Must, G2)
 - Every route that takes a body has an explicit limit. The pack routes keep v1's 1 MiB in both profiles. The production-only routes are smaller: `POST /auth/login` and `POST /api-keys` 8 KiB, `POST /auth/logout` and `POST /api-keys/{keyId}/revoke` 1 KiB. A body over its route's limit gets 413 `payload_too_large` naming that limit, before it is parsed (D-301).
 - The v2 flag `RELAY_SECURITY_HEADERS` (refused under `graded`, on by default under `production`) adds to every response, errors and 404s included: `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` on everything but the console and `/docs`, which keep their own policies (REQ-083).
 - The v2 flag `RELAY_DOCS_AUTH` (refused under `graded`, on by default under `production`) puts `/docs` and everything under it behind the platform credential check: the demo token, any API key, or a session cookie for a browser, with any role. Without one it answers the v1 401. The API map is read-only metadata, so it takes the same permission as `GET /ops/flags`.
 - `RELAY_TRUSTED_PROXIES` (refused under `graded`, unset by default) lists the addresses or CIDR ranges of the reverse proxy that ends TLS. Only a request from one of them has its `X-Forwarded-For` and `X-Forwarded-Proto` believed, so the client address in logs and security events is the real client's and can't be forged by anyone else. The RUNBOOK shows TLS ending at a Caddy proxy in front of the api.
 - Under `RELAY_PROFILE=graded` nothing changes: the response headers, the 1 MiB limit and its message, a public `/docs` and the client address are all v1's.
+
+## v2 G4a console foundation
+
+### REQ-240 Design tokens, Tailwind v4, Plex fonts and buttons (v2 Must, G4a)
+- The console's colours are brand direction C "Instrument"'s role tokens (`--bg`, `--surface`, `--subtle`, `--hover`, `--border`, `--border-strong`, `--fg`, `--fg-muted`, `--fg-subtle`, `--primary`, `--primary-hover`, `--on-primary`, `--accent`, `--link`, `--secondary`, `--focus`, `--on-solid`, the success, warning, danger and info solid, text and subtle tokens) and a fg, bg and dot colour per run status, each with the brand's light and dark value.
+- Dark applies when the system prefers it, unless `<html data-theme="light">`; `data-theme="dark"` forces it. Both dark definitions hold the same values.
+- Every pair in the brand's C role contrast table meets its minimum (4.5:1 for text, 3:1 for borders, focus and accents) and equals the brand's computed ratio to two decimals, in both themes. Every status chip's text is at least 4.5:1 on its chip and its dot at least 3:1 on the surface, at the brand's ratios.
+- Styles are Tailwind v4 utilities compiled at build time into one stylesheet file; the bundle holds no Tailwind code and no `<style>` tag or `style` attribute is created at runtime (REQ-083). Only brand tokens exist as colour utilities.
+- IBM Plex Sans Variable and IBM Plex Mono 400 and 500 are served from `/console/assets/` as woff2 files only, never `data:` URIs or another origin.
+- `Button` renders a real `<button>`, type `button` unless set, and passes its ref; `buttonClass(variant)` styles a link the same way. Variants: primary (solid ink), secondary (outline), ghost, destructive and link. Each variant's text is at least 4.5:1 on its background and its hover background in both themes; secondary's outline is at least 3:1 on the page.
+- The REQ-084 checks still hold: 24 by 24 px targets, the 3 px focus ring with nothing turning it off, the pressed step style and nothing sticky or fixed.
+
+### REQ-241 App shell (v2 Must, G4a)
+- Once signed in or holding a token, every console page sits in one frame: a skip link, a top bar, the main navigation (`<nav aria-label="Main">`) and one `<main>`.
+- The skip link is the first thing Tab reaches. Activating it moves focus to `<main>` and leaves the route unchanged.
+- The navigation links Workflows, Runs and Approvals, in that order. The section of the current route, detail pages included, carries `aria-current="page"`. A page outside every section marks none.
+- The top bar shows who is signed in, by display name or email, with "Sign out <name>". A token tab shows "API token" with "Forget token". Both buttons are always in view, never behind a menu.
+- For a signed-in session, the top bar shows the api's profile from `GET /ops/flags` as the environment badge, read by screen readers as "Environment: <profile>". The flags call is made once and never retried. If it fails, the badge is left out, with no banner. A token tab never calls it, so its calls are v1's.
+- Each page's title is its only `<h1>`, and the browser tab reads "<page> · Relay", for example "Run run_1 · Relay" or "Page not found · Relay".
+- The page region is at most 80 rem wide. At 375 px the document never scrolls sideways; wide tables scroll inside it.
+- Nothing in the console is sticky or fixed, so no bar can cover the focused control (WCAG 2.4.11, D-390). The shell has no axe violations, signed in or with a token. In a real browser it shows no CSP violation in the light or the dark theme, and the skip link is on screen when focused.
+
+## v2 G5 scale and operations
+
+### REQ-260 Postgres rate limiter (v2 Must, G5)
+- The v2 flag `RELAY_RATE_LIMITS` (refused under `graded`, on by default under `production`) turns on fixed-window request limits kept in Postgres, so every api replica counts into the same window (D-302). No new dependency.
+- `POST /hooks/{id}` is limited per client address (`RELAY_RATE_HOOK_IP`, default 300 per window of `RELAY_RATE_WINDOW_SECONDS`, default 60). The check runs before the body is parsed, and every request counts, wrong secrets and unknown workflows included, so probing is limited too. The address is `req.ip`, which believes forwarded headers only from `RELAY_TRUSTED_PROXIES` (REQ-269); an IPv6 address counts as its /64.
+- Each workflow is also limited (`RELAY_RATE_HOOK_WORKFLOW`, default 600), counting only requests whose `X-Relay-Secret` is right, so a stranger can't use up a workflow's limit. A request without the right secret still gets its 401 or 403, never this 429.
+- A platform request with an API key counts against that key (`RELAY_RATE_API_KEY`, default 600), whether the route then allows it or not. The demo token and session cookies aren't limited.
+- Over a limit is 429 `rate_limited` "Too many requests. Try again later." with `Retry-After` (seconds until the window ends, at least 1) and `Cache-Control: no-store`. A refused hook starts no run. `relay_rate_limited_total{scope}` counts refusals. The production document declares the 429 on `/hooks/{id}`; on platform routes it is in the error catalogue only.
+- Migration `0021_rate_limits.sql` adds the UNLOGGED table `rate_limit_buckets`, keyed by the SHA-256 of the scope and id, so a client address is never stored as sent. One upsert per check; concurrent hits are each counted once. Every 500th check on a process sweeps buckets idle for two windows, 500 at a time, repeating while a batch comes back full.
+- A database failure in a check answers 503 `database_unavailable`.
+- Under `RELAY_PROFILE=graded`, or with the flag off, nothing changes: no limit, no table writes, no new metric and no 429 in the document. The error catalogue's `rate_limited` line, in every profile's document, names these limits.
 
 ## v2 integration and input routing
 

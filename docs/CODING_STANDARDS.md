@@ -140,15 +140,16 @@ apps/console/
   index.html, vite.config.ts
   src/
     main.tsx                     composition root: QueryClient, api client, token store, render <App>
-    app/                         app.tsx, hash-router.ts, error-boundary.tsx
+    app/                         app.tsx, router.ts, page-title.ts, query-client.ts, global-errors.ts
     routes/                      token-page.tsx, workflows-page.tsx, workflow-detail-page.tsx,
                                  runs-page.tsx, run-detail-page.tsx, approvals-page.tsx
     hooks/                       use-workflows.ts, use-runs.ts, use-run.ts, use-pending-approvals.ts,
-                                 use-decide-approval.ts, use-cancel-run.ts
+                                 use-decide-approval.ts, use-cancel-run.ts, use-profile.ts
     api/                         api-fetch.ts, api-error.ts, token-store.ts, endpoints.ts
-    components/                  status-badge.tsx (+ status-badge.module.css), step-trace-table.tsx, step-detail.tsx,
+    components/                  app-shell.tsx, button.tsx, error-boundary.tsx, status-badge.tsx, step-trace-table.tsx, step-detail.tsx,
                                  ai-attempts.tsx, approval-row.tsx, cancel-run-button.tsx, error-banner.tsx, json-view.tsx
-    styles/                      global.css (reset, tokens)
+    styles/                      tokens.css (brand C role tokens, light and dark), global.css (Tailwind
+                                 entry, @theme, base element styles), fonts.css (Plex Mono faces)
   test/
     unit/{api,app}/...
     component/{routes,components,hooks}/...   *.test.tsx (hooks via renderHook with a fake fetch)
@@ -435,10 +436,10 @@ Design in [SAD.md section 5](architecture/SAD.md#5-console-frontend); review che
 - Components in `src/components/` are presentational: props in, JSX out, one job each. Pages in `src/routes/` compose hooks and components.
 - Accessibility: semantic tables, real `<button>`s, labelled inputs, visible focus, status as text and colour, `aria-live="polite"` for polled status.
 - Untrusted text renders through React escaping only. `dangerouslySetInnerHTML` is banned by lint.
-- CSP-safe by construction, so `/console/` can run under `default-src 'self'` ([SAD.md 5.9](architecture/SAD.md#59-build-and-serve)): no inline `<script>`, no injected `<style>` tags, no `eval`-style code, no third-party scripts or fonts from other origins. Styles come from CSS Modules files.
+- CSP-safe by construction, so `/console/` can run under `default-src 'self'` ([SAD.md 5.9](architecture/SAD.md#59-build-and-serve)): no inline `<script>`, no injected `<style>` tags, no `eval`-style code, no third-party scripts or fonts from other origins. Styles come from one stylesheet that Tailwind compiles at build time ([ADR-0002](adr/0002-console-styling-tailwind.md)).
 - Accessibility target is WCAG 2.2 AA ([SAD.md 5.6](architecture/SAD.md#56-accessibility-basics)): text contrast at least 4.5:1, buttons and links at least 24 by 24 CSS px, focus never hidden under a sticky header or banner. The token field is a labelled `<input type="password" autoComplete="current-password">` with no `onPaste` handler that blocks paste, so password managers work.
 - Bundle budget: initial JavaScript under 200 KB gzipped. Lazy-load anything big that only one page needs. Browser targets are Vite's defaults (current and previous majors of Chrome, Edge, Firefox, Safari), with no polyfills.
-- Styling isn't decided. Recommendation: plain CSS Modules (`*.module.css`, built into Vite, no new dependency) plus one `global.css` for tokens. No CSS-in-JS library.
+- Styling ([ADR-0002](adr/0002-console-styling-tailwind.md), D-297): Tailwind v4 utility classes in JSX, compiled by `@tailwindcss/vite` into one static stylesheet. Colours come only from the role tokens in `src/styles/tokens.css` (brand direction C), exposed as utilities (`bg-surface`, `text-fg-muted`, `border-border-strong`) by `@theme inline`; the stock palette is switched off, so a raw colour class doesn't exist. Never write a hex value in a component. A new token or a new colour pair gets a row in `test/unit/styles.test.ts`. Element defaults live in `global.css`'s `@layer base`, so a utility always overrides them. Buttons are `<Button variant>` or `buttonClass(variant)` on a link. No CSS Modules, no CSS-in-JS, no `style` prop.
 - Test ids: query by role and label first (Testing Library's order). `data-testid` only where no accessible query exists, named kebab-case after the component (`step-trace-row`), and never used for styling.
 - Build: Vite `base: '/console/'` is the recommendation, pending the console-serving decision (SAD 5.9). Either way, no `/api` prefix on calls, because the contract fixes routes at the root.
 

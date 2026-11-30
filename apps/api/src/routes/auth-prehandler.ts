@@ -10,6 +10,7 @@ import {
   sessionTokenFrom,
   type SessionVerifier,
 } from '../lib/session-token.js';
+import { sendRateLimited, type RateLimiter } from '../lib/rate-limiter.js';
 import type { SecurityEventSink } from '../observability/security-events.js';
 import {
   decide,
@@ -36,6 +37,8 @@ export interface PlatformAuthOptions {
   readonly access?: AccessResolver | null;
   /** Production only; under graded nothing is recorded, so the v1 hook is unchanged (REQ-216). */
   readonly events?: SecurityEventSink | null;
+  /** Counts each API key's requests, production only (REQ-260); null is no limit. */
+  readonly rateLimiter?: RateLimiter | null;
 }
 
 const actors = new WeakMap<FastifyRequest, Actor>();
@@ -87,6 +90,7 @@ export function createPlatformAuth(
   const sessions = opts.sessions ?? null;
   const access = opts.access ?? null;
   const events = opts.events ?? null;
+  const rateLimiter = opts.rateLimiter ?? null;
   if (sessions !== null && access === null) {
     throw new Error('sessions need an access resolver to check roles (REQ-213)');
   }
@@ -130,6 +134,11 @@ export function createPlatformAuth(
     reply.log = reply.log.child({ api_key_id: key.id });
     // Stamped before the scope check: the key was presented, even if this route refuses it.
     keys.touch(key.id);
+    // Every request a key makes counts, refused ones too: the limit is on the key's traffic.
+    if (rateLimiter !== null) {
+      const rate = await rateLimiter.check('api_key', key.id);
+      if (!rate.allowed) return sendRateLimited(reply, rate.retryAfterSeconds);
+    }
     const actor: Actor = { kind: 'api_key', keyId: key.id, workspaceId: key.workspaceId, scopes };
     // req.log already carries api_key_id.
     const denied = (reason: string): void => {
@@ -206,7 +215,10 @@ async function sessionAuth(
   // Caches treat Authorization as private by rule but not cookies, so say it outright.
   void reply.header('cache-control', 'private, no-store');
   const member = await access.accessOf(found.userId);
-  if (member === null) return forbidden(reply, 'You are not a member of this workspace');
+  if (member === null) {
+    events?.record(req, 'session_forbidden', { reason: 'not_member' });
+    return forbidden(reply, 'You are not a member of this workspace');
+  }
   const actor: Actor = {
     kind: 'session',
     sessionId: found.sessionId,
@@ -216,14 +228,21 @@ async function sessionAuth(
     grants: member.grants,
   };
   const route = permissionFor(req.method, req.routeOptions.url);
-  if (route === null) return forbidden(reply, 'Signed-in users can not call this route');
+  if (route === null) {
+    events?.record(req, 'session_forbidden', { reason: 'no_session_route' });
+    return forbidden(reply, 'Signed-in users can not call this route');
+  }
   const resource: Resource = { workspaceId: access.workspaceId };
   let verdict = decide(actor, route.action, resource);
   if (!verdict.allowed && route.target !== 'workspace' && grantCouldAllow(actor, route.action)) {
     const workflowId = await workflowOfRoute(access, route, req.params);
     if (workflowId !== null) verdict = decide(actor, route.action, { ...resource, workflowId });
   }
-  if (!verdict.allowed) return forbidden(reply, denialMessage(verdict, route));
+  if (!verdict.allowed) {
+    // The role and action, not the target: enough to spot a probing account (REQ-216).
+    events?.record(req, 'session_forbidden', { reason: `${verdict.reason}:${route.action}` });
+    return forbidden(reply, denialMessage(verdict, route));
+  }
   // Only an allowed request counts as use, so a removed member's polling tab still idles out.
   sessions.touch(found.sessionId);
   actors.set(req, actor);

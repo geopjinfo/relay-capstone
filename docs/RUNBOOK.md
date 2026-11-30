@@ -219,6 +219,18 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS runs_status_created_id_idx ON runs (stat
 - The migration uses `CREATE INDEX IF NOT EXISTS`, so it then finds them and finishes at once.
 - A failed concurrent build leaves an `INVALID` index under the same name, which the migration would skip. Check `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;`, drop any it lists and build them again.
 
+## Change feed falling behind
+
+**Symptom.** `relay_change_feed_lag_seconds{consumer}` (the age of the oldest event the consumer hasn't handled) keeps growing, or `run_events` keeps growing past `RELAY_RUN_EVENTS_RETENTION_HOURS` (72).
+
+**Why.** Readers only see events from transactions older than the oldest one still running on the server (REQ-235, D-335), so a long transaction anywhere on the Postgres server, in any database, holds every consumer back until it ends. A consumer whose batch keeps failing (`change feed batch failed` in the api log) doesn't move its cursor, and retention keeps every event after the slowest cursor.
+
+**Fix.**
+1. Find the oldest transaction: `SELECT pid, datname, application_name, xact_start, state FROM pg_stat_activity WHERE backend_xid IS NOT NULL ORDER BY xact_start LIMIT 5;` End it if it isn't yours to wait for (`SELECT pg_terminate_backend(<pid>)`). A forgotten prepared transaction holds the feed too: `SELECT gid, prepared, database FROM pg_prepared_xacts;`, then `ROLLBACK PREPARED '<gid>'`.
+2. Read the cursors: `SELECT name, xact_id, event_id, updated_at FROM run_event_cursors;` A cursor whose consumer is gone for good (its feature turned off) holds retention: delete its row as the owner. It starts again at the head if the consumer comes back.
+3. A failing batch is retried every pass with backoff up to 30 s; fix what the log names. The batch is handled once it succeeds, never twice.
+4. `run event cursor … is ahead of this server's transaction ids` after a `pg_dump` restore or a move to a new cluster: transaction ids restarted lower, so every new event would sort behind the stored position. Set the cursor to the head as the owner, `UPDATE run_event_cursors SET (xact_id, event_id) = (SELECT xact_id, event_id FROM relay_run_events_head()) WHERE name = '<name>';`, accepting that events written before the restore and not yet handled are skipped.
+
 ## Cancel or reset
 
 - **Cancel one run:** `POST /runs/<run_id>/cancel`. 200 if it wasn't leased, 202 if a worker holds it, 409 if it already ended.
@@ -290,6 +302,20 @@ Some v2 features change what a run needs from the worker that runs it: today, se
 - **The api exits with `feature check needs migration 0019_engine_features`.** Migrations haven't run on this database yet: run them (the worker's migrate step), then start the api.
 - **Rolling back.** Turn the api flag off first, then the workers. Runs already queued with the feature still need a worker that declares it, so keep one until they finish.
 
+## Schedules
+
+With `RELAY_SCHEDULES` on (production profile, on by default) every api replica fires published schedule triggers (REQ-233, D-325). Scaling the api scales the scheduler; nothing else to run.
+
+- **Is it firing?** `GET /workflows/{id}/schedule` shows `next_fire_at`, `last_fired_at` and `paused`. `relay_schedule_fires_total{outcome}` counts `fired`, `duplicate`, `skipped_overlap`, `missed`, `failed` and `retry`. Overdue rows: `SELECT workflow_id, next_fire_at FROM schedules WHERE paused_at IS NULL AND next_fire_at < now() - interval '1 minute';` should be empty.
+- **`outcome="failed"` rising.** The trigger refused for good and the occurrence was dropped. The api logs `schedule fire refused` with the workflow and the code (often `secret_missing`). Fix the cause; the next occurrence fires normally. Alert on any `failed`.
+- **`outcome="retry"`.** A publish raced the fire (`workflow_changed`); that schedule waits 15 s and fires late, once. It clears by itself.
+- **`outcome="error"`.** The fire threw (the api logs `schedule fire failed` with the workflow and the error). That schedule is held back 60 s and tried again; the others keep firing. A definition that can't be read or a cron the library now refuses keeps erroring: republish or pause that workflow.
+- **After an upgrade, or turning `RELAY_SCHEDULES` on.** On start each api logs `schedules reconciled` with how many rows it added (published schedule workflows that had none) and removed (workflows that no longer serve a schedule). Nothing to do by hand.
+- **`skipped_overlap` every time.** The previous scheduled run is still live, often parked on an approval. Decide or cancel it, or publish with `"overlap": "allow"`.
+- **Pause for maintenance.** `POST /workflows/{id}/schedule/pause`; `.../resume` starts again from now, without catching up what was missed while paused. To stop all: set `RELAY_SCHEDULES=false` and restart the api; on restart with it on, each schedule fires one catch-up run (unless `catch_up: none`).
+- **After an outage.** Expect one run per schedule for its first missed occurrence, then the normal cadence. A run never repeats an occurrence: `SELECT workflow_id, scheduled_for, count(*) FROM runs WHERE scheduled_for IS NOT NULL GROUP BY 1, 2 HAVING count(*) > 1;` is empty by a unique index.
+- **DST.** A daily time in the skipped hour fires at the first instant after it; one in the repeated hour fires once. Step crons (`*/30`) follow real time through both.
+
 ## Signed webhooks
 
 A webhook trigger with `signing_secret` needs a Standard Webhooks signature as well as `X-Relay-Secret` (REQ-224, D-312).
@@ -355,6 +381,53 @@ docker compose exec -T postgres psql -U relay -c \
 ```
 
 Set `RELAY_NO_SELF_APPROVAL=true` on the api to stop the person who started a run from deciding its approvals; they get 403 and someone else must decide. Only runs started from a signed-in session record a starter, so a run started with a key, the demo token or a webhook can be decided by anyone allowed. Rows decided before migration 0013 have no `decided_via`.
+
+**Audit trail (REQ-215).** Every workflow create, edit and publish, manual trigger, cancel, approval decision, API key create and revoke, secret version add and revoke, each workspace key `secrets-rewrap` moves, and every `user-create` and `user-access` change writes one row to `audit_events` in the same transaction as the action. Under `production`, sign-ins and logouts write `area = 'auth'` rows too, and so do refused sign-ins, as the system with the account's user id as target when known and `account_ref` (the same 16-hex ref the `login_failed` log line has) in the summary. Refusals that name no account are sampled at 10 a minute per kind and api process; a row's `unsampled_before` counts the ones skipped before it, so `SELECT occurred_at, outcome, summary FROM audit_events WHERE area = 'auth' AND outcome <> 'success' ORDER BY occurred_at DESC` shows an attack's start and size, and the logs show every attempt. Refusal rows are written just after their answer, so two close attempts' rows can land in either order. A request's row carries its `x-request-id` and, with tracing on, its trace id, so a row leads to the log lines and the trace. To read the latest:
+
+```sh
+docker compose exec -T postgres psql -U relay -c \
+  "SELECT occurred_at, actor_type, actor_id, channel, area, action, target_id, summary FROM audit_events ORDER BY occurred_at DESC LIMIT 50"
+```
+
+The worker seals finished rows into `audit_seals` every `AUDIT_SEAL_MS` (10 s). If unsealed rows grow old (`SELECT min(occurred_at) FROM audit_events WHERE tx_id >= (SELECT coalesce(max(tx_to), '0') FROM audit_seals)` more than a minute or two ago), look for `audit seal pass failed` in the worker log, or a transaction left open for a long time (`SELECT pid, xact_start, state FROM pg_stat_activity ORDER BY xact_start`): sealing waits for the oldest open transaction on the server and catches up once it ends. The worker also creates monthly partitions three months ahead; a row that lands in `audit_events_default` means that has failed for a month, and that month is then skipped (the row is safe, but retention can't drop it).
+
+Retention drops whole months whose rows are all sealed. Run it as the purge role, keeping, for example, 13 months:
+
+```sh
+docker compose exec -T postgres psql -U relay -c "SET ROLE relay_purge; SELECT relay_audit_drop_partitions(13)"
+```
+
+It prints each partition it dropped. The seals stay, so the retired range is still on record. Nobody can edit or delete a single row through the api, worker or purge roles; the owner still can, and a sealed row changed by hand breaks its workspace's chain.
+**Reading and checking the trail (REQ-215b).** Owners and admins can page it with `GET /audit-events` (filters: `from`, `to`, `actorType`, `actorId`, `area`, `action`, `targetType`, `targetId`, `channel`, `outcome`), export it with `GET /audit-events/export?format=csv` or `jsonl`, and check it with `GET /audit-events/verify?from=...&to=...`. If verify says `broken`, its `broken.seq` names the first seal whose rows no longer hash to it:
+- `hash_mismatch` or `count_mismatch` means a row was changed or added after sealing, which only the owner role can do. Treat it as an incident and compare with a backup.
+- `rows_missing` means rows were deleted after sealing. Seals at the start of the kept range that lost rows to retention are not an error: verify links them, skips rehashing them and counts them in `seals_retired`.
+- `pending` means the sealer hasn't reached those events yet. Check the worker is up and `AUDIT_SEAL_MS`.
+
+A range of more than 100,000 events, or an export of more than 50,000, is refused with `range_too_large`: split it by `from` and `to`.
+
+## Limits
+
+`RELAY_ENFORCE_LIMITS` (production only, off by default, REQ-234) enforces a workflow's `limits.max_ai_tokens`: once a run's AI tokens reach it, its next `ai` step fails `ai_token_cap` before calling the model, and the run ends `failed`. A run can pass the cap by at most one model call. The cap counts tokens of committed steps; a call cut off by a crash or a lost lease was still paid for at the provider. Turn it on in the worker first and restart every worker, then the api (publish's warnings follow the api's setting): the api refuses to start with the flag on while a live worker doesn't enforce it, and names the workers. To see runs it stopped:
+
+```sh
+docker compose exec -T postgres psql -U relay -c \
+  "SELECT id, workflow_id, ai_tokens_used, definition_snapshot->'limits'->'max_ai_tokens' AS cap FROM runs WHERE error->>'code' = 'ai_token_cap' ORDER BY finished_at DESC LIMIT 20"
+```
+
+## Rate limits
+
+Under `RELAY_PROFILE=production`, `RELAY_RATE_LIMITS` is on by default (REQ-260). Each fixed window of `RELAY_RATE_WINDOW_SECONDS` (60) allows `RELAY_RATE_HOOK_IP` (300) hooks per client address (an IPv6 address counts as its /64), `RELAY_RATE_HOOK_WORKFLOW` (600) accepted hooks per workflow (only requests with the right secret count), and `RELAY_RATE_API_KEY` (600) platform requests per API key. Over a limit is 429 `rate_limited` with `Retry-After`. The demo token and console sessions aren't limited.
+
+Behind a proxy, set `RELAY_TRUSTED_PROXIES` (see below) first: without it every hook seems to come from the proxy, and they all share one address's limit.
+
+Watch `relay_rate_limited_total{scope}`. A steady `hook_workflow` count means a sender with the secret is sending more than the workflow's limit: raise it if the traffic is real, or rotate the secret if it leaked. A high `hook_ip` count is one client, or one IPv6 /64, flooding: block it at the proxy. To see the hottest buckets now:
+
+```sh
+docker compose exec -T postgres psql -U relay -c \
+  "SELECT scope, hits, window_started_at FROM rate_limit_buckets ORDER BY hits DESC LIMIT 20"
+```
+
+The ids are hashed, so a row doesn't name the address, workflow or key. To check one, hash `scope:id` the way the api does: `printf '%s' 'api_key:key_abc123' | sha256sum` (an IPv6 client's id is its /64, such as `hook_ip:2001:db8:1:2::/64`), then match `encode(bucket_sha256, 'hex')`. To lift a limit early, delete that row; truncating the table forgives everyone. The table is UNLOGGED, so a Postgres crash empties it.
 
 ## TLS and the reverse proxy
 

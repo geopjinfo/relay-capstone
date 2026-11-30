@@ -5,6 +5,8 @@ export interface ServiceFailure {
   readonly code: ApiErrorCode;
   readonly message: string;
   readonly details?: readonly ErrorDetail[];
+  /** For a 429 or 503 the caller may retry: sent as Retry-After, never in the body. */
+  readonly retryAfterSeconds?: number;
 }
 
 export type Result<T> =

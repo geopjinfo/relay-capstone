@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { ErrorBody } from '@relay/contract';
 import {
   createApiKeyRepository,
+  createAuditRepository,
   createUnitOfWork,
   createUserRepository,
   DEFAULT_ORG_ID,
@@ -59,7 +60,10 @@ function harness(env: Record<string, string>) {
       seq += 1;
       const email = `lock${String(seq)}@example.com`;
       const admin = createUserAdminService({
-        uow: createUnitOfWork(h.db, (ex) => ({ users: createUserRepository(ex) })),
+        uow: createUnitOfWork(h.db, (ex) => ({
+          users: createUserRepository(ex),
+          audit: createAuditRepository(ex),
+        })),
         hasher: createArgon2Hasher(),
       });
       const res = await admin.create({
