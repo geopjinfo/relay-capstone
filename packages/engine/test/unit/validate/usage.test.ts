@@ -7,6 +7,7 @@ import {
 } from '../../../src/validate/validate-definition.js';
 import {
   compileInputSchema,
+  INPUT_SCHEMA_FORMATS,
   INPUT_SCHEMA_LIMITS,
   INPUT_SCHEMA_MAX_BYTES,
   jsonBytesUpTo,
@@ -169,7 +170,7 @@ describe('workflow usage block (REQ-620)', () => {
     expect(
       refused({ type: 'object', anyOf: [{ properties: { a: { items: { pattern: 'x' } } } }] }),
     ).toEqual([{ code: 'invalid_input_schema', path: 'usage.input_schema' }]);
-    // Nested under fields or $defs named like keywords: Ajv, not a name check, decides.
+    // Under fields named like keywords: the walk knows each keyword's position, so the name doesn't fool it.
     for (const name of ['properties', '$defs']) {
       expect(
         refused({ type: 'object', properties: { [name]: { type: 'string', pattern: '^(a+)+$' } } }),
@@ -190,7 +191,7 @@ describe('workflow usage block (REQ-620)', () => {
     expect(
       refused({ type: 'object', properties: { a: { type: 'array', uniqueItems: true } } }),
     ).toEqual([{ code: 'invalid_input_schema', path: 'usage.input_schema' }]);
-    // A $schema Ajv doesn't know is a 422, not an exception.
+    // A $schema other than draft 2020-12 is a 422, not an exception.
     expect(refused({ $schema: 'http://json-schema.org/draft-07/schema#', type: 'object' })).toEqual(
       [{ code: 'invalid_input_schema', path: 'usage.input_schema' }],
     );
@@ -316,7 +317,7 @@ describe('workflow usage block (REQ-620)', () => {
     expect(reason({ type: 'object', properties: { s: { format: 'url' } } })).toContain(
       '#/properties/s/format: format must be one of',
     );
-    for (const keyword of ['anyOf', 'oneOf', 'not', 'if', 'contains', 'prefixItems', '$schema']) {
+    for (const keyword of ['anyOf', 'oneOf', 'not', 'if', 'contains', 'prefixItems']) {
       expect(reason({ type: 'object', [keyword]: {} }), keyword).toContain(`"${keyword}"`);
     }
     expect(reason({ type: 'object', properties: { a: { const: { x: 1 } } } })).toContain(
@@ -364,10 +365,79 @@ describe('workflow usage block (REQ-620)', () => {
     const started = performance.now();
     expect(compiled.validate(body)).toBe(true);
     // Measured at about 10 ms; the ceiling leaves room for a slow CI runner.
-    expect(performance.now() - started).toBeLessThan(1000);
+    expect(performance.now() - started).toBeLessThan(500);
     // Errors stop at the first one, so a body that fails everywhere is as cheap.
     const failing = { a: Array.from({ length: 350_000 }, () => ({ p0: 'toolong' })) };
     expect(compiled.validate(failing)).toBe(false);
     expect(compiled.validate.errors).toHaveLength(1);
+  });
+  it('REQ-620: input_schema bounds hold exactly at the limit', () => {
+    const ok = (schema: Record<string, unknown>) => compileInputSchema(schema).ok;
+    const nest = (levels: number) => {
+      let inner: Record<string, unknown> = { type: 'string' };
+      for (let i = 1; i < levels; i++) inner = { items: inner };
+      return inner;
+    };
+    // The root is level 1, so properties.a holds levels 2 and down.
+    expect(ok({ type: 'object', properties: { a: nest(INPUT_SCHEMA_LIMITS.depth - 1) } })).toBe(
+      true,
+    );
+    expect(ok({ type: 'object', properties: { a: nest(INPUT_SCHEMA_LIMITS.depth) } })).toBe(false);
+    const names = (n: number) => Array.from({ length: n }, (_, i) => `p${String(i)}`);
+    expect(ok({ type: 'object', required: names(INPUT_SCHEMA_LIMITS.properties) })).toBe(true);
+    expect(ok({ type: 'object', required: names(INPUT_SCHEMA_LIMITS.properties + 1) })).toBe(false);
+    expect(
+      ok({ type: 'object', properties: { e: { enum: names(INPUT_SCHEMA_LIMITS.enum) } } }),
+    ).toBe(true);
+    expect(ok({ type: 'object', required: ['a', 'a'] })).toBe(false);
+    expect(ok({ type: 'object', properties: { n: { multipleOf: 0 } } })).toBe(false);
+    expect(ok({ $schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object' })).toBe(
+      true,
+    );
+    expect(ok({ type: 'object', properties: { a: { $schema: 'x' } } })).toBe(false);
+  });
+
+  it('REQ-620: properties are own properties, never read off the prototype', () => {
+    const check = (schema: Record<string, unknown>, body: Record<string, unknown>) => {
+      const res = compileInputSchema(schema);
+      if (!res.ok) throw new Error(res.reason);
+      return res.validate(body);
+    };
+    expect(check({ type: 'object', required: ['constructor', 'toString'] }, {})).toBe(false);
+    expect(
+      check({ type: 'object', properties: { constructor: { type: 'string' } } }, { text: 'hi' }),
+    ).toBe(true);
+    expect(
+      check(
+        { type: 'object', properties: { meta: { properties: { constructor: { enum: ['x'] } } } } },
+        { meta: {} },
+      ),
+    ).toBe(true);
+  });
+
+  it('REQ-620: multipleOf compares decimals, so money amounts work', () => {
+    const res = compileInputSchema({
+      type: 'object',
+      properties: { amount: { type: 'number', multipleOf: 0.01 } },
+    });
+    if (!res.ok) throw new Error(res.reason);
+    expect(res.validate({ amount: 0.07 })).toBe(true);
+    expect(res.validate({ amount: 0.29 })).toBe(true);
+    expect(res.validate({ amount: 0.295 })).toBe(false);
+  });
+
+  it('REQ-620: every allowed format checks a 1 MiB hostile string in linear time', () => {
+    const units = ['t', ' ', 'a.', 'a@', ':0', '-', '1', 'Z'];
+    for (const format of INPUT_SCHEMA_FORMATS) {
+      const res = compileInputSchema({ type: 'object', properties: { s: { format } } });
+      if (!res.ok) throw new Error(res.reason);
+      for (const unit of units) {
+        const s = `${unit.repeat((1024 * 1024) / unit.length)}\u0000`;
+        const started = performance.now();
+        res.validate({ s });
+        // Measured at about 60 ms for the slowest (date-time on "t"); a backtracking regex is seconds.
+        expect(performance.now() - started, `${format} on ${unit}`).toBeLessThan(500);
+      }
+    }
   });
 });

@@ -4,11 +4,22 @@ import addFormats, { type FormatName } from 'ajv-formats';
 
 /** Ajv for draft 2020-12, shared by the publish check and the AI node so both read a schema the same way. */
 export function createAjv(
-  opts: { readonly allErrors?: boolean; readonly formats?: readonly FormatName[] } = {},
+  opts: {
+    readonly allErrors?: boolean;
+    readonly formats?: readonly FormatName[];
+    /** Own properties only, so `constructor` or `toString` in a body isn't read off the prototype. */
+    readonly ownProperties?: boolean;
+    /** Decimal places multipleOf compares to, so 0.07 is a multiple of 0.01. */
+    readonly multipleOfPrecision?: number;
+  } = {},
 ): Ajv2020 {
   // strictSchema rejects unknown keywords (a typo like "requried"); strictTypes and strictTuples are off, since they only warn about legal schemas.
   const ajv = new Ajv2020({
     allErrors: opts.allErrors ?? true,
+    ...(opts.ownProperties === true ? { ownProperties: true } : {}),
+    ...(opts.multipleOfPrecision === undefined
+      ? {}
+      : { multipleOfPrecision: opts.multipleOfPrecision }),
     strictSchema: true,
     strictTypes: false,
     strictTuples: false,
@@ -78,6 +89,7 @@ const NUMBER_KEYWORDS = new Set([
   'multipleOf',
 ]);
 const NOTE_KEYWORDS = new Set(['title', 'description', '$comment']);
+const DRAFT_2020_12 = 'https://json-schema.org/draft/2020-12/schema';
 /** Keywords input_schema may use, for the error message. */
 export const INPUT_SCHEMA_KEYWORDS = [
   'type',
@@ -122,12 +134,16 @@ function grammarProblem(schema: unknown, path: string, depth: number): string | 
         return `${at}: must be a whole number`;
       }
     } else if (NUMBER_KEYWORDS.has(key)) {
-      if (!Number.isFinite(value)) return `${at}: must be a number`;
+      if (typeof value !== 'number' || !Number.isFinite(value)) return `${at}: must be a number`;
+      if (key === 'multipleOf' && value <= 0) return `${at}: must be greater than 0`;
+    } else if (key === '$schema' && depth === 1) {
+      if (value !== DRAFT_2020_12) return `${at}: only ${DRAFT_2020_12} is accepted`;
     } else if (key === 'type') {
       const types = Array.isArray(value) ? value : [value];
       if (types.length === 0 || !types.every((t) => typeof t === 'string' && SCALAR_TYPES.has(t))) {
         return `${at}: must name JSON types`;
       }
+      if (new Set(types).size !== types.length) return `${at}: names a type twice`;
     } else if (key === 'format') {
       if (typeof value !== 'string' || !FORMAT_SET.has(value)) {
         return `${at}: format must be one of ${INPUT_SCHEMA_FORMATS.join(', ')}`;
@@ -145,6 +161,7 @@ function grammarProblem(schema: unknown, path: string, depth: number): string | 
       if (!Array.isArray(value) || !value.every((n) => typeof n === 'string')) {
         return `${at}: required must list property names`;
       }
+      if (new Set(value).size !== value.length) return `${at}: names a property twice`;
       if (value.length > INPUT_SCHEMA_LIMITS.properties) {
         return `${at}: required lists at most ${String(INPUT_SCHEMA_LIMITS.properties)} names`;
       }
@@ -188,8 +205,13 @@ export function compileInputSchema(schema: Readonly<Record<string, unknown>>): C
   }
   const problem = grammarProblem(schema, '#', 1);
   if (problem !== null) return { ok: false, reason: problem };
-  // The grammar leaves Ajv nothing to refuse; strict mode is the second check that agrees.
-  const ajv = createAjv({ allErrors: false, formats: INPUT_SCHEMA_FORMATS });
+  // The grammar should leave Ajv nothing to refuse; strict mode stays on as a second check.
+  const ajv = createAjv({
+    allErrors: false,
+    formats: INPUT_SCHEMA_FORMATS,
+    ownProperties: true,
+    multipleOfPrecision: 9,
+  });
   try {
     return { ok: true, validate: ajv.compile(schema) };
   } catch (err) {
