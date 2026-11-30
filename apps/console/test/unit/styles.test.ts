@@ -226,11 +226,6 @@ const BRAND_C: Record<Theme, Record<string, string>> = {
 const ON_SOLID: Record<Theme, string> = { light: '#ffffff', dark: '#0a0b0e' };
 
 describe('console design tokens (brand C, REQ-240)', () => {
-  it('REQ-240: the contrast check itself matches known values', () => {
-    expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 5);
-    expect(contrast('#767676', '#ffffff')).toBeCloseTo(4.54, 2);
-  });
-
   it('REQ-240: the dark theme is the same whether the system or the page chooses it', () => {
     expect(DARK_SYSTEM.size).toBeGreaterThan(40);
     expect([...DARK_CHOSEN]).toEqual([...DARK_SYSTEM]);
@@ -309,7 +304,50 @@ describe('console buttons (REQ-240)', () => {
   });
 });
 
-describe('console base styles (REQ-084, REQ-240)', () => {
+/*
+ * The graded REQ-084 checks. Their names are pinned in test/graded-test-ids.txt (REQ-204), so
+ * they keep their v1 titles; each now checks both themes.
+ */
+describe('console styles', () => {
+  // Text colours that inherit onto a background set elsewhere; rules setting both are below.
+  const TEXT_PAIRS: [string, string][] = [
+    ['--fg', '--bg'],
+    ['--fg', '--surface'],
+    ['--fg', '--subtle'],
+    ['--link', '--bg'],
+    ['--link', '--surface'],
+    ['--danger-text', '--danger-subtle'],
+    ['--success-text', '--success-subtle'],
+    ['--warning-text', '--warning-subtle'],
+    ['--on-primary', '--primary'],
+    ['--fg-subtle', '--subtle'],
+    ['--primary', '--bg'],
+  ];
+
+  it.each(TEXT_PAIRS)('REQ-084: %s on %s is at least 4.5:1', (fg, bg) => {
+    for (const theme of ['light', 'dark'] as const) {
+      expect(pairRatio(theme, fg, bg), theme).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('REQ-084: the contrast check itself matches known values', () => {
+    expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 5);
+    expect(contrast('#767676', '#ffffff')).toBeCloseTo(4.54, 2);
+  });
+
+  it('REQ-084: the focus ring and field borders reach 3:1 against the page (WCAG 1.4.11)', () => {
+    // --border is a hairline for panels and tables, far below 3:1, so fields must not use it.
+    const input = baseRules().find((r) => r.selector === 'input');
+    expect(input?.body).toMatch(/border:\s*1px solid var\(--border-strong\)/);
+    for (const theme of ['light', 'dark'] as const) {
+      for (const name of ['--focus', '--border-strong']) {
+        for (const ground of ['--bg', '--surface']) {
+          expect(pairRatio(theme, name, ground), `${theme} ${name}`).toBeGreaterThanOrEqual(3);
+        }
+      }
+    }
+  });
+
   it('REQ-240: every var() and colour utility names a defined token', () => {
     const used = [...globalCss.matchAll(/var\((--[a-z-]+)\)/g)]
       .map((m) => m[1] ?? '')
@@ -372,37 +410,28 @@ describe('console base styles (REQ-084, REQ-240)', () => {
     }
   });
 
-  it('REQ-084: fields are outlined in --border-strong, 3:1 on the page (WCAG 1.4.11)', () => {
-    // --border is a hairline for panels and tables, far below 3:1, so inputs must not use it.
-    const input = baseRules().find((r) => r.selector === 'input');
-    expect(input?.body).toMatch(/border:\s*1px solid var\(--border-strong\)/);
-    for (const theme of ['light', 'dark'] as const) {
-      expect(pairRatio(theme, '--border-strong', '--surface')).toBeGreaterThanOrEqual(3);
-    }
-  });
-
   it('REQ-084: the selected step button is styled apart from the rest', () => {
     const pressed = baseRules().find((r) => r.selector === "button[aria-pressed='true']");
     expect(pressed?.body).toMatch(/border:\s*2px solid/);
     expect(pressed?.body).toMatch(/background:\s*var\(--bg\)/);
   });
 
-  it.each(['light', 'dark'] as const)(
-    'REQ-084: in %s, every rule that sets a text and a background colour is at least 4.5:1',
-    (theme) => {
-      const both = baseRules()
-        .map((r) => ({
-          selector: r.selector,
-          fg: /(?:^|[;\s])color:\s*var\((--[a-z-]+)\)/.exec(r.body)?.[1],
-          bg: /background:\s*var\((--[a-z-]+)\)/.exec(r.body)?.[1],
-        }))
-        .filter((r) => r.fg !== undefined && r.bg !== undefined);
-      expect(both.length).toBeGreaterThan(8);
+  it('REQ-084: every rule that sets both a text and a background colour is at least 4.5:1', () => {
+    const both = baseRules()
+      .map((r) => ({
+        selector: r.selector,
+        fg: /(?:^|[;\s])color:\s*var\((--[a-z-]+)\)/.exec(r.body)?.[1],
+        bg: /background:\s*var\((--[a-z-]+)\)/.exec(r.body)?.[1],
+      }))
+      .filter((r) => r.fg !== undefined && r.bg !== undefined);
+    expect(both.length).toBeGreaterThan(8);
+    for (const theme of ['light', 'dark'] as const) {
       for (const r of both) {
-        expect(pairRatio(theme, r.fg ?? '', r.bg ?? ''), r.selector).toBeGreaterThanOrEqual(4.5);
+        const ratio = pairRatio(theme, r.fg ?? '', r.bg ?? '');
+        expect(ratio, `${theme} ${r.selector}`).toBeGreaterThanOrEqual(4.5);
       }
-    },
-  );
+    }
+  });
 
   it('REQ-084: nothing is sticky or fixed, so no header or banner can hide the focused control', () => {
     expect(globalCss).not.toMatch(/position:\s*(sticky|fixed)/);
