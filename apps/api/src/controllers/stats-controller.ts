@@ -16,8 +16,9 @@ export function createStatsController(service: StatsService): StatsController {
       return {
         status: SUCCESS_STATUS.getStats,
         body: {
-          from: new Date(from).toISOString(),
-          to: new Date(to).toISOString(),
+          // The validated text as sent, so microseconds come back unchanged.
+          from,
+          to,
           bucket,
           runs: {
             total: s.total,

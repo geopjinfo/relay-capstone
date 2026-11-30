@@ -41,17 +41,47 @@ describe('stats route', () => {
       JSON.parse((await get('?from=2020-01-01T00:00:00Z&to=2020-01-31T00:00:00Z&bucket=day')).body),
     );
     expect(s).toMatchObject({
-      from: '2020-01-01T00:00:00.000Z',
-      to: '2020-01-31T00:00:00.000Z',
+      from: '2020-01-01T00:00:00Z',
+      to: '2020-01-31T00:00:00Z',
       bucket: 'day',
       series: [],
     });
     expect(s.runs.total).toBe(0);
   });
 
+  it('REQ-226: a window of exactly 31 days, and one of 800 microseconds echoed as sent', async () => {
+    expect((await get('?from=2026-01-01T00:00:00Z&to=2026-02-01T00:00:00Z')).statusCode).toBe(200);
+    const res = await get('?from=2026-11-01T00:00:00.000100Z&to=2026-11-01T00:00:00.000900Z');
+    expect(res.statusCode, res.body).toBe(200);
+    expect(Stats.parse(JSON.parse(res.body))).toMatchObject({
+      from: '2026-11-01T00:00:00.000100Z',
+      to: '2026-11-01T00:00:00.000900Z',
+    });
+  });
+
+  it('REQ-226: success_rate is succeeded over ended runs', async () => {
+    await h.tdb.pool.query(
+      `INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, input, trace_id,
+                         created_at, started_at, finished_at)
+       SELECT 'run_stats_' || g, w.id, w.definition, s, 'manual', '{}', md5(g::text),
+              '2025-06-01T10:00:00Z', '2025-06-01T10:00:00Z', '2025-06-01T10:00:01Z'
+       FROM workflows w,
+            (VALUES (1, 'succeeded'), (2, 'succeeded'), (3, 'succeeded'), (4, 'failed')) v(g, s)
+       WHERE w.id = 'wf_runaway'`,
+    );
+    const s = Stats.parse(
+      JSON.parse((await get('?from=2025-06-01T00:00:00Z&to=2025-06-02T00:00:00Z')).body),
+    );
+    expect(s.runs.total).toBe(4);
+    expect(s.success_rate).toBe(0.75);
+    expect(s.duration_ms).toEqual({ p50: 1000, p95: 1000 });
+  });
+
   it.each([
     ['from not before to', '?from=2026-11-02T00:00:00Z&to=2026-11-02T00:00:00Z'],
     ['a window over 31 days', '?from=2026-01-01T00:00:00Z&to=2026-02-02T00:00:00Z'],
+    ['31 days and a microsecond', '?from=2026-01-01T00:00:00Z&to=2026-02-01T00:00:00.000001Z'],
+    ['to before from by a microsecond', '?from=2026-11-01T00:00:00.000002Z&to=2026-11-01T00:00:00.000001Z'],
     ['a time without a zone', '?from=2026-11-01T00:00:00'],
     ['an unknown bucket', '?bucket=week'],
     ['an unknown parameter', '?status=failed'],

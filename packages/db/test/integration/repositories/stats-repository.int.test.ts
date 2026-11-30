@@ -32,6 +32,9 @@ beforeAll(async () => {
   );
   uow = createUnitOfWork(createDb(pool), (ex) => createRepositories(ex, DEFAULT_SCOPE));
   wf = await insertWorkflow(db.pool);
+  await db.pool.query(
+    `INSERT INTO workspaces (id, org_id, name) VALUES ('ws_other', 'org_default', 'Other')`,
+  );
 });
 afterAll(async () => {
   await pool.end();
@@ -57,8 +60,16 @@ async function run(
   return id;
 }
 
-const stats = (from: string, to: string, bucket: 'hour' | 'day' = 'hour') =>
-  uow.transaction(async (r) => ({ ok: true, s: await r.stats.runStats({ from, to, bucket }) }));
+const stats = (
+  from: string,
+  to: string,
+  bucket: 'hour' | 'day' = 'hour',
+  on: UnitOfWork<Repositories> = uow,
+) => on.transaction(async (r) => ({ ok: true, s: await r.stats.runStats({ from, to, bucket }) }));
+
+function uowOn(p: pg.Pool, workspaceId: string): UnitOfWork<Repositories> {
+  return createUnitOfWork(createDb(p), (ex) => createRepositories(ex, { workspaceId }));
+}
 
 describe('stats repository', () => {
   it('REQ-226: counts by status and trigger, duration percentiles, tokens and an hourly series for the window', async () => {
@@ -112,6 +123,70 @@ describe('stats repository', () => {
         return { ok: true };
       }),
     ).rejects.toThrow(/read-only/);
+  });
+
+  it('REQ-226: runs and pending approvals are counted only in the asking workspace', async () => {
+    const runId = await run('2026-11-12T10:00:00Z', 'waiting_approval');
+    await db.pool.query(
+      `INSERT INTO steps (run_id, step_seq, node_id, node_type, status)
+       VALUES ($1, 1, 'gate', 'approval', 'waiting')`,
+      [runId],
+    );
+    await db.pool.query(
+      `INSERT INTO approvals (id, run_id, node_id, step_seq, message)
+       VALUES ('apr_stats_1', $1, 'gate', 1, 'm')`,
+      [runId],
+    );
+    const window = ['2026-11-12T00:00:00Z', '2026-11-13T00:00:00Z'] as const;
+    const home = (await stats(...window)).s;
+    expect(home.total).toBe(1);
+    expect(home.byStatus.waiting_approval).toBe(1);
+    expect(home.approvalsPending).toBe(1);
+    const other = (await stats(...window, 'hour', uowOn(pool, 'ws_other'))).s;
+    expect(other).toMatchObject({ total: 0, approvalsPending: 0, series: [] });
+  });
+
+  it('REQ-226: buckets start on the UTC hour whatever the session time zone', async () => {
+    await run('2026-11-14T10:20:00Z', 'succeeded', { ms: 5 });
+    const zoned = createPool(
+      {
+        connectionString: `${db.url}${db.url.includes('?') ? '&' : '?'}options=-c%20TimeZone%3DAsia%2FKolkata`,
+        max: 1,
+        applicationName: 'relay-api',
+        statementTimeoutMs: 5_000,
+        idleInTransactionTimeoutMs: 15_000,
+      },
+      { onIdleClientError: () => undefined },
+    );
+    try {
+      const tz = await zoned.query<{ tz: string }>('SELECT current_setting($1) AS tz', ['TimeZone']);
+      expect(tz.rows[0]?.tz).toBe('Asia/Kolkata');
+      const { s } = await stats(
+        '2026-11-14T00:00:00Z',
+        '2026-11-15T00:00:00Z',
+        'hour',
+        uowOn(zoned, 'ws_default'),
+      );
+      expect(s.series.map((b) => b.start.toISOString())).toEqual(['2026-11-14T10:00:00.000Z']);
+      const daily = await stats(
+        '2026-11-14T00:00:00Z',
+        '2026-11-15T00:00:00Z',
+        'day',
+        uowOn(zoned, 'ws_default'),
+      );
+      expect(daily.s.series.map((b) => b.start.toISOString())).toEqual([
+        '2026-11-14T00:00:00.000Z',
+      ]);
+    } finally {
+      await zoned.end();
+    }
+  });
+
+  it('REQ-226: bounds keep their microseconds', async () => {
+    await run('2026-11-16T10:00:00.000500Z', 'succeeded', { ms: 1 });
+    expect((await stats('2026-11-16T10:00:00.0004Z', '2026-11-16T11:00:00Z')).s.total).toBe(1);
+    expect((await stats('2026-11-16T10:00:00.000600Z', '2026-11-16T11:00:00Z')).s.total).toBe(0);
+    expect((await stats('2026-11-16T09:00:00Z', '2026-11-16T10:00:00.0005Z')).s.total).toBe(0);
   });
 
   it('REQ-226: a malformed bound is invalid_argument before any SQL', async () => {
