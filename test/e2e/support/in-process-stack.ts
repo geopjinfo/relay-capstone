@@ -64,6 +64,8 @@ export async function startStack(opts: {
   readonly mockWorldUrl: string;
   /** The built console to serve under /console/, as main.ts does; left out, there is none. */
   readonly consoleDir?: string;
+  /** More worker env, such as RELAY_PROFILE=production for the SSRF guard (REQ-268). */
+  readonly workerEnv?: Readonly<Record<string, string>>;
 }): Promise<InProcessStack> {
   const config = loadApiConfig({
     NODE_ENV: 'test',
@@ -120,6 +122,7 @@ export async function startStack(opts: {
       MOCK_WORLD_URL: opts.mockWorldUrl,
       AI_MODEL: 'alpha-small',
       AI_API_KEY: 'mock-key',
+      ...opts.workerEnv,
     });
     const worker = composeWorker(workerConfig);
     cleanups.unshift(

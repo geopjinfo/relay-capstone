@@ -108,9 +108,9 @@ Each row is one threat. **Built** cites the control and its test or decision; **
 | S | An upstream claims a send succeeded when it didn't | The step's key `{run_id}:{step_seq}` is sent on every side effect, so a retry after an unknown outcome is absorbed by the receiver (REQ-051, D-087) | Built |
 | T | A response body tries to steer the run | Zod on the fields read, the upstream response cap (`response_too_large`), no redirects followed. Upstream data never becomes a URL, target or approval | Built |
 | R | Disputed whether a call was made | `steps.attempts` records each send, its status and whether the receiver replayed it; `relay_idempotent_replays_total` counts replays (REQ-209) | Built |
-| I | A definition sends data to an attacker's host | Authors are trusted while there is one token | Accepted. SSRF guard with DNS pinning and private-range blocks planned (REQ-268, G2) |
+| I | A definition sends data to an attacker's host | Under `production`, the SSRF guard keeps calls off internal addresses (REQ-268, D-315); a public host is still reachable, since calling public APIs is what the node is for | Built for internal hosts; a public host stays the author's choice |
 | D | A slow upstream ties up the worker | Timeout on every call, capped attempts with backoff, retries counted (SAD 9b) | Built |
-| E | `http_request` reaches cloud metadata or internal services | Same as I above | Accepted until REQ-268 |
+| E | `http_request` reaches cloud metadata or internal services | Under `production`, the SSRF guard resolves the host once, refuses private, loopback, link-local and reserved addresses unless the exact `host:port` is allowlisted, and connects only to the checked address (REQ-268, D-315). Under `graded` authors are trusted | Built (production); accepted under `graded` |
 
 ### B6 Model
 
@@ -148,7 +148,7 @@ Each case is a story an attacker would try end to end, with the test or drill th
 | AC8 | A definition with `seconds: 1e20` to wedge the worker in a reclaim loop | Publish rejects anything above 30 days; the executor fails such a step instead of parking it | REQ-209b, D-274 |
 | AC9 | Fetch `/metrics` from outside to map the system | Not reachable: the listener isn't published | D-121, REQ-061 test |
 | AC10 | Paste a secret into the NL compiler's description | The referee refuses a draft that copies a credential; the server picks the id, name and secret | REQ-105 |
-| AC11 | Point `http_request` at `http://169.254.169.254/` | **Succeeds today.** Authors are trusted while one token exists | Accepted; REQ-268 (G2) turns this into a refusal with a test |
+| AC11 | Point `http_request` at `http://169.254.169.254/` | Under `production`, the step fails `destination_blocked` with nothing sent. Under `graded` it still succeeds: authors are trusted while one token exists | REQ-268, `test/e2e/ssrf-guard.e2e.test.ts` |
 | AC12 | Flood `/hooks/{id}` with valid-shaped bodies | **Fills the queue today.** Each run is bounded, the count is not | Accepted; REQ-260 (G5) |
 
 ## 6. Residual risk and what closes it
@@ -156,7 +156,7 @@ Each case is a story an attacker would try end to end, with the test or drill th
 | Risk | Why it is open now | Closed by |
 |---|---|---|
 | One shared token for every persona | The v1 contract allows it and there is one tenant | G1: REQ-210 to REQ-216 (workspaces, login, API keys, roles, approver identity, audit events, security event logging) |
-| No SSRF guard | Authors are trusted | G2: REQ-268 |
+| No SSRF guard under `graded` | The graded stack keeps v1 behaviour, and authors are trusted | Built for `production` (REQ-268); `graded` stays as it is by design |
 | No rate limit | Not needed for a local demo | G5: REQ-260 |
 | One database role | Simpler migrations in v1 | Roles built (REQ-218); the graded stack still uses the owner. G5: REQ-597 for Prism-lite |
 | Personal data to the model and at rest | Demo data only | REQ-571 (input redaction), REQ-267 (retention) |
