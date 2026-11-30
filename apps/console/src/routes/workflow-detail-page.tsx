@@ -4,7 +4,7 @@ import { hrefFor } from '../app/router.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { JsonView } from '../components/json-view.js';
 import { Loading } from '../components/loading.js';
-import { StatusBadge } from '../components/status-badge.js';
+import { StatusChip } from '../components/status-chip.js';
 import { useWorkflow } from '../hooks/use-workflows.js';
 
 // Every edge the node carries, whatever its type, so a draft's misplaced edge still shows.
@@ -29,7 +29,7 @@ function Detail(props: { workflow: Workflow }): JSX.Element {
         <dd>{workflow.id}</dd>
         <dt>Status</dt>
         <dd>
-          <StatusBadge status={workflow.status} />
+          <StatusChip status={workflow.status} />
         </dd>
         <dt>Trigger</dt>
         <dd>{definition.trigger.type}</dd>
