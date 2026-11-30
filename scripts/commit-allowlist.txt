@@ -59,6 +59,7 @@ docs/architecture/threat-model.md
 docs/CODING_STANDARDS.md
 docs/PLAYBOOK.md
 docs/RUNBOOK.md
+docs/integrations.md
 docs/DEMO.md
 docs/traceability.md
 docs/verification-report.md

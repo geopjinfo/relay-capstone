@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-29 -->
+<!-- doc: vetted 2026-11-30 -->
 <p align="center">
   <img alt="Relay: durable AI workflows that survive kill -9" src="docs/assets/banner.svg" width="100%">
 </p>
@@ -141,6 +141,7 @@ pnpm relay validate my-workflow.json        # publish's checks, nothing stored
 pnpm relay publish wf_order_fulfillment
 pnpm relay trigger wf_order_fulfillment --input '{"order_id":"ord_1"}' --tail
 pnpm relay tail run_01J...                  # follow a run until it ends
+pnpm relay discover wf_chat_intake          # when to use a workflow, its input and examples
 ```
 
 Exit codes: 0 success, 1 refused or the run didn't succeed, 2 usage, 3 `tail` timed out. Versioning: the pack routes stay unprefixed and frozen, and v2 only adds routes and optional fields ([D-320](DECISIONS.md)).
