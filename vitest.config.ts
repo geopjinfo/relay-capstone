@@ -107,6 +107,9 @@ export default defineConfig(({ mode }) => ({
   },
   test: {
     passWithNoTests: true,
+    // Half the cores by default, so a run leaves room for Postgres and a parallel lane on a
+    // small machine (D-298); RELAY_TEST_MAX_WORKERS overrides it, as a count or a percentage.
+    maxWorkers: process.env['RELAY_TEST_MAX_WORKERS'] ?? '50%',
     // `pnpm test:coverage` fails under these floors (D-264). All product src counts, so a
     // file no test loads drags the total down. Floors sit about 1.5 points under the measured
     // numbers so random property-test seeds can't flip the gate.
