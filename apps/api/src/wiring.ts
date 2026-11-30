@@ -133,7 +133,7 @@ function gradedDefaults(): FlagsResponse {
 /** What main.ts gets: the app's dependencies, plus the scheduler it starts after listen. */
 export type WiredApi = ApiDeps & {
   /** Present with RELAY_SCHEDULES on (REQ-233). */
-  readonly scheduler?: Pick<ScheduleService, 'fireNext'>;
+  readonly scheduler?: Pick<ScheduleService, 'fireNext' | 'reconcile'>;
 };
 
 export function wireApi(w: Wiring): WiredApi {

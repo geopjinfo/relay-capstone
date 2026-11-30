@@ -28,6 +28,15 @@ export interface DueSchedule extends ScheduleRow {
   readonly now: Date;
 }
 
+/** A published workflow's serving schedule trigger, its fields as the definition has them. */
+export interface ServingSchedule {
+  readonly workflowId: string;
+  readonly cron: string;
+  readonly timezone: string | null;
+  readonly overlap: string | null;
+  readonly catchUp: string | null;
+}
+
 /** The scheduled run before this occurrence, read without a lock (REQ-233 overlap). */
 export interface PreviousScheduledRun {
   readonly runId: string;
@@ -42,12 +51,29 @@ export interface ScheduleRepository {
   /**
    * Publish keeps the row in step with the serving version: inserts it, or updates the spec. The
    * caller passes `nextFireAt` computed from the new spec; it replaces the stored one only when
-   * the cron or zone changed or the row is new, so republishing the same schedule doesn't move
-   * an occurrence that is already due.
+   * the cron or zone changed, the row is new, or `restart` is set, so republishing the same
+   * schedule doesn't move an occurrence that is already due, while a workflow coming back from
+   * draft doesn't catch up occurrences from while it was a draft.
    */
-  upsert(workflowId: string, spec: ScheduleSpec, nextFireAt: Date | null): Promise<void>;
+  upsert(
+    workflowId: string,
+    spec: ScheduleSpec,
+    nextFireAt: Date | null,
+    /** Start again from `nextFireAt` whatever is stored: the workflow was not published before. */
+    restart: boolean,
+  ): Promise<void>;
   /** Publish of a definition whose trigger isn't `schedule` removes the row. */
   remove(workflowId: string): Promise<void>;
+  /** Every workflow with a schedule row, for the startup reconcile. */
+  listWorkflowIds(): Promise<readonly string[]>;
+  /**
+   * The schedule triggers the published workflows serve now, read from their frozen versions:
+   * what the rows should say. The startup reconcile compares the two, so a workflow published
+   * before the table existed, or while RELAY_SCHEDULES was off, gets its row (REQ-233).
+   */
+  servingSchedules(): Promise<readonly ServingSchedule[]>;
+  /** A refused-for-now or failed fire: leave the row alone until `seconds` from now. */
+  deferRetry(workflowId: string, seconds: number): Promise<void>;
   /**
    * The earliest due, unpaused schedule of a published workflow, locked with SKIP LOCKED so
    * every replica can poll at once with no leader. Null when nothing is due.
@@ -55,7 +81,10 @@ export interface ScheduleRepository {
   claimDue(): Promise<DueSchedule | null>;
   /** After a claim, in its transaction: the next occurrence, and the fire time when it fired. */
   advance(workflowId: string, nextFireAt: Date | null, firedAt: Date | null): Promise<void>;
-  /** Pause keeps the row; resume sets the next occurrence from now. False when there's no row. */
+  /**
+   * Pause keeps the row; resume sets the next occurrence from now. True only when it changed the
+   * row: false for no row, a pause of a paused one, or a resume of a running one.
+   */
   setPaused(workflowId: string, paused: boolean, nextFireAt?: Date | null): Promise<boolean>;
   /** The latest scheduled run of this workflow, a plain read: it never locks the run. */
   previousRun(workflowId: string): Promise<PreviousScheduledRun | null>;
@@ -116,7 +145,7 @@ export function createScheduleRepository(
         .executeTakeFirst();
       return row === undefined ? null : toRow(row);
     },
-    async upsert(workflowId, spec, nextFireAt) {
+    async upsert(workflowId, spec, nextFireAt, restart) {
       await db
         .insertInto('schedules')
         .values({
@@ -135,9 +164,12 @@ export function createScheduleRepository(
             overlap: (eb) => eb.ref('excluded.overlap'),
             catch_up: (eb) => eb.ref('excluded.catch_up'),
             next_fire_at: sql<Date | null>`CASE
-              WHEN schedules.cron IS DISTINCT FROM excluded.cron
+              WHEN ${restart}::boolean
+                OR schedules.cron IS DISTINCT FROM excluded.cron
                 OR schedules.timezone IS DISTINCT FROM excluded.timezone
               THEN excluded.next_fire_at ELSE schedules.next_fire_at END`,
+            retry_after: sql<Date | null>`CASE WHEN ${restart}::boolean THEN NULL
+              ELSE schedules.retry_after END`,
             updated_at: sql<Date>`now()`,
           }),
         )
@@ -146,6 +178,59 @@ export function createScheduleRepository(
     async remove(workflowId) {
       await db
         .deleteFrom('schedules')
+        .where('workspace_id', '=', ws)
+        .where('workflow_id', '=', workflowId)
+        .execute();
+    },
+    async listWorkflowIds() {
+      const rows = await db
+        .selectFrom('schedules')
+        .select('workflow_id')
+        .where('workspace_id', '=', ws)
+        .execute();
+      return rows.map((r) => r.workflow_id);
+    },
+    async servingSchedules() {
+      const res = await sql<{
+        workflow_id: string;
+        cron: string | null;
+        timezone: string | null;
+        overlap: string | null;
+        catch_up: string | null;
+      }>`
+        SELECT w.id AS workflow_id,
+               v.definition #>> '{trigger,cron}' AS cron,
+               v.definition #>> '{trigger,timezone}' AS timezone,
+               v.definition #>> '{trigger,overlap}' AS overlap,
+               v.definition #>> '{trigger,catch_up}' AS catch_up
+          FROM workflows w
+          JOIN workflow_versions v
+            ON v.workspace_id = w.workspace_id AND v.workflow_id = w.id
+           AND v.version = w.published_version
+         WHERE w.workspace_id = ${ws}
+           AND w.status = 'published'
+           AND v.definition #>> '{trigger,type}' = 'schedule'`.execute(db);
+      return res.rows.flatMap((r) =>
+        r.cron === null
+          ? []
+          : [
+              {
+                workflowId: r.workflow_id,
+                cron: r.cron,
+                timezone: r.timezone,
+                overlap: r.overlap,
+                catchUp: r.catch_up,
+              },
+            ],
+      );
+    },
+    async deferRetry(workflowId, seconds) {
+      await db
+        .updateTable('schedules')
+        .set({
+          retry_after: sql<Date>`now() + make_interval(secs => ${seconds})`,
+          updated_at: sql<Date>`now()`,
+        })
         .where('workspace_id', '=', ws)
         .where('workflow_id', '=', workflowId)
         .execute();
@@ -166,11 +251,17 @@ export function createScheduleRepository(
                s.paused_at, s.last_fired_at, now() AS now
           FROM schedules s
           JOIN workflows w ON w.id = s.workflow_id AND w.workspace_id = s.workspace_id
+          -- Only while the serving version still is a schedule: a row left from before a
+          -- publish with RELAY_SCHEDULES off is never fired (the startup reconcile removes it).
+          JOIN workflow_versions v
+            ON v.workspace_id = w.workspace_id AND v.workflow_id = w.id
+           AND v.version = w.published_version
          WHERE s.workspace_id = ${ws}
            AND s.paused_at IS NULL
            AND s.next_fire_at <= now()
+           AND (s.retry_after IS NULL OR s.retry_after <= now())
            AND w.status = 'published'
-           AND w.published_version IS NOT NULL
+           AND v.definition #>> '{trigger,type}' = 'schedule'
          ORDER BY s.next_fire_at
          LIMIT 1
            FOR UPDATE OF s SKIP LOCKED`.execute(db);
@@ -183,6 +274,7 @@ export function createScheduleRepository(
         .updateTable('schedules')
         .set({
           next_fire_at: nextFireAt,
+          retry_after: null,
           ...(firedAt === null ? {} : { last_fired_at: firedAt }),
           updated_at: sql<Date>`now()`,
         })
@@ -200,6 +292,7 @@ export function createScheduleRepository(
         })
         .where('workspace_id', '=', ws)
         .where('workflow_id', '=', workflowId)
+        .where('paused_at', paused ? 'is' : 'is not', null)
         .executeTakeFirst();
       return res.numUpdatedRows > 0n;
     },

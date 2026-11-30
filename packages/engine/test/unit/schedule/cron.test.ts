@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { checkCron, isTimeZone, nextFireAfter } from '../../../src/schedule/cron.js';
+import {
+  canonicalTimeZone,
+  checkCron,
+  isTimeZone,
+  nextFireAfter,
+} from '../../../src/schedule/cron.js';
 
 const NY = 'America/New_York';
 const at = (iso: string): Date => new Date(iso);
@@ -90,5 +95,8 @@ describe('schedule cron (REQ-233, D-325)', () => {
   it('REQ-233: isTimeZone knows IANA zones and UTC, and nothing else', () => {
     expect([NY, 'UTC', 'Europe/Berlin', 'Asia/Kolkata'].every(isTimeZone)).toBe(true);
     expect(['', 'EST5EDT ', 'Nowhere/City', 'not a zone'].some(isTimeZone)).toBe(false);
+    // A zone in any case is stored under its canonical IANA name.
+    expect(canonicalTimeZone('america/new_york')).toBe(NY);
+    expect(canonicalTimeZone('Europe/Berlin')).toBe('Europe/Berlin');
   });
 });

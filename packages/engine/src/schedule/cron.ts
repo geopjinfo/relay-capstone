@@ -26,6 +26,11 @@ export function isTimeZone(zone: string): boolean {
   }
 }
 
+/** The zone's canonical IANA name as this runtime resolves it (`america/new_york` to `America/New_York`). */
+export function canonicalTimeZone(zone: string): string {
+  return new Intl.DateTimeFormat('en-US', { timeZone: zone }).resolvedOptions().timeZone;
+}
+
 function compile(cron: string, timeZone: string): Cron {
   return new Cron(cron.trim(), { timezone: timeZone, paused: true, mode: '5-part' });
 }

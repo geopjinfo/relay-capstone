@@ -161,6 +161,8 @@ export function createWorkflowService(deps: {
     repos: Repositories,
     id: string,
     definition: WorkflowDefinition,
+    /** The workflow was a draft until this publish: draft-time occurrences never fire. */
+    restart: boolean,
   ): Promise<void> => {
     const t = definition.trigger;
     if (t.type !== 'schedule' || t.cron === undefined) {
@@ -169,7 +171,7 @@ export function createWorkflowService(deps: {
     }
     const spec = scheduleSpec({ ...t, cron: t.cron });
     const now = await repos.schedules.now();
-    await repos.schedules.upsert(id, spec, nextFireAfter(spec.cron, spec.timezone, now));
+    await repos.schedules.upsert(id, spec, nextFireAfter(spec.cron, spec.timezone, now), restart);
   };
 
   /**
@@ -198,7 +200,9 @@ export function createWorkflowService(deps: {
     if (res.kind === 'changed') {
       return fail('workflow_changed', `Workflow ${id} changed while publishing; publish again`);
     }
-    if (options.schedules) await syncSchedule(repos, id, wf.definition);
+    if (options.schedules) {
+      await syncSchedule(repos, id, wf.definition, wf.status !== 'published');
+    }
     // Last, after the workflow's row lock; the summary names versions, never the definition.
     await recordAudit(repos.audit, source, {
       ...target(res.workflow),

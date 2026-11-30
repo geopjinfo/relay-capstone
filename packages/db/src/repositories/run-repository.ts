@@ -365,12 +365,15 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
             .where('status', '=', 'published')
             .where('published_version', '=', run.workflowVersion),
         )
-        // A second run for one schedule occurrence inserts nothing (REQ-233).
-        .onConflict((oc) =>
-          oc
-            .columns(['workspace_id', 'workflow_id', 'scheduled_for'])
-            .where('scheduled_for', 'is not', null)
-            .doNothing(),
+        // A second run for one schedule occurrence inserts nothing (REQ-233). Only a scheduled
+        // insert names the arbiter, so manual and webhook runs never depend on that index.
+        .$if(run.scheduledFor !== undefined, (qb) =>
+          qb.onConflict((oc) =>
+            oc
+              .columns(['workspace_id', 'workflow_id', 'scheduled_for'])
+              .where('scheduled_for', 'is not', null)
+              .doNothing(),
+          ),
         )
         .returning(COLUMNS)
         .executeTakeFirst();

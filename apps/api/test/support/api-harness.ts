@@ -43,7 +43,7 @@ export interface ApiHarness {
   /** Publishes the pack's four seeds, as the migrate step does (D-026). */
   seed(): Promise<void>;
   /** The scheduler main.ts would start, with RELAY_SCHEDULES on (REQ-233); tests fire it by hand. */
-  readonly scheduler?: Pick<ScheduleService, 'fireNext'>;
+  readonly scheduler?: Pick<ScheduleService, 'fireNext' | 'reconcile'>;
   close(): Promise<void>;
 }
 

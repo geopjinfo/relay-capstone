@@ -106,12 +106,12 @@ async function fireAll(): Promise<string[]> {
 
 describe('schedules (REQ-233)', () => {
   it('REQ-233: publishing a schedule trigger stores it with the next occurrence; GET reads it', async () => {
-    await publish('wf_s_pub', { timezone: 'Europe/Berlin' });
+    await publish('wf_s_pub', { timezone: 'europe/berlin' });
     const s = await scheduleOf('wf_s_pub');
     expect(s).toMatchObject({
       workflow_id: 'wf_s_pub',
       cron: '*/5 * * * *',
-      timezone: 'Europe/Berlin',
+      timezone: 'Europe/Berlin', // stored under its canonical name
       overlap: 'skip',
       catch_up: 'once',
       paused: false,
@@ -257,14 +257,45 @@ describe('schedules (REQ-233)', () => {
     expect(
       (await send(prod, 'PUT', '/workflows/wf_s_draft', def('wf_s_draft', {}))).statusCode,
     ).toBe(200);
-    await dueAgo('wf_s_draft', 0);
+    await dueAgo('wf_s_draft', 600);
     expect(await fireAll()).toEqual([]);
+    // Back to published: it starts from now, and nothing from the draft period is caught up.
+    expect((await send(prod, 'POST', '/workflows/wf_s_draft/publish')).statusCode).toBe(200);
+    const back = await scheduleOf('wf_s_draft');
+    expect(new Date(back.next_fire_at ?? 0).getTime()).toBeGreaterThan(Date.now() - 1_000);
+    expect(await fireAll()).toEqual([]);
+    expect(await runsOf('wf_s_draft')).toHaveLength(0);
     const manual = { ...def('wf_s_draft', {}), trigger: { type: 'manual' } };
     expect((await send(prod, 'PUT', '/workflows/wf_s_draft', manual)).statusCode).toBe(200);
     expect((await send(prod, 'POST', '/workflows/wf_s_draft/publish')).statusCode).toBe(200);
     const res = await get(prod, '/workflows/wf_s_draft/schedule');
     expect(res.statusCode).toBe(404);
     expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('not_found');
+  });
+
+  it('REQ-233: at start the scheduler reconciles: a published schedule without a row gets one, a stale row goes and never fires', async () => {
+    const scheduler = prod.scheduler;
+    if (scheduler === undefined) throw new Error('the production harness has no scheduler');
+    // Published before 0021, or while RELAY_SCHEDULES was off: no row.
+    await publish('wf_s_old');
+    await sql`DELETE FROM schedules WHERE workflow_id = 'wf_s_old'`.execute(prod.db);
+    // A row left behind by a publish of a webhook trigger while the flag was off.
+    const hook = {
+      ...def('wf_s_stale', {}),
+      trigger: { type: 'webhook', secret: 'whsec_stale_1' },
+    };
+    expect((await send(prod, 'POST', '/workflows', hook)).statusCode).toBe(201);
+    expect((await send(prod, 'POST', '/workflows/wf_s_stale/publish')).statusCode).toBe(200);
+    await sql`INSERT INTO schedules (workspace_id, workflow_id, cron, next_fire_at)
+      SELECT workspace_id, id, '* * * * *', now() - interval '5 minutes'
+        FROM workflows WHERE id = 'wf_s_stale'`.execute(prod.db);
+    expect(await fireAll()).toEqual([]); // the claim checks the serving trigger
+    expect(await scheduler.reconcile(log)).toMatchObject({ added: 1 });
+    expect((await scheduleOf('wf_s_old')).paused).toBe(false);
+    expect((await get(prod, '/workflows/wf_s_stale/schedule')).statusCode).toBe(404);
+    expect(await runsOf('wf_s_stale')).toHaveLength(0);
+    // A second pass changes nothing.
+    expect(await scheduler.reconcile(log)).toEqual({ added: 0, removed: 0 });
   });
 
   it('REQ-233: publish refuses a bad cron, zone or policy with the error at its path', async () => {

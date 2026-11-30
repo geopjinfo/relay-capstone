@@ -18,6 +18,9 @@ CREATE TABLE schedules (
   next_fire_at   timestamptz,
   paused_at      timestamptz,
   last_fired_at  timestamptz,
+  -- Set when a fire was refused for now or threw: the row is not claimed again before this, so
+  -- one failing schedule can't hold every poll on the earliest due row. A fire clears it.
+  retry_after    timestamptz,
   created_at     timestamptz NOT NULL DEFAULT now(),
   updated_at     timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (workspace_id, workflow_id),
@@ -43,8 +46,11 @@ ALTER TABLE runs ADD COLUMN scheduled_for timestamptz;
 CREATE UNIQUE INDEX IF NOT EXISTS runs_schedule_occurrence_key
   ON runs (workspace_id, workflow_id, scheduled_for) WHERE scheduled_for IS NOT NULL;
 
--- trigger_type gains 'schedule'. NOT VALID adds the new check without scanning runs under the
--- ACCESS EXCLUSIVE lock; VALIDATE then scans under SHARE UPDATE EXCLUSIVE, which lets writes on.
+-- trigger_type gains 'schedule'. The migration runs in one transaction, so the ACCESS EXCLUSIVE
+-- lock the ADD COLUMN took is held to commit and both VALIDATEs scan runs under it: NOT VALID
+-- here only keeps each step explicit. That is fine at this size, as 0013's approvals check is;
+-- on a large runs table follow RUNBOOK "Indexes on a large table" first, and expect writes to
+-- runs to wait for the two scans.
 ALTER TABLE runs DROP CONSTRAINT runs_trigger_type_check;
 ALTER TABLE runs ADD CONSTRAINT runs_trigger_type_check
   CHECK (trigger_type IN ('manual', 'webhook', 'schedule')) NOT VALID;

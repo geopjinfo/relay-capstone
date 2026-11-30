@@ -63,7 +63,13 @@ export {
   requiredFeatures,
   type EngineFeature,
 } from './features/engine-features.js';
-export { checkCron, isTimeZone, nextFireAfter, type CronProblem } from './schedule/cron.js';
+export {
+  canonicalTimeZone,
+  checkCron,
+  isTimeZone,
+  nextFireAfter,
+  type CronProblem,
+} from './schedule/cron.js';
 export {
   renderTemplate,
   resolveParams,

@@ -74,6 +74,7 @@ export {
   type ScheduleRepository,
   type ScheduleRow,
   type ScheduleSpec,
+  type ServingSchedule,
 } from './repositories/schedule-repository.js';
 export {
   auditSealHash,

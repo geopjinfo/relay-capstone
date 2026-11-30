@@ -180,5 +180,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
 await app.listen({ host: config.http.host, port: config.http.port });
 // Schedules (REQ-233): every replica polls, with no leader; SKIP LOCKED keeps them apart.
 if (wired.scheduler !== undefined) {
+  // Rows for workflows published before 0021 or while the flag was off; stale rows go.
+  await wired.scheduler.reconcile(logger);
   running.scheduler = startScheduler(wired.scheduler, { pollMs: SCHEDULER_POLL_MS, log: logger });
 }

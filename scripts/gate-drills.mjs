@@ -220,7 +220,7 @@ await drill('two workers, 20 runs', async () => {
 // REQ-233: schedules exist only when the api reads RELAY_SCHEDULES as on (production profile);
 // graded forces it off, so this drill reports a skip there. When it runs, a minute cron is made
 // three minutes overdue, the api is killed -9 once the catch-up run lands, and after a restart
-// every occurrence is checked to have exactly one run, keyed by scheduled_for.
+// every occurrence is checked to have exactly one run, keyed by scheduled_for, with none lost.
 const schedulesOn = async () =>
   (await api('GET', '/ops/flags')).flags.some((f) => f.name === 'RELAY_SCHEDULES' && f.value);
 if (results.some((r) => r.startsWith('FAIL'))) results.push('skip  schedule occurrences');
@@ -260,6 +260,16 @@ else
             GROUP BY scheduled_for HAVING count(*) > 1) d`),
     );
     if (twice !== 0) throw new Error(`${twice} occurrence(s) ran more than once`);
+    // None lost either: from the first run after the catch-up on, the occurrences are
+    // consecutive minutes, the restart included (it takes well under a minute).
+    const gaps = Number(
+      sql(`SELECT count(*) FROM (
+             SELECT scheduled_for - lag(scheduled_for) OVER (ORDER BY scheduled_for) AS gap,
+                    row_number() OVER (ORDER BY scheduled_for) AS n
+               FROM runs WHERE workflow_id = '${id}') g
+            WHERE n > 2 AND gap <> interval '1 minute'`),
+    );
+    if (gaps !== 0) throw new Error(`${gaps} occurrence(s) missing after the catch-up run`);
     const ids = sql(`SELECT id FROM runs WHERE workflow_id = '${id}'`).split('\n');
     await waitSucceeded(ids, 60_000);
     // Turn it off, so later steps of the gate see no more of its runs.

@@ -329,6 +329,7 @@ export interface SchedulesTable {
   next_fire_at: ColumnType<Date | null, Date | string | null, Date | string | null>;
   paused_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
   last_fired_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  retry_after: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
   created_at: ColumnType<Date, Date | string | undefined, Date | string>;
   updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
 }

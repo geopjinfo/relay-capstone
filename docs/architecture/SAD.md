@@ -692,7 +692,7 @@ Index for the claim: `(run_at) WHERE state = 'ready'` and `(lease_expires_at) WH
 
 Not built in v1: `workflow_versions` (REQ-102, Good To Have; the snapshot gives the same guarantee for Must Have; v2 adds it, REQ-220) and `schedules` (schedule triggers are Good To Have; v2 adds them under `production`, REQ-233 and 9i). Storing full prompts and responses is a deliberate choice the pack asks us to document: we keep the resolved prompt and the raw model text in `attempts` for debugging. What that means for privacy, and how long it's kept, is in Data governance below.
 
-**`schedules` (v2, REQ-233).** One row per workflow with a schedule trigger: primary key (`workspace_id`, `workflow_id`), FK to the workflow `ON DELETE CASCADE`; `cron`, `timezone` (IANA, default `UTC`), `overlap` (`skip`, `allow`), `catch_up` (`once`, `none`), `next_fire_at` (null when the cron has no occurrence left), `paused_at`, `last_fired_at`. Index `(next_fire_at) WHERE paused_at IS NULL` for the claim. `runs.scheduled_for` is set exactly for `trigger_type = 'schedule'` (CHECK) and unique per workspace and workflow (partial unique index), which is the occurrence key of 9i. RLS as every tenant table; the api may select, insert, update and delete, the worker has no grant.
+**`schedules` (v2, REQ-233).** One row per workflow with a schedule trigger: primary key (`workspace_id`, `workflow_id`), FK to the workflow `ON DELETE CASCADE`; `cron`, `timezone` (IANA, default `UTC`), `overlap` (`skip`, `allow`), `catch_up` (`once`, `none`), `next_fire_at` (null when the cron has no occurrence left), `paused_at`, `last_fired_at`, `retry_after` (a failed fire's hold-back). Index `(next_fire_at) WHERE paused_at IS NULL` for the claim. `runs.scheduled_for` is set exactly for `trigger_type = 'schedule'` (CHECK) and unique per workspace and workflow (partial unique index), which is the occurrence key of 9i. RLS as every tenant table; the api may select, insert, update and delete, the worker has no grant.
 
 ### Tenancy (v2, REQ-210)
 
@@ -1124,7 +1124,8 @@ sequenceDiagram
 
 - **One run per occurrence.** `runs (workspace_id, workflow_id, scheduled_for)` is unique where `scheduled_for` is set, so a second fire of the same occurrence inserts nothing, counts as `duplicate` and still advances.
 - **Catch-up.** After downtime, `once` fires one run with the first missed `scheduled_for` and moves on to the first occurrence after now; `none` drops an occurrence more than 60 s late.
-- **Refusals.** `workflow_changed` and `secrets_unavailable` roll the transaction back, so the next poll tries the same occurrence; anything else (a missing secret, say) drops it with a warn log.
+- **Refusals and errors.** `workflow_changed` rolls the transaction back and holds that row back 15 s (`retry_after`); a fire that throws does the same for 60 s, so one broken schedule never stalls the others. Anything else (a missing secret, say) drops the occurrence with a warn log.
+- **Reconcile.** At scheduler start each replica gives every published schedule trigger its row and removes rows a workflow no longer serves; the claim also checks the serving version is still a schedule.
 - **Times.** The cron is wall-clock time in the schedule's IANA zone through croner; `now()` comes from the database, never a replica clock. Section 7 has the table; RUNBOOK, Schedules, has the operations.
 
 ## 10. Concurrency and durability
