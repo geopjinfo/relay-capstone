@@ -88,6 +88,30 @@ describe('validateDefinition', () => {
     }
   });
 
+  it('REQ-234: an enforced limit gets no limit_not_enforced, and a 0 budget says the AI step fails', () => {
+    const seeds = loadSeedWorkflows(readPackJson('seed_workflows.json'));
+    for (const seed of seeds) {
+      expect(
+        validateDefinition(seed, catalog, { enforcedLimits: ['max_ai_tokens'] }).warnings,
+        seed.id,
+      ).toEqual([
+        expect.objectContaining({ code: 'limit_not_enforced', path: 'limits.timeout_seconds' }),
+      ]);
+      expect(
+        validateDefinition(seed, catalog, { enforcedLimits: ['timeout_seconds', 'max_ai_tokens'] })
+          .warnings,
+        seed.id,
+      ).toEqual([]);
+    }
+    const triage = seeds.find((s) => s.id === 'wf_support_triage');
+    if (triage === undefined) throw new Error('wf_support_triage missing');
+    const zero = { ...triage, limits: { ...triage.limits, max_ai_tokens: 0 } };
+    const res = validateDefinition(zero, catalog, { enforcedLimits: ['max_ai_tokens'] });
+    expect(res.warnings.find((w) => w.code === 'ai_token_budget_zero')?.message).toMatch(
+      /fails before calling the model$/,
+    );
+  });
+
   it('REQ-003: accepts a backward jump, so wf_runaway publishes', () => {
     const runaway = loadSeedWorkflows(readPackJson('seed_workflows.json')).find(
       (s) => s.id === 'wf_runaway',
