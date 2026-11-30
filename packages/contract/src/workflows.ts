@@ -98,14 +98,24 @@ export const PublishWarning = z.strictObject({
   message: z.string(),
 });
 
+/** Advice for the author that publish never checks (REQ-573, D-382). */
+export const LintFinding = z.strictObject({
+  code: z.string().describe('templated_url_origin'),
+  path: z.string(),
+  node_id: z.string(),
+  message: z.string(),
+});
+
 /**
  * `POST /workflows/validate` (REQ-222): what publish would answer for this definition, without a
  * write. `errors` are publish's 422 details and `warnings` its 200 warnings, in the same order.
+ * `lint` is advice publish never runs (REQ-573), so it never changes `valid`.
  */
 export const ValidateResponse = z.strictObject({
   valid: z.boolean(),
   errors: z.array(ErrorDetail),
   warnings: z.array(PublishWarning),
+  lint: z.array(LintFinding),
 });
 export type ValidateResponse = z.infer<typeof ValidateResponse>;
 
