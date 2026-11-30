@@ -17,6 +17,9 @@
       "path": "./packages/nl-compiler"
     },
     {
+      "path": "./packages/sdk"
+    },
+    {
       "path": "./apps/api"
     },
     {
@@ -24,6 +27,9 @@
     },
     {
       "path": "./apps/prism-lite"
+    },
+    {
+      "path": "./apps/cli"
     },
     {
       "path": "./packages/engine/test"
@@ -41,6 +47,9 @@
       "path": "./packages/contract/test"
     },
     {
+      "path": "./packages/sdk/test"
+    },
+    {
       "path": "./apps/api/test"
     },
     {
@@ -48,6 +57,9 @@
     },
     {
       "path": "./apps/prism-lite/test"
+    },
+    {
+      "path": "./apps/cli/test"
     },
     {
       "path": "./apps/console"

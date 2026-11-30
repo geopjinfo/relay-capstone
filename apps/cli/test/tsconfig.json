@@ -1,0 +1,6 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": { "composite": true, "noEmit": true, "types": ["node"] },
+  "include": ["**/*.ts"],
+  "references": [{ "path": ".." }, { "path": "../../../packages/sdk" }]
+}
