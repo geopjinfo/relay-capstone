@@ -4,6 +4,7 @@ import { createApprovalRepository, type ApprovalRepository } from './approval-re
 import { createJobRepository, type JobRepository } from './job-repository.js';
 import { createRunRepository, type RunRepository } from './run-repository.js';
 import { createStepRepository, type StepRepository } from './step-repository.js';
+import { createTriggerKeyRepository, type TriggerKeyRepository } from './trigger-key-repository.js';
 import type { WorkspaceScope } from './tenancy.js';
 import { createWorkflowRepository, type WorkflowRepository } from './workflow-repository.js';
 
@@ -13,6 +14,8 @@ export interface Repositories {
   readonly jobs: JobRepository;
   readonly runs: RunRepository;
   readonly steps: StepRepository;
+  /** The api's trigger Idempotency-Keys (REQ-229); the worker never calls it. */
+  readonly triggerKeys: TriggerKeyRepository;
   readonly workflows: WorkflowRepository;
 }
 
@@ -29,6 +32,7 @@ export function createRepositories(
     jobs: createJobRepository(executor),
     runs: createRunRepository(executor, scope),
     steps: createStepRepository(executor),
+    triggerKeys: createTriggerKeyRepository(executor, scope),
     workflows: createWorkflowRepository(executor, scope),
   };
 }

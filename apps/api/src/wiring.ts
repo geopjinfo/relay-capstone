@@ -119,8 +119,11 @@ export function wireApi(w: Wiring): ApiDeps {
     timeoutMs: READY_PING_TIMEOUT_MS,
   });
   const workflows = createWorkflowService({ uow, catalog: w.catalog, pageKey: toWorkflowPageKey });
-  const triggers = createTriggerController(createTriggerService({ uow }));
   const flags = w.flags ?? gradedDefaults();
+  const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
+  const triggers = createTriggerController(createTriggerService({ uow }), {
+    idempotencyKeys,
+  });
   const ops = createOpsController(readiness, flags);
   const apiKeyEnv = w.apiKeyEnv ?? 'test';
   // Key management exists only with keys on, so the graded route set stays the v1 one.
@@ -243,7 +246,7 @@ export function wireApi(w: Wiring): ApiDeps {
         ),
       ),
       workflowRoutes(createWorkflowController(workflows)),
-      manualTriggerRoutes(triggers),
+      manualTriggerRoutes(triggers, { idempotencyKeys }),
       approvalRoutes(
         createApprovalController(
           createApprovalService({ uow, pageKey: toApprovalPageKey, ...metricsDep(w.metrics) }),

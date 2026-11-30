@@ -1323,6 +1323,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `RELAY_OIDC_TIMEOUT_MS` | int, 1000 to 60000, rounded up to whole seconds: each request to the provider | 10000 | no | api | default |
 | `RELAY_SSRF_GUARD` | boolean, a v2 (`forced_off`) flag: the worker's SSRF guard on outbound http calls (REQ-268, section 11) | `false` under `graded`, `true` under `production` | no | worker | unset |
 | `RELAY_SSRF_ALLOWLIST` | comma-separated `host:port` pairs (a DNS name, an IPv4 address or a bracketed IPv6 address; port 1 to 65535) the guard lets through as well as the mock world and the forwarder | empty | no | worker | unset |
+| `RELAY_TRIGGER_IDEMPOTENCY` | boolean, a v2 (`forced_off`) flag: the manual trigger honours `Idempotency-Key` (REQ-229, 13.1.3) | `false` under `graded`, `true` under `production` | no | api | unset |
 | `RELAY_SESSION_IDLE_MINUTES` | int, 5 to 1440, not above the absolute lifetime | 30 | no | api | default |
 | `RELAY_SESSION_ABSOLUTE_HOURS` | int, 1 to 720 | 12 | no | api | default |
 
@@ -1593,7 +1594,8 @@ Test (REQ-065), in `packages/db/test/integration/repositories/job-repository.int
 |---|---|---|
 | Outbound side effects | `Idempotency-Key: {run_id}:{step_seq}` (D-004), persisted with the `dispatching` row before the call, reused on retry and reclaim; the receiver replays (9c) | Decided |
 | AI calls | No receiver dedupes. Prism-lite never dedupes on the key (REQ-128), because the repair retry reuses `{run_id}:{step_seq}` with a different body | Decided |
-| Webhook and manual trigger | No inbound dedupe. The same POST twice creates two runs (REQ-005). A caller that retries after a lost 202 gets a second run, and each run's effects are still once each (section 10, failure table) | Decided |
+| Webhook, and manual trigger under `graded` or with no key | No inbound dedupe. The same POST twice creates two runs (REQ-005). A caller that retries after a lost 202 gets a second run, and each run's effects are still once each (section 10, failure table) | Decided |
+| Manual trigger with `Idempotency-Key` (v2, REQ-229) | Under `production` (`RELAY_TRIGGER_IDEMPOTENCY`), an opt-in key of 1 to 255 visible ASCII characters is claimed in `trigger_idempotency_keys` (per workspace and workflow) in the trigger's transaction, before the run row, with `INSERT ... ON CONFLICT DO UPDATE ... WHERE created_at <= now() - 24 h`. A concurrent duplicate waits on that row and then reads it. The same SHA-256 of the canonical body within 24 h answers 202 with the first `run_id` and `Idempotent-Replayed: true`; another body is 422 `idempotency_key_reused`. A refused trigger rolls the claim back. `/hooks` never reads the header, and `graded` ignores it ([D-317](../../DECISIONS.md)) | Built |
 | Approve and reject | Job row lock, then `UPDATE approvals ... WHERE status = 'pending'`. 0 rows is 409 `approval_already_decided`, or 404 for an unknown id (9d). A double click is one decision and one 409 | Decided |
 | Cancel | Terminal run: 409 `run_already_terminal`. Not leased: 200 and the run is terminal, so a second cancel is a 409. Leased: 202 and the flag is set (9h). A repeat cancel while the flag is set: 202 again, keeping the first `cancel_requested_at` (`coalesce`) | Built |
 | Resume and delay | The open step row is reused with its `step_seq` and key; `resume_at` is written once (9b, 9f) | Decided |

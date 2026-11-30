@@ -851,3 +851,12 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Under the production profile, the refund example reaches the mock world through the allowlist and runs to the end, while `http://169.254.169.254/` and the mock world by `127.0.0.1:9210` fail `destination_blocked`, with or without the forwarder.
 - Under `RELAY_PROFILE=graded` nothing changes: the worker uses undici's default dispatcher, as in v1.
 
+### REQ-229 Opt-in Idempotency-Key on the manual trigger (v2 Should, G2, GR)
+- Under `RELAY_PROFILE=production`, the v2 flag `RELAY_TRIGGER_IDEMPOTENCY` (on by default there, refused under `graded`) makes `POST /workflows/{id}/trigger` honour an optional `Idempotency-Key` header of 1 to 255 visible ASCII characters (no spaces, so a repeated header is refused). A malformed key is 400 `invalid_request` (D-317).
+- A key is scoped to its workspace and workflow. The same key with the same body (compared as a SHA-256 of canonical JSON, so key order doesn't matter) within 24 hours answers 202 with the first request's `run_id` and body and the header `Idempotent-Replayed: true`, and starts no run. The same key with a different body is 422 `idempotency_key_reused`.
+- Concurrent requests with one key start exactly one run: the key is claimed in the trigger's transaction before the run row, and a second claim waits for the first to commit or roll back.
+- A trigger that is refused (a draft workflow, say) leaves the key unclaimed, so a later request with it can start the run.
+- A key older than 24 hours starts a new run, which the key replays from then on.
+- Migration `0012_trigger_idempotency.sql` stores the key, the body's digest and the run; the run reference cascades, so purge deleting a run removes its key. The api may read, insert and update keys and delete none; the worker can't read them; row-level security holds the api to its workspace.
+- `POST /hooks/{id}` never reads the header (REQ-005), and under `graded` the manual trigger ignores it, so two requests are two runs, as in v1.
+
