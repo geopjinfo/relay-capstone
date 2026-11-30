@@ -987,6 +987,16 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Migration `0012_trigger_idempotency.sql` stores the key, the body's digest and the run; the run reference cascades, so purge deleting a run removes its key. The api may read, insert and update keys and delete none; the worker can't read them; row-level security holds the api to its workspace.
 - `POST /hooks/{id}` never reads the header (REQ-005), and under `graded` the manual trigger ignores it, so two requests are two runs, as in v1.
 
+### REQ-230 Re-run as a new run (v2 Must, G3)
+- Under `RELAY_PROFILE=production`, `POST /runs/{runId}/rerun` starts a finished run (`succeeded`, `failed` or `cancelled`) again as a new run with its own id, so every step key and every approval is new, and records the run it came from as `rerun_of`. The original never reopens: its status, steps and approvals are not touched. A run that is still queued, running or waiting is 409 `run_not_finished` (D-326).
+- The body must carry `"confirm": true`, or the request is 400 `invalid_request`, so nothing re-runs by accident; the console shows the impact preview (REQ-368) before it sends the confirmation.
+- `input` replaces the original input; without it the original input is reused. `version` is `original` (the default: the version the run executed, D-R) or `current` (the serving version). The answer is 202 with `run_id`, `status: queued`, `rerun_of` and the `workflow_version` the new run executes.
+- The checks of a manual trigger apply: the workflow must be published (409 `workflow_not_published`), secrets are pinned at their current versions, and the caller needs the trigger permission on the run's workflow. A re-run is a `manual` run started by the caller and audited as `rerun` with `rerun_of` and the version.
+- `GET /runs/{runId}` of a re-run carries `rerun_of`; other runs don't have the field.
+- Migration `0026_run_rerun.sql` adds `runs.rerun_of`, a reference to a run of the same workspace that is cleared when purge deletes the original, and a check that a run never names itself.
+- Side effects the original made may happen again under new keys. `duplication_check.py --since <seq>` scopes the check to ledger entries after a point, so a drill that re-runs on purpose checks only what came after.
+- Under `graded` the route doesn't exist.
+
 ### REQ-233 Schedules (v2 Must, G3, GR)
 - Under `RELAY_PROFILE=production`, the v2 flag `RELAY_SCHEDULES` (on by default there, refused under `graded`) makes a published `schedule` trigger fire. The trigger takes a five-field `cron` read as wall-clock time in `timezone` (an IANA zone, default `UTC`), `overlap` (`skip`, the default, or `allow`) and `catch_up` (`once`, the default, or `none`). Publish checks the cron compiles in the zone: a bad cron is 422 `invalid_cron` at `trigger.cron`, a bad zone the same code at `trigger.timezone`, a bad policy `invalid_enum_value` (D-325).
 - Day of month and day of week together match either one. A fixed time inside a spring-forward gap fires once at the first instant after the gap; one inside a fall-back repeat fires once, at its first occurrence. A wildcard or step cron follows real elapsed time through both changes.

@@ -265,6 +265,22 @@ describe('database roles', () => {
     await denied('relay_purge', 'SELECT 1 FROM workflows LIMIT 1');
   });
 
+  it('REQ-230: purge deletes a run that was re-run; the re-run stays and forgets it', async () => {
+    const wf = await insertWorkflow(db.pool);
+    const original = await insertQueuedRun(db.pool, { workflowId: wf });
+    const again = await insertQueuedRun(db.pool, { workflowId: wf });
+    await db.pool.query('UPDATE runs SET rerun_of = $2 WHERE id = $1', [again, original]);
+    // as() rolls back, so the check runs inside the purge's own transaction.
+    await as('relay_purge', async (c) => {
+      expect((await c.query('DELETE FROM runs WHERE id = $1', [original])).rowCount).toBe(1);
+      const left = await c.query<{ rerun_of: string | null }>(
+        'SELECT rerun_of FROM runs WHERE id = $1',
+        [again],
+      );
+      expect(left.rows).toEqual([{ rerun_of: null }]);
+    });
+  });
+
   it('REQ-229: purge deleting a run takes its trigger key with it; the worker never sees keys', async () => {
     const wf = await insertWorkflow(db.pool);
     const runId = await insertQueuedRun(db.pool, { workflowId: wf });
