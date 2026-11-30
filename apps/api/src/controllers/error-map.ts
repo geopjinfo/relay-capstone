@@ -36,6 +36,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   approval_already_decided: 409,
   run_already_terminal: 409,
   feature_disabled: 404,
+  rate_limited: 429,
   compile_failed: 422,
   compile_upstream_failed: 502,
   secrets_unavailable: 503,
@@ -83,6 +84,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Trigger: the Idempotency-Key was already used with a different body (production profile)',
   approval_already_decided: 'Approve or reject of an approval that is not pending',
   feature_disabled: 'An add-on route whose flag is off (NL_COMPILER_ENABLED)',
+  rate_limited:
+    'Too many attempts; retry after Retry-After seconds (local login lockout and rate limit, production profile)',
   compile_failed:
     'Compile: the model still broke a rule after the last repair; details lists the issues',
   compile_upstream_failed: 'Compile: the model call failed or timed out',

@@ -38,6 +38,7 @@ export const API_ERROR_CODES = [
   'approval_already_decided',
   'run_already_terminal',
   'feature_disabled',
+  'rate_limited',
   'compile_failed',
   'compile_upstream_failed',
   'secrets_unavailable',
