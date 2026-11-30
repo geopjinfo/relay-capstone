@@ -89,6 +89,7 @@ import { createSessionAuth } from './services/session-auth-service.js';
 import { createAccessService } from './services/access-service.js';
 import { createApprovalService } from './services/approval-service.js';
 import { createCancelService } from './services/cancel-service.js';
+import { createLimitsSweeper, type LimitsSweeper } from './services/limits-sweeper-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
 import { createRunService } from './services/run-service.js';
 import { createStatsService } from './services/stats-service.js';
@@ -178,28 +179,59 @@ function gradedDefaults(): FlagsResponse {
 }
 
 /**
- * Services, controllers and routes over one data source. main.ts and the in-process test
- * harness (D-018) both build the api through this, so tests run the production wiring.
+ * One workspace until a request can name its own (D1, D-282, D-291). Every api transaction also
+ * sets relay.workspace_id, which the RLS policies hold the api's database role to (REQ-219,
+ * D-287); the repositories filter by the same scope.
  */
+function apiHooks(logger: Logger) {
+  return {
+    workspaceId: DEFAULT_SCOPE.workspaceId,
+    onRollbackError: (err: unknown) => {
+      logger.warn({ err }, 'rollback failed');
+    },
+    onDeadlockRetry: (err: unknown) => {
+      logger.warn({ err }, 'deadlock, retrying the transaction once');
+    },
+  };
+}
+
+/**
+ * The limits sweeper (REQ-234, D-381), over the same scoped unit of work and cancel service as
+ * POST /runs/{id}/cancel. main.ts starts it only when `config.limits` is set.
+ */
+export function wireLimitsSweeper(w: {
+  readonly db: Kysely<Database>;
+  readonly logger: Logger;
+  readonly metrics?: Pick<ApiMetrics, 'runCancelled'>;
+  readonly limits: { readonly queueTtlSeconds: number; readonly sweepMs: number };
+}): LimitsSweeper {
+  const uow = createUnitOfWork(
+    w.db,
+    (ex) => createRepositories(ex, DEFAULT_SCOPE),
+    apiHooks(w.logger),
+  );
+  return createLimitsSweeper({
+    uow,
+    cancel: createCancelService({ uow, ...metricsDep(w.metrics) }),
+    queueTtlSeconds: w.limits.queueTtlSeconds,
+    everyMs: w.limits.sweepMs,
+    batch: 100,
+    log: w.logger,
+  });
+}
+
 /** What main.ts gets: the app's dependencies, plus the scheduler it starts after listen. */
 export type WiredApi = ApiDeps & {
   /** Present with RELAY_SCHEDULES on (REQ-233). */
   readonly scheduler?: Pick<ScheduleService, 'fireNext' | 'reconcile'>;
 };
 
+/**
+ * Services, controllers and routes over one data source. main.ts and the in-process test
+ * harness (D-018) both build the api through this, so tests run the production wiring.
+ */
 export function wireApi(w: Wiring): WiredApi {
-  // One workspace until a request can name its own (D1, D-282, D-291). Every api transaction also
-  // sets relay.workspace_id, which the RLS policies hold the api's database role to (REQ-219,
-  // D-287); the repositories filter by the same scope.
-  const hooks = {
-    workspaceId: DEFAULT_SCOPE.workspaceId,
-    onRollbackError: (err: unknown) => {
-      w.logger.warn({ err }, 'rollback failed');
-    },
-    onDeadlockRetry: (err: unknown) => {
-      w.logger.warn({ err }, 'deadlock, retrying the transaction once');
-    },
-  };
+  const hooks = apiHooks(w.logger);
   const uow = createUnitOfWork(w.db, (ex) => createRepositories(ex, DEFAULT_SCOPE), hooks);
   const readiness = createReadinessService({
     state: w.state,

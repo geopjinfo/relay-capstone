@@ -113,6 +113,27 @@ describe('api config', () => {
     }
   });
 
+  it('REQ-234: the limits sweeper is configured only with RELAY_ENFORCE_LIMITS, which graded refuses', () => {
+    expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).limits).toBeNull();
+    const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
+    expect(loadApiConfig(prod).limits).toBeNull();
+    const on = { ...prod, RELAY_ENFORCE_LIMITS: 'true' };
+    expect(loadApiConfig(on).limits).toEqual({ queueTtlSeconds: 86_400, sweepMs: 15_000 });
+    expect(
+      loadApiConfig({ ...on, RELAY_QUEUE_TTL_SECONDS: '0', RELAY_LIMITS_SWEEP_SECONDS: '5' })
+        .limits,
+    ).toEqual({ queueTtlSeconds: 0, sweepMs: 5_000 });
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_ENFORCE_LIMITS: 'true' }).variables,
+    ).toEqual(['RELAY_ENFORCE_LIMITS']);
+    expect(errorFor({ ...on, RELAY_LIMITS_SWEEP_SECONDS: '0' }).variables).toEqual([
+      'RELAY_LIMITS_SWEEP_SECONDS',
+    ]);
+    expect(errorFor({ ...on, RELAY_QUEUE_TTL_SECONDS: '-1' }).variables).toEqual([
+      'RELAY_QUEUE_TTL_SECONDS',
+    ]);
+  });
+
   it('REQ-260: rate limits exist only with RELAY_RATE_LIMITS, on by default under production', () => {
     expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).rateLimits).toBeNull();
     const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
