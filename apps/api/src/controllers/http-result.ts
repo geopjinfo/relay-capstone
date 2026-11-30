@@ -68,5 +68,13 @@ export function toErrorResult(failure: ServiceFailure): HttpResult<ErrorBody> {
     body: errorBody(failure),
     // database_busy is a lock wait that timed out; one second is enough for it to clear.
     ...(failure.code === 'database_busy' ? { headers: { 'retry-after': '1' } } : {}),
+    ...(failure.retryAfterSeconds === undefined
+      ? {}
+      : {
+          headers: {
+            'retry-after': String(failure.retryAfterSeconds),
+            'cache-control': 'no-store',
+          },
+        }),
   };
 }

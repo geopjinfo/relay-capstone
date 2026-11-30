@@ -57,12 +57,12 @@ Each row is one threat. **Built** cites the control and its test or decision; **
 | STRIDE | Threat | Control | Status |
 |---|---|---|---|
 | S | Forge a trigger without the secret | Missing header gives 401, a wrong one gives 403, with a constant-time compare (REQ-005, D-094) | Built |
-| S | Guess the secret by brute force | The secret is per workflow and caller-chosen in v1. Under production, each client address gets 300 hook requests a minute and each workflow 600, wrong secrets included (REQ-260, D-302) | Built, production profile only; graded has no attempt limit |
+| S | Guess the secret by brute force | The secret is per workflow and caller-chosen in v1. Under production, each client address (an IPv6 /64) gets 300 hook requests a minute, wrong secrets included (REQ-260, D-302) | Built, production profile only. Residual: guessing spread over many addresses is bounded per address only. Graded has no attempt limit |
 | T | Shape the body so a template rewrites a URL or path | Templates are path lookups with no evaluation and one pass (D-008, REQ-062). A templated value after the URL authority is percent-encoded as one segment, and `.` or `..` is refused (D-059) | Built |
 | T | Use the body to pick the notify target or skip the approval | Targets and the gate come from the definition, never from data. The gate is a database query (D-006), proved by the 17-case triage corpus (REQ-112 to REQ-115) | Built |
 | R | A caller denies having triggered a run | Every run stores its trigger type, input and a `trace_id` logged on every line. There is no caller identity beyond "held the secret" | Partial. Caller identity comes with API keys and `audit_events` (REQ-215, planned G1) |
 | I | Read another workflow's data through the webhook | The route returns only `{run_id, status}`; error bodies never echo inputs (SAD 11) | Built |
-| D | Flood the route to fill the queue | 1 MiB body limit and the step cap bound each run. Under production, per-address and per-workflow limits bound the runs one sender can start, refused before the body is parsed (REQ-260) | Production: built. Many addresses can still use up one workflow's limit; queue admission (REQ-261) planned. Graded: accepted |
+| D | Flood the route to fill the queue | 1 MiB body limit and the step cap bound each run. Under production, a per-address limit refuses a flood before the body is parsed, and a per-workflow limit, counting only requests with the right secret, bounds the runs a workflow can start (REQ-260) | Production: built; strangers can't use up a workflow's limit. Queue admission (REQ-261) planned. Graded: accepted |
 | E | Turn a trigger into an operator action | The webhook secret opens one route only; every other route needs the Bearer token | Built |
 
 ### B2 and B3 Operator and console
@@ -155,7 +155,7 @@ Each case is a story an attacker would try end to end, with the test or drill th
 | AC9 | Fetch `/metrics` from outside to map the system | Not reachable: the listener isn't published | D-121, REQ-061 test |
 | AC10 | Paste a secret into the NL compiler's description | The referee refuses a draft that copies a credential; the server picks the id, name and secret | REQ-105 |
 | AC11 | Point `http_request` at `http://169.254.169.254/` | Under `production`, the step fails `destination_blocked` with nothing sent. Under `graded` it still succeeds: authors are trusted while one token exists | REQ-268, `test/e2e/ssrf-guard.e2e.test.ts` |
-| AC12 | Flood `/hooks/{id}` with valid-shaped bodies | Under production, the sender gets 429 `rate_limited` after its address's limit, and the workflow after its own; no run starts. Under graded it still fills the queue | REQ-260 `rate-limits.int.test.ts`; graded accepted |
+| AC12 | Flood `/hooks/{id}` with valid-shaped bodies | Under production, the sender gets 429 `rate_limited` after its address's limit; a sender with the secret also stops at the workflow's limit; no run starts. Under graded it still fills the queue | REQ-260 `rate-limits.int.test.ts`; graded accepted |
 
 ## 6. Residual risk and what closes it
 

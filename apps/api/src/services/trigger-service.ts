@@ -11,6 +11,7 @@ import type {
   WorkflowRepository,
 } from '@relay/db';
 import { requestDigest } from '../lib/canonical-json.js';
+import { RATE_LIMITED, type RateVerdict } from '../lib/rate-limiter.js';
 import { secretEquals } from '../lib/secret-compare.js';
 import { verifySignature, type SignedRequest } from '../lib/standard-webhooks.js';
 import type { Logger } from '../observability/logger.js';
@@ -116,6 +117,11 @@ export function createTriggerService(deps: {
   readonly workspaceId?: string;
   /** Unix seconds, for the signature timestamp; injectable for tests. */
   readonly nowSeconds?: () => number;
+  /**
+   * The per-workflow hook limit (REQ-260), asked only once X-Relay-Secret is right, so only
+   * a sender who knows the secret uses it up. Absent: unlimited, as in v1.
+   */
+  readonly admitWebhook?: (workflowId: string) => Promise<RateVerdict>;
 }): TriggerService {
   const nowSeconds = deps.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
 
@@ -326,8 +332,26 @@ export function createTriggerService(deps: {
         startedByUserId ?? null,
         idempotencyKey,
       ),
-    webhook: (workflowId, secret, body, log, signed) =>
-      trigger(
+    webhook: async (workflowId, secret, body, log, signed) => {
+      // The limit is asked outside the trigger's transaction, so a request waiting for the
+      // limiter's connection never holds one the run insert needs. A short read checks the
+      // secret first; a refusal here is left to the transaction, which refuses the same way.
+      if (deps.admitWebhook !== undefined) {
+        const read = await deps.uow.transaction(async (repos) => ({
+          ok: true,
+          target: await repos.workflows.getTriggerTarget(workflowId),
+        }));
+        if (checkWebhook(read.target, workflowId, secret) === null) {
+          const verdict = await deps.admitWebhook(workflowId);
+          if (!verdict.allowed) {
+            return {
+              ok: false,
+              error: { ...RATE_LIMITED, retryAfterSeconds: verdict.retryAfterSeconds },
+            };
+          }
+        }
+      }
+      return trigger(
         workflowId,
         'webhook',
         body,
@@ -336,6 +360,7 @@ export function createTriggerService(deps: {
         null,
         undefined,
         signed,
-      ),
+      );
+    },
   };
 }

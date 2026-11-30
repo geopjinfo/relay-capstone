@@ -16,7 +16,6 @@ import {
   createUserRepository,
   createLoginThrottleRepository,
   createRateLimitRepository,
-  type RateLimitRepository,
   type LoginThrottlePolicy,
 } from '@relay/db';
 import {
@@ -43,6 +42,7 @@ import { createSecurityEvents } from './observability/security-events.js';
 import {
   createRateLimiter,
   DEFAULT_RATE_LIMITS,
+  mapDatabaseFailures,
   type RateLimitPolicy,
 } from './lib/rate-limiter.js';
 import { approvalRoutes } from './routes/approval-routes.js';
@@ -87,27 +87,6 @@ import { createVersionController } from './controllers/version-controller.js';
 import { versionRoutes } from './routes/version-routes.js';
 
 // exactOptionalPropertyTypes: pass the key only when there's a value.
-/**
- * The limiter runs outside a unit of work, so a lost database is mapped here: the request answers
- * 503 database_unavailable, as a failed key lookup does (SAD 9g), not 500.
- */
-function databaseMapped(repo: RateLimitRepository): RateLimitRepository {
-  const mapped = async <T>(what: string, fn: () => Promise<T>): Promise<T> => {
-    try {
-      return await fn();
-    } catch (err) {
-      if (isDatabaseFailure(err)) throw new DatabaseFailureError(what, { cause: err });
-      throw err;
-    }
-  };
-  return {
-    hit: (scope, id, windowSeconds) =>
-      mapped('rate limit check failed', () => repo.hit(scope, id, windowSeconds)),
-    sweep: (olderThan, limit) =>
-      mapped('rate limit sweep failed', () => repo.sweep(olderThan, limit)),
-  };
-}
-
 function metricsDep(metrics: Pick<ApiMetrics, 'runCancelled'> | undefined): {
   metrics?: Pick<ApiMetrics, 'runCancelled'>;
 } {
@@ -193,7 +172,7 @@ export function wireApi(w: Wiring): ApiDeps {
   // Production only, like the events: graded hooks and keys are unlimited, as in v1 (REQ-260).
   const rateLimiter = flagOn(flags.flags, 'RELAY_RATE_LIMITS')
     ? createRateLimiter({
-        repo: databaseMapped(createRateLimitRepository(w.db)),
+        repo: mapDatabaseFailures(createRateLimitRepository(w.db)),
         policy: w.rateLimits ?? DEFAULT_RATE_LIMITS,
         ...(w.metrics === undefined ? {} : { onLimited: (scope) => w.metrics?.rateLimited(scope) }),
         log: w.logger,
@@ -218,6 +197,9 @@ export function wireApi(w: Wiring): ApiDeps {
       ...(w.secretCipher === undefined
         ? {}
         : { cipher: w.secretCipher, workspaceId: DEFAULT_SCOPE.workspaceId }),
+      ...(rateLimiter === undefined
+        ? {}
+        : { admitWebhook: (id: string) => rateLimiter.check('hook_workflow', id) }),
     }),
     {
       idempotencyKeys,
