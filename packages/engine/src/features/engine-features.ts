@@ -5,9 +5,11 @@
  * and graded runs are unaffected.
  *
  * Add a name here when a new run shape needs worker code an older worker doesn't have. Never
- * rename or remove one: queued runs and live workers still carry it.
+ * rename or remove one: queued runs and live workers still carry it. `enforced_limits` is never
+ * required by a run; it exists only for the api's start guard (REQ-234): with
+ * RELAY_ENFORCE_LIMITS on, every live worker must enforce, or a run could overspend its budget.
  */
-export const ENGINE_FEATURES = ['secret_refs'] as const;
+export const ENGINE_FEATURES = ['secret_refs', 'enforced_limits'] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */
 export const PRESENCE_INTERVAL_MS = 15_000;

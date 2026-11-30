@@ -405,6 +405,15 @@ It prints each partition it dropped. The seals stay, so the retired range is sti
 
 A range of more than 100,000 events, or an export of more than 50,000, is refused with `range_too_large`: split it by `from` and `to`.
 
+## Limits
+
+`RELAY_ENFORCE_LIMITS` (production only, off by default, REQ-234) enforces a workflow's `limits.max_ai_tokens`: once a run's AI tokens reach it, its next `ai` step fails `ai_token_cap` before calling the model, and the run ends `failed`. A run can pass the cap by at most one model call. The cap counts tokens of committed steps; a call cut off by a crash or a lost lease was still paid for at the provider. Turn it on in the worker first and restart every worker, then the api (publish's warnings follow the api's setting): the api refuses to start with the flag on while a live worker doesn't enforce it, and names the workers. To see runs it stopped:
+
+```sh
+docker compose exec -T postgres psql -U relay -c \
+  "SELECT id, workflow_id, ai_tokens_used, definition_snapshot->'limits'->'max_ai_tokens' AS cap FROM runs WHERE error->>'code' = 'ai_token_cap' ORDER BY finished_at DESC LIMIT 20"
+```
+
 ## Rate limits
 
 Under `RELAY_PROFILE=production`, `RELAY_RATE_LIMITS` is on by default (REQ-260). Each fixed window of `RELAY_RATE_WINDOW_SECONDS` (60) allows `RELAY_RATE_HOOK_IP` (300) hooks per client address (an IPv6 address counts as its /64), `RELAY_RATE_HOOK_WORKFLOW` (600) accepted hooks per workflow (only requests with the right secret count), and `RELAY_RATE_API_KEY` (600) platform requests per API key. Over a limit is 429 `rate_limited` with `Retry-After`. The demo token and console sessions aren't limited.

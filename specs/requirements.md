@@ -168,7 +168,7 @@ Placed here because the M1 milestone includes the two-worker test, before the v1
 
 ### REQ-103 Wall-clock and AI token caps (G)
 - With `limits.timeout_seconds` set, a run still running that long after it started ends `cancelled` with reason `run_timeout` through the existing cancel path; an open approval moves to `closed` (D-020).
-- With `limits.max_ai_tokens` set, an `ai` step whose call would take the run past the cap fails `ai_token_cap` (permanent), and the run total never exceeds the cap by more than one call's `max_tokens`.
+- With `limits.max_ai_tokens` set, an `ai` step that would start a call with the run's budget spent fails `ai_token_cap` (permanent), and the run total never exceeds the cap by more than one call's usage (REQ-234, D-380).
 - `max_ai_tokens: 0` means no AI spend (D-272): the first `ai` step fails before calling the model.
 - No new run or step transitions. Off unless `RELAY_ENFORCE_LIMITS=true`; until then publish warns `limit_not_enforced` (REQ-202).
 - Built in v2 as REQ-234 (G3).
@@ -994,6 +994,14 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - `overlap: skip` reads (never locks) the previous scheduled run and skips the occurrence while that run is live. `catch_up: once` fires one run for the first missed occurrence after downtime and moves to the next occurrence after now; `catch_up: none` drops an occurrence more than 60 s late. A refusal that can pass later (`workflow_changed`) or a fire that throws is rolled back and that schedule alone is retried a little later, so it never holds up the others; any other refusal drops the occurrence with a log line.
 - `GET /workflows/{id}/schedule` reads the schedule; `POST .../schedule/pause` stops it and `.../resume` starts it again from now, without catching up what was missed while paused. A publish keeps a pause. Each fired run is audited as triggered by the system through the `scheduler` channel, and a pause or resume that changes the state is audited with its caller (REQ-215). Publishing another trigger type removes the schedule; a draft never fires, and a workflow published again after being a draft starts from now. When the scheduler starts it gives every published schedule trigger its schedule (one published before the upgrade or while the flag was off) and removes any a workflow no longer serves.
 - Migration `0023_schedules.sql` adds `schedules` (row-level security, api grants only) and `runs.scheduled_for`, and widens the `runs.trigger_type` check to `schedule` with `NOT VALID` then `VALIDATE` (in the migration's one transaction). Under `graded` a schedule trigger publishes and never fires, as in v1.
+### REQ-234 Limits enforcement (v2 Should, G3, GR)
+- The v2 flag `RELAY_ENFORCE_LIMITS` (off by default under `production`, refused under `graded`) enforces a definition's `limits`, read by the api and the worker. Graded runs behave as v1.
+- AI token cap (part one, D-380): with `limits.max_ai_tokens` set, an `ai` step gets the run's remaining budget, `max(0, max_ai_tokens - ai_tokens_used)`. A model call starts only while the step's calls so far spent less than that, so the run total passes the cap by at most one call's usage (its prompt plus at most `AI_MAX_TOKENS`). Out of budget, the step fails permanent `ai_token_cap`, keeping any call it made, and the run ends `failed` with that code: no new run or step transition. With `max_ai_tokens: 0` the first `ai` step fails before calling the model (D-272).
+- The budget counts every claim's tokens: it starts from the stored `runs.ai_tokens_used` and grows with each step this claim commits.
+- Every live worker must enforce: the worker declares the `enforced_limits` engine feature when the flag is on, and the api refuses to start with the flag on while a live worker lacks it (D-313). No run requires the feature, so the claim is unchanged.
+- Publish stops warning `limit_not_enforced` for each limit that is enforced, and `ai_token_budget_zero` says the step fails before calling the model.
+- Run timeout and queue TTL (part two): a run past `limits.timeout_seconds` after it started, or queued past the queue TTL without starting, ends `cancelled` with `run_timeout` or `queue_ttl_expired` through the cancel path, closing an open approval (D-020).
+
 ### REQ-235 Change feed (v2 Must, G3, GR)
 - Every run status change, including the insert of a run, writes one `run_events` row in the same transaction, from a trigger on `runs`, with the run's workspace, workflow, a per-run `seq` starting at 1, the old and new status, the current node and the error code. A change that rolls back writes nothing. Updates that leave the status alone write nothing (D-335).
 - A reader pages on `(xact_id, id)` below the oldest running transaction, so a transaction that commits after a later one is never skipped: its events are held back until it ends, then read in order.
@@ -1009,6 +1017,17 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The v2 flag `RELAY_DOCS_AUTH` (refused under `graded`, on by default under `production`) puts `/docs` and everything under it behind the platform credential check: the demo token, any API key, or a session cookie for a browser, with any role. Without one it answers the v1 401. The API map is read-only metadata, so it takes the same permission as `GET /ops/flags`.
 - `RELAY_TRUSTED_PROXIES` (refused under `graded`, unset by default) lists the addresses or CIDR ranges of the reverse proxy that ends TLS. Only a request from one of them has its `X-Forwarded-For` and `X-Forwarded-Proto` believed, so the client address in logs and security events is the real client's and can't be forged by anyone else. The RUNBOOK shows TLS ending at a Caddy proxy in front of the api.
 - Under `RELAY_PROFILE=graded` nothing changes: the response headers, the 1 MiB limit and its message, a public `/docs` and the client address are all v1's.
+
+## v2 G4a console foundation
+
+### REQ-240 Design tokens, Tailwind v4, Plex fonts and buttons (v2 Must, G4a)
+- The console's colours are brand direction C "Instrument"'s role tokens (`--bg`, `--surface`, `--subtle`, `--hover`, `--border`, `--border-strong`, `--fg`, `--fg-muted`, `--fg-subtle`, `--primary`, `--primary-hover`, `--on-primary`, `--accent`, `--link`, `--secondary`, `--focus`, `--on-solid`, the success, warning, danger and info solid, text and subtle tokens) and a fg, bg and dot colour per run status, each with the brand's light and dark value.
+- Dark applies when the system prefers it, unless `<html data-theme="light">`; `data-theme="dark"` forces it. Both dark definitions hold the same values.
+- Every pair in the brand's C role contrast table meets its minimum (4.5:1 for text, 3:1 for borders, focus and accents) and equals the brand's computed ratio to two decimals, in both themes. Every status chip's text is at least 4.5:1 on its chip and its dot at least 3:1 on the surface, at the brand's ratios.
+- Styles are Tailwind v4 utilities compiled at build time into one stylesheet file; the bundle holds no Tailwind code and no `<style>` tag or `style` attribute is created at runtime (REQ-083). Only brand tokens exist as colour utilities.
+- IBM Plex Sans Variable and IBM Plex Mono 400 and 500 are served from `/console/assets/` as woff2 files only, never `data:` URIs or another origin.
+- `Button` renders a real `<button>`, type `button` unless set, and passes its ref; `buttonClass(variant)` styles a link the same way. Variants: primary (solid ink), secondary (outline), ghost, destructive and link. Each variant's text is at least 4.5:1 on its background and its hover background in both themes; secondary's outline is at least 3:1 on the page.
+- The REQ-084 checks still hold: 24 by 24 px targets, the 3 px focus ring with nothing turning it off, the pressed step style and nothing sticky or fixed.
 
 ## v2 G5 scale and operations
 

@@ -318,9 +318,9 @@ The same pass was run against the real api on 2026-11-27, after T-API-09 landed.
 
 The runs page first failed because `GET /runs` wasn't served yet. It was re-checked once the run history route landed: the runs list for `wf_expense_approval` was also clean, with no violations and no errors.
 
-On every `pnpm test`, `apps/console/test/unit/styles.test.ts` checks `global.css` for these:
+On every `pnpm test`, `apps/console/test/unit/styles.test.ts` checks `tokens.css`, `global.css` and the button variants for these:
 
-- contrast pairs
+- every contrast pair and status chip in brand direction C's tables, in light and dark (REQ-240)
 - the 24 px floor and the display rule that makes it apply to links
 - the focus ring
 - the pressed step style

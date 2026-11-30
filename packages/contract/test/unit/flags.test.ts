@@ -80,6 +80,13 @@ describe('profile and flag registry', () => {
           graded: 'forced_off',
           description: FLAG_REGISTRY.find((f) => f.name === 'RELAY_SECRETS')?.description,
         },
+        {
+          name: 'RELAY_ENFORCE_LIMITS',
+          value: false,
+          source: 'default',
+          graded: 'forced_off',
+          description: FLAG_REGISTRY.find((f) => f.name === 'RELAY_ENFORCE_LIMITS')?.description,
+        },
       ],
     });
     // Each process sees only the flags it reads.
@@ -100,6 +107,7 @@ describe('profile and flag registry', () => {
       ['RELAY_SECURITY_HEADERS', false, 'default'],
       ['RELAY_DOCS_AUTH', false, 'default'],
       ['RELAY_RATE_LIMITS', false, 'default'],
+      ['RELAY_ENFORCE_LIMITS', false, 'default'],
     ]);
     expect(issuesOf({ OTEL_ENABLED: 'yes' })).toEqual([
       { path: 'OTEL_ENABLED', message: 'must be true or false' },

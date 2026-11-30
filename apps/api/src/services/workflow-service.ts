@@ -12,6 +12,7 @@ import {
   validateDefinition,
   type Catalog,
   type PublishWarning,
+  type ValidateOptions,
   type WorkflowDefinition,
 } from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
@@ -144,12 +145,16 @@ export function createWorkflowService(deps: {
   readonly liveEdit?: boolean;
   /** RELAY_SCHEDULES: publish checks schedule settings and keeps the schedule row in step (REQ-233). */
   readonly schedules?: boolean;
+  /** RELAY_ENFORCE_LIMITS: publish stops warning about the limits it enforces (REQ-234). */
+  readonly enforceLimits?: boolean;
 }): WorkflowService {
   const { uow, catalog } = deps;
-  const options = {
+  const options: ValidateOptions = {
     secrets: deps.secrets === true,
     webhookDedupe: deps.webhookDedupe === true,
     schedules: deps.schedules === true,
+    // The run timeout is enforced too once its sweeper lands; until then publish still warns.
+    enforcedLimits: deps.enforceLimits === true ? ['max_ai_tokens'] : [],
   };
 
   /**

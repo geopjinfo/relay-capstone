@@ -162,6 +162,8 @@ export interface WorkerConfig {
   readonly ssrf: { readonly enabled: boolean; readonly allow: readonly string[] };
   /** The KEKs, set only when RELAY_SECRETS is on (REQ-223). Never logged. */
   readonly secrets: LocalKeks | null;
+  /** RELAY_ENFORCE_LIMITS: AI steps get the run's remaining max_ai_tokens (REQ-234). */
+  readonly enforceLimits: boolean;
 }
 
 export class ConfigError extends Error {
@@ -210,6 +212,7 @@ export function loadWorkerConfig(env: Readonly<Record<string, string | undefined
     nodeEnv: e.NODE_ENV,
     profile: profile.profile,
     flags: profile.flags,
+    enforceLimits: flagOn(profile.flags, 'RELAY_ENFORCE_LIMITS'),
     workerId,
     log: { level: e.LOG_LEVEL, workerId },
     database: {

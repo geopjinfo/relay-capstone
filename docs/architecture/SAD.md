@@ -369,6 +369,8 @@ Semantic tables with header cells for traces and lists, real `<button>`s, labell
 
 Checks: an automated axe pass in the component tests (`vitest-axe` or `axe-core`, needs George's OK, section 15), plus the manual keyboard pass in [docs/DEMO.md](../DEMO.md). Without the package, the manual pass and a contrast check by hand are the whole check.
 
+**Design tokens (REQ-240, [ADR-0002](../adr/0002-console-styling-tailwind.md)).** Brand direction C "Instrument": ink primary, one ultraviolet accent, graphite neutrals, 2 px radius, hairline borders. `apps/console/src/styles/tokens.css` holds the role tokens (`--bg`, `--surface`, `--fg`, `--primary`, `--link`, `--focus`, the success, warning, danger and info triples, and the six run-status chip colours) for light and dark. Dark follows the system unless `data-theme` on `<html>` says otherwise, ready for the per-user setting (REQ-252). `styles.test.ts` asserts every pair in the brand's contrast and chip tables in both themes, at the brand's computed ratio, and every button variant's text on its ground and hover. IBM Plex Sans Variable and IBM Plex Mono 400 and 500 are self-hosted woff2 files.
+
 ### 5.7 Observability
 
 Kept minimal. The error boundary and a `window` `unhandledrejection` handler log to the browser console. There's no third-party error reporting. Every request carries an `x-request-id` header the console generates (`crypto.randomUUID()`), which the api logs as `request_id`, so a console error can be matched to api logs. A `POST /client-errors` endpoint is not planned.
@@ -411,7 +413,7 @@ Paths on the api, for reference:
 | `/console/` | `Content-Security-Policy: default-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'` |
 | `/docs` | Its own looser policy, because Swagger UI may need inline styles. The value is set when the UI is wired and checked in a browser |
 
-Vite's production build emits no inline script, which is what makes `default-src 'self'` workable, and CSS Modules output plain files. Check the policy against the built `index.html` before turning it on: a violation shows in the browser console as a blocked resource.
+Vite's production build emits no inline script, which is what makes `default-src 'self'` workable, and Tailwind compiles to one plain stylesheet at build time, with the Plex fonts as separate woff2 files (REQ-240, ADR-0002). Check the policy against the built `index.html` before turning it on: a violation shows in the browser console as a blocked resource.
 
 **Browser check (REQ-203b, [D-281](../../DECISIONS.md)).** `pnpm test:browser`, run by `pnpm ci:local` and ci.yml (which installs Chromium first), starts the api in-process serving the built console under its real CSP, parks a `wf_expense_approval` run at its gate, and visits the token page and every route in Chromium (Playwright). Any `securitypolicyviolation` event or CSP console error fails it; a planted inline script proves the listener reports. It isn't part of `pnpm test`, so the plain suite needs no browser.
 
@@ -1946,7 +1948,7 @@ Every limit in one place, so API4 and LLM10 have a single answer. Each links to 
 | Attempts per step | `HTTP_MAX_RETRIES + 1`, so 6 | 9b, REQ-054 | Decided (D-012) |
 | Model calls per `ai` attempt | 2 (first call plus one repair) | 9e, D-007 | Decided |
 | Tokens per model call | `AI_MAX_TOKENS` | Section 6, REQ-075 | Built |
-| Tokens per run | `limits.max_ai_tokens` | REQ-103 | Good To Have |
+| Tokens per run | `limits.max_ai_tokens`; past it an `ai` step fails `ai_token_cap` before its next call, so a run passes it by at most one call | REQ-103, REQ-234, D-380 | Built behind `RELAY_ENFORCE_LIMITS` (production, off by default) |
 | Upstream response body | `UPSTREAM_MAX_RESPONSE_BYTES`, 1 MiB; fails `response_too_large` | Section 6, REQ-076 | Built |
 | Time per outbound call | `HTTP_TIMEOUT_MS`, `AI_TIMEOUT_MS` | Section 10 | Decided |
 | Time per statement, idle transaction, api lock wait | 5 s, 15 s, 2 s | 13.1.2, REQ-074 | Built |
@@ -2089,6 +2091,9 @@ Versions were approved by George on 2026-11-26 (D-040) and are pinned exactly on
 | vite | 8.3.8 | Dev server, proxy, build | approved |
 | @vitejs/plugin-react | 6.3.0 | JSX, fast refresh | approved |
 | @tanstack/react-query | 5.108.4 | Server state, polling, mutations | approved |
+| tailwindcss, @tailwindcss/vite | 4.3.5 (dev) | Build-time utility CSS over the brand tokens (REQ-240, ADR-0002) | approved (plan D5) |
+| @fontsource-variable/ibm-plex-sans | 5.3.0 | Self-hosted UI font, woff2 | approved (plan D5) |
+| @fontsource/ibm-plex-mono | 5.3.0 | Self-hosted mono font 400 and 500, woff2 | approved (plan D5) |
 | Router | none (hash router, 5.3) | Routing | candidate gap below |
 | @testing-library/react | 16.3.3 (dev) | Component tests | approved |
 | @testing-library/dom | 10.4.2 (dev) | Required peer of Testing Library | approved |
@@ -2442,4 +2447,4 @@ Production practices we skip on purpose, with what we do instead. Revisit one on
 | Staging, blue/green, canary | One demo target | A tag is the release; the previous tag is the rollback (13.1.6) | Users who'd notice downtime |
 | DORA four-key dashboards | One person, few deploys | Time-to-restore recorded in each drill | A team |
 | Full ASVS Level 2 audit | One demo token, one role | Level 1 plus selected Level 2 chapters (13.1.7) | Multi-user auth (Good To Have roles) |
-| Global state library, design system, Storybook | Five screens, polish not graded | TanStack Query, CSS Modules | The console grows past a demo tool |
+| Global state library, design system, Storybook | Five screens, polish not graded | TanStack Query, one global stylesheet; v2 uses Tailwind v4 over brand tokens (ADR-0002) | The console grows past a demo tool |
