@@ -336,4 +336,33 @@ describe('event stream service', () => {
     expect(a.ended()).toBe(true);
     expect(await streams.start(request())).toEqual({ ok: false, reason: 'full' });
   });
+  it('REQ-235: a run filter, a client gone at the reset and a failed tail poll', async () => {
+    const f = feed([event(1, 1)]);
+    const warned: string[] = [];
+    let failNext = false;
+    const streams = build(f, {
+      after: (p, n) => {
+        if (failNext) {
+          failNext = false;
+          return Promise.reject(new Error('db blip'));
+        }
+        return f.after(p, n);
+      },
+      log: { warn: (_o, msg) => warned.push(msg) },
+    });
+    const one = sink();
+    await open(streams, one, { runId: 'run_3' });
+    const gone = sink();
+    gone.leave();
+    await open(streams, gone, { from: { xactId: '0', eventId: '7' } });
+    expect(gone.ended()).toBe(true);
+    failNext = true;
+    await vi.waitFor(() => {
+      expect(warned).toContain('event stream tail failed');
+    });
+    f.all.push(event(2, 2), event(3, 3));
+    await vi.waitFor(() => {
+      expect(one.ids()).toEqual(['3-3']);
+    });
+  });
 });
