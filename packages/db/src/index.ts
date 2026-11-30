@@ -82,6 +82,17 @@ export {
   type SealOutcome,
 } from './repositories/audit-repository.js';
 export {
+  createAuditReadRepository,
+  toAuditPageKey,
+  type AuditBreak,
+  type AuditEventRecord,
+  type AuditFilter,
+  type AuditPage,
+  type AuditPageKey,
+  type AuditReadRepository,
+  type AuditVerifyReport,
+} from './repositories/audit-read-repository.js';
+export {
   createWorkerPresenceRepository,
   type LackingWorker,
   type WorkerAnnouncement,

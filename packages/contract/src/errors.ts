@@ -39,6 +39,7 @@ export const API_ERROR_CODES = [
   'run_already_terminal',
   'feature_disabled',
   'rate_limited',
+  'range_too_large',
   'compile_failed',
   'compile_upstream_failed',
   'secrets_unavailable',

@@ -1227,6 +1227,26 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** a secret's value and its key material must never reach a record, but who added or retired a version, and when a workspace's key changed wrapping, are exactly what an auditor asks after a leak or a rotation. The rewrap tool runs across every workspace, and a row in the default workspace for another workspace's key would sit in the wrong chain, so the writer takes each key's workspace. Reads stay unaudited, like every other read in REQ-215.
 - **Trade-off:** a KEK id is a stable identifier of key material, not the material, so it shows in the summary; the RUNBOOK already prints it. A webhook signing secret (REQ-224) is a store secret that a trigger names, so its rotation shows up as these version rows. Naming it on a trigger shows up as the workflow edit and publish.
 
+## D-296 Audit API: admin-only and keyless, keyset by time, verify rehashes the seals over a range, exports are audited
+- **Date:** 2026-11-30
+- **Decision:** REQ-215b.
+  - **Access.** A new action `audit:read` has `MIN_ROLE` admin and `KEY_SCOPE` `NO_KEY`. The demo token passes, as it does every action (D-291). The three routes are registered only under production.
+  - **List.** The list orders by `(occurred_at DESC, id DESC)`, the order of `audit_events_workspace_idx`. Its cursor is the page-cursor format, `['audit', occurred_at with microseconds, id]`, checked by `toAuditPageKey` before it reaches SQL. `sealed` is `tx_id < max(tx_to)` for the workspace.
+  - **Verify window.** Verify takes the seals over the range's sealed events' transactions, plus the seals written during the range (`sealed_at` from `from` to a day after `to`), so a seal whose rows were all deleted still counts. With no range it takes every seal. It reads the window as one contiguous `seq` run, plus the stored hash of the seal before it.
+  - **Verify checks.** For each seal it checks the link: `seq` follows, `tx_from` equals the previous `tx_to`, `prev_hash` equals the previous hash, and seq 1 starts at `'0'` with no `prev_hash`. All the window's rows are read in one query with the sealer's own `sealedRowColumns`, split by seal, and rehashed with `auditSealHash`. Fewer rows than `event_count` is `rows_missing`. Other ids or more rows is `count_mismatch`. A different hash is `hash_mismatch`. Range rows outside the window are `unsealed_gap`. It stops at the first failure.
+  - **Retired seals.** A leading seal written before a day into the oldest monthly partition still attached, with fewer rows than it sealed, lost them to retention. One seal can span a month boundary. Such seals are linked but not rehashed, and counted in `seals_retired`.
+  - **Export.** The export reuses the list query, capped at 50,000. It appends `data/audit_exported` (target the workspace; summary format, row count and filters) in the same transaction, after the read, so the export never contains its own row.
+  - **Limits and formats.** Verify refuses more than 100,000 events. Both limits answer the new 422 `range_too_large`. CSV cells starting `=`, `+`, `-`, `@`, tab or CR get a leading `'`. The OpenAPI document gives the export's 200 as `application/x-ndjson` and `text/csv` through a `transformObject` step, since the route schema can only say string.
+- **Why:**
+  - The trail names every actor, key id and target, which is reconnaissance for anyone holding a leaked key, so no key reads it. Admins already manage keys and secrets.
+  - Rehashing with the sealer's own column list and hash function means verify and seal can't drift.
+  - Starting from the stored previous hash lets a narrow range verify without rehashing history, and the link checks still catch a removed or reordered seal.
+  - An unaudited export would be the easiest way to take the trail out unnoticed.
+- **Trade-off:**
+  - The retired rule trusts the partition names. An owner who deletes rows from a seal written before the oldest kept month's second day would pass as retention. The owner can already rewrite the chain (threat model).
+  - Verify trusts the stored hash of the seal before the window. A forged older seal is caught only by a verify that includes it.
+  - The export answers in one response rather than streaming. The 50,000 cap keeps it to a few tens of MB.
+
 ## D-298 Tests share one Postgres, use half the cores, and ci:local prunes after itself
 - **Date:** 2026-11-30
 - **Decision:** `test/harness/postgres-global-setup.ts` starts one Postgres container for the whole Vitest run, shared by every project's global setup through a promise on `globalThis` and stopped when the last project tears down; the template is migrated once. `vitest.config.ts` sets `maxWorkers` to `RELAY_TEST_MAX_WORKERS` or `50%`. `scripts/ci-local.sh` ends by pruning stopped containers, dangling images, unused volumes, build cache older than a day and unreferenced pnpm store packages; `RELAY_CI_PRUNE=0` turns that off. Parallel lanes run one `ci:local` at a time each.

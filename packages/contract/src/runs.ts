@@ -155,7 +155,7 @@ export const DEFAULT_PAGE_SIZE = 50;
  * A list time bound: UTC, at most microseconds (what Postgres stores) and no year 0, which
  * Postgres lacks, so every bound that passes here also casts to timestamptz.
  */
-const BoundTime = Timestamp.regex(
+export const BoundTime = Timestamp.regex(
   /^(?!0000)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/,
   'must be a UTC time with at most microseconds',
 );
