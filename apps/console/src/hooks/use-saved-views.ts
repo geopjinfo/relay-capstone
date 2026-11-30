@@ -12,15 +12,18 @@ function read(key: string): SavedView[] {
   try {
     const raw: unknown = JSON.parse(window.localStorage.getItem(key) ?? '[]');
     if (!Array.isArray(raw)) return [];
-    return raw.filter(
-      (v: unknown): v is SavedView =>
-        typeof v === 'object' &&
-        v !== null &&
-        'name' in v &&
-        typeof v.name === 'string' &&
-        'query' in v &&
-        typeof v.query === 'string',
-    );
+    const items: readonly unknown[] = raw;
+    // One view per name, newest first as saved, at most MAX_VIEWS, whatever the storage holds.
+    const views: SavedView[] = [];
+    for (const v of items) {
+      if (views.length === MAX_VIEWS) break;
+      if (typeof v !== 'object' || v === null || !('name' in v) || !('query' in v)) continue;
+      const { name, query } = v;
+      if (typeof name !== 'string' || typeof query !== 'string') continue;
+      if (views.some((w) => w.name === name)) continue;
+      views.push({ name, query });
+    }
+    return views;
   } catch {
     return [];
   }

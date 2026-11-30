@@ -1098,12 +1098,12 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 ## v2 G4b console screens
 
 ### REQ-246 Runs list (v2 Must, G4b)
-- A signed-in session gets the v2 list (D-394). A token tab keeps v1's list, its markup and its calls exactly, as the graded tests pin them.
+- A signed-in session gets the v2 list (D-394), loaded as its own chunk on first use. A token tab keeps v1's list, its markup and its calls exactly, as the graded tests pin them.
 - Filters, all in the URL so a link reopens the same list: status (`status`, any of the six run statuses, comma-separated in the facet's order), trigger (`trigger`: manual, webhook or schedule), created in the last hour, 24 hours, 7 days or 30 days (`range`), run id prefix (`q`, the api's `idPrefix` rule) and sort (`sort`). The list call sends them as REQ-225's `status`, `trigger`, `createdFrom` and `idPrefix`; a value the console doesn't know is dropped, not sent.
-- With a time range and no workflow filter, each status and trigger option shows its count from `GET /stats` for that window, refreshed every 30 s. The count ignores the other facets and is part of the option's accessible name ("failed, 3"). With no range, or with one workflow (the stats cover every workflow), counts are left out and the panel says why.
+- With a time range and no workflow filter, each status and trigger option shows its count from `GET /stats` for that window, refreshed every 30 s. The count ignores the other facets and is part of the option's accessible name ("failed, 3"). Scheduled runs have no count, because `/stats` counts only manual and webhook triggers. With no range, with one workflow (the stats cover every workflow), or when the counts call fails, counts are left out and the panel says why.
 - An id with characters the api refuses shows an inline error and sends nothing.
-- Sort is newest first, the api's order, or longest first, which sorts the loaded runs by duration and says so in the table's caption.
-- Saved views name the current filters and list them as links; they live in this browser's localStorage (`relay.views.runs`, at most 20). Nothing filtered means nothing to save.
+- Sort is newest first, the api's order, or longest first, which sorts the loaded runs by duration and says so in the table's caption. Changing the sort keeps the loaded pages and the time window.
+- Saved views name the current filters and list them as links; they live in this browser's localStorage (`relay.views.runs`, at most 20, one per name; anything else stored there is skipped). Nothing filtered means nothing to save; Clear filters keeps the workflow and the sort.
 - Dense rows: run id (shortened, with copy), workflow name and id, status with the error code, trigger, created time and duration. Under 768 px each row is a card with its column names. Load more and polling work as in v1 for the filtered list.
 - No match shows a named empty state whose action clears the filters. The "has a step retrying" facet comes with REQ-369.
 

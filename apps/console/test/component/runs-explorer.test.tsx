@@ -179,7 +179,11 @@ describe('runs list v2', () => {
     await user.selectOptions(screen.getByRole('combobox', { name: 'Created' }), '24h');
     expect(await within(filters()).findByRole('checkbox', { name: 'failed, 3' })).toBeVisible();
     expect(within(filters()).getByRole('radio', { name: 'webhook, 7' })).toBeInTheDocument();
-    expect(screen.getByText('Counts: every run created in the last 24 hours.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Counts: every run created in the last 24 hours. Scheduled runs have no count yet.',
+      ),
+    ).toBeInTheDocument();
     expect(window.location.hash).toBe('#/runs?range=24h');
     expect(paths(calls)).toContain(`/runs?createdFrom=${enc(DAY_AGO)}`);
   });
@@ -261,6 +265,98 @@ describe('runs list v2', () => {
     await user.click(within(again).getByRole('button', { name: 'Delete view Failures' }));
     expect(within(again).queryByRole('link', { name: 'Failures' })).not.toBeInTheDocument();
     expect(window.localStorage.getItem('relay.views.runs')).toBe('[]');
+  });
+
+  it('REQ-246: load more keeps the filters, and changing the sort keeps the loaded pages and the window', async () => {
+    const user = userEvent.setup();
+    const filtered = `status=failed&createdFrom=${enc(DAY_AGO)}`;
+    const { calls } = renderSignedIn({
+      hash: '#/runs?status=failed&range=24h',
+      routes: {
+        [`GET /runs?${filtered}`]: () => json(200, page([fast, slow], 'c1')),
+        [`GET /runs?${filtered}&cursor=c1`]: () =>
+          json(200, page([runOf('wf_runaway', { run_id: 'run_mid', duration_ms: 30_000 })])),
+        [`GET /stats?from=${enc(DAY_AGO)}`]: () => json(200, stats(DAY_AGO)),
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Load more' }));
+    expect(await screen.findByRole('link', { name: 'run_mid' })).toBeInTheDocument();
+    expect(paths(calls)).toContain(`/runs?${filtered}&cursor=c1`);
+
+    // An hour later, sorting must neither drop the loaded page nor move the window.
+    vi.setSystemTime(new Date(NOW.getTime() + 3_600_000));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Sort' }), 'longest');
+    await waitFor(() => {
+      expect(bodyRows().map((r) => r.querySelector('a')?.textContent)).toEqual([
+        'run_slow',
+        'run_mid',
+        'run_fast',
+      ]);
+    });
+    const froms = paths(calls)
+      .filter((p) => p.startsWith('/runs'))
+      .map((p) => new URLSearchParams(p.split('?')[1]).get('createdFrom'));
+    expect(new Set(froms)).toEqual(new Set([DAY_AGO]));
+  });
+
+  it('REQ-246: clear filters keeps the workflow and the sort', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: '#/runs?workflowId=wf_runaway&status=failed&sort=longest',
+      routes: {
+        'GET /runs?workflowId=wf_runaway&status=failed': () => json(200, page([slow])),
+        'GET /runs?workflowId=wf_runaway': () => json(200, page([slow, open])),
+      },
+    });
+    await screen.findByRole('table');
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByRole('link', { name: 'run_open' })).toBeInTheDocument();
+    expect(window.location.hash).toBe('#/runs?workflowId=wf_runaway&sort=longest');
+  });
+
+  it('REQ-246: saved views survive bad storage: one per name, at most 20, junk skipped', async () => {
+    const many = Array.from({ length: 25 }, (_, i) => ({ name: `v${String(i)}`, query: '?q=x' }));
+    window.localStorage.setItem(
+      'relay.views.runs',
+      JSON.stringify([
+        { name: 'Dup', query: '?status=failed' },
+        { name: 'Dup', query: '?status=queued' },
+        5,
+        { name: 1, query: '?q=a' },
+        ...many,
+      ]),
+    );
+    const first = renderSignedIn({
+      hash: '#/runs',
+      routes: { 'GET /runs': () => json(200, page([fast])) },
+    });
+    await screen.findByRole('table');
+    const views = screen.getByRole('region', { name: 'Saved views' });
+    expect(within(views).getAllByRole('link')).toHaveLength(20);
+    expect(within(views).getByRole('link', { name: 'Dup' })).toHaveAttribute(
+      'href',
+      '#/runs?status=failed',
+    );
+    first.unmount();
+
+    window.localStorage.setItem('relay.views.runs', '{not json');
+    renderSignedIn({ hash: '#/runs', routes: { 'GET /runs': () => json(200, page([fast])) } });
+    await screen.findByRole('table');
+    expect(
+      within(screen.getByRole('region', { name: 'Saved views' })).queryAllByRole('link'),
+    ).toEqual([]);
+  });
+
+  it('REQ-246: a failed counts call says counts are unavailable and keeps the list', async () => {
+    renderSignedIn({
+      hash: '#/runs?range=24h',
+      routes: {
+        [`GET /runs?createdFrom=${enc(DAY_AGO)}`]: () => json(200, page([fast])),
+      },
+    });
+    expect(await screen.findByText('Counts are unavailable right now.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'run_fast' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('REQ-246, REQ-256: the filtered list has no axe violations', async () => {

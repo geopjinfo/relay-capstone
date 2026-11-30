@@ -1333,15 +1333,15 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Date:** 2026-11-30
 - **Decision:** REQ-246.
   - **Who sees it.** The v2 list renders only for a signed-in session with no token (`useSignedIn`). A token tab renders v1's `RunsPage` unchanged, so the graded tests' markup and exact calls hold.
-  - **URL state.** `status`, `trigger`, `range`, `q` and `sort` are search params beside `workflowId`, parsed by `app/run-filter.ts`, which drops unknown values. Status is written in the facet's order, so one filter set has one URL. Each filter set remounts the page, so the window's start and the frozen "Load more" pages belong to one query.
+  - **URL state.** `status`, `trigger`, `range`, `q` and `sort` are search params beside `workflowId`, parsed by `app/run-filter.ts`, which drops unknown values. Status is written in the facet's order, so one filter set has one URL. Each filter set except the sort remounts the page, so the window's start and the frozen "Load more" pages belong to one query; sorting keeps them.
   - **Time range.** Presets only (1 h, 24 h, 7 d, 30 d), turned into `createdFrom` once when the page mounts. No custom range yet: presets cover the triage cases and keep links short.
-  - **Counts.** From `GET /stats` for the same window, every 30 s. Stats count every workflow and ignore the other facets, so counts show only with a range and no workflow filter, and the panel says what they cover.
+  - **Counts.** From `GET /stats` for the same window, every 30 s. Stats count every workflow, ignore the other facets and have no `schedule` trigger, so counts show only with a range and no workflow filter, scheduled runs show none, and the panel says what they cover or that the call failed.
   - **Sort.** The api's keyset order is newest first only, so "longest first" sorts the loaded rows and the caption says so. A server-side sort would need another index per sort key.
   - **Saved views.** In localStorage, per browser, as URL queries rendered as links. They hold only filter values; an api for shared views waits for a need.
-  - **Measured.** The first load goes from 114.8 KB to 145.6 KB gzipped, within the 200 KB budget. Nearly all of it is Base UI's tooltip, which `IdCell` brings into the first load for the first time.
+  - **Lazy.** The v2 list is a lazy chunk (`React.lazy` behind `Suspense`), loaded only when a signed-in session opens the runs page. Built eagerly it took the first load from 114.7 KB to 145.6 KB gzipped, nearly all of it Base UI's tooltip, which `IdCell` brings in. Lazy, the first load is 116.2 KB and the chunk about 33 KB.
   - **Fix.** The REQ-244 build test had measured React's development bundle (218.8 KB with this change), because the build inherited Vitest's `NODE_ENV=test`. It now builds with `NODE_ENV=production` and fails if a bundle carries `jsxDEV`.
 - **Why:** The graded console behaviour is locked, and a session tab is the only place v2 calls can go without touching it. Facets that come from one existing endpoint need no new api work. Filters in the URL make every view linkable and make back and forward work.
-- **Trade-off:** Facet counts don't narrow with the other facets, which a dedicated facet endpoint could do later. Saved views don't follow a user to another browser. "Longest first" ranks only what is loaded. The tooltip costs about 30 KB of the first load's remaining 85 KB; lazy-loading it would delay the first tooltip.
+- **Trade-off:** Facet counts don't narrow with the other facets, which a dedicated facet endpoint could do later. Saved views don't follow a user to another browser. "Longest first" ranks only what is loaded. A signed-in session waits for one more chunk the first time it opens the runs page.
 
 ## D-298 Tests share one Postgres, use half the cores, and ci:local prunes after itself
 - **Date:** 2026-11-30

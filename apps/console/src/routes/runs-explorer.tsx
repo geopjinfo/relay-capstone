@@ -122,11 +122,13 @@ export function RunsExplorer(props: {
               ? 'Pick a time range to see counts.'
               : filter.workflowId !== null
                 ? 'Counts cover every workflow, so they are left out here.'
-                : `Counts: every run created in the ${TIME_RANGES[filter.range].label.toLowerCase()}.`}
+                : counts.isError
+                  ? 'Counts are unavailable right now.'
+                  : `Counts: every run created in the ${TIME_RANGES[filter.range].label.toLowerCase()}. Scheduled runs have no count yet.`}
           </p>
           <SavedViews
             views={views.views}
-            current={props.query}
+            current={isFiltered(filter) ? props.query : ''}
             hrefOf={(query) => `#/runs${query}`}
             onSave={views.save}
             onRemove={views.remove}
