@@ -881,6 +881,14 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Both are platform routes: they need a credential, and both take the `workflows:read` action (REQ-213): a key with `workflows:read` or a signed-in viewer or above.
 - Under `RELAY_PROFILE=graded` neither route is registered (404), so the graded route set and the committed `openapi.json` don't change.
 
+### REQ-220 Immutable workflow versions and live edit (v2 Must, G2, GR)
+- Every publish freezes the definition it validated as a numbered row in `workflow_versions` (migration `0015_workflow_versions.sql`), in the publish transaction. Publishing a draft equal to the latest version serves that version again and adds none, so publishing twice makes one version. Concurrent publishes of one draft make one version.
+- No role may change a version: the database refuses any UPDATE on `workflow_versions`, and the api's role has only SELECT and INSERT on it.
+- `workflows.published_version` names the version that serves triggers and hooks; it is null exactly when the workflow is a draft. Every workflow published before the migration became version 1, and seeds publish as version 1.
+- Manual triggers and hooks run the serving version: the run's snapshot is that version's definition, `runs.workflow_version` records it, and the run is created only while it still serves (a publish in between is `workflow_changed`, retried once, D-094). A hook checks its secret against the serving version.
+- Under `RELAY_PROFILE=production`, the v2 flag `RELAY_LIVE_EDIT` (off by default, refused under `graded`) makes `PUT /workflows/{id}` on a published workflow change only its draft: the workflow stays `published`, the published version keeps serving hooks and triggers, and the next successful publish makes the draft the next version. A draft that fails validation never serves.
+- Without the flag, in either profile, D-024 holds: `PUT` on a published workflow moves it to `draft`, its hooks answer 409 `workflow_not_published`, and the next publish serves the edit. Response bodies and the committed `openapi.json` don't change.
+
 ### REQ-229 Opt-in Idempotency-Key on the manual trigger (v2 Should, G2, GR)
 - Under `RELAY_PROFILE=production`, the v2 flag `RELAY_TRIGGER_IDEMPOTENCY` (on by default there, refused under `graded`) makes `POST /workflows/{id}/trigger` honour an optional `Idempotency-Key` header of 1 to 255 visible ASCII characters (no spaces, so a repeated header is refused). A malformed key is 400 `invalid_request` (D-317).
 - A key is scoped to its workspace and workflow. The same key with the same body (compared as a SHA-256 of canonical JSON, so key order doesn't matter) within 24 hours answers 202 with the first request's `run_id` and body and the header `Idempotent-Replayed: true`, and starts no run. The same key with a different body is 422 `idempotency_key_reused`.

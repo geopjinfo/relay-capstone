@@ -60,6 +60,7 @@ function newRun(def: WorkflowDefinition, overrides: Partial<NewRun> = {}): NewRu
     runId: `run_${randomUUID()}`,
     workflowId: def.id,
     snapshot: def,
+    workflowVersion: 1,
     triggerType: 'manual',
     input: { order_id: 'ord_1001', nested: { list: [1, 2] } },
     traceId: randomUUID().replaceAll('-', ''),
@@ -130,7 +131,8 @@ describe('run repository', () => {
     const run = newRun(def);
     expect((await trigger(run)).outcome).toEqual({ kind: 'not_published' });
     const other = await publishedWorkflow();
-    const stale = newRun(other, { snapshot: { ...other, name: 'Not what is stored' } });
+    // A version that doesn't serve (REQ-220): a publish landed after the caller read.
+    const stale = newRun(other, { workflowVersion: 2 });
     expect((await trigger(stale)).outcome).toEqual({ kind: 'changed' });
     const rows = await db.pool.query('SELECT 1 FROM runs WHERE id = ANY($1)', [
       [run.runId, stale.runId],
