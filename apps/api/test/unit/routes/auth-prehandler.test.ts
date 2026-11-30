@@ -5,7 +5,7 @@ import { API_KEY_SCOPES, ErrorBody, type ApiKeyEnv } from '@relay/contract';
 import { buildApi, type RelayFastify, type RouteRegistrar } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { mintApiKey } from '../../../src/lib/api-key.js';
-import { actorOf } from '../../../src/routes/auth-prehandler.js';
+import { actorOf, recheckOf, type PrincipalCheck } from '../../../src/routes/auth-prehandler.js';
 import type { ApiKeyVerifier } from '../../../src/lib/api-key.js';
 import type { AccessResolver, MemberAccess } from '../../../src/lib/permissions.js';
 import { hashSessionToken, type SessionVerifier } from '../../../src/lib/session-token.js';
@@ -48,8 +48,18 @@ function store(
   return v;
 }
 
+/** The last allowed request's principal check, as an open event stream would keep it. */
+let lastCheck: PrincipalCheck | undefined;
+function takeCheck(): PrincipalCheck {
+  if (lastCheck === undefined) throw new Error('no principal check was set');
+  return lastCheck;
+}
+
 const routes: RouteRegistrar = (app) => {
-  app.get('/runs', (req) => ({ actor: actorOf(req) ?? null }));
+  app.get('/runs', (req) => {
+    lastCheck = recheckOf(req);
+    return { actor: actorOf(req) ?? null };
+  });
   app.post('/workflows/:workflowId/trigger', () => ({ ok: true }));
   app.post('/approvals/:approvalId/approve', () => ({ ok: true }));
   app.post('/runs/:runId/cancel', () => ({ ok: true }));
@@ -224,6 +234,22 @@ describe('platform auth', () => {
     expect(JSON.stringify(lines)).not.toContain(key);
   });
 
+  it("REQ-235: a key's re-check fails once its scope or the key itself is gone", async () => {
+    const minted = mintApiKey('test');
+    const stored = { id: 'key_00000001', workspaceId: 'ws_default', scopes: ['runs:read'] };
+    const keys = new Map([[minted.secretSha256.toString('hex'), stored]]);
+    const api = build({ RELAY_PROFILE: 'production' }, store(keys));
+    lastCheck = undefined;
+    const res = await api.inject({ method: 'GET', url: '/runs', headers: bearer(minted.key) });
+    expect(res.statusCode).toBe(200);
+    const check = takeCheck();
+    expect(await check()).toBe(true);
+    stored.scopes = ['runs:write', 'not:a-scope'];
+    expect(await check()).toBe(false);
+    keys.clear();
+    expect(await check()).toBe(false);
+  });
+
   it('REQ-212: keys on without a key store is a build error, not an open door', () => {
     expect(() => build({ RELAY_PROFILE: 'production' })).toThrow(/API key store/);
   });
@@ -232,10 +258,13 @@ describe('platform auth', () => {
 describe('platform auth for sessions (REQ-213)', () => {
   const TOKEN_S = 's'.repeat(43);
   const cookie = { cookie: `__Host-relay_session=${TOKEN_S}`, 'x-relay-csrf': '1' };
+  let signedOut = false;
   const sessions: SessionVerifier = {
     find: (hash) =>
       Promise.resolve(
-        hash.equals(hashSessionToken(TOKEN_S)) ? { sessionId: 'ses_1', userId: 'usr_1' } : null,
+        !signedOut && hash.equals(hashSessionToken(TOKEN_S))
+          ? { sessionId: 'ses_1', userId: 'usr_1' }
+          : null,
       ),
     touch: () => undefined,
   };
@@ -389,6 +418,30 @@ describe('platform auth for sessions (REQ-213)', () => {
     });
     expect(bad.statusCode).toBe(401);
     expect(access.reads).toBe(0);
+  });
+
+  it("REQ-235: a session's re-check follows its membership and ends with the session", async () => {
+    let now: MemberAccess | null = member('viewer');
+    const access: AccessResolver = {
+      workspaceId: 'ws_default',
+      accessOf: () => Promise.resolve(now),
+      workflowOf: () => Promise.resolve(null),
+    };
+    const api = buildWith(access);
+    lastCheck = undefined;
+    const res = await api.inject({ method: 'GET', url: '/runs', headers: cookie });
+    expect(res.statusCode).toBe(200);
+    const check = takeCheck();
+    expect(await check()).toBe(true);
+    now = null;
+    expect(await check()).toBe(false);
+    now = member('viewer');
+    signedOut = true;
+    try {
+      expect(await check()).toBe(false);
+    } finally {
+      signedOut = false;
+    }
   });
 
   it('REQ-213: sessions on without an access resolver is a build error, not an open door', () => {
