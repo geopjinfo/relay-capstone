@@ -387,7 +387,7 @@ It prints each partition it dropped. The seals stay, so the retired range is sti
 
 ## Limits
 
-`RELAY_ENFORCE_LIMITS` (production only, off by default, REQ-234) enforces a workflow's `limits.max_ai_tokens`: once a run's AI tokens reach it, its next `ai` step fails `ai_token_cap` before calling the model, and the run ends `failed`. A run can pass the cap by at most one model call. Turn it on in the worker first and restart every worker, then the api: the api refuses to start with the flag on while a live worker doesn't enforce it, and names the workers. To see runs it stopped:
+`RELAY_ENFORCE_LIMITS` (production only, off by default, REQ-234) enforces a workflow's `limits.max_ai_tokens`: once a run's AI tokens reach it, its next `ai` step fails `ai_token_cap` before calling the model, and the run ends `failed`. A run can pass the cap by at most one model call. The cap counts tokens of committed steps; a call cut off by a crash or a lost lease was still paid for at the provider. Turn it on in the worker first and restart every worker, then the api (publish's warnings follow the api's setting): the api refuses to start with the flag on while a live worker doesn't enforce it, and names the workers. To see runs it stopped:
 
 ```sh
 docker compose exec -T postgres psql -U relay -c \

@@ -972,7 +972,14 @@ describe('step attempts and tokens', () => {
     }
   });
 
-  it('REQ-234: with limits off (graded and the default), max_ai_tokens is not enforced', async () => {
+  it('REQ-234: a spent budget stops only AI steps; a notify after it still runs', async () => {
+    const def = definition([{ ...say('tell', 'hello'), id: 'tell' }]);
+    const runId = await trigger({ ...def, limits: { ...def.limits, max_ai_tokens: 0 } });
+    await service(2, {}, true).runHandler(await claim(runId), ctx());
+    expect((await readState(runId)).run?.status).toBe('succeeded');
+  });
+
+  it('REQ-234: with the flag off (its default, and forced off under graded), max_ai_tokens is not enforced', async () => {
     const provider = new FakeAiProvider({ mode: 'canned' });
     const runId = await trigger(capped(0), { message: 'hi' });
     await service(2, { ai: ai(provider) }).runHandler(await claim(runId), ctx());
