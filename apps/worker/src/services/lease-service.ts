@@ -15,6 +15,11 @@ export interface LeaseSettings {
   readonly heartbeatMs: number;
   /** Over this many reclaims a run ends `failed` with `max_reclaims_exceeded` (REQ-058). */
   readonly maxReclaims: number;
+  /**
+   * Engine features this worker can run (REQ-223b, D-313). The claim skips a run that needs one
+   * it lacks; absent means none, so only runs that need nothing are claimed.
+   */
+  readonly features?: readonly string[];
 }
 
 export interface LeaseServiceDeps {
@@ -71,7 +76,11 @@ export function createLeaseService(
   // One transaction: claim, and if the run is past the cap, end it before anything runs.
   const claimOnce = () =>
     uow.transaction(async (repos) => {
-      const claimed = await repos.jobs.claimNext(settings.owner, settings.leaseMs);
+      const claimed = await repos.jobs.claimNext(
+        settings.owner,
+        settings.leaseMs,
+        settings.features ?? [],
+      );
       if (claimed === null) return { ok: true, lease: null, capped: null, waitedMs: 0 };
       const { lease, reclaimCount, lastError, waitedMs } = claimed;
       if (!reclaimCapExceeded(reclaimCount, settings.maxReclaims)) {

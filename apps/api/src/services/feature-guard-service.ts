@@ -1,0 +1,46 @@
+import { flagOn, type FlagName, type ResolvedFlag } from '@relay/contract';
+import type { LackingWorker, WorkerPresenceRepository } from '@relay/db';
+import { ENGINE_FEATURES, PRESENCE_FRESH_SECONDS, type EngineFeature } from '@relay/engine';
+
+/** The api flag that makes new runs need each engine feature (REQ-223b, D-313). */
+export const FEATURE_FLAGS: Readonly<Record<EngineFeature, FlagName>> = {
+  secret_refs: 'RELAY_SECRETS',
+};
+
+export interface FeatureRefusal {
+  readonly feature: EngineFeature;
+  readonly flag: FlagName;
+  readonly workers: readonly LackingWorker[];
+}
+
+/**
+ * Step two of a rolling deploy (REQ-223b): before the api turns on a flag whose runs need an
+ * engine feature, every live worker must declare it. Otherwise the run would wait for a worker
+ * that can claim it, or, from a worker older than the guard, be claimed and fail. Returns one
+ * refusal per feature that some live worker lacks; empty means the api may start.
+ */
+export async function featureRefusals(
+  flags: readonly ResolvedFlag[],
+  presence: Pick<WorkerPresenceRepository, 'lacking'>,
+): Promise<FeatureRefusal[]> {
+  const refusals: FeatureRefusal[] = [];
+  for (const feature of ENGINE_FEATURES) {
+    const flag = FEATURE_FLAGS[feature];
+    if (!flagOn(flags, flag)) continue;
+    const workers = await presence.lacking(feature, PRESENCE_FRESH_SECONDS);
+    if (workers.length > 0) refusals.push({ feature, flag, workers });
+  }
+  return refusals;
+}
+
+/** One line per refusal, naming the workers, for the startup error. */
+export function describeRefusals(refusals: readonly FeatureRefusal[]): string {
+  return refusals
+    .map((r) => {
+      const names = r.workers
+        .map((w) => `${w.owner} (${w.workerVersion ?? 'no feature-aware claim'})`)
+        .join(', ');
+      return `${r.flag} needs every live worker to run ${r.feature}; these don't: ${names}. Drain or upgrade them, turn the feature on for them, then start the api again.`;
+    })
+    .join('\n');
+}

@@ -51,6 +51,7 @@ describe('initial migration', () => {
       '0016_secrets',
       '0017_run_secret_pins',
       '0018_login_throttle',
+      '0019_engine_features',
     ]);
   });
 

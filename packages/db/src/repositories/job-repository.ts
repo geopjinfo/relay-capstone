@@ -33,9 +33,15 @@ export interface JobRepository {
   enqueue(runId: string): Promise<void>;
   /**
    * Claims the next due job with SKIP LOCKED, an expired lease included, and moves its run to
-   * `running`, in that lock order (jobs, then runs). Null when nothing is due.
+   * `running`, in that lock order (jobs, then runs). Null when nothing is due. Only runs whose
+   * `required_features` are all in `features` qualify (REQ-223b, D-313); with none declared,
+   * only runs that need nothing do, which is every v1-shaped run.
    */
-  claimNext(owner: string, leaseMs: number): Promise<ClaimOutcome | null>;
+  claimNext(
+    owner: string,
+    leaseMs: number,
+    features?: readonly string[],
+  ): Promise<ClaimOutcome | null>;
   /** One grouped count over `jobs`, outside any lease, for the metrics scrape. */
   depthByState(): Promise<QueueDepth>;
   /**
@@ -119,7 +125,7 @@ export function createJobRepository(db: Kysely<Database>): JobRepository {
       await db.insertInto('jobs').values({ run_id: runId, state: 'ready' }).execute();
     },
 
-    async claimNext(owner, leaseMs) {
+    async claimNext(owner, leaseMs, features = []) {
       // Only due jobs of runs that aren't terminal; an expired lease is claimable, so recovery
       // is the normal claim. FOR UPDATE OF j locks the job row only (SAD 9b).
       const claimed = await sql<{
@@ -137,6 +143,7 @@ export function createJobRepository(db: Kysely<Database>): JobRepository {
            WHERE j.run_at <= now()
              AND r.status NOT IN ('succeeded', 'failed', 'cancelled')
              AND (j.state = 'ready' OR (j.state = 'leased' AND j.lease_expires_at < now()))
+             AND r.required_features <@ ${[...features]}::text[]
            ORDER BY j.run_at
            LIMIT 1
              FOR UPDATE OF j SKIP LOCKED

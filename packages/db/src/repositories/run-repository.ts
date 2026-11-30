@@ -1,6 +1,12 @@
 import { sql, type ExpressionBuilder, type Kysely, type Selectable } from 'kysely';
 import { z } from 'zod';
-import { DomainError, parseDefinition, type Lease, type WorkflowDefinition } from '@relay/engine';
+import {
+  DomainError,
+  parseDefinition,
+  requiredFeatures,
+  type Lease,
+  type WorkflowDefinition,
+} from '@relay/engine';
 import { RepositoryError } from '../errors.js';
 import { leaseHeld, requireLease } from './lease-guard.js';
 import type { Database, RunsTable, RunStatusColumn } from '../schema/tables.js';
@@ -326,6 +332,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
           'secret_pins',
           'triggered_by_user_id',
           'workflow_version',
+          'required_features',
         ])
         .expression((eb) =>
           eb
@@ -344,6 +351,8 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
               sql<string>`${JSON.stringify(run.secretPins ?? {})}::jsonb`.as('secret_pins'),
               sql<string | null>`${run.triggeredByUserId ?? null}`.as('triggered_by_user_id'),
               'published_version as workflow_version',
+              // What the claiming worker must declare (REQ-223b, D-313); '{}' for a v1-shaped run.
+              sql<string[]>`${requiredFeatures(run)}::text[]`.as('required_features'),
             ])
             .where('id', '=', run.workflowId)
             .where(workflowInWorkspace)
