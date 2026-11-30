@@ -93,6 +93,10 @@ export const API_ENV_SCHEMA = z
     RELAY_RUN_EVENTS_RETENTION_HOURS: int(1, 8_760).default(72),
     // Open GET /events streams one api process holds (REQ-235); past it a new one gets 429.
     RELAY_EVENTS_MAX_STREAMS: int(1, 10_000).default(500),
+    // Limits enforcement (REQ-234, D-381); read only with RELAY_ENFORCE_LIMITS on. A queued run
+    // never started this long after it was created is cancelled; 0 turns that off.
+    RELAY_QUEUE_TTL_SECONDS: int(0, 2_592_000).default(86_400),
+    RELAY_LIMITS_SWEEP_SECONDS: int(1, 3_600).default(15),
     OTEL_ENABLED: bool.default(false),
     OTEL_EXPORTER_OTLP_ENDPOINT: z.url().default('http://localhost:4318'),
   })
@@ -197,6 +201,8 @@ export interface ApiConfig {
     /** SSE streams per process (REQ-235 part two). */
     readonly maxStreams: number;
   };
+  /** The limits sweeper (REQ-234); null unless RELAY_ENFORCE_LIMITS is on. */
+  readonly limits: { readonly queueTtlSeconds: number; readonly sweepMs: number } | null;
   readonly otel: { readonly enabled: boolean; readonly endpoint: string };
 }
 
@@ -315,6 +321,12 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
       retentionSeconds: e.RELAY_RUN_EVENTS_RETENTION_HOURS * 3_600,
       maxStreams: e.RELAY_EVENTS_MAX_STREAMS,
     },
+    limits: flagOn(profile.flags, 'RELAY_ENFORCE_LIMITS')
+      ? {
+          queueTtlSeconds: e.RELAY_QUEUE_TTL_SECONDS,
+          sweepMs: e.RELAY_LIMITS_SWEEP_SECONDS * 1_000,
+        }
+      : null,
     otel: { enabled: e.OTEL_ENABLED, endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT },
   });
 }

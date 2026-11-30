@@ -1,6 +1,7 @@
 import type {
   ApprovalRepository,
   AuditRepository,
+  CancelReason,
   JobRepository,
   RunRepository,
   RunStatus,
@@ -22,13 +23,25 @@ export interface CancelOutcome {
 }
 
 export interface CancelService {
-  cancel(runId: string, log: Logger, source: AuditSource): Promise<Result<CancelOutcome>>;
+  /**
+   * `reason` is set only by the limits sweeper (REQ-234): the run then records it as its error
+   * code, so a timeout reads differently from a person's cancel.
+   */
+  cancel(
+    runId: string,
+    log: Logger,
+    source: AuditSource,
+    reason?: CancelReason,
+  ): Promise<Result<CancelOutcome>>;
 }
 
 /** Only what cancel touches, so a unit test can fake it (the full set satisfies it). */
 export interface CancelRepositories {
   readonly jobs: Pick<JobRepository, 'lockForUpdate' | 'endUnleased' | 'makeDueNow'>;
-  readonly runs: Pick<RunRepository, 'load' | 'requestCancel' | 'cancelUnleased'>;
+  readonly runs: Pick<
+    RunRepository,
+    'load' | 'requestCancel' | 'limitCancelError' | 'cancelUnleased'
+  >;
   readonly steps: Pick<StepRepository, 'hasOpenDispatching' | 'cancelUnleasedWaits'>;
   readonly approvals: Pick<ApprovalRepository, 'closePending'>;
   readonly audit: Pick<AuditRepository, 'append'>;
@@ -51,7 +64,7 @@ export function createCancelService(deps: {
   readonly metrics?: Pick<ApiMetrics, 'runCancelled'>;
 }): CancelService {
   return {
-    cancel: async (runId, log, source) => {
+    cancel: async (runId, log, source, reason) => {
       const result = await deps.uow.transaction(async (repos) => {
         // Plain FOR UPDATE, no SKIP LOCKED: waits out a claim or checkpoint in progress (D-067).
         const job = await repos.jobs.lockForUpdate(runId);
@@ -61,7 +74,10 @@ export function createCancelService(deps: {
           return fail('run_already_terminal', `Run ${runId} is already ${run.status}`);
         }
         // Every path records when cancel was asked for; a second request keeps the first time.
-        await repos.runs.requestCancel(runId);
+        await repos.runs.requestCancel(runId, reason);
+        // The first request's reason wins, so a person's cancel after a limit flag still ends the
+        // run as the limit did, the same code the worker would record (D-381).
+        const error = (await repos.runs.limitCancelError(runId)) ?? CANCELLED;
 
         let kind: CancelOutcome['kind'];
         if (job.state === 'leased') {
@@ -79,8 +95,8 @@ export function createCancelService(deps: {
           if (!(await repos.jobs.endUnleased(runId))) {
             throw new CancelInvariantError(`job of run ${runId} changed under its row lock`);
           }
-          await repos.steps.cancelUnleasedWaits(runId, CANCELLED);
-          if (!(await repos.runs.cancelUnleased(runId, CANCELLED))) {
+          await repos.steps.cancelUnleasedWaits(runId, error);
+          if (!(await repos.runs.cancelUnleased(runId, error))) {
             throw new CancelInvariantError(`run ${runId} ended under its job's row lock`);
           }
           kind = 'ended';
@@ -101,10 +117,17 @@ export function createCancelService(deps: {
             workflow_id: run.workflowId,
             before: { status: run.status },
             after: { status: after.status },
+            ...(reason === undefined ? {} : { reason }),
           },
         });
         log.info(
-          { run_id: runId, workflow_id: run.workflowId, outcome: kind, job_state: job.state },
+          {
+            run_id: runId,
+            workflow_id: run.workflowId,
+            outcome: kind,
+            job_state: job.state,
+            ...(reason === undefined ? {} : { reason }),
+          },
           'run cancel',
         );
         return ok({
@@ -115,7 +138,9 @@ export function createCancelService(deps: {
         });
       });
       // A flagged leased run is ended, and counted, by the worker that holds it.
-      if (result.ok && result.value.kind === 'ended') deps.metrics?.runCancelled('cancel');
+      if (result.ok && result.value.kind === 'ended') {
+        deps.metrics?.runCancelled(reason === undefined ? 'cancel' : 'limit');
+      }
       return result;
     },
   };

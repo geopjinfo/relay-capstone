@@ -993,7 +993,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - `input` replaces the original input; without it the original input is reused. `version` is `original` (the default: the version the run executed, D-R) or `current` (the serving version). The answer is 202 with `run_id`, `status: queued`, `rerun_of` and the `workflow_version` the new run executes.
 - The checks of a manual trigger apply: the workflow must be published (409 `workflow_not_published`), secrets are pinned at their current versions, and the caller needs the trigger permission on the run's workflow. A re-run is a `manual` run started by the caller and audited as `rerun` with `rerun_of` and the version.
 - `GET /runs/{runId}` of a re-run carries `rerun_of`; other runs don't have the field.
-- Migration `0025_run_rerun.sql` adds `runs.rerun_of`, a reference to a run of the same workspace that is cleared when purge deletes the original, and a check that a run never names itself.
+- Migration `0026_run_rerun.sql` adds `runs.rerun_of`, a reference to a run of the same workspace that is cleared when purge deletes the original, and a check that a run never names itself.
 - Side effects the original made may happen again under new keys. `duplication_check.py --since <seq>` scopes the check to ledger entries after a point, so a drill that re-runs on purpose checks only what came after.
 - Under `graded` the route doesn't exist.
 
@@ -1010,7 +1010,8 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The budget counts every claim's tokens: it starts from the stored `runs.ai_tokens_used` and grows with each step this claim commits.
 - Every live worker must enforce: the worker declares the `enforced_limits` engine feature when the flag is on, and the api refuses to start with the flag on while a live worker lacks it (D-313). No run requires the feature, so the claim is unchanged.
 - Publish stops warning `limit_not_enforced` for each limit that is enforced, and `ai_token_budget_zero` says the step fails before calling the model.
-- Run timeout and queue TTL (part two): a run past `limits.timeout_seconds` after it started, or queued past the queue TTL without starting, ends `cancelled` with `run_timeout` or `queue_ttl_expired` through the cancel path, closing an open approval (D-020).
+- Run timeout and queue TTL (part two, D-381): the api checks every `RELAY_LIMITS_SWEEP_SECONDS` (15). A run still live `limits.timeout_seconds` after it started, or still `queued` and never started `RELAY_QUEUE_TTL_SECONDS` (86,400; 0 turns it off) after it was created, is cancelled through the cancel path with reason `run_timeout` or `queue_ttl_expired`: a run no worker holds ends `cancelled` at once and its pending approval moves to `closed` (D-020); a leased run is flagged and its worker ends it at the next checkpoint. The run's error code, and that of any step row the cancel closes, is the reason; a person's cancel stays `cancelled`. The first request's reason is kept, like its time, in `runs.cancel_reason` (migration `0025_run_cancel_reason.sql`).
+- The cancel is audited as `runs cancelled` (or `cancel_requested` for a leased run) with actor `system`, channel `system`, and the reason in the summary.
 
 ### REQ-235 Change feed (v2 Must, G3, GR)
 - Every run status change, including the insert of a run, writes one `run_events` row in the same transaction, from a trigger on `runs`, with the run's workspace, workflow, a per-run `seq` starting at 1, the old and new status, the current node and the error code. A change that rolls back writes nothing. Updates that leave the status alone write nothing (D-335).
