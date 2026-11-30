@@ -5,6 +5,7 @@ import {
   createTriggerService,
   type TriggerRepositories,
 } from '../../../src/services/trigger-service.js';
+import { requestDigest } from '../../../src/lib/canonical-json.js';
 
 const log = pino({ level: 'silent' });
 
@@ -57,6 +58,7 @@ function fakeUow(outcomes: CreateRunOutcome['kind'][]) {
   };
   return {
     uow: { transaction: <T>(fn: (r: TriggerRepositories) => Promise<T>) => fn(repos) },
+    repos,
     committed,
     created,
     reads: () => reads,
@@ -146,5 +148,35 @@ describe('trigger service', () => {
     await createTriggerService({ uow: f.uow, runId: ids.runId }).manual('wf_a', {}, log);
     expect(f.created[0]?.traceId).toMatch(/^[0-9a-f]{32}$/);
     expect(f.created[0]?.traceParent).toBeNull();
+  });
+
+  it('REQ-229: a retried attempt claims the key again for its own run, and a replay inserts nothing', async () => {
+    const f = fakeUow(['changed', 'created']);
+    const claims: string[] = [];
+    let existing: { runId: string; requestSha256: Buffer } | null = null;
+    const repos = {
+      ...f.repos,
+      triggerKeys: {
+        claim: (c: { runId: string; requestSha256: Buffer }) => {
+          claims.push(c.runId);
+          if (existing !== null) return Promise.resolve({ kind: 'existing' as const, ...existing });
+          return Promise.resolve({ kind: 'claimed' as const });
+        },
+      },
+    };
+    const uow = { transaction: <T>(fn: (r: TriggerRepositories) => Promise<T>) => fn(repos) };
+    const svc = createTriggerService({ uow, ...ids });
+    const first = await svc.manual('wf_a', { a: 1 }, log, 'k1');
+    expect(first.ok).toBe(true);
+    // Each attempt claims with the run id it will insert; the rolled-back one leaves nothing.
+    expect(claims).toEqual(f.created.map((r) => r.runId));
+    if (!first.ok) return;
+    existing = { runId: first.value.runId, requestSha256: requestDigest({ a: 1 }) };
+    const before = f.created.length;
+    const replay = await svc.manual('wf_a', { a: 1 }, log, 'k1');
+    expect(replay).toEqual({ ok: true, value: { runId: first.value.runId, replayed: true } });
+    expect(f.created).toHaveLength(before);
+    const reused = await svc.manual('wf_a', { a: 2 }, log, 'k1');
+    expect(reused.ok ? null : reused.error.code).toBe('idempotency_key_reused');
   });
 });

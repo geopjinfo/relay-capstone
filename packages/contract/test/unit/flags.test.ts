@@ -85,6 +85,7 @@ describe('profile and flag registry', () => {
       ['RELAY_DEMO_TOKEN_DISABLED', false, 'default'],
       ['RELAY_LOCAL_LOGIN', false, 'default'],
       ['RELAY_OIDC_LOGIN', false, 'default'],
+      ['RELAY_TRIGGER_IDEMPOTENCY', false, 'default'],
     ]);
     expect(issuesOf({ OTEL_ENABLED: 'yes' })).toEqual([
       { path: 'OTEL_ENABLED', message: 'must be true or false' },
@@ -187,5 +188,15 @@ describe('profile and flag registry', () => {
       'worker',
     );
     expect(off.ok && flagOn(off.flags, 'RELAY_SSRF_GUARD')).toBe(false);
+  });
+
+  it('REQ-229: RELAY_TRIGGER_IDEMPOTENCY is a v2 flag the api reads, on by default only under production', () => {
+    expect(FLAG_REGISTRY.find((f) => f.name === 'RELAY_TRIGGER_IDEMPOTENCY')).toMatchObject({
+      graded: 'forced_off',
+      defaults: { graded: false, production: true },
+      readBy: ['api'],
+    });
+    const prod = resolveProfile({ RELAY_PROFILE: 'production' }, 'api');
+    expect(prod.ok && flagOn(prod.flags, 'RELAY_TRIGGER_IDEMPOTENCY')).toBe(true);
   });
 });
