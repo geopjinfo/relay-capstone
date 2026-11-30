@@ -883,6 +883,13 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Both are platform routes: they need a credential, and both take the `workflows:read` action (REQ-213): a key with `workflows:read` or a signed-in viewer or above.
 - Under `RELAY_PROFILE=graded` neither route is registered (404), so the graded route set and the committed `openapi.json` don't change.
 
+### REQ-224 Standard Webhooks signatures on inbound hooks (v2 Should, G2)
+- With `RELAY_SECRETS` on (production profile), a webhook trigger may name `signing_secret`, a secrets-store name. `POST /hooks/{id}` then also needs a Standard Webhooks signature: `webhook-id`, `webhook-timestamp` (Unix seconds) and `webhook-signature` (`v1,<base64 HMAC-SHA256 of id.timestamp.body>`, several space-separated), over the body bytes as sent (D-312). It is additive: `X-Relay-Secret` is checked first, as before.
+- The secret's value is a `whsec_` key (base64 of 24 to 64 bytes). The two newest active versions both verify, so rotation is: put the new key, move the sender, then put again or revoke the old version.
+- Missing signature headers are 401 `webhook_signature_missing`; a signature no active version made, or a timestamp more than 5 minutes from now either way, is 403 `webhook_signature_invalid`. A workspace key the api can't unwrap is 503 `secrets_unavailable`. A trigger that names a signing secret is never accepted unsigned, even if the store is later turned off.
+- `dedupe: true` (needs `signing_secret` and `RELAY_TRIGGER_IDEMPOTENCY`) makes a repeated verified `webhook-id` within 24 hours replay the first run with `Idempotent-Replayed: true`; the same id with another body is 422 `idempotency_key_reused`. Without it, two deliveries are two runs, as REQ-005 requires.
+- Publish refuses `signing_secret` on a non-webhook trigger, with the store off, or with a malformed name, and `dedupe` without signing or trigger keys. Under `graded` both are refused, so v1 hooks are unchanged.
+
 ### REQ-229 Opt-in Idempotency-Key on the manual trigger (v2 Should, G2, GR)
 - Under `RELAY_PROFILE=production`, the v2 flag `RELAY_TRIGGER_IDEMPOTENCY` (on by default there, refused under `graded`) makes `POST /workflows/{id}/trigger` honour an optional `Idempotency-Key` header of 1 to 255 visible ASCII characters (no spaces, so a repeated header is refused). A malformed key is 400 `invalid_request` (D-317).
 - A key is scoped to its workspace and workflow. The same key with the same body (compared as a SHA-256 of canonical JSON, so key order doesn't matter) within 24 hours answers 202 with the first request's `run_id` and body and the header `Idempotent-Replayed: true`, and starts no run. The same key with a different body is 422 `idempotency_key_reused`.
