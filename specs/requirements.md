@@ -839,6 +839,18 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - `GET /approvals` and `GET /workflows` take opt-in `limit` and `cursor`. With neither, the v1 response and the 200-row approvals cap are unchanged. With either, the reply is `{ approvals | workflows, next_cursor }`, keyset paged, so no approval is silently cut off past 200 (D-306).
 - With no new parameter, every list returns the v1 shape and limits (PLAN §2 pinning test: the v1 list tests and the smoke list reads).
 
+### REQ-227 Contract additions for run and approval detail (v2 Must, G2)
+- Run list rows carry `workflow_name` and `duration_ms` (started to finished, null until both exist); run detail carries `workflow_name`. The name is the one in the run's snapshot, so a renamed workflow doesn't rename past runs (D-307).
+- `GET /runs/{runId}?steps=summary` returns the run with each step's `input`, `output` and `attempts` left out, read without those columns; with no parameter the trace is unchanged. `GET /runs/{runId}/steps/{stepSeq}` returns one step in full, the same object the trace holds. An unknown step is 404, a step number under 1 or not a number is 400.
+- `GET /approvals/{approvalId}` returns one approval as the list shows it, 404 when unknown; it needs `approvals:read` like the list.
+- Every field and route is additive, read from columns that exist today: no worker or checkpoint writes change.
+- Per-attempt start and end times aren't stored (one step row spans every attempt), so they aren't exposed; the step's `attempt`, `started_at`, `finished_at`, `duration_ms` and `next_attempt_at` are the timing it has (D-308).
+
+### REQ-226 Overview stats (v2 Should, G2)
+- `GET /stats` returns, for runs created in `[from, to)`: the total, counts by status and by trigger, the success rate (succeeded over ended, null when none ended), p50 and p95 duration of runs that started and finished (null when none), AI tokens used, approvals pending now, and a series of counts by status per `hour` or `day` bucket (buckets with no run are left out) (D-309).
+- `from` and `to` are optional RFC 3339 UTC times (default: the 24 hours before now); `from` not before `to`, a window over 31 days, an unknown bucket or an unknown parameter is a 400 `invalid_request`.
+- The queries run in a read-only transaction (`SET LOCAL transaction_read_only = on` before the first one), scoped to the caller's workspace, with no row locks. The route needs `runs:read`.
+
 ## v2 G2 lifecycle and security baseline
 
 ### REQ-268 SSRF guard on outbound calls (v2 Must, G2, GR)

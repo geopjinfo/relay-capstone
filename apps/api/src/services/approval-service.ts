@@ -44,6 +44,8 @@ export interface ApprovalPageRequest {
 
 export interface ApprovalService {
   list(status: ApprovalStatus | undefined): Promise<Result<readonly ApprovalView[]>>;
+  /** One approval by id (REQ-227). */
+  get(id: string): Promise<Result<ApprovalView>>;
   /** The keyset-paged list (REQ-225); a cursor only works with the status it was issued for. */
   listPage(req: ApprovalPageRequest): Promise<Result<ApprovalPageView>>;
   decide(id: string, decision: Decision, log: Logger): Promise<Result<DecidedApproval>>;
@@ -51,7 +53,10 @@ export interface ApprovalService {
 
 /** Only what the decision touches, so a unit test can fake it (the full set satisfies it). */
 export interface ApprovalRepositories {
-  readonly approvals: Pick<ApprovalRepository, 'list' | 'listPage' | 'findRunId' | 'decidePending'>;
+  readonly approvals: Pick<
+    ApprovalRepository,
+    'list' | 'listPage' | 'getListed' | 'findRunId' | 'decidePending'
+  >;
   readonly jobs: Pick<JobRepository, 'lockForUpdate' | 'markReady' | 'endUnleased'>;
   readonly steps: Pick<StepRepository, 'cancelUnleasedWaits'>;
   readonly runs: Pick<RunRepository, 'load' | 'cancelUnleased'>;
@@ -83,6 +88,12 @@ export function createApprovalService(deps: {
   const { uow } = deps;
   return {
     list: (status) => uow.transaction(async (repos) => ok(await repos.approvals.list(status))),
+
+    get: (id) =>
+      uow.transaction(async (repos) => {
+        const approval = await repos.approvals.getListed(id);
+        return approval === null ? fail('not_found', `Approval ${id} not found`) : ok(approval);
+      }),
 
     async listPage(req) {
       const tag = req.status ?? ALL;

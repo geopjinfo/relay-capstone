@@ -67,13 +67,18 @@ export {
   RunError,
   RunList,
   RunListQuery,
+  RunOverview,
   RunParams,
+  RunQuery,
+  RunResponse,
   RUN_STATUSES,
   RUN_TRIGGER_TYPES,
   RunStatusSchema,
   RunSummary,
   Step,
   StepError,
+  StepParams,
+  StepSummary,
   STEP_STATUSES,
   StepStatusSchema,
   TokenUsage,
@@ -111,3 +116,4 @@ export {
   type GradedPolicy,
   type ProfileResult,
 } from './flags.js';
+export { Stats, STATS_BUCKETS, STATS_MAX_WINDOW_DAYS, StatsQuery } from './stats.js';

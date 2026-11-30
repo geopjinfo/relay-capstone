@@ -1,4 +1,5 @@
 import {
+  Approval,
   ApprovalListQuery,
   ApprovalListResponse,
   DEFAULT_PAGE_SIZE,
@@ -50,6 +51,17 @@ export function approvalRoutes(controller: ApprovalController): RouteRegistrar {
           }),
         );
       },
+    );
+    app.get(
+      '/approvals/:approvalId',
+      {
+        schema: {
+          tags: ['approvals'],
+          params: ApprovalParams,
+          response: { 200: Approval, 400: ErrorBody, 404: ErrorBody, ...always },
+        },
+      },
+      async (req, reply) => sendResult(reply, await controller.get(req.params.approvalId)),
     );
     for (const [verb, decision] of [
       ['approve', 'approved'],

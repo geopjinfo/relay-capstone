@@ -126,9 +126,11 @@ Interactive docs: Swagger UI at [`/docs`](http://localhost:8080/docs) and the Op
 | `POST /workflows/{id}/publish` | Validate and publish; 422 with a distinct code per problem, including a template that names an unknown node or isn't a path. Warnings (a sensitive node with no approval before it, one approval reused by a second sensitive node, a limit that isn't enforced yet, or an AI node in a workflow with `max_ai_tokens: 0`) come back in `warnings` and don't block |
 | `POST /workflows/{id}/trigger` | Manual trigger, body `{"input": {...}}`; 202 with `run_id`. Under the production profile an optional `Idempotency-Key` header makes a retry with the same body return the first run (`Idempotent-Replayed: true`) for 24 h; another body with that key is 422 (REQ-229) |
 | `POST /hooks/{workflowId}` | Webhook trigger, checked against `X-Relay-Secret`; 401 or 403 without the right one |
-| `GET /runs`, `GET /runs/{runId}` | Run history, newest first with a cursor; one run with its snapshot and full step trace |
+| `GET /runs`, `GET /runs/{runId}` | Run history, newest first with a cursor and filters (`status`, `trigger`, `errorCode`, `createdFrom`, `createdTo`, `idPrefix`); one run with its snapshot and full step trace, or `?steps=summary` without step payloads |
+| `GET /runs/{runId}/steps/{stepSeq}` | One step of a run in full |
+| `GET /stats` | Overview numbers for runs created in a window (default the last 24 hours): counts by status and trigger, success rate, p50/p95 duration, AI tokens, approvals pending, hourly or daily series |
 | `POST /runs/{runId}/cancel` | 200 if no worker holds the run, 202 if one does, 409 if it already ended |
-| `GET /approvals?status=pending` | Pending approvals |
+| `GET /approvals?status=pending`, `GET /approvals/{id}` | Pending approvals (add `limit` or `cursor` for keyset pages); one approval |
 | `POST /approvals/{id}/approve`, `/reject` | Decide once; a second decision gets 409 `approval_already_decided` |
 | `GET /health`, `GET /ready` | Liveness; readiness, which checks Postgres |
 | `GET /ops/flags` | The api's `RELAY_PROFILE` and every feature flag with its value and source (`default` or `env`); behind the Bearer token, never on `/health` or `/ready` |
