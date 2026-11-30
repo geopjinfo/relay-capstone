@@ -79,8 +79,38 @@ describe('api config', () => {
       relayDemoToken: STRONG,
       sessionIdleSeconds: 1_800,
       sessionAbsoluteSeconds: 43_200,
+      loginThrottle: { windowSeconds: 900, maxAttempts: 10, maxFailures: 5, lockSeconds: 900 },
     });
     expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: short }).nodeEnv).toBe('development');
+  });
+
+  it('REQ-216: login throttle settings have bounds, and failures may not exceed attempts', () => {
+    expect(
+      loadApiConfig({
+        ...BASE,
+        RELAY_DEMO_TOKEN: 'dev',
+        RELAY_LOGIN_WINDOW_MINUTES: '30',
+        RELAY_LOGIN_MAX_ATTEMPTS: '20',
+        RELAY_LOGIN_MAX_FAILURES: '3',
+        RELAY_LOGIN_LOCK_MINUTES: '60',
+      }).auth.loginThrottle,
+    ).toEqual({ windowSeconds: 1_800, maxAttempts: 20, maxFailures: 3, lockSeconds: 3_600 });
+    expect(
+      errorFor({
+        ...BASE,
+        RELAY_DEMO_TOKEN: 'dev',
+        RELAY_LOGIN_MAX_ATTEMPTS: '4',
+        RELAY_LOGIN_MAX_FAILURES: '5',
+      }).variables,
+    ).toEqual(['RELAY_LOGIN_MAX_FAILURES']);
+    for (const name of [
+      'RELAY_LOGIN_WINDOW_MINUTES',
+      'RELAY_LOGIN_MAX_ATTEMPTS',
+      'RELAY_LOGIN_MAX_FAILURES',
+      'RELAY_LOGIN_LOCK_MINUTES',
+    ]) {
+      expect(errorFor({ ...BASE, RELAY_DEMO_TOKEN: 'dev', [name]: '0' }).variables).toContain(name);
+    }
   });
 
   it('REQ-211: session lifetimes have bounds, and the idle one may not outlast the absolute one', () => {

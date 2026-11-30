@@ -239,7 +239,11 @@ Keep `DATABASE_URL` for the migrate step on the owner. Roles belong to the clust
 
 ## Local login
 
-Production can sign people in to the console with email, password and a TOTP code (REQ-211). Set `RELAY_LOCAL_LOGIN=true` on the api under `RELAY_PROFILE=production`; leave it off until lockout lands (REQ-216) on any api the internet can reach. Sessions last `RELAY_SESSION_ABSOLUTE_HOURS` (12) at most and end after `RELAY_SESSION_IDLE_MINUTES` (30) without use. The cookie is `__Host-` and `Secure`, so the console must be served over HTTPS, or from `http://localhost`, which browsers treat as secure.
+Production can sign people in to the console with email, password and a TOTP code (REQ-211). Set `RELAY_LOCAL_LOGIN=true` on the api under `RELAY_PROFILE=production`. Sessions last `RELAY_SESSION_ABSOLUTE_HOURS` (12) at most and end after `RELAY_SESSION_IDLE_MINUTES` (30) without use. The cookie is `__Host-` and `Secure`, so the console must be served over HTTPS, or from `http://localhost`, which browsers treat as secure.
+
+**Lockout and rate limit (REQ-216).** Each email gets `RELAY_LOGIN_MAX_ATTEMPTS` (10) tries per `RELAY_LOGIN_WINDOW_MINUTES` (15), and `RELAY_LOGIN_MAX_FAILURES` (5) failures in a window lock it for `RELAY_LOGIN_LOCK_MINUTES` (15). A refused try gets 429 `rate_limited` with `Retry-After`. Emails nobody owns are throttled the same way. To lift a lock early, delete the account's row as the owner: `DELETE FROM login_throttle WHERE account_sha256 = sha256(convert_to(lower('person@example.com'), 'UTF8'));`. The table is UNLOGGED, so a Postgres crash forgives every lock.
+
+**Security events.** Every auth failure logs a `warn` line with `security_event` and `reason`, and counts `relay_security_events_total{event}`. Filter the logs with `jq 'select(.security_event)'`. A line names the user or key id and `account_ref`, the first 16 hex of the email's SHA-256 (`printf %s Person@Example.com | tr A-Z a-z | sha256sum | cut -c1-16`), never the email itself. A sustained rise in `login_failed` or `login_throttled` across many `account_ref` values is password spraying; one `account_ref` is someone guessing, or locking out, one person.
 
 Add a user with the owner's database URL (the api's role can't create users), passing the password on stdin so it stays out of argv and shell history:
 

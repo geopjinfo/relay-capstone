@@ -88,6 +88,7 @@ export async function startApi(
         idleSeconds: config.auth.sessionIdleSeconds,
         absoluteSeconds: config.auth.sessionAbsoluteSeconds,
       },
+      loginThrottle: config.auth.loginThrottle,
       ...(opts.compile === undefined ? {} : { compile: opts.compile }),
       ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
       ...(config.secrets === null

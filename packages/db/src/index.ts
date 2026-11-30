@@ -80,6 +80,12 @@ export {
   type SessionRepository,
 } from './repositories/session-repository.js';
 export {
+  createLoginThrottleRepository,
+  type LoginAdmission,
+  type LoginThrottlePolicy,
+  type LoginThrottleRepository,
+} from './repositories/login-throttle-repository.js';
+export {
   type CreateUserOutcome,
   createUserRepository,
   type LoginCandidate,

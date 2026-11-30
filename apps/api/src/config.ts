@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { flagOn, resolveProfile, type RelayProfile, type ResolvedFlag } from '@relay/contract';
-import type { DatabasePoolConfig } from '@relay/db';
+import type { DatabasePoolConfig, LoginThrottlePolicy } from '@relay/db';
 import { loadLocalKeks, type KekConfigResult, type LocalKeks } from '@relay/clients';
 
 const int = (min = 1, max = Number.MAX_SAFE_INTEGER) => z.coerce.number().int().min(min).max(max);
@@ -42,6 +42,11 @@ export const API_ENV_SCHEMA = z
     // Session lifetimes for local login (REQ-211); ASVS L2's ceilings by default.
     RELAY_SESSION_IDLE_MINUTES: int(5, 1_440).default(30),
     RELAY_SESSION_ABSOLUTE_HOURS: int(1, 720).default(12),
+    // Local login lockout and rate limit, per account (REQ-216, D-300).
+    RELAY_LOGIN_WINDOW_MINUTES: int(1, 1_440).default(15),
+    RELAY_LOGIN_MAX_ATTEMPTS: int(1, 1_000).default(10),
+    RELAY_LOGIN_MAX_FAILURES: int(1, 100).default(5),
+    RELAY_LOGIN_LOCK_MINUTES: int(1, 1_440).default(15),
     // OIDC sign-in (REQ-211 part two, D-289); required and used only with RELAY_OIDC_LOGIN on.
     RELAY_OIDC_ISSUER: z.url().optional(),
     RELAY_OIDC_CLIENT_ID: z.string().min(1).max(255).optional(),
@@ -81,6 +86,13 @@ export const API_ENV_SCHEMA = z
         message: 'must not be longer than RELAY_SESSION_ABSOLUTE_HOURS',
       });
     }
+    if (env.RELAY_LOGIN_MAX_FAILURES > env.RELAY_LOGIN_MAX_ATTEMPTS) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RELAY_LOGIN_MAX_FAILURES'],
+        message: 'must not be more than RELAY_LOGIN_MAX_ATTEMPTS, or the lockout never triggers',
+      });
+    }
     if (env.NODE_ENV === 'development') return;
     if (env.RELAY_DEMO_TOKEN === PLACEHOLDER_TOKEN) {
       ctx.addIssue({
@@ -112,6 +124,7 @@ export interface ApiConfig {
     readonly relayDemoToken: string;
     readonly sessionIdleSeconds: number;
     readonly sessionAbsoluteSeconds: number;
+    readonly loginThrottle: LoginThrottlePolicy;
   };
   /** The KEKs, set only when RELAY_SECRETS is on (REQ-223). Never logged. */
   readonly secrets: LocalKeks | null;
@@ -204,6 +217,12 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
       relayDemoToken: e.RELAY_DEMO_TOKEN,
       sessionIdleSeconds: e.RELAY_SESSION_IDLE_MINUTES * 60,
       sessionAbsoluteSeconds: e.RELAY_SESSION_ABSOLUTE_HOURS * 3_600,
+      loginThrottle: {
+        windowSeconds: e.RELAY_LOGIN_WINDOW_MINUTES * 60,
+        maxAttempts: e.RELAY_LOGIN_MAX_ATTEMPTS,
+        maxFailures: e.RELAY_LOGIN_MAX_FAILURES,
+        lockSeconds: e.RELAY_LOGIN_LOCK_MINUTES * 60,
+      },
     },
     secrets: keks?.ok === true ? keks.keks : null,
     oidc: flagOn(profile.flags, 'RELAY_OIDC_LOGIN') ? oidcSettings(e) : null,
