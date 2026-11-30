@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sql } from 'kysely';
+import { z } from 'zod';
 import { ErrorBody, TriggerResponse } from '@relay/contract';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
@@ -149,6 +150,23 @@ describe('trigger input check (REQ-622)', () => {
       (await post(prod, '/workflows/wf_in_plain/trigger', { input: { anything: [1, 2] } }))
         .statusCode,
     ).toBe(202);
+  });
+
+  it('REQ-622: the hook route declares the 422 only while the check is on', async () => {
+    const Doc = z.looseObject({
+      paths: z.record(
+        z.string(),
+        z.record(z.string(), z.looseObject({ responses: z.record(z.string(), z.unknown()) })),
+      ),
+    });
+    const hookOp = async (h: ApiHarness) => {
+      const res = await h.app.inject({ method: 'GET', url: '/docs/json', headers: AUTH });
+      const op = Doc.parse(JSON.parse(res.body)).paths['/hooks/{workflowId}']?.['post'];
+      if (op === undefined) throw new Error('hook route missing from the document');
+      return op.responses;
+    };
+    expect((await hookOp(prod))['422']).toBeDefined();
+    expect((await hookOp(prodOff))['422']).toBeUndefined();
   });
 
   it('REQ-622: with RELAY_WORKFLOW_USAGE off a version published with input_schema is not checked', async () => {
