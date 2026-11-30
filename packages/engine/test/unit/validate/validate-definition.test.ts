@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { loadCatalog } from '../../../src/catalog/load-catalog.js';
 import { parseDefinition, type WorkflowDefinition } from '../../../src/definition/definition.js';
 import { loadSeedWorkflows } from '../../../src/definition/seed-workflows.js';
-import { validateDefinition } from '../../../src/validate/validate-definition.js';
+import {
+  validateDefinition,
+  type ValidateOptions,
+} from '../../../src/validate/validate-definition.js';
 import { readPackJson } from '../../support/pack-data.js';
 
 const catalog = loadCatalog(readPackJson('node_catalog.json'));
@@ -335,6 +338,36 @@ describe('validateDefinition', () => {
     expect(
       errorCodes(definition({ trigger: { type: 'schedule', cron: '0 9 * * 1; rm' } })),
     ).toEqual(['invalid_cron']);
+  });
+
+  it('REQ-233: with schedules on, the cron must compile in its zone and the policies are enums', () => {
+    const issues = (
+      trigger: Record<string, unknown>,
+      options: ValidateOptions = { schedules: true },
+    ) => {
+      const result = validateDefinition(definition({ trigger }), catalog, options);
+      return result.ok ? [] : result.errors.map((e) => [e.code, e.path]);
+    };
+    const daily = { type: 'schedule', cron: '0 9 * * *' };
+    expect(
+      issues({ ...daily, timezone: 'Europe/Berlin', overlap: 'allow', catch_up: 'none' }),
+    ).toEqual([]);
+    expect(issues({ ...daily, cron: '61 9 * * *' })).toEqual([['invalid_cron', 'trigger.cron']]);
+    expect(issues({ ...daily, timezone: 'Mars/Olympus' })).toEqual([
+      ['invalid_cron', 'trigger.timezone'],
+    ]);
+    expect(issues({ ...daily, overlap: 'queue', catch_up: 'all' })).toEqual([
+      ['invalid_enum_value', 'trigger.overlap'],
+      ['invalid_enum_value', 'trigger.catch_up'],
+    ]);
+    // Without the flag, the v1 rule stands: the extra keys are unknown config.
+    expect(issues({ ...daily, timezone: 'UTC' }, {})).toEqual([
+      ['unknown_trigger_config', 'trigger.timezone'],
+    ]);
+    // Only a schedule takes them.
+    expect(issues({ type: 'manual', overlap: 'skip' })).toEqual([
+      ['unknown_trigger_config', 'trigger.overlap'],
+    ]);
   });
 
   it('REQ-003: reports every problem, with the first one first', () => {

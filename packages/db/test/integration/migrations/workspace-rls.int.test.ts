@@ -37,6 +37,7 @@ const TENANT_TABLES = [
   'audit_events',
   'audit_seals',
   'workflow_versions',
+  'schedules',
   // The change feed outbox (REQ-235): policy only, no grant; the api reads it through functions.
   'run_events',
 ];
@@ -144,6 +145,12 @@ beforeAll(async () => {
        (workspace_id, workflow_id, idempotency_key, request_sha256, run_id)
      VALUES ('ws_default', $1, 'k-home', $3, $2), ('ws_other', $4, 'k-other', $3, $5)`,
     [homeWf, homeRun, keyHash, otherWf, otherRun],
+  );
+  // A schedule in each workspace (REQ-233), so the scheduler's claim sees only its own.
+  await db.pool.query(
+    `INSERT INTO schedules (workspace_id, workflow_id, cron, next_fire_at)
+     VALUES ('ws_default', $1, '*/5 * * * *', now()), ('ws_other', $2, '*/5 * * * *', now())`,
+    [homeWf, otherWf],
   );
   // A home workflow with no runs, so it may be written and moved; the api can write workflows.
   freeWf = await insertWorkflow(db.pool, { status: 'draft' });

@@ -17,6 +17,10 @@ const triggerSchema = z.strictObject({
   // (Standard Webhooks), and whether a repeated `webhook-id` replays the first run.
   signing_secret: z.string().optional(),
   dedupe: z.boolean().optional(),
+  // v2 (REQ-233, D-325): a schedule's zone, overlap policy and catch-up policy.
+  timezone: z.string().optional(),
+  overlap: z.string().optional(),
+  catch_up: z.string().optional(),
 });
 
 const limitsSchema = z.strictObject({

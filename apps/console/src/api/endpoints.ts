@@ -1,5 +1,6 @@
 import type {
   ApprovalList,
+  FlagsResponse,
   CancelResponse,
   DecisionResponse,
   Run,
@@ -80,4 +81,9 @@ export async function cancelRun(
   runId: string,
 ): Promise<ApiResponse<CancelResponse>> {
   return client.request<CancelResponse>(`/runs/${seg(runId)}/cancel`, { method: 'POST' });
+}
+
+/** The api's profile and flags (REQ-201); the shell shows the profile as its environment badge. */
+export async function getFlags(client: ApiClient, signal?: AbortSignal): Promise<FlagsResponse> {
+  return (await client.request<FlagsResponse>('/ops/flags', signal ? { signal } : {})).body;
 }
