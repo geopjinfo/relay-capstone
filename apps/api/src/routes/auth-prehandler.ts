@@ -215,7 +215,10 @@ async function sessionAuth(
   // Caches treat Authorization as private by rule but not cookies, so say it outright.
   void reply.header('cache-control', 'private, no-store');
   const member = await access.accessOf(found.userId);
-  if (member === null) return forbidden(reply, 'You are not a member of this workspace');
+  if (member === null) {
+    events?.record(req, 'session_forbidden', { reason: 'not_member' });
+    return forbidden(reply, 'You are not a member of this workspace');
+  }
   const actor: Actor = {
     kind: 'session',
     sessionId: found.sessionId,
@@ -225,14 +228,21 @@ async function sessionAuth(
     grants: member.grants,
   };
   const route = permissionFor(req.method, req.routeOptions.url);
-  if (route === null) return forbidden(reply, 'Signed-in users can not call this route');
+  if (route === null) {
+    events?.record(req, 'session_forbidden', { reason: 'no_session_route' });
+    return forbidden(reply, 'Signed-in users can not call this route');
+  }
   const resource: Resource = { workspaceId: access.workspaceId };
   let verdict = decide(actor, route.action, resource);
   if (!verdict.allowed && route.target !== 'workspace' && grantCouldAllow(actor, route.action)) {
     const workflowId = await workflowOfRoute(access, route, req.params);
     if (workflowId !== null) verdict = decide(actor, route.action, { ...resource, workflowId });
   }
-  if (!verdict.allowed) return forbidden(reply, denialMessage(verdict, route));
+  if (!verdict.allowed) {
+    // The role and action, not the target: enough to spot a probing account (REQ-216).
+    events?.record(req, 'session_forbidden', { reason: `${verdict.reason}:${route.action}` });
+    return forbidden(reply, denialMessage(verdict, route));
+  }
   // Only an allowed request counts as use, so a removed member's polling tab still idles out.
   sessions.touch(found.sessionId);
   actors.set(req, actor);

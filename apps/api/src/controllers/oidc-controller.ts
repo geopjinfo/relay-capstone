@@ -7,6 +7,7 @@ import type {
   OidcLoginService,
   OidcOutcome,
 } from '../services/oidc-login-service.js';
+import type { AuthTrail } from '../services/auth-audit.js';
 import { SUCCESS_STATUS, type HttpResult } from './http-result.js';
 
 export interface OidcController {
@@ -16,6 +17,7 @@ export interface OidcController {
     cookieHeader: string | undefined,
     userAgent: string | null,
     log: Logger,
+    trail?: AuthTrail,
   ): Promise<HttpResult<null>>;
 }
 
@@ -60,13 +62,14 @@ export function createOidcController(
       return redirect(SUCCESS_STATUS.oidcStart, res.url.href, [flowCookie(res.flow, now())]);
     },
 
-    async callback(callbackQuery, cookieHeader, userAgent, log) {
+    async callback(callbackQuery, cookieHeader, userAgent, log, trail) {
       let res: OidcOutcome;
       try {
         res = await service.finish({
           callbackQuery,
           flow: flowFrom(cookieHeader, now()),
           userAgent,
+          ...(trail === undefined ? {} : { trail }),
         });
       } catch (err) {
         // A browser followed this redirect, so even a database failure answers with one, and

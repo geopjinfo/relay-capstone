@@ -99,6 +99,13 @@ export {
   type WorkerPresenceRepository,
 } from './repositories/worker-presence-repository.js';
 export {
+  FEED_START,
+  createRunEventRepository,
+  type RunEvent,
+  type RunEventPosition,
+  type RunEventRepository,
+} from './repositories/run-event-repository.js';
+export {
   createTriggerKeyRepository,
   type TriggerKeyClaim,
   type TriggerKeyOutcome,

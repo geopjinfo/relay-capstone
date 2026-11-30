@@ -39,5 +39,12 @@ export function createPool(config: DatabasePoolConfig, hooks: PoolHooks): pg.Poo
   });
   // Without a listener, an idle client's error is an unhandled 'error' event and kills the process.
   pool.on('error', hooks.onIdleClientError);
+  // A checked-out client whose connection dies (a server restart, pg_terminate_backend, a
+  // dropped link) fails its query, and then emits 'error' again once the socket closes. pg-pool
+  // listens only while the client is idle, so that second event would crash the process. The
+  // caller already has the error from its query; this only absorbs the echo (D-336).
+  pool.on('connect', (client) => {
+    client.on('error', () => undefined);
+  });
   return pool;
 }
