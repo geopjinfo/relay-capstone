@@ -63,6 +63,10 @@ export interface RunState {
   readonly secretPins: Readonly<Record<string, number>>;
   /** The person who started a manual run (REQ-214); absent or null otherwise. */
   readonly triggeredByUserId?: string | null;
+  /** The version the run executes (REQ-220); null for runs from before versions; absent in fakes. */
+  readonly workflowVersion?: number | null;
+  /** The run this one re-runs (REQ-230); null for every other run, or once that run is purged. */
+  readonly rerunOf?: string | null;
 }
 
 export interface NewRun {
@@ -85,6 +89,14 @@ export interface NewRun {
   readonly triggeredByUserId?: string | null;
   /** The schedule occurrence a `schedule` run fires for (REQ-233); required for that type only. */
   readonly scheduledFor?: Date;
+  /** The run this one re-runs (REQ-230). */
+  readonly rerunOf?: string;
+  /**
+   * Record `workflowVersion` even if another version serves now: a re-run of the original version
+   * (REQ-230, D-326). The workflow must still be published. Without it the insert checks that
+   * `workflowVersion` is the serving one.
+   */
+  readonly pinVersion?: boolean;
 }
 
 export type CreateRunOutcome =
@@ -260,6 +272,8 @@ const COLUMNS = [
   'workspace_id',
   'secret_pins',
   'triggered_by_user_id',
+  'workflow_version',
+  'rerun_of',
 ] as const;
 
 const secretPins = z.record(z.string(), z.number().int().min(1));
@@ -307,6 +321,8 @@ export function toRunState(row: Pick<Selectable<RunsTable>, (typeof COLUMNS)[num
     workspaceId: row.workspace_id,
     secretPins: pins.data,
     triggeredByUserId: row.triggered_by_user_id,
+    workflowVersion: row.workflow_version,
+    rerunOf: row.rerun_of,
   };
 }
 
@@ -372,6 +388,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
           'workflow_version',
           'required_features',
           'scheduled_for',
+          'rerun_of',
         ])
         .expression((eb) =>
           eb
@@ -389,15 +406,22 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
               'workspace_id',
               sql<string>`${JSON.stringify(run.secretPins ?? {})}::jsonb`.as('secret_pins'),
               sql<string | null>`${run.triggeredByUserId ?? null}`.as('triggered_by_user_id'),
-              'published_version as workflow_version',
+              // A re-run of the original version pins that version; every other run takes the
+              // serving one, which the WHERE below has just checked (REQ-230, D-326).
+              run.pinVersion === true
+                ? sql<number>`${run.workflowVersion}::integer`.as('workflow_version')
+                : 'published_version as workflow_version',
               // What the claiming worker must declare (REQ-223b, D-313); '{}' for a v1-shaped run.
               sql<string[]>`${requiredFeatures(run)}::text[]`.as('required_features'),
               sql<Date | null>`${run.scheduledFor ?? null}::timestamptz`.as('scheduled_for'),
+              sql<string | null>`${run.rerunOf ?? null}`.as('rerun_of'),
             ])
             .where('id', '=', run.workflowId)
             .where(workflowInWorkspace)
             .where('status', '=', 'published')
-            .where('published_version', '=', run.workflowVersion),
+            .$if(run.pinVersion !== true, (qb) =>
+              qb.where('published_version', '=', run.workflowVersion),
+            ),
         )
         // A second run for one schedule occurrence inserts nothing (REQ-233). Only a scheduled
         // insert names the arbiter, so manual and webhook runs never depend on that index.
