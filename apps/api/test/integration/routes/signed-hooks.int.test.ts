@@ -196,13 +196,14 @@ describe('signed webhooks (production profile, RELAY_SECRETS on)', () => {
 
   it('REQ-622: with dedupe, a refused body releases its webhook-id, so a corrected redelivery starts the run', async () => {
     await putSecret('HOOK_DEDUPE_IN', whsec(KEY_3));
-    await publish({
+    const def = {
       ...definition('wf_dedupe_in', { signing_secret: 'HOOK_DEDUPE_IN', dedupe: true }),
       usage: {
         when_to_use: 'A signed order event, redelivered on failure.',
         input_schema: { type: 'object', required: ['order_id'] },
       },
-    });
+    };
+    await publish(def);
     const refused = await hook('wf_dedupe_in', '{"n":1}', KEY_3, { id: 'msg_fix' });
     expect(refused.statusCode).toBe(422);
     expect(errorOf(refused.body).code).toBe('input_invalid');
