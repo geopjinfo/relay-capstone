@@ -116,3 +116,4 @@ export {
   type GradedPolicy,
   type ProfileResult,
 } from './flags.js';
+export { Stats, STATS_BUCKETS, STATS_MAX_WINDOW_DAYS, StatsQuery } from './stats.js';

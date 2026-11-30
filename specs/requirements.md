@@ -846,6 +846,11 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Every field and route is additive, read from columns that exist today: no worker or checkpoint writes change.
 - Per-attempt start and end times aren't stored (one step row spans every attempt), so they aren't exposed; the step's `attempt`, `started_at`, `finished_at`, `duration_ms` and `next_attempt_at` are the timing it has (D-308).
 
+### REQ-226 Overview stats (v2 Should, G2)
+- `GET /stats` returns, for runs created in `[from, to)`: the total, counts by status and by trigger, the success rate (succeeded over ended, null when none ended), p50 and p95 duration of runs that started and finished (null when none), AI tokens used, approvals pending now, and a series of counts by status per `hour` or `day` bucket (buckets with no run are left out) (D-309).
+- `from` and `to` are optional RFC 3339 UTC times (default: the 24 hours before now); `from` not before `to`, a window over 31 days, an unknown bucket or an unknown parameter is a 400 `invalid_request`.
+- The queries run in a read-only transaction (`SET LOCAL transaction_read_only = on` before the first one), scoped to the caller's workspace, with no row locks. The route needs `runs:read`.
+
 ## v2 G2 lifecycle and security baseline
 
 ### REQ-268 SSRF guard on outbound calls (v2 Must, G2, GR)

@@ -132,6 +132,14 @@ export {
   type WorkflowStatus,
 } from './repositories/workflow-repository.js';
 export { type PageKey } from './repositories/page-key.js';
+export {
+  createStatsRepository,
+  RUN_STATUS_COLUMNS,
+  type RunStats,
+  type StatsBucket,
+  type StatsQuery,
+  type StatsRepository,
+} from './repositories/stats-repository.js';
 export { migrate, MIGRATIONS_DIR, type MigrateOptions } from './migrate.js';
 export type { Database } from './schema/tables.js';
 export { loadSeeds, SeedError, type SeedInput, type SeedResult } from './seed/load-seeds.js';
