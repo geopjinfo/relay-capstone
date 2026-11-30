@@ -202,12 +202,15 @@ export function createWorkflowRepository(
       if (after !== undefined) {
         const at = sql<Date>`${after.createdAt}::timestamptz`;
         // Mixed directions, so no row comparison: older, or the same instant and a later id.
-        q = q.where((eb) =>
-          eb.or([
-            eb('created_at', '<', at),
-            eb.and([eb('created_at', '=', at), eb('id', '>', after.id)]),
-          ]),
-        );
+        // The redundant `<=` gives the index scan a range bound instead of a filter.
+        q = q
+          .where('created_at', '<=', at)
+          .where((eb) =>
+            eb.or([
+              eb('created_at', '<', at),
+              eb.and([eb('created_at', '=', at), eb('id', '>', after.id)]),
+            ]),
+          );
       }
       const rows = await q.execute();
       const page = rows.slice(0, limit);

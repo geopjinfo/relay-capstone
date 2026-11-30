@@ -92,9 +92,11 @@ describe('approval and workflow pages', () => {
     const pending = await walkApprovals('pending', 1);
     expect(pending).toEqual([p1, p2, ...[p3, p4].sort()]);
     expect(pending).toEqual((await repos.approvals.list('pending')).map((a) => a.id));
-    expect(await walkApprovals(undefined, 2)).toEqual(
-      (await repos.approvals.list()).map((a) => a.id),
-    );
+    // Limit 1 puts a page boundary between the tied pair in both directions.
+    for (const limit of [1, 2])
+      expect(await walkApprovals(undefined, limit)).toEqual(
+        (await repos.approvals.list()).map((a) => a.id),
+      );
     expect(await walkApprovals('approved', 1)).toEqual([a1]);
     expect(await walkApprovals('rejected', 5)).toEqual([r1]);
     const first = await repos.approvals.listPage({ status: 'pending', limit: 2 });
