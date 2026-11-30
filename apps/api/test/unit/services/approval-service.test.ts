@@ -50,6 +50,8 @@ const run = (triggeredByUserId: string | null = null): RunState => ({
   createdAt: new Date(0),
   startedAt: null,
   finishedAt: null,
+  workspaceId: 'ws_default',
+  secretPins: {},
   triggeredByUserId,
 });
 

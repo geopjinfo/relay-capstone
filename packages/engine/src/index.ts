@@ -41,8 +41,20 @@ export {
   type PublishIssue,
   type PublishWarning,
   type PublishWarningCode,
+  type ValidateOptions,
   type ValidationResult,
 } from './validate/validate-definition.js';
+export {
+  definitionSecretNames,
+  isSecretRef,
+  literalOrigin,
+  materializeSecrets,
+  nodeSecretRefs,
+  SECRET_NAME_PATTERN,
+  SECRET_REF_KEY,
+  type SecretRefSite,
+  type SecretRefValue,
+} from './secrets/secret-ref.js';
 export {
   renderTemplate,
   resolveParams,

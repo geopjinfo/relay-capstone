@@ -105,9 +105,9 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     description:
       'The secrets store: per-workspace values sealed under a data key wrapped by RELAY_SECRETS_KEK, managed at /secrets (REQ-223)',
     graded: 'forced_off',
-    // Off until an operator provides a KEK. The worker reads it once it resolves refs (part two).
+    // Off until an operator provides a KEK. The worker reads it to resolve references at step time.
     defaults: { graded: false, production: false },
-    readBy: ['api'],
+    readBy: ['api', 'worker'],
   },
   {
     name: 'RELAY_TRIGGER_IDEMPOTENCY',

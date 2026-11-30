@@ -48,6 +48,8 @@ export interface RunsTable {
   started_at: Timestamp | null;
   finished_at: Timestamp | null;
   workspace_id: Defaulted<string>;
+  /** Secret name to the version this run uses (REQ-223); `{}` when it references none. */
+  secret_pins: ColumnType<unknown, string | undefined, string>;
   /** The person who started a manual run (REQ-214); null for webhooks, tokens and keys. */
   triggered_by_user_id: Defaulted<string | null>;
   /** The version the run started from; null for runs from before versions (REQ-220). */

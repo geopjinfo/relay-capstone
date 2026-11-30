@@ -6,7 +6,14 @@ import {
   open,
   secretAad,
 } from '@relay/clients';
-import { API_KEY_SCOPES, ErrorBody, Secret, SecretList, SecretVersion } from '@relay/contract';
+import {
+  API_KEY_SCOPES,
+  ErrorBody,
+  Secret,
+  SecretList,
+  SecretVersion,
+  TriggerResponse,
+} from '@relay/contract';
 import {
   createApiKeyRepository,
   createUnitOfWork,
@@ -344,6 +351,114 @@ describe('secrets rewrap tool', () => {
         failed: ['ws_default'],
         remaining: 1,
       });
+    } finally {
+      await h.close();
+    }
+  });
+});
+
+describe('secret references in workflows', () => {
+  const def = (id: string, url: string, headers: Record<string, unknown>) => ({
+    id,
+    name: 'Calls with a secret',
+    trigger: { type: 'manual' },
+    entry: 'call',
+    limits: { max_steps: 5 },
+    nodes: [
+      {
+        id: 'call',
+        type: 'http_request',
+        params: { method: 'POST', url, headers, body: { amount: 1 } },
+        next: null,
+      },
+    ],
+  });
+  const send = (h: ApiHarness, method: 'POST' | 'GET', url: string, body?: unknown) =>
+    h.app.inject({
+      method,
+      url,
+      headers: body === undefined ? AUTH : JSON_AUTH,
+      ...(body === undefined ? {} : { payload: JSON.stringify(body) }),
+    });
+
+  it('REQ-223: publish checks references, a GET shows them, and a trigger pins the current version', async () => {
+    const h = await startApi({ env: { ...ENV, RELAY_SECRETS_KEK: KEK.toString('base64') } });
+    try {
+      const good = def('wf_ref_ok', 'https://api.example.test/charge', {
+        Authorization: { $secret: 'CHARGE_TOKEN' },
+      });
+      expect((await send(h, 'POST', '/workflows', good)).statusCode).toBe(201);
+      expect((await send(h, 'POST', '/workflows/wf_ref_ok/publish')).statusCode).toBe(200);
+      // A credential header reads [Redacted] whatever it holds, reference or not.
+      const read = await send(h, 'GET', '/workflows/wf_ref_ok');
+      expect(read.body).not.toContain('CHARGE_TOKEN');
+
+      // Nothing stored under the name yet: the run could only fail, so the trigger refuses.
+      const missing = await send(h, 'POST', '/workflows/wf_ref_ok/trigger', { input: {} });
+      expect(missing.statusCode, missing.body).toBe(422);
+      expect(errorOf(missing.body)).toMatchObject({ code: 'secret_missing' });
+      expect(errorOf(missing.body).message).toContain('CHARGE_TOKEN');
+
+      await put(h, 'CHARGE_TOKEN', 'Bearer one');
+      await put(h, 'CHARGE_TOKEN', 'Bearer two');
+      await h.app.inject({
+        method: 'POST',
+        url: '/secrets/CHARGE_TOKEN/versions/2/revoke',
+        headers: JSON_AUTH,
+      });
+      const run = await send(h, 'POST', '/workflows/wf_ref_ok/trigger', { input: {} });
+      expect(run.statusCode, run.body).toBe(202);
+      const runId = TriggerResponse.parse(JSON.parse(run.body)).run_id;
+      const pins = await h.tdb.pool.query<{ secret_pins: unknown }>(
+        'SELECT secret_pins FROM runs WHERE id = $1',
+        [runId],
+      );
+      // The newest active version: 2 is revoked, so 1.
+      expect(pins.rows[0]?.secret_pins).toEqual({ CHARGE_TOKEN: 1 });
+
+      // A templated host could send the secret anywhere: refused.
+      const anywhere = def('wf_ref_host', '{{trigger.body.callback}}', {
+        Authorization: { $secret: 'CHARGE_TOKEN' },
+      });
+      expect((await send(h, 'POST', '/workflows', anywhere)).statusCode).toBe(201);
+      const host = await send(h, 'POST', '/workflows/wf_ref_host/publish');
+      expect(host.statusCode).toBe(422);
+      expect(errorOf(host.body)).toMatchObject({
+        code: 'invalid_secret_ref',
+        details: [{ path: 'nodes.0.params.url' }],
+      });
+
+      // A malformed reference is refused at publish, naming where it is.
+      const bad = def('wf_ref_bad', 'https://api.example.test/', {
+        Authorization: { $secret: 'bad-name' },
+      });
+      expect((await send(h, 'POST', '/workflows', bad)).statusCode).toBe(201);
+      const refused = await send(h, 'POST', '/workflows/wf_ref_bad/publish');
+      expect(refused.statusCode).toBe(422);
+      expect(errorOf(refused.body)).toMatchObject({
+        code: 'invalid_secret_ref',
+        details: [{ path: 'nodes.0.params.headers.Authorization' }],
+      });
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('REQ-223: with the store off, a $secret object is v1 data: it publishes and pins nothing', async () => {
+    const h = await startApi({ env: { RELAY_PROFILE: 'production' } });
+    try {
+      const v1 = def('wf_ref_v1', 'https://api.example.test/', {
+        Authorization: { $secret: 'bad-name' },
+      });
+      expect((await send(h, 'POST', '/workflows', v1)).statusCode).toBe(201);
+      expect((await send(h, 'POST', '/workflows/wf_ref_v1/publish')).statusCode).toBe(200);
+      const run = await send(h, 'POST', '/workflows/wf_ref_v1/trigger', { input: {} });
+      expect(run.statusCode).toBe(202);
+      const pins = await h.tdb.pool.query<{ secret_pins: unknown }>(
+        'SELECT secret_pins FROM runs WHERE id = $1',
+        [TriggerResponse.parse(JSON.parse(run.body)).run_id],
+      );
+      expect(pins.rows[0]?.secret_pins).toEqual({});
     } finally {
       await h.close();
     }

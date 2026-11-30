@@ -70,10 +70,13 @@ export function createWorkflowService(deps: {
   readonly catalog: Catalog;
   /** `toWorkflowPageKey` from the db package: checks a decoded cursor's parts, null if forged. */
   readonly pageKey: (createdAt: string, id: string) => PageKey | null;
+  /** RELAY_SECRETS: publish checks `{"$secret": ...}` references (REQ-223). */
+  readonly secrets?: boolean;
   /** RELAY_LIVE_EDIT (REQ-220); off keeps D-024. */
   readonly liveEdit?: boolean;
 }): WorkflowService {
   const { uow, catalog } = deps;
+  const options = { secrets: deps.secrets === true };
   return {
     list: () => uow.transaction(async (repos) => ok(await repos.workflows.list())),
 
@@ -144,7 +147,7 @@ export function createWorkflowService(deps: {
     },
 
     validate: (definition) => {
-      const checked = validateDefinition(definition, catalog);
+      const checked = validateDefinition(definition, catalog, options);
       return {
         errors: checked.ok ? [] : checked.errors.map((e) => ({ ...e })),
         warnings: checked.warnings,
@@ -155,7 +158,7 @@ export function createWorkflowService(deps: {
       uow.transaction(async (repos) => {
         const wf = await repos.workflows.get(id);
         if (wf === null) return notFound(id);
-        const checked = validateDefinition(wf.definition, catalog);
+        const checked = validateDefinition(wf.definition, catalog, options);
         if (!checked.ok) {
           const [first] = checked.errors;
           const details: ErrorDetail[] = checked.errors.map((e) => ({ ...e }));

@@ -115,8 +115,11 @@ export {
   type TriggerType,
 } from './repositories/run-repository.js';
 export {
+  createSecretReader,
   createSecretRepository,
   createWorkspaceKeyRepository,
+  type PinnedSecret,
+  type SecretReader,
   type SecretRepository,
   type SecretRevokeOutcome,
   type SecretStatus,
