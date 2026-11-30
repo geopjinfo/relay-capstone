@@ -1,3 +1,4 @@
+import { CSPProvider } from '@base-ui/react/csp-provider';
 import { QueryClientProvider, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState, useSyncExternalStore, type JSX } from 'react';
 import { AppShell, EnvironmentBadge } from '../components/app-shell.js';
@@ -240,10 +241,13 @@ export function App(props: { services: ApiServices; queryClient: QueryClient }):
     [sessions, queryClient],
   );
   return (
-    <ApiProvider services={services}>
-      <QueryClientProvider client={queryClient}>
-        <Shell sessions={sessions} />
-      </QueryClientProvider>
-    </ApiProvider>
+    // Base UI may not add style elements: the console's CSP has no 'unsafe-inline' (REQ-083).
+    <CSPProvider disableStyleElements>
+      <ApiProvider services={services}>
+        <QueryClientProvider client={queryClient}>
+          <Shell sessions={sessions} />
+        </QueryClientProvider>
+      </ApiProvider>
+    </CSPProvider>
   );
 }
