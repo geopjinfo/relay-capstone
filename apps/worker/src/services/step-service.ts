@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import type {
-  CancelReason,
   Repositories,
   RunError,
   RunState,
@@ -112,16 +111,9 @@ interface RunEnding {
 
 const CANCELLED = { code: 'cancelled', message: 'run cancelled' } as const satisfies RunError;
 
-/** Limit cancels carry their reason as the code (REQ-234); a person's cancel stays `cancelled`. */
-const LIMIT_MESSAGES: Readonly<Record<CancelReason, string>> = {
-  run_timeout: 'run exceeded limits.timeout_seconds',
-  queue_ttl_expired: 'run waited in the queue longer than its time to live',
-};
-
-/** The error a cancelled run records, read under the same fence as the flag. */
+/** The error a cancelled run records, read under the same fence as the flag (D-381). */
 async function cancelError(repos: Repositories, lease: Lease): Promise<RunError> {
-  const reason = await repos.runs.cancelReason(lease);
-  return reason === null ? CANCELLED : { code: reason, message: LIMIT_MESSAGES[reason] };
+  return (await repos.runs.limitCancelError(lease.runId)) ?? CANCELLED;
 }
 
 /**

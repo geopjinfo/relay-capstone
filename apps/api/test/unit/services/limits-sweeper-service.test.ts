@@ -1,6 +1,6 @@
 import { pino } from 'pino';
-import { describe, expect, it } from 'vitest';
-import type { CancelReason, RunRepository, UnitOfWork } from '@relay/db';
+import { describe, expect, it, vi } from 'vitest';
+import type { CancelReason, OverLimit, RunRepository, UnitOfWork } from '@relay/db';
 import type { CancelService } from '../../../src/services/cancel-service.js';
 import {
   createLimitsSweeper,
@@ -8,19 +8,31 @@ import {
 } from '../../../src/services/limits-sweeper-service.js';
 import { fail, ok } from '../../../src/services/result.js';
 
-type Due = { readonly runId: string; readonly reason: CancelReason };
+type Refusal = 'run_already_terminal' | 'boom' | 'throw';
 
-/** A scan that hands out `due` in batches, dropping each run the cancel ended. */
-function setup(
-  due: Due[],
-  refuse: Record<string, 'run_already_terminal' | 'boom' | 'throw'> = {},
-  batch = 2,
-) {
-  const live = [...due];
+const due = (runId: string, reason: CancelReason = 'run_timeout', at = 0): OverLimit => ({
+  runId,
+  reason,
+  createdAt: new Date(Date.UTC(2026, 10, 30, 0, 0, at)),
+});
+
+/** A scan over `rows` that pages like the repository and drops each run the cancel ended. */
+function setup(rows: OverLimit[], refuse: Record<string, Refusal> = {}, batch = 2) {
+  const live = [...rows];
   const calls: { runId: string; reason: CancelReason | undefined; source: unknown }[] = [];
   const warnings: string[] = [];
   const runs: Pick<RunRepository, 'overLimits'> = {
-    overLimits: ({ limit }) => Promise.resolve(live.slice(0, limit)),
+    overLimits: ({ limit, after }) =>
+      Promise.resolve(
+        live
+          .filter(
+            (d) =>
+              after === undefined ||
+              d.createdAt > after.createdAt ||
+              (d.createdAt.getTime() === after.createdAt.getTime() && d.runId > after.runId),
+          )
+          .slice(0, limit),
+      ),
   };
   const uow: UnitOfWork<{ readonly runs: Pick<RunRepository, 'overLimits'> }> = {
     transaction: (fn) => fn({ runs }),
@@ -43,8 +55,7 @@ function setup(
       return Promise.resolve(fail(r === 'boom' ? 'internal_error' : r, 'no'));
     },
   };
-  const log = pino({ level: 'silent' });
-  const logged = Object.assign(log, {
+  const log = Object.assign(pino({ level: 'silent' }), {
     warn: (_o: object, msg: string) => {
       warnings.push(msg);
     },
@@ -55,7 +66,7 @@ function setup(
     queueTtlSeconds: 60,
     everyMs: 1_000,
     batch,
-    log: logged,
+    log,
   });
   return { sweeper, calls, warnings };
 }
@@ -63,9 +74,9 @@ function setup(
 describe('limits sweeper (REQ-234, D-381)', () => {
   it('REQ-234: cancels every due run with its reason as the system, batch after batch', async () => {
     const { sweeper, calls } = setup([
-      { runId: 'a', reason: 'queue_ttl_expired' },
-      { runId: 'b', reason: 'run_timeout' },
-      { runId: 'c', reason: 'run_timeout' },
+      due('a', 'queue_ttl_expired', 1),
+      due('b', 'run_timeout', 2),
+      due('c', 'run_timeout', 3),
     ]);
     expect(await sweeper.sweep()).toBe(3);
     expect(calls.map((c) => [c.runId, c.reason])).toEqual([
@@ -80,28 +91,41 @@ describe('limits sweeper (REQ-234, D-381)', () => {
   it('REQ-234: a run that ended meanwhile is skipped quietly; a refusal or error is logged and the rest go on', async () => {
     const { sweeper, calls, warnings } = setup(
       [
-        { runId: 'gone', reason: 'run_timeout' },
-        { runId: 'stuck', reason: 'run_timeout' },
-        { runId: 'broken', reason: 'run_timeout' },
+        due('gone', 'run_timeout', 1),
+        due('stuck', 'run_timeout', 2),
+        due('broken', 'run_timeout', 3),
       ],
       { gone: 'run_already_terminal', stuck: 'boom', broken: 'throw' },
-      3,
     );
     expect(await sweeper.sweep()).toBe(0);
     expect(calls.map((c) => c.runId)).toEqual(['gone', 'stuck', 'broken']);
     expect(warnings).toEqual(['limit cancel refused', 'limit cancel failed']);
   });
 
-  it('REQ-234: a full batch where nothing could be cancelled ends the pass rather than spinning', async () => {
+  it('REQ-234: runs that keep failing at the front never hide newer due runs', async () => {
     const { sweeper, calls } = setup(
-      [
-        { runId: 'x', reason: 'run_timeout' },
-        { runId: 'y', reason: 'run_timeout' },
-        { runId: 'z', reason: 'run_timeout' },
-      ],
+      [due('x', 'run_timeout', 1), due('y', 'run_timeout', 2), due('z', 'run_timeout', 3)],
       { x: 'boom', y: 'boom' },
     );
-    expect(await sweeper.sweep()).toBe(0);
-    expect(calls.map((c) => c.runId)).toEqual(['x', 'y']);
+    expect(await sweeper.sweep()).toBe(1);
+    expect(calls.map((c) => c.runId)).toEqual(['x', 'y', 'z']);
+  });
+
+  it('REQ-234: start sweeps on its interval, and stop waits for a pass in flight and ends the loop', async () => {
+    vi.useFakeTimers();
+    try {
+      const { sweeper, calls } = setup([due('a', 'run_timeout', 1)]);
+      sweeper.start();
+      sweeper.start();
+      expect(calls).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(calls.map((c) => c.runId)).toEqual(['a']);
+      await sweeper.stop();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(calls).toHaveLength(1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

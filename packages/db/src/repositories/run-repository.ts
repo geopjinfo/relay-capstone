@@ -9,10 +9,27 @@ import {
 } from '@relay/engine';
 import { RepositoryError } from '../errors.js';
 import { leaseHeld, requireLease } from './lease-guard.js';
-import type { CancelReason, Database, RunsTable, RunStatusColumn } from '../schema/tables.js';
+import {
+  CANCEL_REASON_ERRORS,
+  type CancelReason,
+  type Database,
+  type RunsTable,
+  type RunStatusColumn,
+} from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
 
 export type RunStatus = RunStatusColumn;
+
+export type LimitCancelError = (typeof CANCEL_REASON_ERRORS)[CancelReason];
+
+/** Where an `overLimits` page ends. */
+export interface OverLimitKey {
+  readonly createdAt: Date;
+  readonly runId: string;
+}
+export interface OverLimit extends OverLimitKey {
+  readonly reason: CancelReason;
+}
 export type TriggerType = 'manual' | 'webhook';
 
 export interface RunError {
@@ -171,17 +188,23 @@ export interface RunRepository {
   advance(lease: Lease, change: RunChange): Promise<void>;
   /** Read right after the fence, so the flag can't change before commit (SAD 9b). */
   cancelRequested(lease: Lease): Promise<boolean>;
-  /** Why the cancel was asked for, read with the run's lease (REQ-234); null for a person's. */
-  cancelReason(lease: Lease): Promise<CancelReason | null>;
+  /**
+   * The error a limit cancel records (REQ-234, D-381): from the reason the run's first cancel
+   * request carried, or null for a person's cancel or none. The worker reads it after its fence,
+   * the api after `requestCancel`, so both end the run alike.
+   */
+  limitCancelError(runId: string): Promise<LimitCancelError | null>;
   /**
    * Live runs past a limit and not yet asked to cancel (REQ-234): started more than their
    * `limits.timeout_seconds` ago, or still queued, never started, `queueTtlSeconds` after they
-   * were created (0 turns that off). Oldest first.
+   * were created (0 turns that off). Oldest first, from after `after` when given, so a caller
+   * can page past runs it could not cancel.
    */
   overLimits(query: {
     readonly queueTtlSeconds: number;
     readonly limit: number;
-  }): Promise<readonly { readonly runId: string; readonly reason: CancelReason }[]>;
+    readonly after?: OverLimitKey;
+  }): Promise<readonly OverLimit[]>;
   /**
    * The api's flag path (SAD 9h). Takes the job row lock itself first (a no-op if the caller
    * already holds it), so the flag can't land between a worker's fence and its commit. Keeps the
@@ -536,24 +559,30 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
       };
     },
 
-    async cancelReason(lease) {
+    async limitCancelError(runId) {
       const row = await db
         .selectFrom('runs')
         .select('cancel_reason')
-        .where('id', '=', lease.runId)
+        .where('id', '=', runId)
+        .where(runInWorkspace)
         .executeTakeFirst();
-      if (row === undefined)
-        throw new RepositoryError('unexpected_row', `run ${lease.runId} not found`);
-      return row.cancel_reason;
+      if (row === undefined) throw new RepositoryError('unexpected_row', `run ${runId} not found`);
+      return row.cancel_reason === null ? null : CANCEL_REASON_ERRORS[row.cancel_reason];
     },
 
-    async overLimits({ queueTtlSeconds, limit }) {
-      // Live runs only (the status index), so the scan is the live set, not history.
-      const timeout = sql<number>`(definition_snapshot -> 'limits' ->> 'timeout_seconds')::double precision`;
+    async overLimits({ queueTtlSeconds, limit, after }) {
+      // Live runs only (the status index), so the scan is the live set, not history. Compared as
+      // numeric seconds, so no valid timeout can overflow a timestamp; the CASE keeps the cast
+      // off anything that isn't a JSON number.
+      const timeout = sql<string | null>`CASE
+        WHEN jsonb_typeof(definition_snapshot -> 'limits' -> 'timeout_seconds') = 'number'
+        THEN (definition_snapshot -> 'limits' ->> 'timeout_seconds')::numeric
+      END`;
       const rows = await db
         .selectFrom('runs')
         .select([
           'id',
+          'created_at',
           sql<CancelReason>`CASE WHEN started_at IS NULL THEN 'queue_ttl_expired' ELSE 'run_timeout' END`.as(
             'reason',
           ),
@@ -565,12 +594,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
           eb.or([
             eb.and([
               eb('started_at', 'is not', null),
-              eb(
-                sql`jsonb_typeof(definition_snapshot -> 'limits' -> 'timeout_seconds')`,
-                '=',
-                'number',
-              ),
-              eb(sql`started_at + make_interval(secs => ${timeout})`, '<=', sql`now()`),
+              eb(sql`extract(epoch FROM now() - started_at)`, '>=', timeout),
             ]),
             eb.and([
               eb(sql`${queueTtlSeconds}::integer`, '>', 0),
@@ -584,11 +608,18 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
             ]),
           ]),
         )
-        .orderBy('created_at')
+        // Paged on the time as a JS Date holds it (milliseconds), so the key a caller passes back
+        // compares exactly; the microseconds Postgres keeps would return the last row again.
+        .$if(after !== undefined, (qb) =>
+          qb.where(
+            sql<boolean>`(date_trunc('milliseconds', created_at), id) > (${after?.createdAt ?? new Date(0)}::timestamptz, ${after?.runId ?? ''})`,
+          ),
+        )
+        .orderBy(sql`date_trunc('milliseconds', created_at)`)
         .orderBy('id')
         .limit(limit)
         .execute();
-      return rows.map((r) => ({ runId: r.id, reason: r.reason }));
+      return rows.map((r) => ({ runId: r.id, createdAt: r.created_at, reason: r.reason }));
     },
 
     async cancelRequested(lease) {

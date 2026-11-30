@@ -1,19 +1,52 @@
-import { sql } from 'kysely';
+import { randomBytes } from 'node:crypto';
+import { sql, type Kysely } from 'kysely';
+import type pg from 'pg';
 import { pino } from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TriggerResponse } from '@relay/contract';
-import { createRepositories, createUnitOfWork, DEFAULT_SCOPE } from '@relay/db';
-import { createCancelService } from '../../src/services/cancel-service.js';
-import { createLimitsSweeper } from '../../src/services/limits-sweeper-service.js';
+import {
+  createDb,
+  createPool,
+  createRepositories,
+  createUnitOfWork,
+  DEFAULT_SCOPE,
+  type Database,
+} from '@relay/db';
+import { wireLimitsSweeper } from '../../src/wiring.js';
 import { AUTH, startApi, type ApiHarness } from '../support/api-harness.js';
 import { worker } from '../support/pause.js';
 
+// The sweeper runs as the api's own role, so row-level security and the grants are what's
+// tested: an unscoped transaction would see no runs at all.
+const API_LOGIN = `relay_api_limits_${randomBytes(4).toString('hex')}`;
+const API_PASSWORD = randomBytes(12).toString('hex');
 let h: ApiHarness;
+let apiPool: pg.Pool;
+let apiDb: Kysely<Database>;
 beforeAll(async () => {
   h = await startApi();
   await h.seed();
+  await h.tdb.pool.query(
+    `CREATE ROLE ${API_LOGIN} LOGIN PASSWORD '${API_PASSWORD}' IN ROLE relay_api`,
+  );
+  const url = new URL(h.tdb.url);
+  url.username = API_LOGIN;
+  url.password = API_PASSWORD;
+  apiPool = createPool(
+    {
+      connectionString: url.toString(),
+      max: 4,
+      applicationName: 'relay-api:test',
+      statementTimeoutMs: 5_000,
+      idleInTransactionTimeoutMs: 15_000,
+    },
+    { onIdleClientError: () => undefined },
+  );
+  apiDb = createDb(apiPool);
 });
 afterAll(async () => {
+  await apiPool.end();
+  await h.tdb.pool.query(`DROP ROLE IF EXISTS ${API_LOGIN}`);
   await h.close();
 });
 
@@ -21,14 +54,11 @@ const w = () => worker(h.db);
 const log = pino({ level: 'silent' });
 
 function sweeper(queueTtlSeconds = 3_600) {
-  const uow = createUnitOfWork(h.db, (ex) => createRepositories(ex, DEFAULT_SCOPE));
-  return createLimitsSweeper({
-    uow,
-    cancel: createCancelService({ uow, metrics: h.metrics }),
-    queueTtlSeconds,
-    everyMs: 60_000,
-    batch: 2,
-    log,
+  return wireLimitsSweeper({
+    db: apiDb,
+    logger: log,
+    metrics: h.metrics,
+    limits: { queueTtlSeconds, sweepMs: 60_000 },
   });
 }
 
@@ -48,9 +78,9 @@ async function age(runId: string, agoSeconds: number, timeoutSeconds?: number): 
     UPDATE runs SET
       created_at = created_at - make_interval(secs => ${agoSeconds}),
       started_at = started_at - make_interval(secs => ${agoSeconds}),
-      definition_snapshot = CASE WHEN ${timeoutSeconds ?? null}::integer IS NULL
+      definition_snapshot = CASE WHEN ${timeoutSeconds ?? null}::bigint IS NULL
         THEN definition_snapshot #- '{limits,timeout_seconds}'
-        ELSE jsonb_set(definition_snapshot, '{limits,timeout_seconds}', to_jsonb(${timeoutSeconds ?? null}::integer))
+        ELSE jsonb_set(definition_snapshot, '{limits,timeout_seconds}', to_jsonb(${timeoutSeconds ?? null}::bigint))
       END
     WHERE id = ${runId}`.execute(h.db);
 }
@@ -163,6 +193,34 @@ describe('limits sweeper (REQ-234)', () => {
       cancel_reason: 'queue_ttl_expired',
     });
     expect(run.error).toMatchObject({ code: 'queue_ttl_expired' });
+  });
+
+  it('REQ-234: a person cancel after a limit flag ends the run with the first reason', async () => {
+    const runId = await queuedRun();
+    await w().delay(await w().claim(runId), 600_000);
+    // The limit flagged it while a worker held it; the worker died before its checkpoint.
+    const uow = createUnitOfWork(h.db, (ex) => createRepositories(ex, DEFAULT_SCOPE));
+    await uow.transaction(async ({ runs }) => ({
+      ok: true,
+      o: await runs.requestCancel(runId, 'run_timeout'),
+    }));
+    const res = await h.app.inject({ method: 'POST', url: `/runs/${runId}/cancel`, headers: AUTH });
+    expect(res.statusCode).toBe(200);
+    const run = await runRow(runId);
+    expect(run).toMatchObject({ status: 'cancelled', cancel_reason: 'run_timeout' });
+    expect(run.error).toMatchObject({ code: 'run_timeout' });
+  });
+
+  it('REQ-234: a timeout too large for a timestamp is never reached and breaks no sweep', async () => {
+    const huge = await queuedRun();
+    await w().delay(await w().claim(huge), 600_000);
+    await age(huge, 120, 9_007_199_254_740_991);
+    const due = await queuedRun();
+    await w().delay(await w().claim(due), 600_000);
+    await age(due, 120, 60);
+    await sweeper().sweep();
+    expect(await runRow(huge)).toMatchObject({ status: 'running', cancel_reason: null });
+    expect(await runRow(due)).toMatchObject({ status: 'cancelled', cancel_reason: 'run_timeout' });
   });
 
   it('REQ-234: a person cancel keeps code cancelled and no reason', async () => {

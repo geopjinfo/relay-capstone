@@ -10,6 +10,16 @@ type Json = ColumnType<unknown, string, string>;
 /** Why the limits sweeper cancelled a run (REQ-234, migration 0023). */
 export const CANCEL_REASONS = ['run_timeout', 'queue_ttl_expired'] as const;
 export type CancelReason = (typeof CANCEL_REASONS)[number];
+/** The run error a limit cancel records, the same whichever side ends the run (D-381). */
+export const CANCEL_REASON_ERRORS: Readonly<
+  Record<CancelReason, { readonly code: CancelReason; readonly message: string }>
+> = {
+  run_timeout: { code: 'run_timeout', message: 'Run exceeded limits.timeout_seconds' },
+  queue_ttl_expired: {
+    code: 'queue_ttl_expired',
+    message: 'Run waited in the queue longer than its time to live',
+  },
+};
 
 export type RunStatusColumn =
   'queued' | 'running' | 'waiting_approval' | 'succeeded' | 'failed' | 'cancelled';

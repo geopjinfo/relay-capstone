@@ -38,7 +38,10 @@ export interface CancelService {
 /** Only what cancel touches, so a unit test can fake it (the full set satisfies it). */
 export interface CancelRepositories {
   readonly jobs: Pick<JobRepository, 'lockForUpdate' | 'endUnleased' | 'makeDueNow'>;
-  readonly runs: Pick<RunRepository, 'load' | 'requestCancel' | 'cancelUnleased'>;
+  readonly runs: Pick<
+    RunRepository,
+    'load' | 'requestCancel' | 'limitCancelError' | 'cancelUnleased'
+  >;
   readonly steps: Pick<StepRepository, 'hasOpenDispatching' | 'cancelUnleasedWaits'>;
   readonly approvals: Pick<ApprovalRepository, 'closePending'>;
   readonly audit: Pick<AuditRepository, 'append'>;
@@ -46,13 +49,6 @@ export interface CancelRepositories {
 
 const TERMINAL: readonly RunStatus[] = ['succeeded', 'failed', 'cancelled'];
 const CANCELLED = { code: 'cancelled', message: 'Cancelled on request' } as const;
-const LIMIT_ERRORS: Readonly<Record<CancelReason, { code: CancelReason; message: string }>> = {
-  run_timeout: { code: 'run_timeout', message: 'Run exceeded limits.timeout_seconds' },
-  queue_ttl_expired: {
-    code: 'queue_ttl_expired',
-    message: 'Run waited in the queue longer than its time to live',
-  },
-};
 
 class CancelInvariantError extends Error {
   constructor(message: string) {
@@ -69,7 +65,6 @@ export function createCancelService(deps: {
 }): CancelService {
   return {
     cancel: async (runId, log, source, reason) => {
-      const error = reason === undefined ? CANCELLED : LIMIT_ERRORS[reason];
       const result = await deps.uow.transaction(async (repos) => {
         // Plain FOR UPDATE, no SKIP LOCKED: waits out a claim or checkpoint in progress (D-067).
         const job = await repos.jobs.lockForUpdate(runId);
@@ -80,6 +75,9 @@ export function createCancelService(deps: {
         }
         // Every path records when cancel was asked for; a second request keeps the first time.
         await repos.runs.requestCancel(runId, reason);
+        // The first request's reason wins, so a person's cancel after a limit flag still ends the
+        // run as the limit did, the same code the worker would record (D-381).
+        const error = (await repos.runs.limitCancelError(runId)) ?? CANCELLED;
 
         let kind: CancelOutcome['kind'];
         if (job.state === 'leased') {

@@ -1,4 +1,4 @@
-import type { CancelReason, RunRepository, UnitOfWork } from '@relay/db';
+import type { CancelReason, OverLimitKey, RunRepository, UnitOfWork } from '@relay/db';
 import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import type { CancelService } from './cancel-service.js';
@@ -32,7 +32,7 @@ export interface LimitsSweeper {
   stop(): Promise<void>;
 }
 
-/** A sweep stops after this many full batches and waits for the next tick. */
+/** A pass reads at most this many batches, then waits for the next tick. */
 const MAX_ROUNDS = 10;
 
 /**
@@ -43,16 +43,27 @@ const MAX_ROUNDS = 10;
  * and a run already terminal or already flagged is simply skipped.
  */
 export function createLimitsSweeper(opts: LimitsSweeperOptions): LimitsSweeper {
-  async function round(): Promise<{ seen: number; acted: number }> {
+  async function round(
+    after: OverLimitKey | undefined,
+  ): Promise<{ seen: number; acted: number; last: OverLimitKey | undefined }> {
     const due = await opts.uow.transaction(async ({ runs }) => ({
       ok: true,
-      runs: await runs.overLimits({ queueTtlSeconds: opts.queueTtlSeconds, limit: opts.batch }),
+      runs: await runs.overLimits({
+        queueTtlSeconds: opts.queueTtlSeconds,
+        limit: opts.batch,
+        ...(after === undefined ? {} : { after }),
+      }),
     }));
     let acted = 0;
     for (const { runId, reason } of due.runs) {
       if (await cancelOne(runId, reason)) acted += 1;
     }
-    return { seen: due.runs.length, acted };
+    const last = due.runs.at(-1);
+    return {
+      seen: due.runs.length,
+      acted,
+      last: last === undefined ? after : { createdAt: last.createdAt, runId: last.runId },
+    };
   }
 
   async function cancelOne(runId: string, reason: CancelReason): Promise<boolean> {
@@ -72,11 +83,13 @@ export function createLimitsSweeper(opts: LimitsSweeperOptions): LimitsSweeper {
 
   async function sweep(): Promise<number> {
     let total = 0;
+    // Each round pages past the last, so runs that keep failing can't hide newer ones.
+    let after: OverLimitKey | undefined;
     for (let i = 0; i < MAX_ROUNDS; i += 1) {
-      const { seen, acted } = await round();
-      total += acted;
-      // A run that failed to cancel stays due; stop rather than spin on it.
-      if (seen < opts.batch || acted === 0) break;
+      const r = await round(after);
+      total += r.acted;
+      after = r.last;
+      if (r.seen < opts.batch) break;
     }
     return total;
   }

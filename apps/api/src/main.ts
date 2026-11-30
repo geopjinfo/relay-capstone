@@ -8,7 +8,6 @@ import {
   createRunEventRepository,
   createUnitOfWork,
   createWorkerPresenceRepository,
-  DEFAULT_SCOPE,
   pendingApprovalCount,
 } from '@relay/db';
 import { flagOn } from '@relay/contract';
@@ -27,13 +26,11 @@ import { startMetricsServer } from './observability/metrics-server.js';
 import { startTracing } from './observability/tracing.js';
 import type { CompileFn } from './services/compile-service.js';
 import type { DrainState } from './services/readiness-service.js';
-import { createCancelService } from './services/cancel-service.js';
 import { createChangeFeedRelay } from './services/change-feed-service.js';
-import { createLimitsSweeper } from './services/limits-sweeper-service.js';
 import { createShutdown } from './shutdown.js';
 import { readApiVersion } from './version.js';
 import { describeRefusals, featureRefusals } from './services/feature-guard-service.js';
-import { wireApi } from './wiring.js';
+import { wireApi, wireLimitsSweeper } from './wiring.js';
 
 // Same depth from src/ and dist/, so dev and the built image both find the pack.
 const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.url);
@@ -179,19 +176,7 @@ const changeFeed = createChangeFeedRelay({
 // The limits sweeper (REQ-234, D-381): production with RELAY_ENFORCE_LIMITS on only, so graded
 // never runs it. It cancels through the same service as POST /runs/{id}/cancel.
 const limitsSweeper =
-  config.limits === null
-    ? null
-    : createLimitsSweeper({
-        uow: createUnitOfWork(db, (ex) => createRepositories(ex, DEFAULT_SCOPE)),
-        cancel: createCancelService({
-          uow: createUnitOfWork(db, (ex) => createRepositories(ex, DEFAULT_SCOPE)),
-          metrics,
-        }),
-        queueTtlSeconds: config.limits.queueTtlSeconds,
-        everyMs: config.limits.sweepMs,
-        batch: 100,
-        log: logger,
-      });
+  config.limits === null ? null : wireLimitsSweeper({ db, logger, metrics, limits: config.limits });
 // Its own listener, before the api's, so a port clash fails the start (SAD 11).
 const metricsServer = await startMetricsServer(metrics.registry, config.metrics, logger);
 
