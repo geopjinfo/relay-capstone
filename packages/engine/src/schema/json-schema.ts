@@ -41,12 +41,16 @@ export function compileOutputSchema(schema: Readonly<Record<string, unknown>>): 
   return { ok: true, validate };
 }
 
+// Keywords whose check can take far longer than the body's size suggests: Ajv runs pattern and
+// patternProperties with the native RegExp (no backtracking limit), and uniqueItems on objects
+// compares every pair. input_schema runs on untrusted bodies in the api (D-360).
+const INPUT_SCHEMA_REFUSED = ['pattern', 'patternProperties', 'uniqueItems'] as const;
+
 /**
  * Compiles a workflow's `usage.input_schema` (REQ-620): the output-schema rules, plus a root
  * `type: "object"`, since `trigger.body` is always a JSON object and any other root can't match.
- * `pattern` and `patternProperties` are removed from this Ajv, so strict mode refuses them as
- * unknown keywords wherever they sit in keyword position: Ajv runs them with the native RegExp,
- * which has no backtracking limit, and this schema runs on untrusted bodies in the api (D-360).
+ * The keywords in INPUT_SCHEMA_REFUSED are removed from this Ajv, so strict mode refuses them as
+ * unknown keywords wherever they sit in keyword position.
  * `enum`, `const`, `format` and length limits cover routing needs without one.
  */
 export function compileInputSchema(schema: Readonly<Record<string, unknown>>): CompiledSchema {
@@ -56,21 +60,25 @@ export function compileInputSchema(schema: Readonly<Record<string, unknown>>): C
   // The draft 2020-12 meta-schema itself uses `pattern`, so the meta check runs on a full Ajv
   // first, and the restricted one compiles without re-checking against the meta-schema.
   const meta = createAjv();
-  if (meta.validateSchema(schema) !== true) {
-    return { ok: false, reason: `schema is invalid: ${meta.errorsText(meta.errors)}` };
+  try {
+    if (meta.validateSchema(schema) !== true) {
+      return { ok: false, reason: `schema is invalid: ${meta.errorsText(meta.errors)}` };
+    }
+  } catch (err) {
+    // An unknown $schema throws rather than failing validation.
+    return { ok: false, reason: err instanceof Error ? err.message : String(err) };
   }
   const ajv = createAjv({ validateSchema: false });
-  ajv.removeKeyword('pattern');
-  ajv.removeKeyword('patternProperties');
+  for (const keyword of INPUT_SCHEMA_REFUSED) ajv.removeKeyword(keyword);
   let validate: ValidateFunction;
   try {
     validate = ajv.compile(schema);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
-    return /pattern/.test(reason)
+    return /pattern|uniqueItems/.test(reason)
       ? {
           ok: false,
-          reason: `${reason}: regular expressions are not allowed in input_schema; use enum, const, format or length limits`,
+          reason: `${reason}: pattern, patternProperties and uniqueItems are not allowed in input_schema; use enum, const, format or length limits`,
         }
       : { ok: false, reason };
   }

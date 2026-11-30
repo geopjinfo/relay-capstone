@@ -179,6 +179,14 @@ describe('workflow usage block (REQ-620)', () => {
     expect(refused({ type: 'object', propertyNames: { pattern: '^x' } })).toEqual([
       { code: 'invalid_input_schema', path: 'usage.input_schema' },
     ]);
+    // uniqueItems on objects compares every pair: quadratic in an untrusted body.
+    expect(
+      refused({ type: 'object', properties: { a: { type: 'array', uniqueItems: true } } }),
+    ).toEqual([{ code: 'invalid_input_schema', path: 'usage.input_schema' }]);
+    // A $schema Ajv doesn't know is a 422, not an exception.
+    expect(refused({ $schema: 'http://json-schema.org/draft-07/schema#', type: 'object' })).toEqual(
+      [{ code: 'invalid_input_schema', path: 'usage.input_schema' }],
+    );
     // A field called "pattern", or data that holds the word, is no regex.
     expect(refused({ type: 'object', properties: { pattern: { type: 'string' } } })).toEqual([]);
     expect(refused({ type: 'object', properties: { t: { enum: [{ pattern: 'x' }] } } })).toEqual(
