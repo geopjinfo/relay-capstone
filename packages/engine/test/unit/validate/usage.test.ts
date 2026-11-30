@@ -123,7 +123,7 @@ describe('workflow usage block (REQ-620)', () => {
       { code: 'invalid_usage', path: 'usage.examples.1.input' },
       { code: 'invalid_usage', path: 'usage.examples.2.input' },
     ]);
-    expect(res.errors[0]?.message).toContain("required property 'text'");
+    expect(res.errors[0].message).toContain("required property 'text'");
     expect(res.errors[1]?.message).toContain('/order_id');
   });
 
