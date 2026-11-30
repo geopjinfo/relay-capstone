@@ -464,6 +464,8 @@ docker compose exec -T postgres psql -U relay -c \
   "SELECT count(*) FROM jobs WHERE state = 'ready' AND run_at <= now()"
 ```
 
+This counts every workspace; admission counts the caller's own workspace (one today).
+
 ## TLS and the reverse proxy
 
 The api speaks plain HTTP. In production, put a reverse proxy in front of it to end TLS, and keep the api's port off the public network (REQ-269). Under `RELAY_PROFILE=production` the api sends `Strict-Transport-Security`, so once a browser has seen the site over HTTPS it refuses plain HTTP for a year. Only turn the profile on behind a working certificate.

@@ -289,6 +289,7 @@ export function wireApi(w: Wiring): WiredApi {
         hooks,
       )
     : uow;
+  const admissionOn = flagOn(flags.flags, 'RELAY_QUEUE_ADMISSION');
   const triggerService = createTriggerService({
     uow: triggerUow,
     secrets: secretsOn,
@@ -298,7 +299,7 @@ export function wireApi(w: Wiring): WiredApi {
     ...(rateLimiter === undefined
       ? {}
       : { admitWebhook: (id: string) => rateLimiter.check('hook_workflow', id) }),
-    ...(flagOn(flags.flags, 'RELAY_QUEUE_ADMISSION')
+    ...(admissionOn
       ? {
           admission: {
             maxReadyJobs: w.maxReadyJobs ?? DEFAULT_MAX_READY_JOBS,
@@ -528,7 +529,11 @@ export function wireApi(w: Wiring): WiredApi {
     ...(rateLimiter === undefined ? {} : { rateLimiter }),
     publicRoutes: [
       opsRoutes(ops),
-      webhookRoutes(triggers, { signing: secretsOn, limiter: rateLimiter ?? null }),
+      webhookRoutes(triggers, {
+        signing: secretsOn,
+        limiter: rateLimiter ?? null,
+        admission: admissionOn,
+      }),
       ...loginRoutes,
     ],
     platformRoutes: [
@@ -543,7 +548,7 @@ export function wireApi(w: Wiring): WiredApi {
       // Ahead of the workflow routes, so the literal /workflows/validate reads as its own route.
       ...authoringRoutes,
       workflowRoutes(workflowController),
-      manualTriggerRoutes(triggers, { idempotencyKeys }),
+      manualTriggerRoutes(triggers, { idempotencyKeys, admission: admissionOn }),
       approvalRoutes(
         createApprovalController(
           createApprovalService({

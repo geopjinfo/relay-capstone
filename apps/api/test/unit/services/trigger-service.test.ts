@@ -393,6 +393,21 @@ describe('queue admission (REQ-261)', () => {
     expect(f.audited).toHaveLength(0);
   });
 
+  it('REQ-261: a client error at the cap still answers first, and the backlog is never read', async () => {
+    const draft = admitting(5, { ...workflow, status: 'draft', version: null });
+    const unpublished = await draft.svc.manual('wf_a', {}, log, TEST_SOURCE);
+    expect(unpublished.ok ? null : unpublished.error.code).toBe('workflow_not_published');
+    expect(draft.asked).toEqual([]);
+    const hooked: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'webhook', secret: 'whsec_right' } },
+    };
+    const wrong = admitting(5, hooked);
+    const res = await wrong.svc.webhook('wf_a', 'whsec_wrong', {}, log);
+    expect(res.ok ? null : res.error.code).toBe('webhook_secret_invalid');
+    expect(wrong.asked).toEqual([]);
+  });
+
   it('REQ-261: under the cap the run starts as before', async () => {
     const { f, svc } = admitting(2);
     expect((await svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);

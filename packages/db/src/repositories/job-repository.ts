@@ -3,6 +3,7 @@ import type { Lease } from '@relay/engine';
 import { RepositoryError } from '../errors.js';
 import type { Database, JobStateColumn } from '../schema/tables.js';
 import { requireLeasedRow, toSafeInt } from './lease-guard.js';
+import type { WorkspaceScope } from './tenancy.js';
 
 export type ClaimOutcome = {
   readonly kind: 'claimed';
@@ -45,9 +46,11 @@ export interface JobRepository {
   /** One grouped count over `jobs`, outside any lease, for the metrics scrape. */
   depthByState(): Promise<QueueDepth>;
   /**
-   * How many jobs are `ready` and due now, counted no further than `cap` (REQ-261): the backlog
-   * no worker has taken yet. Reads the partial ready index and stops at `cap`, so a trigger's
-   * admission check costs at most `cap` index entries however long the queue is.
+   * How many of the scope's jobs are `ready` and due now, counted no further than `cap`
+   * (REQ-261): the backlog no worker has taken yet. Walks the partial ready index in `run_at`
+   * order and stops at `cap`. With one workspace holding the queue that is at most `cap` entries;
+   * another workspace's due jobs are walked past too, which a per-workspace ready index would
+   * remove once there are several (D-400). Without a scope it counts every workspace.
    */
   dueReadyUpTo(cap: number): Promise<number>;
   /**
@@ -88,7 +91,12 @@ export interface JobRepository {
   makeDueNow(runId: string): Promise<boolean>;
 }
 
-export function createJobRepository(db: Kysely<Database>): JobRepository {
+export function createJobRepository(
+  db: Kysely<Database>,
+  /** The api's workspace, for `dueReadyUpTo`; the worker passes none and drains every queue. */
+  scope?: WorkspaceScope,
+): JobRepository {
+  const ws = scope?.workspaceId;
   const leasedUpdate = (lease: Lease) =>
     db
       .updateTable('jobs')
@@ -216,9 +224,11 @@ export function createJobRepository(db: Kysely<Database>): JobRepository {
         .selectFrom((qb) =>
           qb
             .selectFrom('jobs')
-            .select('run_id')
-            .where('state', '=', 'ready')
+            // A literal, so the planner matches the partial index on a generic plan too.
+            .select(sql<number>`1`.as('one'))
+            .where(sql<boolean>`state = 'ready'`)
             .where('run_at', '<=', sql<Date>`now()`)
+            .$if(ws !== undefined, (q) => q.where('workspace_id', '=', ws ?? ''))
             .limit(cap)
             .as('due'),
         )

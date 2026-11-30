@@ -41,7 +41,7 @@ export function createRepositories(
   return {
     approvals: createApprovalRepository(executor, scope),
     audit: createAuditRepository(executor, scope),
-    jobs: createJobRepository(executor),
+    jobs: createJobRepository(executor, scope),
     runs: createRunRepository(executor, scope),
     schedules: createScheduleRepository(executor, scope),
     runEvents: createRunEventRepository(executor),

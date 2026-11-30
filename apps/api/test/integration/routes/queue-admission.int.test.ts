@@ -123,9 +123,16 @@ describe('queue admission (production)', () => {
 
   it('REQ-261: jobs not due yet, leased or parked are not backlog', async () => {
     await fill(h);
-    await sql`UPDATE jobs SET run_at = now() + interval '1 hour' WHERE state = 'ready'`.execute(
-      h.db,
-    );
+    // One each: not due, leased by a worker, parked on an approval.
+    await sql`
+      UPDATE jobs SET
+        state = (CASE n WHEN 1 THEN 'ready' WHEN 2 THEN 'leased' ELSE 'parked' END),
+        run_at = CASE n WHEN 1 THEN now() + interval '1 hour' ELSE run_at END,
+        lease_owner = CASE n WHEN 2 THEN 'w-test' END,
+        lease_expires_at = CASE n WHEN 2 THEN now() + interval '1 minute' END
+      FROM (SELECT run_id, row_number() OVER (ORDER BY run_id) AS n
+              FROM jobs WHERE state = 'ready') AS picked
+      WHERE jobs.run_id = picked.run_id`.execute(h.db);
     expect((await trigger(h)).statusCode).toBe(202);
   });
 
@@ -136,13 +143,22 @@ describe('queue admission (production)', () => {
     const replay = await trigger(h, 'admission-key-1');
     expect(replay.statusCode).toBe(202);
     expect(runIdOf(replay.body)).toBe(runIdOf(first.body));
-    // A new key at the cap is a new run, so it is refused.
+    // A new key at the cap is a new run, so it is refused, and the refusal frees the key.
     expect((await trigger(h, 'admission-key-2')).statusCode).toBe(503);
+    await drain(h);
+    const retried = await trigger(h, 'admission-key-2');
+    expect(retried.statusCode).toBe(202);
+    expect(retried.headers['idempotent-replayed']).toBeUndefined();
   });
 
-  it('REQ-261: the OpenAPI document lists 503 queue_full', async () => {
+  it('REQ-261: the document declares the 503 on the manual trigger and /hooks', async () => {
     const doc = await h.app.inject({ method: 'GET', url: '/docs/json', headers: AUTH });
-    expect(doc.body).toContain('queue_full');
+    expect(JSON.parse(doc.body)).toMatchObject({
+      paths: {
+        '/workflows/{workflowId}/trigger': { post: { responses: { '503': {} } } },
+        '/hooks/{workflowId}': { post: { responses: { '503': {} } } },
+      },
+    });
   });
 });
 
@@ -160,5 +176,9 @@ describe('queue admission (graded)', () => {
     for (let i = 0; i < CAP * 3; i += 1) expect((await trigger(h)).statusCode).toBe(202);
     expect((await hook(h)).statusCode).toBe(202);
     expect(h.metrics.registry.getSingleMetric('relay_queue_full_total')).toBeUndefined();
+    const doc = await h.app.inject({ method: 'GET', url: '/docs/json', headers: AUTH });
+    expect(JSON.parse(doc.body)).not.toMatchObject({
+      paths: { '/workflows/{workflowId}/trigger': { post: { responses: { '503': {} } } } },
+    });
   });
 });
