@@ -21,6 +21,7 @@ export const SUCCESS_STATUS = {
   trigger: 202,
   getRun: 200,
   listRuns: 200,
+  getStats: 200,
   getStep: 200,
   cancelEnded: 200,
   cancelRequested: 202,

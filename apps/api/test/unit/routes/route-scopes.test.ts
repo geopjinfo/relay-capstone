@@ -95,6 +95,7 @@ describe('route scopes', () => {
       'POST /workflows/:workflowId/publish': 'workflows:write',
       'POST /workflows/:workflowId/trigger': 'runs:write',
       'GET /runs': 'runs:read',
+      'GET /stats': 'runs:read',
       'GET /runs/:runId': 'runs:read',
       'GET /runs/:runId/steps/:stepSeq': 'runs:read',
       'POST /runs/:runId/cancel': 'runs:write',
