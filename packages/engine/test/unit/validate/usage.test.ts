@@ -6,6 +6,8 @@ import {
   type ValidateOptions,
 } from '../../../src/validate/validate-definition.js';
 import {
+  compileInputSchema,
+  INPUT_SCHEMA_LIMITS,
   INPUT_SCHEMA_MAX_BYTES,
   jsonBytesUpTo,
   USAGE_EXAMPLE_MAX_BYTES,
@@ -194,9 +196,7 @@ describe('workflow usage block (REQ-620)', () => {
     );
     // A field called "pattern", or data that holds the word, is no regex.
     expect(refused({ type: 'object', properties: { pattern: { type: 'string' } } })).toEqual([]);
-    expect(refused({ type: 'object', properties: { t: { enum: [{ pattern: 'x' }] } } })).toEqual(
-      [],
-    );
+    expect(refused({ type: 'object', properties: { t: { enum: ['pattern'] } } })).toEqual([]);
   });
 
   it('REQ-620: an example with a misspelled key names that key', () => {
@@ -300,5 +300,74 @@ describe('workflow usage block (REQ-620)', () => {
       expect(jsonBytesUpTo(v, 1_000_000)).toBe(Buffer.byteLength(JSON.stringify(v), 'utf8'));
     }
     expect(jsonBytesUpTo({ s: 'x'.repeat(100) }, 10)).toBe(11);
+  });
+  it('REQ-620: input_schema is a small grammar: combinators, url format and object enums are refused with the path', () => {
+    const reason = (schema: Record<string, unknown>) => {
+      const res = compileInputSchema(schema);
+      return res.ok ? null : res.reason;
+    };
+    // Round-5 review inputs: each value would be checked by 1,340 or 440 subschemas.
+    expect(
+      reason({
+        type: 'object',
+        properties: { a: { items: { allOf: Array.from({ length: 1340 }, () => false) } } },
+      }),
+    ).toContain('#/properties/a/items/allOf: input_schema can\'t use "allOf"');
+    expect(reason({ type: 'object', properties: { s: { format: 'url' } } })).toContain(
+      '#/properties/s/format: format must be one of',
+    );
+    for (const keyword of ['anyOf', 'oneOf', 'not', 'if', 'contains', 'prefixItems', '$schema']) {
+      expect(reason({ type: 'object', [keyword]: {} }), keyword).toContain(`"${keyword}"`);
+    }
+    expect(reason({ type: 'object', properties: { a: { const: { x: 1 } } } })).toContain(
+      'const must be',
+    );
+    expect(reason({ type: 'object', additionalProperties: false, required: ['a'] })).toBeNull();
+  });
+
+  it('REQ-620: depth, property count and enum length are bounded per subschema', () => {
+    const reason = (schema: Record<string, unknown>) => {
+      const res = compileInputSchema(schema);
+      return res.ok ? null : res.reason;
+    };
+    let deep: Record<string, unknown> = { type: 'string' };
+    for (let i = 0; i < INPUT_SCHEMA_LIMITS.depth; i++) deep = { items: deep };
+    expect(reason({ type: 'object', properties: { a: deep } })).toContain('nested more than');
+    const props = (n: number) =>
+      Object.fromEntries(Array.from({ length: n }, (_, i) => [`p${String(i)}`, {}]));
+    expect(
+      reason({ type: 'object', properties: props(INPUT_SCHEMA_LIMITS.properties) }),
+    ).toBeNull();
+    expect(
+      reason({ type: 'object', properties: props(INPUT_SCHEMA_LIMITS.properties + 1) }),
+    ).toContain('at most');
+    const values = (n: number) => Array.from({ length: n }, (_, i) => i);
+    expect(
+      reason({ type: 'object', properties: { e: { enum: values(INPUT_SCHEMA_LIMITS.enum + 1) } } }),
+    ).toContain('enum lists at most');
+  });
+
+  it('REQ-620: the worst legal schema checks a 1 MiB-sized body in well under a second', () => {
+    const props = Object.fromEntries(
+      Array.from({ length: INPUT_SCHEMA_LIMITS.properties }, (_, i) => [
+        `p${String(i)}`,
+        { type: 'string', maxLength: 3 },
+      ]),
+    );
+    const compiled = compileInputSchema({
+      type: 'object',
+      properties: { a: { type: 'array', items: { type: 'object', properties: props } } },
+    });
+    if (!compiled.ok) throw new Error(compiled.reason);
+    // 350k empty objects is about 1 MiB of JSON: each is checked against 100 properties once.
+    const body = { a: Array.from({ length: 350_000 }, () => ({})) };
+    const started = performance.now();
+    expect(compiled.validate(body)).toBe(true);
+    // Measured at about 10 ms; the ceiling leaves room for a slow CI runner.
+    expect(performance.now() - started).toBeLessThan(1000);
+    // Errors stop at the first one, so a body that fails everywhere is as cheap.
+    const failing = { a: Array.from({ length: 350_000 }, () => ({ p0: 'toolong' })) };
+    expect(compiled.validate(failing)).toBe(false);
+    expect(compiled.validate.errors).toHaveLength(1);
   });
 });
