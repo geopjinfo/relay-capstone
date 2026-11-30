@@ -86,7 +86,7 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   {
     name: 'RELAY_SSRF_GUARD',
     description:
-      'Outbound http_request calls resolve DNS once, refuse private, loopback and link-local addresses unless allowlisted, and connect only to the checked address (REQ-268)',
+      'Outbound http_request, notify and order_action calls resolve DNS once, refuse private, loopback and link-local addresses unless allowlisted, and connect only to the checked address (REQ-268)',
     graded: 'forced_off',
     defaults: { graded: false, production: true },
     readBy: ['worker'],

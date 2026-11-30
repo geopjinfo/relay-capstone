@@ -44,6 +44,13 @@ export interface ComposedWorker {
   readonly metrics: WorkerMetrics;
 }
 
+/** The SSRF guard's dispatcher under the flag; null keeps undici's default, as v1 and graded have it. */
+export function guardedDispatcher(
+  config: Pick<WorkerConfig, 'ssrf'>,
+): ReturnType<typeof createSsrfGuardedAgent> | null {
+  return config.ssrf.enabled ? createSsrfGuardedAgent({ allow: config.ssrf.allow }) : null;
+}
+
 export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): ComposedWorker {
   const logger = createLogger(config.log);
   const pool = createPool(config.database, {
@@ -81,7 +88,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   const retry = workerRetryPolicy(config);
   // REQ-268: with the guard on, every workflow-driven call goes through one checking dispatcher.
   // The AI provider keeps its own: its base URL is operator config, not something a workflow sets.
-  const guard = config.ssrf.enabled ? createSsrfGuardedAgent({ allow: config.ssrf.allow }) : null;
+  const guard = guardedDispatcher(config);
   logger.info(
     { ssrf_guard: guard !== null, ssrf_allow: guard === null ? null : config.ssrf.allow },
     'outbound http',

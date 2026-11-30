@@ -119,10 +119,13 @@ const defaultResolve = (hostname: string, family: number): Promise<readonly Look
     });
   });
 
+// A trailing dot is kept: `localhost.` skips /etc/hosts and goes to DNS, so it must not match an
+// allowlisted `localhost` and take the unchecked path.
 const bare = (hostname: string): string =>
-  (hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname)
-    .toLowerCase()
-    .replace(/\.$/, '');
+  (hostname.startsWith('[') && hostname.endsWith(']')
+    ? hostname.slice(1, -1)
+    : hostname
+  ).toLowerCase();
 
 /** `host:port` as the allowlist spells it: lowercase, no brackets, the scheme's port when absent. */
 export function allowKey(hostname: string, port: string | number, protocol: string): string {

@@ -143,13 +143,8 @@ describe('worker config', () => {
     });
     expect(prod.ssrf).toEqual({
       enabled: true,
-      allow: [
-        '127.0.0.1:9210',
-        'billing.internal:8443',
-        'fd00::5:443',
-        'localhost:9210',
-        'mock-world:9210',
-      ],
+      // The forwarder only as the seeds spell it: 127.0.0.1:9210 is still checked.
+      allow: ['billing.internal:8443', 'fd00::5:443', 'localhost:9210', 'mock-world:9210'],
     });
     // Without the forwarder, loopback stays blocked; the mock world's default port is filled in.
     const bare = loadWorkerConfig({
@@ -179,5 +174,14 @@ describe('worker config', () => {
         'RELAY_SSRF_ALLOWLIST',
       ]);
     }
+  });
+
+  it('REQ-268: an allowlist IP entry is stored the way a request URL spells it, so it can match', () => {
+    const c = loadWorkerConfig({
+      ...BASE,
+      RELAY_PROFILE: 'production',
+      RELAY_SSRF_ALLOWLIST: '010.0.0.5:80,[FD00:0:0::5]:8443',
+    });
+    expect(c.ssrf.allow).toEqual(['8.0.0.5:80', 'fd00::5:8443', 'localhost:9210']);
   });
 });

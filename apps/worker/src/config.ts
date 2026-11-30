@@ -243,27 +243,22 @@ export function loadWorkerConfig(env: Readonly<Record<string, string | undefined
 }
 
 /**
- * The mock world's own host:port, the forwarder's 127.0.0.1:9210 under both of the names the seeds
- * and the forwarder use (D-175), then the operator's extras. Sorted and deduplicated, so the
- * startup log reads the same each time.
+ * The mock world's own host:port, the forwarder as `localhost:9210` (the seeds' spelling, D-175),
+ * then the operator's extras. Only that one spelling: `127.0.0.1:9210` is still checked, so the
+ * mock world by address is refused even in compose. Each extra goes through the URL parser, as a
+ * request URL does, so `[fd00:0::5]:443` or `010.0.0.5:80` lands on the key the guard builds.
+ * Sorted and deduplicated, so the startup log reads the same each time.
  */
 export function ssrfAllowlist(
   mockWorldUrl: string,
   forwarder: boolean,
   extra: readonly string[],
 ): readonly string[] {
-  const world = new URL(mockWorldUrl);
-  const entries = [allowKey(world.hostname, world.port, world.protocol)];
-  for (const entry of extra) {
-    const at = entry.lastIndexOf(':');
-    // allowKey drops IPv6 brackets, so the entry matches the key the guard builds per connection.
-    entries.push(allowKey(entry.slice(0, at), entry.slice(at + 1), 'http:'));
-  }
-  if (forwarder)
-    entries.push(
-      `127.0.0.1:${String(SEED_LOOPBACK_PORT)}`,
-      `localhost:${String(SEED_LOOPBACK_PORT)}`,
-    );
+  const keyOf = (u: URL): string => allowKey(u.hostname, u.port, u.protocol);
+  const entries = [keyOf(new URL(mockWorldUrl))];
+  // An entry for port 80 parses to an empty port, which allowKey fills back in.
+  for (const entry of extra) entries.push(keyOf(new URL(`http://${entry}`)));
+  if (forwarder) entries.push(`localhost:${String(SEED_LOOPBACK_PORT)}`);
   return [...new Set(entries)].sort();
 }
 

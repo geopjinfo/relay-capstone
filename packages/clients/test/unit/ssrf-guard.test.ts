@@ -73,6 +73,7 @@ describe('isBlockedAddress', () => {
       '172.31.255.255',
       '192.0.0.8',
       '192.0.2.1',
+      '192.88.99.1',
       '192.168.1.1',
       '198.18.0.1',
       '198.51.100.7',
@@ -101,6 +102,8 @@ describe('isBlockedAddress', () => {
       '2002:a9fe:a9fe::1',
       '2001::1',
       '100::1',
+      '3fff::1',
+      '5f00::1',
       '::ffff:127.0.0.1',
       '::ffff:a9fe:a9fe',
       '0:0:0:0:0:ffff:10.0.0.1',
@@ -124,7 +127,8 @@ describe('isBlockedAddress', () => {
   it('REQ-268: allowlist keys are lowercase host:port, with the scheme port when the URL has none', () => {
     expect(allowKey('Mock-World', '9210', 'http:')).toBe('mock-world:9210');
     expect(allowKey('[::1]', '', 'https:')).toBe('::1:443');
-    expect(allowKey('example.com.', '', 'http:')).toBe('example.com:80');
+    // A trailing dot is a different name to the resolver, so it stays a different key.
+    expect(allowKey('localhost.', '', 'http:')).toBe('localhost.:80');
   });
 });
 
@@ -218,5 +222,44 @@ describe('createSsrfGuardedAgent', () => {
       );
     const err = await refusal(guarded({ resolve }), 'http://nowhere.test/x');
     expect(err).toMatchObject({ code: 'upstream_network', class: 'transient' });
+  });
+
+  it('REQ-268: the same server by another name than the allowlisted one is checked', async () => {
+    const client = guarded({ allow: [`127.0.0.1:${String(port)}`, `localhost:${String(port)}`] });
+    expect(
+      await refusal(
+        guarded({ allow: [`127.0.0.1:${String(port)}`] }),
+        `http://localhost:${String(port)}/x`,
+      ),
+    ).toMatchObject({
+      code: 'destination_blocked',
+    });
+    // `localhost.` is not the allowlisted `localhost`: it is resolved and checked (here DNS has no
+    // answer for it), so it never takes the unchecked path.
+    const dotted = await refusal(client, `http://localhost.:${String(port)}/x`);
+    expect(['destination_blocked', 'upstream_network']).toContain(dotted.code);
+    expect(seen).toHaveLength(0);
+  });
+
+  it('REQ-268: a redirect to a blocked address is never followed', async () => {
+    const redirect = createServer((_req, res) => {
+      res.writeHead(302, { location: 'http://169.254.169.254/latest/meta-data/' });
+      res.end();
+    });
+    await new Promise<void>((resolve) => redirect.listen(0, '127.0.0.1', resolve));
+    const addr = redirect.address();
+    if (addr === null || typeof addr === 'string') throw new Error('redirect server has no port');
+    try {
+      const client = guarded({ allow: [`127.0.0.1:${String(addr.port)}`] });
+      const err = await refusal(client, `http://127.0.0.1:${String(addr.port)}/go`);
+      // The 302 itself comes back as a failed status; nothing went to the Location.
+      expect(err).toMatchObject({ code: 'upstream_http', status: 302 });
+    } finally {
+      await new Promise<void>((resolve) => {
+        redirect.close(() => {
+          resolve();
+        });
+      });
+    }
   });
 });

@@ -52,7 +52,6 @@ function codeOf(err: unknown): string | undefined {
   return typeof err.code === 'string' ? err.code : undefined;
 }
 
-/** A failure to send or read: a refused request is permanent; a timeout, abort or connection error is transient (REQ-054). */
 /** The guard's refusal, whether undici passed it on as is or wrapped it as a cause. */
 function blockedBy(err: unknown): DestinationBlockedError | undefined {
   for (let e: unknown = err, depth = 0; e instanceof Error && depth < 5; e = e.cause, depth++) {
@@ -61,6 +60,7 @@ function blockedBy(err: unknown): DestinationBlockedError | undefined {
   return undefined;
 }
 
+/** A failure to send or read: a refused request is permanent; a timeout, abort or connection error is transient (REQ-054). */
 function transportError(err: unknown, timeout: AbortSignal, signal: AbortSignal): UpstreamError {
   if (err instanceof UpstreamError) return err;
   // Nothing was sent, and the same URL resolves the same way next time, so retrying can't help.
