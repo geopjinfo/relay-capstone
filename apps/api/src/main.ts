@@ -10,6 +10,7 @@ import { apiKeyEnvFor } from './lib/api-key.js';
 import { CONSOLE_DIST } from './console.js';
 import { ConfigError, loadApiConfigFromProcess, type ApiConfig } from './config.js';
 import { createOidcProvider } from './lib/oidc-client.js';
+import { createLocalSecretCipher } from '@relay/clients';
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
@@ -94,6 +95,9 @@ const app = buildApi(config, {
       absoluteSeconds: config.auth.sessionAbsoluteSeconds,
     },
     ...(config.oidc === null ? {} : { oidc: createOidcProvider(config.oidc) }),
+    ...(config.secrets === null
+      ? {}
+      : { secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous) }),
     ...compilerFor(config.compilerAi, catalog),
   }),
   metrics,

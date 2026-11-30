@@ -67,6 +67,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     organizations: ['SELECT'],
     projects: ['SELECT'],
     runs: ['INSERT', 'SELECT', 'UPDATE'],
+    // Secrets are written and revoked, never deleted (REQ-223); values are sealed.
+    secrets: ['INSERT', 'SELECT', 'UPDATE'],
     // Logout and revoke delete the row (REQ-211); the api's only delete.
     sessions: ['DELETE', 'INSERT', 'SELECT'],
     steps: ['SELECT', 'UPDATE'],
@@ -78,6 +80,7 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Roles are read on every signed-in request (REQ-213); only the owner changes them.
     workflow_grants: ['SELECT'],
     workflows: ['INSERT', 'SELECT', 'UPDATE'],
+    workspace_keys: ['INSERT', 'SELECT', 'UPDATE'],
     workspace_memberships: ['SELECT'],
     workspaces: ['SELECT'],
   },
@@ -85,8 +88,11 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     approvals: ['INSERT', 'SELECT'],
     jobs: ['SELECT', 'UPDATE'],
     runs: ['SELECT', 'UPDATE'],
+    // Read only, to resolve a pinned secret version at step time (REQ-223).
+    secrets: ['SELECT'],
     steps: ['INSERT', 'SELECT', 'UPDATE'],
     workflows: ['SELECT'],
+    workspace_keys: ['SELECT'],
   },
   relay_purge: {
     approvals: ['DELETE', 'SELECT'],
@@ -176,6 +182,8 @@ describe('database roles', () => {
       'jobs',
       'api_keys',
       'user_identities',
+      'secrets',
+      'workspace_keys',
     ]) {
       await denied('relay_api', `DELETE FROM ${table}`);
     }

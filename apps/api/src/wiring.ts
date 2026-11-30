@@ -2,6 +2,7 @@ import type { Kysely } from 'kysely';
 import {
   createAccessRepository,
   createApiKeyRepository,
+  createSecretRepository,
   createRepositories,
   DEFAULT_SCOPE,
   createUnitOfWork,
@@ -21,7 +22,7 @@ import {
   type ApiKeyEnv,
   type FlagsResponse,
 } from '@relay/contract';
-import { DatabaseFailureError, type Catalog } from '@relay/engine';
+import { DatabaseFailureError, type Catalog, type SecretCipher } from '@relay/engine';
 import type { ApiDeps } from './app.js';
 import { createApprovalController } from './controllers/approval-controller.js';
 import { createCancelController } from './controllers/cancel-controller.js';
@@ -43,6 +44,9 @@ import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
 import { workflowRoutes } from './routes/workflow-routes.js';
 import { createApiKeyAuth } from './services/api-key-auth-service.js';
 import { createApiKeyService } from './services/api-key-service.js';
+import { createSecretService } from './services/secret-service.js';
+import { createSecretController } from './controllers/secret-controller.js';
+import { secretRoutes } from './routes/secret-routes.js';
 import { createApiKeyController } from './controllers/api-key-controller.js';
 import { apiKeyRoutes } from './routes/api-key-routes.js';
 import { createAuthController } from './controllers/auth-controller.js';
@@ -96,6 +100,8 @@ export interface Wiring {
   readonly passwords?: PasswordHasher;
   /** The OIDC provider; main.ts passes it only when RELAY_OIDC_LOGIN is on (REQ-211). */
   readonly oidc?: OidcProvider;
+  /** Seals secrets; main.ts passes it only when RELAY_SECRETS is on (REQ-223). */
+  readonly secretCipher?: SecretCipher;
 }
 
 function gradedDefaults(): FlagsResponse {
@@ -149,6 +155,28 @@ export function wireApi(w: Wiring): ApiDeps {
         ),
       ]
     : [];
+  // The secrets store (REQ-223) exists only with its flag on, and then it needs the KEKs.
+  if (flagOn(flags.flags, 'RELAY_SECRETS') && w.secretCipher === undefined) {
+    throw new Error('RELAY_SECRETS is on but the api was wired without a secret cipher');
+  }
+  const secretsRoutes =
+    flagOn(flags.flags, 'RELAY_SECRETS') && w.secretCipher !== undefined
+      ? [
+          secretRoutes(
+            createSecretController(
+              createSecretService({
+                uow: createUnitOfWork(
+                  w.db,
+                  (ex) => ({ secrets: createSecretRepository(ex, DEFAULT_SCOPE) }),
+                  hooks,
+                ),
+                cipher: w.secretCipher,
+                workspaceId: DEFAULT_SCOPE.workspaceId,
+              }),
+            ),
+          ),
+        ]
+      : [];
   // buildApi uses the key store only when RELAY_API_KEYS is on. Its two calls run before the
   // workspace is known, through the owner's functions (D-287), so they need no transaction.
   const keyStore = createApiKeyRepository(w.db, DEFAULT_SCOPE);
@@ -264,6 +292,7 @@ export function wireApi(w: Wiring): ApiDeps {
         createStatsController(createStatsService({ uow, maxWindowDays: STATS_MAX_WINDOW_DAYS })),
       ),
       ...keyRoutes,
+      ...secretsRoutes,
     ],
   };
 }

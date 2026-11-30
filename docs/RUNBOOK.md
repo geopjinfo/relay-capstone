@@ -259,6 +259,16 @@ Under `RELAY_PROFILE=production` the worker refuses `http_request` calls (and `n
 - If the destination is public and still refused, the name has at least one private or reserved answer in DNS; the guard refuses the name whole. Fix the record rather than allowlisting it.
 - `RELAY_SSRF_GUARD=false` turns the guard off. Only do that on a worker whose network can't reach anything you'd mind a workflow author reaching.
 
+## Secrets store
+
+With `RELAY_SECRETS=true` (production profile only) the api keeps per-workspace secrets, sealed under a data key that the KEK wraps (REQ-223, D-310). The KEK is the one thing that must never be lost.
+
+- **Set up.** Make a KEK with `openssl rand -base64 32` and give it to the api as `RELAY_SECRETS_KEK`, or put it in a file (a Docker or Kubernetes secret) and set `RELAY_SECRETS_KEK_FILE`. A missing or malformed KEK stops the api at startup, naming the variable.
+- **Escrow.** Keep a copy of the KEK somewhere a database backup isn't: a password manager entry or a sealed envelope owned by someone other than the database operator. A database dump holds only wrapped keys and sealed values, so a dump without the KEK opens nothing, and a KEK lost from every copy loses every secret. Restore a dump with the KEK that was current when it was taken (or that KEK in `RELAY_SECRETS_KEK_PREVIOUS`).
+- **Rotate the KEK.** 1. Make a new one. 2. Restart the api with the new key in `RELAY_SECRETS_KEK` and the old one in `RELAY_SECRETS_KEK_PREVIOUS`; every secret still opens. 3. Run `pnpm --filter api secrets:rewrap` (or `node dist/secrets-rewrap.js` in the api image) with the same two variables and the owner's `DATABASE_URL`; it prints how many workspace keys it rewrapped and exits 1, listing them, if any didn't open. 4. Check nothing is left under the old KEK: `SELECT kek_id, count(*) FROM workspace_keys GROUP BY 1`. 5. Remove `RELAY_SECRETS_KEK_PREVIOUS` and restart. No value is re-encrypted, so the rewrap takes milliseconds per workspace.
+- **503 `secrets_unavailable` on `PUT /secrets/...`.** The workspace key is wrapped under a KEK this api doesn't have. Compare `SELECT kek_id FROM workspace_keys` with the ids of the configured KEKs (the first 16 hex digits of `sha256('relay-kek-id:v1:' + key)`); put the missing one back in `RELAY_SECRETS_KEK_PREVIOUS`.
+- **A leaked value.** `PUT` a new value, then revoke the old version with `POST /secrets/{name}/versions/{n}/revoke`. Versions are kept, so the leaked one stays listed as `revoked`.
+
 ## OIDC sign-in
 
 People sign in at the console, `https://<api host>/console/`. With either sign-in flag on, a tab that holds no token shows the sign-in page: "Sign in with SSO" when OIDC is on, the email, password and code form when local login is on, and "Use an API token instead" for the demo token or an API key. With both flags off, and always under graded, the console shows the token prompt, as v1 did.

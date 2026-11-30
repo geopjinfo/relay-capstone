@@ -38,6 +38,7 @@ export const API_ERROR_CODES = [
   'feature_disabled',
   'compile_failed',
   'compile_upstream_failed',
+  'secrets_unavailable',
   'database_unavailable',
   'database_busy',
   'draining',

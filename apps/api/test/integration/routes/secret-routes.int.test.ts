@@ -1,0 +1,281 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  createLocalKeyWrapper,
+  createLocalSecretCipher,
+  dataKeyAad,
+  open,
+  secretAad,
+} from '@relay/clients';
+import { ErrorBody, Secret, SecretList, SecretVersion } from '@relay/contract';
+import { createUnitOfWork, createWorkspaceKeyRepository } from '@relay/db';
+import { rewrapWorkspaceKeys } from '../../../src/services/secret-rewrap-service.js';
+import { pino } from 'pino';
+import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
+
+const JSON_AUTH = { ...AUTH, 'content-type': 'application/json' };
+const KEK = Buffer.alloc(32, 3);
+const NEW_KEK = Buffer.alloc(32, 4);
+const ENV = { RELAY_PROFILE: 'production', RELAY_SECRETS: 'true' };
+const errorOf = (body: string) => ErrorBody.parse(JSON.parse(body)).error;
+
+function put(h: ApiHarness, name: string, value: string) {
+  return h.app.inject({
+    method: 'PUT',
+    url: `/secrets/${name}`,
+    headers: JSON_AUTH,
+    payload: JSON.stringify({ value }),
+  });
+}
+
+async function row(h: ApiHarness, name: string, version: number) {
+  const res = await h.tdb.pool.query<{
+    ciphertext: Buffer;
+    kek_id: string;
+    wrapped_key: Buffer;
+    workspace_id: string;
+  }>(
+    `SELECT s.ciphertext, k.kek_id, k.wrapped_key, s.workspace_id
+       FROM secrets s JOIN workspace_keys k USING (workspace_id)
+      WHERE s.name = $1 AND s.version = $2`,
+    [name, version],
+  );
+  const r = res.rows[0];
+  if (r === undefined) throw new Error(`no row for ${name} v${String(version)}`);
+  return r;
+}
+
+describe('/secrets (production profile, RELAY_SECRETS on)', () => {
+  let h: ApiHarness;
+  const logLines: string[] = [];
+  beforeAll(async () => {
+    h = await startApi({
+      env: { ...ENV, RELAY_SECRETS_KEK: KEK.toString('base64') },
+      logger: pino({ level: 'trace' }, { write: (line: string) => logLines.push(line) }),
+    });
+  });
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it('REQ-223: a put stores a sealed version that opens only with the workspace key, and no answer or log carries the value', async () => {
+    const value = 'sk_live_do-not-print-me';
+    const res = await put(h, 'STRIPE_KEY', value);
+    expect(res.statusCode, res.body).toBe(201);
+    expect(SecretVersion.parse(JSON.parse(res.body))).toMatchObject({
+      name: 'STRIPE_KEY',
+      version: 1,
+      status: 'active',
+      revoked_at: null,
+    });
+    const stored = await row(h, 'STRIPE_KEY', 1);
+    expect(stored.ciphertext.includes(Buffer.from(value))).toBe(false);
+    const keys = createLocalKeyWrapper(KEK);
+    expect(stored.kek_id).toBe(keys.currentKekId);
+    const dek = await keys.unwrap(
+      stored.wrapped_key,
+      stored.kek_id,
+      dataKeyAad(stored.workspace_id),
+    );
+    const aad = secretAad(stored.workspace_id, 'STRIPE_KEY', 1);
+    expect(open(dek, stored.ciphertext, aad).toString()).toBe(value);
+
+    const list = await h.app.inject({ method: 'GET', url: '/secrets', headers: AUTH });
+    const one = await h.app.inject({ method: 'GET', url: '/secrets/STRIPE_KEY', headers: AUTH });
+    for (const r of [res, list, one]) expect(r.body).not.toContain(value);
+    expect(logLines.some((l) => l.includes('STRIPE_KEY'))).toBe(true);
+    expect(logLines.join('\n')).not.toContain(value);
+  });
+
+  it('REQ-223: each put is a new version; list and get show versions, newest first, and the current one', async () => {
+    for (const v of ['a1', 'a2', 'a3']) expect((await put(h, 'ROTATING', v)).statusCode).toBe(201);
+    const one = Secret.parse(
+      JSON.parse(
+        (await h.app.inject({ method: 'GET', url: '/secrets/ROTATING', headers: AUTH })).body,
+      ),
+    );
+    expect(one.current_version).toBe(3);
+    expect(one.versions.map((v) => v.version)).toEqual([3, 2, 1]);
+    const list = SecretList.parse(
+      JSON.parse((await h.app.inject({ method: 'GET', url: '/secrets', headers: AUTH })).body),
+    );
+    expect(list.secrets.find((s) => s.name === 'ROTATING')).toMatchObject({
+      current_version: 3,
+      versions: 3,
+    });
+    // One data key per workspace, shared by every secret in it.
+    const keys = await h.tdb.pool.query('SELECT 1 FROM workspace_keys');
+    expect(keys.rowCount).toBe(1);
+  });
+
+  it('REQ-223: concurrent puts to one name get distinct versions', async () => {
+    const results = await Promise.all(
+      Array.from({ length: 6 }, (_, i) => put(h, 'RACED', `v${String(i)}`)),
+    );
+    expect(results.map((r) => r.statusCode)).toEqual(Array(6).fill(201));
+    const versions = results.map((r) => SecretVersion.parse(JSON.parse(r.body)).version);
+    expect([...versions].sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it('REQ-223: revoking a version keeps it listed, moves current_version down, and twice is fine', async () => {
+    await put(h, 'REVOKE_ME', 'one');
+    await put(h, 'REVOKE_ME', 'two');
+    const revoke = () =>
+      h.app.inject({
+        method: 'POST',
+        url: '/secrets/REVOKE_ME/versions/2/revoke',
+        headers: JSON_AUTH,
+      });
+    const first = await revoke();
+    expect(first.statusCode, first.body).toBe(200);
+    expect(SecretVersion.parse(JSON.parse(first.body))).toMatchObject({
+      version: 2,
+      status: 'revoked',
+    });
+    expect((await revoke()).statusCode).toBe(200);
+    const one = Secret.parse(
+      JSON.parse(
+        (await h.app.inject({ method: 'GET', url: '/secrets/REVOKE_ME', headers: AUTH })).body,
+      ),
+    );
+    expect(one.current_version).toBe(1);
+    await h.app.inject({
+      method: 'POST',
+      url: '/secrets/REVOKE_ME/versions/1/revoke',
+      headers: JSON_AUTH,
+    });
+    const none = Secret.parse(
+      JSON.parse(
+        (await h.app.inject({ method: 'GET', url: '/secrets/REVOKE_ME', headers: AUTH })).body,
+      ),
+    );
+    expect(none.current_version).toBeNull();
+  });
+
+  it.each([
+    ['an unknown name', 'GET', '/secrets/NOPE', 404, 'not_found'],
+    ['an unknown version', 'POST', '/secrets/STRIPE_KEY/versions/99/revoke', 404, 'not_found'],
+    ['a name starting with a digit', 'GET', '/secrets/1BAD', 400, 'invalid_request'],
+    ['a name with a dash', 'GET', '/secrets/BAD-NAME', 400, 'invalid_request'],
+    ['version 0', 'POST', '/secrets/STRIPE_KEY/versions/0/revoke', 400, 'invalid_request'],
+  ])('REQ-223: %s is %i %s', async (_label, method, url, status, code) => {
+    const res = await h.app.inject({
+      method: method === 'GET' ? 'GET' : 'POST',
+      url,
+      headers: JSON_AUTH,
+    });
+    expect(res.statusCode, res.body).toBe(status);
+    expect(errorOf(res.body).code).toBe(code);
+  });
+
+  it.each([
+    ['an empty value', { value: '' }],
+    ['a value over 16384 characters', { value: 'x'.repeat(16_385) }],
+    ['an unknown key', { value: 'v', note: 'x' }],
+  ])('REQ-223: %s is a 400', async (_label, body) => {
+    const res = await h.app.inject({
+      method: 'PUT',
+      url: '/secrets/BODY_CHECK',
+      headers: JSON_AUTH,
+      payload: JSON.stringify(body),
+    });
+    expect(res.statusCode).toBe(400);
+  });
+});
+
+describe('/secrets KEK handling', () => {
+  it('REQ-223: after a rotation the old key still opens, and the next put rewraps the workspace key under the new KEK', async () => {
+    const before = await startApi({ env: { ...ENV, RELAY_SECRETS_KEK: KEK.toString('base64') } });
+    try {
+      expect((await put(before, 'API_TOKEN', 'first')).statusCode).toBe(201);
+      // The same database under a rotated api: new KEK current, the old one kept as previous.
+      const after = await startApi({
+        env: {
+          ...ENV,
+          RELAY_SECRETS_KEK: NEW_KEK.toString('base64'),
+          RELAY_SECRETS_KEK_PREVIOUS: KEK.toString('hex'),
+        },
+        database: before.tdb,
+      });
+      try {
+        expect((await put(after, 'API_TOKEN', 'second')).statusCode).toBe(201);
+        const stored = await row(before, 'API_TOKEN', 1);
+        const rotated = createLocalKeyWrapper(NEW_KEK);
+        expect(stored.kek_id).toBe(rotated.currentKekId);
+        const dek = await rotated.unwrap(
+          stored.wrapped_key,
+          stored.kek_id,
+          dataKeyAad(stored.workspace_id),
+        );
+        // The data key is the same one, so version 1 still opens under it.
+        const aad = secretAad(stored.workspace_id, 'API_TOKEN', 1);
+        expect(open(dek, stored.ciphertext, aad).toString()).toBe('first');
+      } finally {
+        await after.close();
+      }
+
+      // Without the old KEK the workspace key can't be unwrapped: 503, nothing stored.
+      const lost = await startApi({
+        env: { ...ENV, RELAY_SECRETS_KEK: Buffer.alloc(32, 5).toString('base64') },
+        database: before.tdb,
+      });
+      try {
+        const res = await put(lost, 'API_TOKEN', 'third');
+        expect(res.statusCode).toBe(503);
+        expect(errorOf(res.body).code).toBe('secrets_unavailable');
+      } finally {
+        await lost.close();
+      }
+    } finally {
+      await before.close();
+    }
+  });
+
+  it('REQ-223: with RELAY_SECRETS off the routes are not there', async () => {
+    const h = await startApi({ env: { RELAY_PROFILE: 'production' } });
+    try {
+      const res = await h.app.inject({ method: 'GET', url: '/secrets', headers: AUTH });
+      expect(res.statusCode).toBe(404);
+    } finally {
+      await h.close();
+    }
+  });
+});
+
+describe('secrets rewrap tool', () => {
+  it('REQ-223: after a rotation the rewrap moves every workspace key to the new KEK and runs again as a no-op', async () => {
+    const h = await startApi({ env: { ...ENV, RELAY_SECRETS_KEK: KEK.toString('base64') } });
+    try {
+      expect((await put(h, 'TOOL_TOKEN', 'kept')).statusCode).toBe(201);
+      const uow = createUnitOfWork(h.db, (ex) => ({
+        workspaceKeys: createWorkspaceKeyRepository(ex),
+      }));
+      const rotated = createLocalSecretCipher(NEW_KEK, [KEK]);
+      expect(await rewrapWorkspaceKeys({ uow, cipher: rotated, batch: 1 })).toEqual({
+        rewrapped: 1,
+        failed: [],
+      });
+      expect(await rewrapWorkspaceKeys({ uow, cipher: rotated })).toEqual({
+        rewrapped: 0,
+        failed: [],
+      });
+      const stored = await row(h, 'TOOL_TOKEN', 1);
+      const onlyNew = createLocalKeyWrapper(NEW_KEK);
+      const dek = await onlyNew.unwrap(
+        stored.wrapped_key,
+        stored.kek_id,
+        dataKeyAad(stored.workspace_id),
+      );
+      expect(
+        open(dek, stored.ciphertext, secretAad(stored.workspace_id, 'TOOL_TOKEN', 1)).toString(),
+      ).toBe('kept');
+      // A key under a KEK nobody configured is reported, left as it is, and doesn't stop the run.
+      const unknown = createLocalSecretCipher(Buffer.alloc(32, 6));
+      expect(await rewrapWorkspaceKeys({ uow, cipher: unknown })).toEqual({
+        rewrapped: 0,
+        failed: ['ws_default'],
+      });
+    } finally {
+      await h.close();
+    }
+  });
+});

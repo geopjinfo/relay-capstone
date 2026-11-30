@@ -18,6 +18,19 @@ export {
   SessionView,
   type SignInError,
 } from './auth.js';
+export {
+  PutSecretRequest,
+  Secret,
+  SECRET_NAME_PATTERN,
+  SECRET_STATUSES,
+  SECRET_VALUE_MAX,
+  SecretList,
+  SecretName,
+  SecretParams,
+  SecretSummary,
+  SecretVersion,
+  SecretVersionParams,
+} from './secrets.js';
 export { GRANT_ROLES, GrantRole, WORKSPACE_ROLES, WorkspaceRole } from './roles.js';
 export {
   CREDENTIAL_HEADER,

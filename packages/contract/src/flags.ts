@@ -91,6 +91,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     defaults: { graded: false, production: true },
     readBy: ['worker'],
   },
+  {
+    name: 'RELAY_SECRETS',
+    description:
+      'The secrets store: per-workspace values sealed under a data key wrapped by RELAY_SECRETS_KEK, managed at /secrets (REQ-223)',
+    graded: 'forced_off',
+    // Off until an operator provides a KEK. The worker reads it once it resolves refs (part two).
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -103,6 +112,7 @@ export const FLAG_NAMES = [
   'RELAY_LOCAL_LOGIN',
   'RELAY_OIDC_LOGIN',
   'RELAY_SSRF_GUARD',
+  'RELAY_SECRETS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

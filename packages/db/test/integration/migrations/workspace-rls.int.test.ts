@@ -31,6 +31,8 @@ const TENANT_TABLES = [
   'api_keys',
   'workspace_memberships',
   'workflow_grants',
+  'workspace_keys',
+  'secrets',
 ];
 
 let db: TestDatabase;
@@ -146,6 +148,17 @@ beforeAll(async () => {
     expiresAt: null,
   });
   keyId = key.id;
+  // One sealed secret in each workspace (REQ-223); the bytes stand in for real ciphertext.
+  for (const ws of ['ws_default', 'ws_other']) {
+    await db.pool.query(
+      `INSERT INTO workspace_keys (workspace_id, kek_id, wrapped_key) VALUES ($1, '0123456789abcdef', '\\x00')`,
+      [ws],
+    );
+    await db.pool.query(
+      `INSERT INTO secrets (workspace_id, name, version, ciphertext) VALUES ($1, 'TOKEN', 1, '\\x00')`,
+      [ws],
+    );
+  }
   // A member of each workspace, each raised on a workflow of their own workspace (REQ-213).
   await db.pool.query(
     `INSERT INTO users (id, email) VALUES ('usr_rls_home', 'home@example.com'),
@@ -226,6 +239,17 @@ describe('workspace row-level security', () => {
       expect(members.rows.map((r) => r.user_id)).toEqual(['usr_rls_home']);
       const grants = await c.query<{ user_id: string }>('SELECT user_id FROM workflow_grants');
       expect(grants.rows.map((r) => r.user_id)).toEqual(['usr_rls_home']);
+      // Another workspace's secrets and data key are invisible and can't be revoked or replaced.
+      const secrets = await c.query<{ workspace_id: string }>('SELECT workspace_id FROM secrets');
+      expect(secrets.rows.map((r) => r.workspace_id)).toEqual(['ws_default']);
+      const revokeOther = await c.query(
+        `UPDATE secrets SET status = 'revoked', revoked_at = now() WHERE workspace_id = 'ws_other'`,
+      );
+      expect(revokeOther.rowCount).toBe(0);
+      const swapKey = await c.query(
+        `UPDATE workspace_keys SET wrapped_key = '\\x01' WHERE workspace_id = 'ws_other'`,
+      );
+      expect(swapKey.rowCount).toBe(0);
       const decide = await c.query(
         `UPDATE approvals SET status = 'approved', decided_by = 'x', decided_at = now()
          WHERE id = 'apr_other'`,

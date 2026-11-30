@@ -16,6 +16,7 @@ export const ACTIONS = [
   'approvals:read',
   'approvals:decide',
   'keys:manage',
+  'secrets:manage',
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -62,6 +63,8 @@ export const KEY_SCOPE: Readonly<Record<Action, KeyScope>> = {
   'approvals:read': 'approvals:read',
   'approvals:decide': 'approvals:decide',
   'keys:manage': NO_KEY,
+  // Like key management: a key that could rewrite secrets could redirect every workflow call.
+  'secrets:manage': NO_KEY,
 };
 
 // Each role holds every right of the roles below it, so one rank per role is the whole matrix.
@@ -85,6 +88,7 @@ export const MIN_ROLE: Readonly<Record<Action, WorkspaceRole>> = {
   'runs:trigger': 'editor',
   'runs:cancel': 'editor',
   'keys:manage': 'admin',
+  'secrets:manage': 'admin',
 };
 
 export function roleAllows(role: WorkspaceRole, action: Action): boolean {
