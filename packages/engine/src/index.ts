@@ -121,6 +121,7 @@ export type { AiProvider, AiRequest, AiResponse, ChatMessage } from './ports/ai-
 export {
   type SecretCipher,
   type SecretRef,
+  SecretIntegrityError,
   SecretsUnavailableError,
   type WrappedKey,
 } from './ports/secret-cipher.js';

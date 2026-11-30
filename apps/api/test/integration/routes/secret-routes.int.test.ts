@@ -6,10 +6,16 @@ import {
   open,
   secretAad,
 } from '@relay/clients';
-import { ErrorBody, Secret, SecretList, SecretVersion } from '@relay/contract';
-import { createUnitOfWork, createWorkspaceKeyRepository } from '@relay/db';
+import { API_KEY_SCOPES, ErrorBody, Secret, SecretList, SecretVersion } from '@relay/contract';
+import {
+  createApiKeyRepository,
+  createUnitOfWork,
+  createWorkspaceKeyRepository,
+  DEFAULT_SCOPE,
+} from '@relay/db';
+import { mintApiKey } from '../../../src/lib/api-key.js';
+import { createLogger } from '../../../src/observability/logger.js';
 import { rewrapWorkspaceKeys } from '../../../src/services/secret-rewrap-service.js';
-import { pino } from 'pino';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 const JSON_AUTH = { ...AUTH, 'content-type': 'application/json' };
@@ -50,7 +56,8 @@ describe('/secrets (production profile, RELAY_SECRETS on)', () => {
   beforeAll(async () => {
     h = await startApi({
       env: { ...ENV, RELAY_SECRETS_KEK: KEK.toString('base64') },
-      logger: pino({ level: 'trace' }, { write: (line: string) => logLines.push(line) }),
+      // The production logger, redaction included, so the audit line is checked as shipped.
+      logger: createLogger({ level: 'trace' }, { write: (line: string) => logLines.push(line) }),
     });
   });
   afterAll(async () => {
@@ -82,7 +89,7 @@ describe('/secrets (production profile, RELAY_SECRETS on)', () => {
     const list = await h.app.inject({ method: 'GET', url: '/secrets', headers: AUTH });
     const one = await h.app.inject({ method: 'GET', url: '/secrets/STRIPE_KEY', headers: AUTH });
     for (const r of [res, list, one]) expect(r.body).not.toContain(value);
-    expect(logLines.some((l) => l.includes('STRIPE_KEY'))).toBe(true);
+    expect(logLines.some((l) => l.includes('"secret_name":"STRIPE_KEY"'))).toBe(true);
     expect(logLines.join('\n')).not.toContain(value);
   });
 
@@ -182,6 +189,66 @@ describe('/secrets (production profile, RELAY_SECRETS on)', () => {
   });
 });
 
+describe('/secrets first write', () => {
+  it('REQ-223: concurrent first puts in a fresh workspace agree on one data key, and every version opens', async () => {
+    const h = await startApi({ env: { ...ENV, RELAY_SECRETS_KEK: KEK.toString('base64') } });
+    try {
+      const results = await Promise.all(
+        Array.from({ length: 6 }, (_, i) => put(h, `FIRST_${String(i % 2)}`, `v${String(i)}`)),
+      );
+      expect(results.map((r) => r.statusCode)).toEqual(Array(6).fill(201));
+      expect((await h.tdb.pool.query('SELECT 1 FROM workspace_keys')).rowCount).toBe(1);
+      const keys = createLocalKeyWrapper(KEK);
+      for (const r of results) {
+        const { name, version } = SecretVersion.parse(JSON.parse(r.body));
+        const stored = await row(h, name, version);
+        const dek = await keys.unwrap(
+          stored.wrapped_key,
+          stored.kek_id,
+          dataKeyAad(stored.workspace_id),
+        );
+        expect(() =>
+          open(dek, stored.ciphertext, secretAad(stored.workspace_id, name, version)),
+        ).not.toThrow();
+      }
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('REQ-223: an API key gets 403 on the secrets routes whatever its scopes', async () => {
+    const h = await startApi({ env: { ...ENV, RELAY_SECRETS_KEK: KEK.toString('base64') } });
+    try {
+      const minted = mintApiKey('test');
+      await createApiKeyRepository(h.db, DEFAULT_SCOPE).create({
+        id: 'key_sec00001',
+        name: 'all scopes',
+        prefix: minted.prefix,
+        secretSha256: minted.secretSha256,
+        scopes: [...API_KEY_SCOPES],
+        createdByUserId: null,
+        expiresAt: null,
+      });
+      const headers = { authorization: `Bearer ${minted.key}`, 'content-type': 'application/json' };
+      for (const [method, url] of [
+        ['GET', '/secrets'],
+        ['PUT', '/secrets/KEYED'],
+        ['POST', '/secrets/KEYED/versions/1/revoke'],
+      ] as const) {
+        const res = await h.app.inject({
+          method,
+          url,
+          headers,
+          ...(method === 'PUT' ? { payload: JSON.stringify({ value: 'v' }) } : {}),
+        });
+        expect(res.statusCode, `${method} ${url}`).toBe(403);
+      }
+    } finally {
+      await h.close();
+    }
+  });
+});
+
 describe('/secrets KEK handling', () => {
   it('REQ-223: after a rotation the old key still opens, and the next put rewraps the workspace key under the new KEK', async () => {
     const before = await startApi({ env: { ...ENV, RELAY_SECRETS_KEK: KEK.toString('base64') } });
@@ -253,10 +320,12 @@ describe('secrets rewrap tool', () => {
       expect(await rewrapWorkspaceKeys({ uow, cipher: rotated, batch: 1 })).toEqual({
         rewrapped: 1,
         failed: [],
+        remaining: 0,
       });
       expect(await rewrapWorkspaceKeys({ uow, cipher: rotated })).toEqual({
         rewrapped: 0,
         failed: [],
+        remaining: 0,
       });
       const stored = await row(h, 'TOOL_TOKEN', 1);
       const onlyNew = createLocalKeyWrapper(NEW_KEK);
@@ -273,6 +342,7 @@ describe('secrets rewrap tool', () => {
       expect(await rewrapWorkspaceKeys({ uow, cipher: unknown })).toEqual({
         rewrapped: 0,
         failed: ['ws_default'],
+        remaining: 1,
       });
     } finally {
       await h.close();

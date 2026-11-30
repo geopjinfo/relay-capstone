@@ -1,4 +1,4 @@
-import { SecretsUnavailableError, type SecretCipher } from '@relay/engine';
+import { SecretIntegrityError, SecretsUnavailableError, type SecretCipher } from '@relay/engine';
 import {
   createLocalKeyWrapper,
   dataKeyAad,
@@ -11,10 +11,20 @@ import {
   type KeyWrapper,
 } from './envelope.js';
 
-function unavailable(err: unknown): unknown {
-  return err instanceof KeyUnavailableError || err instanceof SealOpenError
-    ? new SecretsUnavailableError(err.message, { cause: err })
-    : err;
+// The KEK or the key service is missing: retryable. Bytes that don't authenticate: not.
+function mapped(err: unknown): unknown {
+  if (err instanceof KeyUnavailableError)
+    return new SecretsUnavailableError(err.message, { cause: err });
+  if (err instanceof SealOpenError) return new SecretIntegrityError(err.message, { cause: err });
+  return err;
+}
+
+async function guarded<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    throw mapped(err);
+  }
 }
 
 /** The SecretCipher port over a KeyWrapper (REQ-223); a KMS wrapper slots in the same way. */
@@ -23,22 +33,21 @@ export function createSecretCipher(keys: KeyWrapper): SecretCipher {
     currentKekId: keys.currentKekId,
     async newKey(workspaceId) {
       const dataKey = newDataKey();
-      const wrappedKey = await keys.wrap(dataKey, dataKeyAad(workspaceId));
-      return { dataKey, wrapped: { kekId: keys.currentKekId, wrappedKey } };
-    },
-    async unwrap(workspaceId, wrapped) {
       try {
-        return await keys.unwrap(wrapped.wrappedKey, wrapped.kekId, dataKeyAad(workspaceId));
+        const wrappedKey = await guarded(() => keys.wrap(dataKey, dataKeyAad(workspaceId)));
+        return { dataKey, wrapped: { kekId: keys.currentKekId, wrappedKey } };
       } catch (err) {
-        throw unavailable(err);
+        dataKey.fill(0);
+        throw err;
       }
     },
-    async rewrap(workspaceId, dataKey) {
-      return {
+    unwrap: (workspaceId, wrapped) =>
+      guarded(() => keys.unwrap(wrapped.wrappedKey, wrapped.kekId, dataKeyAad(workspaceId))),
+    rewrap: (workspaceId, dataKey) =>
+      guarded(async () => ({
         kekId: keys.currentKekId,
         wrappedKey: await keys.wrap(dataKey, dataKeyAad(workspaceId)),
-      };
-    },
+      })),
     seal: (dataKey, ref, value) =>
       seal(dataKey, Buffer.from(value, 'utf8'), secretAad(ref.workspaceId, ref.name, ref.version)),
     open(dataKey, ref, sealed) {
@@ -47,7 +56,7 @@ export function createSecretCipher(keys: KeyWrapper): SecretCipher {
           'utf8',
         );
       } catch (err) {
-        throw unavailable(err);
+        throw mapped(err);
       }
     },
   };

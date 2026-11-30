@@ -28,7 +28,9 @@ CREATE TABLE secrets (
 
 -- The api manages a workspace's secrets; it deletes nothing. The worker only reads, to resolve
 -- a pinned version at step time. Purge never touches either table.
-GRANT SELECT, INSERT, UPDATE ON workspace_keys, secrets TO relay_api;
+GRANT SELECT, INSERT, UPDATE ON workspace_keys TO relay_api;
+-- A revoke is the only change to a stored version: the api can never rewrite a ciphertext.
+GRANT SELECT, INSERT, UPDATE (status, revoked_at) ON secrets TO relay_api;
 GRANT SELECT ON workspace_keys, secrets TO relay_worker;
 
 -- Held to the api's workspace like every tenant table (REQ-219); the worker reads any workspace.

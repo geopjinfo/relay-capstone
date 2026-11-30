@@ -53,7 +53,13 @@ export function createSecretService(deps: {
     const stored = await secrets.lockKey();
     if (stored === null) {
       const made = await cipher.newKey(ws);
-      const kept: WorkspaceKey = await secrets.createKey(made.wrapped);
+      let kept: WorkspaceKey;
+      try {
+        kept = await secrets.createKey(made.wrapped);
+      } catch (err) {
+        made.dataKey.fill(0);
+        throw err;
+      }
       // A concurrent first write won the insert: use its key, not ours.
       if (kept.wrappedKey.equals(made.wrapped.wrappedKey)) return made.dataKey;
       made.dataKey.fill(0);
@@ -61,7 +67,14 @@ export function createSecretService(deps: {
     }
     const key = await cipher.unwrap(ws, stored);
     // A write after a KEK rotation moves this workspace to the current KEK (RUNBOOK).
-    if (stored.kekId !== cipher.currentKekId) await secrets.rewrapKey(await cipher.rewrap(ws, key));
+    if (stored.kekId !== cipher.currentKekId) {
+      try {
+        await secrets.rewrapKey(await cipher.rewrap(ws, key));
+      } catch (err) {
+        key.fill(0);
+        throw err;
+      }
+    }
     return key;
   }
 
@@ -82,7 +95,7 @@ export function createSecretService(deps: {
         if (err instanceof SecretsUnavailableError)
           return fail(
             'secrets_unavailable',
-            "the workspace key can't be unwrapped; check RELAY_SECRETS_KEK and RELAY_SECRETS_KEK_PREVIOUS",
+            'the secrets key service is unavailable; try again later',
           );
         throw err;
       }

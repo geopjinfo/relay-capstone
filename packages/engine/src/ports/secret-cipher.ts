@@ -12,12 +12,21 @@ export interface SecretRef {
 }
 
 /**
- * The workspace key or a sealed value didn't open: its KEK isn't configured, the bytes changed,
- * or the key service is down. The api answers 503 and the worker fails the step as retryable,
- * never as `snapshot_mismatch` (REQ-223).
+ * The workspace key can't be reached: its KEK isn't configured, or the key service is down. The
+ * api answers 503 and the worker fails the step as retryable, never as `snapshot_mismatch`
+ * (REQ-223). Retrying can help: an operator restores the KEK, or the key service comes back.
  */
 export class SecretsUnavailableError extends Error {
   override readonly name = 'SecretsUnavailableError';
+}
+
+/**
+ * The key was found but the bytes don't authenticate: a wrapped key or a sealed value was changed
+ * or moved to another workspace, name or version. Retrying can't help, so the worker fails the
+ * step permanently and the api answers 500.
+ */
+export class SecretIntegrityError extends Error {
+  override readonly name = 'SecretIntegrityError';
 }
 
 /**
@@ -29,11 +38,14 @@ export interface SecretCipher {
   /** The KEK new wraps use; a stored key under any other id is due a rewrap. */
   readonly currentKekId: string;
   newKey(workspaceId: string): Promise<{ readonly dataKey: Buffer; readonly wrapped: WrappedKey }>;
-  /** Throws SecretsUnavailableError when the key can't be unwrapped. */
+  /**
+   * Throws SecretsUnavailableError when the KEK or the key service can't be reached, and
+   * SecretIntegrityError when the wrapped key doesn't authenticate.
+   */
   unwrap(workspaceId: string, wrapped: WrappedKey): Promise<Buffer>;
-  /** The same data key wrapped under the current KEK. */
+  /** The same data key wrapped under the current KEK; throws SecretsUnavailableError on an outage. */
   rewrap(workspaceId: string, dataKey: Buffer): Promise<WrappedKey>;
   seal(dataKey: Buffer, ref: SecretRef, value: string): Buffer;
-  /** Throws SecretsUnavailableError when the value doesn't open under `ref`. */
+  /** Throws SecretIntegrityError when the value doesn't open under `ref`. */
   open(dataKey: Buffer, ref: SecretRef, sealed: Buffer): string;
 }

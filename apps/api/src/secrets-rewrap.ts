@@ -27,6 +27,12 @@ async function run(): Promise<number> {
   );
   const db = createDb(pool);
   try {
+    if (!(await createWorkspaceKeyRepository(db).seesEveryWorkspace())) {
+      process.stderr.write(
+        "secrets-rewrap: this DATABASE_URL's role can't see every workspace's key (row-level security); run it with the owner's DATABASE_URL\n",
+      );
+      return 2;
+    }
     const report = await rewrapWorkspaceKeys({
       uow: createUnitOfWork(db, (ex) => ({ workspaceKeys: createWorkspaceKeyRepository(ex) })),
       cipher: createLocalSecretCipher(keks.keks.current, keks.keks.previous),
@@ -35,6 +41,12 @@ async function run(): Promise<number> {
     if (report.failed.length > 0) {
       process.stderr.write(
         `secrets-rewrap: ${String(report.failed.length)} key(s) did not unwrap under any configured KEK: ${report.failed.join(', ')}\n`,
+      );
+      return 1;
+    }
+    if (report.remaining > 0) {
+      process.stderr.write(
+        `secrets-rewrap: ${String(report.remaining)} key(s) are still under an old KEK (another rewrap held them); run it again before retiring the previous KEK\n`,
       );
       return 1;
     }

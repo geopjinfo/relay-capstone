@@ -1,17 +1,22 @@
 import type { UnitOfWork, WorkspaceKeyRepository } from '@relay/db';
-import { SecretsUnavailableError, type SecretCipher } from '@relay/engine';
+import { SecretIntegrityError, SecretsUnavailableError, type SecretCipher } from '@relay/engine';
 
 export interface RewrapReport {
   readonly rewrapped: number;
   /** Workspaces whose key didn't unwrap under any configured KEK; they keep their old wrap. */
   readonly failed: readonly string[];
+  /**
+   * Keys still not under the current KEK once the run ends: the failed ones, plus any another
+   * rewrap held while this one passed. Zero means the previous KEK can be retired.
+   */
+  readonly remaining: number;
 }
 
 /**
  * Moves every workspace key to the current KEK after a rotation (REQ-223, RUNBOOK "Secrets KEK
  * rotation"). The data keys don't change, so no secret is re-encrypted and no run notices. Each
  * batch is one short transaction; a row another rewrap holds is skipped, and a second run picks
- * up whatever is left. Safe to run again at any time.
+ * up whatever is left, which `remaining` counts. Safe to run again at any time.
  */
 export async function rewrapWorkspaceKeys(deps: {
   readonly uow: UnitOfWork<{ readonly workspaceKeys: WorkspaceKeyRepository }>;
@@ -33,7 +38,8 @@ export async function rewrapWorkspaceKeys(deps: {
         try {
           dataKey = await cipher.unwrap(key.workspaceId, key);
         } catch (err) {
-          if (!(err instanceof SecretsUnavailableError)) throw err;
+          if (!(err instanceof SecretsUnavailableError || err instanceof SecretIntegrityError))
+            throw err;
           unopened.push(key.workspaceId);
           continue;
         }
@@ -48,7 +54,13 @@ export async function rewrapWorkspaceKeys(deps: {
     });
     rewrapped += res.done;
     failed.push(...res.unopened);
-    if (res.last === null) return { rewrapped, failed };
+    if (res.last === null) {
+      const remaining = await deps.uow.transaction(async ({ workspaceKeys }) => ({
+        ok: true,
+        n: await workspaceKeys.countStale(cipher.currentKekId),
+      }));
+      return { rewrapped, failed, remaining: remaining.n };
+    }
     after = res.last;
   }
 }

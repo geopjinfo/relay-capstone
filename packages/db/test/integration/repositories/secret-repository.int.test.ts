@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { sql } from 'kysely';
 import {
   createDb,
   createSecretRepository,
@@ -152,5 +153,23 @@ describe('workspace key repository (rewrap)', () => {
     );
     expect(row.rows[0]?.wrapped_key.toString()).toBe('rewrapped');
     expect(row.rows[0]?.rewrapped).toBe(true);
+  });
+
+  it('REQ-223: countStale counts without locks, and only a role that sees every workspace passes the rewrap check', async () => {
+    const counts = await admin.transaction(async ({ keys }) => ({
+      ok: true,
+      under: await keys.countStale('aaaaaaaaaaaaaaaa'),
+      other: await keys.countStale('bbbbbbbbbbbbbbbb'),
+      owner: await keys.seesEveryWorkspace(),
+    }));
+    expect(counts).toMatchObject({ under: 0, other: 2, owner: true });
+    // The api's role sees no key outside a request, so a rewrap as it would find nothing.
+    const asApi = await createDb(db.pool)
+      .transaction()
+      .execute(async (tx) => {
+        await sql`SET LOCAL ROLE relay_api`.execute(tx);
+        return createWorkspaceKeyRepository(tx).seesEveryWorkspace();
+      });
+    expect(asApi).toBe(false);
   });
 });

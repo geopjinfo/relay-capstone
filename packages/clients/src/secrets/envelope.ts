@@ -89,11 +89,9 @@ export function createLocalKeyWrapper(
   previous: readonly Buffer[] = [],
 ): KeyWrapper {
   assertKey(current, 'the KEK');
+  for (const k of previous) assertKey(k, 'a previous KEK');
   const keks = new Map<string, Buffer>();
-  for (const k of [current, ...previous]) {
-    assertKey(k, 'a previous KEK');
-    keks.set(kekId(k), Buffer.from(k));
-  }
+  for (const k of [current, ...previous]) keks.set(kekId(k), Buffer.from(k));
   const currentKekId = kekId(current);
   return {
     currentKekId,

@@ -34,9 +34,17 @@ export function createSecretController(service: SecretService): SecretController
   return {
     async put(name, body, log) {
       const res = await service.put(name, body.value);
-      if (!res.ok) return toErrorResult(res.error);
+      if (!res.ok) {
+        // The operator's hint stays in the log; the client sees only the 503.
+        if (res.error.code === 'secrets_unavailable')
+          log.error(
+            { secret_name: name },
+            "workspace key can't be unwrapped or wrapped: check RELAY_SECRETS_KEK, RELAY_SECRETS_KEK_PREVIOUS and the key service",
+          );
+        return toErrorResult(res.error);
+      }
       // The name and version only: the value never reaches a log.
-      log.info({ secret: name, secret_version: res.value.version }, 'secret version stored');
+      log.info({ secret_name: name, secret_version: res.value.version }, 'secret version stored');
       return { status: SUCCESS_STATUS.putSecret, body: toWire(res.value) };
     },
     async list() {
@@ -70,7 +78,7 @@ export function createSecretController(service: SecretService): SecretController
       const res = await service.revoke(name, version);
       if (!res.ok) return toErrorResult(res.error);
       if (res.value.revoked)
-        log.info({ secret: name, secret_version: version }, 'secret version revoked');
+        log.info({ secret_name: name, secret_version: version }, 'secret version revoked');
       return { status: SUCCESS_STATUS.revokeSecret, body: toWire(res.value.record) };
     },
   };

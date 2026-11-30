@@ -110,7 +110,7 @@ export function createSecretRepository(
     async nextVersion(name) {
       const row = await db
         .selectFrom('secrets')
-        .select((eb) => eb.fn.max('version').as('max'))
+        .select((eb) => eb.fn.max<number | null>('version').as('max'))
         .where('workspace_id', '=', ws)
         .where('name', '=', name)
         .executeTakeFirst();
@@ -197,6 +197,14 @@ export interface WorkspaceKeyRepository {
   lockStale(kekId: string, after: string, limit: number): Promise<readonly StaleWorkspaceKey[]>;
   /** Stores the new wrap only if the row still has the old KEK id; false when it changed. */
   rewrap(key: StaleWorkspaceKey, next: WorkspaceKey): Promise<boolean>;
+  /** Keys not wrapped under `kekId`, counted without locks; what a rewrap left behind. */
+  countStale(kekId: string): Promise<number>;
+  /**
+   * Whether this connection's role sees every workspace's key: it owns the table, bypasses RLS
+   * or is a superuser. The api's role sees none outside a request, so a rewrap as the api would
+   * find nothing and report success.
+   */
+  seesEveryWorkspace(): Promise<boolean>;
 }
 
 export function createWorkspaceKeyRepository(db: Kysely<Database>): WorkspaceKeyRepository {
@@ -227,6 +235,23 @@ export function createWorkspaceKeyRepository(db: Kysely<Database>): WorkspaceKey
         .where('kek_id', '=', key.kekId)
         .executeTakeFirst();
       return Number(res.numUpdatedRows) === 1;
+    },
+
+    async countStale(kekId) {
+      const row = await db
+        .selectFrom('workspace_keys')
+        .select((eb) => eb.fn.countAll<string>().as('n'))
+        .where('kek_id', '<>', kekId)
+        .executeTakeFirstOrThrow();
+      return Number(row.n);
+    },
+
+    async seesEveryWorkspace() {
+      const res = await sql<{ ok: boolean }>`
+        SELECT r.rolsuper OR r.rolbypassrls OR pg_has_role(current_user, c.relowner, 'USAGE') AS ok
+          FROM pg_roles r, pg_class c
+         WHERE r.rolname = current_user AND c.oid = 'workspace_keys'::regclass`.execute(db);
+      return res.rows[0]?.ok === true;
     },
   };
 }

@@ -11,7 +11,7 @@ export const SecretName = z
   .string()
   .regex(SECRET_NAME_PATTERN, 'must be a letter, then letters, digits or _ (at most 64)');
 
-/** The largest value one version holds, in UTF-8 characters. */
+/** The largest value one version holds, in UTF-16 code units (what zod's max counts). */
 export const SECRET_VALUE_MAX = 16_384;
 
 export const SecretParams = z.strictObject({ name: SecretName });

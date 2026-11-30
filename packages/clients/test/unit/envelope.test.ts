@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { SecretIntegrityError, SecretsUnavailableError } from '@relay/engine';
 import {
   createLocalKeyWrapper,
+  createLocalSecretCipher,
+  createSecretCipher,
   dataKeyAad,
   decodeKek,
   KeyUnavailableError,
@@ -121,5 +124,44 @@ describe('KEK config', () => {
     expect(!res.ok && res.issues).toEqual([
       { path: 'RELAY_SECRETS_KEK_FILE', message: "can't be read (ENOENT)" },
     ]);
+  });
+});
+
+describe('secret cipher', () => {
+  const ws = 'ws_default';
+  const ref = { workspaceId: ws, name: 'API_TOKEN', version: 1 };
+
+  it('REQ-223: an unknown KEK is retryable, a changed byte is an integrity failure', async () => {
+    const cipher = createLocalSecretCipher(KEK);
+    const made = await cipher.newKey(ws);
+    const other = createLocalSecretCipher(OLD_KEK);
+    await expect(other.unwrap(ws, made.wrapped)).rejects.toBeInstanceOf(SecretsUnavailableError);
+    const flipped = Buffer.from(made.wrapped.wrappedKey);
+    flipped[flipped.length - 1] = (flipped.at(-1) ?? 0) ^ 1;
+    await expect(
+      cipher.unwrap(ws, { ...made.wrapped, wrappedKey: flipped }),
+    ).rejects.toBeInstanceOf(SecretIntegrityError);
+    const sealed = cipher.seal(made.dataKey, ref, 'v');
+    expect(cipher.open(made.dataKey, ref, sealed)).toBe('v');
+    // Moved to another version: the additional data no longer matches.
+    expect(() => cipher.open(made.dataKey, { ...ref, version: 2 }, sealed)).toThrow(
+      SecretIntegrityError,
+    );
+  });
+
+  it('REQ-223: a key service outage while wrapping is retryable, and the new data key is zeroed', async () => {
+    const down = new KeyUnavailableError('key service down');
+    const seen: Buffer[] = [];
+    const cipher = createSecretCipher({
+      currentKekId: 'aaaaaaaaaaaaaaaa',
+      wrap: (dataKey) => {
+        seen.push(dataKey);
+        return Promise.reject(down);
+      },
+      unwrap: () => Promise.reject(down),
+    });
+    await expect(cipher.newKey(ws)).rejects.toBeInstanceOf(SecretsUnavailableError);
+    expect(seen.map((k) => k.equals(Buffer.alloc(32)))).toEqual([true]);
+    await expect(cipher.rewrap(ws, newDataKey())).rejects.toBeInstanceOf(SecretsUnavailableError);
   });
 });

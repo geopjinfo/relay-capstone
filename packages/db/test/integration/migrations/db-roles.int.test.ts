@@ -67,8 +67,9 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     organizations: ['SELECT'],
     projects: ['SELECT'],
     runs: ['INSERT', 'SELECT', 'UPDATE'],
-    // Secrets are written and revoked, never deleted (REQ-223); values are sealed.
-    secrets: ['INSERT', 'SELECT', 'UPDATE'],
+    // Secrets are written and revoked, never deleted or rewritten (REQ-223): UPDATE only on
+    // status and revoked_at, a column grant (checked below).
+    secrets: ['INSERT', 'SELECT'],
     // Logout and revoke delete the row (REQ-211); the api's only delete.
     sessions: ['DELETE', 'INSERT', 'SELECT'],
     steps: ['SELECT', 'UPDATE'],
@@ -121,9 +122,11 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('sessions', 'user_credentials') ORDER BY 1, 2`,
+         AND table_name IN ('secrets', 'sessions', 'user_credentials') ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
+      { table_name: 'secrets', column_name: 'revoked_at', privilege_type: 'UPDATE' },
+      { table_name: 'secrets', column_name: 'status', privilege_type: 'UPDATE' },
       { table_name: 'sessions', column_name: 'last_seen_at', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'totp_last_step', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'updated_at', privilege_type: 'UPDATE' },
@@ -188,6 +191,7 @@ describe('database roles', () => {
       await denied('relay_api', `DELETE FROM ${table}`);
     }
     await denied('relay_api', `UPDATE user_identities SET subject = 'other'`);
+    await denied('relay_api', `UPDATE secrets SET ciphertext = '\\x00'`);
     await denied('relay_api', 'TRUNCATE runs CASCADE');
     // Gates are the worker's to open; the api only decides them.
     await denied('relay_api', INSERT_APPROVAL, ['apr_a1', runId, 'pending', null, null]);
