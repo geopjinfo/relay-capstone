@@ -34,12 +34,12 @@ function joinedHeader(value: string | string[] | undefined): string | undefined 
  * Loose, so declaring one header never strips the others.
  */
 const IdempotencyHeaders = z.looseObject({
-    'idempotency-key': z
-      .union([z.string(), z.array(z.string())])
-      .optional()
-      .describe(
-        '1 to 255 visible ASCII characters (0x21-0x7E); anything else is a 400. The same key and body within 24 hours return the first run with `Idempotent-Replayed: true` and start nothing; the same key with another body is a 422 `idempotency_key_reused`.',
-      ),
+  'idempotency-key': z
+    .union([z.string(), z.array(z.string())])
+    .optional()
+    .describe(
+      '1 to 255 visible ASCII characters (0x21-0x7E); anything else is a 400. The same key and body within 24 hours return the first run with `Idempotent-Replayed: true` and start nothing; the same key with another body is a 422 `idempotency_key_reused`.',
+    ),
 });
 
 /**
@@ -68,19 +68,16 @@ export function manualTriggerRoutes(
         response: { 202: TriggerResponse, ...errors },
       };
   return (app) => {
-    app.post(
-      '/workflows/:workflowId/trigger',
-      { schema },
-      async (req, reply) =>
-        sendResult(
-          reply,
-          await controller.manual(
-            req.params.workflowId,
-            req.body.input,
-            req.log,
-            joinedHeader(req.headers['idempotency-key']),
-          ),
+    app.post('/workflows/:workflowId/trigger', { schema }, async (req, reply) =>
+      sendResult(
+        reply,
+        await controller.manual(
+          req.params.workflowId,
+          req.body.input,
+          req.log,
+          joinedHeader(req.headers['idempotency-key']),
         ),
+      ),
     );
   };
 }
