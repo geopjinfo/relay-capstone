@@ -9,6 +9,7 @@ import {
   ErrorBody,
   NoBody,
 } from '@relay/contract';
+import { auditSourceFor } from './audit-source.js';
 import { actorOf } from './auth-prehandler.js';
 import type { RouteRegistrar } from '../app.js';
 import type { ApprovalController } from '../controllers/approval-controller.js';
@@ -94,6 +95,7 @@ export function approvalRoutes(
               decision,
               withActor(actorOf(req), comment === undefined ? {} : { comment }),
               req.log,
+              auditSourceFor(req),
             ),
           );
         });
@@ -110,6 +112,7 @@ export function approvalRoutes(
                 decision,
                 withActor(actorOf(req), {}),
                 req.log,
+                auditSourceFor(req),
               ),
             ),
         );

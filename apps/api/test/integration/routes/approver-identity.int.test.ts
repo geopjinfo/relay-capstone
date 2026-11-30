@@ -10,6 +10,7 @@ import {
 } from '@relay/contract';
 import {
   createAccessRepository,
+  createAuditRepository,
   createSessionRepository,
   createUnitOfWork,
   createUserRepository,
@@ -41,7 +42,10 @@ async function member(h: ApiHarness, role: WorkspaceRole): Promise<Member> {
   seq += 1;
   const email = `decider${String(seq)}@example.com`;
   const made = await createUserAdminService({
-    uow: createUnitOfWork(h.db, (ex) => ({ users: createUserRepository(ex) })),
+    uow: createUnitOfWork(h.db, (ex) => ({
+      users: createUserRepository(ex),
+      audit: createAuditRepository(ex),
+    })),
     hasher: {
       hash: () => Promise.reject(new Error('unused')),
       verify: () => Promise.resolve(false),
@@ -125,6 +129,7 @@ describe('approver identity (production)', () => {
           uow: createUnitOfWork(h.db, (ex) => ({
             users: createUserRepository(ex),
             access: createAccessRepository(ex, DEFAULT_SCOPE),
+            audit: createAuditRepository(ex),
           })),
         }).grant(m.email, EXPENSE, 'approver')
       ).ok,

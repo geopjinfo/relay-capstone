@@ -10,7 +10,7 @@ import type { RouteRegistrar } from '../app.js';
 import type { TriggerController } from '../controllers/trigger-controller.js';
 import { rawBodyOf } from '../lib/raw-body.js';
 import { sendResult } from './send-result.js';
-import { actorOf } from './auth-prehandler.js';
+import { auditSourceFor } from './audit-source.js';
 
 const errors = {
   400: ErrorBody,
@@ -71,15 +71,14 @@ export function manualTriggerRoutes(
       };
   return (app) => {
     app.post('/workflows/:workflowId/trigger', { schema }, async (req, reply) => {
-      const actor = actorOf(req);
       return sendResult(
         reply,
         await controller.manual(
           req.params.workflowId,
           req.body.input,
           req.log,
+          auditSourceFor(req),
           joinedHeader(req.headers['idempotency-key']),
-          actor?.kind === 'session' ? actor.userId : undefined,
         ),
       );
     });

@@ -356,6 +356,23 @@ docker compose exec -T postgres psql -U relay -c \
 
 Set `RELAY_NO_SELF_APPROVAL=true` on the api to stop the person who started a run from deciding its approvals; they get 403 and someone else must decide. Only runs started from a signed-in session record a starter, so a run started with a key, the demo token or a webhook can be decided by anyone allowed. Rows decided before migration 0013 have no `decided_via`.
 
+**Audit trail (REQ-215).** Every workflow create, edit and publish, manual trigger, cancel, approval decision, API key create and revoke, and every `user-create` and `user-access` change writes one row to `audit_events` in the same transaction as the action. A request's row carries its `x-request-id` and, with tracing on, its trace id, so a row leads to the log lines and the trace. To read the latest:
+
+```sh
+docker compose exec -T postgres psql -U relay -c \
+  "SELECT occurred_at, actor_type, actor_id, channel, area, action, target_id, summary FROM audit_events ORDER BY occurred_at DESC LIMIT 50"
+```
+
+The worker seals finished rows into `audit_seals` every `AUDIT_SEAL_MS` (10 s). If unsealed rows grow old (`SELECT min(occurred_at) FROM audit_events WHERE tx_id >= (SELECT coalesce(max(tx_to), '0') FROM audit_seals)` more than a minute or two ago), look for `audit seal pass failed` in the worker log, or a transaction left open for a long time (`SELECT pid, xact_start, state FROM pg_stat_activity ORDER BY xact_start`): sealing waits for the oldest open transaction on the server and catches up once it ends. The worker also creates monthly partitions three months ahead; a row that lands in `audit_events_default` means that has failed for a month, and that month is then skipped (the row is safe, but retention can't drop it).
+
+Retention drops whole months whose rows are all sealed. Run it as the purge role, keeping, for example, 13 months:
+
+```sh
+docker compose exec -T postgres psql -U relay -c "SET ROLE relay_purge; SELECT relay_audit_drop_partitions(13)"
+```
+
+It prints each partition it dropped. The seals stay, so the retired range is still on record. Nobody can edit or delete a single row through the api, worker or purge roles; the owner still can, and a sealed row changed by hand breaks its workspace's chain.
+
 ## TLS and the reverse proxy
 
 The api speaks plain HTTP. In production, put a reverse proxy in front of it to end TLS, and keep the api's port off the public network (REQ-269). Under `RELAY_PROFILE=production` the api sends `Strict-Transport-Security`, so once a browser has seen the site over HTTPS it refuses plain HTTP for a year. Only turn the profile on behind a working certificate.
