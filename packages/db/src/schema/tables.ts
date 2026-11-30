@@ -7,7 +7,7 @@ type CreatedAt = ColumnType<Date, Date | string | undefined, never>;
 type Defaulted<T> = ColumnType<T, T | undefined, T>;
 type Json = ColumnType<unknown, string, string>;
 
-/** Why the limits sweeper cancelled a run (REQ-234, migration 0024). */
+/** Why the limits sweeper cancelled a run (REQ-234, migration 0025). */
 export const CANCEL_REASONS = ['run_timeout', 'queue_ttl_expired'] as const;
 export type CancelReason = (typeof CANCEL_REASONS)[number];
 /** The run error a limit cancel records, the same whichever side ends the run (D-381). */

@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { hrefFor } from '../app/router.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
-import { StatusBadge } from '../components/status-badge.js';
+import { StatusChip } from '../components/status-chip.js';
 import { Time } from '../components/time.js';
 import { useRunHistory } from '../hooks/use-runs.js';
 
@@ -41,7 +41,7 @@ export function RunsPage(props: { workflowId: string | null }): JSX.Element {
                 </td>
                 <td>{run.workflow_id}</td>
                 <td>
-                  <StatusBadge status={run.status} />
+                  <StatusChip status={run.status} />
                 </td>
                 <td>
                   <Time value={run.created_at} />

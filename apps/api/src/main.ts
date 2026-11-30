@@ -144,6 +144,7 @@ const wired = wireApi({
     ? {}
     : { secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous) }),
   catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null),
+  eventStream: { pollMs: config.changeFeed.pollMs, maxStreams: config.changeFeed.maxStreams },
   ...compilerFor(config.compilerAi, catalog),
 });
 const app = buildApi(config, {

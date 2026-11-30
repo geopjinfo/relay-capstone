@@ -91,6 +91,8 @@ export const API_ENV_SCHEMA = z
     // and how long an event every cursor has passed is kept.
     RELAY_CHANGE_FEED_POLL_MS: int(50, 60_000).default(1_000),
     RELAY_RUN_EVENTS_RETENTION_HOURS: int(1, 8_760).default(72),
+    // Open GET /events streams one api process holds (REQ-235); past it a new one gets 429.
+    RELAY_EVENTS_MAX_STREAMS: int(1, 10_000).default(500),
     // Limits enforcement (REQ-234, D-381); read only with RELAY_ENFORCE_LIMITS on. A queued run
     // never started this long after it was created is cancelled; 0 turns that off.
     RELAY_QUEUE_TTL_SECONDS: int(0, 2_592_000).default(86_400),
@@ -193,7 +195,12 @@ export interface ApiConfig {
     readonly maxTokens: number;
   } | null;
   /** The run_events relay and its retention (REQ-235). */
-  readonly changeFeed: { readonly pollMs: number; readonly retentionSeconds: number };
+  readonly changeFeed: {
+    readonly pollMs: number;
+    readonly retentionSeconds: number;
+    /** SSE streams per process (REQ-235 part two). */
+    readonly maxStreams: number;
+  };
   /** The limits sweeper (REQ-234); null unless RELAY_ENFORCE_LIMITS is on. */
   readonly limits: { readonly queueTtlSeconds: number; readonly sweepMs: number } | null;
   readonly otel: { readonly enabled: boolean; readonly endpoint: string };
@@ -312,6 +319,7 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
     changeFeed: {
       pollMs: e.RELAY_CHANGE_FEED_POLL_MS,
       retentionSeconds: e.RELAY_RUN_EVENTS_RETENTION_HOURS * 3_600,
+      maxStreams: e.RELAY_EVENTS_MAX_STREAMS,
     },
     limits: flagOn(profile.flags, 'RELAY_ENFORCE_LIMITS')
       ? {
