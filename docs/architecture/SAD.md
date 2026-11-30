@@ -2096,7 +2096,7 @@ Versions were approved by George on 2026-11-26 (D-040) and are pinned exactly on
 | @fontsource-variable/ibm-plex-sans | 5.3.0 | Self-hosted UI font, woff2 | approved (plan D5) |
 | @fontsource/ibm-plex-mono | 5.3.0 | Self-hosted mono font 400 and 500, woff2 | approved (plan D5) |
 | @base-ui/react | 1.9.0 | Headless primitives (tooltip now; menus, dialogs later) under `CSPProvider disableStyleElements` (REQ-242, D-391) | approved (plan D5) |
-| lucide-react | 1.73.0 | Icons, imported only through `components/icons.ts` (REQ-242, REQ-304) | approved (plan D5) |
+| lucide-react | 1.73.0 | Icons, imported only through `components/icons.ts` (REQ-242, D-391) | approved (plan D5) |
 | Router | none (hash router, 5.3) | Routing | candidate gap below |
 | @testing-library/react | 16.3.3 (dev) | Component tests | approved |
 | @testing-library/dom | 10.4.2 (dev) | Required peer of Testing Library | approved |

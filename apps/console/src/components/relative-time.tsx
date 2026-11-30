@@ -16,6 +16,7 @@ const STEPS: [limit: number, unit: Intl.RelativeTimeFormatUnit, size: number][] 
 /** "5 min. ago", "in 2 hr." or "now": the largest unit that fits, rounded toward zero. */
 export function formatRelative(value: Date, now: number): string {
   const seconds = (value.getTime() - now) / 1000;
+  if (!Number.isFinite(seconds)) return Number.isNaN(value.getTime()) ? '' : ABSOLUTE.format(value);
   const abs = Math.abs(seconds);
   if (abs < 10) return RELATIVE.format(0, 'second');
   for (const [limit, unit, size] of STEPS) {
@@ -39,7 +40,7 @@ export function RelativeTime(props: {
   const date = new Date(props.value);
   if (Number.isNaN(date.getTime())) return <>{props.value}</>;
   return (
-    <time dateTime={props.value} title={`${ABSOLUTE.format(date)} (${props.value} UTC)`}>
+    <time dateTime={props.value} title={`${ABSOLUTE.format(date)} (${date.toISOString()})`}>
       {formatRelative(date, props.now)}
       <span className="visually-hidden">, {ABSOLUTE.format(date)}</span>
     </time>

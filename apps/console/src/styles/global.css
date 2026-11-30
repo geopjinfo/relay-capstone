@@ -213,7 +213,7 @@
 
   /*
    * Status as text first; the chip colour only repeats it (REQ-041). Queued and retry_wait use
-   * the queued colours below; StatusChip adds the icon (REQ-242).
+   * the base rule's queued colours; StatusChip adds the icon (REQ-242).
    */
   .status-badge {
     padding: 0 0.375rem;

@@ -34,7 +34,10 @@ export function IdCell(props: { id: string; href?: string }): JSX.Element {
   );
   const trigger =
     href === undefined ? (
-      <span className="font-mono">{text}</span>
+      // Focusable, so a keyboard user can open the tooltip too.
+      <span className="font-mono" tabIndex={0}>
+        {text}
+      </span>
     ) : (
       <a className="font-mono" href={href}>
         {text}

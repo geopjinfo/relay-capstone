@@ -1,5 +1,5 @@
 /*
- * Every icon the console draws, imported here and nowhere else (D-ICON, D-391), so the set is
+ * Every icon the console draws, imported here and nowhere else (D-391), so the set is
  * reviewable in one place and each icon ships once. Lucide, drawn at stroke 1.5 (brand C).
  */
 export {

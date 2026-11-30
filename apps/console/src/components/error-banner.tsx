@@ -19,7 +19,10 @@ export function ErrorBanner(props: { error: unknown; onRetry?: () => void }): JS
   if (!(error instanceof ApiError)) {
     return (
       <div role="alert" className={PANEL}>
-        <p>Something went wrong in the console. Reload the page to try again.</p>
+        <p>
+          Something went wrong in the console.
+          {props.onRetry === undefined && ' Reload the page to try again.'}
+        </p>
         {retry}
       </div>
     );

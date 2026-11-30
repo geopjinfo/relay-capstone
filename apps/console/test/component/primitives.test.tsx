@@ -97,7 +97,31 @@ describe('IdCell', () => {
     renderUi(<IdCell id={LONG_ID} />);
     await user.click(screen.getByRole('button', { name: `Copy ${LONG_ID}` }));
     expect(writeText).toHaveBeenCalledWith(LONG_ID);
-    expect(await screen.findByRole('status')).toHaveTextContent('Copied');
+    const live = (await screen.findByText('Copied')).closest('[aria-live="polite"]');
+    expect(live).not.toBeNull();
+    // Not a status role, so a table of ids leaves the page's one loading status alone.
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('REQ-242: a second copy is announced again as a new message', async () => {
+    const user = userEvent.setup();
+    stubClipboard(() => Promise.resolve());
+    renderUi(<IdCell id={LONG_ID} />);
+    const button = screen.getByRole('button', { name: `Copy ${LONG_ID}` });
+    await user.click(button);
+    const first = await screen.findByText('Copied');
+    await user.click(button);
+    await waitFor(() => {
+      expect(screen.getByText('Copied')).not.toBe(first);
+    });
+  });
+
+  it('REQ-242: an unlinked id can be focused to show its tooltip', async () => {
+    const user = userEvent.setup();
+    stubClipboard(() => Promise.resolve());
+    renderUi(<IdCell id={LONG_ID} />);
+    await user.tab();
+    expect(await screen.findByText(LONG_ID, { selector: '[data-open]' })).toBeVisible();
   });
 
   it("REQ-242: a refused or missing clipboard says it couldn't copy", async () => {
@@ -105,12 +129,12 @@ describe('IdCell', () => {
     stubClipboard(() => Promise.reject(new Error('denied')));
     const { unmount } = renderUi(<IdCell id={LONG_ID} />);
     await user.click(screen.getByRole('button', { name: `Copy ${LONG_ID}` }));
-    expect(await screen.findByRole('status')).toHaveTextContent("Couldn't copy");
+    expect(await screen.findByText("Couldn't copy")).toBeInTheDocument();
     unmount();
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
     renderUi(<IdCell id={LONG_ID} />);
     await user.click(screen.getByRole('button', { name: `Copy ${LONG_ID}` }));
-    expect(await screen.findByRole('status')).toHaveTextContent("Couldn't copy");
+    expect(await screen.findByText("Couldn't copy")).toBeInTheDocument();
   });
 
   it('REQ-242: the message clears after two seconds', async () => {
@@ -120,10 +144,10 @@ describe('IdCell', () => {
       stubClipboard(() => Promise.resolve());
       renderUi(<IdCell id={LONG_ID} />);
       await user.click(screen.getByRole('button', { name: `Copy ${LONG_ID}` }));
-      expect(await screen.findByRole('status')).toHaveTextContent('Copied');
+      expect(await screen.findByText('Copied')).toBeInTheDocument();
       vi.advanceTimersByTime(2_000);
       await waitFor(() => {
-        expect(screen.getByRole('status')).toHaveTextContent('');
+        expect(screen.queryByText('Copied')).not.toBeInTheDocument();
       });
     } finally {
       vi.useRealTimers();
@@ -143,6 +167,8 @@ describe('RelativeTime', () => {
     expect(formatRelative(at(-7_200), NOW)).toBe(rtf.format(-2, 'hour'));
     expect(formatRelative(at(3 * 86_400), NOW)).toBe(rtf.format(3, 'day'));
     expect(formatRelative(at(-400 * 86_400), NOW)).toBe(rtf.format(-1, 'year'));
+    expect(formatRelative(at(-60), Number.NaN)).not.toBe('');
+    expect(formatRelative(new Date('soon'), NOW)).toBe('');
   });
 
   it('REQ-242, REQ-081: keeps the exact time in dateTime, the title and for screen readers', () => {
@@ -150,7 +176,7 @@ describe('RelativeTime', () => {
     renderUi(<RelativeTime value={value} now={NOW} />);
     const time = screen.getByText((_, el) => el?.tagName === 'TIME');
     expect(time).toHaveAttribute('datetime', value);
-    expect(time.getAttribute('title')).toContain(`${value} UTC`);
+    expect(time.getAttribute('title')).toContain(`(${value})`);
     const absolute = new Intl.DateTimeFormat(undefined, {
       dateStyle: 'medium',
       timeStyle: 'medium',
