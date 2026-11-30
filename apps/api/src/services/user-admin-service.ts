@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { OrgRole, UnitOfWork, UserRepository } from '@relay/db';
+import type { OrgRole, UnitOfWork, UserRepository, WorkspaceRole } from '@relay/db';
 import { MIN_PASSWORD_LENGTH, type PasswordHasher } from '../lib/password.js';
 import { base32Encode, generateTotpSecret, otpauthUri } from '../lib/totp.js';
 import { fail, ok, type Result } from './result.js';
@@ -10,6 +10,9 @@ export interface NewUserRequest {
   readonly password: string;
   readonly orgId: string;
   readonly orgRole: OrgRole;
+  /** The workspace the user joins and their role there (REQ-213). */
+  readonly workspaceId: string;
+  readonly workspaceRole: WorkspaceRole;
 }
 
 export type NewSsoUserRequest = Omit<NewUserRequest, 'password'>;
@@ -59,6 +62,8 @@ export function createUserAdminService(deps: {
           totpSecret: secret,
           orgId: req.orgId,
           orgRole: req.orgRole,
+          workspaceId: req.workspaceId,
+          workspaceRole: req.workspaceRole,
         });
         if (outcome === 'email_taken')
           return fail('invalid_request', 'email: a user with it exists');
@@ -81,6 +86,8 @@ export function createUserAdminService(deps: {
           displayName: req.displayName,
           orgId: req.orgId,
           orgRole: req.orgRole,
+          workspaceId: req.workspaceId,
+          workspaceRole: req.workspaceRole,
         });
         if (outcome === 'email_taken')
           return fail('invalid_request', 'email: a user with it exists');

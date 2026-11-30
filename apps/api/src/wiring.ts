@@ -1,5 +1,6 @@
 import type { Kysely } from 'kysely';
 import {
+  createAccessRepository,
   createApiKeyRepository,
   createRepositories,
   DEFAULT_SCOPE,
@@ -50,6 +51,7 @@ import {
   type SessionLifetimes,
 } from './services/login-service.js';
 import { createSessionAuth } from './services/session-auth-service.js';
+import { createAccessService } from './services/access-service.js';
 import { createApprovalService } from './services/approval-service.js';
 import { createCancelService } from './services/cancel-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
@@ -102,7 +104,7 @@ function gradedDefaults(): FlagsResponse {
  * harness (D-018) both build the api through this, so tests run the production wiring.
  */
 export function wireApi(w: Wiring): ApiDeps {
-  // One workspace until REQ-213 resolves it per request (D1, D-282). Every api transaction also
+  // One workspace until a request can name its own (D1, D-282, D-291). Every api transaction also
   // sets relay.workspace_id, which the RLS policies hold the api's database role to (REQ-219,
   // D-287); the repositories filter by the same scope.
   const hooks = {
@@ -195,6 +197,15 @@ export function wireApi(w: Wiring): ApiDeps {
     idleSeconds: lifetimes.idleSeconds,
     logger: w.logger,
   });
+  // Roles and grants for every signed-in request (REQ-213), read in the served workspace.
+  const access = createAccessService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({ access: createAccessRepository(ex, DEFAULT_SCOPE) }),
+      hooks,
+    ),
+    workspaceId: DEFAULT_SCOPE.workspaceId,
+  });
   const loginUow = createUnitOfWork(
     w.db,
     (ex) => ({
@@ -235,6 +246,7 @@ export function wireApi(w: Wiring): ApiDeps {
     logger: w.logger,
     apiKeys,
     sessions,
+    access,
     ...(securityEvents === undefined ? {} : { securityEvents }),
     publicRoutes: [opsRoutes(ops), webhookRoutes(triggers), ...loginRoutes],
     platformRoutes: [

@@ -176,6 +176,27 @@ export interface UserIdentitiesTable {
   created_at: CreatedAt;
 }
 
+export type WorkspaceRoleColumn = 'owner' | 'admin' | 'editor' | 'approver' | 'viewer';
+export type GrantRoleColumn = 'editor' | 'approver';
+
+/** A user's one role in a workspace (REQ-213). */
+export interface WorkspaceMembershipsTable {
+  workspace_id: string;
+  user_id: string;
+  role: WorkspaceRoleColumn;
+  created_at: CreatedAt;
+  updated_at: Defaulted<Date>;
+}
+
+/** A member raised to editor or approver on one workflow (REQ-213). */
+export interface WorkflowGrantsTable {
+  workspace_id: string;
+  workflow_id: string;
+  user_id: string;
+  role: GrantRoleColumn;
+  created_at: CreatedAt;
+}
+
 /** Login attempts per account, by the SHA-256 of the lowercased email (REQ-216). */
 export interface LoginThrottleTable {
   account_sha256: Buffer;
@@ -201,5 +222,7 @@ export interface Database {
   user_credentials: UserCredentialsTable;
   sessions: SessionsTable;
   user_identities: UserIdentitiesTable;
+  workspace_memberships: WorkspaceMembershipsTable;
+  workflow_grants: WorkflowGrantsTable;
   login_throttle: LoginThrottleTable;
 }

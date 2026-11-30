@@ -3,7 +3,6 @@ import { API_KEY_SCOPES, CSRF_HEADER, type ApiKeyScope } from '@relay/contract';
 import { errorBody } from '../controllers/http-result.js';
 import { ERROR_STATUS } from '../controllers/error-map.js';
 import { looksLikeApiKey, parseApiKey, type ApiKeyVerifier } from '../lib/api-key.js';
-import type { SecurityEventSink } from '../observability/security-events.js';
 import { secretEquals } from '../lib/secret-compare.js';
 import {
   hashSessionToken,
@@ -11,20 +10,20 @@ import {
   sessionTokenFrom,
   type SessionVerifier,
 } from '../lib/session-token.js';
-import { ANY_KEY, NO_KEY, scopeFor } from './route-scopes.js';
+import type { SecurityEventSink } from '../observability/security-events.js';
+import {
+  decide,
+  grantCouldAllow,
+  type AccessResolver,
+  type Actor,
+  type Decision,
+  type Resource,
+} from '../lib/permissions.js';
+import { permissionFor, type RoutePermission } from './route-scopes.js';
 
 const BEARER = /^Bearer[ ]+(\S+)[ ]*$/i;
 
-/** Who made a platform request. REQ-213 turns this into roles; until then it is recorded only. */
-export type Actor =
-  | { readonly kind: 'demo_token' }
-  | {
-      readonly kind: 'api_key';
-      readonly keyId: string;
-      readonly workspaceId: string;
-      readonly scopes: readonly ApiKeyScope[];
-    }
-  | { readonly kind: 'session'; readonly sessionId: string; readonly userId: string };
+export type { Actor } from '../lib/permissions.js';
 
 export interface PlatformAuthOptions {
   /** `RELAY_DEMO_TOKEN`, or null when `RELAY_DEMO_TOKEN_DISABLED` is on. */
@@ -33,6 +32,8 @@ export interface PlatformAuthOptions {
   readonly keys: ApiKeyVerifier | null;
   /** Present only when a sign-in flag is on, which the graded profile refuses (REQ-211). */
   readonly sessions?: SessionVerifier | null;
+  /** Roles and grants for sessions (REQ-213); required whenever `sessions` is present. */
+  readonly access?: AccessResolver | null;
   /** Production only; under graded nothing is recorded, so the v1 hook is unchanged (REQ-216). */
   readonly events?: SecurityEventSink | null;
 }
@@ -73,22 +74,27 @@ export function csrfHeaderOk(req: FastifyRequest): boolean {
 const isKnownScope = (s: string): s is ApiKeyScope => API_KEY_SCOPES.some((k) => k === s);
 
 /**
- * The platform credential check (REQ-025, REQ-212). The demo token is compared first, in
- * constant time, before any key parsing, so the graded path is exactly v1: under graded `keys`
- * is always null and this is the v1 hook. A key is parsed (checksum first, so junk costs no
- * query), looked up by hash, then checked against the route's scope.
+ * The platform credential check (REQ-025, REQ-212, REQ-213). The demo token is compared
+ * first, in constant time, before any key parsing, so the graded path is exactly v1: under
+ * graded `keys` and `sessions` are always null and this is the v1 hook. A key is parsed
+ * (checksum first, so junk costs no query), looked up by hash, then checked by `decide`
+ * against the route's action, as a session is.
  */
 export function createPlatformAuth(
   opts: PlatformAuthOptions,
 ): (req: FastifyRequest, reply: FastifyReply) => Promise<void> {
   const { demoToken, keys } = opts;
   const sessions = opts.sessions ?? null;
+  const access = opts.access ?? null;
   const events = opts.events ?? null;
+  if (sessions !== null && access === null) {
+    throw new Error('sessions need an access resolver to check roles (REQ-213)');
+  }
   return async (req, reply) => {
     const header = req.headers.authorization;
     // A bearer credential wins over a cookie; without one, the session cookie is tried.
-    if (header === undefined && sessions !== null) {
-      return sessionAuth(sessions, events, req, reply);
+    if (header === undefined && sessions !== null && access !== null) {
+      return sessionAuth(sessions, access, events, req, reply);
     }
     // No credential at all is a plain 401, not an event: every unauthenticated probe sends that.
     if (header === undefined) return unauthorized(reply);
@@ -124,31 +130,55 @@ export function createPlatformAuth(
     reply.log = reply.log.child({ api_key_id: key.id });
     // Stamped before the scope check: the key was presented, even if this route refuses it.
     keys.touch(key.id);
+    const actor: Actor = { kind: 'api_key', keyId: key.id, workspaceId: key.workspaceId, scopes };
+    // req.log already carries api_key_id.
     const denied = (reason: string): void => {
-      // req.log already carries api_key_id.
       events?.record(req, 'api_key_forbidden', { reason });
     };
+    // The workspace first, as before roles, so a foreign key always hears about its workspace.
     if (key.workspaceId !== keys.servedWorkspaceId) {
       denied('other_workspace');
       return forbidden(reply, "This API key's workspace is not served by this api yet");
     }
-    const needed = scopeFor(req.method, req.routeOptions.url);
-    if (needed === null || needed === NO_KEY) {
-      denied('route_refuses_keys');
+    const route = permissionFor(req.method, req.routeOptions.url);
+    if (route === null) {
+      denied('no_key_route');
       return forbidden(reply, 'API keys can not call this route');
     }
-    if (needed !== ANY_KEY && !scopes.includes(needed)) {
-      denied('missing_scope');
-      return forbidden(reply, `This API key lacks the ${needed} scope`);
+    const verdict = decide(actor, route.action, { workspaceId: keys.servedWorkspaceId });
+    if (!verdict.allowed) {
+      denied(verdict.reason);
+      return forbidden(reply, denialMessage(verdict, route));
     }
-    actors.set(req, { kind: 'api_key', keyId: key.id, workspaceId: key.workspaceId, scopes });
+    actors.set(req, actor);
   };
 }
 
-/** The console's session cookie (REQ-211). Any active session may call every platform route
- * until roles land (REQ-213): a session belongs to a person the operator created. */
+function denialMessage(
+  verdict: Exclude<Decision, { allowed: true }>,
+  route: RoutePermission,
+): string {
+  switch (verdict.reason) {
+    case 'other_workspace':
+      return "This API key's workspace is not served by this api yet";
+    case 'no_key_route':
+      return 'API keys can not call this route';
+    case 'missing_scope':
+      return `This API key lacks the ${verdict.scope} scope`;
+    case 'role':
+      return `The ${verdict.role} role does not allow ${route.action}`;
+  }
+}
+
+/**
+ * The console's session cookie (REQ-211), then its role (REQ-213). The membership and grants
+ * are read on every request, like the session, so a role change or a removal takes effect on
+ * the next one. A grant is looked at only when the role alone doesn't allow the action, so the
+ * run or approval is looked up only then.
+ */
 async function sessionAuth(
   sessions: SessionVerifier,
+  access: AccessResolver,
   events: SecurityEventSink | null,
   req: FastifyRequest,
   reply: FastifyReply,
@@ -175,8 +205,55 @@ async function sessionAuth(
   }
   // Caches treat Authorization as private by rule but not cookies, so say it outright.
   void reply.header('cache-control', 'private, no-store');
+  const member = await access.accessOf(found.userId);
+  if (member === null) return forbidden(reply, 'You are not a member of this workspace');
+  const actor: Actor = {
+    kind: 'session',
+    sessionId: found.sessionId,
+    userId: found.userId,
+    workspaceId: access.workspaceId,
+    role: member.role,
+    grants: member.grants,
+  };
+  const route = permissionFor(req.method, req.routeOptions.url);
+  if (route === null) return forbidden(reply, 'Signed-in users can not call this route');
+  const resource: Resource = { workspaceId: access.workspaceId };
+  let verdict = decide(actor, route.action, resource);
+  if (!verdict.allowed && route.target !== 'workspace' && grantCouldAllow(actor, route.action)) {
+    const workflowId = await workflowOfRoute(access, route, req.params);
+    if (workflowId !== null) verdict = decide(actor, route.action, { ...resource, workflowId });
+  }
+  if (!verdict.allowed) return forbidden(reply, denialMessage(verdict, route));
+  // Only an allowed request counts as use, so a removed member's polling tab still idles out.
   sessions.touch(found.sessionId);
-  actors.set(req, { kind: 'session', sessionId: found.sessionId, userId: found.userId });
+  actors.set(req, actor);
+}
+
+/** The workflow a route acts on, from its path; null when the run or approval doesn't exist. */
+async function workflowOfRoute(
+  access: AccessResolver,
+  route: RoutePermission,
+  params: unknown,
+): Promise<string | null> {
+  const param = (name: string): string | null => {
+    if (typeof params !== 'object' || params === null || !(name in params)) return null;
+    const value: unknown = Reflect.get(params, name);
+    return typeof value === 'string' ? value : null;
+  };
+  switch (route.target) {
+    case 'workflow':
+      return param('workflowId');
+    case 'run': {
+      const id = param('runId');
+      return id === null ? null : access.workflowOf('run', id);
+    }
+    case 'approval': {
+      const id = param('approvalId');
+      return id === null ? null : access.workflowOf('approval', id);
+    }
+    case 'workspace':
+      return null;
+  }
 }
 
 /** The v1 hook, kept for callers that only have the demo token. */

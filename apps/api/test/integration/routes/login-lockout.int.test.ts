@@ -9,6 +9,7 @@ import {
   createUserRepository,
   DEFAULT_ORG_ID,
   DEFAULT_SCOPE,
+  DEFAULT_WORKSPACE_ID,
 } from '@relay/db';
 import { mintApiKey } from '../../../src/lib/api-key.js';
 import { createArgon2Hasher } from '../../../src/lib/password.js';
@@ -67,6 +68,8 @@ function harness(env: Record<string, string>) {
         password: PASSWORD,
         orgId: DEFAULT_ORG_ID,
         orgRole: 'member',
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        workspaceRole: 'owner',
       });
       if (!res.ok) throw new Error(res.error.message);
       const row = await h.db
@@ -318,7 +321,7 @@ describe('login lockout and rate limit (production, RELAY_LOCAL_LOGIN on)', () =
       ['api_key_rejected', 'malformed_key'],
       ['api_key_rejected', 'unknown_revoked_or_expired'],
       ['api_key_forbidden', 'missing_scope'],
-      ['api_key_forbidden', 'route_refuses_keys'],
+      ['api_key_forbidden', 'no_key_route'],
       ['session_rejected', 'no_active_session'],
       ['session_rejected', 'malformed_cookie'],
       ['csrf_rejected', 'platform_route'],

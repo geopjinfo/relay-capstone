@@ -21,7 +21,17 @@ import { createTestDatabase, type TestDatabase } from '../../../../../test/harne
 const suffix = randomBytes(4).toString('hex');
 const API_LOGIN = `relay_api_rls_${suffix}`;
 const PASSWORD = randomBytes(12).toString('hex');
-const TENANT_TABLES = ['workflows', 'runs', 'steps', 'approvals', 'jobs', 'projects', 'api_keys'];
+const TENANT_TABLES = [
+  'workflows',
+  'runs',
+  'steps',
+  'approvals',
+  'jobs',
+  'projects',
+  'api_keys',
+  'workspace_memberships',
+  'workflow_grants',
+];
 
 let db: TestDatabase;
 let apiPool: pg.Pool;
@@ -136,6 +146,20 @@ beforeAll(async () => {
     expiresAt: null,
   });
   keyId = key.id;
+  // A member of each workspace, each raised on a workflow of their own workspace (REQ-213).
+  await db.pool.query(
+    `INSERT INTO users (id, email) VALUES ('usr_rls_home', 'home@example.com'),
+       ('usr_rls_other', 'other@example.com')`,
+  );
+  await db.pool.query(
+    `INSERT INTO workspace_memberships (workspace_id, user_id, role)
+     VALUES ('ws_default', 'usr_rls_home', 'viewer'), ('ws_other', 'usr_rls_other', 'viewer')`,
+  );
+  await db.pool.query(
+    `INSERT INTO workflow_grants (workspace_id, workflow_id, user_id, role)
+     VALUES ('ws_default', $1, 'usr_rls_home', 'editor'), ('ws_other', $2, 'usr_rls_other', 'editor')`,
+    [homeWf, otherWf],
+  );
 });
 afterAll(async () => {
   await apiPool.end();
@@ -195,6 +219,13 @@ describe('workspace row-level security', () => {
       expect(runs.rows.map((r) => r.id)).toEqual([homeRun]);
       const apr = await c.query<{ id: string }>('SELECT id FROM approvals');
       expect(apr.rows.map((r) => r.id)).toEqual(['apr_home']);
+      // Another workspace's members and grants are invisible, so its roles can't be read.
+      const members = await c.query<{ user_id: string }>(
+        'SELECT user_id FROM workspace_memberships',
+      );
+      expect(members.rows.map((r) => r.user_id)).toEqual(['usr_rls_home']);
+      const grants = await c.query<{ user_id: string }>('SELECT user_id FROM workflow_grants');
+      expect(grants.rows.map((r) => r.user_id)).toEqual(['usr_rls_home']);
       const decide = await c.query(
         `UPDATE approvals SET status = 'approved', decided_by = 'x', decided_at = now()
          WHERE id = 'apr_other'`,

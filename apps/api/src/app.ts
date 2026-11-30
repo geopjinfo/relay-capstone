@@ -31,6 +31,7 @@ import { abortRequestSpan, endRequestSpan, startRequestSpan } from './observabil
 import { createPlatformAuth } from './routes/auth-prehandler.js';
 import type { ApiKeyVerifier } from './lib/api-key.js';
 import type { SessionVerifier } from './lib/session-token.js';
+import type { AccessResolver } from './lib/permissions.js';
 import type { SecurityEventSink } from './observability/security-events.js';
 import type { ServiceFailure } from './services/result.js';
 
@@ -61,6 +62,8 @@ export interface ApiDeps {
   readonly apiKeys?: ApiKeyVerifier;
   /** The session store; required when `RELAY_LOCAL_LOGIN` or `RELAY_OIDC_LOGIN` is on, ignored otherwise (REQ-211). */
   readonly sessions?: SessionVerifier;
+  /** Roles and grants for sessions (REQ-213); needed whenever `sessions` is. */
+  readonly access?: AccessResolver;
   /** Auth failures as log lines and a counter; wired under production only (REQ-216). */
   readonly securityEvents?: SecurityEventSink;
 }
@@ -334,6 +337,7 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
       : config.auth.relayDemoToken,
     keys: keysOn ? (deps.apiKeys ?? null) : null,
     sessions: sessionsOn ? (deps.sessions ?? null) : null,
+    access: sessionsOn ? (deps.access ?? null) : null,
     events: deps.securityEvents ?? null,
   });
   void app.register((platform: RelayFastify, _opts, done) => {

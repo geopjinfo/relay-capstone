@@ -77,7 +77,10 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // The first OIDC sign-in links the account (REQ-211); a link is never changed or removed.
     user_identities: ['INSERT', 'SELECT'],
     users: ['SELECT'],
+    // Roles are read on every signed-in request (REQ-213); only the owner changes them.
+    workflow_grants: ['SELECT'],
     workflows: ['INSERT', 'SELECT', 'UPDATE'],
+    workspace_memberships: ['SELECT'],
     workspaces: ['SELECT'],
   },
   relay_worker: {
