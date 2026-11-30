@@ -19,6 +19,7 @@ type Res<T> = Promise<HttpResult<T | ErrorBody>>;
 export interface ApprovalController {
   list(status: ApprovalStatus | undefined): Res<Approval[]>;
   listPage(req: ApprovalPageRequest): Res<ApprovalPage>;
+  get(id: string): Res<Approval>;
   decide(id: string, decision: Decision, log: Logger): Res<DecisionResponse>;
 }
 
@@ -40,6 +41,12 @@ export function createApprovalController(service: ApprovalService): ApprovalCont
               next_cursor: res.value.nextCursor,
             },
           }
+        : toErrorResult(res.error);
+    },
+    async get(id) {
+      const res = await service.get(id);
+      return res.ok
+        ? { status: SUCCESS_STATUS.getApproval, body: toApproval(res.value) }
         : toErrorResult(res.error);
     },
     async decide(id, decision, log) {

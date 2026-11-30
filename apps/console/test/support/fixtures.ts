@@ -105,6 +105,7 @@ export function runOf(workflowId: string, overrides: Partial<Run> = {}): Run {
   return {
     run_id: 'run_1',
     workflow_id: workflowId,
+    workflow_name: workflowFor(workflowId).name,
     status: 'running',
     trigger_type: 'webhook',
     input: {},
@@ -128,11 +129,13 @@ export function summaryOf(run: Run): RunSummary {
   return {
     run_id: run.run_id,
     workflow_id: run.workflow_id,
+    workflow_name: run.workflow_name,
     status: run.status,
     trigger_type: run.trigger_type,
     error: run.error,
     created_at: run.created_at,
     started_at: run.started_at,
     finished_at: run.finished_at,
+    duration_ms: run.duration_ms,
   };
 }

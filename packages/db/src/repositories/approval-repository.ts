@@ -86,6 +86,8 @@ export interface ApprovalRepository {
   get(id: string): Promise<Approval | null>;
   /** At most APPROVAL_LIST_LIMIT, optionally one status: pending oldest first, else newest first. */
   list(status?: ApprovalStatus): Promise<readonly ListedApproval[]>;
+  /** One approval with its run's workflow id, or null (REQ-227). */
+  getListed(id: string): Promise<ListedApproval | null>;
   /** `list` keyset paged on (created_at, id) in the same order, with no cap past the page. */
   listPage(query: ApprovalPageQuery): Promise<ApprovalPage>;
   /** How many approvals are pending, for `relay_approvals_pending` (no lock, partial index). */
@@ -195,6 +197,28 @@ export function createApprovalRepository(
       if (ws !== undefined) q = q.where('a.workspace_id', '=', ws);
       const rows = await q.execute();
       return rows.map((row) => ({ ...toApproval(row), workflowId: row.workflow_id }));
+    },
+
+    async getListed(id) {
+      let q = db
+        .selectFrom('approvals as a')
+        .innerJoin('runs as r', 'r.id', 'a.run_id')
+        .select([
+          'a.id',
+          'a.run_id',
+          'a.node_id',
+          'a.step_seq',
+          'a.message',
+          'a.status',
+          'a.decided_by',
+          'a.decided_at',
+          'a.created_at',
+          'r.workflow_id',
+        ])
+        .where('a.id', '=', id);
+      if (ws !== undefined) q = q.where('a.workspace_id', '=', ws);
+      const row = await q.executeTakeFirst();
+      return row === undefined ? null : { ...toApproval(row), workflowId: row.workflow_id };
     },
 
     async listPage(query) {

@@ -79,6 +79,13 @@ export interface StepRepository {
   /** The trace, in step_seq order. */
   listForRun(runId: string): Promise<readonly StepRecord[]>;
   /**
+   * `listForRun` without the I/O columns (resolved input, output, attempts), which come back
+   * null, so a run detail page doesn't read every payload (REQ-227). Api read, no lock.
+   */
+  listSummariesForRun(runId: string): Promise<readonly StepRecord[]>;
+  /** One step of a run with its I/O, or null (REQ-227). Api read, no lock. */
+  getForRun(runId: string, stepSeq: number): Promise<StepRecord | null>;
+  /**
    * Inserts the step_seq's row, or updates it while it is still open. A final row is never
    * rewritten. `inserted` tells the caller to count the step once (D-023).
    */
@@ -109,6 +116,27 @@ const FINAL: readonly StepStatus[] = ['succeeded', 'failed', 'cancelled'];
 
 const isOpen = (s: StepStatus): s is OpenStepStatus =>
   s === 'dispatching' || s === 'retry_wait' || s === 'waiting';
+
+// Every column but the three that hold payloads.
+const SUMMARY_COLUMNS = [
+  'id',
+  'run_id',
+  'step_seq',
+  'node_id',
+  'node_type',
+  'status',
+  'attempt',
+  'next_attempt_at',
+  'error',
+  'tokens_prompt',
+  'tokens_completion',
+  'idempotency_key',
+  'resume_at',
+  'started_at',
+  'finished_at',
+  'duration_ms',
+  'workspace_id',
+] as const;
 
 const toJson = (v: unknown): string | null => (v === undefined ? null : JSON.stringify(v));
 
@@ -156,6 +184,28 @@ export function createStepRepository(db: Kysely<Database>): StepRepository {
         attempt: row.attempt,
         resumeAt: row.resume_at,
       };
+    },
+
+    async listSummariesForRun(runId) {
+      const rows = await db
+        .selectFrom('steps')
+        .select(SUMMARY_COLUMNS)
+        .where('run_id', '=', runId)
+        .orderBy('step_seq')
+        .execute();
+      return rows.map((row) =>
+        toStep({ ...row, resolved_input: null, output: null, attempts: null }),
+      );
+    },
+
+    async getForRun(runId, stepSeq) {
+      const row = await db
+        .selectFrom('steps')
+        .selectAll()
+        .where('run_id', '=', runId)
+        .where('step_seq', '=', stepSeq)
+        .executeTakeFirst();
+      return row === undefined ? null : toStep(row);
     },
 
     async listForRun(runId) {

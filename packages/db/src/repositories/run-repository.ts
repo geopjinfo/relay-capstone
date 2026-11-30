@@ -79,10 +79,12 @@ export interface RunPageKey {
   readonly id: string;
 }
 
-/** A run list row: no snapshot and no input, so nothing to redact (REQ-044). */
+/** A run list row: no input and only the snapshot's name, so nothing to redact (REQ-044). */
 export interface RunSummary {
   readonly id: string;
   readonly workflowId: string;
+  /** The name in the run's snapshot: what the workflow was called when the run started. */
+  readonly workflowName: string;
   readonly status: RunStatus;
   readonly triggerType: TriggerType;
   readonly error: RunError | null;
@@ -252,6 +254,12 @@ function checkRunFilter(f: RunListFilter): void {
   for (const t of [f.createdFrom, f.createdTo])
     if (t !== undefined && (!BOUND_TIME.test(t) || Number.isNaN(Date.parse(t))))
       throw new DomainError('invalid_argument', 'created bound is not an RFC 3339 UTC time');
+}
+
+/** The snapshot's name; a snapshot without one is a bug in a writer, so the row throws. */
+function snapshotName(id: string, name: string | null): string {
+  if (name === null) throw bad(id, 'definition_snapshot');
+  return name;
 }
 
 /** A key the next call would refuse would strand the client on this page, so fail here. */
@@ -426,6 +434,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
           'created_at',
           'started_at',
           'finished_at',
+          sql<string | null>`definition_snapshot->>'name'`.as('workflow_name'),
           sql<string>`to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as(
             'created_key',
           ),
@@ -460,6 +469,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
         runs: page.map((row) => ({
           id: row.id,
           workflowId: row.workflow_id,
+          workflowName: snapshotName(row.id, row.workflow_name),
           status: row.status,
           triggerType: row.trigger_type,
           error: parseRunError(row.id, row.error),

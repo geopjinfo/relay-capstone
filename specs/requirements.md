@@ -839,3 +839,10 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - `GET /approvals` and `GET /workflows` take opt-in `limit` and `cursor`. With neither, the v1 response and the 200-row approvals cap are unchanged. With either, the reply is `{ approvals | workflows, next_cursor }`, keyset paged, so no approval is silently cut off past 200 (D-306).
 - With no new parameter, every list returns the v1 shape and limits (PLAN §2 pinning test: the v1 list tests and the smoke list reads).
 
+### REQ-227 Contract additions for run and approval detail (v2 Must, G2)
+- Run list rows carry `workflow_name` and `duration_ms` (started to finished, null until both exist); run detail carries `workflow_name`. The name is the one in the run's snapshot, so a renamed workflow doesn't rename past runs (D-307).
+- `GET /runs/{runId}?steps=summary` returns the run with each step's `input`, `output` and `attempts` left out, read without those columns; with no parameter the trace is unchanged. `GET /runs/{runId}/steps/{stepSeq}` returns one step in full, the same object the trace holds. An unknown step is 404, a step number under 1 or not a number is 400.
+- `GET /approvals/{approvalId}` returns one approval as the list shows it, 404 when unknown; it needs `approvals:read` like the list.
+- Every field and route is additive, read from columns that exist today: no worker or checkpoint writes change.
+- Per-attempt start and end times aren't stored (one step row spans every attempt), so they aren't exposed; the step's `attempt`, `started_at`, `finished_at`, `duration_ms` and `next_attempt_at` are the timing it has (D-308).
+

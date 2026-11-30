@@ -1,4 +1,13 @@
-import { ErrorBody, Run, RunList, RunListQuery, RunParams } from '@relay/contract';
+import {
+  ErrorBody,
+  RunList,
+  RunListQuery,
+  RunParams,
+  RunQuery,
+  RunResponse,
+  Step,
+  StepParams,
+} from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { RunController } from '../controllers/run-controller.js';
 import { sendResult } from './send-result.js';
@@ -46,11 +55,29 @@ export function runRoutes(controller: RunController): RouteRegistrar {
       {
         schema: {
           tags: ['runs'],
+          description:
+            'The run and its trace. steps=summary leaves out each step input, output and ' +
+            'attempts; read one step in full from /runs/{runId}/steps/{stepSeq}.',
           params: RunParams,
-          response: { 200: Run, 400: ErrorBody, 404: ErrorBody, ...always },
+          querystring: RunQuery,
+          response: { 200: RunResponse, 400: ErrorBody, 404: ErrorBody, ...always },
         },
       },
-      async (req, reply) => sendResult(reply, await controller.get(req.params.runId)),
+      async (req, reply) =>
+        sendResult(reply, await controller.get(req.params.runId, req.query.steps === 'summary')),
+    );
+    // One step with its I/O, for a detail page that loaded the summary (REQ-227).
+    app.get(
+      '/runs/:runId/steps/:stepSeq',
+      {
+        schema: {
+          tags: ['runs'],
+          params: StepParams,
+          response: { 200: Step, 400: ErrorBody, 404: ErrorBody, ...always },
+        },
+      },
+      async (req, reply) =>
+        sendResult(reply, await controller.getStep(req.params.runId, req.params.stepSeq)),
     );
   };
 }

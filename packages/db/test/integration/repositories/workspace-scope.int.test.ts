@@ -190,6 +190,8 @@ describe('workspace-scoped repositories', () => {
     const out = await scoped.transaction(async (r) => ({
       ok: true as const,
       get: await r.approvals.get(OTHER_APPROVAL),
+      getListed: await r.approvals.getListed(OTHER_APPROVAL),
+      page: (await r.approvals.listPage({ limit: 200 })).approvals.map((a) => a.id),
       listed: (await r.approvals.list('pending')).map((a) => a.id),
       pending: await r.approvals.countPending(),
       forRun: await r.approvals.listForRun(otherRun),
@@ -200,6 +202,8 @@ describe('workspace-scoped repositories', () => {
     expect(out).toEqual({
       ok: true,
       get: null,
+      getListed: null,
+      page: [],
       listed: [],
       pending: 0,
       forRun: [],
