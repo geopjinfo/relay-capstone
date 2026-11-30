@@ -164,6 +164,10 @@ describe('worker config', () => {
   it('REQ-268: a RELAY_SSRF_ALLOWLIST entry that is not host:port stops the worker', () => {
     for (const bad of [
       'billing.internal',
+      '1.2.3.4.5:80',
+      '999.1.1.1:80',
+      '[1.2.3.4]:80',
+      '[:]:80',
       'http://x:80',
       'x:0',
       'x:70000',

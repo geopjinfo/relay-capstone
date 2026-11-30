@@ -16,7 +16,9 @@ export const SEED_LOOPBACK_PORT = 9210;
 function isHostPort(entry: string): boolean {
   const m = /^(\[[0-9a-f:.]+\]|[a-z0-9.-]+):(\d{1,5})$/.exec(entry);
   const port = Number(m?.[2]);
-  return m !== null && port >= 1 && port <= 65_535;
+  // The guard compares against the URL parser's spelling, so an entry it can't parse is refused
+  // here, as a config error naming the variable, rather than thrown later as a TypeError.
+  return m !== null && port >= 1 && port <= 65_535 && URL.canParse(`http://${entry}`);
 }
 
 // The worker's rows of the SAD section 13 env schema. Nothing else reads process.env.

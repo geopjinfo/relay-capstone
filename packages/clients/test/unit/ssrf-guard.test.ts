@@ -225,7 +225,6 @@ describe('createSsrfGuardedAgent', () => {
   });
 
   it('REQ-268: the same server by another name than the allowlisted one is checked', async () => {
-    const client = guarded({ allow: [`127.0.0.1:${String(port)}`, `localhost:${String(port)}`] });
     expect(
       await refusal(
         guarded({ allow: [`127.0.0.1:${String(port)}`] }),
@@ -234,10 +233,15 @@ describe('createSsrfGuardedAgent', () => {
     ).toMatchObject({
       code: 'destination_blocked',
     });
-    // `localhost.` is not the allowlisted `localhost`: it is resolved and checked (here DNS has no
-    // answer for it), so it never takes the unchecked path.
-    const dotted = await refusal(client, `http://localhost.:${String(port)}/x`);
-    expect(['destination_blocked', 'upstream_network']).toContain(dotted.code);
+    // `localhost.` is not the allowlisted `localhost`: it goes through the guard's own lookup,
+    // whose answer (loopback here) is checked, so it never takes the unchecked path.
+    const toLoopback = guarded({
+      allow: [`localhost:${String(port)}`],
+      resolve: () => Promise.resolve([{ address: '127.0.0.1', family: 4 }]),
+    });
+    expect(await refusal(toLoopback, `http://localhost.:${String(port)}/x`)).toMatchObject({
+      code: 'destination_blocked',
+    });
     expect(seen).toHaveLength(0);
   });
 
@@ -261,5 +265,18 @@ describe('createSsrfGuardedAgent', () => {
         });
       });
     }
+  });
+
+  it('REQ-268: an https name is resolved by the guard too, once, and refused before any handshake', async () => {
+    let calls = 0;
+    const resolve = (): Promise<readonly LookupAddress[]> => {
+      calls += 1;
+      return Promise.resolve([{ address: '127.0.0.1', family: 4 }]);
+    };
+    const err = await refusal(guarded({ resolve }), `https://evil.test:${String(port)}/x`);
+    // Without the guarded lookup on the TLS path, evil.test wouldn't resolve: upstream_network.
+    expect(err).toMatchObject({ code: 'destination_blocked', class: 'permanent' });
+    expect(calls).toBe(1);
+    expect(seen).toHaveLength(0);
   });
 });
