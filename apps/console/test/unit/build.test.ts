@@ -1,16 +1,27 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ProxyOptions } from 'vite';
 import { afterAll, describe, expect, it } from 'vitest';
+import { build } from 'vite';
+import { checkBundle } from '../../../../scripts/check-bundle-size.mjs';
 import { CONTRACT_ROUTES, consoleConfig } from '../../vite.config.js';
 
 const consoleDir = fileURLToPath(new URL('../..', import.meta.url));
 const outDir = mkdtempSync(join(tmpdir(), 'relay-console-'));
+const fixtures: string[] = [];
 afterAll(() => {
-  rmSync(outDir, { recursive: true, force: true });
+  for (const dir of [outDir, ...fixtures]) rmSync(dir, { recursive: true, force: true });
 });
 
 /** Each createElement('style') in the bundle that isn't React DOM's style-resource path. */
@@ -192,14 +203,88 @@ describe('console build', () => {
     // Utilities the Button variants use made it into the static stylesheet.
     for (const cls of ['bg-primary', 'text-on-primary', 'bg-danger-solid', 'rounded-control'])
       expect(sheet).toContain(`.${cls}`);
-    // mt-2 appears only in button.test.tsx; Tailwind scans src/ alone, so it must not ship.
-    expect(sheet).not.toMatch(/\.mt-2\b/);
+    // mt-7 appears only in button.test.tsx; Tailwind scans src/ alone, so it must not ship.
+    expect(sheet).not.toMatch(/\.mt-7\b/);
     const js = readdirSync(join(outDir, 'assets'))
       .filter((f) => f.endsWith('.js'))
       .map((f) => readFileSync(join(outDir, 'assets', f), 'utf8'))
       .join('\n');
     expect(js).not.toMatch(/tailwindcss|@tailwind/);
   });
+
+  it('REQ-088, REQ-244: the console build keeps its bundle budget', () => {
+    const { failures, initialBytes } = checkBundle(outDir);
+    expect(failures).toEqual([]);
+    expect(initialBytes).toBeGreaterThan(0);
+  });
+
+  /**
+   * Builds a small app with the console's chunk groups; `how` is how main loads builder code.
+   * `shared`: builder code and main both import src/shared.ts, as builder pages will React.
+   */
+  async function buildFixture(how: 'lazy' | 'static' | 'shared'): Promise<string> {
+    const root = mkdtempSync(join(tmpdir(), 'relay-split-'));
+    fixtures.push(root);
+    mkdirSync(join(root, 'src', 'builder'), { recursive: true });
+    writeFileSync(
+      join(root, 'index.html'),
+      '<!doctype html><html><body><script type="module" src="/src/main.ts"></script></body></html>',
+    );
+    writeFileSync(
+      join(root, 'src', 'shared.ts'),
+      'export const shared = (s: string) => `shared-marker:${s}`;\n',
+    );
+    writeFileSync(
+      join(root, 'src', 'builder', 'canvas.ts'),
+      how === 'shared'
+        ? 'import { shared } from "../shared.ts"; export const canvas = () => shared("canvas");\n'
+        : 'export const canvas = () => "canvas";\n',
+    );
+    const lazy = 'void import("./builder/canvas.ts").then((m) => m.canvas());';
+    writeFileSync(
+      join(root, 'src', 'main.ts'),
+      how === 'lazy'
+        ? `document.title = "x"; ${lazy}\n`
+        : how === 'shared'
+          ? `import { shared } from "./shared.ts"; document.title = shared("main"); ${lazy}\n`
+          : 'import { canvas } from "./builder/canvas.ts"; document.title = canvas();\n',
+    );
+    await build({
+      root,
+      configFile: false,
+      logLevel: 'silent',
+      base: '/console/',
+      build: {
+        outDir: join(root, 'dist'),
+        rolldownOptions: consoleConfig.build?.rolldownOptions ?? {},
+      },
+    });
+    return join(root, 'dist');
+  }
+
+  it('REQ-244: builder code imported lazily lands in its own chunk, out of the first load', async () => {
+    const dist = await buildFixture('lazy');
+    expect(readdirSync(join(dist, 'assets')).some((f) => /^builder-.+\.js$/.test(f))).toBe(true);
+    expect(checkBundle(dist).failures).toEqual([]);
+  }, 60_000);
+
+  it('REQ-244: a module both the first load and builder code import stays out of the builder chunk', async () => {
+    const dist = await buildFixture('shared');
+    const builder = readdirSync(join(dist, 'assets')).filter((f) => /^builder-.+\.js$/.test(f));
+    expect(builder).toHaveLength(1);
+    expect(checkBundle(dist).failures).toEqual([]);
+    const chunk = readFileSync(join(dist, 'assets', builder[0] ?? ''), 'utf8');
+    expect(chunk).not.toContain('shared-marker');
+  }, 60_000);
+
+  it('REQ-244: builder code imported up front fails the budget check', async () => {
+    const dist = await buildFixture('static');
+    expect(checkBundle(dist).failures).toEqual([
+      expect.stringMatching(
+        /^assets\/builder-.+\.js is in the first load, but the builder group is lazy$/,
+      ),
+    ]);
+  }, 60_000);
 
   it('REQ-083: no console source uses inline style props or raw HTML', () => {
     const sources = readdirSync(join(consoleDir, 'src'), { recursive: true, encoding: 'utf8' })

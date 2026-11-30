@@ -9,10 +9,27 @@ import {
 } from '@relay/engine';
 import { RepositoryError } from '../errors.js';
 import { leaseHeld, requireLease } from './lease-guard.js';
-import type { Database, RunsTable, RunStatusColumn } from '../schema/tables.js';
+import {
+  CANCEL_REASON_ERRORS,
+  type CancelReason,
+  type Database,
+  type RunsTable,
+  type RunStatusColumn,
+} from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
 
 export type RunStatus = RunStatusColumn;
+
+export type LimitCancelError = (typeof CANCEL_REASON_ERRORS)[CancelReason];
+
+/** Where an `overLimits` page ends. */
+export interface OverLimitKey {
+  readonly createdAt: Date;
+  readonly runId: string;
+}
+export interface OverLimit extends OverLimitKey {
+  readonly reason: CancelReason;
+}
 export type TriggerType = 'manual' | 'webhook' | 'schedule';
 
 export interface RunError {
@@ -46,6 +63,10 @@ export interface RunState {
   readonly secretPins: Readonly<Record<string, number>>;
   /** The person who started a manual run (REQ-214); absent or null otherwise. */
   readonly triggeredByUserId?: string | null;
+  /** The version the run executes (REQ-220); null for runs from before versions; absent in fakes. */
+  readonly workflowVersion?: number | null;
+  /** The run this one re-runs (REQ-230); null for every other run, or once that run is purged. */
+  readonly rerunOf?: string | null;
 }
 
 export interface NewRun {
@@ -68,6 +89,14 @@ export interface NewRun {
   readonly triggeredByUserId?: string | null;
   /** The schedule occurrence a `schedule` run fires for (REQ-233); required for that type only. */
   readonly scheduledFor?: Date;
+  /** The run this one re-runs (REQ-230). */
+  readonly rerunOf?: string;
+  /**
+   * Record `workflowVersion` even if another version serves now: a re-run of the original version
+   * (REQ-230, D-326). The workflow must still be published. Without it the insert checks that
+   * `workflowVersion` is the serving one.
+   */
+  readonly pinVersion?: boolean;
 }
 
 export type CreateRunOutcome =
@@ -176,11 +205,28 @@ export interface RunRepository {
   /** Read right after the fence, so the flag can't change before commit (SAD 9b). */
   cancelRequested(lease: Lease): Promise<boolean>;
   /**
+   * The error a limit cancel records (REQ-234, D-381): from the reason the run's first cancel
+   * request carried, or null for a person's cancel or none. The worker reads it after its fence,
+   * the api after `requestCancel`, so both end the run alike.
+   */
+  limitCancelError(runId: string): Promise<LimitCancelError | null>;
+  /**
+   * Live runs past a limit and not yet asked to cancel (REQ-234): started more than their
+   * `limits.timeout_seconds` ago, or still queued, never started, `queueTtlSeconds` after they
+   * were created (0 turns that off). Oldest first, from after `after` when given, so a caller
+   * can page past runs it could not cancel.
+   */
+  overLimits(query: {
+    readonly queueTtlSeconds: number;
+    readonly limit: number;
+    readonly after?: OverLimitKey;
+  }): Promise<readonly OverLimit[]>;
+  /**
    * The api's flag path (SAD 9h). Takes the job row lock itself first (a no-op if the caller
    * already holds it), so the flag can't land between a worker's fence and its commit. Keeps the
    * first request time, so a second click changes nothing.
    */
-  requestCancel(runId: string): Promise<CancelRequestOutcome>;
+  requestCancel(runId: string, reason?: CancelReason): Promise<CancelRequestOutcome>;
   /**
    * The api ends a run no worker holds (reject, and cancel of an unleased run): `cancelled` with
    * `error` and `finished_at`. Call after `jobs.lockForUpdate` and `jobs.endUnleased`, and only
@@ -226,6 +272,8 @@ const COLUMNS = [
   'workspace_id',
   'secret_pins',
   'triggered_by_user_id',
+  'workflow_version',
+  'rerun_of',
 ] as const;
 
 const secretPins = z.record(z.string(), z.number().int().min(1));
@@ -273,6 +321,8 @@ export function toRunState(row: Pick<Selectable<RunsTable>, (typeof COLUMNS)[num
     workspaceId: row.workspace_id,
     secretPins: pins.data,
     triggeredByUserId: row.triggered_by_user_id,
+    workflowVersion: row.workflow_version,
+    rerunOf: row.rerun_of,
   };
 }
 
@@ -338,6 +388,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
           'workflow_version',
           'required_features',
           'scheduled_for',
+          'rerun_of',
         ])
         .expression((eb) =>
           eb
@@ -355,15 +406,22 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
               'workspace_id',
               sql<string>`${JSON.stringify(run.secretPins ?? {})}::jsonb`.as('secret_pins'),
               sql<string | null>`${run.triggeredByUserId ?? null}`.as('triggered_by_user_id'),
-              'published_version as workflow_version',
+              // A re-run of the original version pins that version; every other run takes the
+              // serving one, which the WHERE below has just checked (REQ-230, D-326).
+              run.pinVersion === true
+                ? sql<number>`${run.workflowVersion}::integer`.as('workflow_version')
+                : 'published_version as workflow_version',
               // What the claiming worker must declare (REQ-223b, D-313); '{}' for a v1-shaped run.
               sql<string[]>`${requiredFeatures(run)}::text[]`.as('required_features'),
               sql<Date | null>`${run.scheduledFor ?? null}::timestamptz`.as('scheduled_for'),
+              sql<string | null>`${run.rerunOf ?? null}`.as('rerun_of'),
             ])
             .where('id', '=', run.workflowId)
             .where(workflowInWorkspace)
             .where('status', '=', 'published')
-            .where('published_version', '=', run.workflowVersion),
+            .$if(run.pinVersion !== true, (qb) =>
+              qb.where('published_version', '=', run.workflowVersion),
+            ),
         )
         // A second run for one schedule occurrence inserts nothing (REQ-233). Only a scheduled
         // insert names the arbiter, so manual and webhook runs never depend on that index.
@@ -455,7 +513,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
       return Number(res.numUpdatedRows) === 1;
     },
 
-    async requestCancel(runId) {
+    async requestCancel(runId, reason) {
       // Jobs first (D-067): waits out a checkpoint in progress.
       await db
         .selectFrom('jobs')
@@ -466,7 +524,11 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
         .execute();
       const res = await db
         .updateTable('runs')
-        .set({ cancel_requested_at: sql<Date>`coalesce(cancel_requested_at, now())` })
+        .set({
+          cancel_requested_at: sql<Date>`coalesce(cancel_requested_at, now())`,
+          // The first request's reason, like its time: both read the row as it was.
+          cancel_reason: sql<CancelReason | null>`CASE WHEN cancel_requested_at IS NULL THEN ${reason ?? null}::text ELSE cancel_reason END`,
+        })
         .where('id', '=', runId)
         .where(runInWorkspace)
         .where('status', 'not in', TERMINAL)
@@ -545,6 +607,69 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
         next:
           rows.length > limit && last !== undefined ? emittedKey(last.created_key, last.id) : null,
       };
+    },
+
+    async limitCancelError(runId) {
+      const row = await db
+        .selectFrom('runs')
+        .select('cancel_reason')
+        .where('id', '=', runId)
+        .where(runInWorkspace)
+        .executeTakeFirst();
+      if (row === undefined) throw new RepositoryError('unexpected_row', `run ${runId} not found`);
+      return row.cancel_reason === null ? null : CANCEL_REASON_ERRORS[row.cancel_reason];
+    },
+
+    async overLimits({ queueTtlSeconds, limit, after }) {
+      // Live runs only (the status index), so the scan is the live set, not history. Compared as
+      // numeric seconds, so no valid timeout can overflow a timestamp; the CASE keeps the cast
+      // off anything that isn't a JSON number.
+      const timeout = sql<string | null>`CASE
+        WHEN jsonb_typeof(definition_snapshot -> 'limits' -> 'timeout_seconds') = 'number'
+        THEN (definition_snapshot -> 'limits' ->> 'timeout_seconds')::numeric
+      END`;
+      const rows = await db
+        .selectFrom('runs')
+        .select([
+          'id',
+          'created_at',
+          sql<CancelReason>`CASE WHEN started_at IS NULL THEN 'queue_ttl_expired' ELSE 'run_timeout' END`.as(
+            'reason',
+          ),
+        ])
+        .where(runInWorkspace)
+        .where('status', 'in', ['queued', 'running', 'waiting_approval'])
+        .where('cancel_requested_at', 'is', null)
+        .where((eb) =>
+          eb.or([
+            eb.and([
+              eb('started_at', 'is not', null),
+              eb(sql`extract(epoch FROM now() - started_at)`, '>=', timeout),
+            ]),
+            eb.and([
+              eb(sql`${queueTtlSeconds}::integer`, '>', 0),
+              eb('started_at', 'is', null),
+              eb('status', '=', 'queued'),
+              eb(
+                sql`created_at + make_interval(secs => ${queueTtlSeconds}::integer)`,
+                '<=',
+                sql`now()`,
+              ),
+            ]),
+          ]),
+        )
+        // Paged on the time as a JS Date holds it (milliseconds), so the key a caller passes back
+        // compares exactly; the microseconds Postgres keeps would return the last row again.
+        .$if(after !== undefined, (qb) =>
+          qb.where(
+            sql<boolean>`(date_trunc('milliseconds', created_at), id) > (${after?.createdAt ?? new Date(0)}::timestamptz, ${after?.runId ?? ''})`,
+          ),
+        )
+        .orderBy(sql`date_trunc('milliseconds', created_at)`)
+        .orderBy('id')
+        .limit(limit)
+        .execute();
+      return rows.map((r) => ({ runId: r.id, createdAt: r.created_at, reason: r.reason }));
     },
 
     async cancelRequested(lease) {

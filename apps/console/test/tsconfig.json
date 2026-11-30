@@ -9,5 +9,12 @@
     "module": "ESNext",
     "moduleResolution": "Bundler"
   },
-  "include": ["**/*.ts", "**/*.tsx", "../vite.config.ts", "../src/**/*.ts", "../src/**/*.tsx"]
+  "include": [
+    "**/*.ts",
+    "**/*.tsx",
+    "../vite.config.ts",
+    "../bundle-budget.ts",
+    "../src/**/*.ts",
+    "../src/**/*.tsx"
+  ]
 }

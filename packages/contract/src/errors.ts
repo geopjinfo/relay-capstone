@@ -37,6 +37,7 @@ export const API_ERROR_CODES = [
   'idempotency_key_reused',
   'approval_already_decided',
   'run_already_terminal',
+  'run_not_finished',
   'webhook_limit_reached',
   'delivery_in_flight',
   'feature_disabled',

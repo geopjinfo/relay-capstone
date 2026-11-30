@@ -88,6 +88,13 @@ describe('profile and flag registry', () => {
           description: FLAG_REGISTRY.find((f) => f.name === 'RELAY_ENFORCE_LIMITS')?.description,
         },
         {
+          name: 'RELAY_NOTIFY_WAKE',
+          value: false,
+          source: 'default',
+          graded: 'forced_off',
+          description: FLAG_REGISTRY.find((f) => f.name === 'RELAY_NOTIFY_WAKE')?.description,
+        },
+        {
           name: 'RELAY_WEBHOOKS',
           value: false,
           source: 'default',

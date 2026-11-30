@@ -21,8 +21,11 @@ import {
   ensureAuditPartitions,
   sealAuditEvents,
   createWorkerPresenceRepository,
+  JOB_READY_CHANNEL,
+  startListener,
 } from '@relay/db';
 import { startAuditSealer } from './runner/audit-sealer.js';
+import { startJobWake } from './runner/job-wake.js';
 import { startWebhookLoop, type WebhookLoop } from './runner/webhook-loop.js';
 import {
   createWebhookSender,
@@ -206,6 +209,18 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     runHandler: steps.runHandler,
     metrics,
   });
+  // REQ-236: on its own connection, outside the pool, so it never holds a pooled client.
+  const listenOn = config.notifyWake;
+  const wake =
+    listenOn === null
+      ? null
+      : startJobWake((hooks) => startListener(listenOn, JOB_READY_CHANNEL, hooks), {
+          wake: () => {
+            worker.wake();
+          },
+          logger,
+          metrics,
+        });
   // REQ-237: outbound webhooks, through the same SSRF guard as workflow calls.
   const webhooks = startWebhooks(config, db, hooks, guard, logger, metrics);
   const sealer = startAuditSealer(config.runner.auditSealMs, {
@@ -219,7 +234,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     shutdown: {
       stop: async () => {
         try {
-          await Promise.all([worker.stop(), sealer.stop(), webhooks?.stop()]);
+          await Promise.all([worker.stop(), sealer.stop(), wake?.stop(), webhooks?.stop()]);
         } finally {
           await presence?.stop();
         }

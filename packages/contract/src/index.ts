@@ -116,6 +116,8 @@ export {
   RunParams,
   RunQuery,
   RunResponse,
+  RerunRequest,
+  RerunResponse,
   RUN_STATUSES,
   RUN_TRIGGER_TYPES,
   RunStatusSchema,

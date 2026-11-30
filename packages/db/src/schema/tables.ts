@@ -7,6 +7,20 @@ type CreatedAt = ColumnType<Date, Date | string | undefined, never>;
 type Defaulted<T> = ColumnType<T, T | undefined, T>;
 type Json = ColumnType<unknown, string, string>;
 
+/** Why the limits sweeper cancelled a run (REQ-234, migration 0025). */
+export const CANCEL_REASONS = ['run_timeout', 'queue_ttl_expired'] as const;
+export type CancelReason = (typeof CANCEL_REASONS)[number];
+/** The run error a limit cancel records, the same whichever side ends the run (D-381). */
+export const CANCEL_REASON_ERRORS: Readonly<
+  Record<CancelReason, { readonly code: CancelReason; readonly message: string }>
+> = {
+  run_timeout: { code: 'run_timeout', message: 'Run exceeded limits.timeout_seconds' },
+  queue_ttl_expired: {
+    code: 'queue_ttl_expired',
+    message: 'Run waited in the queue longer than its time to live',
+  },
+};
+
 export type RunStatusColumn =
   'queued' | 'running' | 'waiting_approval' | 'succeeded' | 'failed' | 'cancelled';
 export type StepStatusColumn =
@@ -41,6 +55,8 @@ export interface RunsTable {
   ai_tokens_used: Defaulted<number>;
   error: ColumnType<unknown, string | null, string | null>;
   cancel_requested_at: Timestamp | null;
+  /** REQ-234: why the limits sweeper cancelled it; null for a person's cancel. */
+  cancel_reason: CancelReason | null;
   reclaim_count: Defaulted<number>;
   trace_id: string | null;
   trace_parent: string | null;
@@ -56,6 +72,7 @@ export interface RunsTable {
   scheduled_for: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
   /** The person who started a manual run (REQ-214); null for webhooks, tokens and keys. */
   triggered_by_user_id: Defaulted<string | null>;
+  rerun_of: Defaulted<string | null>;
   /** The version the run started from; null for runs from before versions (REQ-220). */
   workflow_version: number | null;
   /** Bumped by the change feed trigger on each status change (REQ-235). */

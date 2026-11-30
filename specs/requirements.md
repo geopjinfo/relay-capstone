@@ -948,6 +948,12 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Both are platform routes: they need a credential, and both take the `workflows:read` action (REQ-213): a key with `workflows:read` or a signed-in viewer or above.
 - Under `RELAY_PROFILE=graded` neither route is registered (404), so the graded route set and the committed `openapi.json` don't change.
 
+### REQ-573 Lint for templated hosts (v2 Should, G2)
+- `POST /workflows/validate` answers `lint`, a list of `{code, path, node_id, message}` findings that publish never computes: publish's answer, `valid`, `errors` and `warnings` stay what REQ-222 requires (D-382).
+- An `http_request` whose `url` holds a template but whose scheme and host are not literal, with nothing other than a template following the host, is flagged `templated_url_origin` at `nodes.N.params.url`. That covers a template in the scheme, userinfo, host or port, or one that starts right where the host ends. A literal origin with templates only in the path, query or fragment is not flagged, and neither is a url with no template.
+- Lint reads only the definition, in every profile; the seeds have no findings.
+- `relay validate` prints each finding as `lint <code> <path>: <message>`; the verdict and exit code still follow `valid`.
+
 ### REQ-220 Immutable workflow versions and live edit (v2 Must, G2, GR)
 - Every publish freezes the definition it validated as a numbered row in `workflow_versions` (migration `0015_workflow_versions.sql`), in the publish transaction. Publishing a draft equal to the latest version serves that version again and adds none, so publishing twice makes one version. Concurrent publishes of one draft make one version.
 - No role may change a version: the database refuses any UPDATE on `workflow_versions`, and the api's role has only SELECT and INSERT on it.
@@ -987,6 +993,16 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Migration `0012_trigger_idempotency.sql` stores the key, the body's digest and the run; the run reference cascades, so purge deleting a run removes its key. The api may read, insert and update keys and delete none; the worker can't read them; row-level security holds the api to its workspace.
 - `POST /hooks/{id}` never reads the header (REQ-005), and under `graded` the manual trigger ignores it, so two requests are two runs, as in v1.
 
+### REQ-230 Re-run as a new run (v2 Must, G3)
+- Under `RELAY_PROFILE=production`, `POST /runs/{runId}/rerun` starts a finished run (`succeeded`, `failed` or `cancelled`) again as a new run with its own id, so every step key and every approval is new, and records the run it came from as `rerun_of`. The original never reopens: its status, steps and approvals are not touched. A run that is still queued, running or waiting is 409 `run_not_finished` (D-326).
+- The body must carry `"confirm": true`, or the request is 400 `invalid_request`, so nothing re-runs by accident; the console shows the impact preview (REQ-368) before it sends the confirmation.
+- `input` replaces the original input; without it the original input is reused. `version` is `original` (the default: the version the run executed, D-R) or `current` (the serving version). The answer is 202 with `run_id`, `status: queued`, `rerun_of` and the `workflow_version` the new run executes.
+- The checks of a manual trigger apply: the workflow must be published (409 `workflow_not_published`), secrets are pinned at their current versions, and the caller needs the trigger permission on the run's workflow. A re-run is a `manual` run started by the caller and audited as `rerun` with `rerun_of` and the version.
+- `GET /runs/{runId}` of a re-run carries `rerun_of`; other runs don't have the field.
+- Migration `0026_run_rerun.sql` adds `runs.rerun_of`, a reference to a run of the same workspace that is cleared when purge deletes the original, and a check that a run never names itself.
+- Side effects the original made may happen again under new keys. `duplication_check.py --since <seq>` scopes the check to ledger entries after a point, so a drill that re-runs on purpose checks only what came after.
+- Under `graded` the route doesn't exist.
+
 ### REQ-233 Schedules (v2 Must, G3, GR)
 - Under `RELAY_PROFILE=production`, the v2 flag `RELAY_SCHEDULES` (on by default there, refused under `graded`) makes a published `schedule` trigger fire. The trigger takes a five-field `cron` read as wall-clock time in `timezone` (an IANA zone, default `UTC`), `overlap` (`skip`, the default, or `allow`) and `catch_up` (`once`, the default, or `none`). Publish checks the cron compiles in the zone: a bad cron is 422 `invalid_cron` at `trigger.cron`, a bad zone the same code at `trigger.timezone`, a bad policy `invalid_enum_value` (D-325).
 - Day of month and day of week together match either one. A fixed time inside a spring-forward gap fires once at the first instant after the gap; one inside a fall-back repeat fires once, at its first occurrence. A wildcard or step cron follows real elapsed time through both changes.
@@ -1000,7 +1016,8 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The budget counts every claim's tokens: it starts from the stored `runs.ai_tokens_used` and grows with each step this claim commits.
 - Every live worker must enforce: the worker declares the `enforced_limits` engine feature when the flag is on, and the api refuses to start with the flag on while a live worker lacks it (D-313). No run requires the feature, so the claim is unchanged.
 - Publish stops warning `limit_not_enforced` for each limit that is enforced, and `ai_token_budget_zero` says the step fails before calling the model.
-- Run timeout and queue TTL (part two): a run past `limits.timeout_seconds` after it started, or queued past the queue TTL without starting, ends `cancelled` with `run_timeout` or `queue_ttl_expired` through the cancel path, closing an open approval (D-020).
+- Run timeout and queue TTL (part two, D-381): the api checks every `RELAY_LIMITS_SWEEP_SECONDS` (15). A run still live `limits.timeout_seconds` after it started, or still `queued` and never started `RELAY_QUEUE_TTL_SECONDS` (86,400; 0 turns it off) after it was created, is cancelled through the cancel path with reason `run_timeout` or `queue_ttl_expired`: a run no worker holds ends `cancelled` at once and its pending approval moves to `closed` (D-020); a leased run is flagged and its worker ends it at the next checkpoint. The run's error code, and that of any step row the cancel closes, is the reason; a person's cancel stays `cancelled`. The first request's reason is kept, like its time, in `runs.cancel_reason` (migration `0025_run_cancel_reason.sql`).
+- The cancel is audited as `runs cancelled` (or `cancel_requested` for a leased run) with actor `system`, channel `system`, and the reason in the summary.
 
 ### REQ-235 Change feed (v2 Must, G3, GR)
 - Every run status change, including the insert of a run, writes one `run_events` row in the same transaction, from a trigger on `runs`, with the run's workspace, workflow, a per-run `seq` starting at 1, the old and new status, the current node and the error code. A change that rolls back writes nothing. Updates that leave the status alone write nothing (D-335).
@@ -1012,7 +1029,14 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - `GET /events` (production, v2 flag `RELAY_EVENT_STREAM`, on by default there, refused under `graded`) streams each status change as a server-sent `event: run` with an `id` and the run, workflow, seq, statuses, node, error code and time. It takes the platform credentials (demo token, an API key with `runs:read`, or the console's session cookie) and `run_id` and `workflow_id` filters (D-337).
 - `Last-Event-ID` (or `last_event_id` for clients that can't set the header) resumes after that event with nothing missed or repeated, in the caller's workspace only. A gap longer than 10,000 events, or an id that is no longer an event of the workspace (purged, foreign or never written), sends `event: reset` and continues live. A malformed or out-of-range id is 400.
 - The credential is checked again every 60 s against today's keys, sessions and roles; a revoked key, an ended session or a lost role gets `event: revoked` and the stream ends. A comment line every 15 s keeps proxies from closing it. One api process holds at most `RELAY_EVENTS_MAX_STREAMS` (500) streams, and one caller at most 20; past either a new one is 429 with `Retry-After`, and a database outage at open is 503, never an empty 200. Shutdown ends every stream before the server closes.
-- The stream polls the feed every `RELAY_CHANGE_FEED_POLL_MS`; LISTEN/NOTIFY wake-up, on a direct connection and never through a transaction-mode pooler, is REQ-236.
+- The stream polls the feed every `RELAY_CHANGE_FEED_POLL_MS`. LISTEN/NOTIFY (REQ-236) wakes workers for new jobs; the stream doesn't need it at a one-second poll.
+
+### REQ-236 Worker wake-up on NOTIFY (v2 Should, G3, GR)
+- A transaction that makes a job ready and due now (insert, approval, drain release, any later path) sends one `NOTIFY relay_job_ready` at commit, from a trigger on `jobs`. A job due later, a parked job and a rolled-back change send nothing; several jobs in one transaction send one (D-338).
+- With the v2 flag `RELAY_NOTIFY_WAKE` (refused under `graded`, on by default under `production`), each worker holds one `LISTEN` session on its own connection, never a pooled one and never through a transaction-mode pooler (`DATABASE_LISTEN_URL`, defaulting to `DATABASE_URL`). A notification ends the worker's idle wait and it claims at once; one that arrives during a claim makes the next wait end at once too.
+- Polling every `WORKER_POLL_MS` stays the fallback: a lost session reconnects with backoff (up to 30 s) and wakes the worker once when it is back, and nothing is lost while it is down. `relay_worker_wake_listening` shows whether the session is up and `relay_worker_wakeups_total` counts notifications.
+- Measured before it is on by default (EXPERIMENTS E-012): with a 500 ms poll, schedule-to-start p95 drops from about 500 ms to under 10 ms.
+- Under `RELAY_PROFILE=graded` the worker only polls, as in v1.
 
 ### REQ-237 Outbound webhooks (v2 Should, G3, GR)
 - With the v2 flag `RELAY_WEBHOOKS` (refused under `graded`, off by default under `production`, and refused unless `RELAY_SECRETS` is on), an admin manages endpoints at `/webhooks`: create, list, get, update (url, description, event types, workflow filter, enabled), rotate the signing secret, delete, list an endpoint's deliveries (by state, at most 100) and redeliver one. No API key can call these routes. Under `graded` none is registered (D-339).
@@ -1052,6 +1076,32 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Each page's title is its only `<h1>`, and the browser tab reads "<page> · Relay", for example "Run run_1 · Relay" or "Page not found · Relay".
 - The page region is at most 80 rem wide. At 375 px the document never scrolls sideways; wide tables scroll inside it.
 - Nothing in the console is sticky or fixed, so no bar can cover the focused control (WCAG 2.4.11, D-390). The shell has no axe violations, signed in or with a token. In a real browser it shows no CSP violation in the light or the dark theme, and the skip link is on screen when focused.
+
+### REQ-242 Primitives on Base UI (v2 Must, G4a)
+- The console renders under Base UI's `CSPProvider` with style elements off, so no primitive adds a `<style>` tag (REQ-083).
+- `StatusChip` shows a status as its text plus an icon hidden from screen readers, coloured by its `data-status` key. Every run, step and workflow status has its icon; an unknown status still shows its text. A running or dispatching status turns only when motion is allowed and shows a still icon otherwise.
+- `IdCell` shows an id over 16 characters as its first 8 and last 6 characters around "…". Screen readers and the link's name get the whole id. Hovering or focusing it shows the whole id in a tooltip. Its copy button, named "Copy <id>", puts the whole id on the clipboard and announces "Copied", or "Couldn't copy" when the clipboard refuses or is missing, through a polite live region that isn't a `status` role; the message clears two seconds after the last click.
+- `RelativeTime` shows the largest unit that fits, past or future ("2 min. ago", "in 3 days"), keeps the exact time in `dateTime`, in its title with the UTC ISO value, and as text for screen readers. No time reads "not yet"; a value that isn't a date shows as sent.
+- `Duration` is mono with even-width digits.
+- `Skeleton` is one status announced as "Loading..." whose bars are hidden from screen readers and pulse only when motion is allowed. It replaces the old loading text everywhere.
+- `EmptyState` is a region named by its caption, with an optional line and action. `ErrorBanner` can offer "Try again" when given a retry handler.
+- Icons come from one module, `components/icons.ts` (Lucide, 14 px, stroke 1.5, hidden from screen readers).
+- The primitives together have no axe violations.
+
+### REQ-243 TanStack Router (v2 Must, G4a)
+- The console routes with TanStack Router over hash history. Every v1 address opens the same page as before, and `hrefFor` addresses still round-trip, reserved characters included. A test holds the router to `parseHash` for each address.
+- Search params are plain text both ways: `?workflowId=123` is the string "123". A route's search params are typed by its `validateSearch`; an empty or missing value is undefined, so `#/runs?workflowId=` lists every run.
+- An address past a page (`#/approvals/x`), an unknown one, or one with bad percent-encoding shows "Page not found" naming the address.
+- The first render shows the page for the address, with no extra render in between, so the token prompt and each page's loading state appear at once.
+- Links, the back and forward buttons and an edited address all move between pages. The OIDC return from `#/sign-in` replaces its history entry with `#/workflows`. A new page opens scrolled to the top; back and forward return to where that page was left.
+- The router adds no script, style element or call: token tabs still make exactly v1's calls, and the browser CSP check still passes.
+
+### REQ-244 Bundle budget (v2 Must, G4a)
+- `apps/console/bundle-budget.ts` holds the budget: at most 200 KB gzipped of JavaScript in the first load (REQ-088), counting what `index.html` loads before any lazy import, its module scripts and modulepreloads.
+- Code only some routes need is in lazy groups. The builder group holds React Flow, dagre, `src/builder/` and `src/graph/`, with its own 200 KB budget. The charts group holds uPlot and `src/charts/`. The build puts each group's modules in chunks named after it.
+- `pnpm check:bundle` fails when the first load is over budget, when any chunk of a lazy group is in the first load, or when the builder group is over its own budget. It also fails when a file `index.html` names is missing. The console's build test runs it on every build.
+- A route whose page needs a lazy group loads it with `lazyRouteComponent` and shows the skeleton while it loads. The v1 pages stay in the first load, because they render on the first paint.
+- Raising a budget needs a D-entry with the measurements.
 
 ## v2 G5 scale and operations
 

@@ -175,6 +175,14 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
   },
   {
+    name: 'RELAY_NOTIFY_WAKE',
+    description:
+      'Workers LISTEN for jobs that become claimable and claim them at once; polling stays as the fallback (REQ-236)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: true },
+    readBy: ['worker'],
+  },
+  {
     name: 'RELAY_WEBHOOKS',
     description:
       'Outbound webhooks: endpoints at /webhooks get signed run events (Standard Webhooks), retried for about three days; needs RELAY_SECRETS for the signing secrets (REQ-237)',
@@ -205,6 +213,7 @@ export const FLAG_NAMES = [
   'RELAY_RATE_LIMITS',
   'RELAY_ENFORCE_LIMITS',
   'RELAY_EVENT_STREAM',
+  'RELAY_NOTIFY_WAKE',
   'RELAY_WEBHOOKS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];

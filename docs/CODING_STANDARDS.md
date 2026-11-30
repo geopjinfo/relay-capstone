@@ -140,14 +140,17 @@ apps/console/
   index.html, vite.config.ts
   src/
     main.tsx                     composition root: QueryClient, api client, token store, render <App>
-    app/                         app.tsx, router.ts, page-title.ts, query-client.ts, global-errors.ts
+    app/                         app.tsx, shell.tsx, route-tree.tsx, current-route.ts, router.ts,
+                                 page-title.ts, query-client.ts, global-errors.ts
     routes/                      token-page.tsx, workflows-page.tsx, workflow-detail-page.tsx,
                                  runs-page.tsx, run-detail-page.tsx, approvals-page.tsx
     hooks/                       use-workflows.ts, use-runs.ts, use-run.ts, use-pending-approvals.ts,
                                  use-decide-approval.ts, use-cancel-run.ts, use-profile.ts
     api/                         api-fetch.ts, api-error.ts, token-store.ts, endpoints.ts
-    components/                  app-shell.tsx, button.tsx, error-boundary.tsx, status-badge.tsx, step-trace-table.tsx, step-detail.tsx,
-                                 ai-attempts.tsx, approval-row.tsx, cancel-run-button.tsx, error-banner.tsx, json-view.tsx
+    components/                  app-shell.tsx, button.tsx, error-boundary.tsx, status-chip.tsx, id-cell.tsx, copy-button.tsx,
+                                 relative-time.tsx, duration.tsx, skeleton.tsx, empty-state.tsx, icons.ts,
+                                 step-trace-table.tsx, step-detail.tsx, ai-attempts.tsx, approval-row.tsx,
+                                 cancel-run-button.tsx, error-banner.tsx, json-view.tsx
     styles/                      tokens.css (brand C role tokens, light and dark), global.css (Tailwind
                                  entry, @theme, base element styles), fonts.css (Plex Mono faces)
   test/
@@ -301,7 +304,7 @@ Rules for third-party packages, as opposed to imports between our own layers. Th
 - `readonly` on domain types and arrays that cross a layer (`readonly Step[]`), so a service can't mutate what a repository returned.
 - ESM only. With `verbatimModuleSyntax`, type-only imports use `import type`. Relative imports carry the `.js` extension, as `NodeNext` requires.
 - Named exports only. No default exports, including React components, so renames are greppable.
-- Naming: files and folders kebab-case (`step-service.ts`, `use-run.ts`); types, interfaces and components PascalCase (`StepResult`, `StatusBadge`); functions and variables camelCase; constants that are true constants UPPER_SNAKE (`MAX_REPAIRS`). Interfaces have no `I` prefix. Layer suffixes in file names: `-routes`, `-controller`, `-service`, `-repository`, `-client`.
+- Naming: files and folders kebab-case (`step-service.ts`, `use-run.ts`); types, interfaces and components PascalCase (`StepResult`, `StatusChip`); functions and variables camelCase; constants that are true constants UPPER_SNAKE (`MAX_REPAIRS`). Interfaces have no `I` prefix. Layer suffixes in file names: `-routes`, `-controller`, `-service`, `-repository`, `-client`.
 - One module, one concern. If a file needs a section comment to be navigable, split it.
 - Barrel files: one `src/index.ts` per package, which is its public API. No `index.ts` inside folders; import the file directly. Barrels inside a package hide cycles and slow tests.
 - Workspace package names: `@relay/<dir>` (`@relay/engine`), per [ADR-0001](adr/0001-scaffolding-conventions.md).
@@ -438,8 +441,10 @@ Design in [SAD.md section 5](architecture/SAD.md#5-console-frontend); review che
 - Untrusted text renders through React escaping only. `dangerouslySetInnerHTML` is banned by lint.
 - CSP-safe by construction, so `/console/` can run under `default-src 'self'` ([SAD.md 5.9](architecture/SAD.md#59-build-and-serve)): no inline `<script>`, no injected `<style>` tags, no `eval`-style code, no third-party scripts or fonts from other origins. Styles come from one stylesheet that Tailwind compiles at build time ([ADR-0002](adr/0002-console-styling-tailwind.md)).
 - Accessibility target is WCAG 2.2 AA ([SAD.md 5.6](architecture/SAD.md#56-accessibility-basics)): text contrast at least 4.5:1, buttons and links at least 24 by 24 CSS px, focus never hidden under a sticky header or banner. The token field is a labelled `<input type="password" autoComplete="current-password">` with no `onPaste` handler that blocks paste, so password managers work.
-- Bundle budget: initial JavaScript under 200 KB gzipped. Lazy-load anything big that only one page needs. Browser targets are Vite's defaults (current and previous majors of Chrome, Edge, Firefox, Safari), with no polyfills.
+- Bundle budget (REQ-244, D-393): initial JavaScript under 200 KB gzipped, held by `pnpm check:bundle` with the numbers in `apps/console/bundle-budget.ts`. Anything big that only some routes need goes in a lazy group there (builder, charts) and its route loads it with `lazyRouteComponent`, showing `Skeleton` while it loads. A new heavy package gets a group entry in the same PR. The v1 pages stay eager: they must render on the first paint. Raising a budget needs a D-entry with measurements. Browser targets are Vite's defaults (current and previous majors of Chrome, Edge, Firefox, Safari), with no polyfills.
 - Styling ([ADR-0002](adr/0002-console-styling-tailwind.md), D-297): Tailwind v4 utility classes in JSX, compiled by `@tailwindcss/vite` into one static stylesheet. Colours come only from the role tokens in `src/styles/tokens.css` (brand direction C), exposed as utilities (`bg-surface`, `text-fg-muted`, `border-border-strong`) by `@theme inline`; the stock palette is switched off, so a raw colour class doesn't exist. Never write a hex value in a component. A new token or a new colour pair gets a row in `test/unit/styles.test.ts`. Element defaults live in `global.css`'s `@layer base`, so a utility always overrides them. Buttons are `<Button variant>` or `buttonClass(variant)` on a link. No CSS Modules, no CSS-in-JS, no `style` prop.
+- Routing (REQ-243, D-392): a page is a route in `app/route-tree.tsx`. Read params and search through the route (`route.useParams()`, `route.useSearch()`), give every search param a `validateSearch` that returns each key (undefined when missing), and keep URL state there rather than in `useState` when a reload or a shared link should keep it. Navigate with the router (`router.navigate`, `<Link>`), never by assigning `window.location.hash`. A change to URL state on the same page (a facet, sort or selection) passes `resetScroll: false`, or the page jumps to the top. A new address needs a row in `test/unit/app/route-tree.test.ts`.
+- Primitives (REQ-242, D-391): show a status with `StatusChip`, an id with `IdCell`, a timestamp with `RelativeTime`, a duration with `Duration`, loading with `Skeleton`, nothing-yet with `EmptyState` and a failure with `ErrorBanner`. Headless behaviour (tooltips, menus, dialogs) comes from Base UI, which runs under `CSPProvider disableStyleElements` in `App`. Icons are imported only from `components/icons.ts`, never from `lucide-react` directly, and are always `aria-hidden` next to visible text.
 - Test ids: query by role and label first (Testing Library's order). `data-testid` only where no accessible query exists, named kebab-case after the component (`step-trace-row`), and never used for styling.
 - Build: Vite `base: '/console/'` is the recommendation, pending the console-serving decision (SAD 5.9). Either way, no `/api` prefix on calls, because the contract fixes routes at the root.
 

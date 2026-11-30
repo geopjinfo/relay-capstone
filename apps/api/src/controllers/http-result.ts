@@ -28,6 +28,7 @@ export const SUCCESS_STATUS = {
   pauseSchedule: 200,
   resumeSchedule: 200,
   trigger: 202,
+  rerun: 202,
   getRun: 200,
   listRuns: 200,
   getStats: 200,

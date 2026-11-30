@@ -235,6 +235,22 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS runs_status_created_id_idx ON runs (stat
 
 `GET /events` (production, `RELAY_EVENT_STREAM`) holds a connection open per console tab or client. Behind a reverse proxy, turn off response buffering for it and raise the read timeout above 15 s (the heartbeat): with Caddy nothing is needed; with nginx the api already sends `X-Accel-Buffering: no`. Each api process holds at most `RELAY_EVENTS_MAX_STREAMS` (500); past it a new stream gets 429 with `Retry-After: 5`, and EventSource retries after 3 s. Streams end on shutdown and clients reconnect with `Last-Event-ID`, so a deploy loses nothing. A stream whose credential is revoked ends within 60 s with `event: revoked`.
 
+## Job wake-up
+
+**You see.** With `RELAY_NOTIFY_WAKE` on: `relay_worker_wake_listening` at 0 on a worker, `job wake-up session lost; polling until it is back` in its log, or schedule-to-start p95 back near `WORKER_POLL_MS`. The gauge also reads 0 when the flag is off, so check the `worker profile and flags` line first.
+
+**Why.** Each worker keeps one LISTEN session for `relay_job_ready` (REQ-236, D-338). While it is down the worker still claims on its poll, so runs are only slower to start, never lost. It reconnects with backoff up to 30 s.
+
+**Check.**
+1. Sessions: `SELECT application_name, state, backend_start FROM pg_stat_activity WHERE application_name LIKE 'relay-worker-listen:%';` One row per worker.
+2. Behind PgBouncer or another transaction-mode pooler, LISTEN can't hold its session: set `DATABASE_LISTEN_URL` to a direct Postgres URL for the workers.
+3. Connections: the session counts against `max_connections`, one per worker (SAD 13.1.5).
+
+**Act.**
+- If the sessions are missing and Postgres is up, then check the worker log for the connect error (auth, network, `too many connections`).
+- To fall back to polling only, set `RELAY_NOTIFY_WAKE=false` and restart the workers; nothing else changes.
+- With wake-up working, `WORKER_POLL_MS` can be raised (for example to 2000) to cut idle claim queries; jobs due later (retry backoff, `delay`) and expired leases are then picked up up to that much later.
+
 ## Outbound webhooks
 
 `/webhooks` (production, `RELAY_WEBHOOKS` on the api and the workers, which needs `RELAY_SECRETS`) sends run status changes to receivers' URLs (REQ-237, D-339, D-340). Workers send them through the SSRF guard, and refuse to start with `RELAY_SSRF_GUARD=false` and webhooks on, so a receiver on a private address needs its `host:port` in `RELAY_SSRF_ALLOWLIST`. A receiver verifies `webhook-signature` with any Standard Webhooks library and dedupes on `webhook-id`.
@@ -316,6 +332,19 @@ Some v2 features change what a run needs from the worker that runs it: today, se
 - **Every api start checks, not only the first.** A worker started later without the feature never claims those runs, so they wait; but the next api restart or scale-out refuses until that worker has the feature or is stopped. Keep canaries and one-off workers on the same feature settings.
 - **The api exits with `feature check needs migration 0019_engine_features`.** Migrations haven't run on this database yet: run them (the worker's migrate step), then start the api.
 - **Rolling back.** Turn the api flag off first, then the workers. Runs already queued with the feature still need a worker that declares it, so keep one until they finish.
+
+## Re-running a run
+
+`POST /runs/{id}/rerun` with `{"confirm": true}` (production profile) starts a finished run again as a new run (REQ-230, D-326).
+
+- **Which version.** By default the version the original ran (`workflow_version` in the answer). Send `"version": "current"` to run what serves now, for example after a fix was published.
+- **Changed input.** Send `"input": {...}` to replace it; otherwise the original input is reused.
+- **409 `run_not_finished`.** The run is still queued, running or waiting on an approval. Cancel it first, or wait.
+- **409 `workflow_not_published`.** The workflow is a draft now. Publish it, then re-run.
+- **400 naming `"version": "current"`.** The run is from before workflow versions (REQ-220), so only the current version can run; send `"version": "current"`.
+- **422 `secret_missing`.** A secret the workflow references has no active version now; secrets are pinned at their current versions, as for a trigger. `PUT` it, then re-run.
+- **Side effects run again.** A re-run has new step keys, so an email or refund the original sent is sent again. Check the steps of the original first. To check a drill that re-runs on purpose, run `python3 pack/scripts/duplication_check.py --since <seq>` with the ledger seq from before the re-run.
+- **Find re-runs of a run.** `SELECT id, status, created_at FROM runs WHERE rerun_of = '<run>' ORDER BY created_at;`
 
 ## Schedules
 
@@ -427,6 +456,13 @@ A range of more than 100,000 events, or an export of more than 50,000, is refuse
 ```sh
 docker compose exec -T postgres psql -U relay -c \
   "SELECT id, workflow_id, ai_tokens_used, definition_snapshot->'limits'->'max_ai_tokens' AS cap FROM runs WHERE error->>'code' = 'ai_token_cap' ORDER BY finished_at DESC LIMIT 20"
+```
+
+With the flag on, the api also checks every `RELAY_LIMITS_SWEEP_SECONDS` (15) for runs past `limits.timeout_seconds` since they started, and runs still queued, never started, `RELAY_QUEUE_TTL_SECONDS` (86,400; 0 turns it off) after they were created. It cancels each through the normal cancel path with reason `run_timeout` or `queue_ttl_expired`: a run no worker holds ends at once and its pending approval closes; a running one ends at its worker's next checkpoint, so it can overrun by one call plus a sweep interval. Each one leaves an audit row with actor `system` and the reason in its summary, and runs the api ended count in `relay_runs_cancelled_by_api_total{via="limit"}`. A queue TTL firing on many runs at once means the workers are down or far behind: check `relay_queue_depth` and the workers before raising the TTL. To see them:
+
+```sh
+docker compose exec -T postgres psql -U relay -c \
+  "SELECT id, workflow_id, cancel_reason, created_at, started_at, finished_at FROM runs WHERE cancel_reason IS NOT NULL ORDER BY cancel_requested_at DESC LIMIT 20"
 ```
 
 ## Rate limits
