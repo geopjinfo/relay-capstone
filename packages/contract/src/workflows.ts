@@ -23,6 +23,38 @@ export const Limits = z.strictObject({
   max_ai_tokens: z.int().nonnegative().optional(),
 });
 
+/** v2 (REQ-620): one sample `trigger.body`, checked against `input_schema` at publish. */
+export const UsageExample = z.strictObject({
+  name: z.string().min(1).max(100),
+  input: JsonObject,
+});
+
+/**
+ * v2 (REQ-620): when a caller should start this workflow and what to send it. Publish refuses it
+ * unless RELAY_WORKFLOW_USAGE is on, so a graded definition can't carry it.
+ */
+export const WorkflowUsage = z.strictObject({
+  when_to_use: z
+    .string()
+    .min(1)
+    .max(2000)
+    .describe('One paragraph: the situation this workflow is for, and what it is not for'),
+  input_schema: JsonObject.optional().describe(
+    'JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object',
+  ),
+  examples: z
+    .array(UsageExample)
+    .max(10)
+    .optional()
+    .describe('Sample inputs; each must match input_schema'),
+  returns: z
+    .string()
+    .min(1)
+    .max(2000)
+    .optional()
+    .describe('What a finished run produces or changes'),
+});
+
 export const NodeDefinition = z.strictObject({
   id: z.string().min(1),
   type: z.string(),
@@ -36,6 +68,7 @@ export const WorkflowDefinition = z.strictObject({
   id: z.string().min(1),
   name: z.string().min(1),
   description: z.string().optional(),
+  usage: WorkflowUsage.optional(),
   trigger: TriggerDefinition,
   entry: NodeRef,
   limits: Limits,
@@ -136,6 +169,8 @@ export const TriggerResponse = z.strictObject({
 
 export type TriggerDefinition = z.infer<typeof TriggerDefinition>;
 export type Limits = z.infer<typeof Limits>;
+export type WorkflowUsage = z.infer<typeof WorkflowUsage>;
+export type UsageExample = z.infer<typeof UsageExample>;
 export type RedactedDefinition = z.infer<typeof RedactedDefinition>;
 export type WorkflowList = z.infer<typeof WorkflowList>;
 export type WorkflowListQuery = z.infer<typeof WorkflowListQuery>;

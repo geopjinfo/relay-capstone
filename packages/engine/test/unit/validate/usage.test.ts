@@ -1,0 +1,152 @@
+import { describe, expect, it } from 'vitest';
+import { loadCatalog } from '../../../src/catalog/load-catalog.js';
+import { parseDefinition, type WorkflowDefinition } from '../../../src/definition/definition.js';
+import {
+  validateDefinition,
+  type ValidateOptions,
+} from '../../../src/validate/validate-definition.js';
+import { readPackJson } from '../../support/pack-data.js';
+
+const catalog = loadCatalog(readPackJson('node_catalog.json'));
+const on: ValidateOptions = { workflowUsage: true };
+
+const inputSchema = {
+  type: 'object',
+  properties: { text: { type: 'string' }, order_id: { type: 'string', pattern: '^ord_' } },
+  additionalProperties: false,
+};
+
+function parse(usage: unknown): ReturnType<typeof parseDefinition> {
+  return parseDefinition({
+    id: 'wf_usage',
+    name: 'Usage',
+    ...(usage === undefined ? {} : { usage }),
+    trigger: { type: 'manual' },
+    entry: 'n1',
+    limits: { max_steps: 5 },
+    nodes: [
+      {
+        id: 'n1',
+        type: 'notify',
+        params: { channel: 'chat', to: '#x', message: 'hi' },
+        next: null,
+      },
+    ],
+  });
+}
+
+function withUsage(usage: unknown): WorkflowDefinition {
+  const res = parse(usage);
+  if (!res.ok) throw new Error(`fixture does not parse: ${JSON.stringify(res.issues)}`);
+  return res.definition;
+}
+
+function errors(
+  def: WorkflowDefinition,
+  options: ValidateOptions = on,
+): { code: string; path: string }[] {
+  const res = validateDefinition(def, catalog, options);
+  return res.ok ? [] : res.errors.map(({ code, path }) => ({ code, path }));
+}
+
+describe('workflow usage block (REQ-620)', () => {
+  it('REQ-620: a full usage block parses and publishes with the flag on', () => {
+    const def = withUsage({
+      when_to_use: 'A customer chat message that needs an answer or an order lookup.',
+      input_schema: inputSchema,
+      examples: [
+        { name: 'question', input: { text: 'where is my parcel?' } },
+        { name: 'order', input: { order_id: 'ord_1' } },
+      ],
+      returns: 'A reply posted back to the chat.',
+    });
+    expect(errors(def)).toEqual([]);
+  });
+
+  it('REQ-620: a definition without usage is unchanged in either flag state', () => {
+    const res = parse(undefined);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect('usage' in res.definition).toBe(false);
+    expect(errors(res.definition, {})).toEqual([]);
+  });
+
+  it('REQ-620: publish refuses usage while RELAY_WORKFLOW_USAGE is off, as under graded', () => {
+    const def = withUsage({ when_to_use: 'Any time.' });
+    expect(errors(def, {})).toEqual([{ code: 'invalid_usage', path: 'usage' }]);
+    expect(errors(def, { workflowUsage: false })).toEqual([
+      { code: 'invalid_usage', path: 'usage' },
+    ]);
+  });
+
+  it('REQ-620: the shape is strict: unknown keys, an empty when_to_use and more than 10 examples are parse errors', () => {
+    expect(parse({ when_to_use: 'x', extra: 1 }).ok).toBe(false);
+    expect(parse({ when_to_use: '' }).ok).toBe(false);
+    expect(parse({ input_schema: inputSchema }).ok).toBe(false);
+    const many = Array.from({ length: 11 }, (_, i) => ({ name: `e${String(i)}`, input: {} }));
+    expect(parse({ when_to_use: 'x', input_schema: { type: 'object' }, examples: many }).ok).toBe(
+      false,
+    );
+    expect(parse({ when_to_use: 'x', input_schema: [] }).ok).toBe(false);
+  });
+
+  it('REQ-620: input_schema must compile and have an object root', () => {
+    expect(errors(withUsage({ when_to_use: 'x', input_schema: { type: 'string' } }))).toEqual([
+      { code: 'invalid_input_schema', path: 'usage.input_schema' },
+    ]);
+    expect(errors(withUsage({ when_to_use: 'x', input_schema: {} }))).toEqual([
+      { code: 'invalid_input_schema', path: 'usage.input_schema' },
+    ]);
+    // strictSchema: a typo'd keyword is refused rather than silently ignored.
+    expect(
+      errors(withUsage({ when_to_use: 'x', input_schema: { type: 'object', requried: ['text'] } })),
+    ).toEqual([{ code: 'invalid_input_schema', path: 'usage.input_schema' }]);
+  });
+
+  it('REQ-620: each example that does not match input_schema is its own error, with the field named', () => {
+    const res = validateDefinition(
+      withUsage({
+        when_to_use: 'x',
+        input_schema: { ...inputSchema, required: ['text'] },
+        examples: [
+          { name: 'good', input: { text: 'hi' } },
+          { name: 'missing', input: {} },
+          { name: 'bad order', input: { text: 'hi', order_id: 'x1' } },
+        ],
+      }),
+      catalog,
+      on,
+    );
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.errors.map(({ code, path }) => ({ code, path }))).toEqual([
+      { code: 'invalid_usage', path: 'usage.examples.1.input' },
+      { code: 'invalid_usage', path: 'usage.examples.2.input' },
+    ]);
+    expect(res.errors[0]?.message).toContain("required property 'text'");
+    expect(res.errors[1]?.message).toContain('/order_id');
+  });
+
+  it('REQ-620: examples without an input_schema are refused, since nothing checks them', () => {
+    expect(
+      errors(withUsage({ when_to_use: 'x', examples: [{ name: 'a', input: { text: 'hi' } }] })),
+    ).toEqual([{ code: 'invalid_usage', path: 'usage.examples' }]);
+  });
+
+  it('REQ-620: usage errors come first, before trigger and node errors, in definition order', () => {
+    const res = parseDefinition({
+      id: 'wf_usage',
+      name: 'Usage',
+      usage: { when_to_use: 'x', input_schema: { type: 'array' } },
+      trigger: { type: 'nope' },
+      entry: 'n1',
+      limits: { max_steps: 5 },
+      nodes: [{ id: 'n1', type: 'notify', params: { channel: 'chat', to: '#x', message: 'hi' } }],
+    });
+    if (!res.ok) throw new Error('fixture does not parse');
+    expect(errors(res.definition).map((e) => e.code)).toEqual([
+      'invalid_input_schema',
+      'invalid_trigger_type',
+    ]);
+  });
+});

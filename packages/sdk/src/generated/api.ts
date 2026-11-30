@@ -80,6 +80,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -142,6 +144,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -204,6 +208,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -266,6 +272,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -382,6 +390,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -444,6 +454,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -506,6 +518,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -568,6 +582,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -630,6 +646,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -692,6 +710,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -754,6 +774,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -816,6 +838,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -930,6 +954,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -992,6 +1018,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1054,6 +1082,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1116,6 +1146,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1178,6 +1210,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1240,6 +1274,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1362,6 +1398,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1424,6 +1462,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1486,6 +1526,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1548,6 +1590,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1610,6 +1654,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1672,6 +1718,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1734,6 +1782,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1796,6 +1846,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1942,6 +1994,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2004,6 +2058,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2066,6 +2122,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2128,6 +2186,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2246,6 +2306,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2308,6 +2370,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2370,6 +2434,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2432,6 +2498,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2494,6 +2562,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2623,6 +2693,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2685,6 +2757,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2747,6 +2821,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2809,6 +2885,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2871,6 +2949,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2933,6 +3013,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2995,6 +3077,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3057,6 +3141,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3184,6 +3270,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3246,6 +3334,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3308,6 +3398,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3370,6 +3462,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3432,6 +3526,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3494,6 +3590,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3556,6 +3654,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3618,6 +3718,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3721,6 +3823,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3783,6 +3887,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3845,6 +3951,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3907,6 +4015,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -4064,6 +4174,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -4126,6 +4238,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -4188,6 +4302,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -4250,6 +4366,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -4312,6 +4430,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -4374,6 +4494,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -4436,6 +4558,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -4498,6 +4622,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -4560,6 +4686,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -4668,6 +4796,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -4730,6 +4860,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -4792,6 +4924,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -4892,6 +5026,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -5033,6 +5169,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -5095,6 +5233,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -5157,6 +5297,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -5219,6 +5361,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -5319,6 +5463,23 @@ export interface paths {
                       secret?: '[Redacted]';
                       signing_secret?: string;
                       type: string;
+                    };
+                    usage?: {
+                      /** @description Sample inputs; each must match input_schema */
+                      examples?: {
+                        input: {
+                          [key: string]: unknown;
+                        };
+                        name: string;
+                      }[];
+                      /** @description JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object */
+                      input_schema?: {
+                        [key: string]: unknown;
+                      };
+                      /** @description What a finished run produces or changes */
+                      returns?: string;
+                      /** @description One paragraph: the situation this workflow is for, and what it is not for */
+                      when_to_use: string;
                     };
                   };
                   duration_ms: number | null;
@@ -5447,6 +5608,23 @@ export interface paths {
                       signing_secret?: string;
                       type: string;
                     };
+                    usage?: {
+                      /** @description Sample inputs; each must match input_schema */
+                      examples?: {
+                        input: {
+                          [key: string]: unknown;
+                        };
+                        name: string;
+                      }[];
+                      /** @description JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object */
+                      input_schema?: {
+                        [key: string]: unknown;
+                      };
+                      /** @description What a finished run produces or changes */
+                      returns?: string;
+                      /** @description One paragraph: the situation this workflow is for, and what it is not for */
+                      when_to_use: string;
+                    };
                   };
                   duration_ms: number | null;
                   error: {
@@ -5543,6 +5721,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -5605,6 +5785,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -5667,6 +5849,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -5729,6 +5913,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -5791,6 +5977,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -5917,6 +6105,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -5979,6 +6169,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6041,6 +6233,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6103,6 +6297,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6165,6 +6361,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6227,6 +6425,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6289,6 +6489,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6446,6 +6648,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6508,6 +6712,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6570,6 +6776,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6632,6 +6840,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6694,6 +6904,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6799,6 +7011,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6861,6 +7075,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6923,6 +7139,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6985,6 +7203,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7097,6 +7317,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7159,6 +7381,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7221,6 +7445,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7283,6 +7509,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7345,6 +7573,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7407,6 +7637,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7505,6 +7737,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7567,6 +7801,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7629,6 +7865,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7691,6 +7929,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7753,6 +7993,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7815,6 +8057,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7877,6 +8121,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7939,6 +8185,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8052,6 +8300,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8114,6 +8364,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8176,6 +8428,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8238,6 +8492,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8300,6 +8556,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8362,6 +8620,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8424,6 +8684,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8486,6 +8748,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8630,6 +8894,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8692,6 +8958,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8754,6 +9022,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8816,6 +9086,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8949,6 +9221,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9011,6 +9285,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9073,6 +9349,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9135,6 +9413,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9202,6 +9482,23 @@ export interface paths {
               signing_secret?: string;
               type: string;
             };
+            usage?: {
+              /** @description Sample inputs; each must match input_schema */
+              examples?: {
+                input: {
+                  [key: string]: unknown;
+                };
+                name: string;
+              }[];
+              /** @description JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object */
+              input_schema?: {
+                [key: string]: unknown;
+              };
+              /** @description What a finished run produces or changes */
+              returns?: string;
+              /** @description One paragraph: the situation this workflow is for, and what it is not for */
+              when_to_use: string;
+            };
           };
         };
       };
@@ -9242,6 +9539,23 @@ export interface paths {
                   secret?: '[Redacted]';
                   signing_secret?: string;
                   type: string;
+                };
+                usage?: {
+                  /** @description Sample inputs; each must match input_schema */
+                  examples?: {
+                    input: {
+                      [key: string]: unknown;
+                    };
+                    name: string;
+                  }[];
+                  /** @description JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object */
+                  input_schema?: {
+                    [key: string]: unknown;
+                  };
+                  /** @description What a finished run produces or changes */
+                  returns?: string;
+                  /** @description One paragraph: the situation this workflow is for, and what it is not for */
+                  when_to_use: string;
                 };
               };
               description: string | null;
@@ -9295,6 +9609,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9357,6 +9673,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9419,6 +9737,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9481,6 +9801,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9543,6 +9865,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9605,6 +9929,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9667,6 +9993,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9729,6 +10057,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9791,6 +10121,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9882,6 +10214,23 @@ export interface paths {
                   signing_secret?: string;
                   type: string;
                 };
+                usage?: {
+                  /** @description Sample inputs; each must match input_schema */
+                  examples?: {
+                    input: {
+                      [key: string]: unknown;
+                    };
+                    name: string;
+                  }[];
+                  /** @description JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object */
+                  input_schema?: {
+                    [key: string]: unknown;
+                  };
+                  /** @description What a finished run produces or changes */
+                  returns?: string;
+                  /** @description One paragraph: the situation this workflow is for, and what it is not for */
+                  when_to_use: string;
+                };
               };
               description: string | null;
               id: string;
@@ -9934,6 +10283,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9996,6 +10347,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10058,6 +10411,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10120,6 +10475,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10182,6 +10539,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10250,6 +10609,23 @@ export interface paths {
               signing_secret?: string;
               type: string;
             };
+            usage?: {
+              /** @description Sample inputs; each must match input_schema */
+              examples?: {
+                input: {
+                  [key: string]: unknown;
+                };
+                name: string;
+              }[];
+              /** @description JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object */
+              input_schema?: {
+                [key: string]: unknown;
+              };
+              /** @description What a finished run produces or changes */
+              returns?: string;
+              /** @description One paragraph: the situation this workflow is for, and what it is not for */
+              when_to_use: string;
+            };
           };
         };
       };
@@ -10290,6 +10666,23 @@ export interface paths {
                   secret?: '[Redacted]';
                   signing_secret?: string;
                   type: string;
+                };
+                usage?: {
+                  /** @description Sample inputs; each must match input_schema */
+                  examples?: {
+                    input: {
+                      [key: string]: unknown;
+                    };
+                    name: string;
+                  }[];
+                  /** @description JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object */
+                  input_schema?: {
+                    [key: string]: unknown;
+                  };
+                  /** @description What a finished run produces or changes */
+                  returns?: string;
+                  /** @description One paragraph: the situation this workflow is for, and what it is not for */
+                  when_to_use: string;
                 };
               };
               description: string | null;
@@ -10343,6 +10736,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10405,6 +10800,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10467,6 +10864,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10529,6 +10928,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10591,6 +10992,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10653,6 +11056,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10715,6 +11120,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10777,6 +11184,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10839,6 +11248,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10956,6 +11367,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11018,6 +11431,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11080,6 +11495,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11142,6 +11559,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11204,6 +11623,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11266,6 +11687,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11365,6 +11788,23 @@ export interface paths {
                   signing_secret?: string;
                   type: string;
                 };
+                usage?: {
+                  /** @description Sample inputs; each must match input_schema */
+                  examples?: {
+                    input: {
+                      [key: string]: unknown;
+                    };
+                    name: string;
+                  }[];
+                  /** @description JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object */
+                  input_schema?: {
+                    [key: string]: unknown;
+                  };
+                  /** @description What a finished run produces or changes */
+                  returns?: string;
+                  /** @description One paragraph: the situation this workflow is for, and what it is not for */
+                  when_to_use: string;
+                };
               };
               description: string | null;
               id: string;
@@ -11417,6 +11857,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11479,6 +11921,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11541,6 +11985,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11603,6 +12049,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11665,6 +12113,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11727,6 +12177,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11789,6 +12241,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11851,6 +12305,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11913,6 +12369,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -12028,6 +12486,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -12090,6 +12550,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -12152,6 +12614,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -12214,6 +12678,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -12276,6 +12742,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -12338,6 +12806,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -12400,6 +12870,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -12514,6 +12986,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -12576,6 +13050,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -12638,6 +13114,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -12700,6 +13178,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -12762,6 +13242,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -12824,6 +13306,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -12919,6 +13403,23 @@ export interface paths {
                   signing_secret?: string;
                   type: string;
                 };
+                usage?: {
+                  /** @description Sample inputs; each must match input_schema */
+                  examples?: {
+                    input: {
+                      [key: string]: unknown;
+                    };
+                    name: string;
+                  }[];
+                  /** @description JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object */
+                  input_schema?: {
+                    [key: string]: unknown;
+                  };
+                  /** @description What a finished run produces or changes */
+                  returns?: string;
+                  /** @description One paragraph: the situation this workflow is for, and what it is not for */
+                  when_to_use: string;
+                };
               };
               serving: boolean;
               version: number;
@@ -12960,6 +13461,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13022,6 +13525,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13084,6 +13589,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13146,6 +13653,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13208,6 +13717,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13270,6 +13781,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13372,6 +13885,23 @@ export interface paths {
                   signing_secret?: string;
                   type: string;
                 };
+                usage?: {
+                  /** @description Sample inputs; each must match input_schema */
+                  examples?: {
+                    input: {
+                      [key: string]: unknown;
+                    };
+                    name: string;
+                  }[];
+                  /** @description JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object */
+                  input_schema?: {
+                    [key: string]: unknown;
+                  };
+                  /** @description What a finished run produces or changes */
+                  returns?: string;
+                  /** @description One paragraph: the situation this workflow is for, and what it is not for */
+                  when_to_use: string;
+                };
               };
               description: string | null;
               id: string;
@@ -13424,6 +13954,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13486,6 +14018,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13548,6 +14082,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13610,6 +14146,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13672,6 +14210,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13734,6 +14274,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13796,6 +14338,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13858,6 +14402,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13920,6 +14466,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13982,6 +14530,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14095,6 +14645,23 @@ export interface paths {
                     signing_secret?: string;
                     type: string;
                   };
+                  usage?: {
+                    /** @description Sample inputs; each must match input_schema */
+                    examples?: {
+                      input: {
+                        [key: string]: unknown;
+                      };
+                      name: string;
+                    }[];
+                    /** @description JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object */
+                    input_schema?: {
+                      [key: string]: unknown;
+                    };
+                    /** @description What a finished run produces or changes */
+                    returns?: string;
+                    /** @description One paragraph: the situation this workflow is for, and what it is not for */
+                    when_to_use: string;
+                  };
                 };
                 description: string | null;
                 id: string;
@@ -14150,6 +14717,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14212,6 +14781,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14274,6 +14845,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14336,6 +14909,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14398,6 +14973,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14460,6 +15037,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14522,6 +15101,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14584,6 +15165,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14646,6 +15229,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14708,6 +15293,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14790,6 +15377,23 @@ export interface paths {
               signing_secret?: string;
               type: string;
             };
+            usage?: {
+              /** @description Sample inputs; each must match input_schema */
+              examples?: {
+                input: {
+                  [key: string]: unknown;
+                };
+                name: string;
+              }[];
+              /** @description JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object */
+              input_schema?: {
+                [key: string]: unknown;
+              };
+              /** @description What a finished run produces or changes */
+              returns?: string;
+              /** @description One paragraph: the situation this workflow is for, and what it is not for */
+              when_to_use: string;
+            };
           };
         };
       };
@@ -14849,6 +15453,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14911,6 +15517,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14973,6 +15581,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -15035,6 +15645,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -15097,6 +15709,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -15159,6 +15773,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -15221,6 +15837,8 @@ export interface paths {
                   | 'dangling_reference'
                   | 'invalid_template'
                   | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'

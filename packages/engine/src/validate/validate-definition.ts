@@ -3,7 +3,7 @@ import type { Catalog, NodeSpec, ParamSpec } from '../catalog/catalog.js';
 import { isNodeType, isTriggerType } from '../catalog/catalog.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import { assertNever } from '../assert-never.js';
-import { compileOutputSchema } from '../schema/json-schema.js';
+import { compileInputSchema, compileOutputSchema } from '../schema/json-schema.js';
 import { templateReferences } from '../templates/resolve.js';
 import {
   isSecretRef,
@@ -32,7 +32,9 @@ export type PublishErrorCode =
   | 'invalid_edge'
   | 'dangling_reference'
   | 'invalid_template'
-  | 'invalid_secret_ref';
+  | 'invalid_secret_ref'
+  | 'invalid_usage'
+  | 'invalid_input_schema';
 
 export type PublishWarningCode =
   'approval_path_missing' | 'approval_already_used' | 'limit_not_enforced' | 'ai_token_budget_zero';
@@ -449,6 +451,42 @@ function checkLimits(def: WorkflowDefinition, issues: IssueList): void {
   }
 }
 
+// REQ-620, D-360: the usage block is v2 metadata, so it needs its flag; under graded the flag is
+// forced off and a v1 definition can't carry it. Examples must fit the schema they illustrate.
+function checkUsage(def: WorkflowDefinition, options: ValidateOptions, issues: IssueList): void {
+  const usage = def.usage;
+  if (usage === undefined) return;
+  if (options.workflowUsage !== true) {
+    issues.error('invalid_usage', 'usage', 'usage needs RELAY_WORKFLOW_USAGE');
+    return;
+  }
+  if (usage.input_schema === undefined) {
+    if (usage.examples !== undefined && usage.examples.length > 0) {
+      issues.error(
+        'invalid_usage',
+        'usage.examples',
+        'examples need an input_schema to check them against',
+      );
+    }
+    return;
+  }
+  const compiled = compileInputSchema(usage.input_schema);
+  if (!compiled.ok) {
+    issues.error('invalid_input_schema', 'usage.input_schema', compiled.reason);
+    return;
+  }
+  (usage.examples ?? []).forEach((example, index) => {
+    if (compiled.validate(example.input)) return;
+    const first = compiled.validate.errors?.[0];
+    const where = first === undefined || first.instancePath === '' ? 'input' : first.instancePath;
+    issues.error(
+      'invalid_usage',
+      `usage.examples.${String(index)}.input`,
+      `example "${example.name}" does not match input_schema: ${where} ${first?.message ?? 'is invalid'}`,
+    );
+  });
+}
+
 /**
  * Structural publish validation (D-005): every problem with its own code, in definition order.
  * Cycles are allowed. A sensitive node with no approval on some path is a warning, not an error.
@@ -458,6 +496,8 @@ export interface ValidateOptions {
   readonly secrets?: boolean;
   /** RELAY_TRIGGER_IDEMPOTENCY: a signed webhook may dedupe on `webhook-id` (REQ-224). */
   readonly webhookDedupe?: boolean;
+  /** RELAY_WORKFLOW_USAGE: a definition may carry a `usage` block (REQ-620). */
+  readonly workflowUsage?: boolean;
 }
 
 export function validateDefinition(
@@ -466,6 +506,8 @@ export function validateDefinition(
   options: ValidateOptions = {},
 ): ValidationResult {
   const issues = new IssueList();
+  // Definition order: usage sits before trigger.
+  checkUsage(def, options, issues);
   checkTrigger(def, catalog, issues);
   checkSigning(def, options, issues);
 

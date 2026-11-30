@@ -1,0 +1,101 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ErrorBody, ValidateResponse, Workflow } from '@relay/contract';
+import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
+
+const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
+
+let prod: ApiHarness;
+let prodOff: ApiHarness;
+let graded: ApiHarness;
+beforeAll(async () => {
+  [prod, prodOff, graded] = await Promise.all([
+    startApi({ env: { RELAY_PROFILE: 'production' } }),
+    startApi({ env: { RELAY_PROFILE: 'production', RELAY_WORKFLOW_USAGE: 'false' } }),
+    startApi(),
+  ]);
+});
+afterAll(async () => {
+  await Promise.all([prod.close(), prodOff.close(), graded.close()]);
+});
+
+const post = (h: ApiHarness, url: string, payload?: unknown) =>
+  h.app.inject({
+    method: 'POST',
+    url,
+    headers: JSON_HEADERS,
+    ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }),
+  });
+
+const usage = {
+  when_to_use: 'A customer chat message that needs an answer or an order lookup.',
+  input_schema: {
+    type: 'object',
+    properties: { text: { type: 'string' }, order_id: { type: 'string' } },
+    additionalProperties: false,
+  },
+  examples: [{ name: 'question', input: { text: 'where is my parcel?' } }],
+  returns: 'A reply posted back to the chat.',
+};
+
+const definition = (id: string, withUsage: unknown = usage): Record<string, unknown> => ({
+  id,
+  name: id,
+  usage: withUsage,
+  trigger: { type: 'manual' },
+  entry: 'a',
+  limits: { max_steps: 5 },
+  nodes: [
+    { id: 'a', type: 'notify', params: { channel: 'chat', to: '#x', message: 'hi' }, next: null },
+  ],
+});
+
+async function createAndPublish(h: ApiHarness, def: Record<string, unknown>) {
+  expect((await post(h, '/workflows', def)).statusCode).toBe(201);
+  return post(h, `/workflows/${String(def['id'])}/publish`);
+}
+
+describe('workflow usage block (REQ-620)', () => {
+  it('REQ-620: under production the block publishes and reads back unchanged', async () => {
+    const res = await createAndPublish(prod, definition('wf_usage_ok'));
+    expect(res.statusCode).toBe(200);
+    const read = await prod.app.inject({
+      method: 'GET',
+      url: '/workflows/wf_usage_ok',
+      headers: AUTH,
+    });
+    expect(Workflow.parse(JSON.parse(read.body)).definition.usage).toEqual(usage);
+  });
+
+  it('REQ-620: under graded publish refuses the block with invalid_usage, so v1 definitions are unchanged', async () => {
+    const res = await createAndPublish(graded, definition('wf_usage_graded'));
+    expect(res.statusCode).toBe(422);
+    const body = ErrorBody.parse(JSON.parse(res.body));
+    expect(body.error.code).toBe('invalid_usage');
+    expect(body.error.details).toEqual([
+      { code: 'invalid_usage', path: 'usage', message: 'usage needs RELAY_WORKFLOW_USAGE' },
+    ]);
+  });
+
+  it('REQ-620: with RELAY_WORKFLOW_USAGE=false under production publish refuses it too', async () => {
+    const res = await createAndPublish(prodOff, definition('wf_usage_off'));
+    expect(res.statusCode).toBe(422);
+    expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('invalid_usage');
+  });
+
+  it('REQ-620: validate names an example that does not fit input_schema', async () => {
+    const bad = { ...usage, examples: [{ name: 'typo', input: { txt: 'hi' } }] };
+    const res = await post(prod, '/workflows/validate', definition('wf_usage_bad', bad));
+    expect(res.statusCode).toBe(200);
+    const got = ValidateResponse.parse(JSON.parse(res.body));
+    expect(got.valid).toBe(false);
+    expect(got.errors.map((e) => [e.code, e.path])).toEqual([
+      ['invalid_usage', 'usage.examples.0.input'],
+    ]);
+  });
+
+  it('REQ-620: a malformed block is the 400 create gives for any bad shape', async () => {
+    const res = await post(prod, '/workflows', definition('wf_usage_shape', { when_to_use: '' }));
+    expect(res.statusCode).toBe(400);
+    expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('invalid_request');
+  });
+});

@@ -141,6 +141,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     defaults: { graded: false, production: true },
     readBy: ['api'],
   },
+  {
+    name: 'RELAY_WORKFLOW_USAGE',
+    description:
+      'A workflow definition may carry a usage block (when_to_use, input_schema, examples, returns) that discovery returns (REQ-620)',
+    graded: 'forced_off',
+    // Metadata only until a trigger checks input against it (REQ-622), so on by default in production.
+    defaults: { graded: false, production: true },
+    readBy: ['api'],
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -159,6 +168,7 @@ export const FLAG_NAMES = [
   'RELAY_NO_SELF_APPROVAL',
   'RELAY_SECURITY_HEADERS',
   'RELAY_DOCS_AUTH',
+  'RELAY_WORKFLOW_USAGE',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

@@ -155,6 +155,7 @@ export function wireApi(w: Wiring): ApiDeps {
     secrets: secretsOn,
     webhookDedupe: idempotencyKeys,
     liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
+    workflowUsage: flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE'),
   });
   // Production only, so the graded hook and logs stay exactly v1's (REQ-216).
   const securityEvents =

@@ -39,3 +39,14 @@ export function compileOutputSchema(schema: Readonly<Record<string, unknown>>): 
   }
   return { ok: true, validate };
 }
+
+/**
+ * Compiles a workflow's `usage.input_schema` (REQ-620): the output-schema rules, plus a root
+ * `type: "object"`, since `trigger.body` is always a JSON object and any other root can't match.
+ */
+export function compileInputSchema(schema: Readonly<Record<string, unknown>>): CompiledSchema {
+  if (schema.type !== 'object') {
+    return { ok: false, reason: 'the root of input_schema must be {"type": "object"}' };
+  }
+  return compileOutputSchema(schema);
+}
