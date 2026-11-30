@@ -1,0 +1,153 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  CatalogResponse,
+  ErrorBody,
+  JsonObject,
+  ValidateResponse,
+  Workflow,
+} from '@relay/contract';
+import {
+  AUTH,
+  catalogJson,
+  seedsJson,
+  startApi,
+  type ApiHarness,
+} from '../../support/api-harness.js';
+
+const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
+
+let prod: ApiHarness;
+let graded: ApiHarness;
+beforeAll(async () => {
+  [prod, graded] = await Promise.all([
+    startApi({ env: { RELAY_PROFILE: 'production' } }),
+    startApi(),
+  ]);
+});
+afterAll(async () => {
+  await Promise.all([prod.close(), graded.close()]);
+});
+
+const post = (h: ApiHarness, url: string, payload?: unknown) =>
+  h.app.inject({
+    method: 'POST',
+    url,
+    headers: JSON_HEADERS,
+    ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }),
+  });
+
+function seeds(): Record<string, unknown>[] {
+  const file = JsonObject.parse(seedsJson)['workflows'];
+  if (!Array.isArray(file)) throw new Error('seed file has no workflows array');
+  return file.map((w) => JsonObject.parse(w));
+}
+
+const base = (id: string, nodes: unknown[], entry = 'a'): Record<string, unknown> => ({
+  id,
+  name: id,
+  trigger: { type: 'manual' },
+  entry,
+  limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
+  nodes,
+});
+
+// Each fails or warns at publish in its own way: an unknown type, a missing required param and a
+// dangling edge, and a side effect behind no approval with a limit publish doesn't enforce.
+const FIXTURES: Record<string, unknown>[] = [
+  base('wf_v_unknown_type', [{ id: 'a', type: 'teleport', params: {}, next: null }]),
+  base('wf_v_missing_param', [
+    { id: 'a', type: 'notify', params: { channel: 'chat', to: '#x' }, next: 'ghost' },
+  ]),
+  base('wf_v_warns', [
+    { id: 'a', type: 'order_action', params: { action: 'refund', order_id: 'ord_1' }, next: null },
+  ]),
+];
+
+/** What publish answers for a definition: its 422 details, or its 200 warnings. */
+async function publishOutcome(h: ApiHarness, definition: Record<string, unknown>) {
+  const id = `${String(definition['id'])}_pub`;
+  expect((await post(h, '/workflows', { ...definition, id })).statusCode).toBe(201);
+  const res = await post(h, `/workflows/${id}/publish`);
+  if (res.statusCode === 200) {
+    const wf = Workflow.parse(JSON.parse(res.body));
+    return { valid: true, errors: [], warnings: wf.warnings ?? [] };
+  }
+  expect(res.statusCode).toBe(422);
+  return {
+    valid: false,
+    errors: ErrorBody.parse(JSON.parse(res.body)).error.details ?? [],
+    warnings: null,
+  };
+}
+
+describe('validate and catalog endpoints', () => {
+  it('REQ-222: validate answers what publish would, for every seed and fixture', async () => {
+    for (const definition of [...seeds(), ...FIXTURES]) {
+      const res = await post(prod, '/workflows/validate', definition);
+      expect(res.statusCode, String(definition['id'])).toBe(200);
+      const got = ValidateResponse.parse(JSON.parse(res.body));
+      const published = await publishOutcome(prod, definition);
+      expect(got.valid, String(definition['id'])).toBe(published.valid);
+      expect(got.errors, String(definition['id'])).toEqual(published.errors);
+      if (published.warnings !== null) expect(got.warnings).toEqual(published.warnings);
+    }
+    // The fixtures really cover a failure and a warning, so the comparison above isn't vacuous.
+    const unknown = ValidateResponse.parse(
+      JSON.parse((await post(prod, '/workflows/validate', FIXTURES[0])).body),
+    );
+    expect(unknown.valid).toBe(false);
+    expect(unknown.errors.length).toBeGreaterThan(0);
+    const warns = ValidateResponse.parse(
+      JSON.parse((await post(prod, '/workflows/validate', FIXTURES[2])).body),
+    );
+    expect(warns.valid).toBe(true);
+    expect(warns.warnings.length).toBeGreaterThan(0);
+  });
+
+  it('REQ-222: validate stores nothing, and takes an id that is already in use', async () => {
+    const definition = base('wf_v_never_stored', [
+      { id: 'a', type: 'notify', params: { channel: 'chat', to: '#x', message: 'hi' }, next: null },
+    ]);
+    expect((await post(prod, '/workflows/validate', definition)).statusCode).toBe(200);
+    const get = await prod.app.inject({
+      method: 'GET',
+      url: '/workflows/wf_v_never_stored',
+      headers: AUTH,
+    });
+    expect(get.statusCode).toBe(404);
+    // Validate checks the definition, not the store, so a taken id is not a 409 here.
+    expect((await post(prod, '/workflows', definition)).statusCode).toBe(201);
+    expect((await post(prod, '/workflows/validate', definition)).statusCode).toBe(200);
+  });
+
+  it('REQ-222: a body that is not a definition is a 400, as on create', async () => {
+    const res = await post(prod, '/workflows/validate', { id: 'x', nodes: 'no' });
+    expect(res.statusCode).toBe(400);
+    expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('invalid_request');
+  });
+
+  it('REQ-222: the catalog is the pack file as read, with no extension unless RELAY_EXT_CATALOG is on', async () => {
+    const res = await prod.app.inject({ method: 'GET', url: '/catalog', headers: AUTH });
+    expect(res.statusCode).toBe(200);
+    const body = CatalogResponse.parse(JSON.parse(res.body));
+    expect(body.pack).toEqual(catalogJson);
+    expect(body.extension).toBeNull();
+  });
+
+  it('REQ-222: both routes need a credential', async () => {
+    const validate = await prod.app.inject({
+      method: 'POST',
+      url: '/workflows/validate',
+      headers: { 'content-type': 'application/json' },
+      payload: '{}',
+    });
+    const catalog = await prod.app.inject({ method: 'GET', url: '/catalog' });
+    expect([validate.statusCode, catalog.statusCode]).toEqual([401, 401]);
+  });
+
+  it('REQ-222: under the graded profile neither route exists, so the v1 route set is unchanged', async () => {
+    const validate = await post(graded, '/workflows/validate', seeds()[0]);
+    const catalog = await graded.app.inject({ method: 'GET', url: '/catalog', headers: AUTH });
+    expect([validate.statusCode, catalog.statusCode]).toEqual([404, 404]);
+  });
+});

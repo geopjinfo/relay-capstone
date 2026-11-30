@@ -208,6 +208,17 @@ FROM pg_stat_user_tables WHERE relname IN ('jobs', 'steps', 'runs');
 - Every heartbeat leaves a dead tuple in `jobs` (SAD 13.1.5), so some churn is normal. If `n_dead_tup` stays above ten times `n_live_tup` on `jobs` after autovacuum has run, then that's the trigger for the deferred vacuum tuning. Record the numbers in a `fix/` task.
 - Right now, `VACUUM (VERBOSE) jobs;` is safe while the system runs. Don't run `VACUUM FULL` on a live stack: it locks the table and blocks every claim and heartbeat.
 
+## Indexes on a large table
+
+**You see.** A deploy about to run a migration that adds an index to `runs` or `approvals` (for example `0010_run_list_filters`) while those tables hold millions of rows. A plain `CREATE INDEX` blocks every insert and status update on the table until it's built.
+
+**Act.** Not run against a large table yet. Before the deploy, build each index from the migration file by hand with `CONCURRENTLY`, one at a time, outside a transaction:
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS runs_status_created_id_idx ON runs (status, created_at DESC, id DESC);
+```
+- The migration uses `CREATE INDEX IF NOT EXISTS`, so it then finds them and finishes at once.
+- A failed concurrent build leaves an `INVALID` index under the same name, which the migration would skip. Check `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;`, drop any it lists and build them again.
+
 ## Cancel or reset
 
 - **Cancel one run:** `POST /runs/<run_id>/cancel`. 200 if it wasn't leased, 202 if a worker holds it, 409 if it already ended.
@@ -242,6 +253,15 @@ printf '%s\n' "$PASSWORD" | DATABASE_URL="$OWNER_DATABASE_URL" docker compose ex
 ```
 
 `-e DATABASE_URL` with no value passes the variable from the environment, so the owner's credentials stay out of the process list. From a checkout, `pnpm --filter @relay/api user:create` takes the same flags. The password needs 12 to 256 characters. The tool prints an `otpauth://` link and the base32 secret once: add it to an authenticator app straight away, since it is not shown again. To end every session of a person, run `UPDATE users SET disabled_at = now() WHERE lower(email) = lower('<email>')`, which also stops new logins, or `DELETE FROM sessions WHERE user_id = '<usr_…>'` to sign them out only. To reset a lost TOTP device, delete the user and create them again (a reset command comes with the members screen, REQ-435).
+
+## SSRF guard
+
+Under `RELAY_PROFILE=production` the worker refuses `http_request` calls (and `notify` and `order_action`, which share the client) to private, loopback, link-local and reserved addresses (REQ-268). The step fails with `destination_blocked` and no attempt is recorded, since nothing was sent; the run ends `failed`. Find them with `SELECT run_id, node_id, error->>'message' FROM steps WHERE error->>'code' = 'destination_blocked' ORDER BY started_at DESC LIMIT 20`. The message names the host from the URL, never the address it resolved to.
+
+- If the destination is an internal service a workflow is meant to call, add its exact `host:port` to `RELAY_SSRF_ALLOWLIST` on the worker (comma-separated; `[fd00::5]:443` for IPv6) and restart it. The entry matches the URL as written: `billing.internal:8443` doesn't let `10.0.0.5:8443` through.
+- If the destination was the mock world, check that the workflow uses the same host and port as `MOCK_WORLD_URL` (or `localhost:9210` with the compose forwarder); the same server by another name, `127.0.0.1:9210` included, is checked like any other host.
+- If the destination is public and still refused, the name has at least one private or reserved answer in DNS; the guard refuses the name whole. Fix the record rather than allowlisting it.
+- `RELAY_SSRF_GUARD=false` turns the guard off. Only do that on a worker whose network can't reach anything you'd mind a workflow author reaching.
 
 ## OIDC sign-in
 
@@ -291,6 +311,15 @@ node dist/user-access.js --email dev@example.com --remove                       
 From a checkout, `pnpm --filter @relay/api user:access` takes the same flags. A grant raises a member to `editor` or `approver` on that one workflow, its runs and its approvals; it never lowers their role and gives nothing workspace-wide. Each change applies at the person's next request, and they stay signed in. A person with no role gets 403 "You are not a member of this workspace" on every route. A 403 such as "The viewer role does not allow runs:trigger" means the role or a grant is missing, not a bug. The demo token and API keys are not affected by roles.
 
 **Upgrading to migration 0009.** People created before it have no role, so after the migration each of them gets 403 on every route until given one. Give each existing person a role with `user-access --role` straight after migrating; the migration deliberately assigns none, since a default could hand out more than intended. Keep at least one `owner` or `admin`: the tool lets you demote or remove the last one, and then nobody signed in can manage keys until you run it again.
+
+**Who decided an approval (REQ-214).** Each decision records how it was made in `decided_via`: `demo_token`, `api_key` (with the key id in `decided_by`) or `session` (with the user id in `decided_by` and `decided_by_user_id`, and the role they held on that workflow in `decided_role`). Approve and reject accept an optional `{"comment": "…"}` of up to 1000 characters under production. To find what someone decided:
+
+```sh
+docker compose exec -T postgres psql -U relay -c \
+  "SELECT id, status, decided_via, decided_by, decided_role, decided_at, comment FROM approvals WHERE decided_by_user_id = 'usr_…' ORDER BY decided_at DESC"
+```
+
+Set `RELAY_NO_SELF_APPROVAL=true` on the api to stop the person who started a run from deciding its approvals; they get 403 and someone else must decide. Only runs started from a signed-in session record a starter, so a run started with a key, the demo token or a webhook can be decided by anyone allowed. Rows decided before migration 0013 have no `decided_via`.
 
 ## Backup and restore
 

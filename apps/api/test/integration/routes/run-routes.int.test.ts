@@ -1,5 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ErrorBody, Run, TriggerResponse } from '@relay/contract';
+import {
+  Approval,
+  ApprovalList,
+  ErrorBody,
+  Run,
+  RunList,
+  RunOverview,
+  Step,
+  StepSummary,
+  TriggerResponse,
+} from '@relay/contract';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 import { worker } from '../../support/pause.js';
 
@@ -196,5 +206,108 @@ describe('run trace', () => {
     expect(errorOf(missing.body).code).toBe('not_found');
     const runId = await webhookRun();
     expect((await h.app.inject({ method: 'GET', url: `/runs/${runId}` })).statusCode).toBe(401);
+  });
+});
+
+/** A full step with its payload keys removed, for comparing with a summary step. */
+function stripIo(step: Step | undefined): Record<string, unknown> {
+  const copy: Record<string, unknown> = { ...step };
+  for (const k of ['input', 'output', 'attempts']) Reflect.deleteProperty(copy, k);
+  return copy;
+}
+
+describe('run contract additions', () => {
+  const get = (url: string) => h.app.inject({ method: 'GET', url, headers: AUTH });
+
+  /** A run with a condition step and a gate step paused at its approval. */
+  async function twoStepRun(approvalId: string): Promise<string> {
+    const runId = await webhookRun();
+    const lease = await w().claim(runId);
+    await w().step(lease, {
+      stepSeq: 1,
+      nodeId: 'is_large',
+      nodeType: 'condition',
+      status: 'succeeded',
+      attempt: 1,
+      resolvedInput: { left: '250', op: 'greater_than', right: '100' },
+      output: { result: true },
+    });
+    await w().pause(lease, approvalId, 'finance_gate', 2);
+    return runId;
+  }
+
+  it('REQ-227: run detail and list rows carry workflow_name, and list rows carry duration_ms', async () => {
+    const runId = await webhookRun();
+    expect((await trace(runId)).workflow_name).toBe('Expense approval');
+    const list = RunList.parse(JSON.parse((await get(`/runs?idPrefix=${runId}`)).body));
+    expect(list.runs).toEqual([
+      expect.objectContaining({
+        run_id: runId,
+        workflow_name: 'Expense approval',
+        duration_ms: null,
+      }),
+    ]);
+  });
+
+  it('REQ-227: steps=summary leaves out step input, output and attempts and keeps the rest', async () => {
+    const runId = await twoStepRun('apr_c_1');
+    const full = await trace(runId);
+    const res = await get(`/runs/${runId}?steps=summary`);
+    expect(res.statusCode, res.body).toBe(200);
+    const overview = RunOverview.parse(JSON.parse(res.body));
+    expect(overview.steps).toHaveLength(full.steps.length);
+    for (const [i, s] of overview.steps.entries()) {
+      expect(s).not.toHaveProperty('input');
+      expect(s).not.toHaveProperty('output');
+      expect(s).not.toHaveProperty('attempts');
+      expect(s).toEqual(StepSummary.parse(stripIo(full.steps[i])));
+    }
+    expect({ ...overview, steps: [] }).toEqual({ ...full, steps: [] });
+    // v1 had no query schema on this route, so unknown parameters are still ignored.
+    expect(Run.parse(JSON.parse((await get(`/runs/${runId}?verbose=1`)).body))).toEqual(full);
+  });
+
+  it('REQ-227: one step in full, the same as in the trace, including its approval id', async () => {
+    const runId = await twoStepRun('apr_c_2');
+    const full = await trace(runId);
+    for (const s of full.steps) {
+      const res = await get(`/runs/${runId}/steps/${String(s.step_seq)}`);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(Step.parse(JSON.parse(res.body))).toEqual(s);
+    }
+    expect(full.steps[1]?.approval_id).toBe('apr_c_2');
+  });
+
+  it.each([
+    ['an unknown step', '/steps/9', 404],
+    ['step 0', '/steps/0', 400],
+    ['a step that is not a number', '/steps/one', 400],
+    ['an unknown steps mode', '?steps=none', 400],
+  ])('REQ-227: %s is a %i', async (_label, suffix, status) => {
+    const runId = await webhookRun();
+    const res = await get(`/runs/${runId}${suffix}`);
+    expect(res.statusCode, res.body).toBe(status);
+    expect(errorOf(res.body).code).toBe(status === 404 ? 'not_found' : 'invalid_request');
+  });
+
+  it('REQ-227: a step of an unknown run is 404 and the route needs the token', async () => {
+    expect((await get('/runs/run_nope/steps/1')).statusCode).toBe(404);
+    expect((await h.app.inject({ method: 'GET', url: '/runs/run_nope/steps/1' })).statusCode).toBe(
+      401,
+    );
+  });
+
+  it('REQ-227: GET /approvals/{id} returns the approval as the list shows it', async () => {
+    const runId = await twoStepRun('apr_c_3');
+    const res = await get('/approvals/apr_c_3');
+    expect(res.statusCode, res.body).toBe(200);
+    const one = Approval.parse(JSON.parse(res.body));
+    expect(one).toMatchObject({ id: 'apr_c_3', run_id: runId, status: 'pending' });
+    const listed = ApprovalList.parse(
+      JSON.parse((await get('/approvals?status=pending')).body),
+    ).find((a) => a.id === 'apr_c_3');
+    expect(one).toEqual(listed);
+    expect((await get('/approvals/apr_nope')).statusCode).toBe(404);
+    expect((await h.app.inject({ method: 'GET', url: '/approvals/apr_c_3' })).statusCode).toBe(401);
   });
 });

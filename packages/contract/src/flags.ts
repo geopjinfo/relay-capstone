@@ -83,6 +83,30 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     defaults: { graded: false, production: false },
     readBy: ['api'],
   },
+  {
+    name: 'RELAY_SSRF_GUARD',
+    description:
+      'Outbound http_request, notify and order_action calls resolve DNS once, refuse private, loopback and link-local addresses unless allowlisted, and connect only to the checked address (REQ-268)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: true },
+    readBy: ['worker'],
+  },
+  {
+    name: 'RELAY_TRIGGER_IDEMPOTENCY',
+    description:
+      'POST /workflows/{id}/trigger honours an Idempotency-Key header: the same key and body within 24 h return the first run (REQ-229)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: true },
+    readBy: ['api'],
+  },
+  {
+    name: 'RELAY_NO_SELF_APPROVAL',
+    description:
+      'A signed-in person may not approve or reject a run they started themselves (REQ-214)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -94,6 +118,9 @@ export const FLAG_NAMES = [
   'RELAY_DEMO_TOKEN_DISABLED',
   'RELAY_LOCAL_LOGIN',
   'RELAY_OIDC_LOGIN',
+  'RELAY_SSRF_GUARD',
+  'RELAY_TRIGGER_IDEMPOTENCY',
+  'RELAY_NO_SELF_APPROVAL',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

@@ -72,6 +72,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Logout and revoke delete the row (REQ-211); with login_throttle, the api's only deletes.
     sessions: ['DELETE', 'INSERT', 'SELECT'],
     steps: ['SELECT', 'UPDATE'],
+    // A key is claimed, and re-pointed once its replay window has passed; never deleted (REQ-229).
+    trigger_idempotency_keys: ['INSERT', 'SELECT', 'UPDATE'],
     // UPDATE only on totp_last_step and updated_at, a column grant (checked below).
     user_credentials: ['SELECT'],
     // The first OIDC sign-in links the account (REQ-211); a link is never changed or removed.
@@ -209,6 +211,27 @@ describe('database roles', () => {
     });
     await denied('relay_purge', `UPDATE runs SET status = 'failed' WHERE id = $1`, [runId]);
     await denied('relay_purge', 'SELECT 1 FROM workflows LIMIT 1');
+  });
+
+  it('REQ-229: purge deleting a run takes its trigger key with it; the worker never sees keys', async () => {
+    const wf = await insertWorkflow(db.pool);
+    const runId = await insertQueuedRun(db.pool, { workflowId: wf });
+    await db.pool.query(
+      `INSERT INTO trigger_idempotency_keys (workspace_id, workflow_id, idempotency_key, request_sha256, run_id)
+       VALUES ('ws_default', $1, 'k-purge', decode(repeat('ab', 32), 'hex'), $2)`,
+      [wf, runId],
+    );
+    await denied('relay_worker', 'SELECT 1 FROM trigger_idempotency_keys LIMIT 1');
+    await denied('relay_api', 'DELETE FROM trigger_idempotency_keys');
+    await as('relay_purge', async (c) => {
+      await c.query('DELETE FROM runs WHERE id = $1', [runId]);
+      // The cascade runs as the table owner, so purge needs no grant on the key table.
+      await c.query('RESET ROLE');
+      const left = await c.query(
+        `SELECT 1 FROM trigger_idempotency_keys WHERE idempotency_key = 'k-purge'`,
+      );
+      expect(left.rowCount).toBe(0);
+    });
   });
 
   it('REQ-218: the owner, which the graded stack connects as, is not held by the new policy', async () => {

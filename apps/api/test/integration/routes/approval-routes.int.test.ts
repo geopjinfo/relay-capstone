@@ -1,5 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ApprovalList, DecisionResponse, ErrorBody, TriggerResponse } from '@relay/contract';
+import {
+  ApprovalList,
+  ApprovalPage,
+  DecisionResponse,
+  ErrorBody,
+  TriggerResponse,
+} from '@relay/contract';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 import { pauseAtApproval } from '../../support/pause.js';
 
@@ -226,6 +232,62 @@ describe('approvals', () => {
       // Rolled back: still pending, the run untouched, the job as it was.
       expect((await listPending()).some((a) => a.id === approvalId)).toBe(true);
       expect(await state(runId)).toMatchObject({ status: 'waiting_approval', state: 'ready' });
+    }
+  });
+});
+
+describe('approvals pages', () => {
+  const get = (query: string) =>
+    h.app.inject({ method: 'GET', url: `/approvals${query}`, headers: AUTH });
+  const pageOf = async (query: string): Promise<ApprovalPage> => {
+    const res = await get(query);
+    expect(res.statusCode, res.body).toBe(200);
+    return ApprovalPage.parse(JSON.parse(res.body));
+  };
+  const walk = async (base: string): Promise<string[]> => {
+    const out: string[] = [];
+    let cursor: string | null = null;
+    for (let i = 0; i < 50; i += 1) {
+      const p: ApprovalPage = await pageOf(`${base}${cursor === null ? '' : `&cursor=${cursor}`}`);
+      out.push(...p.approvals.map((a) => a.id));
+      cursor = p.next_cursor;
+      if (cursor === null) return out;
+    }
+    throw new Error('pagination did not end');
+  };
+
+  it('REQ-225: limit asks for { approvals, next_cursor }, paged in the v1 order', async () => {
+    for (let i = 0; i < 3; i += 1) await pausedRun();
+    const v1 = (await listPending()).map((a) => a.id);
+    expect(v1.length).toBeGreaterThanOrEqual(3);
+    expect(await walk('?status=pending&limit=1')).toEqual(v1);
+    const all = await walk('?limit=2');
+    expect(new Set(all).size).toBe(all.length);
+    expect(all).toEqual(expect.arrayContaining(v1));
+    // Without a paging parameter the reply is still the v1 plain list.
+    const plain = await get('?status=pending');
+    expect(Array.isArray(JSON.parse(plain.body))).toBe(true);
+  });
+
+  it('REQ-225: a cursor from another status, another list or nowhere is a 400', async () => {
+    await pausedRun();
+    await pausedRun();
+    const first = await pageOf('?status=pending&limit=1');
+    expect(first.next_cursor).not.toBeNull();
+    const workflowsCursor = Buffer.from(
+      JSON.stringify(['workflows', '2026-11-01T10:00:00.000000Z', 'wf_x']),
+    ).toString('base64url');
+    for (const query of [
+      `?status=approved&cursor=${first.next_cursor ?? ''}`,
+      `?cursor=${first.next_cursor ?? ''}`,
+      `?cursor=${workflowsCursor}`,
+      '?cursor=***',
+      '?limit=0',
+      '?limit=201',
+    ]) {
+      const res = await get(query);
+      expect(res.statusCode, query).toBe(400);
+      expect(errorOf(res.body).code).toBe('invalid_request');
     }
   });
 });

@@ -1,9 +1,12 @@
 import {
+  DEFAULT_PAGE_SIZE,
   ErrorBody,
   NoBody,
+  ValidateResponse,
   Workflow,
   WorkflowDefinition,
-  WorkflowList,
+  WorkflowListQuery,
+  WorkflowListResponse,
   WorkflowParams,
 } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
@@ -20,8 +23,28 @@ export function workflowRoutes(controller: WorkflowController): RouteRegistrar {
   return (app) => {
     app.get(
       '/workflows',
-      { schema: { tags: ['workflows'], response: { 200: WorkflowList, ...always } } },
-      async (_req, reply) => sendResult(reply, await controller.list()),
+      {
+        schema: {
+          tags: ['workflows'],
+          description:
+            'Without limit or cursor, every workflow newest first (v1). With either, ' +
+            '{ workflows, next_cursor } keyset paged in the same order.',
+          querystring: WorkflowListQuery,
+          response: { 200: WorkflowListResponse, 400: ErrorBody, ...always },
+        },
+      },
+      async (req, reply) => {
+        const { limit, cursor } = req.query;
+        if (limit === undefined && cursor === undefined)
+          return sendResult(reply, await controller.list());
+        return sendResult(
+          reply,
+          await controller.listPage({
+            limit: limit ?? DEFAULT_PAGE_SIZE,
+            ...(cursor === undefined ? {} : { cursor }),
+          }),
+        );
+      },
     );
     app.get(
       '/workflows/:workflowId',
@@ -70,6 +93,35 @@ export function workflowRoutes(controller: WorkflowController): RouteRegistrar {
       },
       async (req, reply) =>
         sendResult(reply, await controller.publish(req.params.workflowId, req.log)),
+    );
+  };
+}
+
+/**
+ * `POST /workflows/validate` (REQ-222): publish's checks on a definition sent in the body, with no
+ * write. Production profile only, so the graded route set and OpenAPI stay v1's (D-316).
+ */
+export function workflowValidateRoutes(controller: WorkflowController): RouteRegistrar {
+  return (app) => {
+    app.post(
+      '/workflows/validate',
+      {
+        schema: {
+          tags: ['workflows'],
+          description:
+            "Runs the publish validator on the definition in the body and stores nothing. 200 with `valid`, publish's error details and its warnings; a body that is not a definition is a 400, as on create.",
+          body: WorkflowDefinition,
+          response: {
+            200: ValidateResponse,
+            ...always,
+            400: ErrorBody,
+            403: ErrorBody,
+            413: ErrorBody,
+            415: ErrorBody,
+          },
+        },
+      },
+      async (req, reply) => sendResult(reply, controller.validate(req.body)),
     );
   };
 }

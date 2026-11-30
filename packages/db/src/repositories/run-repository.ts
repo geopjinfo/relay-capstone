@@ -35,6 +35,8 @@ export interface RunState {
   readonly createdAt: Date;
   readonly startedAt: Date | null;
   readonly finishedAt: Date | null;
+  /** The person who started a manual run (REQ-214); absent or null otherwise. */
+  readonly triggeredByUserId?: string | null;
 }
 
 export interface NewRun {
@@ -46,6 +48,8 @@ export interface NewRun {
   readonly input: Readonly<Record<string, unknown>>;
   readonly traceId: string;
   readonly traceParent: string | null;
+  /** A signed-in person's manual trigger (REQ-214). */
+  readonly triggeredByUserId?: string | null;
 }
 
 export type CreateRunOutcome =
@@ -79,10 +83,12 @@ export interface RunPageKey {
   readonly id: string;
 }
 
-/** A run list row: no snapshot and no input, so nothing to redact (REQ-044). */
+/** A run list row: no input and only the snapshot's name, so nothing to redact (REQ-044). */
 export interface RunSummary {
   readonly id: string;
   readonly workflowId: string;
+  /** The name in the run's snapshot: what the workflow was called when the run started. */
+  readonly workflowName: string;
   readonly status: RunStatus;
   readonly triggerType: TriggerType;
   readonly error: RunError | null;
@@ -91,7 +97,20 @@ export interface RunSummary {
   readonly finishedAt: Date | null;
 }
 
-export interface RunPageQuery {
+/** Run list filters (REQ-225); each one set narrows the page, and they combine with AND. */
+export interface RunListFilter {
+  readonly statuses?: readonly RunStatus[];
+  readonly triggerType?: TriggerType;
+  readonly errorCode?: string;
+  /** Inclusive; RFC 3339 UTC text, kept as text so sub-millisecond bounds aren't cut (D-170). */
+  readonly createdFrom?: string;
+  /** Exclusive; same format. */
+  readonly createdTo?: string;
+  /** Letters, digits, `_` and `-` only; matched literally, never as a LIKE pattern. */
+  readonly idPrefix?: string;
+}
+
+export interface RunPageQuery extends RunListFilter {
   readonly workflowId?: string;
   /** 1 to RUN_PAGE_MAX. */
   readonly limit: number;
@@ -184,6 +203,7 @@ const COLUMNS = [
   'created_at',
   'started_at',
   'finished_at',
+  'triggered_by_user_id',
 ] as const;
 
 function bad(runId: string, column: string, cause?: unknown): RepositoryError {
@@ -224,7 +244,28 @@ export function toRunState(row: Pick<Selectable<RunsTable>, (typeof COLUMNS)[num
     createdAt: row.created_at,
     startedAt: row.started_at,
     finishedAt: row.finished_at,
+    triggeredByUserId: row.triggered_by_user_id,
   };
+}
+
+const ID_PREFIX = /^[A-Za-z0-9_-]{1,64}$/;
+// The contract's BoundTime: microseconds at most and no year 0, so the cast can't fail.
+const BOUND_TIME = /^(?!0000)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/;
+
+function checkRunFilter(f: RunListFilter): void {
+  if (f.statuses?.length === 0)
+    throw new DomainError('invalid_argument', 'statuses must not be empty');
+  if (f.idPrefix !== undefined && !ID_PREFIX.test(f.idPrefix))
+    throw new DomainError('invalid_argument', 'idPrefix must be 1 to 64 of A-Z a-z 0-9 _ -');
+  for (const t of [f.createdFrom, f.createdTo])
+    if (t !== undefined && (!BOUND_TIME.test(t) || Number.isNaN(Date.parse(t))))
+      throw new DomainError('invalid_argument', 'created bound is not an RFC 3339 UTC time');
+}
+
+/** The snapshot's name; a snapshot without one is a bug in a writer, so the row throws. */
+function snapshotName(id: string, name: string | null): string {
+  if (name === null) throw bad(id, 'definition_snapshot');
+  return name;
 }
 
 /** A key the next call would refuse would strand the client on this page, so fail here. */
@@ -264,6 +305,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
           'trace_id',
           'trace_parent',
           'workspace_id',
+          'triggered_by_user_id',
         ])
         .expression((eb) =>
           eb
@@ -279,6 +321,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
               sql<string>`${run.traceId}`.as('trace_id'),
               sql<string | null>`${run.traceParent}`.as('trace_parent'),
               'workspace_id',
+              sql<string | null>`${run.triggeredByUserId ?? null}`.as('triggered_by_user_id'),
             ])
             .where('id', '=', run.workflowId)
             .where(workflowInWorkspace)
@@ -385,6 +428,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
       const { limit, after, workflowId } = query;
       if (!Number.isInteger(limit) || limit < 1 || limit > RUN_PAGE_MAX)
         throw new DomainError('invalid_argument', `limit must be 1 to ${String(RUN_PAGE_MAX)}`);
+      checkRunFilter(query);
       if (after !== undefined && toRunPageKey(after.createdAt, after.id) === null)
         throw new DomainError('invalid_argument', 'malformed run page key');
       let q = db
@@ -398,6 +442,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
           'created_at',
           'started_at',
           'finished_at',
+          sql<string | null>`definition_snapshot->>'name'`.as('workflow_name'),
           sql<string>`to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as(
             'created_key',
           ),
@@ -408,6 +453,19 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
         // One extra row says whether another page exists, so the last page's next is null.
         .limit(limit + 1);
       if (workflowId !== undefined) q = q.where('workflow_id', '=', workflowId);
+      // Each filter is written so its index from 0010_run_list_filters.sql can serve it.
+      const { statuses, triggerType, errorCode, createdFrom, createdTo, idPrefix } = query;
+      if (statuses !== undefined) q = q.where('status', 'in', statuses);
+      if (triggerType !== undefined) q = q.where('trigger_type', '=', triggerType);
+      if (errorCode !== undefined)
+        q = q.where('error', 'is not', null).where(sql<string>`error->>'code'`, '=', errorCode);
+      if (createdFrom !== undefined)
+        q = q.where('created_at', '>=', sql<Date>`${createdFrom}::timestamptz`);
+      if (createdTo !== undefined)
+        q = q.where('created_at', '<', sql<Date>`${createdTo}::timestamptz`);
+      // `_` is a LIKE wildcard and the only one ID_PREFIX lets through.
+      if (idPrefix !== undefined)
+        q = q.where(sql<string>`id COLLATE "C"`, 'like', `${idPrefix.replaceAll('_', '\\_')}%`);
       if (after !== undefined)
         q = q.where(
           sql<boolean>`(created_at, id) < (${after.createdAt}::timestamptz, ${after.id})`,
@@ -419,6 +477,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
         runs: page.map((row) => ({
           id: row.id,
           workflowId: row.workflow_id,
+          workflowName: snapshotName(row.id, row.workflow_name),
           status: row.status,
           triggerType: row.trigger_type,
           error: parseRunError(row.id, row.error),

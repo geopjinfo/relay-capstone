@@ -1,4 +1,13 @@
-import { ErrorBody, Run, RunList, RunListQuery, RunParams } from '@relay/contract';
+import {
+  ErrorBody,
+  RunList,
+  RunListQuery,
+  RunParams,
+  RunQuery,
+  RunResponse,
+  Step,
+  StepParams,
+} from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { RunController } from '../controllers/run-controller.js';
 import { sendResult } from './send-result.js';
@@ -16,19 +25,27 @@ export function runRoutes(controller: RunController): RouteRegistrar {
           tags: ['runs'],
           description:
             'Runs, newest first, keyset paged on (created_at, id). Follow next_cursor until it ' +
-            'is null; a cursor this api did not issue is a 400. Rows carry no input or snapshot.',
+            'is null; a cursor this api did not issue is a 400. Rows carry no input or snapshot. ' +
+            'Filters combine with AND; keep them the same while following a cursor.',
           querystring: RunListQuery,
           response: { 200: RunList, 400: ErrorBody, ...always },
         },
       },
       async (req, reply) => {
-        const { workflowId, limit, cursor } = req.query;
+        const { workflowId, limit, cursor, status, trigger, errorCode, idPrefix } = req.query;
+        const { createdFrom, createdTo } = req.query;
         return sendResult(
           reply,
           await controller.list({
             limit,
             ...(workflowId === undefined ? {} : { workflowId }),
             ...(cursor === undefined ? {} : { cursor }),
+            ...(status === undefined ? {} : { statuses: status }),
+            ...(trigger === undefined ? {} : { triggerType: trigger }),
+            ...(errorCode === undefined ? {} : { errorCode }),
+            ...(createdFrom === undefined ? {} : { createdFrom }),
+            ...(createdTo === undefined ? {} : { createdTo }),
+            ...(idPrefix === undefined ? {} : { idPrefix }),
           }),
         );
       },
@@ -38,11 +55,29 @@ export function runRoutes(controller: RunController): RouteRegistrar {
       {
         schema: {
           tags: ['runs'],
+          description:
+            'The run and its trace. steps=summary leaves out each step input, output and ' +
+            'attempts; read one step in full from /runs/{runId}/steps/{stepSeq}.',
           params: RunParams,
-          response: { 200: Run, 400: ErrorBody, 404: ErrorBody, ...always },
+          querystring: RunQuery,
+          response: { 200: RunResponse, 400: ErrorBody, 404: ErrorBody, ...always },
         },
       },
-      async (req, reply) => sendResult(reply, await controller.get(req.params.runId)),
+      async (req, reply) =>
+        sendResult(reply, await controller.get(req.params.runId, req.query.steps === 'summary')),
+    );
+    // One step with its I/O, for a detail page that loaded the summary (REQ-227).
+    app.get(
+      '/runs/:runId/steps/:stepSeq',
+      {
+        schema: {
+          tags: ['runs'],
+          params: StepParams,
+          response: { 200: Step, 400: ErrorBody, 404: ErrorBody, ...always },
+        },
+      },
+      async (req, reply) =>
+        sendResult(reply, await controller.getStep(req.params.runId, req.params.stepSeq)),
     );
   };
 }

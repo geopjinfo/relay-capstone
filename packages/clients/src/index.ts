@@ -14,3 +14,10 @@ export {
   HttpSideEffectClient,
   type HttpSideEffectClientConfig,
 } from './http/side-effect-client.js';
+export {
+  allowKey,
+  createSsrfGuardedAgent,
+  DestinationBlockedError,
+  isBlockedAddress,
+  type SsrfGuardOptions,
+} from './http/ssrf-guard.js';

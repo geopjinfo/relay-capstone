@@ -43,7 +43,11 @@ describe('initial migration', () => {
       '0007_local_login',
       '0008_user_identities',
       '0009_roles',
-      '0010_login_throttle',
+      '0010_run_list_filters',
+      '0011_approval_list_index',
+      '0012_trigger_idempotency',
+      '0013_approver_identity',
+      '0015_login_throttle',
     ]);
   });
 

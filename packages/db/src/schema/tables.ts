@@ -46,6 +46,8 @@ export interface RunsTable {
   started_at: Timestamp | null;
   finished_at: Timestamp | null;
   workspace_id: Defaulted<string>;
+  /** The person who started a manual run (REQ-214); null for webhooks, tokens and keys. */
+  triggered_by_user_id: Defaulted<string | null>;
 }
 
 export interface StepsTable {
@@ -82,7 +84,15 @@ export interface ApprovalsTable {
   decided_at: Timestamp | null;
   created_at: CreatedAt;
   workspace_id: Defaulted<string>;
+  /** How the decision was made (REQ-214); null while pending and on v1 rows. */
+  decided_via: Defaulted<DecidedViaColumn | null>;
+  decided_by_user_id: Defaulted<string | null>;
+  /** The role the person held on the run's workflow when they decided. */
+  decided_role: Defaulted<WorkspaceRoleColumn | null>;
+  comment: Defaulted<string | null>;
 }
+
+export type DecidedViaColumn = 'demo_token' | 'api_key' | 'session';
 
 export interface JobsTable {
   run_id: string;
@@ -197,6 +207,17 @@ export interface WorkflowGrantsTable {
   created_at: CreatedAt;
 }
 
+/** A manual trigger's Idempotency-Key and the run it started (REQ-229). */
+export interface TriggerIdempotencyKeysTable {
+  workspace_id: string;
+  workflow_id: string;
+  idempotency_key: string;
+  request_sha256: Buffer;
+  run_id: string;
+  /** Reset when an expired key is claimed again, so it is updatable, unlike most created_at. */
+  created_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
 /** Login attempts per account, by the SHA-256 of the lowercased email (REQ-216). */
 export interface LoginThrottleTable {
   account_sha256: Buffer;
@@ -224,5 +245,6 @@ export interface Database {
   user_identities: UserIdentitiesTable;
   workspace_memberships: WorkspaceMembershipsTable;
   workflow_grants: WorkflowGrantsTable;
+  trigger_idempotency_keys: TriggerIdempotencyKeysTable;
   login_throttle: LoginThrottleTable;
 }

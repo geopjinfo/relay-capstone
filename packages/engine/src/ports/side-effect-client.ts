@@ -37,7 +37,9 @@ export type UpstreamErrorCode =
   // A 2xx the client can't use: JSON that doesn't parse, or a model reply missing its fields.
   | 'upstream_invalid_response'
   // A request the HTTP library refuses before sending: a bad header name or value, say.
-  | 'invalid_request';
+  | 'invalid_request'
+  // The SSRF guard refused the destination's address before connecting (REQ-268).
+  | 'destination_blocked';
 
 export interface UpstreamErrorDetails extends ErrorOptions {
   /** The HTTP status, for upstream_http. */
