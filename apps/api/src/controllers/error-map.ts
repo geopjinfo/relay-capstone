@@ -37,6 +37,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   feature_disabled: 404,
   compile_failed: 422,
   compile_upstream_failed: 502,
+  secrets_unavailable: 503,
   database_unavailable: 503,
   database_busy: 503,
   draining: 503,
@@ -80,6 +81,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Compile: the model still broke a rule after the last repair; details lists the issues',
   compile_upstream_failed: 'Compile: the model call failed or timed out',
   run_already_terminal: 'Cancel of a succeeded, failed or cancelled run',
+  secrets_unavailable:
+    "The workspace key can't be unwrapped: its KEK is not configured or the key service is down",
   database_unavailable: 'Postgres is down, paused or out of connections',
   database_busy: 'A run row lock wait timed out; retry after Retry-After',
   draining: 'The api is shutting down',

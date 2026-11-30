@@ -101,6 +101,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
   },
   {
+    name: 'RELAY_SECRETS',
+    description:
+      'The secrets store: per-workspace values sealed under a data key wrapped by RELAY_SECRETS_KEK, managed at /secrets (REQ-223)',
+    graded: 'forced_off',
+    // Off until an operator provides a KEK. The worker reads it once it resolves refs (part two).
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+  },
+  {
     name: 'RELAY_TRIGGER_IDEMPOTENCY',
     description:
       'POST /workflows/{id}/trigger honours an Idempotency-Key header: the same key and body within 24 h return the first run (REQ-229)',
@@ -129,6 +138,7 @@ export const FLAG_NAMES = [
   'RELAY_OIDC_LOGIN',
   'RELAY_SSRF_GUARD',
   'RELAY_LIVE_EDIT',
+  'RELAY_SECRETS',
   'RELAY_TRIGGER_IDEMPOTENCY',
   'RELAY_NO_SELF_APPROVAL',
 ] as const;

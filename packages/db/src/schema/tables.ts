@@ -211,6 +211,28 @@ export interface WorkflowGrantsTable {
   created_at: CreatedAt;
 }
 
+/** A workspace's data key, stored only wrapped by the KEK `kek_id` names (REQ-223). */
+export interface WorkspaceKeysTable {
+  workspace_id: string;
+  kek_id: string;
+  wrapped_key: Buffer;
+  created_at: CreatedAt;
+  rewrapped_at: Timestamp | null;
+}
+
+export type SecretStatusColumn = 'active' | 'revoked';
+
+/** One version of a secret, sealed under its workspace's data key (REQ-223). */
+export interface SecretsTable {
+  workspace_id: string;
+  name: string;
+  version: number;
+  ciphertext: Buffer;
+  status: Defaulted<SecretStatusColumn>;
+  created_at: CreatedAt;
+  revoked_at: Timestamp | null;
+}
+
 /** A manual trigger's Idempotency-Key and the run it started (REQ-229). */
 export interface TriggerIdempotencyKeysTable {
   workspace_id: string;
@@ -247,6 +269,8 @@ export interface Database {
   sessions: SessionsTable;
   user_identities: UserIdentitiesTable;
   workspace_memberships: WorkspaceMembershipsTable;
+  workspace_keys: WorkspaceKeysTable;
+  secrets: SecretsTable;
   workflow_grants: WorkflowGrantsTable;
   trigger_idempotency_keys: TriggerIdempotencyKeysTable;
   workflow_versions: WorkflowVersionsTable;
