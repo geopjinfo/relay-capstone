@@ -1,7 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pino } from 'pino';
 import { SessionView } from '@relay/contract';
-import { createUnitOfWork, createUserRepository, DEFAULT_ORG_ID } from '@relay/db';
+import {
+  createUnitOfWork,
+  createUserRepository,
+  DEFAULT_ORG_ID,
+  DEFAULT_WORKSPACE_ID,
+} from '@relay/db';
 import { createArgon2Hasher } from '../../../src/lib/password.js';
 import { flowCookie } from '../../../src/lib/oidc-flow.js';
 import { createUserAdminService } from '../../../src/services/user-admin-service.js';
@@ -60,6 +65,8 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
       displayName: null,
       orgId: DEFAULT_ORG_ID,
       orgRole: 'member',
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      workspaceRole: 'owner',
     });
     if (!res.ok) throw new Error(res.error.message);
     return { id: res.value.userId, email };
@@ -271,6 +278,8 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
       password: 'correct horse battery staple',
       orgId: DEFAULT_ORG_ID,
       orgRole: 'owner',
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      workspaceRole: 'owner',
     });
     if (!local.ok) throw new Error(local.error.message);
     expectRefused(

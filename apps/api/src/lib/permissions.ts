@@ -1,0 +1,155 @@
+import type { ApiKeyScope, GrantRole, WorkspaceRole } from '@relay/contract';
+
+/**
+ * Everything a platform route can do (REQ-213). A route names one action; `can` is the only
+ * place that says who may do it. `workflows:write` on the workspace is creating a workflow (and
+ * compiling one); on a workflow it is changing that workflow.
+ */
+export const ACTIONS = [
+  'flags:read',
+  'workflows:read',
+  'workflows:write',
+  'workflows:publish',
+  'runs:read',
+  'runs:trigger',
+  'runs:cancel',
+  'approvals:read',
+  'approvals:decide',
+  'keys:manage',
+] as const;
+export type Action = (typeof ACTIONS)[number];
+
+/** What an action is done to: a workspace, or one workflow in it (its runs and approvals). */
+export interface Resource {
+  readonly workspaceId: string;
+  readonly workflowId?: string;
+}
+
+/** Who made a platform request; set by the platform hook. */
+export type Actor =
+  | { readonly kind: 'demo_token' }
+  | {
+      readonly kind: 'api_key';
+      readonly keyId: string;
+      readonly workspaceId: string;
+      readonly scopes: readonly ApiKeyScope[];
+    }
+  | {
+      readonly kind: 'session';
+      readonly sessionId: string;
+      readonly userId: string;
+      readonly workspaceId: string;
+      readonly role: WorkspaceRole;
+      /** Workflow id to the role a per-workflow grant gives there. */
+      readonly grants: ReadonlyMap<string, GrantRole>;
+    };
+
+/** Any valid key may do it; only read-only platform metadata. */
+export const ANY_KEY = 'any_key' as const;
+/** No key may do it, whatever its scopes: a key that could mint keys could mint every scope. */
+export const NO_KEY = 'no_key' as const;
+export type KeyScope = ApiKeyScope | typeof ANY_KEY | typeof NO_KEY;
+
+/** The scope a key needs for each action (REQ-212, D-283); unchanged by roles. */
+export const KEY_SCOPE: Readonly<Record<Action, KeyScope>> = {
+  'flags:read': ANY_KEY,
+  'workflows:read': 'workflows:read',
+  'workflows:write': 'workflows:write',
+  'workflows:publish': 'workflows:write',
+  'runs:read': 'runs:read',
+  'runs:trigger': 'runs:write',
+  'runs:cancel': 'runs:write',
+  'approvals:read': 'approvals:read',
+  'approvals:decide': 'approvals:decide',
+  'keys:manage': NO_KEY,
+};
+
+// Each role holds every right of the roles below it, so one rank per role is the whole matrix.
+const RANK: Readonly<Record<WorkspaceRole, number>> = {
+  viewer: 0,
+  approver: 1,
+  editor: 2,
+  admin: 3,
+  owner: 4,
+};
+
+/** The lowest workspace role that may do each action (REQ-213, D-291). */
+export const MIN_ROLE: Readonly<Record<Action, WorkspaceRole>> = {
+  'flags:read': 'viewer',
+  'workflows:read': 'viewer',
+  'runs:read': 'viewer',
+  'approvals:read': 'viewer',
+  'approvals:decide': 'approver',
+  'workflows:write': 'editor',
+  'workflows:publish': 'editor',
+  'runs:trigger': 'editor',
+  'runs:cancel': 'editor',
+  'keys:manage': 'admin',
+};
+
+export function roleAllows(role: WorkspaceRole, action: Action): boolean {
+  return RANK[role] >= RANK[MIN_ROLE[action]];
+}
+
+/** Why `decide` refused, so the 403 can say what is missing without a second rule set. */
+export type Denial =
+  | { readonly reason: 'other_workspace' }
+  | { readonly reason: 'no_key_route' }
+  | { readonly reason: 'missing_scope'; readonly scope: ApiKeyScope }
+  | { readonly reason: 'role'; readonly role: WorkspaceRole };
+
+export type Decision = { readonly allowed: true } | ({ readonly allowed: false } & Denial);
+
+const ALLOWED: Decision = { allowed: true };
+
+/**
+ * The permission check (REQ-213). The demo token keeps its v1 reach. A key is held to its
+ * workspace and its scopes. A session is held to its workspace and its role there; on one
+ * workflow a grant can raise it, never lower it.
+ */
+export function decide(actor: Actor, action: Action, resource: Resource): Decision {
+  if (actor.kind === 'demo_token') return ALLOWED;
+  if (actor.workspaceId !== resource.workspaceId)
+    return { allowed: false, reason: 'other_workspace' };
+  if (actor.kind === 'api_key') {
+    const scope = KEY_SCOPE[action];
+    if (scope === ANY_KEY) return ALLOWED;
+    if (scope === NO_KEY) return { allowed: false, reason: 'no_key_route' };
+    return actor.scopes.includes(scope)
+      ? ALLOWED
+      : { allowed: false, reason: 'missing_scope', scope };
+  }
+  if (roleAllows(actor.role, action)) return ALLOWED;
+  const grant =
+    resource.workflowId === undefined ? undefined : actor.grants.get(resource.workflowId);
+  if (grant !== undefined && roleAllows(grant, action)) return ALLOWED;
+  return { allowed: false, reason: 'role', role: actor.role };
+}
+
+/** `decide`, when only the answer matters. */
+export function can(actor: Actor, action: Action, resource: Resource): boolean {
+  return decide(actor, action, resource).allowed;
+}
+
+/** Whether some grant of the session could allow `action` on its workflow, so it's worth finding. */
+export function grantCouldAllow(actor: Actor, action: Action): boolean {
+  if (actor.kind !== 'session') return false;
+  for (const role of actor.grants.values()) if (roleAllows(role, action)) return true;
+  return false;
+}
+
+/** A member's role and grants, as the hook needs them. */
+export interface MemberAccess {
+  readonly role: WorkspaceRole;
+  readonly grants: ReadonlyMap<string, GrantRole>;
+}
+
+/** What the platform hook reads to check a session (REQ-213); the access service implements it. */
+export interface AccessResolver {
+  /** The workspace this api serves; every session acts in it until per-request resolution. */
+  readonly workspaceId: string;
+  /** The user's role and grants there, read on every request; null for a non-member. */
+  accessOf(userId: string): Promise<MemberAccess | null>;
+  /** The workflow a run or an approval belongs to; null when there is none. */
+  workflowOf(kind: 'run' | 'approval', id: string): Promise<string | null>;
+}

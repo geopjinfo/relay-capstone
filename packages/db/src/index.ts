@@ -24,6 +24,14 @@ export {
   type RepositoryErrorCode,
 } from './errors.js';
 export {
+  type AccessRepository,
+  createAccessRepository,
+  type GrantOutcome,
+  type GrantRole,
+  type WorkspaceAccess,
+  type WorkspaceRole,
+} from './repositories/access-repository.js';
+export {
   type ApiKeyRecord,
   type ApiKeyRepository,
   createApiKeyRepository,

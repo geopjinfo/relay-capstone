@@ -7,6 +7,7 @@ import {
   createSessionRepository,
   createUserRepository,
   DEFAULT_ORG_ID,
+  DEFAULT_WORKSPACE_ID,
   type SessionRepository,
   type UserRepository,
 } from '@relay/db';
@@ -34,6 +35,8 @@ async function newUser(email: string): Promise<string> {
       totpSecret: randomBytes(20),
       orgId: DEFAULT_ORG_ID,
       orgRole: 'member',
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      workspaceRole: 'viewer',
     }),
   ).toBe('created');
   return id;
@@ -114,6 +117,8 @@ describe('users and credentials', () => {
         totpSecret: randomBytes(20),
         orgId: DEFAULT_ORG_ID,
         orgRole: 'member',
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        workspaceRole: 'viewer',
       }),
     ).toBe('email_taken');
   });
@@ -150,6 +155,8 @@ describe('OIDC identities', () => {
         displayName: 'Sso',
         orgId: DEFAULT_ORG_ID,
         orgRole: 'member',
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        workspaceRole: 'viewer',
       }),
     ).toBe('created');
     expect(await users.findLoginCandidate('sso@example.com')).toBeNull();
@@ -174,6 +181,8 @@ describe('OIDC identities', () => {
         displayName: null,
         orgId: DEFAULT_ORG_ID,
         orgRole: 'member',
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        workspaceRole: 'viewer',
       }),
     ).toBe('email_taken');
   });
@@ -296,6 +305,8 @@ describe('as the relay_api role', () => {
         totpSecret: randomBytes(20),
         orgId: DEFAULT_ORG_ID,
         orgRole: 'member',
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        workspaceRole: 'viewer',
       }),
     ).rejects.toMatchObject({ code: '42501' });
   });
