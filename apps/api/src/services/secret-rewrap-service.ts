@@ -1,5 +1,13 @@
-import type { UnitOfWork, WorkspaceKeyRepository } from '@relay/db';
+import type { AuditRepository, UnitOfWork, WorkspaceKeyRepository } from '@relay/db';
 import { SecretIntegrityError, SecretsUnavailableError, type SecretCipher } from '@relay/engine';
+import { CLI_SOURCE } from '../lib/audit-source.js';
+import { recordAudit } from './audit.js';
+
+export interface RewrapRepositories {
+  readonly workspaceKeys: WorkspaceKeyRepository;
+  /** The audit writer for one workspace: each moved key is recorded where it lives (REQ-215). */
+  readonly auditIn: (workspaceId: string) => AuditRepository;
+}
 
 export interface RewrapReport {
   readonly rewrapped: number;
@@ -19,7 +27,7 @@ export interface RewrapReport {
  * up whatever is left, which `remaining` counts. Safe to run again at any time.
  */
 export async function rewrapWorkspaceKeys(deps: {
-  readonly uow: UnitOfWork<{ readonly workspaceKeys: WorkspaceKeyRepository }>;
+  readonly uow: UnitOfWork<RewrapRepositories>;
   readonly cipher: SecretCipher;
   readonly batch?: number;
 }): Promise<RewrapReport> {
@@ -29,7 +37,7 @@ export async function rewrapWorkspaceKeys(deps: {
   let rewrapped = 0;
   const failed: string[] = [];
   for (;;) {
-    const res = await deps.uow.transaction(async ({ workspaceKeys }) => {
+    const res = await deps.uow.transaction(async ({ workspaceKeys, auditIn }) => {
       const stale = await workspaceKeys.lockStale(cipher.currentKekId, after, batch);
       let done = 0;
       const unopened: string[] = [];
@@ -44,8 +52,19 @@ export async function rewrapWorkspaceKeys(deps: {
           continue;
         }
         try {
-          if (await workspaceKeys.rewrap(key, await cipher.rewrap(key.workspaceId, dataKey)))
+          if (await workspaceKeys.rewrap(key, await cipher.rewrap(key.workspaceId, dataKey))) {
             done += 1;
+            await recordAudit(auditIn(key.workspaceId), CLI_SOURCE, {
+              area: 'secrets',
+              action: 'key_rewrapped',
+              targetType: 'workspace',
+              targetId: key.workspaceId,
+              summary: {
+                before: { kek_id: key.kekId },
+                after: { kek_id: cipher.currentKekId },
+              },
+            });
+          }
         } finally {
           dataKey.fill(0);
         }

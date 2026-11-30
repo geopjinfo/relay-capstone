@@ -21,6 +21,7 @@ import type { Logger } from '../../src/observability/logger.js';
 import { createApiMetrics, type ApiMetrics } from '../../src/observability/metrics.js';
 import { readApiVersion } from '../../src/version.js';
 import type { CompileFn } from '../../src/services/compile-service.js';
+import type { ScheduleService } from '../../src/services/schedule-service.js';
 import { wireApi } from '../../src/wiring.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 
@@ -42,6 +43,8 @@ export interface ApiHarness {
   readonly metrics: ApiMetrics;
   /** Publishes the pack's four seeds, as the migrate step does (D-026). */
   seed(): Promise<void>;
+  /** The scheduler main.ts would start, with RELAY_SCHEDULES on (REQ-233); tests fire it by hand. */
+  readonly scheduler?: Pick<ScheduleService, 'fireNext' | 'reconcile'>;
   close(): Promise<void>;
 }
 
@@ -79,29 +82,31 @@ export async function startApi(
   // As main.ts: the extension catalog only with RELAY_EXT_CATALOG (REQ-207).
   const extOn = flagOn(config.flags, 'RELAY_EXT_CATALOG');
   const catalogs = loadCatalogs(catalogJson, { extension: extOn });
+  const wired = wireApi({
+    db,
+    catalog: catalogs.pack,
+    extension: catalogs.extension,
+    catalogFiles: catalogFilesFor(catalogJson, extOn),
+    logger: opts.logger ?? pino({ level: 'silent' }),
+    state: { draining: false },
+    metrics,
+    flags: { profile: config.profile, flags: [...config.flags] },
+    sessionLifetimes: {
+      idleSeconds: config.auth.sessionIdleSeconds,
+      absoluteSeconds: config.auth.sessionAbsoluteSeconds,
+    },
+    loginThrottle: config.auth.loginThrottle,
+    rateLimits: config.rateLimits,
+    ...(opts.compile === undefined ? {} : { compile: opts.compile }),
+    ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
+    ...(config.secrets === null
+      ? {}
+      : {
+          secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+        }),
+  });
   const app = buildApi(config, {
-    ...wireApi({
-      db,
-      catalog: catalogs.pack,
-      extension: catalogs.extension,
-      catalogFiles: catalogFilesFor(catalogJson, extOn),
-      logger: opts.logger ?? pino({ level: 'silent' }),
-      state: { draining: false },
-      metrics,
-      flags: { profile: config.profile, flags: [...config.flags] },
-      sessionLifetimes: {
-        idleSeconds: config.auth.sessionIdleSeconds,
-        absoluteSeconds: config.auth.sessionAbsoluteSeconds,
-      },
-      loginThrottle: config.auth.loginThrottle,
-      ...(opts.compile === undefined ? {} : { compile: opts.compile }),
-      ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
-      ...(config.secrets === null
-        ? {}
-        : {
-            secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
-          }),
-    }),
+    ...wired,
     metrics,
     version: readApiVersion(),
   });
@@ -111,6 +116,7 @@ export async function startApi(
     tdb,
     db,
     metrics,
+    ...(wired.scheduler === undefined ? {} : { scheduler: wired.scheduler }),
     seed: async () => {
       await loadSeeds(createUnitOfWork(db, createRepositories), {
         catalog: catalogJson,

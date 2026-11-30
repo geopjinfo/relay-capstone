@@ -46,6 +46,8 @@ export const WORKER_ENV_SCHEMA = z
     WORKER_POLL_MS: int().default(500),
     WORKER_CONCURRENCY: int().default(1),
     WORKER_DRAIN_MS: int().default(30_000),
+    // REQ-215: how often a worker tries to seal finished audit rows; one wins the lock per pass.
+    AUDIT_SEAL_MS: int(1_000, 3_600_000).default(10_000),
     MAX_RECLAIMS: int().default(10),
     ENGINE_MAX_STEPS_CEILING: int(51).default(1_000),
     MOCK_WORLD_URL: url
@@ -184,6 +186,8 @@ export interface WorkerConfig {
     readonly pollMs: number;
     readonly concurrency: number;
     readonly drainMs: number;
+    /** AUDIT_SEAL_MS: the audit sealer's interval (REQ-215). */
+    readonly auditSealMs: number;
   };
   readonly metrics: { readonly host: string; readonly port: number };
   readonly engine: {
@@ -225,6 +229,8 @@ export interface WorkerConfig {
     };
     readonly allowedDomains: readonly string[];
   };
+  /** RELAY_ENFORCE_LIMITS: AI steps get the run's remaining max_ai_tokens (REQ-234). */
+  readonly enforceLimits: boolean;
 }
 
 export class ConfigError extends Error {
@@ -273,6 +279,7 @@ export function loadWorkerConfig(env: Readonly<Record<string, string | undefined
     nodeEnv: e.NODE_ENV,
     profile: profile.profile,
     flags: profile.flags,
+    enforceLimits: flagOn(profile.flags, 'RELAY_ENFORCE_LIMITS'),
     workerId,
     log: { level: e.LOG_LEVEL, workerId },
     database: {
@@ -292,6 +299,7 @@ export function loadWorkerConfig(env: Readonly<Record<string, string | undefined
       pollMs: e.WORKER_POLL_MS,
       concurrency: e.WORKER_CONCURRENCY,
       drainMs: e.WORKER_DRAIN_MS,
+      auditSealMs: e.AUDIT_SEAL_MS,
     },
     metrics: { host: e.METRICS_HOST, port: e.WORKER_METRICS_PORT },
     engine: {

@@ -2,6 +2,8 @@ import type { Kysely } from 'kysely';
 import {
   createAccessRepository,
   createApiKeyRepository,
+  createAuditReadRepository,
+  createAuditRepository,
   createSecretRepository,
   createRepositories,
   DEFAULT_SCOPE,
@@ -9,15 +11,19 @@ import {
   isDatabaseFailure,
   pingDatabase,
   toApprovalPageKey,
+  toAuditPageKey,
   toRunPageKey,
   toWorkflowPageKey,
   type Database,
   createSessionRepository,
   createUserRepository,
   createLoginThrottleRepository,
+  createRateLimitRepository,
   type LoginThrottlePolicy,
 } from '@relay/db';
 import {
+  AUDIT_EXPORT_MAX,
+  AUDIT_VERIFY_MAX,
   flagOn,
   resolveProfile,
   STATS_MAX_WINDOW_DAYS,
@@ -43,6 +49,12 @@ import { createWorkflowController } from './controllers/workflow-controller.js';
 import type { Logger } from './observability/logger.js';
 import type { ApiMetrics } from './observability/metrics.js';
 import { createSecurityEvents } from './observability/security-events.js';
+import {
+  createRateLimiter,
+  DEFAULT_RATE_LIMITS,
+  mapDatabaseFailures,
+  type RateLimitPolicy,
+} from './lib/rate-limiter.js';
 import { approvalRoutes } from './routes/approval-routes.js';
 import { cancelRoutes } from './routes/cancel-routes.js';
 import { compileRoutes } from './routes/compile-routes.js';
@@ -63,6 +75,7 @@ import { apiKeyRoutes } from './routes/api-key-routes.js';
 import { createAuthController } from './controllers/auth-controller.js';
 import { createOidcController } from './controllers/oidc-controller.js';
 import type { OidcProvider } from './lib/oidc-client.js';
+import { createInFlight } from './services/auth-audit.js';
 import { createOidcLoginService } from './services/oidc-login-service.js';
 import { createArgon2Hasher, type PasswordHasher } from './lib/password.js';
 import { authRoutes } from './routes/auth-routes.js';
@@ -84,6 +97,12 @@ import { createTriggerService } from './services/trigger-service.js';
 import { createWorkflowService } from './services/workflow-service.js';
 import { createVersionController } from './controllers/version-controller.js';
 import { versionRoutes } from './routes/version-routes.js';
+import { createScheduleController } from './controllers/schedule-controller.js';
+import { scheduleRoutes } from './routes/schedule-routes.js';
+import { createScheduleService, type ScheduleService } from './services/schedule-service.js';
+import { auditRoutes } from './routes/audit-routes.js';
+import { createAuditController } from './controllers/audit-controller.js';
+import { createAuditReadService } from './services/audit-read-service.js';
 
 // exactOptionalPropertyTypes: pass the key only when there's a value.
 function metricsDep(metrics: Pick<ApiMetrics, 'runCancelled'> | undefined): {
@@ -103,7 +122,10 @@ export interface Wiring {
   readonly logger: Logger;
   readonly state: DrainState;
   /** Counts the runs reject and cancel end, and auth failures; absent in tests that don't read them. */
-  readonly metrics?: Pick<ApiMetrics, 'runCancelled' | 'securityEvent'>;
+  readonly metrics?: Pick<
+    ApiMetrics,
+    'runCancelled' | 'securityEvent' | 'rateLimited' | 'scheduleFire'
+  >;
   /** The NL compiler, bound to its model; main.ts passes it only when NL_COMPILER_ENABLED is on. */
   readonly compile?: CompileFn;
   /** What `GET /ops/flags` reports; main.ts passes the config's, tests get the graded defaults. */
@@ -114,6 +136,8 @@ export interface Wiring {
   readonly sessionLifetimes?: SessionLifetimes;
   /** Local login's per-account lockout and rate limit (REQ-216); the config's defaults when absent. */
   readonly loginThrottle?: LoginThrottlePolicy;
+  /** Request limits (REQ-260), used only with RELAY_RATE_LIMITS on; the defaults when absent. */
+  readonly rateLimits?: RateLimitPolicy | null;
   /** argon2id by default; tests may pass a cheaper one. */
   readonly passwords?: PasswordHasher;
   /** The OIDC provider; main.ts passes it only when RELAY_OIDC_LOGIN is on (REQ-211). */
@@ -134,7 +158,13 @@ function gradedDefaults(): FlagsResponse {
  * Services, controllers and routes over one data source. main.ts and the in-process test
  * harness (D-018) both build the api through this, so tests run the production wiring.
  */
-export function wireApi(w: Wiring): ApiDeps {
+/** What main.ts gets: the app's dependencies, plus the scheduler it starts after listen. */
+export type WiredApi = ApiDeps & {
+  /** Present with RELAY_SCHEDULES on (REQ-233). */
+  readonly scheduler?: Pick<ScheduleService, 'fireNext' | 'reconcile'>;
+};
+
+export function wireApi(w: Wiring): WiredApi {
   // One workspace until a request can name its own (D1, D-282, D-291). Every api transaction also
   // sets relay.workspace_id, which the RLS policies hold the api's database role to (REQ-219,
   // D-287); the repositories filter by the same scope.
@@ -166,11 +196,22 @@ export function wireApi(w: Wiring): ApiDeps {
     liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
     workflowUsage: usageOn,
     extension: w.extension ?? null,
+    schedules: flagOn(flags.flags, 'RELAY_SCHEDULES'),
+    enforceLimits: flagOn(flags.flags, 'RELAY_ENFORCE_LIMITS'),
   });
   // Production only, so the graded hook and logs stay exactly v1's (REQ-216).
   const securityEvents =
     flags.profile === 'production' ? createSecurityEvents(w.metrics) : undefined;
   const eventsDep = securityEvents === undefined ? {} : { events: securityEvents };
+  // Production only, like the events: graded hooks and keys are unlimited, as in v1 (REQ-260).
+  const rateLimiter = flagOn(flags.flags, 'RELAY_RATE_LIMITS')
+    ? createRateLimiter({
+        repo: mapDatabaseFailures(createRateLimitRepository(w.db)),
+        policy: w.rateLimits ?? DEFAULT_RATE_LIMITS,
+        ...(w.metrics === undefined ? {} : { onLimited: (scope) => w.metrics?.rateLimited(scope) }),
+        log: w.logger,
+      })
+    : undefined;
   // With the store on, a trigger also pins secret versions (REQ-223), through the scoped secrets
   // repository in the same transaction as the run insert.
   const triggerUow = secretsOn
@@ -183,20 +224,31 @@ export function wireApi(w: Wiring): ApiDeps {
         hooks,
       )
     : uow;
-  const triggers = createTriggerController(
-    createTriggerService({
-      uow: triggerUow,
-      secrets: secretsOn,
-      ...(usageOn ? { inputCheck: createInputChecker() } : {}),
-      extNodes: (w.extension ?? null) !== null,
-      ...(w.secretCipher === undefined
-        ? {}
-        : { cipher: w.secretCipher, workspaceId: DEFAULT_SCOPE.workspaceId }),
-    }),
-    {
-      idempotencyKeys,
-    },
-  );
+  const triggerService = createTriggerService({
+    uow: triggerUow,
+    secrets: secretsOn,
+    ...(w.secretCipher === undefined
+      ? {}
+      : { cipher: w.secretCipher, workspaceId: DEFAULT_SCOPE.workspaceId }),
+    ...(usageOn ? { inputCheck: createInputChecker() } : {}),
+    extNodes: (w.extension ?? null) !== null,
+    ...(rateLimiter === undefined
+      ? {}
+      : { admitWebhook: (id: string) => rateLimiter.check('hook_workflow', id) }),
+  });
+  const triggers = createTriggerController(triggerService, { idempotencyKeys });
+  // Schedules (REQ-233): production only, behind RELAY_SCHEDULES. Fires go through the same
+  // trigger path, in a transaction that also holds the schedule row.
+  const schedulesOn = flagOn(flags.flags, 'RELAY_SCHEDULES');
+  const schedules = schedulesOn
+    ? createScheduleService({
+        uow: triggerUow,
+        triggers: triggerService,
+        ...(w.metrics === undefined
+          ? {}
+          : { onFire: (outcome: string) => w.metrics?.scheduleFire(outcome) }),
+      })
+    : undefined;
   const ops = createOpsController(readiness, flags);
   const apiKeyEnv = w.apiKeyEnv ?? 'test';
   // Key management exists only with keys on, so the graded route set stays the v1 one.
@@ -207,7 +259,10 @@ export function wireApi(w: Wiring): ApiDeps {
             createApiKeyService({
               uow: createUnitOfWork(
                 w.db,
-                (ex) => ({ apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE) }),
+                (ex) => ({
+                  apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE),
+                  audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                }),
                 hooks,
               ),
               env: apiKeyEnv,
@@ -228,7 +283,10 @@ export function wireApi(w: Wiring): ApiDeps {
               createSecretService({
                 uow: createUnitOfWork(
                   w.db,
-                  (ex) => ({ secrets: createSecretRepository(ex, DEFAULT_SCOPE) }),
+                  (ex) => ({
+                    secrets: createSecretRepository(ex, DEFAULT_SCOPE),
+                    audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                  }),
                   hooks,
                 ),
                 cipher: w.secretCipher,
@@ -302,9 +360,13 @@ export function wireApi(w: Wiring): ApiDeps {
       users: createUserRepository(ex),
       sessions: createSessionRepository(ex),
       throttle: createLoginThrottleRepository(ex),
+      audit: createAuditRepository(ex),
     }),
     hooks,
   );
+  // Refusal rows land after their answer (D-303); app.close waits for them before main closes
+  // the pool.
+  const refusals = createInFlight();
   const loginRoutes =
     localOn || oidcOn
       ? [
@@ -315,17 +377,26 @@ export function wireApi(w: Wiring): ApiDeps {
                 hasher: w.passwords ?? createArgon2Hasher(),
                 lifetimes,
                 throttlePolicy: w.loginThrottle ?? DEFAULT_LOGIN_THROTTLE,
+                log: w.logger,
+                inFlight: refusals,
               }),
               { local: localOn, oidc: oidcOn },
               eventsDep,
             ),
             {
               ...eventsDep,
+              onClose: () => refusals.drain(),
               local: localOn,
               oidc:
                 oidcOn && w.oidc !== undefined
                   ? createOidcController(
-                      createOidcLoginService({ provider: w.oidc, uow: loginUow, lifetimes }),
+                      createOidcLoginService({
+                        provider: w.oidc,
+                        uow: loginUow,
+                        lifetimes,
+                        log: w.logger,
+                        inFlight: refusals,
+                      }),
                     )
                   : null,
             },
@@ -348,17 +419,42 @@ export function wireApi(w: Wiring): ApiDeps {
           catalogRoutes(createCatalogController(w.catalogFiles)),
           workflowDiscoveryRoutes(workflowController),
           versionRoutes(createVersionController(workflows)),
+          auditRoutes(
+            createAuditController(
+              createAuditReadService({
+                uow: createUnitOfWork(
+                  w.db,
+                  (ex) => ({
+                    auditRead: createAuditReadRepository(ex, DEFAULT_SCOPE),
+                    audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                  }),
+                  hooks,
+                ),
+                workspaceId: DEFAULT_SCOPE.workspaceId,
+                pageKey: toAuditPageKey,
+                exportMax: AUDIT_EXPORT_MAX,
+                verifyMax: AUDIT_VERIFY_MAX,
+              }),
+            ),
+          ),
+          ...(schedules === undefined ? [] : [scheduleRoutes(createScheduleController(schedules))]),
         ]
       : [];
   return {
     logger: w.logger,
+    ...(schedules === undefined ? {} : { scheduler: schedules }),
     apiKeys,
     sessions,
     access,
     ...(securityEvents === undefined ? {} : { securityEvents }),
+    ...(rateLimiter === undefined ? {} : { rateLimiter }),
     publicRoutes: [
       opsRoutes(ops),
-      webhookRoutes(triggers, { signing: secretsOn, inputCheck: usageOn }),
+      webhookRoutes(triggers, {
+        signing: secretsOn,
+        inputCheck: usageOn,
+        limiter: rateLimiter ?? null,
+      }),
       ...loginRoutes,
     ],
     platformRoutes: [

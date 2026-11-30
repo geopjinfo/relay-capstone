@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 import {
   createDb,
   createPool,
+  createAuditRepository,
   createUnitOfWork,
   createUserRepository,
   DEFAULT_ORG_ID,
@@ -68,7 +69,11 @@ async function run(): Promise<number> {
   const db = createDb(pool);
   try {
     const service = createUserAdminService({
-      uow: createUnitOfWork(db, (ex) => ({ users: createUserRepository(ex) })),
+      // The user joins the default workspace, so that is where their creation is recorded.
+      uow: createUnitOfWork(db, (ex) => ({
+        users: createUserRepository(ex),
+        audit: createAuditRepository(ex, { workspaceId: DEFAULT_WORKSPACE_ID }),
+      })),
       hasher: createArgon2Hasher(),
     });
     const user = {

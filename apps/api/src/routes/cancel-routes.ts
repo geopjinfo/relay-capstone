@@ -1,6 +1,7 @@
 import { CancelResponse, ErrorBody, NoBody, RunParams } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { CancelController } from '../controllers/cancel-controller.js';
+import { auditSourceFor } from './audit-source.js';
 import { sendResult } from './send-result.js';
 
 /** `POST /runs/{id}/cancel` (AC §5, SAD 9h). A platform route, behind the Bearer check. */
@@ -27,7 +28,8 @@ export function cancelRoutes(controller: CancelController): RouteRegistrar {
           },
         },
       },
-      async (req, reply) => sendResult(reply, await controller.cancel(req.params.runId, req.log)),
+      async (req, reply) =>
+        sendResult(reply, await controller.cancel(req.params.runId, req.log, auditSourceFor(req))),
     );
   };
 }
