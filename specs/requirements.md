@@ -1039,6 +1039,16 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - `Button` renders a real `<button>`, type `button` unless set, and passes its ref; `buttonClass(variant)` styles a link the same way. Variants: primary (solid ink), secondary (outline), ghost, destructive and link. Each variant's text is at least 4.5:1 on its background and its hover background in both themes; secondary's outline is at least 3:1 on the page.
 - The REQ-084 checks still hold: 24 by 24 px targets, the 3 px focus ring with nothing turning it off, the pressed step style and nothing sticky or fixed.
 
+### REQ-241 App shell (v2 Must, G4a)
+- Once signed in or holding a token, every console page sits in one frame: a skip link, a top bar, the main navigation (`<nav aria-label="Main">`) and one `<main>`.
+- The skip link is the first thing Tab reaches. Activating it moves focus to `<main>` and leaves the route unchanged.
+- The navigation links Workflows, Runs and Approvals, in that order. The section of the current route, detail pages included, carries `aria-current="page"`. A page outside every section marks none.
+- The top bar shows who is signed in, by display name or email, with "Sign out <name>". A token tab shows "API token" with "Forget token". Both buttons are always in view, never behind a menu.
+- For a signed-in session, the top bar shows the api's profile from `GET /ops/flags` as the environment badge, read by screen readers as "Environment: <profile>". The flags call is made once and never retried. If it fails, the badge is left out, with no banner. A token tab never calls it, so its calls are v1's.
+- Each page's title is its only `<h1>`, and the browser tab reads "<page> · Relay", for example "Run run_1 · Relay" or "Page not found · Relay".
+- The page region is at most 80 rem wide. At 375 px the document never scrolls sideways; wide tables scroll inside it.
+- Nothing in the console is sticky or fixed, so no bar can cover the focused control (WCAG 2.4.11, D-390). The shell has no axe violations, signed in or with a token. In a real browser it shows no CSP violation in the light or the dark theme, and the skip link is on screen when focused.
+
 ## v2 G5 scale and operations
 
 ### REQ-260 Postgres rate limiter (v2 Must, G5)

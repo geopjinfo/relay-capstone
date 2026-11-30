@@ -17,7 +17,7 @@ function AiCall(props: { attempt: AiCallAttempt; stepSeq: number }): JSX.Element
   const id = `ai-call-${String(props.stepSeq)}-${String(attempt.call)}`;
   return (
     <section aria-labelledby={id}>
-      <h5 id={id}>{title}</h5>
+      <h4 id={id}>{title}</h4>
       <dl>
         <dt>Model</dt>
         <dd>
@@ -65,7 +65,7 @@ export function AiAttempts(props: {
 }): JSX.Element {
   return (
     <section aria-label="Model calls">
-      <h4>Model calls</h4>
+      <h3>Model calls</h3>
       {props.attempts.map((a, i) => (
         <AiCall key={i} attempt={a} stepSeq={props.stepSeq} />
       ))}

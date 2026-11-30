@@ -9,4 +9,5 @@ export const queryKeys = {
   run: (runId: string) => ['runs', 'detail', runId] as const,
   approvals: () => ['approvals'] as const,
   pendingApprovals: () => ['approvals', 'pending'] as const,
+  flags: () => ['ops', 'flags'] as const,
 };

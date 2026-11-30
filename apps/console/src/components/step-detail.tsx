@@ -61,9 +61,9 @@ export function StepDetail(props: { step: Step; definition: RedactedDefinition }
   const ai = step.attempts.filter((a): a is AiCallAttempt => a.kind === 'ai_call');
   return (
     <section aria-labelledby="step-title">
-      <h3 id="step-title">
+      <h2 id="step-title">
         Step {step.step_seq}: {step.node_id} ({step.type})
-      </h3>
+      </h2>
       <dl>
         <dt>Status</dt>
         <dd>{step.status}</dd>
@@ -125,16 +125,16 @@ export function StepDetail(props: { step: Step; definition: RedactedDefinition }
       {step.type === 'condition' && <ConditionOutcome step={step} definition={props.definition} />}
       {http.length > 0 && <HttpAttempts attempts={http} />}
       {ai.length > 0 && <AiAttempts attempts={ai} stepSeq={step.step_seq} />}
-      <h4>Resolved input</h4>
+      <h3>Resolved input</h3>
       <JsonView value={step.input} label={`Input of step ${String(step.step_seq)}`} />
-      <h4>Output</h4>
+      <h3>Output</h3>
       <JsonView
         value={step.output ?? undefined}
         label={`Output of step ${String(step.step_seq)}`}
       />
       {step.error !== null && (
         <>
-          <h4>Error</h4>
+          <h3>Error</h3>
           <JsonView value={step.error} label={`Error of step ${String(step.step_seq)}`} />
         </>
       )}
