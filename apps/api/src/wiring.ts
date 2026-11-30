@@ -93,6 +93,8 @@ import { createVersionController } from './controllers/version-controller.js';
 import { versionRoutes } from './routes/version-routes.js';
 import { createScheduleController } from './controllers/schedule-controller.js';
 import { scheduleRoutes } from './routes/schedule-routes.js';
+import { createRerunController } from './controllers/rerun-controller.js';
+import { rerunRoutes } from './routes/rerun-routes.js';
 import { createScheduleService, type ScheduleService } from './services/schedule-service.js';
 import { auditRoutes } from './routes/audit-routes.js';
 import { createAuditController } from './controllers/audit-controller.js';
@@ -405,6 +407,7 @@ export function wireApi(w: Wiring): WiredApi {
           workflowValidateRoutes(workflowController),
           catalogRoutes(createCatalogController(w.catalogFiles)),
           versionRoutes(createVersionController(workflows)),
+          rerunRoutes(createRerunController(triggerService)),
           auditRoutes(
             createAuditController(
               createAuditReadService({

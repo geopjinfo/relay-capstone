@@ -35,6 +35,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   idempotency_key_reused: 422,
   approval_already_decided: 409,
   run_already_terminal: 409,
+  run_not_finished: 409,
   feature_disabled: 404,
   rate_limited: 429,
   range_too_large: 422,
@@ -84,6 +85,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   workflow_not_published: 'Trigger of a draft or unknown-to-publish workflow',
   idempotency_key_reused:
     'Trigger: the Idempotency-Key was already used with a different body (production profile)',
+  run_not_finished:
+    'Re-run of a run that is still queued, running or waiting; only a finished run is re-run (production profile)',
   approval_already_decided: 'Approve or reject of an approval that is not pending',
   feature_disabled: 'An add-on route whose flag is off (NL_COMPILER_ENABLED)',
   rate_limited:

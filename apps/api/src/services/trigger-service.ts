@@ -27,6 +27,24 @@ export interface QueuedRun {
   readonly replayed?: boolean;
 }
 
+/** A re-run (REQ-230): the new run, the run it re-runs, and the version it executes. */
+export interface QueuedRerun {
+  readonly runId: string;
+  readonly rerunOf: string;
+  readonly workflowVersion: number;
+}
+
+/** What `POST /runs/{id}/rerun` asks for; the route has already required `confirm: true`. */
+export interface RerunOptions {
+  /** Replaces the original input; omitted, the original input is reused. */
+  readonly input?: Readonly<Record<string, unknown>>;
+  /** `original`: the version the run executed (D-R); `current`: the serving one. */
+  readonly version: 'original' | 'current';
+}
+
+/** Statuses a run never leaves; only these are re-run (REQ-230). */
+const FINISHED = new Set(['succeeded', 'failed', 'cancelled']);
+
 /** How long a trigger Idempotency-Key replays its run; after that the key starts a new one. */
 export const TRIGGER_KEY_WINDOW_SECONDS = 24 * 60 * 60;
 
@@ -64,6 +82,17 @@ export interface TriggerService {
     scheduledFor: Date,
     log: Logger,
   ): Promise<Result<QueuedRun>>;
+  /**
+   * `POST /runs/{id}/rerun` (REQ-230): a finished run again, as a new run with its own id, so
+   * every step key and approval is new and the original never reopens. Same checks as a manual
+   * trigger: the workflow must be published, secrets are pinned at their current versions.
+   */
+  rerun(
+    runId: string,
+    options: RerunOptions,
+    log: Logger,
+    source: AuditSource,
+  ): Promise<Result<QueuedRerun>>;
 }
 
 /** How many active versions of a signing secret verify at once: the new one and the old (REQ-224). */
@@ -104,7 +133,8 @@ function checkWebhook(
 /** Only what a trigger touches, so a unit test can fake it (the full set satisfies it). */
 export interface TriggerRepositories {
   readonly workflows: Pick<WorkflowRepository, 'getTriggerTarget'>;
-  readonly runs: Pick<RunRepository, 'createQueued'>;
+  /** `load` is needed only for a re-run (REQ-230). */
+  readonly runs: Pick<RunRepository, 'createQueued'> & Partial<Pick<RunRepository, 'load'>>;
   readonly jobs: Pick<JobRepository, 'enqueue'>;
   /** Needed only for a manual trigger that carries an Idempotency-Key (REQ-229). */
   readonly triggerKeys?: Pick<TriggerKeyRepository, 'claim'>;
@@ -254,7 +284,13 @@ export function createTriggerService(deps: {
     trace: RunTrace,
     log: Logger,
     /** Who started it, for the audit row; a webhook has none and isn't an audited action. */
-    extra: { readonly source: AuditSource | null; readonly scheduledFor?: Date },
+    extra: {
+      readonly source: AuditSource | null;
+      readonly scheduledFor?: Date;
+      /** A re-run (REQ-230): the run it re-runs, and whether `wf.version` is pinned. */
+      readonly rerunOf?: string;
+      readonly pinVersion?: boolean;
+    },
   ): Promise<Result<QueuedRun>> {
     if (wf.status !== 'published' || wf.version === null) {
       return fail('workflow_not_published', `Workflow ${wf.id} is not published`);
@@ -274,6 +310,8 @@ export function createTriggerService(deps: {
       ...(pins.value === null ? {} : { secretPins: pins.value }),
       triggeredByUserId: extra.source?.actorType === 'user' ? extra.source.actorId : null,
       ...(extra.scheduledFor === undefined ? {} : { scheduledFor: extra.scheduledFor }),
+      ...(extra.rerunOf === undefined ? {} : { rerunOf: extra.rerunOf }),
+      ...(extra.pinVersion === true ? { pinVersion: true } : {}),
     });
     if (created.kind === 'not_published') {
       return fail('workflow_not_published', `Workflow ${wf.id} is not published`);
@@ -288,12 +326,15 @@ export function createTriggerService(deps: {
     if (extra.source !== null) {
       await recordAudit(repos.audit, extra.source, {
         area: 'runs',
-        action: 'triggered',
+        action: extra.rerunOf === undefined ? 'triggered' : 'rerun',
         targetType: 'run',
         targetId: id,
         summary: {
           workflow_id: wf.id,
           trigger_type: triggerType,
+          ...(extra.rerunOf === undefined
+            ? {}
+            : { rerun_of: extra.rerunOf, workflow_version: wf.version }),
           ...(extra.scheduledFor === undefined
             ? {}
             : { scheduled_for: extra.scheduledFor.toISOString() }),
@@ -378,7 +419,62 @@ export function createTriggerService(deps: {
     return attempt(...args);
   };
 
+  /** One re-run attempt in one transaction; `changed` comes back for the caller to retry. */
+  const rerunAttempt = (
+    sourceRunId: string,
+    options: RerunOptions,
+    log: Logger,
+    source: AuditSource,
+  ): Promise<Result<QueuedRerun>> =>
+    deps.uow.transaction(async (repos): Promise<Result<QueuedRerun>> => {
+      if (repos.runs.load === undefined) throw new Error('run loads are not wired');
+      const original = await repos.runs.load(sourceRunId);
+      if (original === null) return fail('not_found', `Run ${sourceRunId} not found`);
+      if (!FINISHED.has(original.status)) {
+        return fail(
+          'run_not_finished',
+          `Run ${sourceRunId} is ${original.status}; only a finished run can be re-run`,
+        );
+      }
+      const serving = await repos.workflows.getTriggerTarget(original.workflowId);
+      if (serving === null) return fail('not_found', `Workflow ${original.workflowId} not found`);
+      let target: TriggerTarget = serving;
+      if (options.version === 'original') {
+        const version = original.workflowVersion ?? null;
+        if (version === null) {
+          return fail(
+            'workflow_changed',
+            `Run ${sourceRunId} predates workflow versions; re-run it with version "current"`,
+          );
+        }
+        // The run's snapshot is that version's definition, frozen when it started (REQ-220).
+        target = { ...serving, version, definition: original.snapshot };
+      }
+      const id = runId();
+      const res = await within(runTrace(original.workflowId), (trace) =>
+        queueIn(repos, target, id, 'manual', options.input ?? original.input, trace, log, {
+          source,
+          rerunOf: original.id,
+          pinVersion: options.version === 'original',
+        }),
+      );
+      if (!res.ok) return res;
+      log.info(
+        { run_id: id, rerun_of: original.id, workflow_version: target.version },
+        'run re-run',
+      );
+      return ok({ runId: id, rerunOf: original.id, workflowVersion: target.version ?? 0 });
+    });
+
   return {
+    async rerun(sourceRunId, options, log, source) {
+      const first = await rerunAttempt(sourceRunId, options, log, source);
+      // As for a trigger (D-094): a publish in between moved the serving version; read again.
+      if (first.ok || first.error.code !== 'workflow_changed' || options.version !== 'current') {
+        return first;
+      }
+      return rerunAttempt(sourceRunId, options, log, source);
+    },
     scheduledIn: (repos, workflowId, scheduledFor, log) =>
       within(runTrace(workflowId), async (trace) => {
         const wf = await repos.workflows.getTriggerTarget(workflowId);

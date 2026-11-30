@@ -56,6 +56,7 @@ export interface RunsTable {
   scheduled_for: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
   /** The person who started a manual run (REQ-214); null for webhooks, tokens and keys. */
   triggered_by_user_id: Defaulted<string | null>;
+  rerun_of: Defaulted<string | null>;
   /** The version the run started from; null for runs from before versions (REQ-220). */
   workflow_version: number | null;
   /** Bumped by the change feed trigger on each status change (REQ-235). */

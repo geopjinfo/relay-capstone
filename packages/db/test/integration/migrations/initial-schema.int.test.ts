@@ -56,6 +56,7 @@ describe('initial migration', () => {
       '0021_rate_limits',
       '0022_run_events',
       '0023_schedules',
+      '0024_run_rerun',
     ]);
   });
 
@@ -117,6 +118,26 @@ describe('initial migration', () => {
       [newRunId(), wf, occurrence],
       'runs_schedule_occurrence_key',
     );
+  });
+
+  it('REQ-230: a re-run names a run of its workspace, never itself, and outlives its purged original', async () => {
+    const wf = await insertWorkflow(db.pool);
+    const original = await insertQueuedRun(db.pool, { workflowId: wf });
+    const again = await insertQueuedRun(db.pool, { workflowId: wf });
+    await rejects(`UPDATE runs SET rerun_of = id WHERE id = $1`, [again], 'runs_rerun_of_not_self');
+    await rejects(
+      `UPDATE runs SET rerun_of = 'run_nowhere' WHERE id = $1`,
+      [again],
+      'runs_rerun_of_fkey',
+    );
+    await db.pool.query(`UPDATE runs SET rerun_of = $2 WHERE id = $1`, [again, original]);
+    await db.pool.query(`DELETE FROM jobs WHERE run_id = $1`, [original]);
+    await db.pool.query(`DELETE FROM runs WHERE id = $1`, [original]);
+    const res = await db.pool.query<{ rerun_of: string | null; workspace_id: string }>(
+      `SELECT rerun_of, workspace_id FROM runs WHERE id = $1`,
+      [again],
+    );
+    expect(res.rows[0]).toEqual({ rerun_of: null, workspace_id: 'ws_default' });
   });
 
   it('D-060: a run status outside the contract set is rejected, and only terminal runs are finished', async () => {

@@ -1,0 +1,192 @@
+import { sql } from 'kysely';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ErrorBody, RerunResponse, Run, TriggerResponse } from '@relay/contract';
+import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
+
+const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
+
+let prod: ApiHarness;
+let graded: ApiHarness;
+beforeAll(async () => {
+  [prod, graded] = await Promise.all([
+    startApi({ env: { RELAY_PROFILE: 'production' } }),
+    startApi(),
+  ]);
+});
+afterAll(async () => {
+  await Promise.all([prod.close(), graded.close()]);
+});
+
+function def(id: string, message: string): Record<string, unknown> {
+  return {
+    id,
+    name: `Rerun ${id}`,
+    trigger: { type: 'manual' },
+    entry: 'say',
+    limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
+    nodes: [
+      { id: 'say', type: 'notify', params: { channel: 'chat', to: '#x', message }, next: null },
+    ],
+  };
+}
+
+const send = (h: ApiHarness, method: 'POST' | 'PUT', url: string, payload?: unknown) =>
+  h.app.inject({
+    method,
+    url,
+    headers: JSON_HEADERS,
+    ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }),
+  });
+
+async function published(id: string, message = 'one'): Promise<void> {
+  expect((await send(prod, 'POST', '/workflows', def(id, message))).statusCode).toBe(201);
+  expect((await send(prod, 'POST', `/workflows/${id}/publish`)).statusCode).toBe(200);
+}
+
+/** A manual run of `id`, then marked finished as a worker would leave it. */
+async function finishedRun(
+  id: string,
+  input: Record<string, unknown> = { order: 1 },
+  status = 'failed',
+): Promise<string> {
+  const res = await send(prod, 'POST', `/workflows/${id}/trigger`, { input });
+  expect(res.statusCode, res.body).toBe(202);
+  const runId = TriggerResponse.parse(JSON.parse(res.body)).run_id;
+  await sql`UPDATE runs SET status = ${status}, finished_at = now() WHERE id = ${runId}`.execute(
+    prod.db,
+  );
+  return runId;
+}
+
+const rerun = (runId: string, body: unknown = { confirm: true }) =>
+  send(prod, 'POST', `/runs/${runId}/rerun`, body);
+
+async function row(runId: string) {
+  const res = await sql<{
+    status: string;
+    trigger_type: string;
+    rerun_of: string | null;
+    workflow_version: number;
+    input: Record<string, unknown>;
+    message: string;
+    jobs: number;
+  }>`SELECT r.status, r.trigger_type, r.rerun_of, r.workflow_version, r.input,
+            r.definition_snapshot #>> '{nodes,0,params,message}' AS message,
+            (SELECT count(*)::int FROM jobs j WHERE j.run_id = r.id) AS jobs
+       FROM runs r WHERE r.id = ${runId}`.execute(prod.db);
+  return res.rows[0];
+}
+
+describe('re-run as a new run (REQ-230)', () => {
+  it('REQ-230: a finished run starts again as a new queued run with its input; the original never reopens', async () => {
+    await published('wf_r_same');
+    const original = await finishedRun('wf_r_same', { order: 7 });
+    const res = await rerun(original);
+    expect(res.statusCode, res.body).toBe(202);
+    const body = RerunResponse.parse(JSON.parse(res.body));
+    expect(body).toMatchObject({ status: 'queued', rerun_of: original, workflow_version: 1 });
+    expect(body.run_id).not.toBe(original);
+    expect(await row(body.run_id)).toMatchObject({
+      status: 'queued',
+      trigger_type: 'manual',
+      rerun_of: original,
+      workflow_version: 1,
+      input: { order: 7 },
+      jobs: 1,
+    });
+    expect((await row(original))?.status).toBe('failed');
+    const detail = await prod.app.inject({
+      method: 'GET',
+      url: `/runs/${body.run_id}`,
+      headers: AUTH,
+    });
+    expect(Run.parse(JSON.parse(detail.body)).rerun_of).toBe(original);
+    // The original's detail has no rerun_of: only a re-run carries it.
+    const first = await prod.app.inject({ method: 'GET', url: `/runs/${original}`, headers: AUTH });
+    expect(JSON.parse(first.body)).not.toHaveProperty('rerun_of');
+    // Audited as a re-run by the caller, naming the run it re-runs.
+    const audit = await sql<{ action: string; summary: Record<string, unknown> }>`
+      SELECT action, summary FROM audit_events WHERE target_id = ${body.run_id}`.execute(prod.db);
+    expect(audit.rows).toEqual([
+      {
+        action: 'rerun',
+        summary: {
+          workflow_id: 'wf_r_same',
+          trigger_type: 'manual',
+          rerun_of: original,
+          workflow_version: 1,
+        },
+      },
+    ]);
+  });
+
+  it('REQ-230: edited input replaces the original; a re-run of a re-run names its own parent', async () => {
+    await published('wf_r_edit');
+    const original = await finishedRun('wf_r_edit', { order: 1 }, 'succeeded');
+    const edited = RerunResponse.parse(
+      JSON.parse((await rerun(original, { confirm: true, input: { order: 2 } })).body),
+    );
+    expect((await row(edited.run_id))?.input).toEqual({ order: 2 });
+    await sql`UPDATE runs SET status = 'cancelled', finished_at = now()
+               WHERE id = ${edited.run_id}`.execute(prod.db);
+    const again = RerunResponse.parse(JSON.parse((await rerun(edited.run_id)).body));
+    expect(again.rerun_of).toBe(edited.run_id);
+    expect((await row(again.run_id))?.input).toEqual({ order: 2 });
+  });
+
+  it('REQ-230: the original version by default (D-R), the serving one on request', async () => {
+    await published('wf_r_ver', 'one');
+    const original = await finishedRun('wf_r_ver');
+    expect(
+      (await send(prod, 'PUT', '/workflows/wf_r_ver', def('wf_r_ver', 'two'))).statusCode,
+    ).toBe(200);
+    expect((await send(prod, 'POST', '/workflows/wf_r_ver/publish')).statusCode).toBe(200);
+    const same = RerunResponse.parse(JSON.parse((await rerun(original)).body));
+    expect(same.workflow_version).toBe(1);
+    expect(await row(same.run_id)).toMatchObject({ workflow_version: 1, message: 'one' });
+    const current = RerunResponse.parse(
+      JSON.parse((await rerun(original, { confirm: true, version: 'current' })).body),
+    );
+    expect(current.workflow_version).toBe(2);
+    expect(await row(current.run_id)).toMatchObject({ workflow_version: 2, message: 'two' });
+  });
+
+  it('REQ-230: a live run, a missing confirm, an unknown run and a draft workflow are refused', async () => {
+    await published('wf_r_no');
+    const live = await send(prod, 'POST', '/workflows/wf_r_no/trigger', { input: {} });
+    const liveId = TriggerResponse.parse(JSON.parse(live.body)).run_id;
+    const busy = await rerun(liveId);
+    expect(busy.statusCode).toBe(409);
+    expect(ErrorBody.parse(JSON.parse(busy.body)).error.code).toBe('run_not_finished');
+    const finished = await finishedRun('wf_r_no');
+    for (const body of [
+      {},
+      { confirm: false },
+      { confirm: 'yes' },
+      { confirm: true, version: 'v1' },
+    ]) {
+      const res = await rerun(finished, body);
+      expect(res.statusCode, JSON.stringify(body)).toBe(400);
+    }
+    expect((await rerun('run_00000000-0000-4000-8000-000000000000')).statusCode).toBe(404);
+    // Back in draft: as a manual trigger, nothing starts.
+    expect((await send(prod, 'PUT', '/workflows/wf_r_no', def('wf_r_no', 'edit'))).statusCode).toBe(
+      200,
+    );
+    const draft = await rerun(finished);
+    expect(draft.statusCode).toBe(409);
+    expect(ErrorBody.parse(JSON.parse(draft.body)).error.code).toBe('workflow_not_published');
+    const runs = await sql<{ n: number }>`
+      SELECT count(*)::int AS n FROM runs WHERE rerun_of IS NOT NULL
+         AND workflow_id = 'wf_r_no'`.execute(prod.db);
+    expect(runs.rows[0]?.n).toBe(0);
+  });
+
+  it('REQ-230: under graded the re-run route does not exist', async () => {
+    expect((await send(graded, 'POST', '/workflows', def('wf_r_graded', 'x'))).statusCode).toBe(
+      201,
+    );
+    const res = await send(graded, 'POST', '/runs/run_x/rerun', { confirm: true });
+    expect(res.statusCode).toBe(404);
+  });
+});
