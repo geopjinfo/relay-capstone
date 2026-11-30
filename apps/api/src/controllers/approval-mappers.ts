@@ -15,5 +15,22 @@ export function toApproval(a: ApprovalView): Approval {
     decided_by: a.decidedBy,
     decided_at: a.decidedAt === null ? null : iso(a.decidedAt),
     created_at: iso(a.createdAt),
+    ...identityOf(a),
+  };
+}
+
+/**
+ * Who decided, for a person or a key, and any comment (REQ-214). A demo-token decision without
+ * a comment, which is every decision under graded, adds nothing: the v1 shape byte for byte. A
+ * production demo-token decision with a comment adds only `comment`.
+ */
+function identityOf(a: ApprovalView): Partial<Approval> {
+  const comment = a.comment === null ? {} : { comment: a.comment };
+  if (a.decidedVia === null || a.decidedVia === 'demo_token') return comment;
+  return {
+    decided_via: a.decidedVia,
+    ...(a.decidedByUserId === null ? {} : { decided_by_user_id: a.decidedByUserId }),
+    ...(a.decidedRole === null ? {} : { decided_role: a.decidedRole }),
+    ...comment,
   };
 }

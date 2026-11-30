@@ -308,6 +308,15 @@ From a checkout, `pnpm --filter @relay/api user:access` takes the same flags. A 
 
 **Upgrading to migration 0009.** People created before it have no role, so after the migration each of them gets 403 on every route until given one. Give each existing person a role with `user-access --role` straight after migrating; the migration deliberately assigns none, since a default could hand out more than intended. Keep at least one `owner` or `admin`: the tool lets you demote or remove the last one, and then nobody signed in can manage keys until you run it again.
 
+**Who decided an approval (REQ-214).** Each decision records how it was made in `decided_via`: `demo_token`, `api_key` (with the key id in `decided_by`) or `session` (with the user id in `decided_by` and `decided_by_user_id`, and the role they held on that workflow in `decided_role`). Approve and reject accept an optional `{"comment": "…"}` of up to 1000 characters under production. To find what someone decided:
+
+```sh
+docker compose exec -T postgres psql -U relay -c \
+  "SELECT id, status, decided_via, decided_by, decided_role, decided_at, comment FROM approvals WHERE decided_by_user_id = 'usr_…' ORDER BY decided_at DESC"
+```
+
+Set `RELAY_NO_SELF_APPROVAL=true` on the api to stop the person who started a run from deciding its approvals; they get 403 and someone else must decide. Only runs started from a signed-in session record a starter, so a run started with a key, the demo token or a webhook can be decided by anyone allowed. Rows decided before migration 0013 have no `decided_via`.
+
 ## Backup and restore
 
 The dump is the only backup (SAD section 7, Data governance). `pnpm db:backup [dir]` and `pnpm db:restore <file> --yes` run the steps below (REQ-205). The backup goes to `backups/` by default, which is gitignored, with the directory at mode 0700 and each dump at 0600; the script checks the dump with `pg_restore --list` before it keeps it. The restore refuses to run without `--yes`, because step 2 drops the current database. Keep copies outside the repo checkout and outside the volume.

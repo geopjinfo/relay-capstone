@@ -1,8 +1,10 @@
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
-import type { Approval } from '@relay/db';
+import type { Approval, Decider, RunState } from '@relay/db';
+import type { Actor } from '../../../src/lib/permissions.js';
 import {
   createApprovalService,
+  deciderFor,
   type ApprovalRepositories,
 } from '../../../src/services/approval-service.js';
 
@@ -17,44 +19,177 @@ const approval: Approval = {
   decidedBy: 'demo-approver',
   decidedAt: new Date(0),
   createdAt: new Date(0),
+  decidedVia: 'demo_token',
+  decidedByUserId: null,
+  decidedRole: null,
+  comment: null,
 };
 
-/** Fakes where the job is not parked although the approval was pending: a broken invariant. */
-function brokenRepos(calls: string[]): ApprovalRepositories {
+const run = (triggeredByUserId: string | null = null): RunState => ({
+  id: 'run_1',
+  workflowId: 'wf_a',
+  status: 'waiting_approval',
+  snapshot: {
+    id: 'wf_a',
+    name: 'A',
+    trigger: { type: 'manual' },
+    entry: 'n',
+    limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
+    nodes: [{ id: 'n', type: 'notify', params: {}, next: null }],
+  },
+  triggerType: 'manual',
+  input: {},
+  currentNodeId: 'gate',
+  stepsExecuted: 1,
+  aiTokensUsed: 0,
+  error: null,
+  cancelRequestedAt: null,
+  reclaimCount: 0,
+  traceId: null,
+  traceParent: null,
+  createdAt: new Date(0),
+  startedAt: null,
+  finishedAt: null,
+  triggeredByUserId,
+});
+
+const session = (
+  userId: string,
+  role: 'viewer' | 'approver' | 'editor' = 'approver',
+  grants: Record<string, 'editor' | 'approver'> = {},
+): Actor => ({
+  kind: 'session',
+  sessionId: 'ses_1',
+  userId,
+  workspaceId: 'ws_default',
+  role,
+  grants: new Map(Object.entries(grants)),
+});
+
+/** Fakes for one decision; `jobState` decides whether the invariant holds. */
+function repos(opts: {
+  calls: string[];
+  parked: boolean;
+  startedBy?: string | null;
+  deciders?: Decider[];
+}): ApprovalRepositories {
   return {
     approvals: {
       list: () => Promise.resolve([]),
       listPage: () => Promise.resolve({ approvals: [], next: null }),
       getListed: () => Promise.resolve(null),
       findRunId: () => Promise.resolve('run_1'),
-      decidePending: () => Promise.resolve({ kind: 'decided', approval }),
+      decidePending: (_id, _decision, decider) => {
+        opts.calls.push('decide');
+        if (typeof decider !== 'string') opts.deciders?.push(decider);
+        return Promise.resolve({ kind: 'decided', approval });
+      },
     },
     jobs: {
       lockForUpdate: () => {
-        calls.push('lock');
-        return Promise.resolve(null);
+        opts.calls.push('lock');
+        return Promise.resolve(
+          opts.parked ? { state: 'parked', leaseVersion: 1, runAt: new Date(0) } : null,
+        );
       },
-      markReady: () => Promise.resolve(false),
-      endUnleased: () => Promise.resolve(false),
+      markReady: () => Promise.resolve(opts.parked),
+      endUnleased: () => Promise.resolve(opts.parked),
     },
     steps: { cancelUnleasedWaits: () => Promise.resolve(0) },
-    runs: { load: () => Promise.resolve(null), cancelUnleased: () => Promise.resolve(false) },
+    runs: {
+      load: () => {
+        opts.calls.push('load');
+        return Promise.resolve(run(opts.startedBy ?? null));
+      },
+      cancelUnleased: () => Promise.resolve(opts.parked),
+    },
   };
 }
+
+const uowOf = (r: ApprovalRepositories) => ({
+  transaction: <T>(fn: (x: ApprovalRepositories) => Promise<T>) => fn(r),
+});
 
 describe('approval service', () => {
   it.each(['approved', 'rejected'] as const)(
     'REQ-056: %s on a pending approval whose job is not parked throws, so the decision rolls back',
     async (decision) => {
       const calls: string[] = [];
-      const repos = brokenRepos(calls);
       const svc = createApprovalService({
-        uow: { transaction: (fn) => fn(repos) },
         pageKey: () => null,
+        uow: uowOf(repos({ calls, parked: false })),
       });
-      await expect(svc.decide('apr_1', decision, log)).rejects.toThrow(/not parked/);
-      // The job lock came first (D-067).
-      expect(calls[0]).toBe('lock');
+      await expect(svc.decide('apr_1', decision, {}, log)).rejects.toThrow(/not parked/);
+      // The job lock came first, then the run read, then the approval (D-067).
+      expect(calls.slice(0, 3)).toEqual(['lock', 'load', 'decide']);
     },
   );
+
+  it('REQ-214: the decider is the demo approver, a key id, or a person with their role there', () => {
+    expect(deciderFor({}, 'wf_a')).toEqual({ by: 'demo-approver', via: 'demo_token' });
+    expect(deciderFor({ actor: { kind: 'demo_token' }, comment: 'fine' }, 'wf_a')).toEqual({
+      by: 'demo-approver',
+      via: 'demo_token',
+      comment: 'fine',
+    });
+    const key: Actor = { kind: 'api_key', keyId: 'key_1', workspaceId: 'ws_default', scopes: [] };
+    expect(deciderFor({ actor: key }, 'wf_a')).toEqual({ by: 'key_1', via: 'api_key' });
+    expect(deciderFor({ actor: session('usr_1', 'viewer', { wf_a: 'approver' }) }, 'wf_a')).toEqual(
+      { by: 'usr_1', via: 'session', userId: 'usr_1', role: 'approver' },
+    );
+    // A grant on another workflow doesn't count, and a grant never lowers the role.
+    expect(deciderFor({ actor: session('usr_1', 'viewer', { wf_b: 'editor' }) }, 'wf_a').role).toBe(
+      'viewer',
+    );
+    expect(
+      deciderFor({ actor: session('usr_1', 'editor', { wf_a: 'approver' }) }, 'wf_a').role,
+    ).toBe('editor');
+  });
+
+  it('REQ-214: with no-self-approval on, the person who started the run is refused', async () => {
+    const calls: string[] = [];
+    const svc = createApprovalService({
+      pageKey: () => null,
+      uow: uowOf(repos({ calls, parked: true, startedBy: 'usr_1' })),
+      noSelfApproval: true,
+    });
+    const self = await svc.decide('apr_1', 'approved', { actor: session('usr_1') }, log);
+    expect(self).toEqual({
+      ok: false,
+      error: {
+        code: 'forbidden',
+        message: 'You started this run, so someone else must decide its approval',
+      },
+    });
+    const other = await svc.decide('apr_1', 'approved', { actor: session('usr_2') }, log);
+    expect(other.ok).toBe(true);
+  });
+
+  it('REQ-214: with the rule off, or for a token, the starter may decide', async () => {
+    const off = createApprovalService({
+      pageKey: () => null,
+      uow: uowOf(repos({ calls: [], parked: true, startedBy: 'usr_1' })),
+    });
+    expect((await off.decide('apr_1', 'approved', { actor: session('usr_1') }, log)).ok).toBe(true);
+    const token = createApprovalService({
+      pageKey: () => null,
+      uow: uowOf(repos({ calls: [], parked: true, startedBy: 'usr_1' })),
+      noSelfApproval: true,
+    });
+    expect(
+      (await token.decide('apr_1', 'approved', { actor: { kind: 'demo_token' } }, log)).ok,
+    ).toBe(true);
+  });
+
+  it('REQ-214: the comment and the identity reach the repository', async () => {
+    const deciders: Decider[] = [];
+    const svc = createApprovalService({
+      pageKey: () => null,
+      uow: uowOf(repos({ calls: [], parked: true, deciders })),
+    });
+    await svc.decide('apr_1', 'rejected', { actor: session('usr_9'), comment: 'too much' }, log);
+    expect(deciders).toEqual([
+      { by: 'usr_9', via: 'session', userId: 'usr_9', role: 'approver', comment: 'too much' },
+    ]);
+  });
 });

@@ -35,6 +35,8 @@ export interface RunState {
   readonly createdAt: Date;
   readonly startedAt: Date | null;
   readonly finishedAt: Date | null;
+  /** The person who started a manual run (REQ-214); absent or null otherwise. */
+  readonly triggeredByUserId?: string | null;
 }
 
 export interface NewRun {
@@ -46,6 +48,8 @@ export interface NewRun {
   readonly input: Readonly<Record<string, unknown>>;
   readonly traceId: string;
   readonly traceParent: string | null;
+  /** A signed-in person's manual trigger (REQ-214). */
+  readonly triggeredByUserId?: string | null;
 }
 
 export type CreateRunOutcome =
@@ -199,6 +203,7 @@ const COLUMNS = [
   'created_at',
   'started_at',
   'finished_at',
+  'triggered_by_user_id',
 ] as const;
 
 function bad(runId: string, column: string, cause?: unknown): RepositoryError {
@@ -239,6 +244,7 @@ export function toRunState(row: Pick<Selectable<RunsTable>, (typeof COLUMNS)[num
     createdAt: row.created_at,
     startedAt: row.started_at,
     finishedAt: row.finished_at,
+    triggeredByUserId: row.triggered_by_user_id,
   };
 }
 
@@ -299,6 +305,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
           'trace_id',
           'trace_parent',
           'workspace_id',
+          'triggered_by_user_id',
         ])
         .expression((eb) =>
           eb
@@ -314,6 +321,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
               sql<string>`${run.traceId}`.as('trace_id'),
               sql<string | null>`${run.traceParent}`.as('trace_parent'),
               'workspace_id',
+              sql<string | null>`${run.triggeredByUserId ?? null}`.as('triggered_by_user_id'),
             ])
             .where('id', '=', run.workflowId)
             .where(workflowInWorkspace)

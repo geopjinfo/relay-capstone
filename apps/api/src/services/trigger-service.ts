@@ -31,6 +31,8 @@ export interface TriggerService {
     log: Logger,
     /** Opt-in Idempotency-Key (REQ-229); the controller passes it only with the flag on. */
     idempotencyKey?: string,
+    /** The signed-in person starting it, recorded for no-self-approval (REQ-214). */
+    startedByUserId?: string,
   ): Promise<Result<QueuedRun>>;
   /** `POST /hooks/{id}`: the secret is the only credential (REQ-005, SAD 9a). */
   webhook(
@@ -104,6 +106,7 @@ export function createTriggerService(deps: {
     input: Readonly<Record<string, unknown>>,
     check: (wf: WorkflowRecord | null) => ServiceFailure | null,
     log: Logger,
+    startedByUserId: string | null,
     idempotencyKey?: string,
   ): Promise<Result<QueuedRun>> =>
     within(runTrace(workflowId), (trace) =>
@@ -148,6 +151,7 @@ export function createTriggerService(deps: {
           input,
           traceId: trace.traceId,
           traceParent: trace.traceParent,
+          triggeredByUserId: startedByUserId,
         });
         if (created.kind === 'not_published') {
           return fail('workflow_not_published', `Workflow ${workflowId} is not published`);
@@ -180,9 +184,17 @@ export function createTriggerService(deps: {
   };
 
   return {
-    manual: (workflowId, input, log, idempotencyKey) =>
-      trigger(workflowId, 'manual', input, () => null, log, idempotencyKey),
+    manual: (workflowId, input, log, idempotencyKey, startedByUserId) =>
+      trigger(
+        workflowId,
+        'manual',
+        input,
+        () => null,
+        log,
+        startedByUserId ?? null,
+        idempotencyKey,
+      ),
     webhook: (workflowId, secret, body, log) =>
-      trigger(workflowId, 'webhook', body, (wf) => checkWebhook(wf, workflowId, secret), log),
+      trigger(workflowId, 'webhook', body, (wf) => checkWebhook(wf, workflowId, secret), log, null),
   };
 }
