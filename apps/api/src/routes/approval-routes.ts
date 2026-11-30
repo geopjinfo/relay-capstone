@@ -16,6 +16,7 @@ const always = { 401: ErrorBody, 500: ErrorBody, 503: ErrorBody };
 const decisionErrors = {
   ...always,
   400: ErrorBody,
+  403: ErrorBody,
   404: ErrorBody,
   409: ErrorBody,
   415: ErrorBody,

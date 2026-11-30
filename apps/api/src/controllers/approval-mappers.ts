@@ -21,7 +21,8 @@ export function toApproval(a: ApprovalView): Approval {
 
 /**
  * Who decided, for a person or a key, and any comment (REQ-214). A demo-token decision without
- * a comment, which is every decision under graded, adds nothing: the v1 shape byte for byte.
+ * a comment, which is every decision under graded, adds nothing: the v1 shape byte for byte. A
+ * production demo-token decision with a comment adds only `comment`.
  */
 function identityOf(a: ApprovalView): Partial<Approval> {
   const comment = a.comment === null ? {} : { comment: a.comment };

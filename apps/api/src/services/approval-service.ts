@@ -114,7 +114,8 @@ export function createApprovalService(deps: {
             ? fail('approval_already_decided', `Approval ${id} is no longer pending`)
             : fail('not_found', `Approval ${id} not found`);
         }
-        // After the pending check, so a decided gate still answers 409; failing rolls back.
+        // After the pending check, so a decided gate still answers 409; failing rolls back. It
+        // returns before the job invariant below, which the rollback leaves untouched anyway.
         if (
           deps.noSelfApproval === true &&
           decider.userId !== undefined &&

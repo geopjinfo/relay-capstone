@@ -36,7 +36,7 @@ export type DecidedVia = DecidedViaColumn;
 
 /**
  * Who decides (REQ-214). `by` fills `decided_by`, the v1 column the engine reads; the rest says
- * how. A plain string is a decider with no recorded identity, as v1 wrote.
+ * how. A plain string is a v1-style decider with no identity: it is recorded as `demo_token`.
  */
 export interface Decider {
   readonly by: string;
@@ -240,17 +240,17 @@ export function createApprovalRepository(
     },
 
     async decidePending(id, decision, decider) {
-      const d = typeof decider === 'string' ? null : decider;
+      const d: Decider = typeof decider === 'string' ? { by: decider, via: 'demo_token' } : decider;
       const row = await db
         .updateTable('approvals')
         .set({
           status: decision,
-          decided_by: typeof decider === 'string' ? decider : decider.by,
+          decided_by: d.by,
           decided_at: sql<Date>`now()`,
-          decided_via: d?.via ?? null,
-          decided_by_user_id: d?.userId ?? null,
-          decided_role: d?.role ?? null,
-          comment: d?.comment ?? null,
+          decided_via: d.via,
+          decided_by_user_id: d.userId ?? null,
+          decided_role: d.role ?? null,
+          comment: d.comment ?? null,
         })
         .where('id', '=', id)
         .where(inWorkspace)

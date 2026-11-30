@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { DecisionResponse, ErrorBody, TriggerResponse, type WorkspaceRole } from '@relay/contract';
+import {
+  CreatedApiKey,
+  DecisionResponse,
+  ErrorBody,
+  TriggerResponse,
+  type WorkspaceRole,
+} from '@relay/contract';
 import {
   createAccessRepository,
   createSessionRepository,
@@ -220,9 +226,57 @@ describe('approver identity (production)', () => {
     expect(errorOf(self.body).message).toBe(
       'You started this run, so someone else must decide its approval',
     );
+    // A reject is refused the same way.
+    expect((await decide(starter.headers, approvalId, 'reject')).statusCode).toBe(403);
     // Refused whole: the approval is still pending, so someone else can decide it.
     expect((await row(h, approvalId)).decided_via).toBeNull();
     expect((await decide(other.headers, approvalId, 'approve')).statusCode).toBe(200);
+    // Once decided, the starter gets the 409 anyone would, not the 403.
+    const late = await decide(starter.headers, approvalId, 'reject');
+    expect(late.statusCode).toBe(409);
+    expect(errorOf(late.body).code).toBe('approval_already_decided');
+  });
+
+  it('REQ-214: an API key decides as itself, and a run it starts records no starter', async () => {
+    const made = await h.app.inject({
+      method: 'POST',
+      url: '/api-keys',
+      headers: { ...AUTH, ...JSON_TYPE },
+      payload: JSON.stringify({
+        name: 'decider',
+        scopes: ['runs:write', 'approvals:decide'],
+      }),
+    });
+    const key = CreatedApiKey.parse(JSON.parse(made.body));
+    const bearer = { authorization: `Bearer ${key.key}` };
+    const started = await h.app.inject({
+      method: 'POST',
+      url: `/workflows/${SLOW}/trigger`,
+      headers: { ...bearer, ...JSON_TYPE },
+      payload: JSON.stringify({ input: {} }),
+    });
+    const { run_id } = TriggerResponse.parse(JSON.parse(started.body));
+    const recorded = await h.db
+      .selectFrom('runs')
+      .select('triggered_by_user_id')
+      .where('id', '=', run_id)
+      .executeTakeFirstOrThrow();
+    expect(recorded.triggered_by_user_id).toBeNull();
+    const approvalId = `apr_key_${String((seq += 1))}`;
+    await pauseAtApproval(h.db, run_id, { approvalId });
+    const res = await decide(bearer, approvalId, 'approve');
+    expect(res.statusCode).toBe(200);
+    const body = z.record(z.string(), z.unknown()).parse(JSON.parse(res.body));
+    expect(body).toMatchObject({ decided_by: key.id, decided_via: 'api_key' });
+    expect(Object.keys(body)).not.toContain('decided_by_user_id');
+    expect(Object.keys(body)).not.toContain('decided_role');
+    expect(await row(h, approvalId)).toEqual({
+      decided_by: key.id,
+      decided_via: 'api_key',
+      decided_by_user_id: null,
+      decided_role: null,
+      comment: null,
+    });
   });
 });
 

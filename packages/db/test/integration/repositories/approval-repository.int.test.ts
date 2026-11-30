@@ -460,15 +460,43 @@ describe('approval repository', () => {
         [approvalId],
       ),
     ).rejects.toMatchObject({ constraint: 'approvals_decision_identity_check' });
-    await expect(
-      db.pool.query(`UPDATE approvals SET decided_via = 'api_key' WHERE id = $1`, [approvalId]),
-    ).rejects.toMatchObject({ constraint: 'approvals_decision_identity_check' });
-    // Deleting the user keeps the decision and the id string that names them.
+    for (const via of ["'api_key'", "'demo_token'", 'NULL']) {
+      await expect(
+        db.pool.query(`UPDATE approvals SET decided_via = ${via} WHERE id = $1`, [approvalId]),
+      ).rejects.toMatchObject({ constraint: 'approvals_decision_identity_check' });
+    }
+    // Deleting the user keeps the decision and the id string that names them, and the run they
+    // started loses only the link.
+    await db.pool.query('UPDATE runs SET triggered_by_user_id = $1 WHERE id = $2', [
+      user,
+      lease.runId,
+    ]);
     await db.pool.query('DELETE FROM users WHERE id = $1', [user]);
+    const run = await db.pool.query<{ triggered_by_user_id: string | null }>(
+      'SELECT triggered_by_user_id FROM runs WHERE id = $1',
+      [lease.runId],
+    );
+    expect(run.rows[0]?.triggered_by_user_id).toBeNull();
     const kept = await db.pool.query<{ decided_by: string; decided_by_user_id: string | null }>(
       'SELECT decided_by, decided_by_user_id FROM approvals WHERE id = $1',
       [approvalId],
     );
     expect(kept.rows[0]).toEqual({ decided_by: user, decided_by_user_id: null });
+  });
+
+  it('REQ-214: a plain string decider is recorded as the demo token, with no identity', async () => {
+    const lease = await claimedRun();
+    const { approvalId } = await pause(lease, 1);
+    const res = await decide(approvalId, 'approved', 'demo-approver');
+    expect(res).toMatchObject({
+      ok: true,
+      approval: {
+        decidedBy: 'demo-approver',
+        decidedVia: 'demo_token',
+        decidedByUserId: null,
+        decidedRole: null,
+        comment: null,
+      },
+    });
   });
 });
