@@ -1,196 +1,260 @@
 /*
- * The console's one stylesheet. Vite emits it as a linked file, so it runs under the
- * /console/ CSP with no 'unsafe-inline' (REQ-083). Colour pairs below are checked for
- * 4.5:1 by test/unit/styles.test.ts (REQ-084, WCAG 1.4.3).
+ * The console's one stylesheet entry. Tailwind v4 compiles it at build time into a static
+ * file that Vite links, so it runs under the /console/ CSP with no 'unsafe-inline' and no
+ * style tags at runtime (REQ-083, REQ-240, ADR-0002). Colours come only from tokens.css;
+ * test/unit/styles.test.ts checks every pair for contrast in both themes (REQ-084).
  */
-:root {
-  --text: #1b1f24;
-  --bg: #ffffff;
-  --surface: #f3f5f7;
-  --border: #6b7480;
-  --link: #0b57d0;
-  --focus: #0b57d0;
-  --danger-text: #8a1c1c;
-  --danger-bg: #fdecec;
-  --ok-text: #1d5e2a;
-  --ok-bg: #e7f4ea;
-  --wait-text: #6b4a00;
-  --wait-bg: #fdf3dc;
-  --button-text: #ffffff;
-  --button-bg: #0b57d0;
-  --button-disabled-text: #3d4550;
-  --button-disabled-bg: #dde1e6;
-
-  color-scheme: light;
-  font-family: system-ui, sans-serif;
-  line-height: 1.5;
-  color: var(--text);
-  background: var(--bg);
-}
-
-body {
-  margin: 0;
-  padding: 1rem;
-}
-
-a {
-  display: inline-block;
-  color: var(--link);
-}
-
-/* WCAG 2.4.7 and 2.4.13: a 3 px ring, clear of the control, on every focusable thing. */
-:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
-}
+/* Only src/ is scanned for class names, so a class used in a test never ships. */
+@import 'tailwindcss' source('../');
+@import './tokens.css';
 
 /*
- * WCAG 2.5.8 and REQ-084: 24 by 24 CSS px targets on every button, field and link. A link is
- * inline, where min sizes do nothing, so it becomes inline-block; its 24 px line box then
- * sets the height, inside a sentence or alone.
+ * Utilities read the role tokens, so `bg-surface` or `text-fg-muted` follow the theme. The
+ * stock palette is switched off: a class like `bg-blue-500` doesn't exist here, so a colour
+ * outside the brand can't slip in.
  */
-button,
-input,
-a {
-  min-width: 24px;
-  min-height: 24px;
-  box-sizing: border-box;
+@theme inline {
+  --color-*: initial;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-subtle: var(--subtle);
+  --color-hover: var(--hover);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-on-primary: var(--on-primary);
+  --color-accent: var(--accent);
+  --color-link: var(--link);
+  --color-secondary: var(--secondary);
+  --color-focus: var(--focus);
+  --color-on-solid: var(--on-solid);
+  --color-success-solid: var(--success-solid);
+  --color-success-text: var(--success-text);
+  --color-success-subtle: var(--success-subtle);
+  --color-warning-solid: var(--warning-solid);
+  --color-warning-text: var(--warning-text);
+  --color-warning-subtle: var(--warning-subtle);
+  --color-danger-solid: var(--danger-solid);
+  --color-danger-text: var(--danger-text);
+  --color-danger-subtle: var(--danger-subtle);
+  --color-info-solid: var(--info-solid);
+  --color-info-text: var(--info-text);
+  --color-info-subtle: var(--info-subtle);
+
+  --font-sans: 'IBM Plex Sans Variable', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+
+  /* 2 px everywhere; 4 px for dialogs only (brand C). */
+  --radius-control: 2px;
+  --radius-dialog: 4px;
+
+  /* Mechanical, no overshoot: 80 ms press, 120 ms popover, 160 ms dialog. */
+  --ease-instrument: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-nav a,
-td a {
-  display: inline-flex;
-  align-items: center;
-  padding: 0 0.25rem;
-}
+@layer base {
+  :root {
+    font-family: var(--font-sans);
+    line-height: 1.5;
+    color: var(--fg);
+    background: var(--bg);
+  }
 
-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem;
-  align-items: center;
-}
+  body {
+    margin: 0;
+    padding: 1rem;
+  }
 
-button {
-  padding: 0.25rem 0.75rem;
-  font: inherit;
-  color: var(--button-text);
-  background: var(--button-bg);
-  border: 1px solid var(--button-bg);
-  border-radius: 4px;
-  cursor: pointer;
-}
+  /* Page titles are 600 at 20/28 with -1% tracking (brand C typography). */
+  h1 {
+    margin: 0 0 1rem;
+    font-size: 1.25rem;
+    font-weight: 600;
+    line-height: 1.75rem;
+    letter-spacing: -0.01em;
+  }
 
-/* The step shown below the trace: inverted, so it reads without colour alone. */
-button[aria-pressed='true'] {
-  color: var(--button-bg);
-  background: var(--bg);
-  border: 2px solid var(--button-bg);
-}
+  h2 {
+    margin: 1.5rem 0 0.5rem;
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.5rem;
+  }
 
-button:disabled {
-  color: var(--button-disabled-text);
-  background: var(--button-disabled-bg);
-  border-color: var(--border);
-  cursor: not-allowed;
-}
+  p {
+    margin: 0.5rem 0;
+  }
 
-/* A link that starts a sign-in, drawn as the page's main action (REQ-211). */
-a.button {
-  padding: 0.25rem 0.75rem;
-  color: var(--button-text);
-  text-decoration: none;
-  background: var(--button-bg);
-  border-radius: 4px;
-}
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: var(--font-mono);
+  }
 
-/* A button that reads as a link, for a secondary choice beside a form. */
-button.link {
-  padding: 0;
-  color: var(--link);
-  text-decoration: underline;
-  background: var(--bg);
-  border: none;
-}
+  a {
+    display: inline-block;
+    color: var(--link);
+    text-decoration: underline;
+  }
 
-/* The sign-in form: one field per line, label above. */
-form[aria-label='Sign in with email'] {
-  display: grid;
-  gap: 0.25rem;
-  max-width: 24rem;
-}
+  /* WCAG 2.4.7 and 2.4.13: a 3 px ring, clear of the control, on every focusable thing. */
+  :focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+  }
 
-form[aria-label='Sign in with email'] button {
-  justify-self: start;
-  margin-top: 0.5rem;
-}
+  /*
+   * WCAG 2.5.8 and REQ-084: 24 by 24 CSS px targets on every button, field and link. A link
+   * is inline, where min sizes do nothing, so it becomes inline-block; its 24 px line box
+   * then sets the height, inside a sentence or alone.
+   */
+  button,
+  input,
+  a {
+    min-width: 24px;
+    min-height: 24px;
+    box-sizing: border-box;
+  }
 
-input {
-  padding: 0.25rem 0.5rem;
-  font: inherit;
-  color: var(--text);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-}
+  nav a,
+  td a {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 0.25rem;
+  }
 
-table {
-  border-collapse: collapse;
-}
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    align-items: center;
+  }
 
-th,
-td {
-  padding: 0.25rem 0.5rem;
-  text-align: left;
-  border-bottom: 1px solid var(--border);
-}
+  /* A bare button is the primary one; the Button component's variants override it. */
+  button {
+    padding: 0.25rem 0.75rem;
+    font: inherit;
+    font-weight: 500;
+    color: var(--on-primary);
+    background: var(--primary);
+    border: 1px solid var(--primary);
+    border-radius: 2px;
+    cursor: pointer;
+  }
 
-pre {
-  padding: 0.5rem;
-  overflow: auto;
-  color: var(--text);
-  background: var(--surface);
-}
+  /* The step shown below the trace: inverted, so it reads without colour alone. */
+  button[aria-pressed='true'] {
+    color: var(--fg);
+    background: var(--bg);
+    border: 2px solid var(--primary);
+  }
 
-[role='alert'] {
-  padding: 0.5rem;
-  color: var(--danger-text);
-  background: var(--danger-bg);
-}
+  button:disabled {
+    color: var(--fg-subtle);
+    background: var(--subtle);
+    border-color: var(--border);
+    cursor: not-allowed;
+  }
 
-.status-badge {
-  padding: 0 0.375rem;
-  color: var(--text);
-  background: var(--surface);
-  border-radius: 4px;
-}
+  /* The sign-in form: one field per line, label above. */
+  form[aria-label='Sign in with email'] {
+    display: grid;
+    gap: 0.25rem;
+    max-width: 24rem;
+  }
 
-.status-badge[data-status='succeeded'] {
-  color: var(--ok-text);
-  background: var(--ok-bg);
-}
+  form[aria-label='Sign in with email'] button {
+    justify-self: start;
+    margin-top: 0.5rem;
+  }
 
-.status-badge[data-status='failed'],
-.status-badge[data-status='cancelled'] {
-  color: var(--danger-text);
-  background: var(--danger-bg);
-}
+  input {
+    padding: 0.25rem 0.5rem;
+    font: inherit;
+    color: var(--fg);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 2px;
+  }
 
-.status-badge[data-status='waiting_approval'],
-.status-badge[data-status='queued'] {
-  color: var(--wait-text);
-  background: var(--wait-bg);
-}
+  table {
+    border-collapse: collapse;
+  }
 
-/* Shown to screen readers only, e.g. the polled status live region (REQ-041). */
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
+  th,
+  td {
+    padding: 0.25rem 0.5rem;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+  }
+
+  th {
+    font-weight: 600;
+  }
+
+  pre {
+    padding: 0.5rem;
+    overflow: auto;
+    color: var(--fg);
+    background: var(--subtle);
+    border-radius: 2px;
+  }
+
+  [role='alert'] {
+    padding: 0.5rem;
+    color: var(--danger-text);
+    background: var(--danger-subtle);
+  }
+
+  /* Status as text first; the chip colour only repeats it (REQ-041). */
+  .status-badge {
+    padding: 0 0.375rem;
+    font-family: var(--font-mono);
+    color: var(--status-queued-fg);
+    background: var(--status-queued-bg);
+    border-radius: 2px;
+  }
+
+  .status-badge[data-status='running'] {
+    color: var(--status-running-fg);
+    background: var(--status-running-bg);
+  }
+
+  .status-badge[data-status='waiting_approval'] {
+    color: var(--status-waiting-approval-fg);
+    background: var(--status-waiting-approval-bg);
+  }
+
+  .status-badge[data-status='succeeded'] {
+    color: var(--status-succeeded-fg);
+    background: var(--status-succeeded-bg);
+  }
+
+  .status-badge[data-status='failed'] {
+    color: var(--status-failed-fg);
+    background: var(--status-failed-bg);
+  }
+
+  .status-badge[data-status='cancelled'] {
+    color: var(--status-cancelled-fg);
+    background: var(--status-cancelled-bg);
+  }
+
+  /* Shown to screen readers only, e.g. the polled status live region (REQ-041). */
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
 }

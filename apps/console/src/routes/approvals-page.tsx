@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import type { Approval } from '@relay/contract';
 import { hrefFor } from '../app/router.js';
+import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { Time } from '../components/time.js';
@@ -42,8 +43,7 @@ function ApprovalRow(props: {
         <Time value={approval.created_at} />
       </td>
       <td>
-        <button
-          type="button"
+        <Button
           ref={approveRef}
           data-action="approve"
           disabled={busy}
@@ -52,16 +52,16 @@ function ApprovalRow(props: {
           }}
         >
           Approve <span className="visually-hidden">{approval.id}</span>
-        </button>{' '}
-        <button
-          type="button"
+        </Button>{' '}
+        <Button
+          variant="destructive"
           disabled={busy}
           onClick={() => {
             decide.mutate('reject');
           }}
         >
           Reject <span className="visually-hidden">{approval.id}</span>
-        </button>
+        </Button>
       </td>
     </tr>
   );

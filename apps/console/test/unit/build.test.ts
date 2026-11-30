@@ -163,6 +163,44 @@ describe('console build', () => {
     expect(js).not.toMatch(/["'`]data:(image|font)\//);
   });
 
+  it('REQ-240: Plex Sans and Plex Mono ship as self-hosted woff2 files and nothing else', () => {
+    const assets = readdirSync(join(outDir, 'assets'));
+    const fonts = assets.filter((f) => /\.(woff2?|ttf|otf|eot)$/.test(f));
+    expect(fonts.some((f) => /^ibm-plex-sans-latin-wght-normal-.+\.woff2$/.test(f))).toBe(true);
+    for (const weight of [400, 500]) {
+      expect(fonts.some((f) => f.startsWith(`ibm-plex-mono-latin-${String(weight)}-normal-`))).toBe(
+        true,
+      );
+    }
+    for (const font of fonts) expect(font).toMatch(/\.woff2$/);
+    const sheet = assets
+      .filter((f) => f.endsWith('.css'))
+      .map((f) => readFileSync(join(outDir, 'assets', f), 'utf8'))
+      .join('\n');
+    // Every face the stylesheet declares points at one of those files, under /console/.
+    const sources = [...sheet.matchAll(/url\(\s*["']?([^"')]+\.woff2?)/g)].map((m) => m[1] ?? '');
+    expect(sources.length).toBeGreaterThanOrEqual(fonts.length);
+    for (const src of sources) expect(fonts).toContain(src.replace('/console/assets/', ''));
+    expect(sheet).toMatch(/font-family:\s*["']?IBM Plex Sans Variable/);
+  });
+
+  it('REQ-240: Tailwind compiles at build time; the bundle carries no Tailwind runtime', () => {
+    const sheet = readdirSync(join(outDir, 'assets'))
+      .filter((f) => f.endsWith('.css'))
+      .map((f) => readFileSync(join(outDir, 'assets', f), 'utf8'))
+      .join('\n');
+    // Utilities the Button variants use made it into the static stylesheet.
+    for (const cls of ['bg-primary', 'text-on-primary', 'bg-danger-solid', 'rounded-control'])
+      expect(sheet).toContain(`.${cls}`);
+    // mt-2 appears only in button.test.tsx; Tailwind scans src/ alone, so it must not ship.
+    expect(sheet).not.toMatch(/\.mt-2\b/);
+    const js = readdirSync(join(outDir, 'assets'))
+      .filter((f) => f.endsWith('.js'))
+      .map((f) => readFileSync(join(outDir, 'assets', f), 'utf8'))
+      .join('\n');
+    expect(js).not.toMatch(/tailwindcss|@tailwind/);
+  });
+
   it('REQ-083: no console source uses inline style props or raw HTML', () => {
     const sources = readdirSync(join(consoleDir, 'src'), { recursive: true, encoding: 'utf8' })
       .filter((f) => /\.tsx?$/.test(f))

@@ -1003,6 +1003,17 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - `RELAY_TRUSTED_PROXIES` (refused under `graded`, unset by default) lists the addresses or CIDR ranges of the reverse proxy that ends TLS. Only a request from one of them has its `X-Forwarded-For` and `X-Forwarded-Proto` believed, so the client address in logs and security events is the real client's and can't be forged by anyone else. The RUNBOOK shows TLS ending at a Caddy proxy in front of the api.
 - Under `RELAY_PROFILE=graded` nothing changes: the response headers, the 1 MiB limit and its message, a public `/docs` and the client address are all v1's.
 
+## v2 G4a console foundation
+
+### REQ-240 Design tokens, Tailwind v4, Plex fonts and buttons (v2 Must, G4a)
+- The console's colours are brand direction C "Instrument"'s role tokens (`--bg`, `--surface`, `--subtle`, `--hover`, `--border`, `--border-strong`, `--fg`, `--fg-muted`, `--fg-subtle`, `--primary`, `--primary-hover`, `--on-primary`, `--accent`, `--link`, `--secondary`, `--focus`, `--on-solid`, the success, warning, danger and info solid, text and subtle tokens) and a fg, bg and dot colour per run status, each with the brand's light and dark value.
+- Dark applies when the system prefers it, unless `<html data-theme="light">`; `data-theme="dark"` forces it. Both dark definitions hold the same values.
+- Every pair in the brand's C role contrast table meets its minimum (4.5:1 for text, 3:1 for borders, focus and accents) and equals the brand's computed ratio to two decimals, in both themes. Every status chip's text is at least 4.5:1 on its chip and its dot at least 3:1 on the surface, at the brand's ratios.
+- Styles are Tailwind v4 utilities compiled at build time into one stylesheet file; the bundle holds no Tailwind code and no `<style>` tag or `style` attribute is created at runtime (REQ-083). Only brand tokens exist as colour utilities.
+- IBM Plex Sans Variable and IBM Plex Mono 400 and 500 are served from `/console/assets/` as woff2 files only, never `data:` URIs or another origin.
+- `Button` renders a real `<button>`, type `button` unless set, and passes its ref; `buttonClass(variant)` styles a link the same way. Variants: primary (solid ink), secondary (outline), ghost, destructive and link. Each variant's text is at least 4.5:1 on its background and its hover background in both themes; secondary's outline is at least 3:1 on the page.
+- The REQ-084 checks still hold: 24 by 24 px targets, the 3 px focus ring with nothing turning it off, the pressed step style and nothing sticky or fixed.
+
 ## v2 G5 scale and operations
 
 ### REQ-260 Postgres rate limiter (v2 Must, G5)

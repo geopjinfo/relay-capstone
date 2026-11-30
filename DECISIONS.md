@@ -640,6 +640,7 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   `styles.test.ts` computes the contrast ratios with the WCAG formula and checks each rule. A one-off headless-Chromium pass of the built console under the real policy found no CSP violation, no axe violation with contrast on, no target under 24 px and no focused control without the ring. The pass is recorded in DEMO.md, with what it covered and what it didn't; its script and stub data are kept outside the repo. `assetsInlineLimit: 0` keeps Vite from inlining small assets as `data:` URIs, which the policy would block.
 - **Why:** CODING_STANDARDS 12 asks for CSS Modules. The floor and the ring are element-wide rules (`button`, `a`, `:focus-visible`), which a module would hold unscoped anyway, and section 12 itself suggests a `global.css` for tokens. So these about 20 rules sit in one global file. CSP safety comes from the file being linked, not from it being a module, so the standard's intent holds. Playwright isn't approved (D-155), so the browser pass stays a recorded check rather than a test, and the deterministic parts run on every `pnpm test`.
 - **Trade-off:** the CSS checks read the stylesheet, not the rendered page, so a component that later sets its own colours could slip past them. Trigger to revisit: per-component styles appear (move them into `*.module.css` and add their pairs to the test), or Playwright is approved (turn the browser pass into a test).
+- **Superseded in part by D-297 and ADR-0002:** v2 styles with Tailwind utilities over brand tokens, not CSS Modules, and the contrast test now covers every token and button variant in both themes.
 
 ## D-130 Approval routes on the api
 - **Date:** 2026-11-27
@@ -1246,6 +1247,24 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - The retired rule trusts the partition names. An owner who deletes rows from a seal written before the oldest kept month's second day would pass as retention. The owner can already rewrite the chain (threat model).
   - Verify trusts the stored hash of the seal before the window. A forged older seal is caught only by a verify that includes it.
   - The export answers in one response rather than streaming. The 50,000 cap keeps it to a few tens of MB.
+
+## D-297 Console styling: Tailwind v4 over brand C tokens, stock palette off, self-hosted Plex woff2
+- **Date:** 2026-11-30
+- **Decision:** REQ-240, [ADR-0002](docs/adr/0002-console-styling-tailwind.md).
+  - **Tokens.** `apps/console/src/styles/tokens.css` holds brand direction C's role tokens and the six run-status chip colours (fg, bg, dot), light under `:root` and dark twice: under `prefers-color-scheme: dark` unless `<html data-theme="light">`, and under `data-theme="dark"`. A test keeps the two dark blocks equal. `--on-solid` (text on a solid success, warning, danger or info fill) is `#ffffff` light and `#0a0b0e` dark, the values that reproduce the brand table's ratios.
+  - **Tailwind.** `tailwindcss` and `@tailwindcss/vite` 4.3.5 (dev, exact). `global.css` imports Tailwind and the tokens, maps each token to a utility with `@theme inline` and sets `--color-*: initial`, so only brand colours exist as classes. Radius tokens are `rounded-control` (2 px) and `rounded-dialog` (4 px); `ease-instrument` is the brand easing. The v1 element rules move into `@layer base`, remapped to the new tokens, so pages not yet rebuilt look on-brand and any utility overrides them.
+  - **Fonts.** `@fontsource-variable/ibm-plex-sans` and `@fontsource/ibm-plex-mono` 5.3.0 (exact). `fonts.css` declares the Latin and Latin Extended faces itself (Sans variable weight 100 to 700, Mono 400 and 500), pointing at the packages' woff2 files only: the packages' CSS adds Cyrillic, Greek and Vietnamese faces and, for Mono, woff fallbacks. Vite emits each as its own file (`assetsInlineLimit: 0`). Tailwind scans only `src/` (`source('../')`), so a class used only in a test never ships.
+  - **Buttons.** `Button` and `buttonClass(variant)` in `components/button.tsx` with five variants: primary (solid ink), secondary (outline), ghost, destructive (solid danger) and link. The sign-in SSO link, "Use an API token instead" and the approval Reject button now use them.
+  - **Tests.** `styles.test.ts` asserts each pair of the brand's role table and chip table in both themes at the brand's computed ratio (two decimals) as well as the WCAG minimum, each variant's text against its ground and hover, the secondary outline at 3:1, and that every `var()` and colour utility names a defined token. `build.test.ts` asserts woff2-only fonts and that the utilities reached the stylesheet.
+- **Why:**
+  - Asserting the brand's own computed ratios, not just "at least 4.5", is what stops a token drifting from the approved table while still passing.
+  - Turning off the stock palette makes the token list the only palette, which a review can't enforce by eye across fifty screens.
+  - `@layer base` matters because unlayered CSS beats every layer: the old element rules left unlayered would silently win over utilities.
+  - Every browser the console supports reads woff2, so the woff fallbacks were dead weight in the build.
+- **Trade-off:**
+  - Dark values are written twice. A test catches drift, but a new token must be added in three places. `light-dark()` would avoid it, but Tailwind's Lightning CSS lowers it for older Safari into variable tricks that the contrast test can't read.
+  - Both fonts cover Latin and Latin Extended only, as PLAN-v2 REQ-302 asks. Cyrillic, Greek or Vietnamese text falls back to the system font.
+  - No theme switch yet: dark follows the system until the per-user setting lands (REQ-252).
 
 ## D-298 Tests share one Postgres, use half the cores, and ci:local prunes after itself
 - **Date:** 2026-11-30
