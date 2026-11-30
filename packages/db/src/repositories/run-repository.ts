@@ -96,10 +96,10 @@ export interface RunListFilter {
   readonly statuses?: readonly RunStatus[];
   readonly triggerType?: TriggerType;
   readonly errorCode?: string;
-  /** Inclusive. */
-  readonly createdFrom?: Date;
-  /** Exclusive. */
-  readonly createdTo?: Date;
+  /** Inclusive; RFC 3339 UTC text, kept as text so sub-millisecond bounds aren't cut (D-170). */
+  readonly createdFrom?: string;
+  /** Exclusive; same format. */
+  readonly createdTo?: string;
   /** Letters, digits, `_` and `-` only; matched literally, never as a LIKE pattern. */
   readonly idPrefix?: string;
 }
@@ -241,15 +241,16 @@ export function toRunState(row: Pick<Selectable<RunsTable>, (typeof COLUMNS)[num
 }
 
 const ID_PREFIX = /^[A-Za-z0-9_-]{1,64}$/;
+const BOUND_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
 
 function checkRunFilter(f: RunListFilter): void {
   if (f.statuses?.length === 0)
     throw new DomainError('invalid_argument', 'statuses must not be empty');
   if (f.idPrefix !== undefined && !ID_PREFIX.test(f.idPrefix))
     throw new DomainError('invalid_argument', 'idPrefix must be 1 to 64 of A-Z a-z 0-9 _ -');
-  for (const d of [f.createdFrom, f.createdTo])
-    if (d !== undefined && Number.isNaN(d.getTime()))
-      throw new DomainError('invalid_argument', 'created bound is not a valid time');
+  for (const t of [f.createdFrom, f.createdTo])
+    if (t !== undefined && (!BOUND_TIME.test(t) || Number.isNaN(Date.parse(t))))
+      throw new DomainError('invalid_argument', 'created bound is not an RFC 3339 UTC time');
 }
 
 /** A key the next call would refuse would strand the client on this page, so fail here. */
@@ -440,10 +441,13 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
       if (triggerType !== undefined) q = q.where('trigger_type', '=', triggerType);
       if (errorCode !== undefined)
         q = q.where('error', 'is not', null).where(sql<string>`error->>'code'`, '=', errorCode);
-      if (createdFrom !== undefined) q = q.where('created_at', '>=', createdFrom);
-      if (createdTo !== undefined) q = q.where('created_at', '<', createdTo);
+      if (createdFrom !== undefined)
+        q = q.where('created_at', '>=', sql<Date>`${createdFrom}::timestamptz`);
+      if (createdTo !== undefined)
+        q = q.where('created_at', '<', sql<Date>`${createdTo}::timestamptz`);
       // `_` is a LIKE wildcard and the only one ID_PREFIX lets through.
-      if (idPrefix !== undefined) q = q.where('id', 'like', `${idPrefix.replaceAll('_', '\\_')}%`);
+      if (idPrefix !== undefined)
+        q = q.where(sql<string>`id COLLATE "C"`, 'like', `${idPrefix.replaceAll('_', '\\_')}%`);
       if (after !== undefined)
         q = q.where(
           sql<boolean>`(created_at, id) < (${after.createdAt}::timestamptz, ${after.id})`,

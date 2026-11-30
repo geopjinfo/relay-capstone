@@ -34,8 +34,8 @@ export function runRoutes(controller: RunController): RouteRegistrar {
             ...(status === undefined ? {} : { statuses: status }),
             ...(trigger === undefined ? {} : { triggerType: trigger }),
             ...(errorCode === undefined ? {} : { errorCode }),
-            ...(createdFrom === undefined ? {} : { createdFrom: new Date(createdFrom) }),
-            ...(createdTo === undefined ? {} : { createdTo: new Date(createdTo) }),
+            ...(createdFrom === undefined ? {} : { createdFrom }),
+            ...(createdTo === undefined ? {} : { createdTo }),
             ...(idPrefix === undefined ? {} : { idPrefix }),
           }),
         );

@@ -1,9 +1,13 @@
 import { DomainError } from '@relay/engine';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Kysely, PostgresDialect, type CompiledQuery } from 'kysely';
 import {
   createDb,
   createPool,
+  createRepositories,
+  DEFAULT_SCOPE,
+  type Database,
   createRunRepository,
   RUN_PAGE_MAX,
   type RunPageKey,
@@ -105,8 +109,8 @@ describe('run list filters', () => {
     expect(
       await ids({
         workflowId: wf,
-        createdFrom: new Date('2026-11-02T10:00:00Z'),
-        createdTo: new Date('2026-11-04T10:00:00Z'),
+        createdFrom: '2026-11-02T10:00:00Z',
+        createdTo: '2026-11-04T10:00:00Z',
       }),
     ).toEqual([c, b]);
     expect(
@@ -144,33 +148,77 @@ describe('run list filters', () => {
       { idPrefix: 'run%' },
       { idPrefix: '' },
       { idPrefix: 'a'.repeat(65) },
-      { createdFrom: new Date('nope') },
+      { createdFrom: 'nope' },
+      { createdTo: '2026-11-01T10:00:00' },
     ] satisfies Omit<RunPageQuery, 'limit'>[])
       await expect(runs.listPage({ limit: RUN_PAGE_MAX, ...bad })).rejects.toThrow(DomainError);
   });
 
-  it('REQ-225: with seq and bitmap scans off, each filter reads its own index and needs no sort', async () => {
+  it('REQ-225: with seq and bitmap scans off, the SQL listPage builds reads the index for each filter', async () => {
+    // The plans come from the repository's own SQL, scoped as the api builds it (REQ-210), so a
+    // change to a filter's shape that loses its index fails here.
+    const sqlOf = async (filter: Omit<RunPageQuery, 'limit'>): Promise<CompiledQuery> => {
+      const seen: CompiledQuery[] = [];
+      const kdb = new Kysely<Database>({
+        dialect: new PostgresDialect({ pool }),
+        log: (event) => {
+          if (event.level === 'query') seen.push(event.query);
+        },
+      });
+      await createRepositories(kdb, DEFAULT_SCOPE).runs.listPage({
+        limit: 50,
+        after: { createdAt: '2026-11-05T10:00:00.000000Z', id: 'run_x' },
+        ...filter,
+      });
+      const q = seen[0];
+      if (q === undefined) throw new Error('listPage ran no query');
+      return q;
+    };
     const client = await db.pool.connect();
     try {
       await client.query('BEGIN');
       await client.query('SET LOCAL enable_seqscan = off');
       await client.query('SET LOCAL enable_bitmapscan = off');
-      const plan = async (where: string, params: unknown[]) =>
-        (
-          await client.query<{ 'QUERY PLAN': string }>(
-            `EXPLAIN SELECT id FROM runs WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT 51`,
-            params,
-          )
-        ).rows
-          .map((r) => r['QUERY PLAN'])
-          .join('\n');
-      const byStatus = await plan('status = $1', ['failed']);
+      const plan = async (filter: Omit<RunPageQuery, 'limit'>) => {
+        const q = await sqlOf(filter);
+        const res = await client.query<{ 'QUERY PLAN': string }>(`EXPLAIN ${q.sql}`, [
+          ...q.parameters,
+        ]);
+        return res.rows.map((r) => r['QUERY PLAN']).join('\n');
+      };
+      const byStatus = await plan({ statuses: ['failed'] });
       expect(byStatus).toContain('runs_status_created_id_idx');
       expect(byStatus).not.toMatch(/\bSort\b/);
-      const byError = await plan(`error IS NOT NULL AND error->>'code' = $1`, ['x']);
+      const byError = await plan({ errorCode: 'max_steps_exceeded' });
       expect(byError).toContain('runs_error_code_created_id_idx');
       expect(byError).not.toMatch(/\bSort\b/);
-      expect(await plan(`id LIKE $1`, ['run\\_ab%'])).toContain('runs_id_prefix_idx');
+      const byTime = await plan({
+        createdFrom: '2026-11-01T00:00:00Z',
+        createdTo: '2026-11-02T00:00:00Z',
+      });
+      expect(byTime).toContain('runs_created_id_idx');
+      expect(byTime).not.toMatch(/\bSort\b/);
+      expect(await plan({ idPrefix: 'run_ab' })).toContain('runs_id_prefix_idx');
+      // Several statuses can't come out of one index range in created_at order; the planner
+      // picks the status index plus a sort or the time index plus a filter, never a table scan.
+      expect(await plan({ statuses: ['failed', 'cancelled'] })).not.toContain('Seq Scan');
+      await client.query('ROLLBACK');
+    } finally {
+      client.release();
+    }
+  });
+
+  it('REQ-225: a lookup by run id still reads the primary key, not the prefix index', async () => {
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL enable_seqscan = off');
+      const res = await client.query<{ 'QUERY PLAN': string }>(
+        'EXPLAIN SELECT * FROM runs WHERE id = $1',
+        ['run_x'],
+      );
+      const text = res.rows.map((r) => r['QUERY PLAN']).join('\n');
+      expect(text).not.toContain('runs_id_prefix_idx');
       await client.query('ROLLBACK');
     } finally {
       client.release();

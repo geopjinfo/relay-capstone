@@ -166,6 +166,10 @@ describe('run list filters', () => {
     expect(await ids(`?createdFrom=${at}`)).toContain(first?.run_id);
     expect(await ids(`?createdTo=${at}`)).not.toContain(first?.run_id);
     expect(await ids('?createdFrom=2100-01-01T00:00:00Z')).toEqual([]);
+    // Bounds keep their sub-millisecond digits, so these two are ordered and not equal.
+    expect(
+      await ids('?createdFrom=2026-11-01T10:00:00.0005Z&createdTo=2026-11-01T10:00:00.0009Z'),
+    ).toEqual([]);
   });
 
   it('REQ-225: a filtered list pages with the same cursor and covers every match once', async () => {

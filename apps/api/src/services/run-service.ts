@@ -44,6 +44,15 @@ export interface RunRepositories {
   readonly approvals: Pick<ApprovalRepository, 'listForRun'>;
 }
 
+/**
+ * A sortable form of an RFC 3339 UTC time with up to nine fraction digits, so bounds that differ
+ * below a millisecond still compare (a `Date` would make them equal).
+ */
+function timeOrder(t: string): string {
+  const fraction = /\.(\d+)Z$/.exec(t)?.[1] ?? '';
+  return `${new Date(t).toISOString().slice(0, 19)}.${fraction.padEnd(9, '0')}`;
+}
+
 export function createRunService(deps: {
   readonly uow: UnitOfWork<RunRepositories>;
   /** `toRunPageKey` from the db package: checks a decoded cursor's parts, null if forged. */
@@ -76,7 +85,7 @@ export function createRunService(deps: {
       if (
         req.createdFrom !== undefined &&
         req.createdTo !== undefined &&
-        req.createdFrom >= req.createdTo
+        timeOrder(req.createdFrom) >= timeOrder(req.createdTo)
       )
         return fail('invalid_request', 'createdFrom must be before createdTo');
       // Checked before the transaction: a bad cursor costs no connection.
