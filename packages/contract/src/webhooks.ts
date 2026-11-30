@@ -93,7 +93,9 @@ export const WebhookDelivery = z.strictObject({
   event_id: z.string().describe('The change feed position, as `GET /events` names it'),
   state: z.enum(WEBHOOK_DELIVERY_STATES),
   attempts: z.int().min(0),
-  next_attempt_at: Timestamp.nullable().describe('Null once it succeeded or gave up'),
+  next_attempt_at: Timestamp.nullable().describe(
+    'Null once it succeeded or gave up, and while its endpoint is disabled',
+  ),
   last_attempt_at: Timestamp.nullable(),
   last_status: z.int().nullable().describe('The HTTP status of the last attempt, if one came back'),
   last_error: z.string().nullable(),

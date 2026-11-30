@@ -13456,7 +13456,7 @@ export interface paths {
                 last_error: string | null;
                 /** @description The HTTP status of the last attempt, if one came back */
                 last_status: number | null;
-                /** @description Null once it succeeded or gave up */
+                /** @description Null once it succeeded or gave up, and while its endpoint is disabled */
                 next_attempt_at: string | null;
                 /** @enum {string} */
                 state: 'pending' | 'succeeded' | 'dead';
@@ -13910,7 +13910,7 @@ export interface paths {
               last_error: string | null;
               /** @description The HTTP status of the last attempt, if one came back */
               last_status: number | null;
-              /** @description Null once it succeeded or gave up */
+              /** @description Null once it succeeded or gave up, and while its endpoint is disabled */
               next_attempt_at: string | null;
               /** @enum {string} */
               state: 'pending' | 'succeeded' | 'dead';

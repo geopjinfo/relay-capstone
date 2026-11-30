@@ -461,11 +461,21 @@ describe('/webhooks (production profile, RELAY_WEBHOOKS on)', () => {
         headers: JSON_AUTH,
         payload: JSON.stringify(body),
       });
+    // A delivery the auto-disable parked waits with no due time until the endpoint is enabled.
+    const parked = 'msg_0000000000000000000000cd';
+    await h.tdb.pool.query(
+      `INSERT INTO webhook_deliveries (id, workspace_id, endpoint_id, event_id, event_type, payload,
+                                       next_attempt_at)
+       VALUES ($1, 'ws_default', $2, '8-8', 'run.failed', '{}', 'infinity')`,
+      [parked, hook.id],
+    );
+    expect((await deliveriesOf(hook.id))[0]).toMatchObject({ id: parked, next_attempt_at: null });
     expect(Webhook.parse(JSON.parse((await patch({ enabled: true })).body))).toMatchObject({
       enabled: true,
       disabled_reason: null,
       failing_since: null,
     });
+    expect((await deliveriesOf(hook.id))[0]?.next_attempt_at).not.toBeNull();
     await h.tdb.pool.query(
       `UPDATE webhook_endpoints SET disabled_at = now(), disabled_reason = 'failing' WHERE id = $1`,
       [hook.id],
@@ -474,6 +484,7 @@ describe('/webhooks (production profile, RELAY_WEBHOOKS on)', () => {
       enabled: false,
       disabled_reason: 'manual',
     });
+    expect((await deliveriesOf(hook.id))[0]?.next_attempt_at).toBeNull();
   });
 
   it('REQ-237: a workflow filter must name a workflow of the workspace', async () => {

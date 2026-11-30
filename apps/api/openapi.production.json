@@ -30283,7 +30283,7 @@
                               },
                               { "type": "null" }
                             ],
-                            "description": "Null once it succeeded or gave up"
+                            "description": "Null once it succeeded or gave up, and while its endpoint is disabled"
                           },
                           "last_attempt_at": {
                             "anyOf": [
@@ -30921,7 +30921,7 @@
                         },
                         { "type": "null" }
                       ],
-                      "description": "Null once it succeeded or gave up"
+                      "description": "Null once it succeeded or gave up, and while its endpoint is disabled"
                     },
                     "last_attempt_at": {
                       "anyOf": [

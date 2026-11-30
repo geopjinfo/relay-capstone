@@ -150,7 +150,7 @@ async function row(id: string) {
   const res = await db.pool.query<{
     state: string;
     attempts: number;
-    next_attempt_at: Date;
+    next_attempt_at: Date | number;
     last_status: number | null;
     last_error: string | null;
     delivered_at: Date | null;
@@ -177,6 +177,7 @@ function sender(
     cipher?: SecretCipher;
     dispatcher?: ReturnType<typeof createSsrfGuardedAgent>;
     timeoutMs?: number;
+    abort?: AbortController;
   } = {},
 ): WebhookSender {
   const kdb = createDb(workerPool);
@@ -192,7 +193,7 @@ function sender(
         {
           timeoutMs: opts.timeoutMs ?? 2_000,
           maxResponseBytes: 65_536,
-          signal: new AbortController().signal,
+          signal: (opts.abort ?? new AbortController()).signal,
           dispatcher: opts.dispatcher,
         },
       );
@@ -202,6 +203,7 @@ function sender(
     owner: opts.owner ?? 'worker-a',
     log,
     random: () => 0.5,
+    ...(opts.abort === undefined ? {} : { stopping: () => opts.abort?.signal.aborted === true }),
   });
 }
 
@@ -244,7 +246,7 @@ describe('webhook sender', () => {
     expect(r).toMatchObject({ state: 'pending', attempts: 1, last_status: 503, lease_owner: null });
     expect(r.last_error).toBe('receiver answered HTTP 503');
     // random 0.5 is no jitter: the first wait is exactly the schedule's 5 s.
-    const wait = r.next_attempt_at.getTime() - before;
+    const wait = Number(r.next_attempt_at) - before;
     expect(wait).toBeGreaterThanOrEqual(RETRY_DELAYS_SECONDS[0] * 1_000 - 50);
     expect(wait).toBeLessThan(RETRY_DELAYS_SECONDS[0] * 1_000 + 2_000);
     expect((await endpoint()).failing_since).not.toBeNull();
@@ -279,9 +281,11 @@ describe('webhook sender', () => {
       `UPDATE webhook_endpoints SET failing_since = now() - make_interval(secs => $1)`,
       [DISABLE_AFTER_SECONDS + 60],
     );
-    await delivery();
+    const failing = await delivery();
     await sender().pass();
     expect(await endpoint()).toMatchObject({ disabled_reason: 'failing' });
+    // Its pending deliveries are parked at the end of the due index, so claims skip them cheaply.
+    expect((await row(failing)).next_attempt_at).toBe(Infinity);
     const queued = await delivery();
     expect(await sender().pass()).toBe(0);
     expect(await row(queued)).toMatchObject({ state: 'pending', attempts: 0 });
@@ -337,6 +341,20 @@ describe('webhook sender', () => {
     expect(r.last_error).toMatch(/^upstream_timeout: /);
   });
 
+  it('REQ-237: shutdown aborts a send in flight and gives the delivery back with no attempt counted', async () => {
+    hang = true;
+    const id = await delivery();
+    const abort = new AbortController();
+    const pass = sender({ abort, timeoutMs: 5_000 }).pass();
+    setTimeout(() => {
+      abort.abort();
+    }, 200);
+    const started = Date.now();
+    await pass;
+    expect(Date.now() - started).toBeLessThan(3_000);
+    expect(await row(id)).toMatchObject({ state: 'pending', attempts: 0, lease_owner: null });
+  });
+
   it("REQ-237: when the workspace key can't be opened, nothing is sent and no attempt is counted", async () => {
     const real = createLocalSecretCipher(KEK);
     const down: SecretCipher = {
@@ -353,7 +371,7 @@ describe('webhook sender', () => {
     expect(received).toHaveLength(0);
     const r = await row(id);
     expect(r).toMatchObject({ state: 'pending', attempts: 0, lease_owner: null });
-    expect(r.next_attempt_at.getTime() - before).toBeGreaterThan(50_000);
+    expect(Number(r.next_attempt_at) - before).toBeGreaterThan(50_000);
   });
 
   it('REQ-237: retention deletes finished deliveries past the window and keeps pending and recent ones', async () => {

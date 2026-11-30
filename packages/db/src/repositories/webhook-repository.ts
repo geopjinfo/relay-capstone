@@ -49,7 +49,8 @@ export interface WebhookDeliveryRecord {
   readonly eventType: string;
   readonly state: WebhookDeliveryState;
   readonly attempts: number;
-  readonly nextAttemptAt: Date;
+  /** Null while the delivery is parked (its endpoint is disabled). */
+  readonly nextAttemptAt: Date | null;
   readonly lastAttemptAt: Date | null;
   readonly lastStatus: number | null;
   readonly lastError: string | null;
@@ -145,6 +146,11 @@ export function toEndpoint(row: EndpointRow): WebhookEndpointRecord {
   };
 }
 
+/** pg reads `'infinity'` as the number Infinity, not a Date: a parked delivery has no due time. */
+function finiteDate(v: unknown): Date | null {
+  return v instanceof Date && Number.isFinite(v.getTime()) ? v : null;
+}
+
 const stateOf = (v: string): WebhookDeliveryState =>
   v === 'succeeded' || v === 'dead' ? v : 'pending';
 
@@ -156,7 +162,7 @@ function toDelivery(row: DeliveryRow): WebhookDeliveryRecord {
     eventType: row.event_type,
     state: stateOf(row.state),
     attempts: row.attempts,
-    nextAttemptAt: row.next_attempt_at,
+    nextAttemptAt: finiteDate(row.next_attempt_at),
     lastAttemptAt: row.last_attempt_at,
     lastStatus: row.last_status,
     lastError: row.last_error,
@@ -230,7 +236,20 @@ export function createWebhookRepository(
         .where('id', '=', id)
         .returning(ENDPOINT_COLUMNS)
         .executeTakeFirst();
-      return row === undefined ? null : toEndpoint(row);
+      if (row === undefined) return null;
+      // A disabled endpoint's pending deliveries move to the end of the due index, so claims
+      // never walk them; enabling brings them back, due now.
+      if (p.enabled !== undefined) {
+        await db
+          .updateTable('webhook_deliveries')
+          .set({ next_attempt_at: p.enabled ? sql<Date>`now()` : sql<Date>`'infinity'` })
+          .where('workspace_id', '=', ws)
+          .where('endpoint_id', '=', id)
+          .where('state', '=', 'pending')
+          .where('next_attempt_at', p.enabled ? '=' : '<>', sql<Date>`'infinity'`)
+          .execute();
+      }
+      return toEndpoint(row);
     },
     async remove(id) {
       const res = await db

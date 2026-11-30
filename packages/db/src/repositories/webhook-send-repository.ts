@@ -147,6 +147,15 @@ export function createWebhookSendRepository(db: Kysely<Database>): WebhookSendRe
          WHERE id = ${row.endpoint_id} AND disabled_at IS NULL
            AND failing_since <= now() - make_interval(secs => ${a.disableAfterSeconds})
         RETURNING id`.execute(db);
+      if (disabled.rows.length > 0) {
+        // Parked at the end of the due index until the endpoint is enabled again.
+        await db
+          .updateTable('webhook_deliveries')
+          .set({ next_attempt_at: sql<Date>`'infinity'` })
+          .where('endpoint_id', '=', row.endpoint_id)
+          .where('state', '=', 'pending')
+          .execute();
+      }
       if (disabled.rows.length === 0) {
         await db
           .updateTable('webhook_endpoints')

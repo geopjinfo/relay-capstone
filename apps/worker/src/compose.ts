@@ -245,8 +245,9 @@ function startWebhooks(
   metrics: WorkerMetrics,
 ): WebhookLoop | null {
   if (!flagOn(config.flags, 'RELAY_WEBHOOKS') || config.secrets === null) return null;
-  // Shutdown waits for a pass in flight; each send is bounded by its own timeout instead.
-  const never = new AbortController().signal;
+  // Shutdown aborts sends in flight, so the drain fits the container's grace period; an aborted
+  // delivery is given back with no attempt counted and goes out after the restart.
+  const abort = new AbortController();
   const sender = createWebhookSender({
     uow: createUnitOfWork(
       db,
@@ -264,7 +265,7 @@ function startWebhooks(
           timeoutMs: WEBHOOK_TIMEOUT_MS,
           // The receiver's answer is only read to free the connection.
           maxResponseBytes: 65_536,
-          signal: never,
+          signal: abort.signal,
           dispatcher: guard ?? undefined,
         },
       );
@@ -274,8 +275,9 @@ function startWebhooks(
     owner: config.lease.owner,
     log: logger.child({ component: 'webhook-sender' }),
     metrics,
+    stopping: () => abort.signal.aborted,
   });
-  return startWebhookLoop({
+  const loop = startWebhookLoop({
     pass: () => sender.pass(),
     purge: () => sender.purge(WEBHOOK_RETENTION_SECONDS, 5_000),
     batch: WEBHOOK_BATCH,
@@ -283,4 +285,10 @@ function startWebhooks(
     purgeEveryMs: 60_000,
     log: logger.child({ component: 'webhook-sender' }),
   });
+  return {
+    stop: async () => {
+      abort.abort();
+      await loop.stop();
+    },
+  };
 }

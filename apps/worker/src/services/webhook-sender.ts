@@ -61,6 +61,8 @@ export interface WebhookSenderDeps {
   };
   readonly now?: () => number;
   readonly random?: () => number;
+  /** True once shutdown cut the sends short: an aborted send is given back, not counted. */
+  readonly stopping?: () => boolean;
 }
 
 export interface WebhookSender {
@@ -160,6 +162,7 @@ export function createWebhookSender(deps: WebhookSenderDeps): WebhookSender {
       };
     } catch (err) {
       if (!(err instanceof UpstreamError)) throw err;
+      if (deps.stopping?.() === true) return { kind: 'release' };
       return { kind: 'failed', status: null, error: `${err.code}: ${err.message}` };
     } finally {
       key.fill(0);
@@ -179,7 +182,6 @@ export function createWebhookSender(deps: WebhookSenderDeps): WebhookSender {
       if (a.kind === 'release') {
         await webhookSends.release(d.id, deps.owner, new Date(now() + RELEASE_SECONDS * 1_000));
         deps.metrics?.webhookAttempt('released');
-        log.warn({}, "webhook not sent: the workspace key can't be opened now");
         return { ok: true };
       }
       if (a.kind === 'sent') {
@@ -220,6 +222,13 @@ export function createWebhookSender(deps: WebhookSenderDeps): WebhookSender {
       }));
       if (batch.length === 0) return 0;
       const keys = await keysFor(batch);
+      const released = batch.filter((d) => {
+        const k = keys.get(d.id);
+        return k === undefined || k === 'unavailable';
+      }).length;
+      // One line a pass, however many deliveries wait on the key.
+      if (released > 0)
+        deps.log.warn({ released }, "webhooks not sent: the workspace key can't be opened now");
       await Promise.all(
         batch.map(async (d) => {
           await record(d, await attempt(d, keys.get(d.id)));

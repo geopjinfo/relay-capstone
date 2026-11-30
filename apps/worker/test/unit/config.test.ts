@@ -203,5 +203,15 @@ describe('worker config', () => {
       RELAY_WEBHOOKS: 'true',
     });
     expect(c.flags.find((f) => f.name === 'RELAY_WEBHOOKS')).toMatchObject({ value: true });
+    // Receivers' URLs are user input, so the SSRF guard can't be off with webhooks on.
+    const noGuard = errorFor({
+      ...PROD,
+      RELAY_SECRETS: 'true',
+      RELAY_SECRETS_KEK: Buffer.alloc(32, 8).toString('base64'),
+      RELAY_WEBHOOKS: 'true',
+      RELAY_SSRF_GUARD: 'false',
+    });
+    expect(noGuard.variables).toEqual(['RELAY_WEBHOOKS']);
+    expect(noGuard.message).toContain('needs RELAY_SSRF_GUARD=true');
   });
 });

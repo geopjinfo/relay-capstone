@@ -203,6 +203,12 @@ export function loadWorkerConfig(env: Readonly<Record<string, string | undefined
     !flagOn(profile.flags, 'RELAY_SECRETS')
       ? [{ path: 'RELAY_WEBHOOKS', message: 'needs RELAY_SECRETS=true' }]
       : []),
+    // Receivers' URLs are user input: never send to them without the SSRF guard (REQ-268).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_WEBHOOKS') &&
+    !flagOn(profile.flags, 'RELAY_SSRF_GUARD')
+      ? [{ path: 'RELAY_WEBHOOKS', message: 'needs RELAY_SSRF_GUARD=true' }]
+      : []),
   ];
   if (!parsed.success || !profile.ok || issues.length > 0) {
     const lines = issues.map((i) => `${i.path}: ${i.message}`);

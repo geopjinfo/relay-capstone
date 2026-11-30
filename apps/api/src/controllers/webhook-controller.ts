@@ -73,7 +73,7 @@ function deliveryToWire(d: WebhookDeliveryView): WebhookDelivery {
     event_id: d.eventId,
     state: d.state,
     attempts: d.attempts,
-    next_attempt_at: d.state === 'pending' ? d.nextAttemptAt.toISOString() : null,
+    next_attempt_at: d.state === 'pending' ? iso(d.nextAttemptAt) : null,
     last_attempt_at: iso(d.lastAttemptAt),
     last_status: d.lastStatus,
     last_error: d.lastError,
