@@ -158,4 +158,85 @@ describe('match_input (REQ-623)', () => {
       }),
     ).toEqual([['invalid_param_type', 'nodes.0.params.routing.cases']]);
   });
+  it('REQ-623: a case schema over 8 KiB is invalid_input_schema, like any rule of the grammar', () => {
+    const props = Object.fromEntries(
+      Array.from({ length: 99 }, (_, i) => [
+        `p${String(i)}`,
+        { type: 'string', description: 'd'.repeat(80) },
+      ]),
+    );
+    const res = validateDefinition(
+      definition({
+        value: '{{trigger.body}}',
+        routing: { cases: [{ route: 'big', schema: { type: 'object', properties: props } }] },
+      }),
+      pack,
+      { extension },
+    );
+    expect(res.ok ? [] : res.errors.map((e) => [e.code, e.path])).toEqual([
+      ['invalid_input_schema', 'nodes.0.params.routing.cases.0.schema'],
+    ]);
+  });
+
+  it('REQ-623: a definition lists at most 40 cases across its match_input nodes, so publish stays bounded', () => {
+    const cases = (prefix: string, n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        route: `${prefix}${String(i)}`,
+        schema: { type: 'object' },
+      }));
+    const parsed = parseDefinition({
+      id: 'wf_many',
+      name: 'Many',
+      trigger: { type: 'manual' },
+      entry: 'a',
+      limits: { max_steps: 5 },
+      nodes: ['a', 'b', 'c'].map((id, i) => ({
+        id,
+        type: 'match_input',
+        params: { value: '{{trigger.body}}', routing: { cases: cases(id, 20) } },
+        next: i < 2 ? ['b', 'c'][i] : null,
+      })),
+    });
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues));
+    const res = validateDefinition(parsed.definition, pack, { extension });
+    expect(res.ok ? [] : res.errors.map((e) => [e.code, e.path])).toEqual([
+      ['invalid_param_type', 'nodes.2.params.routing.cases'],
+    ]);
+  });
+
+  it('REQ-623: a missing or non-object routing is reported once, by the param check', () => {
+    const codes = (params: Record<string, unknown>) => {
+      const res = validateDefinition(definition(params), pack, { extension });
+      return res.ok ? [] : res.errors.map((e) => [e.code, e.path]);
+    };
+    expect(codes({ value: '{{trigger.body}}' })).toEqual([
+      ['missing_required_param', 'nodes.0.params.routing'],
+    ]);
+    expect(codes({ value: '{{trigger.body}}', routing: 'x' })).toEqual([
+      ['invalid_param_type', 'nodes.0.params.routing'],
+    ]);
+  });
+
+  it('REQ-623: routing that no longer passes the checks fails the step, never a silent default', async () => {
+    await expect(
+      route({ text: 'hi' }, { cases: [{ route: 'a', schema: { anyOf: [] } }], default: 'b' }),
+    ).resolves.toMatchObject({
+      kind: 'failed',
+      class: 'permanent',
+      error: { code: 'invalid_routing' },
+    });
+  });
+
+  it('REQ-623: one executor reuses its compiled routing across steps', async () => {
+    const outcome = plan({ text: 'hi' }, { value: '{{trigger.body}}', routing });
+    if (outcome.kind !== 'step') throw new Error(outcome.kind);
+    const executor = createMatchInputExecutor();
+    const first = performance.now();
+    await executor.execute(outcome.planned, ctx);
+    const cold = performance.now() - first;
+    const again = performance.now();
+    for (let i = 0; i < 20; i++) await executor.execute(outcome.planned, ctx);
+    // Twenty warm steps cost less than the one that compiled.
+    expect(performance.now() - again).toBeLessThan(cold);
+  });
 });

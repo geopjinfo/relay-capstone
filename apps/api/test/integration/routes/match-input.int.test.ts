@@ -17,6 +17,11 @@ afterAll(async () => {
   await Promise.all([ext.close(), plain.close()]);
 });
 
+/** A second api on ext's database with the flag off, as after turning the extension off. */
+async function extOff(): Promise<ApiHarness> {
+  return startApi({ env: { RELAY_PROFILE: 'production' }, database: ext.tdb });
+}
+
 const post = (h: ApiHarness, url: string, payload?: unknown) =>
   h.app.inject({
     method: 'POST',
@@ -92,5 +97,20 @@ describe('match_input node (REQ-623)', () => {
     expect(extensionOf(on.body)).toContain('match_input');
     const off = await plain.app.inject({ method: 'GET', url: '/catalog', headers: AUTH });
     expect(extensionOf(off.body)).toBe('null');
+  });
+  it('REQ-623: with the extension turned off, a version that uses match_input is refused at trigger instead of queuing forever', async () => {
+    expect((await post(ext, '/workflows', flow('wf_route_rollback'))).statusCode).toBe(201);
+    expect((await post(ext, '/workflows/wf_route_rollback/publish')).statusCode).toBe(200);
+    const off = await extOff();
+    try {
+      const res = await post(off, '/workflows/wf_route_rollback/trigger', { input: {} });
+      expect(res.statusCode).toBe(409);
+      expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('node_type_unavailable');
+      const runs = await sql<{ n: string }>`
+        SELECT count(*) AS n FROM runs WHERE workflow_id = 'wf_route_rollback'`.execute(off.db);
+      expect(Number(runs.rows[0]?.n)).toBe(0);
+    } finally {
+      await off.close();
+    }
   });
 });

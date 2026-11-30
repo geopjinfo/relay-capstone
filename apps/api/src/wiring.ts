@@ -188,6 +188,7 @@ export function wireApi(w: Wiring): ApiDeps {
       uow: triggerUow,
       secrets: secretsOn,
       ...(usageOn ? { inputCheck: createInputChecker() } : {}),
+      extNodes: (w.extension ?? null) !== null,
       ...(w.secretCipher === undefined
         ? {}
         : { cipher: w.secretCipher, workspaceId: DEFAULT_SCOPE.workspaceId }),

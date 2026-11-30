@@ -52,4 +52,22 @@ describe('feature guard (REQ-223b)', () => {
     expect(await featureRefusals(secretsOff, p)).toEqual([]);
     expect(p.asked).toEqual([]);
   });
+  it('REQ-623: turning RELAY_EXT_CATALOG on while a live worker lacks ext_nodes is refused, naming it', async () => {
+    const extOn: ResolvedFlag[] = [
+      {
+        name: 'RELAY_EXT_CATALOG',
+        value: true,
+        source: 'env',
+        graded: 'forced_off',
+        description: 'extension catalog',
+      },
+    ];
+    const p = presence([{ owner: 'worker-old', workerVersion: 'claim-features/1' }]);
+    const refusals = await featureRefusals(extOn, p);
+    expect(p.asked).toEqual([['ext_nodes', PRESENCE_FRESH_SECONDS]]);
+    expect(refusals).toMatchObject([{ feature: 'ext_nodes', flag: 'RELAY_EXT_CATALOG' }]);
+    expect(describeRefusals(refusals)).toContain(
+      'RELAY_EXT_CATALOG needs every live worker to run ext_nodes',
+    );
+  });
 });
