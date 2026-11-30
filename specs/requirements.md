@@ -168,7 +168,7 @@ Placed here because the M1 milestone includes the two-worker test, before the v1
 
 ### REQ-103 Wall-clock and AI token caps (G)
 - With `limits.timeout_seconds` set, a run still running that long after it started ends `cancelled` with reason `run_timeout` through the existing cancel path; an open approval moves to `closed` (D-020).
-- With `limits.max_ai_tokens` set, an `ai` step whose call would take the run past the cap fails `ai_token_cap` (permanent), and the run total never exceeds the cap by more than one call's `max_tokens`.
+- With `limits.max_ai_tokens` set, an `ai` step that would start a call with the run's budget spent fails `ai_token_cap` (permanent), and the run total never exceeds the cap by more than one call's usage (REQ-234, D-380).
 - `max_ai_tokens: 0` means no AI spend (D-272): the first `ai` step fails before calling the model.
 - No new run or step transitions. Off unless `RELAY_ENFORCE_LIMITS=true`; until then publish warns `limit_not_enforced` (REQ-202).
 - Built in v2 as REQ-234 (G3).
@@ -986,6 +986,14 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - A key older than 24 hours starts a new run, which the key replays from then on.
 - Migration `0012_trigger_idempotency.sql` stores the key, the body's digest and the run; the run reference cascades, so purge deleting a run removes its key. The api may read, insert and update keys and delete none; the worker can't read them; row-level security holds the api to its workspace.
 - `POST /hooks/{id}` never reads the header (REQ-005), and under `graded` the manual trigger ignores it, so two requests are two runs, as in v1.
+
+### REQ-234 Limits enforcement (v2 Should, G3, GR)
+- The v2 flag `RELAY_ENFORCE_LIMITS` (off by default under `production`, refused under `graded`) enforces a definition's `limits`, read by the api and the worker. Graded runs behave as v1.
+- AI token cap (part one, D-380): with `limits.max_ai_tokens` set, an `ai` step gets the run's remaining budget, `max(0, max_ai_tokens - ai_tokens_used)`. A model call starts only while the step's calls so far spent less than that, so the run total passes the cap by at most one call's usage (its prompt plus at most `AI_MAX_TOKENS`). Out of budget, the step fails permanent `ai_token_cap`, keeping any call it made, and the run ends `failed` with that code: no new run or step transition. With `max_ai_tokens: 0` the first `ai` step fails before calling the model (D-272).
+- The budget counts every claim's tokens: it starts from the stored `runs.ai_tokens_used` and grows with each step this claim commits.
+- Every live worker must enforce: the worker declares the `enforced_limits` engine feature when the flag is on, and the api refuses to start with the flag on while a live worker lacks it (D-313). No run requires the feature, so the claim is unchanged.
+- Publish stops warning `limit_not_enforced` for each limit that is enforced, and `ai_token_budget_zero` says the step fails before calling the model.
+- Run timeout and queue TTL (part two): a run past `limits.timeout_seconds` after it started, or queued past the queue TTL without starting, ends `cancelled` with `run_timeout` or `queue_ttl_expired` through the cancel path, closing an open approval (D-020).
 
 ### REQ-235 Change feed (v2 Must, G3, GR)
 - Every run status change, including the insert of a run, writes one `run_events` row in the same transaction, from a trigger on `runs`, with the run's workspace, workflow, a per-run `seq` starting at 1, the old and new status, the current node and the error code. A change that rolls back writes nothing. Updates that leave the status alone write nothing (D-335).

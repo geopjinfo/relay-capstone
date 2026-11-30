@@ -66,6 +66,21 @@ export function guardedDispatcher(
   return config.ssrf.enabled ? createSsrfGuardedAgent({ allow: config.ssrf.allow }) : null;
 }
 
+/**
+ * What a worker declares (REQ-223b, D-313): a feature only when its code is configured, so a
+ * worker with the store off never claims a run that pinned secrets, and the api's start guard
+ * sees which workers enforce limits (REQ-234).
+ */
+export function declaredFeatures(on: {
+  readonly secrets: boolean;
+  readonly enforceLimits: boolean;
+}): EngineFeature[] {
+  return [
+    ...(on.secrets ? (['secret_refs'] as const) : []),
+    ...(on.enforceLimits ? (['enforced_limits'] as const) : []),
+  ];
+}
+
 export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): ComposedWorker {
   const logger = createLogger(config.log);
   const pool = createPool(config.database, {
@@ -156,10 +171,12 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     retry,
     metrics,
     ...(secrets === null ? {} : { secrets }),
+    enforceLimits: config.enforceLimits,
   });
-  // What this worker declares (REQ-223b, D-313): a feature only when its code is configured, so
-  // a worker with the store off never claims a run that pinned secrets.
-  const features: EngineFeature[] = secrets === null ? [] : ['secret_refs'];
+  const features = declaredFeatures({
+    secrets: secrets !== null,
+    enforceLimits: config.enforceLimits,
+  });
   const leases = createLeaseService(uow, { ...config.lease, features }, { log: logger, metrics });
   // Production only, so a graded worker writes nothing new (the graded claim is unchanged: its
   // runs need no feature).

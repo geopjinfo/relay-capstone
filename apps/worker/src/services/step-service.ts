@@ -54,6 +54,8 @@ export interface StepServiceDeps {
   readonly metrics?: StepMetrics;
   /** Resolves `{"$secret": ...}` references; present only with RELAY_SECRETS on (REQ-223). */
   readonly secrets?: SecretResolver;
+  /** RELAY_ENFORCE_LIMITS: an AI step gets the run's remaining `max_ai_tokens` (REQ-234). */
+  readonly enforceLimits?: boolean;
 }
 
 export type StepMetrics = Pick<
@@ -77,6 +79,8 @@ interface Progress {
   /** What earlier attempts of the open row recorded, so a retry appends instead of replacing. */
   openPrior: Prior;
   readonly outputs: Record<string, { readonly output: unknown }>;
+  /** The run's AI tokens so far: loaded with the run, then kept up to date by this claim. */
+  aiTokensUsed: number;
 }
 
 /** Per-attempt history and token totals already stored on a step row (REQ-014, REQ-051). */
@@ -298,6 +302,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       openStep: loaded.open === null ? null : toOpenStep(loaded.open),
       openPrior: priorOf(loaded.steps, loaded.open?.stepSeq),
       outputs: outputsOf(loaded.steps),
+      aiTokensUsed: loaded.run.aiTokensUsed,
     };
   }
 
@@ -499,6 +504,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       { final: (r) => r.done },
     );
     if (res.inserted) p.stepsExecuted += 1;
+    p.aiTokensUsed += spent;
     const elapsed = elapsedMs === null ? {} : { elapsed_ms: Math.round(elapsedMs) };
     if (res.cancelled) runEnded(ctx, 'cancelled');
     else if (result.kind !== 'failed') {
@@ -566,7 +572,12 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       };
     }
     // Anything other than a StepResult (a thrown non-upstream error) is a runner bug (D-059).
-    const result = await executor.execute(toRun, { attempt, signal: ctx.signal });
+    const cap = p.run.snapshot.limits.max_ai_tokens;
+    const budget =
+      deps.enforceLimits === true && planned.nodeType === 'ai' && cap !== undefined
+        ? { aiTokensLeft: Math.max(0, cap - p.aiTokensUsed) }
+        : {};
+    const result = await executor.execute(toRun, { attempt, signal: ctx.signal, ...budget });
     return { result, elapsedMs: Math.max(0, now() - started) };
   }
 
