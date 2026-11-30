@@ -1,7 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pino } from 'pino';
 import { ErrorBody, SessionView } from '@relay/contract';
-import { createUnitOfWork, createUserRepository, DEFAULT_ORG_ID } from '@relay/db';
+import {
+  createUnitOfWork,
+  createUserRepository,
+  DEFAULT_ORG_ID,
+  DEFAULT_WORKSPACE_ID,
+} from '@relay/db';
 import { createArgon2Hasher } from '../../../src/lib/password.js';
 import { TOTP_STEP_SECONDS, totpAt } from '../../../src/lib/totp.js';
 import { createUserAdminService } from '../../../src/services/user-admin-service.js';
@@ -41,6 +46,8 @@ describe('local login (production profile, RELAY_LOCAL_LOGIN on)', () => {
       password: PASSWORD,
       orgId: DEFAULT_ORG_ID,
       orgRole: 'member',
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      workspaceRole: 'owner',
     });
     if (!res.ok) throw new Error(res.error.message);
     const row = await h.db
@@ -274,7 +281,13 @@ describe('local login (production profile, RELAY_LOCAL_LOGIN on)', () => {
       uow: createUnitOfWork(h.db, (ex) => ({ users: createUserRepository(ex) })),
       hasher: createArgon2Hasher(),
     });
-    const base = { displayName: null, orgId: DEFAULT_ORG_ID, orgRole: 'member' as const };
+    const base = {
+      displayName: null,
+      orgId: DEFAULT_ORG_ID,
+      orgRole: 'member' as const,
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      workspaceRole: 'owner' as const,
+    };
     const bad = await admin.create({ ...base, email: 'not-an-email', password: PASSWORD });
     expect(bad.ok ? null : bad.error.message).toBe('email: must be an email address');
     const short = await admin.create({

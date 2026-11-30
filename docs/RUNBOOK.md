@@ -210,7 +210,7 @@ FROM pg_stat_user_tables WHERE relname IN ('jobs', 'steps', 'runs');
 
 ## Indexes on a large table
 
-**You see.** A deploy about to run a migration that adds an index to `runs` or `approvals` (for example `0009_run_list_filters`) while those tables hold millions of rows. A plain `CREATE INDEX` blocks every insert and status update on the table until it's built.
+**You see.** A deploy about to run a migration that adds an index to `runs` or `approvals` (for example `0010_run_list_filters`) while those tables hold millions of rows. A plain `CREATE INDEX` blocks every insert and status update on the table until it's built.
 
 **Act.** Not run against a large table yet. Before the deploy, build each index from the migration file by hand with `CONCURRENTLY`, one at a time, outside a transaction:
 ```sql
@@ -245,7 +245,7 @@ Add a user with the owner's database URL (the api's role can't create users), pa
 
 ```sh
 printf '%s\n' "$PASSWORD" | DATABASE_URL="$OWNER_DATABASE_URL" docker compose exec -T -e DATABASE_URL api \
-  node dist/user-create.js --email ops@example.com --name Ops --org-role owner
+  node dist/user-create.js --email ops@example.com --name Ops --org-role owner --role owner
 ```
 
 `-e DATABASE_URL` with no value passes the variable from the environment, so the owner's credentials stay out of the process list. From a checkout, `pnpm --filter @relay/api user:create` takes the same flags. The password needs 12 to 256 characters. The tool prints an `otpauth://` link and the base32 secret once: add it to an authenticator app straight away, since it is not shown again. To end every session of a person, run `UPDATE users SET disabled_at = now() WHERE lower(email) = lower('<email>')`, which also stops new logins, or `DELETE FROM sessions WHERE user_id = '<usr_…>'` to sign them out only. To reset a lost TOTP device, delete the user and create them again (a reset command comes with the members screen, REQ-435).
@@ -270,7 +270,7 @@ There is no sign-up. Create each person first, by email, as an SSO-only user (no
 
 ```sh
 DATABASE_URL="$OWNER_DATABASE_URL" docker compose exec -T -e DATABASE_URL api \
-  node dist/user-create.js --sso-only --email ops@example.com --name Ops --org-role owner
+  node dist/user-create.js --sso-only --email ops@example.com --name Ops --org-role owner --role owner
 ```
 
 At their first sign-in the provider account is linked to that SSO-only user, only if the provider says the email is verified; from then on the link (the provider's issuer and `sub`) finds them and the email is not read again. Use a provider whose `email_verified` you trust, with a single-tenant issuer: one that marks addresses verified without checking them, or a multi-tenant issuer such as Entra ID's `/common` or `/organizations`, could link the wrong account at first sign-in. A local user (password and TOTP) is never linked by email, so the provider can't replace their second factor; to let one sign in through the provider too, link them by hand as the owner once you know their provider `sub`: `INSERT INTO user_identities (issuer, subject, user_id) VALUES ('<issuer>', '<sub>', '<usr_…>')`. To unlink, run `DELETE FROM user_identities WHERE user_id = '<usr_…>'` as the owner; an SSO-only user's next sign-in links again by email.
@@ -282,6 +282,22 @@ The browser lands on the console (`/console/`) signed in, or on its sign-in page
 | `sso_unavailable` | `unavailable` | Discovery, the token endpoint or the provider's keys didn't answer within `RELAY_OIDC_TIMEOUT_MS`, or answered 5xx; `detail` names the cause. Check the issuer URL and egress to it; the next sign-in retries. Also any failure inside Relay mid-callback, such as a lost database, logged as `oidc sign-in failed` |
 | `sso_failed` | `failed` | No or a stale flow cookie (more than ten minutes at the provider, or cookies blocked), a state, nonce or signature check failed, the code was used twice, the person cancelled at the provider, or they started a second sign-in in another tab, which replaces the first tab's flow. `detail` names the check |
 | `no_account` | `no_account` | The account proved itself but no enabled user matches: no user with that email, the email isn't verified, the user is disabled, the user has local login (link by hand, above), or the user is already linked to another account at this provider |
+
+## Roles and grants
+
+Every signed-in person acts in the workspace through one role (REQ-213): `viewer` reads, `approver` also approves and rejects, `editor` also creates, edits, publishes, triggers and cancels, `admin` also manages API keys, and `owner` holds what `admin` does. `user-create --role <role>` sets it when the person is created and defaults to `viewer`. Give the first person `--role owner`. Change roles and per-workflow grants with the owner's database URL, one change per run:
+
+```sh
+DATABASE_URL="$OWNER_DATABASE_URL" docker compose exec -T -e DATABASE_URL api \
+  node dist/user-access.js --email dev@example.com --role editor                      # set the workspace role
+node dist/user-access.js --email dev@example.com --workflow wf_refunds --grant approver  # raise on one workflow
+node dist/user-access.js --email dev@example.com --workflow wf_refunds --revoke          # take the grant back
+node dist/user-access.js --email dev@example.com --remove                                # remove from the workspace
+```
+
+From a checkout, `pnpm --filter @relay/api user:access` takes the same flags. A grant raises a member to `editor` or `approver` on that one workflow, its runs and its approvals; it never lowers their role and gives nothing workspace-wide. Each change applies at the person's next request, and they stay signed in. A person with no role gets 403 "You are not a member of this workspace" on every route. A 403 such as "The viewer role does not allow runs:trigger" means the role or a grant is missing, not a bug. The demo token and API keys are not affected by roles.
+
+**Upgrading to migration 0009.** People created before it have no role, so after the migration each of them gets 403 on every route until given one. Give each existing person a role with `user-access --role` straight after migrating; the migration deliberately assigns none, since a default could hand out more than intended. Keep at least one `owner` or `admin`: the tool lets you demote or remove the last one, and then nobody signed in can manage keys until you run it again.
 
 ## Backup and restore
 

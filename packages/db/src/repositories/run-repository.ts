@@ -436,7 +436,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
         // One extra row says whether another page exists, so the last page's next is null.
         .limit(limit + 1);
       if (workflowId !== undefined) q = q.where('workflow_id', '=', workflowId);
-      // Each filter is written so its index from 0009_run_list_filters.sql can serve it.
+      // Each filter is written so its index from 0010_run_list_filters.sql can serve it.
       const { statuses, triggerType, errorCode, createdFrom, createdTo, idPrefix } = query;
       if (statuses !== undefined) q = q.where('status', 'in', statuses);
       if (triggerType !== undefined) q = q.where('trigger_type', '=', triggerType);
