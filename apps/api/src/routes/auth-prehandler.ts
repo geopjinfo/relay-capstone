@@ -48,6 +48,19 @@ export function actorOf(req: FastifyRequest): Actor | undefined {
   return actors.get(req);
 }
 
+/** Asks again whether the request's credential still allows its route, as of now. */
+export type PrincipalCheck = () => Promise<boolean>;
+const rechecks = new WeakMap<FastifyRequest, PrincipalCheck>();
+
+/**
+ * For a long-lived request (SSE, REQ-235): the same credential and route check the hook ran,
+ * against today's keys, sessions and roles, so a revoked key, an ended session or a lost role
+ * ends the stream. Set for every request that passed the platform hook.
+ */
+export function recheckOf(req: FastifyRequest): PrincipalCheck | undefined {
+  return rechecks.get(req);
+}
+
 async function unauthorized(reply: FastifyReply): Promise<void> {
   // Byte for byte the v1 answer (REQ-025), whatever was wrong with the credential.
   await reply
@@ -109,6 +122,8 @@ export function createPlatformAuth(
     }
     if (demoToken !== null && secretEquals(given, demoToken)) {
       actors.set(req, { kind: 'demo_token' });
+      // The token is config: it changes only with a restart, which ends the stream anyway.
+      rechecks.set(req, () => Promise.resolve(true));
       return;
     }
     if (keys === null || !looksLikeApiKey(given)) {
@@ -160,6 +175,12 @@ export function createPlatformAuth(
       return forbidden(reply, denialMessage(verdict, route));
     }
     actors.set(req, actor);
+    rechecks.set(req, async () => {
+      const again = await keys.find(hash);
+      if (again === null) return false;
+      const fresh: Actor = { ...actor, scopes: again.scopes.filter(isKnownScope) };
+      return decide(fresh, route.action, { workspaceId: keys.servedWorkspaceId }).allowed;
+    });
   };
 }
 
@@ -199,7 +220,8 @@ async function sessionAuth(
     }
     return unauthorized(reply);
   }
-  const found = await sessions.find(hashSessionToken(token));
+  const tokenHash = hashSessionToken(token);
+  const found = await sessions.find(tokenHash);
   if (found === null) {
     // Mostly a session that ended on time; a burst of them is a guessed or stolen cookie.
     events?.record(req, 'session_rejected', { reason: 'no_active_session' });
@@ -233,10 +255,14 @@ async function sessionAuth(
     return forbidden(reply, 'Signed-in users can not call this route');
   }
   const resource: Resource = { workspaceId: access.workspaceId };
+  let checked = resource;
   let verdict = decide(actor, route.action, resource);
   if (!verdict.allowed && route.target !== 'workspace' && grantCouldAllow(actor, route.action)) {
     const workflowId = await workflowOfRoute(access, route, req.params);
-    if (workflowId !== null) verdict = decide(actor, route.action, { ...resource, workflowId });
+    if (workflowId !== null) {
+      checked = { ...resource, workflowId };
+      verdict = decide(actor, route.action, checked);
+    }
   }
   if (!verdict.allowed) {
     // The role and action, not the target: enough to spot a probing account (REQ-216).
@@ -246,6 +272,15 @@ async function sessionAuth(
   // Only an allowed request counts as use, so a removed member's polling tab still idles out.
   sessions.touch(found.sessionId);
   actors.set(req, actor);
+  // A re-check doesn't count as use: an open stream alone doesn't keep a session alive.
+  rechecks.set(req, async () => {
+    const again = await sessions.find(tokenHash);
+    if (again === null) return false;
+    const now = await access.accessOf(again.userId);
+    if (now === null) return false;
+    const fresh: Actor = { ...actor, role: now.role, grants: now.grants };
+    return decide(fresh, route.action, checked).allowed;
+  });
 }
 
 /** The workflow a route acts on, from its path; null when the run or approval doesn't exist. */

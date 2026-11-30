@@ -47,9 +47,9 @@ describe('Button', () => {
   });
 
   it('REQ-240: primary is the default, and extra classes are kept', () => {
-    render(<Button className="mt-2">Go</Button>);
+    render(<Button className="mt-7">Go</Button>);
     const button = screen.getByRole('button', { name: 'Go' });
-    expect(button).toHaveClass('bg-primary', 'mt-2');
+    expect(button).toHaveClass('bg-primary', 'mt-7');
     expect(buttonClass()).toBe(buttonClass('primary'));
   });
 
