@@ -247,6 +247,12 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
       ? oidcIssues(parsed.data)
       : []),
     ...(keks !== null && !keks.ok ? keks.issues : []),
+    // Signing secrets are sealed under the secrets store's workspace key (REQ-237).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_WEBHOOKS') &&
+    !flagOn(profile.flags, 'RELAY_SECRETS')
+      ? [{ path: 'RELAY_WEBHOOKS', message: 'needs RELAY_SECRETS=true' }]
+      : []),
   ];
   if (!parsed.success || !profile.ok || issues.length > 0) {
     const lines = issues.map((i) => `${i.path}: ${i.message}`);

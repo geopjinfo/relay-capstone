@@ -119,6 +119,7 @@ describe('worker config', () => {
       expect.objectContaining({ name: 'RELAY_SSRF_GUARD', value: false }),
       expect.objectContaining({ name: 'RELAY_SECRETS', value: false }),
       expect.objectContaining({ name: 'RELAY_ENFORCE_LIMITS', value: false }),
+      expect.objectContaining({ name: 'RELAY_WEBHOOKS', value: false }),
     ]);
   });
 
@@ -189,5 +190,18 @@ describe('worker config', () => {
       RELAY_SSRF_ALLOWLIST: '010.0.0.5:80,[FD00:0:0::5]:8443',
     });
     expect(c.ssrf.allow).toEqual(['8.0.0.5:80', 'fd00::5:8443', 'localhost:9210']);
+  });
+
+  it('REQ-237: the worker refuses webhooks without the secrets store, and under graded', () => {
+    const PROD = { ...BASE, RELAY_PROFILE: 'production' };
+    expect(errorFor({ ...PROD, RELAY_WEBHOOKS: 'true' }).variables).toEqual(['RELAY_WEBHOOKS']);
+    expect(errorFor({ ...BASE, RELAY_WEBHOOKS: 'true' }).variables).toEqual(['RELAY_WEBHOOKS']);
+    const c = loadWorkerConfig({
+      ...PROD,
+      RELAY_SECRETS: 'true',
+      RELAY_SECRETS_KEK: Buffer.alloc(32, 8).toString('base64'),
+      RELAY_WEBHOOKS: 'true',
+    });
+    expect(c.flags.find((f) => f.name === 'RELAY_WEBHOOKS')).toMatchObject({ value: true });
   });
 });

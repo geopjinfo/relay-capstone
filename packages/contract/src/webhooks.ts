@@ -89,7 +89,7 @@ export const WEBHOOK_DELIVERY_STATES = ['pending', 'succeeded', 'dead'] as const
 
 export const WebhookDelivery = z.strictObject({
   id: z.string().describe('Sent as `webhook-id`; a receiver dedupes on it'),
-  event_type: WebhookEventType,
+  event_type: z.string().describe('A `WebhookEventType` when it was derived'),
   event_id: z.string().describe('The change feed position, as `GET /events` names it'),
   state: z.enum(WEBHOOK_DELIVERY_STATES),
   attempts: z.int().min(0),

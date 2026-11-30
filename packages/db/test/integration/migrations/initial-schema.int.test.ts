@@ -57,6 +57,7 @@ describe('initial migration', () => {
       '0022_run_events',
       '0023_schedules',
       '0024_run_events_workspace',
+      '0027_webhooks',
     ]);
   });
 

@@ -96,6 +96,7 @@ describe('ops routes', () => {
       'RELAY_RATE_LIMITS',
       'RELAY_ENFORCE_LIMITS',
       'RELAY_EVENT_STREAM',
+      'RELAY_WEBHOOKS',
     ]);
   });
 

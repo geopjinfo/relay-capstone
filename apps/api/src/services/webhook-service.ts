@@ -1,0 +1,251 @@
+import { randomBytes } from 'node:crypto';
+import { WebhookEventType } from '@relay/contract';
+import type {
+  AuditRepository,
+  SecretRepository,
+  UnitOfWork,
+  WebhookDeliveryRecord,
+  WebhookDeliveryState,
+  WebhookEndpointPatch,
+  WebhookEndpointRecord,
+  WebhookRepository,
+} from '@relay/db';
+import { SecretsUnavailableError, type SecretCipher } from '@relay/engine';
+import type { AuditSource } from '../lib/audit-source.js';
+import { recordAudit } from './audit.js';
+import { fail, ok, type Result } from './result.js';
+import { workspaceDataKey } from './workspace-key.js';
+
+/** Views controllers see; they never import the db package. */
+export type WebhookView = Omit<WebhookEndpointRecord, 'eventTypes' | 'secretCiphertext'> & {
+  readonly eventTypes: readonly WebhookEventType[];
+};
+export type WebhookDeliveryView = WebhookDeliveryRecord;
+
+export interface WebhookRepositories {
+  readonly webhooks: WebhookRepository;
+  readonly secrets: SecretRepository;
+  readonly audit: AuditRepository;
+}
+
+export interface NewWebhookInput {
+  readonly url: string;
+  readonly description: string;
+  readonly eventTypes: readonly string[];
+  readonly workflowId: string | null;
+}
+
+export type WebhookChanges = Omit<WebhookEndpointPatch, 'secret'>;
+
+export interface WebhookService {
+  /** The endpoint and its signing secret, which is never readable again. */
+  create(
+    input: NewWebhookInput,
+    source: AuditSource,
+  ): Promise<Result<{ readonly webhook: WebhookView; readonly secret: string }>>;
+  list(): Promise<Result<readonly WebhookView[]>>;
+  get(id: string): Promise<Result<WebhookView>>;
+  update(id: string, changes: WebhookChanges, source: AuditSource): Promise<Result<WebhookView>>;
+  /** A new secret; the old one stops signing at once. */
+  rotateSecret(
+    id: string,
+    source: AuditSource,
+  ): Promise<Result<{ readonly webhook: WebhookView; readonly secret: string }>>;
+  remove(id: string, source: AuditSource): Promise<Result<null>>;
+  deliveries(
+    id: string,
+    opts: { readonly state?: WebhookDeliveryState; readonly limit: number },
+  ): Promise<Result<readonly WebhookDeliveryView[]>>;
+  redeliver(
+    id: string,
+    deliveryId: string,
+    source: AuditSource,
+  ): Promise<Result<WebhookDeliveryView>>;
+}
+
+/** The AAD names the endpoint and version, so a sealed secret can't be moved to another row. */
+export const webhookSecretRef = (workspaceId: string, endpointId: string, version: number) => ({
+  workspaceId,
+  name: `webhook:${endpointId}`,
+  version,
+});
+
+/** Standard Webhooks' secret form: `whsec_` and base64 of 32 random bytes. */
+const newSecret = (): string => `whsec_${randomBytes(32).toString('base64')}`;
+const newEndpointId = (): string => `whk_${randomBytes(12).toString('hex')}`;
+
+/**
+ * Outbound webhook endpoints for the api's workspace (REQ-237, D-339). The signing secret is
+ * sealed under the workspace data key the secrets store uses, so a database dump alone can't
+ * forge deliveries; it is shown once, on create and on rotation, and never logged.
+ */
+export function createWebhookService(deps: {
+  readonly uow: UnitOfWork<WebhookRepositories>;
+  readonly cipher: SecretCipher;
+  readonly workspaceId: string;
+}): WebhookService {
+  const { cipher, workspaceId: ws } = deps;
+  const notFound = (id: string) => fail('not_found', `webhook ${id} not found`);
+  const unavailable = () =>
+    fail('secrets_unavailable', 'the secrets key service is unavailable; try again later');
+
+  /** Seals a fresh secret for `version` inside the caller's transaction. */
+  async function sealNew(
+    repos: WebhookRepositories,
+    endpointId: string,
+    version: number,
+  ): Promise<{ readonly secret: string; readonly ciphertext: Buffer }> {
+    const { key } = await workspaceDataKey(repos.secrets, cipher, ws);
+    try {
+      const secret = newSecret();
+      return {
+        secret,
+        ciphertext: cipher.seal(key, webhookSecretRef(ws, endpointId, version), secret),
+      };
+    } finally {
+      key.fill(0);
+    }
+  }
+
+  async function guarded<T>(fn: () => Promise<Result<T>>): Promise<Result<T>> {
+    try {
+      return await fn();
+    } catch (err) {
+      if (err instanceof SecretsUnavailableError) return unavailable();
+      throw err;
+    }
+  }
+
+  return {
+    create: (input, source) =>
+      guarded(() =>
+        deps.uow.transaction(async (repos) => {
+          const id = newEndpointId();
+          const { secret, ciphertext } = await sealNew(repos, id, 1);
+          const webhook = await repos.webhooks.create({
+            id,
+            url: input.url,
+            description: input.description,
+            eventTypes: input.eventTypes,
+            workflowId: input.workflowId,
+            secretCiphertext: ciphertext,
+            createdByUserId: source.actorType === 'user' ? source.actorId : null,
+          });
+          // The URL's origin only: a path or query can carry a receiver's token.
+          await recordAudit(repos.audit, source, {
+            area: 'webhooks',
+            action: 'endpoint_created',
+            targetType: 'webhook',
+            targetId: id,
+            summary: { origin: originOf(input.url), event_types: [...input.eventTypes] },
+          });
+          return ok({ webhook: toView(webhook), secret });
+        }),
+      ),
+    async list() {
+      return deps.uow.transaction(async ({ webhooks }) => ok((await webhooks.list()).map(toView)));
+    },
+    async get(id) {
+      return deps.uow.transaction(async ({ webhooks }) => {
+        const found = await webhooks.get(id);
+        return found === null ? notFound(id) : ok(toView(found));
+      });
+    },
+    async update(id, changes, source) {
+      return deps.uow.transaction(async (repos) => {
+        const updated = await repos.webhooks.update(id, changes);
+        if (updated === null) return notFound(id);
+        await recordAudit(repos.audit, source, {
+          area: 'webhooks',
+          action: 'endpoint_updated',
+          targetType: 'webhook',
+          targetId: id,
+          summary: {
+            changed: Object.keys(changes).sort(),
+            ...(changes.url === undefined ? {} : { origin: originOf(changes.url) }),
+            ...(changes.enabled === undefined ? {} : { enabled: changes.enabled }),
+          },
+        });
+        return ok(toView(updated));
+      });
+    },
+    rotateSecret: (id, source) =>
+      guarded(() =>
+        deps.uow.transaction(async (repos) => {
+          const current = await repos.webhooks.getForUpdate(id);
+          if (current === null) return notFound(id);
+          const version = current.secretVersion + 1;
+          const { secret, ciphertext } = await sealNew(repos, id, version);
+          const webhook = await repos.webhooks.update(id, { secret: { version, ciphertext } });
+          if (webhook === null) return notFound(id);
+          await recordAudit(repos.audit, source, {
+            area: 'webhooks',
+            action: 'secret_rotated',
+            targetType: 'webhook',
+            targetId: id,
+            summary: { secret_version: version },
+          });
+          return ok({ webhook: toView(webhook), secret });
+        }),
+      ),
+    async remove(id, source) {
+      return deps.uow.transaction(async (repos) => {
+        if (!(await repos.webhooks.remove(id))) return notFound(id);
+        await recordAudit(repos.audit, source, {
+          area: 'webhooks',
+          action: 'endpoint_deleted',
+          targetType: 'webhook',
+          targetId: id,
+          summary: {},
+        });
+        return ok(null);
+      });
+    },
+    async deliveries(id, opts) {
+      return deps.uow.transaction(async ({ webhooks }) => {
+        if ((await webhooks.get(id)) === null) return notFound(id);
+        return ok(await webhooks.deliveries(id, opts));
+      });
+    },
+    async redeliver(id, deliveryId, source) {
+      return deps.uow.transaction(async (repos) => {
+        const delivery = await repos.webhooks.redeliver(id, deliveryId);
+        if (delivery === null)
+          return fail('not_found', `delivery ${deliveryId} of webhook ${id} not found`);
+        await recordAudit(repos.audit, source, {
+          area: 'webhooks',
+          action: 'delivery_redelivered',
+          targetType: 'webhook',
+          targetId: id,
+          summary: { delivery_id: deliveryId, event_type: delivery.eventType },
+        });
+        return ok(delivery);
+      });
+    },
+  };
+}
+
+/** Stored types were checked on the way in; one a later release dropped is left out. */
+function toView(r: WebhookEndpointRecord): WebhookView {
+  return {
+    id: r.id,
+    workspaceId: r.workspaceId,
+    url: r.url,
+    description: r.description,
+    workflowId: r.workflowId,
+    secretVersion: r.secretVersion,
+    disabledAt: r.disabledAt,
+    disabledReason: r.disabledReason,
+    failingSince: r.failingSince,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+    eventTypes: r.eventTypes.flatMap((t) => {
+      const parsed = WebhookEventType.safeParse(t);
+      return parsed.success ? [parsed.data] : [];
+    }),
+  };
+}
+
+function originOf(url: string): string {
+  return URL.parse(url)?.origin ?? '';
+}
