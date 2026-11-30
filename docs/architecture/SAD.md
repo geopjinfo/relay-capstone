@@ -164,7 +164,7 @@ Targets are measured by the drills and the load test below, not by alerting. The
 | Budget | Limit | Checked by |
 |---|---|---|
 | Claim query | Under 10 ms with 10,000 `done` jobs in the table | `EXPLAIN (ANALYZE, BUFFERS)`, recorded once |
-| Console initial JavaScript | Under 200 KB gzipped | A small script over `apps/console/dist` after `vite build` (`scripts/check-bundle-size.mjs`, no dependency) |
+| Console initial JavaScript | Under 200 KB gzipped; the builder chunk (React Flow, dagre, builder and graph code) under its own 200 KB and never in the first load; charts never in the first load (REQ-244) | `pnpm check:bundle` (`scripts/check-bundle-size.mjs`, no dependency) over the build, with the numbers and lazy groups in `apps/console/bundle-budget.ts`; the console build test runs it on every build (D-393) |
 | Console first useful paint of the run list | Under 1.5 s on a laptop | By hand, once, at v1.0 |
 
 **Error budget policy (lightweight).** An SLO miss in a drill or a load run is treated like a red test: feature work stops until it's fixed or the target is changed by a D-entry with the measurement attached. Burn-rate alerting is deferred, because there's no traffic to burn a budget. Trigger: a hosted deploy with real users.
