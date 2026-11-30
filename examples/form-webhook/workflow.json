@@ -57,7 +57,7 @@
   },
   "trigger": {
     "type": "webhook",
-    "secret": "whsec_contact_form_change_me"
+    "secret": "contact-form-hook-secret-change-me"
   },
   "entry": "is_billing",
   "limits": {

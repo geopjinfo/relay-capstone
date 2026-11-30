@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 
 // A chat backend in front of Relay (REQ-624). The widget posts what the customer typed; this
 // service normalizes it into the workflow's input shape, finds the hook through discovery, and
-// forwards it. Run it with `node --import tsx examples/chat-gateway/gateway.ts`; see README.md.
+// forwards it. Start it with run.ts; see README.md.
 
 /** What the chat widget sends. */
 export interface ChatMessage {

@@ -49,7 +49,7 @@
   },
   "trigger": {
     "type": "webhook",
-    "secret": "whsec_chat_intake_change_me"
+    "secret": "chat-intake-hook-secret-change-me"
   },
   "entry": "shape",
   "limits": {

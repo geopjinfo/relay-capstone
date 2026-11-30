@@ -130,7 +130,7 @@ beforeAll(async () => {
       relayUrl: stack.url,
       token: STACK_TOKEN,
       workflowId: 'wf_chat_intake',
-      hookSecret: 'whsec_chat_intake_change_me',
+      hookSecret: 'chat-intake-hook-secret-change-me',
     },
     0,
   );
@@ -196,7 +196,7 @@ describe('chat gateway example', { timeout: 90_000 }, () => {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        'x-relay-secret': 'whsec_chat_intake_change_me',
+        'x-relay-secret': 'chat-intake-hook-secret-change-me',
       },
       body: JSON.stringify({ session_id: 's', text: 'hi', extra: true }),
     });
