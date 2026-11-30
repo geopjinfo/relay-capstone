@@ -56,7 +56,8 @@ describe('initial migration', () => {
       '0021_rate_limits',
       '0022_run_events',
       '0023_schedules',
-      '0024_run_rerun',
+      '0024_run_events_workspace',
+      '0025_run_rerun',
     ]);
   });
 
