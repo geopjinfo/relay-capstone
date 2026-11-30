@@ -302,11 +302,11 @@ relay.example.com {
 
 Then tell the api which address the proxy connects from, so it believes the proxy's `X-Forwarded-For` and `X-Forwarded-Proto` and nobody else's. Which address that is depends on where the api runs:
 
-- The api runs on the host (`pnpm --filter @relay/api start`): the proxy connects from `127.0.0.1`, so `RELAY_TRUSTED_PROXIES=127.0.0.1`.
+- The api runs on the host as a plain process (`node` on its built `main.js`): the proxy connects from `127.0.0.1`, so `RELAY_TRUSTED_PROXIES=127.0.0.1`.
 - The api runs in a container and Caddy on the host reaches its published port: the connection arrives from the Docker bridge gateway, not from `127.0.0.1`. Find it with `docker network inspect <network> -f '{{range .IPAM.Config}}{{.Gateway}}{{end}}'` and list that address.
 - Caddy runs as a container on the api's network: list that network's subnet (`{{.Subnet}}` in the same command), for example `RELAY_TRUSTED_PROXIES=172.18.0.0/16`.
 
-Set it, with `RELAY_PROFILE=production`, in the api's own environment. The repo's compose file is the graded stack and passes neither, and graded refuses `RELAY_TRUSTED_PROXIES`, so a production deploy gives the api service these variables in its own compose override or env file. Without the list, every log line and security event shows the proxy's address as the client. Never list a range that untrusted clients can connect from, or they can forge their address; a `/0` range is refused at start.
+Set it, with `RELAY_PROFILE=production`, in the api's own environment. The repo's compose file passes `RELAY_PROFILE` through from `.env` (default `graded`) but not `RELAY_TRUSTED_PROXIES`, and graded refuses `RELAY_TRUSTED_PROXIES`, so a production deploy sets both for the api service in its own compose override or env file. Without the list, every log line and security event shows the proxy's address as the client. Never list a range that untrusted clients can connect from, or they can forge their address; a `/0` range is refused at start.
 
 Check it: `curl -sI https://relay.example.com/health` shows `strict-transport-security`, `x-frame-options: DENY` and `content-security-policy: default-src 'none'; frame-ancestors 'none'`. `/docs` answers 401 without a credential. Open it signed in to the console in the same browser, or fetch `/docs/json` with the demo token. Set `RELAY_DOCS_AUTH=false` to make it public again.
 
