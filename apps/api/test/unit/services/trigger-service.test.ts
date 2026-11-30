@@ -346,3 +346,112 @@ describe('webhook rate limit (REQ-260)', () => {
     expect(f.created).toHaveLength(1);
   });
 });
+
+describe('queue admission (REQ-261)', () => {
+  /** The fake with `backlog` due ready jobs; records each cap the admission check asked with. */
+  function admitting(backlog: number, target: TriggerTarget = workflow) {
+    const f = fakeUow([]);
+    const asked: number[] = [];
+    const repos: TriggerRepositories = {
+      ...f.repos,
+      workflows: { getTriggerTarget: () => Promise.resolve(target) },
+      jobs: {
+        ...f.repos.jobs,
+        dueReadyUpTo: (cap) => {
+          asked.push(cap);
+          return Promise.resolve(Math.min(backlog, cap));
+        },
+      },
+      triggerKeys: {
+        claim: () =>
+          Promise.resolve({
+            kind: 'existing',
+            runId: 'run_earlier',
+            requestSha256: requestDigest({}),
+          }),
+      },
+    };
+    const uow = { transaction: <T>(fn: (r: TriggerRepositories) => Promise<T>) => fn(repos) };
+    const svc = createTriggerService({
+      uow,
+      ...ids,
+      admission: { maxReadyJobs: 3, retryAfterSeconds: 30 },
+    });
+    return { f, svc, asked, repos };
+  }
+
+  it('REQ-261: a manual trigger with the backlog at the cap is 503 queue_full with Retry-After, and no run', async () => {
+    const { f, svc, asked } = admitting(3);
+    const res = await svc.manual('wf_a', {}, log, TEST_SOURCE);
+    expect(res.ok ? null : res.error).toMatchObject({
+      code: 'queue_full',
+      retryAfterSeconds: 30,
+    });
+    expect(asked).toEqual([3]);
+    expect(f.created).toHaveLength(0);
+    expect(f.committed).toHaveLength(0);
+    expect(f.audited).toHaveLength(0);
+  });
+
+  it('REQ-261: under the cap the run starts as before', async () => {
+    const { f, svc } = admitting(2);
+    expect((await svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);
+    expect(f.committed).toHaveLength(1);
+  });
+
+  it('REQ-261: a webhook and a re-run at the cap are refused the same way', async () => {
+    const hooked: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'webhook', secret: 'whsec_right' } },
+    };
+    const h = admitting(5, hooked);
+    const hook = await h.svc.webhook('wf_a', 'whsec_right', {}, log);
+    expect(hook.ok ? null : hook.error.code).toBe('queue_full');
+    expect(h.f.created).toHaveLength(0);
+    const r = admitting(5);
+    const rerun = await r.svc.rerun('run_old', { version: 'current' }, log, TEST_SOURCE);
+    expect(rerun.ok ? null : rerun.error.code).toBe('queue_full');
+    expect(r.f.created).toHaveLength(0);
+  });
+
+  it('REQ-261: an Idempotency-Key replay is answered even at the cap; it starts nothing', async () => {
+    const { f, svc, asked } = admitting(5);
+    const res = await svc.manual('wf_a', {}, log, TEST_SOURCE, 'key-1');
+    expect(res).toEqual({ ok: true, value: { runId: 'run_earlier', replayed: true } });
+    expect(asked).toEqual([]);
+    expect(f.created).toHaveLength(0);
+  });
+
+  it('REQ-261: a scheduled fire is never refused: the scheduler owns its own catch-up', async () => {
+    const scheduled: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'schedule', cron: '* * * * *' } },
+    };
+    const { f, svc, asked, repos } = admitting(5, scheduled);
+    const res = await svc.scheduledIn(repos, 'wf_a', new Date(0), log);
+    expect(res.ok).toBe(true);
+    expect(asked).toEqual([]);
+    expect(f.committed).toHaveLength(1);
+  });
+
+  it('REQ-261: without admission the backlog is never read, as in v1', async () => {
+    const f = fakeUow([]);
+    let reads = 0;
+    const repos: TriggerRepositories = {
+      ...f.repos,
+      jobs: {
+        ...f.repos.jobs,
+        dueReadyUpTo: () => {
+          reads += 1;
+          return Promise.resolve(1_000_000);
+        },
+      },
+    };
+    const svc = createTriggerService({
+      uow: { transaction: (fn) => fn(repos) },
+      ...ids,
+    });
+    expect((await svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);
+    expect(reads).toBe(0);
+  });
+});

@@ -174,6 +174,14 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     defaults: { graded: false, production: true },
     readBy: ['api'],
   },
+  {
+    name: 'RELAY_QUEUE_ADMISSION',
+    description:
+      'A trigger that would start a run is refused with 503 queue_full and Retry-After while RELAY_MAX_READY_JOBS due jobs are already waiting for a worker (REQ-261)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: true },
+    readBy: ['api'],
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -196,6 +204,7 @@ export const FLAG_NAMES = [
   'RELAY_RATE_LIMITS',
   'RELAY_ENFORCE_LIMITS',
   'RELAY_EVENT_STREAM',
+  'RELAY_QUEUE_ADMISSION',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

@@ -45,6 +45,12 @@ export interface JobRepository {
   /** One grouped count over `jobs`, outside any lease, for the metrics scrape. */
   depthByState(): Promise<QueueDepth>;
   /**
+   * How many jobs are `ready` and due now, counted no further than `cap` (REQ-261): the backlog
+   * no worker has taken yet. Reads the partial ready index and stops at `cap`, so a trigger's
+   * admission check costs at most `cap` index entries however long the queue is.
+   */
+  dueReadyUpTo(cap: number): Promise<number>;
+  /**
    * First statement of every checkpoint: renews the lease, takes the job row lock and clears
    * `last_error`, which stays cleared only if the checkpoint commits.
    */
@@ -204,6 +210,21 @@ export function createJobRepository(db: Kysely<Database>): JobRepository {
         if (row.state !== 'done') depth[row.state] = toSafeInt(row.n, 'count(jobs)');
       }
       return depth;
+    },
+    async dueReadyUpTo(cap) {
+      const row = await db
+        .selectFrom((qb) =>
+          qb
+            .selectFrom('jobs')
+            .select('run_id')
+            .where('state', '=', 'ready')
+            .where('run_at', '<=', sql<Date>`now()`)
+            .limit(cap)
+            .as('due'),
+        )
+        .select((eb) => eb.fn.countAll<string>().as('n'))
+        .executeTakeFirstOrThrow();
+      return toSafeInt(row.n, 'count(due ready jobs)');
     },
     fence: (lease) => renew(lease, true),
     heartbeat: (lease) => renew(lease, false),

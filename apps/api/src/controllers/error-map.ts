@@ -38,6 +38,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   run_not_finished: 409,
   feature_disabled: 404,
   rate_limited: 429,
+  queue_full: 503,
   range_too_large: 422,
   compile_failed: 422,
   compile_upstream_failed: 502,
@@ -91,6 +92,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   feature_disabled: 'An add-on route whose flag is off (NL_COMPILER_ENABLED)',
   rate_limited:
     'Too many attempts or requests; retry after Retry-After seconds (local login lockout, and limits on /hooks and API keys; production profile)',
+  queue_full:
+    'Trigger or re-run: too many runs are already waiting for a worker; retry after Retry-After seconds (production profile)',
   range_too_large:
     'Audit export or verify: the range holds more events than one call answers; narrow it (production profile)',
   compile_failed:

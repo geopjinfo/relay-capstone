@@ -23,6 +23,7 @@ import {
   createLoginThrottleRepository,
   createRateLimitRepository,
   type LoginThrottlePolicy,
+  type TriggerType,
 } from '@relay/db';
 import {
   AUDIT_EXPORT_MAX,
@@ -125,7 +126,7 @@ export interface Wiring {
   /** Counts the runs reject and cancel end, and auth failures; absent in tests that don't read them. */
   readonly metrics?: Pick<
     ApiMetrics,
-    'runCancelled' | 'securityEvent' | 'rateLimited' | 'scheduleFire'
+    'runCancelled' | 'securityEvent' | 'rateLimited' | 'scheduleFire' | 'queueFull'
   >;
   /** The NL compiler, bound to its model; main.ts passes it only when NL_COMPILER_ENABLED is on. */
   readonly compile?: CompileFn;
@@ -137,6 +138,11 @@ export interface Wiring {
   readonly sessionLifetimes?: SessionLifetimes;
   /** Local login's per-account lockout and rate limit (REQ-216); the config's defaults when absent. */
   readonly loginThrottle?: LoginThrottlePolicy;
+  /**
+   * Queue admission's cap (REQ-261), used only with RELAY_QUEUE_ADMISSION on; main.ts passes the
+   * config's, and the default (10,000) applies when absent.
+   */
+  readonly maxReadyJobs?: number | null;
   /** Request limits (REQ-260), used only with RELAY_RATE_LIMITS on; the defaults when absent. */
   readonly rateLimits?: RateLimitPolicy | null;
   /** argon2id by default; tests may pass a cheaper one. */
@@ -150,6 +156,11 @@ export interface Wiring {
   /** `GET /events` tuning (REQ-235), used only with RELAY_EVENT_STREAM on; defaults when absent. */
   readonly eventStream?: Partial<EventStreamTuning>;
 }
+
+/** Queue admission's default cap (REQ-261, D-400), as RELAY_MAX_READY_JOBS defaults. */
+export const DEFAULT_MAX_READY_JOBS = 10_000;
+/** What a queue_full refusal asks the caller to wait: about one worker poll cycle under load. */
+export const QUEUE_FULL_RETRY_AFTER_SECONDS = 30;
 
 /** How the SSE stream polls, how many it holds, and how often it pings and re-checks. */
 export interface EventStreamTuning {
@@ -287,6 +298,21 @@ export function wireApi(w: Wiring): WiredApi {
     ...(rateLimiter === undefined
       ? {}
       : { admitWebhook: (id: string) => rateLimiter.check('hook_workflow', id) }),
+    ...(flagOn(flags.flags, 'RELAY_QUEUE_ADMISSION')
+      ? {
+          admission: {
+            maxReadyJobs: w.maxReadyJobs ?? DEFAULT_MAX_READY_JOBS,
+            retryAfterSeconds: QUEUE_FULL_RETRY_AFTER_SECONDS,
+            ...(w.metrics === undefined
+              ? {}
+              : {
+                  onRefused: (t: TriggerType) => {
+                    w.metrics?.queueFull(t === 'webhook' ? 'webhook' : 'manual');
+                  },
+                }),
+          },
+        }
+      : {}),
   });
   const triggers = createTriggerController(triggerService, { idempotencyKeys });
   // Schedules (REQ-233): production only, behind RELAY_SCHEDULES. Fires go through the same

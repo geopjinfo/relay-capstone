@@ -19,6 +19,8 @@ export interface ApiMetrics {
   scheduleFire(outcome: string): void;
   /** One request refused by a rate limit (REQ-260), by bucket scope. */
   rateLimited(scope: RateScope): void;
+  /** One trigger refused by queue admission (REQ-261), by trigger type. */
+  queueFull(triggerType: 'manual' | 'webhook'): void;
   /**
    * One change feed pass for a consumer (REQ-235): the events it handled, and the age of the
    * oldest one it hasn't.
@@ -91,6 +93,7 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
   // Same rule: only a production api with RELAY_SCHEDULES fires, so graded never registers it.
   let fires: Counter | undefined;
   let limited: Counter | undefined;
+  let full: Counter | undefined;
   // Registered at the first pass: a process with no feed consumer carries neither.
   let relayed: { events: Counter; lag: Gauge } | undefined;
 
@@ -131,6 +134,16 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
         registers,
       });
       limited.inc({ scope });
+    },
+    queueFull(triggerType) {
+      // Lazy, so a graded scrape shows exactly v1's series.
+      full ??= new Counter({
+        name: 'relay_queue_full_total',
+        help: 'Triggers refused with 503 queue_full by queue admission, by trigger type (REQ-261)',
+        labelNames: ['trigger_type'],
+        registers,
+      });
+      full.inc({ trigger_type: triggerType });
     },
     changeFeedPass(consumer, count, lagSeconds) {
       relayed ??= {

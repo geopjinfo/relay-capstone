@@ -130,12 +130,21 @@ function checkWebhook(
   return null;
 }
 
+/** Queue admission's cap and the Retry-After a refusal carries (REQ-261). */
+export interface QueueAdmission {
+  readonly maxReadyJobs: number;
+  readonly retryAfterSeconds: number;
+  /** Called once per refusal, for the metric. */
+  readonly onRefused?: (triggerType: TriggerType) => void;
+}
+
 /** Only what a trigger touches, so a unit test can fake it (the full set satisfies it). */
 export interface TriggerRepositories {
   readonly workflows: Pick<WorkflowRepository, 'getTriggerTarget'>;
   /** `load` is needed only for a re-run (REQ-230); the api always wires the full repository. */
   readonly runs: Pick<RunRepository, 'createQueued'> & Partial<Pick<RunRepository, 'load'>>;
-  readonly jobs: Pick<JobRepository, 'enqueue'>;
+  /** `dueReadyUpTo` is needed only with queue admission on (REQ-261). */
+  readonly jobs: Pick<JobRepository, 'enqueue'> & Partial<Pick<JobRepository, 'dueReadyUpTo'>>;
   /** Needed only for a manual trigger that carries an Idempotency-Key (REQ-229). */
   readonly triggerKeys?: Pick<TriggerKeyRepository, 'claim'>;
   /** Needed only with the secrets store on (REQ-223), to pin the versions a run uses. */
@@ -170,6 +179,11 @@ export function createTriggerService(deps: {
    * a sender who knows the secret uses it up. Absent: unlimited, as in v1.
    */
   readonly admitWebhook?: (workflowId: string) => Promise<RateVerdict>;
+  /**
+   * Queue admission (REQ-261, D-400): a trigger that would start a run is refused with 503
+   * queue_full while `maxReadyJobs` due jobs already wait for a worker. Absent: unbounded, as in v1.
+   */
+  readonly admission?: QueueAdmission;
 }): TriggerService {
   const nowSeconds = deps.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
 
@@ -271,6 +285,37 @@ export function createTriggerService(deps: {
   }
 
   /**
+   * Queue admission (REQ-261, D-400), in the trigger's own transaction once every client error
+   * has been ruled out, so a refusal never hides one. It reads at most `maxReadyJobs` entries of
+   * the partial ready index. A scheduled fire is exempt: refusing it would only skip an
+   * occurrence the scheduler already owns. Replays never get here, so a retried request with
+   * its Idempotency-Key or webhook-id still gets its run back. The count is a snapshot, so
+   * concurrent triggers can overshoot the cap by at most their own number.
+   */
+  async function queueFull(
+    repos: TriggerRepositories,
+    workflowId: string,
+    triggerType: TriggerType,
+    log: Logger,
+  ): Promise<ServiceFailure | null> {
+    const adm = deps.admission;
+    if (adm === undefined || triggerType === 'schedule') return null;
+    if (repos.jobs.dueReadyUpTo === undefined) throw new Error('the job backlog is not wired');
+    const backlog = await repos.jobs.dueReadyUpTo(adm.maxReadyJobs);
+    if (backlog < adm.maxReadyJobs) return null;
+    adm.onRefused?.(triggerType);
+    log.warn(
+      { workflow_id: workflowId, trigger_type: triggerType, max_ready_jobs: adm.maxReadyJobs },
+      'trigger refused: queue full',
+    );
+    return {
+      code: 'queue_full',
+      message: `${String(adm.maxReadyJobs)} or more runs are already waiting for a worker; retry later`,
+      retryAfterSeconds: adm.retryAfterSeconds,
+    };
+  }
+
+  /**
    * Inserts the run and its job for a target that passed its checks, in the caller's
    * transaction: the serving version, its secret pins and features (SAD 9a). Manual triggers,
    * hooks and the scheduler (REQ-233) all come here.
@@ -298,6 +343,8 @@ export function createTriggerService(deps: {
     // The serving version, not the draft a live edit may have stored since (REQ-220).
     const pins = await pinSecrets(repos, wf.definition);
     if (!pins.ok) return pins;
+    const full = await queueFull(repos, wf.id, triggerType, log);
+    if (full !== null) return { ok: false, error: full };
     const created = await repos.runs.createQueued({
       runId: id,
       workflowId: wf.id,
