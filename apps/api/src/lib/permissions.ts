@@ -91,6 +91,11 @@ export const MIN_ROLE: Readonly<Record<Action, WorkspaceRole>> = {
   'secrets:manage': 'admin',
 };
 
+/** The higher of two roles, for the role a person holds on a workflow with a grant there. */
+export function higherRole(a: WorkspaceRole, b: WorkspaceRole | undefined): WorkspaceRole {
+  return b !== undefined && RANK[b] > RANK[a] ? b : a;
+}
+
 export function roleAllows(role: WorkspaceRole, action: Action): boolean {
   return RANK[role] >= RANK[MIN_ROLE[action]];
 }

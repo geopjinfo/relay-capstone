@@ -85,11 +85,11 @@ Each row is one threat. **Built** cites the control and its test or decision; **
 | T | Edit a published workflow so a running run changes behaviour | A run executes its own `snapshot`, never the live definition (SAD 7) | Built |
 | T | Round-trip `[Redacted]` to move a stored credential to a new URL | A credential header is kept only when its node keeps the stored id, type, method and URL; the edit reads the row `FOR UPDATE` (SAD 11, D-132) | Built |
 | T | Approve twice, or approve a run that was cancelled | Conditional update on `status = 'pending'` under the job row lock, so exactly one decision wins (REQ-056, SAD 9d) | Built |
-| R | An approver denies a decision | `decided_by` and `decided_at` are stored, but every approver is the same token | Accepted. Approver identity planned (REQ-214, G1) |
+| R | An approver denies a decision | `decided_by` and `decided_at` are stored. Under production a decision also records `decided_via`, the person's user id and role, or the key id, and an optional comment (REQ-214) | Mitigated under production; under graded every approver is still the one demo token |
 | I | Responses leak secrets | Response mappers redact `trigger.secret` and every credential header (REQ-045); `/metrics` is off the public port (D-121) | Built |
 | I | Any token holder reads any object (BOLA) | Single tenant and one role, stated | Accepted. Workspaces are built: the schema keeps a run's rows in its workspace and the api's repositories are scoped to one (REQ-210, D-282); with the roles, row-level security holds the api's role to the workspace its transaction sets, so a repository that forgets its filter still can't cross (REQ-219, D-287). API keys are built (REQ-212), and so are roles: every platform route goes through one `can(actor, action, resource)` check, a non-member is refused, and a grant reaches only its own workflow (REQ-213, D-291) |
 | D | Expensive list or trace reads | List `limit` at most 200 (SAD 13.1.9), statement timeout on the pool | Built |
-| E | An operator triggers a refund without a human decision | Not possible: the gate is a database row, and the token holder is the human. Self-approval is the same token by design in v1 | Accepted. Optional no-self-approval planned (REQ-214) |
+| E | An operator triggers a refund without a human decision | Not possible: the gate is a database row, and the token holder is the human. Self-approval is the same token by design in v1 | Under production, `RELAY_NO_SELF_APPROVAL` refuses a decision by the person who started the run (REQ-214); off by default; a key or the demo token records no starter and isn't checked against one |
 
 ### B4 Database
 

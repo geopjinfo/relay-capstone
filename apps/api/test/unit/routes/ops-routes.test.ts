@@ -88,6 +88,7 @@ describe('ops routes', () => {
       'RELAY_OIDC_LOGIN',
       'RELAY_SECRETS',
       'RELAY_TRIGGER_IDEMPOTENCY',
+      'RELAY_NO_SELF_APPROVAL',
     ]);
   });
 

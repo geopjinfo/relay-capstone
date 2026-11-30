@@ -87,6 +87,7 @@ describe('profile and flag registry', () => {
       ['RELAY_OIDC_LOGIN', false, 'default'],
       ['RELAY_SECRETS', false, 'default'],
       ['RELAY_TRIGGER_IDEMPOTENCY', false, 'default'],
+      ['RELAY_NO_SELF_APPROVAL', false, 'default'],
     ]);
     expect(issuesOf({ OTEL_ENABLED: 'yes' })).toEqual([
       { path: 'OTEL_ENABLED', message: 'must be true or false' },
@@ -170,6 +171,25 @@ describe('profile and flag registry', () => {
     // The worker never authenticates callers, so it doesn't read either.
     const worker = resolveProfile({ RELAY_PROFILE: 'production' }, 'worker');
     expect(worker.ok && worker.flags.map((f) => f.name)).not.toContain('RELAY_API_KEYS');
+  });
+
+  it('REQ-214: RELAY_NO_SELF_APPROVAL is an api-only v2 flag, off in every profile, refused under graded', () => {
+    expect(FLAG_REGISTRY.find((f) => f.name === 'RELAY_NO_SELF_APPROVAL')).toMatchObject({
+      graded: 'forced_off',
+      defaults: { graded: false, production: false },
+      readBy: ['api'],
+    });
+    expect(resolveProfile({ RELAY_NO_SELF_APPROVAL: 'true' }, 'api')).toEqual({
+      ok: false,
+      issues: [
+        { path: 'RELAY_NO_SELF_APPROVAL', message: 'can not be on under RELAY_PROFILE=graded' },
+      ],
+    });
+    const prod = resolveProfile(
+      { RELAY_PROFILE: 'production', RELAY_NO_SELF_APPROVAL: 'true' },
+      'api',
+    );
+    expect(prod.ok && flagOn(prod.flags, 'RELAY_NO_SELF_APPROVAL')).toBe(true);
   });
 
   it('REQ-268: RELAY_SSRF_GUARD is a v2 flag the worker reads, on by default only under production', () => {
