@@ -304,11 +304,8 @@ describe('send_email over SMTP (REQ-627)', () => {
       'SELECT status, error FROM steps WHERE run_id = $1',
       [runId],
     );
-    expect(step.rows).toEqual([
-      {
-        status: 'failed',
-        error: expect.objectContaining({ code: 'upstream_http', status: 502 }) as unknown,
-      },
-    ]);
+    expect(step.rows).toHaveLength(1);
+    expect(step.rows[0]?.status).toBe('failed');
+    expect(step.rows[0]?.error).toMatchObject({ code: 'upstream_http', status: 502 });
   });
 });

@@ -62,7 +62,8 @@ describe('SMTP transport (REQ-627)', () => {
       replayed: false,
     });
     expect(transport.name).toBe('smtp');
-    expect(f.seen).toEqual([
+    expect(f.seen[0]?.mail?.signal).toBeInstanceOf(AbortSignal);
+    expect(f.seen.map((e) => ({ ...e, mail: { ...e.mail, signal: undefined } }))).toEqual([
       {
         connection: {
           host: 'mail.shop.test',
@@ -83,7 +84,7 @@ describe('SMTP transport (REQ-627)', () => {
           messageId: '<run_01J.3@shop.test>',
           disableFileAccess: true,
           disableUrlAccess: true,
-          signal: expect.any(AbortSignal) as AbortSignal,
+          signal: undefined,
         },
         closed: true,
       },
@@ -238,7 +239,10 @@ describe('SMTP transport against a real socket (REQ-627)', () => {
     for (const s of sockets.splice(0)) s.destroy();
     await new Promise<void>((resolve) => {
       if (server === null) resolve();
-      else server.close(() => resolve());
+      else
+        server.close(() => {
+          resolve();
+        });
     });
     server = null;
   });
