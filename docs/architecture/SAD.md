@@ -720,7 +720,7 @@ erDiagram
 | `org_memberships` | `(user_id, org_id)` key, `role` in (`owner`, `admin`, `member`) |
 | `workspace_id` on `workflows`, `runs`, `steps`, `approvals`, `jobs` | NOT NULL, default `ws_default`. A constant default is stored in the catalog, so adding it didn't rewrite the tables |
 | `workflows.project_id` | Null, or a project in the workflow's own workspace (FK on `(project_id, workspace_id)`) |
-| `workflow_versions` (REQ-220, migration 0015) | `(workspace_id, workflow_id, version)` key, the frozen `definition`, `created_at`. Publish inserts the next number, or serves the latest again when the draft equals it; a trigger refuses any UPDATE, so a version never changes. The migration made every workflow published before it version 1 ([D-318](../../DECISIONS.md)) |
+| `workflow_versions` (REQ-220, migration 0015) | `(workspace_id, workflow_id, version)` key, the frozen `definition`, `created_at`. Publish inserts the next number, or serves the latest again when the draft equals it; a trigger refuses any UPDATE, so a version never changes. The migration made every workflow published before it version 1 ([D-318](../../DECISIONS.md)). Read back by the version routes (REQ-221): history, one version, a structural diff, and rollback, which publishes an old definition as the next version |
 | `workflows.published_version` | The version that serves triggers and hooks. Null exactly when the workflow is a draft (CHECK), and a deferred FK to `workflow_versions`. With `RELAY_LIVE_EDIT`, `definition` can be a newer draft than this version |
 | `runs.workflow_version` | The version a run started from (FK); null for runs from before versions. The run still executes only its own snapshot (REQ-004) |
 
