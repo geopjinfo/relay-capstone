@@ -784,7 +784,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The api answers no CORS preflight, so a cross-origin page can't add the header (D-288).
 
 ### REQ-216 Security events, login lockout and rate limit (v2 Must, G1)
-- Migration `0015_login_throttle.sql` adds the UNLOGGED table `login_throttle`, one row per account tried: the SHA-256 of the lowercased email (never the email), the start of its fixed window, the attempts and failures in that window, and `locked_until` (D-300). Only `relay_api` may read and write it.
+- Migration `0018_login_throttle.sql` adds the UNLOGGED table `login_throttle`, one row per account tried: the SHA-256 of the lowercased email (never the email), the start of its fixed window, the attempts and failures in that window, and `locked_until` (D-300). Only `relay_api` may read and write it.
 - Every `POST /auth/login` counts one attempt against its email before the password is checked, whether the email belongs to a user or not, so a lockout says nothing about which emails exist. Unknown emails lock exactly like known ones.
 - `RELAY_LOGIN_MAX_FAILURES` failed logins (default 5) inside one `RELAY_LOGIN_WINDOW_MINUTES` window (default 15) lock the account for `RELAY_LOGIN_LOCK_MINUTES` (default 15). More than `RELAY_LOGIN_MAX_ATTEMPTS` attempts (default 10) in a window are refused whatever their outcome, so racing requests can't outrun the failure count.
 - A locked or over-limit attempt gets 429 `rate_limited` "Too many sign-in attempts. Try again later." with `Retry-After` in seconds and `Cache-Control: no-store`, without an argon2 verify and without reading the user. A right password and code are refused too until the lock ends.
