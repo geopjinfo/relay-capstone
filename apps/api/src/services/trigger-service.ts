@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { definitionSecretNames, SecretsUnavailableError, type SecretCipher } from '@relay/engine';
 import type {
+  AuditRepository,
   JobRepository,
   RunRepository,
   SecretRepository,
@@ -10,11 +11,13 @@ import type {
   UnitOfWork,
   WorkflowRepository,
 } from '@relay/db';
+import { SCHEDULER_SOURCE, type AuditSource } from '../lib/audit-source.js';
 import { requestDigest } from '../lib/canonical-json.js';
 import { secretEquals } from '../lib/secret-compare.js';
 import { verifySignature, type SignedRequest } from '../lib/standard-webhooks.js';
 import type { Logger } from '../observability/logger.js';
 import { startRunTrace, type RunTrace } from '../observability/tracing.js';
+import { recordAudit } from './audit.js';
 import { fail, ok, type Result, type ServiceFailure } from './result.js';
 
 export interface QueuedRun {
@@ -32,10 +35,13 @@ export interface TriggerService {
     workflowId: string,
     input: Readonly<Record<string, unknown>>,
     log: Logger,
+    /**
+     * Who started it (REQ-215). A signed-in person is also recorded on the run, for
+     * no-self-approval (REQ-214).
+     */
+    source: AuditSource,
     /** Opt-in Idempotency-Key (REQ-229); the controller passes it only with the flag on. */
     idempotencyKey?: string,
-    /** The signed-in person starting it, recorded for no-self-approval (REQ-214). */
-    startedByUserId?: string,
   ): Promise<Result<QueuedRun>>;
   /** `POST /hooks/{id}`: the secret is the only credential (REQ-005, SAD 9a). */
   webhook(
@@ -103,6 +109,7 @@ export interface TriggerRepositories {
   readonly triggerKeys?: Pick<TriggerKeyRepository, 'claim'>;
   /** Needed only with the secrets store on (REQ-223), to pin the versions a run uses. */
   readonly secrets?: Pick<SecretRepository, 'currentVersions' | 'readKey' | 'activeVersions'>;
+  readonly audit: Pick<AuditRepository, 'append'>;
 }
 
 /** Ends the span once the attempt settles, committed or not. */
@@ -240,7 +247,8 @@ export function createTriggerService(deps: {
     input: Readonly<Record<string, unknown>>,
     trace: RunTrace,
     log: Logger,
-    extra: { readonly startedByUserId?: string | null; readonly scheduledFor?: Date },
+    /** Who started it, for the audit row; a webhook has none and isn't an audited action. */
+    extra: { readonly source: AuditSource | null; readonly scheduledFor?: Date },
   ): Promise<Result<QueuedRun>> {
     if (wf.status !== 'published' || wf.version === null) {
       return fail('workflow_not_published', `Workflow ${wf.id} is not published`);
@@ -258,7 +266,7 @@ export function createTriggerService(deps: {
       traceId: trace.traceId,
       traceParent: trace.traceParent,
       ...(pins.value === null ? {} : { secretPins: pins.value }),
-      triggeredByUserId: extra.startedByUserId ?? null,
+      triggeredByUserId: extra.source?.actorType === 'user' ? extra.source.actorId : null,
       ...(extra.scheduledFor === undefined ? {} : { scheduledFor: extra.scheduledFor }),
     });
     if (created.kind === 'not_published') {
@@ -270,6 +278,22 @@ export function createTriggerService(deps: {
     // Only a scheduled run can collide: this occurrence already has its run (REQ-233).
     if (created.kind === 'duplicate') return ok({ runId: created.runId, replayed: true });
     await repos.jobs.enqueue(id);
+    // A replay or a duplicate occurrence started nothing, so only a new run is audited.
+    if (extra.source !== null) {
+      await recordAudit(repos.audit, extra.source, {
+        area: 'runs',
+        action: 'triggered',
+        targetType: 'run',
+        targetId: id,
+        summary: {
+          workflow_id: wf.id,
+          trigger_type: triggerType,
+          ...(extra.scheduledFor === undefined
+            ? {}
+            : { scheduled_for: extra.scheduledFor.toISOString() }),
+        },
+      });
+    }
     log.info(
       {
         workflow_id: wf.id,
@@ -289,7 +313,8 @@ export function createTriggerService(deps: {
     input: Readonly<Record<string, unknown>>,
     check: (wf: TriggerTarget | null) => ServiceFailure | null,
     log: Logger,
-    startedByUserId: string | null,
+    /** A manual trigger's caller; a webhook has none, and isn't an audited action. */
+    source: AuditSource | null,
     idempotencyKey?: string,
     signed?: SignedRequest,
   ): Promise<Result<QueuedRun>> =>
@@ -333,7 +358,7 @@ export function createTriggerService(deps: {
             return ok({ runId: claim.runId, replayed: true });
           }
         }
-        return queueIn(repos, wf, id, triggerType, input, trace, log, { startedByUserId });
+        return queueIn(repos, wf, id, triggerType, input, trace, log, { source });
       }),
     );
 
@@ -356,18 +381,13 @@ export function createTriggerService(deps: {
         }
         // The run sees when it was due, as {{trigger.body.scheduled_for}}.
         const input = { scheduled_for: scheduledFor.toISOString() };
-        return queueIn(repos, wf, runId(), 'schedule', input, trace, log, { scheduledFor });
+        return queueIn(repos, wf, runId(), 'schedule', input, trace, log, {
+          source: SCHEDULER_SOURCE,
+          scheduledFor,
+        });
       }),
-    manual: (workflowId, input, log, idempotencyKey, startedByUserId) =>
-      trigger(
-        workflowId,
-        'manual',
-        input,
-        () => null,
-        log,
-        startedByUserId ?? null,
-        idempotencyKey,
-      ),
+    manual: (workflowId, input, log, source, idempotencyKey) =>
+      trigger(workflowId, 'manual', input, () => null, log, source, idempotencyKey),
     webhook: (workflowId, secret, body, log, signed) =>
       trigger(
         workflowId,

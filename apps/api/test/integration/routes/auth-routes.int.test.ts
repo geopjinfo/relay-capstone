@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pino } from 'pino';
 import { ErrorBody, SessionView } from '@relay/contract';
 import {
+  createAuditRepository,
   createUnitOfWork,
   createUserRepository,
   DEFAULT_ORG_ID,
@@ -37,7 +38,10 @@ describe('local login (production profile, RELAY_LOCAL_LOGIN on)', () => {
     seq += 1;
     const email = `person${String(seq)}@example.com`;
     const admin = createUserAdminService({
-      uow: createUnitOfWork(h.db, (ex) => ({ users: createUserRepository(ex) })),
+      uow: createUnitOfWork(h.db, (ex) => ({
+        users: createUserRepository(ex),
+        audit: createAuditRepository(ex),
+      })),
       hasher: createArgon2Hasher(),
     });
     const res = await admin.create({
@@ -278,7 +282,10 @@ describe('local login (production profile, RELAY_LOCAL_LOGIN on)', () => {
 
   it('REQ-211: the operator tool refuses a bad email, a short password and a taken email', async () => {
     const admin = createUserAdminService({
-      uow: createUnitOfWork(h.db, (ex) => ({ users: createUserRepository(ex) })),
+      uow: createUnitOfWork(h.db, (ex) => ({
+        users: createUserRepository(ex),
+        audit: createAuditRepository(ex),
+      })),
       hasher: createArgon2Hasher(),
     });
     const base = {

@@ -1,4 +1,5 @@
 import type { ErrorBody, Schedule } from '@relay/contract';
+import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import type { ScheduleService, ScheduleView } from '../services/schedule-service.js';
 import type { Result } from '../services/result.js';
@@ -9,8 +10,8 @@ type Res = Promise<HttpResult<Schedule | ErrorBody>>;
 /** A workflow's schedule, and pause and resume (REQ-233). */
 export interface ScheduleController {
   get(workflowId: string): Res;
-  pause(workflowId: string, log: Logger): Res;
-  resume(workflowId: string, log: Logger): Res;
+  pause(workflowId: string, log: Logger, source: AuditSource): Res;
+  resume(workflowId: string, log: Logger, source: AuditSource): Res;
 }
 
 function toSchedule(v: ScheduleView): Schedule {
@@ -32,7 +33,9 @@ const answer = (status: number, res: Result<ScheduleView>): HttpResult<Schedule 
 export function createScheduleController(service: ScheduleService): ScheduleController {
   return {
     get: async (id) => answer(SUCCESS_STATUS.getSchedule, await service.get(id)),
-    pause: async (id, log) => answer(SUCCESS_STATUS.pauseSchedule, await service.pause(id, log)),
-    resume: async (id, log) => answer(SUCCESS_STATUS.resumeSchedule, await service.resume(id, log)),
+    pause: async (id, log, source) =>
+      answer(SUCCESS_STATUS.pauseSchedule, await service.pause(id, log, source)),
+    resume: async (id, log, source) =>
+      answer(SUCCESS_STATUS.resumeSchedule, await service.resume(id, log, source)),
   };
 }

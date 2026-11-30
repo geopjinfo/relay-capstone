@@ -27,7 +27,7 @@ describe('worker config', () => {
   it('REQ-070: fills the SAD section 13 defaults, with the D-025 lease numbers', () => {
     const c = loadWorkerConfig({ ...BASE, WORKER_ID: 'w1' });
     expect(c.lease).toEqual({ owner: 'w1', leaseMs: 20_000, heartbeatMs: 5_000, maxReclaims: 10 });
-    expect(c.runner).toEqual({ pollMs: 500, concurrency: 1, drainMs: 30_000 });
+    expect(c.runner).toEqual({ pollMs: 500, concurrency: 1, drainMs: 30_000, auditSealMs: 10_000 });
     expect(c.database).toMatchObject({
       max: 10,
       applicationName: 'relay-worker:w1',

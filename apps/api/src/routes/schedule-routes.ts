@@ -1,6 +1,7 @@
 import { ErrorBody, NoBody, Schedule, WorkflowParams } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { ScheduleController } from '../controllers/schedule-controller.js';
+import { auditSourceFor } from './audit-source.js';
 import { sendResult } from './send-result.js';
 
 const reads = {
@@ -44,7 +45,10 @@ export function scheduleRoutes(controller: ScheduleController): RouteRegistrar {
         },
       },
       async (req, reply) =>
-        sendResult(reply, await controller.pause(req.params.workflowId, req.log)),
+        sendResult(
+          reply,
+          await controller.pause(req.params.workflowId, req.log, auditSourceFor(req)),
+        ),
     );
     app.post(
       '/workflows/:workflowId/schedule/resume',
@@ -59,7 +63,10 @@ export function scheduleRoutes(controller: ScheduleController): RouteRegistrar {
         },
       },
       async (req, reply) =>
-        sendResult(reply, await controller.resume(req.params.workflowId, req.log)),
+        sendResult(
+          reply,
+          await controller.resume(req.params.workflowId, req.log, auditSourceFor(req)),
+        ),
     );
   };
 }

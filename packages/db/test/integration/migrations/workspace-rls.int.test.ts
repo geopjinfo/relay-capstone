@@ -34,6 +34,8 @@ const TENANT_TABLES = [
   'workspace_keys',
   'secrets',
   'trigger_idempotency_keys',
+  'audit_events',
+  'audit_seals',
   'workflow_versions',
   'schedules',
 ];
@@ -188,6 +190,17 @@ beforeAll(async () => {
      VALUES ('ws_default', $1, 'usr_rls_home', 'editor'), ('ws_other', $2, 'usr_rls_other', 'editor')`,
     [homeWf, otherWf],
   );
+  // An audit event and a seal in each workspace (REQ-215).
+  await db.pool.query(
+    `INSERT INTO audit_events (workspace_id, actor_type, channel, area, action, outcome)
+     VALUES ('ws_default', 'system', 'cli', 'members', 'role_changed', 'success'),
+            ('ws_other', 'system', 'cli', 'members', 'role_changed', 'success')`,
+  );
+  await db.pool.query(
+    `INSERT INTO audit_seals (workspace_id, seq, tx_from, tx_to, event_count, first_id, last_id, hash)
+     VALUES ('ws_default', 1, '1', '2', 1, 1, 1, $1), ('ws_other', 1, '1', '2', 1, 2, 2, $1)`,
+    [Buffer.alloc(32)],
+  );
 });
 afterAll(async () => {
   await apiPool.end();
@@ -198,9 +211,20 @@ afterAll(async () => {
 describe('workspace row-level security', () => {
   it('REQ-219: every table with a workspace_id has RLS on and a restrictive workspace policy for the api', async () => {
     const tables = await db.pool.query<{ table_name: string }>(
-      `SELECT table_name FROM information_schema.columns
-       WHERE table_schema = current_schema() AND column_name = 'workspace_id' ORDER BY 1`,
+      `SELECT table_name FROM information_schema.columns col
+       JOIN pg_class c ON c.relname = col.table_name AND c.relnamespace = current_schema()::regnamespace
+       WHERE table_schema = current_schema() AND column_name = 'workspace_id'
+         AND NOT c.relispartition ORDER BY 1`,
     );
+    // Audit partitions are reached only through their parent, whose policies apply; the api holds
+    // no privilege on a partition itself (REQ-215).
+    const parts = await db.pool.query<{ relname: string; api: boolean }>(
+      `SELECT c.relname, has_table_privilege('relay_api', c.oid, 'SELECT,INSERT,UPDATE,DELETE') AS api
+       FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
+       WHERE i.inhparent = 'audit_events'::regclass`,
+    );
+    expect(parts.rows.length).toBeGreaterThan(1);
+    for (const p of parts.rows) expect(p, p.relname).toEqual({ relname: p.relname, api: false });
     // A new tenant table fails here until its migration adds the same policies.
     expect(tables.rows.map((r) => r.table_name)).toEqual([...TENANT_TABLES].sort());
     const res = await db.pool.query<{ relname: string; on: boolean; forced: boolean; n: number }>(
@@ -254,6 +278,11 @@ describe('workspace row-level security', () => {
       expect(members.rows.map((r) => r.user_id)).toEqual(['usr_rls_home']);
       const grants = await c.query<{ user_id: string }>('SELECT user_id FROM workflow_grants');
       expect(grants.rows.map((r) => r.user_id)).toEqual(['usr_rls_home']);
+      // Another workspace's audit trail and seals are invisible too (REQ-215).
+      const audit = await c.query<{ ws: string }>('SELECT workspace_id AS ws FROM audit_events');
+      expect(audit.rows.map((r) => r.ws)).toEqual(['ws_default']);
+      const seals = await c.query<{ ws: string }>('SELECT workspace_id AS ws FROM audit_seals');
+      expect(seals.rows.map((r) => r.ws)).toEqual(['ws_default']);
       // Another workspace's secrets and data key are invisible and can't be revoked or replaced.
       const secrets = await c.query<{ workspace_id: string }>('SELECT workspace_id FROM secrets');
       expect(secrets.rows.map((r) => r.workspace_id)).toEqual(['ws_default']);

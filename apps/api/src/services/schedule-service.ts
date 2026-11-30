@@ -1,6 +1,8 @@
 import type { Repositories, ScheduleRow, UnitOfWork } from '@relay/db';
 import { nextFireAfter } from '@relay/engine';
+import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
+import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 import type { TriggerRepositories, TriggerService } from './trigger-service.js';
 
@@ -38,10 +40,10 @@ export interface ScheduleService {
   /** Claims one due schedule and fires or skips it, all in one transaction. */
   fireNext(log: Logger): Promise<FireOutcome>;
   get(workflowId: string): Promise<Result<ScheduleView>>;
-  /** Stops firing; the next occurrence stays as it was. */
-  pause(workflowId: string, log: Logger): Promise<Result<ScheduleView>>;
+  /** Stops firing; the next occurrence stays as it was. Audited when it changes anything. */
+  pause(workflowId: string, log: Logger, source: AuditSource): Promise<Result<ScheduleView>>;
   /** Fires again from now: occurrences missed while paused are not caught up. */
-  resume(workflowId: string, log: Logger): Promise<Result<ScheduleView>>;
+  resume(workflowId: string, log: Logger, source: AuditSource): Promise<Result<ScheduleView>>;
 }
 
 type FireRepositories = TriggerRepositories & Pick<Repositories, 'schedules'>;
@@ -50,6 +52,9 @@ const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
 /** Refusals that a later poll can succeed at; anything else drops the occurrence. */
 const TRANSIENT = new Set(['workflow_changed', 'secrets_unavailable']);
 
+/** Pause and resume change when published work runs, so they are workflow actions (REQ-215). */
+const scheduleTarget = (workflowId: string) =>
+  ({ area: 'workflows', targetType: 'workflow', targetId: workflowId }) as const;
 const view = (row: ScheduleRow): ScheduleView => ({ ...row, paused: row.pausedAt !== null });
 const noSchedule = (id: string) =>
   fail<ScheduleView>('not_found', `Workflow ${id} has no schedule`);
@@ -117,22 +122,35 @@ export function createScheduleService(deps: {
         return row === null ? noSchedule(workflowId) : ok(view(row));
       }),
 
-    pause: (workflowId, log) =>
+    pause: (workflowId, log, source) =>
       uow.transaction(async (repos) => {
-        if (!(await repos.schedules.setPaused(workflowId, true))) return noSchedule(workflowId);
+        const before = await repos.schedules.get(workflowId);
+        if (before === null) return noSchedule(workflowId);
+        if (before.pausedAt !== null) return ok(view(before));
+        await repos.schedules.setPaused(workflowId, true);
         const row = await repos.schedules.get(workflowId);
         if (row === null) return noSchedule(workflowId);
+        await recordAudit(repos.audit, source, {
+          ...scheduleTarget(workflowId),
+          action: 'schedule_paused',
+          summary: { next_fire_at: row.nextFireAt?.toISOString() ?? null },
+        });
         log.info({ workflow_id: workflowId }, 'schedule paused');
         return ok(view(row));
       }),
 
-    resume: (workflowId, log) =>
+    resume: (workflowId, log, source) =>
       uow.transaction(async (repos) => {
         const row = await repos.schedules.get(workflowId);
         if (row === null) return noSchedule(workflowId);
         if (row.pausedAt === null) return ok(view(row));
         const next = nextFireAfter(row.cron, row.timezone, await repos.schedules.now());
         await repos.schedules.setPaused(workflowId, false, next);
+        await recordAudit(repos.audit, source, {
+          ...scheduleTarget(workflowId),
+          action: 'schedule_resumed',
+          summary: { next_fire_at: next?.toISOString() ?? null },
+        });
         log.info(
           { workflow_id: workflowId, next_fire_at: next?.toISOString() ?? null },
           'schedule resumed',

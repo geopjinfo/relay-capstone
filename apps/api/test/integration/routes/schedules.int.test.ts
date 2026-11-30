@@ -85,6 +85,14 @@ async function scheduleOf(id: string): Promise<Schedule> {
   return Schedule.parse(JSON.parse(res.body));
 }
 
+/** The audit rows (REQ-215) whose target or summary names this workflow, oldest first. */
+async function auditOf(id: string) {
+  const res = await sql<{ action: string; actor_type: string; channel: string; summary: unknown }>`
+    SELECT action, actor_type, channel, summary FROM audit_events
+     WHERE target_id = ${id} OR summary->>'workflow_id' = ${id} ORDER BY id`.execute(prod.db);
+  return res.rows;
+}
+
 async function fireAll(): Promise<string[]> {
   const scheduler = prod.scheduler;
   if (scheduler === undefined) throw new Error('the production harness has no scheduler');
@@ -128,6 +136,19 @@ describe('schedules (REQ-233)', () => {
     const s = await scheduleOf('wf_s_fire');
     expect(new Date(s.next_fire_at ?? 0).getTime()).toBeGreaterThan(Date.now() - 1_000);
     expect(s.last_fired_at).not.toBeNull();
+    // The fire is audited in its own transaction, as the system through the scheduler.
+    expect((await auditOf('wf_s_fire')).filter((a) => a.action === 'triggered')).toEqual([
+      {
+        action: 'triggered',
+        actor_type: 'system',
+        channel: 'scheduler',
+        summary: {
+          workflow_id: 'wf_s_fire',
+          trigger_type: 'schedule',
+          scheduled_for: due.toISOString(),
+        },
+      },
+    ]);
   });
 
   it('REQ-233: catch-up fires once for many missed occurrences by default', async () => {
@@ -222,6 +243,13 @@ describe('schedules (REQ-233)', () => {
     expect(new Date(resumed.next_fire_at ?? 0).getTime()).toBeGreaterThan(Date.now() - 1_000);
     expect(await fireAll()).toEqual([]);
     expect(await runsOf('wf_s_pause')).toHaveLength(0);
+    // A second resume changes nothing and records nothing.
+    await send(prod, 'POST', '/workflows/wf_s_pause/schedule/resume');
+    const actions = (await auditOf('wf_s_pause')).map((a) => [a.action, a.channel]);
+    expect(actions.filter(([a]) => a?.startsWith('schedule_') === true)).toEqual([
+      ['schedule_paused', 'api'],
+      ['schedule_resumed', 'api'],
+    ]);
   });
 
   it('REQ-233: a workflow back in draft does not fire; publishing another trigger removes the schedule', async () => {

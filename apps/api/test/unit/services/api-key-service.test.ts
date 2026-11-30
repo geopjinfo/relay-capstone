@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ApiKeyRecord, ApiKeyRepository, NewApiKey, UnitOfWork } from '@relay/db';
+import { fakeAudit, TEST_SOURCE } from '../../support/audit-fakes.js';
 import {
   MIN_LIFETIME_MS,
   createApiKeyService,
@@ -46,14 +47,20 @@ function fakeRepo(): ApiKeyRepository & { created: NewApiKey[] } {
 
 function setup() {
   const repo = fakeRepo();
-  const uow: UnitOfWork<ApiKeyRepositories> = { transaction: (fn) => fn({ apiKeys: repo }) };
-  return { repo, service: createApiKeyService({ uow, env: 'live', now: () => NOW }) };
+  const audit = fakeAudit();
+  const uow: UnitOfWork<ApiKeyRepositories> = {
+    transaction: (fn) => fn({ apiKeys: repo, audit }),
+  };
+  return { repo, audit, service: createApiKeyService({ uow, env: 'live', now: () => NOW }) };
 }
 
 describe('api key service', () => {
   it('REQ-212: create mints a live key, stores only its hash and prefix, and returns the key once', async () => {
     const { repo, service } = setup();
-    const res = await service.create({ name: 'ci', scopes: ['runs:write'], expiresAt: null });
+    const res = await service.create(
+      { name: 'ci', scopes: ['runs:write'], expiresAt: null },
+      TEST_SOURCE,
+    );
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(res.value.key).toMatch(/^rly_live_[0-9A-Za-z]{36}$/);
@@ -64,14 +71,60 @@ describe('api key service', () => {
     expect(stored?.createdByUserId).toBeNull();
   });
 
+  it('REQ-215: create and revoke are audited with the name and scopes, never the key; a repeat revoke is not', async () => {
+    const { audit, service } = setup();
+    const person = {
+      ...TEST_SOURCE,
+      actorType: 'user',
+      actorId: 'usr_1',
+      channel: 'console',
+    } as const;
+    const made = await service.create(
+      { name: 'ci', scopes: ['runs:read'], expiresAt: null },
+      person,
+    );
+    if (!made.ok) throw new Error('create failed');
+    const id = made.value.record.id;
+    await service.revoke(id, person);
+    await service.revoke(id, person);
+    expect(audit.events).toEqual([
+      expect.objectContaining({
+        actorType: 'user',
+        actorId: 'usr_1',
+        channel: 'console',
+        area: 'api_keys',
+        action: 'created',
+        targetType: 'api_key',
+        targetId: id,
+        outcome: 'success',
+        summary: { after: { name: 'ci', scopes: ['runs:read'], expires_at: null } },
+      }),
+      expect.objectContaining({ action: 'revoked', targetId: id, summary: { name: 'ci' } }),
+    ]);
+    expect(JSON.stringify(audit.events)).not.toContain(made.value.key);
+    expect(JSON.stringify(audit.events)).not.toContain(made.value.key.slice(0, 17));
+  });
+
+  it('REQ-215: a key a signed-in person creates records them as its creator', async () => {
+    const { repo, service } = setup();
+    await service.create(
+      { name: 'ci', scopes: ['runs:read'], expiresAt: null },
+      { ...TEST_SOURCE, actorType: 'user', actorId: 'usr_1', channel: 'console' },
+    );
+    expect(repo.created[0]?.createdByUserId).toBe('usr_1');
+  });
+
   it('REQ-212: an expiry less than a minute ahead is a 400 naming body.expires_at, so skew cannot mint a dead key', async () => {
     const { repo, service } = setup();
     for (const at of [NOW, NOW + MIN_LIFETIME_MS - 1]) {
-      const res = await service.create({
-        name: 'ci',
-        scopes: ['runs:read'],
-        expiresAt: new Date(at),
-      });
+      const res = await service.create(
+        {
+          name: 'ci',
+          scopes: ['runs:read'],
+          expiresAt: new Date(at),
+        },
+        TEST_SOURCE,
+      );
       expect(res).toMatchObject({
         ok: false,
         error: { code: 'invalid_request', details: [{ path: 'body.expires_at' }] },
@@ -79,18 +132,22 @@ describe('api key service', () => {
     }
     expect(repo.created).toEqual([]);
     const okAt = new Date(NOW + MIN_LIFETIME_MS);
-    expect((await service.create({ name: 'ci', scopes: ['runs:read'], expiresAt: okAt })).ok).toBe(
-      true,
-    );
+    expect(
+      (await service.create({ name: 'ci', scopes: ['runs:read'], expiresAt: okAt }, TEST_SOURCE))
+        .ok,
+    ).toBe(true);
   });
 
   it('REQ-212: revoke is idempotent, and an unknown id is not found', async () => {
     const { service } = setup();
-    const made = await service.create({ name: 'ci', scopes: ['runs:read'], expiresAt: null });
+    const made = await service.create(
+      { name: 'ci', scopes: ['runs:read'], expiresAt: null },
+      TEST_SOURCE,
+    );
     if (!made.ok) throw new Error('create failed');
     const id = made.value.record.id;
-    const first = await service.revoke(id);
-    const second = await service.revoke(id);
+    const first = await service.revoke(id, TEST_SOURCE);
+    const second = await service.revoke(id, TEST_SOURCE);
     expect(first.ok && first.value).toMatchObject({
       revoked: true,
       record: { revokedAt: new Date(NOW) },
@@ -99,7 +156,7 @@ describe('api key service', () => {
       revoked: false,
       record: { revokedAt: new Date(NOW) },
     });
-    expect(await service.revoke('key_nope')).toMatchObject({
+    expect(await service.revoke('key_nope', TEST_SOURCE)).toMatchObject({
       ok: false,
       error: { code: 'not_found' },
     });

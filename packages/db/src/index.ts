@@ -76,6 +76,22 @@ export {
   type ScheduleSpec,
 } from './repositories/schedule-repository.js';
 export {
+  auditSealHash,
+  createAuditRepository,
+  ensureAuditPartitions,
+  SEAL_BATCH_MAX,
+  sealAuditEvents,
+  sealedRowColumns,
+  type AuditActorType,
+  type AuditArea,
+  type AuditChannel,
+  type AuditOutcome,
+  type AuditRepository,
+  type NewAuditEvent,
+  type SealedAuditRow,
+  type SealOutcome,
+} from './repositories/audit-repository.js';
+export {
   createWorkerPresenceRepository,
   type LackingWorker,
   type WorkerAnnouncement,

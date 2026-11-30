@@ -1,0 +1,58 @@
+import type { Actor } from './permissions.js';
+
+/** Who did an audited action and through what (REQ-215); the columns of `audit_events`. */
+export interface AuditSource {
+  readonly actorType: 'user' | 'api_key' | 'demo_token' | 'system';
+  /** The user or key id; null for the demo token and the system. */
+  readonly actorId: string | null;
+  readonly channel: 'console' | 'api' | 'cli' | 'scheduler' | 'system';
+  readonly requestId: string | null;
+  /** The request's OpenTelemetry trace, when tracing is on. */
+  readonly traceId: string | null;
+}
+
+const TRACE_ID = /^[0-9a-f]{32}$/;
+
+/**
+ * A platform request's source. A session is the console's cookie, so its channel is the console;
+ * a key or the demo token is a bearer caller, so the api. A request with no actor never reaches
+ * an audited service, but would be recorded as the system rather than as anyone.
+ */
+export function auditSourceOf(
+  actor: Actor | undefined,
+  requestId: string | null,
+  traceId: string | null,
+): AuditSource {
+  const ids = {
+    requestId,
+    // An all-zero or malformed id is no trace; the column's CHECK would refuse it anyway.
+    traceId: traceId !== null && TRACE_ID.test(traceId) && /[^0]/.test(traceId) ? traceId : null,
+  };
+  if (actor === undefined) return { actorType: 'system', actorId: null, channel: 'api', ...ids };
+  switch (actor.kind) {
+    case 'session':
+      return { actorType: 'user', actorId: actor.userId, channel: 'console', ...ids };
+    case 'api_key':
+      return { actorType: 'api_key', actorId: actor.keyId, channel: 'api', ...ids };
+    case 'demo_token':
+      return { actorType: 'demo_token', actorId: null, channel: 'api', ...ids };
+  }
+}
+
+/** The operator's command-line tools, run with the owner's database URL. */
+export const CLI_SOURCE: AuditSource = {
+  actorType: 'system',
+  actorId: null,
+  channel: 'cli',
+  requestId: null,
+  traceId: null,
+};
+
+/** The api's scheduler firing a schedule occurrence (REQ-233); no request, no person. */
+export const SCHEDULER_SOURCE: AuditSource = {
+  actorType: 'system',
+  actorId: null,
+  channel: 'scheduler',
+  requestId: null,
+  traceId: null,
+};
