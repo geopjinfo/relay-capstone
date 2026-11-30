@@ -70,6 +70,10 @@ export {
   WORKFLOW_STATUSES,
   WorkflowStatus,
   WorkflowSummary,
+  INPUT_SCHEMA_MAX_BYTES,
+  UsageExample,
+  USAGE_EXAMPLE_MAX_BYTES,
+  WorkflowUsage,
 } from './workflows.js';
 export {
   DIFF_KINDS,

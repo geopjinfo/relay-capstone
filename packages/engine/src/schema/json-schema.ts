@@ -41,10 +41,23 @@ export function compileOutputSchema(schema: Readonly<Record<string, unknown>>): 
   return { ok: true, validate };
 }
 
-// Keywords whose check can take far longer than the body's size suggests: Ajv runs pattern and
-// patternProperties with the native RegExp (no backtracking limit), and uniqueItems on objects
-// compares every pair. input_schema runs on untrusted bodies in the api (D-360).
-const INPUT_SCHEMA_REFUSED = ['pattern', 'patternProperties', 'uniqueItems'] as const;
+// input_schema runs on untrusted bodies in the api, so its cost must be bounded by its own size
+// times the body's (D-360). Refused: regexes (the native RegExp has no backtracking limit),
+// uniqueItems (pairwise over objects), and every reference keyword, so a schema is a finite tree
+// that can't revisit a value through a cycle or a shared definition.
+const INPUT_SCHEMA_REFUSED = [
+  'pattern',
+  'patternProperties',
+  'uniqueItems',
+  '$ref',
+  '$dynamicRef',
+  '$recursiveRef',
+  '$defs',
+  'definitions',
+  '$id',
+  '$anchor',
+  '$dynamicAnchor',
+] as const;
 
 /**
  * Compiles a workflow's `usage.input_schema` (REQ-620): the output-schema rules, plus a root
@@ -75,10 +88,11 @@ export function compileInputSchema(schema: Readonly<Record<string, unknown>>): C
     validate = ajv.compile(schema);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
-    return /pattern|uniqueItems/.test(reason)
+    const refused = INPUT_SCHEMA_REFUSED.some((k) => reason.includes(`"${k}"`));
+    return refused
       ? {
           ok: false,
-          reason: `${reason}: pattern, patternProperties and uniqueItems are not allowed in input_schema; use enum, const, format or length limits`,
+          reason: `${reason}: input_schema can't use ${INPUT_SCHEMA_REFUSED.join(', ')}; write the shape out with type, properties, enum, const, format and length limits`,
         }
       : { ok: false, reason };
   }
@@ -86,6 +100,37 @@ export function compileInputSchema(schema: Readonly<Record<string, unknown>>): C
     return { ok: false, reason: 'async schemas ($async) are not supported' };
   }
   return { ok: true, validate };
+}
+
+/** The largest input_schema and example input, as compact JSON (D-360). */
+export const INPUT_SCHEMA_MAX_BYTES = 8 * 1024;
+export const USAGE_EXAMPLE_MAX_BYTES = 16 * 1024;
+
+/**
+ * Compact JSON size in bytes, counted without recursion so a deeply nested value can't overflow
+ * the stack. Stops counting once past `limit` and returns `limit + 1`.
+ */
+export function jsonBytesUpTo(value: unknown, limit: number): number {
+  const enc = new TextEncoder();
+  const stack: unknown[] = [value];
+  let total = 0;
+  while (stack.length > 0 && total <= limit) {
+    const v = stack.pop();
+    if (v === null || typeof v !== 'object') {
+      total += enc.encode(JSON.stringify(v)).length;
+    } else if (Array.isArray(v)) {
+      total += 2 + Math.max(v.length - 1, 0);
+      for (const item of v) stack.push(item);
+    } else {
+      const entries = Object.entries(v);
+      total += 2 + Math.max(entries.length - 1, 0);
+      for (const [k, item] of entries) {
+        total += enc.encode(JSON.stringify(k)).length + 1;
+        stack.push(item);
+      }
+    }
+  }
+  return Math.min(total, limit + 1);
 }
 
 /**
