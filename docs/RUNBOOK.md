@@ -335,6 +335,21 @@ Some v2 features change what a run needs from the worker that runs it: today, se
 - **Side effects run again.** A re-run has new step keys, so an email or refund the original sent is sent again. Check the steps of the original first. To check a drill that re-runs on purpose, run `python3 pack/scripts/duplication_check.py --since <seq>` with the ledger seq from before the re-run.
 - **Find re-runs of a run.** `SELECT id, status, created_at FROM runs WHERE rerun_of = '<run>' ORDER BY created_at;`
 
+## Bulk cancel and re-run
+
+`POST /bulk-actions/cancel` or `/rerun` with `{"confirm": true, "filter": {...}}` (production profile) acts on every run the filter matches, in the background (REQ-232, D-327). The filter takes the `GET /runs` names; `status` is an array.
+
+- **Preview first.** List with the same filter and only the statuses the action takes (cancel: `queued,running,waiting_approval`; re-run: `succeeded,failed,cancelled`), following `next_cursor` to the end, since `GET /runs` pages at 200 and gives no total. Send the count as `"expected_count"`. 409 `bulk_count_changed` means the matching set moved since; list again. A script that doesn't preview can leave `expected_count` out.
+- **Watch it.** `GET /bulk-actions/{id}` shows `status` and `counts` (`pending`, `done`, `skipped`, `failed`). `relay_bulk_items_total{action,outcome}` counts runs worked; `outcome="retry"` is a publish or database blip being tried again.
+- **Stop it.** `POST /bulk-actions/{id}/stop` skips every run not yet worked (`code = 'bulk_stopped'`). The run being worked at that moment finishes.
+- **Shutdown.** An api stopping finishes the run it is on and leaves the rest pending for the next tick of any replica.
+- **409 `bulk_action_active`.** One bulk action per workspace at a time. Wait for it, or stop it. A stuck one: `SELECT id, action, status, created_at FROM bulk_actions WHERE status IN ('queued', 'running');` then stop it through the api.
+- **422 `range_too_large`.** More than `RELAY_BULK_MAX_RUNS` runs match. Narrow the filter (a `createdFrom`/`createdTo` window, an `errorCode`), or run several in turn.
+- **Speed.** Each api process works `RELAY_BULK_RATE_PER_SECOND` runs a second; with N replicas, up to N times that. Lower it if a bulk re-run would flood the workers or a downstream; the cap applies on restart.
+- **Why a run was skipped or failed.** `SELECT run_id, outcome, code, attempts FROM bulk_action_runs WHERE bulk_action_id = '<id>' AND outcome <> 'done';` `skipped` means the run no longer applied (`run_already_terminal`, `run_not_finished`, `not_found`); `failed` carries the refusal (`workflow_not_published`, `secret_missing`, `invalid_request` for a pre-versions run with `"version": "original"`), or `workflow_changed`, `database_unavailable` or `internal_error` after 3 tries (5 s, then 10 s apart; `retry_after` shows when the next one may go).
+- **Side effects.** A bulk re-run repeats each run's side effects under new keys, as a single re-run does (see Re-running a run). The new runs: `SELECT run_id, new_run_id FROM bulk_action_runs WHERE bulk_action_id = '<id>' AND outcome = 'done';`
+- **After a crash.** Nothing to do: an item and its run's change commit together, so a restarted api carries on where the last commit left off and never acts on a run twice.
+
 ## Schedules
 
 With `RELAY_SCHEDULES` on (production profile, on by default) every api replica fires published schedule triggers (REQ-233, D-325). Scaling the api scales the scheduler; nothing else to run.

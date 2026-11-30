@@ -97,6 +97,10 @@ export const API_ENV_SCHEMA = z
     // never started this long after it was created is cancelled; 0 turns that off.
     RELAY_QUEUE_TTL_SECONDS: int(0, 2_592_000).default(86_400),
     RELAY_LIMITS_SWEEP_SECONDS: int(1, 3_600).default(15),
+    // Bulk cancel and re-run (REQ-232, D-327), production profile: how many runs one request may
+    // match, and how many runs one api process works per second across every bulk action.
+    RELAY_BULK_MAX_RUNS: int(1, 10_000).default(1_000),
+    RELAY_BULK_RATE_PER_SECOND: int(1, 200).default(10),
     OTEL_ENABLED: bool.default(false),
     OTEL_EXPORTER_OTLP_ENDPOINT: z.url().default('http://localhost:4318'),
   })
@@ -203,6 +207,8 @@ export interface ApiConfig {
   };
   /** The limits sweeper (REQ-234); null unless RELAY_ENFORCE_LIMITS is on. */
   readonly limits: { readonly queueTtlSeconds: number; readonly sweepMs: number } | null;
+  /** Bulk cancel and re-run (REQ-232); null under graded, which has no bulk routes. */
+  readonly bulk: { readonly maxRuns: number; readonly ratePerSecond: number } | null;
   readonly otel: { readonly enabled: boolean; readonly endpoint: string };
 }
 
@@ -327,6 +333,10 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
           sweepMs: e.RELAY_LIMITS_SWEEP_SECONDS * 1_000,
         }
       : null,
+    bulk:
+      profile.profile === 'production'
+        ? { maxRuns: e.RELAY_BULK_MAX_RUNS, ratePerSecond: e.RELAY_BULK_RATE_PER_SECOND }
+        : null,
     otel: { enabled: e.OTEL_ENABLED, endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT },
   });
 }
