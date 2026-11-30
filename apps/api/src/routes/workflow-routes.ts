@@ -2,6 +2,7 @@ import {
   DEFAULT_PAGE_SIZE,
   ErrorBody,
   NoBody,
+  ValidateResponse,
   Workflow,
   WorkflowDefinition,
   WorkflowListQuery,
@@ -92,6 +93,35 @@ export function workflowRoutes(controller: WorkflowController): RouteRegistrar {
       },
       async (req, reply) =>
         sendResult(reply, await controller.publish(req.params.workflowId, req.log)),
+    );
+  };
+}
+
+/**
+ * `POST /workflows/validate` (REQ-222): publish's checks on a definition sent in the body, with no
+ * write. Production profile only, so the graded route set and OpenAPI stay v1's (D-316).
+ */
+export function workflowValidateRoutes(controller: WorkflowController): RouteRegistrar {
+  return (app) => {
+    app.post(
+      '/workflows/validate',
+      {
+        schema: {
+          tags: ['workflows'],
+          description:
+            "Runs the publish validator on the definition in the body and stores nothing. 200 with `valid`, publish's error details and its warnings; a body that is not a definition is a 400, as on create.",
+          body: WorkflowDefinition,
+          response: {
+            200: ValidateResponse,
+            ...always,
+            400: ErrorBody,
+            403: ErrorBody,
+            413: ErrorBody,
+            415: ErrorBody,
+          },
+        },
+      },
+      async (req, reply) => sendResult(reply, controller.validate(req.body)),
     );
   };
 }

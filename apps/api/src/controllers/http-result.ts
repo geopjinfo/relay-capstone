@@ -18,6 +18,8 @@ export const SUCCESS_STATUS = {
   createWorkflow: 201,
   updateWorkflow: 200,
   publishWorkflow: 200,
+  validateWorkflow: 200,
+  catalog: 200,
   trigger: 202,
   getRun: 200,
   listRuns: 200,
