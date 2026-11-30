@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { pino } from 'pino';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createLocalSecretCipher } from '@relay/clients';
+import { createLocalSecretCipher, ResendTransport } from '@relay/clients';
 import {
   createDb,
   createPool,
@@ -15,6 +15,8 @@ import {
 import {
   httpRequestExecutor,
   loadCatalog,
+  loadCatalogs,
+  sendEmailExecutor,
   retryPolicy,
   validateDefinition,
   type Lease,
@@ -341,5 +343,102 @@ describe('secret resolution at step time', () => {
       status: 'failed',
       error: { code: 'secret_unavailable' },
     });
+  });
+
+  it('REQ-626: send_email opens its credential secret for the transport only, and the step keeps the reference', async () => {
+    const version = await put('RESEND_KEY', 're_live_secret');
+    seq += 1;
+    const def: WorkflowDefinition = {
+      id: `wf_mail_${String(seq)}`,
+      name: 'Mail',
+      trigger: { type: 'manual' },
+      entry: 'mail',
+      limits: { max_steps: 5 },
+      nodes: [
+        {
+          id: 'mail',
+          type: 'send_email',
+          params: {
+            to: 'ana@example.com',
+            subject: 'Hello',
+            text: 'Thanks.',
+            credential: { $secret: 'RESEND_KEY' },
+          },
+          next: null,
+        },
+      ],
+    };
+    const { pack, extension } = loadCatalogs(
+      JSON.parse(
+        readFileSync(new URL('../../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
+      ),
+      { extension: true },
+    );
+    const checked = validateDefinition(def, pack, { secrets: true, extension });
+    if (!checked.ok) throw new Error(JSON.stringify(checked.errors));
+    const runId = await trigger(def, { RESEND_KEY: version });
+    const mailer: SideEffectClient = {
+      send(req) {
+        sent.push(req);
+        return Promise.resolve({ status: 200, body: { id: 'em_9' }, replayed: false });
+      },
+    };
+    const steps = createStepService({
+      uow,
+      catalog: pack,
+      extension,
+      stepCeiling: 1_000,
+      retry: retryPolicy({ httpMaxRetries: 2, retryBaseMs: 2_000, retryCapMs: 30_000 }),
+      random: () => 0.5,
+      executors: {
+        send_email: sendEmailExecutor({
+          transport: new ResendTransport({ client: mailer, baseUrl: 'https://resend.test' }),
+          from: 'Support <support@shop.test>',
+        }),
+      },
+      secrets: createSecretResolver({
+        uow: createUnitOfWork(kysely, (ex) => ({ secretReads: createSecretReader(ex) })),
+        cipher: createLocalSecretCipher(KEK),
+      }),
+    });
+    const mailLeases = createLeaseService(
+      uow,
+      {
+        owner: 'w-mail',
+        leaseMs: 30_000,
+        heartbeatMs: 5_000,
+        maxReclaims: 10,
+        features: ['secret_refs', 'ext_nodes'],
+      },
+      { log },
+    );
+    const lease = await mailLeases.claim();
+    if (lease?.runId !== runId) throw new Error('claimed the wrong run');
+    await steps.runHandler(lease, ctx());
+    expect(sent).toEqual([
+      {
+        method: 'POST',
+        url: 'https://resend.test/emails',
+        headers: { authorization: 'Bearer re_live_secret' },
+        body: {
+          from: 'Support <support@shop.test>',
+          to: ['ana@example.com'],
+          subject: 'Hello',
+          text: 'Thanks.',
+        },
+        idempotencyKey: `${runId}:1`,
+      },
+    ]);
+    const { run } = await stepOf(runId);
+    expect(run?.status).toBe('succeeded');
+    const stored = await db.pool.query<{ resolved_input: unknown; output: unknown }>(
+      'SELECT resolved_input, output FROM steps WHERE run_id = $1',
+      [runId],
+    );
+    expect(stored.rows[0]).toMatchObject({
+      resolved_input: { credential: { $secret: 'RESEND_KEY' } },
+      output: { delivered: true, message_id: 'em_9', transport: 'resend' },
+    });
+    expect(JSON.stringify(stored.rows)).not.toContain('re_live_secret');
   });
 });

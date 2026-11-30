@@ -49,6 +49,10 @@ const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
   secret_revoked: 'permanent',
   no_route_matched: 'permanent',
   invalid_routing: 'permanent',
+  // REQ-626: a bad address, a refused domain or a worker with no transport stays so.
+  invalid_email: 'permanent',
+  recipient_not_allowed: 'permanent',
+  email_unavailable: 'permanent',
   secret_unavailable: 'caller',
   upstream_timeout: 'caller',
   upstream_network: 'caller',

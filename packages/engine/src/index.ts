@@ -60,6 +60,7 @@ export {
 } from './validate/validate-definition.js';
 export {
   definitionSecretNames,
+  FIXED_DESTINATION_TYPES,
   isSecretRef,
   literalOrigin,
   materializeSecrets,
@@ -128,6 +129,17 @@ export { delayExecutor, MAX_DELAY_SECONDS, resumeDelay, runDelay } from './execu
 export { nextOf, type ExecutionContext, type NodeExecutor } from './executors/executor.js';
 export { httpRequestExecutor } from './executors/http-request.js';
 export { notifyExecutor } from './executors/notify.js';
+export {
+  SEND_EMAIL_TEXT_MAX,
+  sendEmailExecutor,
+  type SendEmailDeps,
+} from './executors/send-email.js';
+export type {
+  EmailMessage,
+  EmailReceipt,
+  EmailSendOptions,
+  EmailTransport,
+} from './ports/email-transport.js';
 export {
   UpstreamError,
   type OutboundRequest,

@@ -18,6 +18,7 @@ import { assertNever } from '../assert-never.js';
 import { compileInputSchema, compileOutputSchema, errorFieldPath } from '../schema/json-schema.js';
 import { templateReferences } from '../templates/resolve.js';
 import {
+  FIXED_DESTINATION_TYPES,
   isSecretRef,
   literalOrigin,
   nodeSecretRefs,
@@ -317,7 +318,11 @@ function checkTemplates(
 // as written.
 function checkSecretRefs(node: NodeDef, base: string, issues: IssueList): void {
   // A secret goes only to the host the author wrote: no template may reach the URL's origin.
-  if (nodeSecretRefs(node).length > 0 && literalOrigin(node.params?.['url']) === null) {
+  if (
+    nodeSecretRefs(node).length > 0 &&
+    !FIXED_DESTINATION_TYPES.has(node.type) &&
+    literalOrigin(node.params?.['url']) === null
+  ) {
     issues.error(
       'invalid_secret_ref',
       `${base}.params.url`,
@@ -591,6 +596,28 @@ export function validateDefinition(
           for (const problem of checkMatchInputParams(routing)) {
             issues.error(problem.code, `${base}.params.${problem.path}`, problem.message);
           }
+        }
+      }
+      // REQ-626: a credential is only ever a secret reference, so a key never sits in a
+      // definition, and with the store off there is nothing it could be.
+      const credential = node.params?.['credential'];
+      if (
+        spec.type === 'send_email' &&
+        credential !== undefined &&
+        (options.secrets !== true || !isSecretRef(credential))
+      ) {
+        if (
+          options.secrets !== true ||
+          !isJsonObject(credential) ||
+          !(SECRET_REF_KEY in credential)
+        ) {
+          issues.error(
+            'invalid_secret_ref',
+            `${base}.params.credential`,
+            options.secrets === true
+              ? `credential is a secret reference, {"${SECRET_REF_KEY}": "NAME"}`
+              : 'credential is a secret reference, which needs RELAY_SECRETS',
+          );
         }
       }
       checkTemplates(node, spec, base, byId, issues);

@@ -6,6 +6,7 @@ import {
   createSsrfGuardedAgent,
   HttpSideEffectClient,
   OpenAiCompatibleProvider,
+  ResendTransport,
 } from '@relay/clients';
 import { flagOn } from '@relay/contract';
 import {
@@ -24,6 +25,7 @@ import {
   httpRequestExecutor,
   loadCatalogs,
   createMatchInputExecutor,
+  sendEmailExecutor,
   notifyExecutor,
   orderActionExecutor,
   PRESENCE_INTERVAL_MS,
@@ -138,6 +140,15 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     condition: conditionExecutor,
     // Planned only when the extension catalog is loaded (REQ-623), so harmless otherwise.
     match_input: createMatchInputExecutor(),
+    // REQ-626: the transport is operator config; the client keeps its timeout and SSRF guard.
+    send_email: sendEmailExecutor({
+      transport:
+        config.email.transport === 'resend'
+          ? new ResendTransport({ client, baseUrl: config.email.resendUrl })
+          : null,
+      from: config.email.from,
+      allowedDomains: config.email.allowedDomains,
+    }),
     delay: delayExecutor,
     approval: approvalExecutor,
     ai: aiExecutor({

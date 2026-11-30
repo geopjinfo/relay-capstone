@@ -181,6 +181,35 @@ describe('worker config', () => {
     }
   });
 
+  it('REQ-626: email is off by default; a transport needs one sender on one line', () => {
+    expect(loadWorkerConfig(BASE).email).toEqual({
+      transport: 'none',
+      from: null,
+      resendUrl: 'https://api.resend.com',
+      allowedDomains: [],
+    });
+    const on = loadWorkerConfig({
+      ...BASE,
+      RELAY_EMAIL_TRANSPORT: 'resend',
+      RELAY_EMAIL_FROM: 'Support <support@shop.test>',
+      RELAY_EMAIL_ALLOWED_DOMAINS: ' Example.com, shop.test ,',
+    });
+    expect(on.email).toMatchObject({
+      transport: 'resend',
+      from: 'Support <support@shop.test>',
+      allowedDomains: ['example.com', 'shop.test'],
+    });
+    expect(errorFor({ ...BASE, RELAY_EMAIL_TRANSPORT: 'resend' }).variables).toEqual([
+      'RELAY_EMAIL_FROM',
+    ]);
+    expect(errorFor({ ...BASE, RELAY_EMAIL_FROM: 'a@b.test\r\nBcc: c@d.test' }).variables).toEqual([
+      'RELAY_EMAIL_FROM',
+    ]);
+    expect(errorFor({ ...BASE, RELAY_EMAIL_TRANSPORT: 'smtp' }).variables).toContain(
+      'RELAY_EMAIL_TRANSPORT',
+    );
+  });
+
   it('REQ-268: an allowlist IP entry is stored the way a request URL spells it, so it can match', () => {
     const c = loadWorkerConfig({
       ...BASE,

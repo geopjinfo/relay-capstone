@@ -4,6 +4,7 @@ export {
   OpenAiCompatibleProvider,
   type OpenAiCompatibleConfig,
 } from './ai/openai-compatible-provider.js';
+export { ResendTransport, type ResendTransportConfig } from './email/resend-transport.js';
 export {
   exchange,
   type ExchangeOptions,

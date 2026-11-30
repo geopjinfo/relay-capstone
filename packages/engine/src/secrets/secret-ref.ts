@@ -46,7 +46,15 @@ export function isSecretRef(value: unknown): value is SecretRefValue {
  */
 export const SECRET_REF_PARAMS: Readonly<Partial<Record<string, readonly string[]>>> = {
   http_request: ['headers', 'body'],
+  // REQ-626: the provider key or SMTP password, sent only to the worker's own transport.
+  send_email: ['credential'],
 };
+
+/**
+ * Node types whose destination is the worker's config, not a param, so a secret they send can't
+ * be pointed elsewhere and needs no literal `url` (REQ-626).
+ */
+export const FIXED_DESTINATION_TYPES: ReadonlySet<string> = new Set(['send_email']);
 
 /** Every object with a `$secret` key under `value`, with its path; arrays index by position. */
 export function secretKeySites(

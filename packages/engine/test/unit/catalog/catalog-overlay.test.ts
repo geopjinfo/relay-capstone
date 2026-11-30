@@ -123,18 +123,25 @@ describe('catalog overlay', () => {
     expect(on.extension?.nodeTypes).toEqual(['wait_event']);
   });
 
-  it('REQ-207, REQ-623: the shipped extension catalog holds match_input and loads beside the pack', () => {
+  it('REQ-207, REQ-623, REQ-626: the shipped extension catalog holds match_input and send_email and loads beside the pack', () => {
     expect(EXTENSION_CATALOG_FILE.triggers).toEqual([]);
     const on = loadCatalogs(readPackJson('node_catalog.json'), { extension: true });
-    expect(on.extension?.nodeTypes).toEqual(['match_input']);
+    expect(on.extension?.nodeTypes).toEqual(['match_input', 'send_email']);
     expect(on.extension?.triggerTypes).toEqual([]);
     const spec = on.extension?.node('match_input');
     expect(spec?.sideEffect).toBe(false);
     expect(spec?.requiresApproval).toBe(false);
     expect(spec?.requiredParams).toEqual(['value', 'routing']);
     expect(spec?.templatableParams).toEqual(['value']);
+    // REQ-626: send_email is a side effect, so its steps carry an idempotency key.
+    const email = on.extension?.node('send_email');
+    expect(email?.sideEffect).toBe(true);
+    expect(email?.requiresApproval).toBe(false);
+    expect(email?.requiredParams).toEqual(['to', 'subject', 'text']);
+    expect(email?.templatableParams).toEqual(['to', 'subject', 'text', 'reply_to']);
     // The pack catalog is untouched: it never sees an extension type.
     expect(on.pack.nodeTypes).not.toContain('match_input');
+    expect(on.pack.nodeTypes).not.toContain('send_email');
   });
 
   it('REQ-207: with the extension off, a broken extension file is never read', () => {
