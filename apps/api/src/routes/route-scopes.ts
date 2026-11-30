@@ -41,6 +41,10 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /workflows/:workflowId/versions/:version': on('workflows:read', 'workflow'),
   'GET /workflows/:workflowId/diff': on('workflows:read', 'workflow'),
   'POST /workflows/:workflowId/versions/:version/rollback': on('workflows:publish', 'workflow'),
+  'GET /workflows/:workflowId/schedule': on('workflows:read', 'workflow'),
+  // Pausing changes when runs start, so it takes the publish action, as rollback does.
+  'POST /workflows/:workflowId/schedule/pause': on('workflows:publish', 'workflow'),
+  'POST /workflows/:workflowId/schedule/resume': on('workflows:publish', 'workflow'),
   'POST /workflows/:workflowId/trigger': on('runs:trigger', 'workflow'),
   'GET /runs': on('runs:read'),
   'GET /stats': on('runs:read'),
@@ -59,6 +63,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /secrets': on('secrets:manage'),
   'GET /secrets/:name': on('secrets:manage'),
   'POST /secrets/:name/versions/:version/revoke': on('secrets:manage'),
+  'GET /audit-events': on('audit:read'),
+  'GET /audit-events/verify': on('audit:read'),
+  'GET /audit-events/export': on('audit:read'),
 };
 
 /** The scope an API key needs for each platform route, read off its action. */

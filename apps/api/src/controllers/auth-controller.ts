@@ -2,6 +2,7 @@ import type { AuthMethods, ErrorBody, LoginRequest, SessionView } from '@relay/c
 import { clearedSessionCookie, sessionCookie } from '../lib/session-token.js';
 import type { Logger } from '../observability/logger.js';
 import type { SecurityEventSink } from '../observability/security-events.js';
+import type { AuthTrail } from '../services/auth-audit.js';
 import type { LoginService, SessionDetails } from '../services/login-service.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
@@ -10,12 +11,18 @@ export interface AuthRequest {
   readonly ip: string;
   readonly userAgent: string | null;
   readonly log: Logger;
+  /** The request's ids for its audit row (REQ-215). */
+  readonly trail?: AuthTrail;
 }
 
 export interface AuthController {
   login(body: LoginRequest, req: AuthRequest): Promise<HttpResult<SessionView | ErrorBody>>;
   session(token: string | null): Promise<HttpResult<SessionView | ErrorBody>>;
-  logout(token: string | null, log: Logger): Promise<HttpResult<null | ErrorBody>>;
+  logout(
+    token: string | null,
+    log: Logger,
+    trail?: AuthTrail,
+  ): Promise<HttpResult<null | ErrorBody>>;
   methods(): HttpResult<AuthMethods>;
 }
 
@@ -45,7 +52,11 @@ export function createAuthController(
   return {
     methods: () => ({ status: SUCCESS_STATUS.authMethods, body: methods, headers: NO_STORE }),
     async login(body, req) {
-      const res = await service.login({ ...body, userAgent: req.userAgent });
+      const res = await service.login({
+        ...body,
+        userAgent: req.userAgent,
+        ...(req.trail === undefined ? {} : { trail: req.trail }),
+      });
       if (!res.ok) {
         for (const note of res.notes) {
           opts.events?.record(req, note.event, {
@@ -82,8 +93,8 @@ export function createAuthController(
         ? { status: SUCCESS_STATUS.getSession, body: toWire(res.value), headers: NO_STORE }
         : toErrorResult(res.error);
     },
-    async logout(token, log) {
-      const res = token === null ? null : await service.logout(token);
+    async logout(token, log, trail) {
+      const res = token === null ? null : await service.logout(token, trail);
       if (res?.ok === true && res.value !== null) {
         log.info({ user_id: res.value.userId, session_id: res.value.sessionId }, 'signed out');
       }

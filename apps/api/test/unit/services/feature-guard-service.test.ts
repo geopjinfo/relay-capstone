@@ -71,3 +71,29 @@ describe('feature guard (REQ-223b)', () => {
     );
   });
 });
+
+describe('feature guard for limits (REQ-234)', () => {
+  const limitsOn: ResolvedFlag[] = [
+    {
+      name: 'RELAY_ENFORCE_LIMITS',
+      value: true,
+      source: 'env',
+      graded: 'forced_off',
+      description: 'limits',
+    },
+  ];
+
+  it('REQ-234: RELAY_ENFORCE_LIMITS on while a live worker lacks enforced_limits is refused', async () => {
+    const p = presence([{ owner: 'worker-a', workerVersion: 'claim-features/1' }]);
+    const refusals = await featureRefusals(limitsOn, p);
+    expect(p.asked).toEqual([['enforced_limits', PRESENCE_FRESH_SECONDS]]);
+    expect(refusals).toMatchObject([{ feature: 'enforced_limits', flag: 'RELAY_ENFORCE_LIMITS' }]);
+    expect(describeRefusals(refusals)).toContain('RELAY_ENFORCE_LIMITS');
+  });
+
+  it('REQ-234: the secrets flag alone never asks about enforced_limits', async () => {
+    const p = presence([]);
+    await featureRefusals(secretsOn, p);
+    expect(p.asked.map(([f]) => f)).toEqual(['secret_refs']);
+  });
+});

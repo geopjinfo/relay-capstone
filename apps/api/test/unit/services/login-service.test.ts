@@ -8,6 +8,12 @@ import type {
 } from '@relay/db';
 import type { PasswordHasher } from '../../../src/lib/password.js';
 import {
+  createAuthSampler,
+  createInFlight,
+  type AuthSampler,
+} from '../../../src/services/auth-audit.js';
+import { fakeAudit } from '../../support/audit-fakes.js';
+import {
   accountKey,
   createLoginService,
   DEFAULT_LOGIN_THROTTLE,
@@ -15,7 +21,11 @@ import {
   type LoginRepositories,
 } from '../../../src/services/login-service.js';
 
-function setup(admission: LoginAdmission) {
+function setup(
+  admission: LoginAdmission,
+  sampler?: AuthSampler,
+  log?: { warn(obj: object, msg: string): void },
+) {
   const admitted: Buffer[] = [];
   const calls = { verify: 0, findLoginCandidate: 0, admitted };
   const throttle: LoginThrottleRepository = {
@@ -47,7 +57,8 @@ function setup(admission: LoginAdmission) {
     touch: unused,
     deleteByToken: unused,
   };
-  const repos: LoginRepositories = { users, sessions, throttle };
+  const audit = fakeAudit();
+  const repos: LoginRepositories = { users, sessions, throttle, audit };
   const uow: UnitOfWork<LoginRepositories> = { transaction: (fn) => fn(repos) };
   const hasher: PasswordHasher = {
     hash: () => Promise.resolve('$argon2id$dummy'),
@@ -61,9 +72,14 @@ function setup(admission: LoginAdmission) {
     hasher,
     lifetimes: DEFAULT_SESSION_LIFETIMES,
     throttlePolicy: DEFAULT_LOGIN_THROTTLE,
+    ...(sampler === undefined ? {} : { sampler }),
+    ...(log === undefined ? {} : { log }),
   });
-  return { calls, service };
+  return { calls, service, audit };
 }
+
+/** Refusal rows are written after the answer; this lets them land. */
+const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
 const attempt = { email: 'Ops@Example.com', password: 'pw', code: '123456', userAgent: null };
 
@@ -96,5 +112,100 @@ describe('login service throttle', () => {
     });
     // An unknown email still costs one verify, so timing doesn't tell it apart.
     expect(calls.verify).toBe(1);
+  });
+});
+
+describe('login audit rows (REQ-215, D-303)', () => {
+  const trail = { requestId: 'req-1', traceId: null };
+  const ref = accountKey('ops@example.com').toString('hex').slice(0, 16);
+
+  it('REQ-215: a throttled sign-in is a denied, anonymous auth row with only the email hash', async () => {
+    const { service, audit } = setup({ allowed: false, reason: 'locked', retryAfterSeconds: 9 });
+    await service.login({ ...attempt, trail });
+    await settle();
+    expect(audit.events).toEqual([
+      {
+        actorType: 'system',
+        actorId: null,
+        channel: 'console',
+        requestId: 'req-1',
+        traceId: null,
+        area: 'auth',
+        action: 'login',
+        targetType: null,
+        targetId: null,
+        outcome: 'denied',
+        summary: { method: 'local', reason: 'locked', account_ref: ref },
+      },
+    ]);
+    expect(JSON.stringify(audit.events)).not.toMatch(/example\.com/i);
+  });
+
+  it('REQ-215: an unknown email is a failure row; past the sample, rows stop and the next counts the gap', async () => {
+    let t = 0;
+    const sampler = createAuthSampler({ perWindow: 2, windowMs: 1_000, now: () => t });
+    const { service, audit } = setup({ allowed: true }, sampler);
+    for (let i = 0; i < 5; i += 1) await service.login({ ...attempt, trail });
+    await settle();
+    expect(audit.events).toHaveLength(2);
+    expect(audit.events[0]).toMatchObject({
+      outcome: 'failure',
+      targetId: null,
+      summary: { method: 'local', reason: 'unknown_email', account_ref: ref },
+    });
+    t = 1_000;
+    await service.login({ ...attempt, trail });
+    await settle();
+    expect(audit.events).toHaveLength(3);
+    expect(audit.events[2]?.summary).toMatchObject({ unsampled_before: 3 });
+  });
+});
+
+describe('login audit failures (D-303)', () => {
+  it('REQ-216: a refusal row that fails to write leaves the 401 and its security notes, and is logged', async () => {
+    const warned: string[] = [];
+    const { service, audit } = setup({ allowed: true }, undefined, {
+      warn: (_obj, msg) => warned.push(msg),
+    });
+    audit.append = () => Promise.reject(new Error('database gone'));
+    const res = await service.login(attempt);
+    expect(res).toMatchObject({
+      ok: false,
+      error: { code: 'unauthorized' },
+      notes: [{ event: 'login_failed', reason: 'unknown_email' }],
+    });
+    await settle();
+    expect(warned).toEqual(['auth audit row not written']);
+  });
+});
+
+describe('refusal writes in flight', () => {
+  it('REQ-215: drain waits for writes started after their answer, failed ones included', async () => {
+    const inFlight = createInFlight();
+    let landed = 0;
+    inFlight.add(
+      new Promise<void>((resolve) => {
+        setTimeout(() => {
+          landed += 1;
+          resolve();
+        }, 20);
+      }),
+    );
+    inFlight.add(Promise.reject(new Error('lost')).catch(() => undefined));
+    await inFlight.drain();
+    expect(landed).toBe(1);
+  });
+});
+
+describe('auth sampler', () => {
+  it('REQ-215: kinds are counted apart and the gap is reported once', () => {
+    let t = 0;
+    const s = createAuthSampler({ perWindow: 1, windowMs: 100, now: () => t });
+    expect(s.take('unknown_email')).toEqual({ write: true, skipped: 0 });
+    expect(s.take('unknown_email')).toEqual({ write: false, skipped: 1 });
+    expect(s.take('login_throttled')).toEqual({ write: true, skipped: 0 });
+    t = 150;
+    expect(s.take('unknown_email')).toEqual({ write: true, skipped: 1 });
+    expect(s.take('unknown_email')).toEqual({ write: false, skipped: 1 });
   });
 });

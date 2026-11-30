@@ -9,6 +9,7 @@ import {
 } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { ApiKeyController } from '../controllers/api-key-controller.js';
+import { auditSourceFor } from './audit-source.js';
 import { sendResult } from './send-result.js';
 import { EMPTY_BODY_BYTES, SMALL_BODY_BYTES } from './body-limits.js';
 
@@ -33,7 +34,8 @@ export function apiKeyRoutes(controller: ApiKeyController): RouteRegistrar {
           response: { 201: CreatedApiKey, ...writes },
         },
       },
-      async (req, reply) => sendResult(reply, await controller.create(req.body, req.log)),
+      async (req, reply) =>
+        sendResult(reply, await controller.create(req.body, req.log, auditSourceFor(req))),
     );
     app.get(
       '/api-keys',
@@ -56,7 +58,8 @@ export function apiKeyRoutes(controller: ApiKeyController): RouteRegistrar {
           response: { 200: ApiKey, ...writes },
         },
       },
-      async (req, reply) => sendResult(reply, await controller.revoke(req.params.keyId, req.log)),
+      async (req, reply) =>
+        sendResult(reply, await controller.revoke(req.params.keyId, req.log, auditSourceFor(req))),
     );
   };
 }
