@@ -1,6 +1,11 @@
 // The worker's entrypoint: config, then the object graph from compose.ts, then signals.
 import { composeWorker } from './compose.js';
-import { ConfigError, loadWorkerConfigFromProcess, type WorkerConfig } from './config.js';
+import {
+  ConfigError,
+  loadWorkerConfigFromProcess,
+  SEED_LOOPBACK_PORT,
+  type WorkerConfig,
+} from './config.js';
 import { createLogger } from './observability/logger.js';
 import { startMetricsServer } from './observability/metrics-server.js';
 import { startTracing } from './observability/tracing.js';
@@ -22,8 +27,6 @@ function loadConfig(): WorkerConfig {
 
 const config = loadConfig();
 
-// The seeds hard-code http://localhost:9210 (pack/data/seed_workflows.json).
-const SEED_LOOPBACK_PORT = 9210;
 // Before composeWorker starts claiming, so a seed's first localhost call finds the pipe (D-016).
 if (config.loopbackTarget !== null) {
   const target = config.loopbackTarget;
