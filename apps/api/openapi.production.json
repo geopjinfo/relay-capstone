@@ -2436,9 +2436,23 @@
                         "required": ["code", "path", "message"],
                         "additionalProperties": false
                       }
+                    },
+                    "lint": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": { "type": "string", "description": "templated_url_origin" },
+                          "path": { "type": "string" },
+                          "node_id": { "type": "string" },
+                          "message": { "type": "string" }
+                        },
+                        "required": ["code", "path", "node_id", "message"],
+                        "additionalProperties": false
+                      }
                     }
                   },
-                  "required": ["valid", "errors", "warnings"],
+                  "required": ["valid", "errors", "warnings", "lint"],
                   "additionalProperties": false
                 }
               }

@@ -104,6 +104,45 @@ describe('validate and catalog endpoints', () => {
     expect(warns.warnings.length).toBeGreaterThan(0);
   });
 
+  it('REQ-573: validate lints a templated url host, and publish answers the same as without lint', async () => {
+    const hosted = base('wf_v_templated_host', [
+      {
+        id: 'a',
+        type: 'http_request',
+        params: { method: 'GET', url: 'https://{{input.host}}/orders' },
+        next: null,
+      },
+    ]);
+    const got = ValidateResponse.parse(
+      JSON.parse((await post(prod, '/workflows/validate', hosted)).body),
+    );
+    expect(got.lint).toEqual([
+      {
+        code: 'templated_url_origin',
+        path: 'nodes.0.params.url',
+        node_id: 'a',
+        message: got.lint[0]?.message,
+      },
+    ]);
+    const published = await publishOutcome(prod, hosted);
+    expect(got.valid).toBe(published.valid);
+    expect(got.errors).toEqual(published.errors);
+    if (published.warnings !== null) expect(got.warnings).toEqual(published.warnings);
+    // A literal origin with a templated path has nothing to say.
+    const pathOnly = base('wf_v_templated_path', [
+      {
+        id: 'a',
+        type: 'http_request',
+        params: { method: 'GET', url: 'https://api.example.test/orders/{{input.id}}' },
+        next: null,
+      },
+    ]);
+    const clean = ValidateResponse.parse(
+      JSON.parse((await post(prod, '/workflows/validate', pathOnly)).body),
+    );
+    expect(clean.lint).toEqual([]);
+  });
+
   it('REQ-222: validate stores nothing, and takes an id that is already in use', async () => {
     const definition = base('wf_v_never_stored', [
       { id: 'a', type: 'notify', params: { channel: 'chat', to: '#x', message: 'hi' }, next: null },

@@ -948,6 +948,11 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Both are platform routes: they need a credential, and both take the `workflows:read` action (REQ-213): a key with `workflows:read` or a signed-in viewer or above.
 - Under `RELAY_PROFILE=graded` neither route is registered (404), so the graded route set and the committed `openapi.json` don't change.
 
+### REQ-573 Lint for templated hosts (v2 Should, G2)
+- `POST /workflows/validate` answers `lint`, a list of `{code, path, node_id, message}` findings that publish never computes: publish's answer, `valid`, `errors` and `warnings` stay what REQ-222 requires (D-382).
+- An `http_request` whose `url` holds a template but whose scheme and host are not literal, with nothing other than a template following the host, is flagged `templated_url_origin` at `nodes.N.params.url`. That covers a template in the scheme, userinfo, host or port, or one that starts right where the host ends. A literal origin with templates only in the path, query or fragment is not flagged, and neither is a url with no template.
+- Lint reads only the definition, in every profile; the seeds have no findings.
+
 ### REQ-220 Immutable workflow versions and live edit (v2 Must, G2, GR)
 - Every publish freezes the definition it validated as a numbered row in `workflow_versions` (migration `0015_workflow_versions.sql`), in the publish transaction. Publishing a draft equal to the latest version serves that version again and adds none, so publishing twice makes one version. Concurrent publishes of one draft make one version.
 - No role may change a version: the database refuses any UPDATE on `workflow_versions`, and the api's role has only SELECT and INSERT on it.
