@@ -113,6 +113,8 @@ describe('audit API (production)', () => {
   it('REQ-215b: owners and admins read the trail; editors, viewers and every API key get 403', async () => {
     const admin = await member(h, 'admin');
     expect((await get('/audit-events', admin.headers)).statusCode).toBe(200);
+    // The demo token keeps its v1 reach (D-291).
+    expect((await get('/audit-events', AUTH)).statusCode).toBe(200);
     for (const role of ['editor', 'approver', 'viewer'] as const) {
       const m = await member(h, role);
       for (const url of ['/audit-events', '/audit-events/verify', '/audit-events/export'])
@@ -186,6 +188,7 @@ describe('audit API (production)', () => {
       from: '2000-01-01T00:00:00Z',
       to: null,
       events_unsealed: 0,
+      seals_retired: 0,
       first_seq: 1,
       broken: null,
     });

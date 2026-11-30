@@ -6852,6 +6852,12 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "seals_retired": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Leading seals whose rows retention dropped: linked, not rehashed"
+                    },
                     "first_seq": {
                       "anyOf": [
                         { "type": "integer", "exclusiveMinimum": 0, "maximum": 9007199254740991 },
@@ -6900,6 +6906,7 @@
                     "events_checked",
                     "events_unsealed",
                     "seals_checked",
+                    "seals_retired",
                     "first_seq",
                     "last_seq",
                     "broken"

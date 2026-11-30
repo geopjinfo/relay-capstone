@@ -1224,10 +1224,11 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 ## D-296 Audit API: admin-only and keyless, keyset by time, verify rehashes the seals over a range, exports are audited
 - **Date:** 2026-11-30
 - **Decision:** REQ-215b.
-  - **Access.** A new action `audit:read` has `MIN_ROLE` admin and `KEY_SCOPE` `NO_KEY`. The three routes are registered only under production.
+  - **Access.** A new action `audit:read` has `MIN_ROLE` admin and `KEY_SCOPE` `NO_KEY`. The demo token passes, as it does every action (D-291). The three routes are registered only under production.
   - **List.** The list orders by `(occurred_at DESC, id DESC)`, the order of `audit_events_workspace_idx`. Its cursor is the page-cursor format, `['audit', occurred_at with microseconds, id]`, checked by `toAuditPageKey` before it reaches SQL. `sealed` is `tx_id < max(tx_to)` for the workspace.
-  - **Verify window.** Verify takes the range's events below that end, and their min and max `tx_id`. It selects the seals with `tx_to > min` and `tx_from <= max` in `seq` order, plus the stored hash of the seal before the first.
-  - **Verify checks.** For each seal it checks the link: `seq` follows, `tx_from` equals the previous `tx_to`, `prev_hash` equals the previous hash, and seq 1 starts at `'0'` with no `prev_hash`. It then reads that seal's rows with the sealer's own `sealedRowColumns` and rehashes them with `auditSealHash`. Fewer rows than `event_count` is `rows_missing`. Other ids or more rows is `count_mismatch`. A different hash is `hash_mismatch`. Rows below the first seal or above the last are `unsealed_gap`. It stops at the first failure.
+  - **Verify window.** Verify takes the seals over the range's sealed events' transactions, plus the seals written during the range (`sealed_at` from `from` to a day after `to`), so a seal whose rows were all deleted still counts. With no range it takes every seal. It reads the window as one contiguous `seq` run, plus the stored hash of the seal before it.
+  - **Verify checks.** For each seal it checks the link: `seq` follows, `tx_from` equals the previous `tx_to`, `prev_hash` equals the previous hash, and seq 1 starts at `'0'` with no `prev_hash`. All the window's rows are read in one query with the sealer's own `sealedRowColumns`, split by seal, and rehashed with `auditSealHash`. Fewer rows than `event_count` is `rows_missing`. Other ids or more rows is `count_mismatch`. A different hash is `hash_mismatch`. Range rows outside the window are `unsealed_gap`. It stops at the first failure.
+  - **Retired seals.** A leading seal written before a day into the oldest monthly partition still attached, with fewer rows than it sealed, lost them to retention. One seal can span a month boundary. Such seals are linked but not rehashed, and counted in `seals_retired`.
   - **Export.** The export reuses the list query, capped at 50,000. It appends `data/audit_exported` (target the workspace; summary format, row count and filters) in the same transaction, after the read, so the export never contains its own row.
   - **Limits and formats.** Verify refuses more than 100,000 events. Both limits answer the new 422 `range_too_large`. CSV cells starting `=`, `+`, `-`, `@`, tab or CR get a leading `'`. The OpenAPI document gives the export's 200 as `application/x-ndjson` and `text/csv` through a `transformObject` step, since the route schema can only say string.
 - **Why:**
@@ -1236,8 +1237,8 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - Starting from the stored previous hash lets a narrow range verify without rehashing history, and the link checks still catch a removed or reordered seal.
   - An unaudited export would be the easiest way to take the trail out unnoticed.
 - **Trade-off:**
-  - One seal can span a UTC month boundary. Once retention drops the older month, that seal verifies as `rows_missing`. The RUNBOOK says to verify from a few minutes into the oldest kept month. Recording retired ranges would remove this, at the cost of a migration.
-  - Verify trusts the stored hash of the seal before the range. A forged older seal is caught only by a verify that includes it.
+  - The retired rule trusts the partition names. An owner who deletes rows from a seal written before the oldest kept month's second day would pass as retention. The owner can already rewrite the chain (threat model).
+  - Verify trusts the stored hash of the seal before the window. A forged older seal is caught only by a verify that includes it.
   - The export answers in one response rather than streaming. The 50,000 cap keeps it to a few tens of MB.
 
 ## D-298 Tests share one Postgres, use half the cores, and ci:local prunes after itself

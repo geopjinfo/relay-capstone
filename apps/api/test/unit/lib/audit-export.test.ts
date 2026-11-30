@@ -38,6 +38,8 @@ describe('audit export', () => {
     // A quoted cell starts with the quote, then the guard.
     for (const lead of ['=', '+', '-', '@', '\t', '\r'])
       expect(csvCell(`${lead}SUM(A1)`).replace(/^"/, ''), JSON.stringify(lead)).toMatch(/^'/);
+    expect(csvCell('  =1+1')).toBe("'  =1+1");
+    expect(csvCell('a = b')).toBe('a = b');
     expect(csvCell('=HYPERLINK("x")')).toBe(`"'=HYPERLINK(""x"")"`);
   });
 

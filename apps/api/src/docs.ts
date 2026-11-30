@@ -85,11 +85,6 @@ function securityFor(url: string): Record<string, string[]>[] {
 }
 
 /**
- * OpenAPI generated from the route schemas, served with Swagger UI at /docs (REQ-047): without
- * auth under graded, behind `guard` when RELAY_DOCS_AUTH is on (REQ-269). Registered before any
- * route, so its onRoute hook sees every one.
- */
-/**
  * Routes whose success body is text, not JSON: the route schema says string, and this names
  * the media types the client gets instead of application/json (REQ-215b's export).
  */
@@ -116,6 +111,11 @@ function textResponses<T extends { paths?: Record<string, unknown> }>(doc: T): T
   return doc;
 }
 
+/**
+ * OpenAPI generated from the route schemas, served with Swagger UI at /docs (REQ-047): without
+ * auth under graded, behind `guard` when RELAY_DOCS_AUTH is on (REQ-269). Registered before any
+ * route, so its onRoute hook sees every one.
+ */
 export function registerDocs(
   app: RelayFastify,
   version: string,

@@ -25,7 +25,8 @@ export const AUDIT_CSV_COLUMNS = [
 export function csvCell(value: string | null | boolean): string {
   if (value === null) return '';
   let text = String(value);
-  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  // Some spreadsheets skip leading spaces before reading a formula, so look past them.
+  if (/^[ ]*[=+\-@\t\r]/.test(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 

@@ -4633,6 +4633,8 @@ export interface paths {
               from: string | null;
               last_seq: number | null;
               seals_checked: number;
+              /** @description Leading seals whose rows retention dropped: linked, not rehashed */
+              seals_retired: number;
               /** @enum {string} */
               status: 'verified' | 'broken' | 'pending' | 'empty';
               to: string | null;

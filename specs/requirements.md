@@ -849,18 +849,19 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 ### REQ-215b Audit API (v2 Must, G1)
 
 - Production profile only: `GET /audit-events`, `GET /audit-events/verify` and `GET /audit-events/export` are not registered under graded, so the v1 route set and its OpenAPI are unchanged.
-- They need `audit:read`, which only admins and owners hold. No API key may call them, whatever its scopes, because the trail names every actor and key.
+- They need `audit:read`, which only admins and owners hold (and the demo token, which keeps its v1 reach, D-291). No API key may call them, whatever its scopes, because the trail names every actor and key.
 - The list is newest first by time, then id, served by the workspace index. `limit` is 1 to 200 (default 50). `next_cursor` is opaque and null on the last page. A cursor the api didn't issue is a 400.
 - List filters combine with AND: `from` (inclusive) and `to` (exclusive), as UTC times with at most microseconds; `actorType`; `actorId`; `area`; `action`; `targetType`; `targetId`; `channel`; and `outcome`. An unknown filter or value is a 400.
 - Each event carries its fields as stored, plus `sealed`, which is true once the sealer has hashed it into the chain.
-- Verify takes an optional `from` and `to`. It rehashes every seal over the range's sealed events, reading their rows exactly as the sealer did. It checks each seal's count and first and last id, and checks that each seal links to the one before: the next number, starting at the last one's `tx_to`, with its `prev_hash`.
+- Verify takes an optional `from` and `to`. It checks every seal over the range's sealed events, and every seal written during the range (to a day after `to`), so a seal whose rows were all deleted still counts; with no range it checks the whole chain. Each seal must link to the one before: the next number, starting at the last one's `tx_to`, with its `prev_hash`. Its rows, read in one query exactly as the sealer read them, must match its count, first and last id, and hash.
 - Verify answers `verified`, `pending` (none of the range's events is sealed yet), `empty`, or `broken` with the first failing seal and a reason:
   - `hash_mismatch`: a row was changed.
   - `count_mismatch`: a row was added.
-  - `rows_missing`: rows were deleted, or retention dropped a month the seal reached into.
+  - `rows_missing`: rows were deleted.
   - `chain_gap`: a seal is missing or out of order.
   - `unsealed_gap`: sealed-range rows that no seal covers.
-- Verify also reports how many events it checked and how many are still unsealed. A range whose seals hold more than 100,000 events is a 422 `range_too_large`.
+- Leading seals written before a day into the oldest monthly partition still attached may have lost rows to retention. They are linked but not rehashed, and counted in `seals_retired`, not broken.
+- Verify also reports how many events it checked and how many are still unsealed. A window whose seals hold more than 100,000 events is a 422 `range_too_large`.
 - Export takes the list's filters and `format` (`jsonl`, the default, or `csv`). It answers a file: `application/x-ndjson` or `text/csv`, with `content-disposition: attachment` and `cache-control: no-store`. It holds at most 50,000 events; more is a 422 `range_too_large`.
 - CSV cells that a spreadsheet would read as a formula get a leading `'`.
 - Each export appends `data/audit_exported` in the same transaction as its read. The row names the exporter, the format, the row count and the filters, and never the rows.

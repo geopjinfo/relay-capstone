@@ -132,6 +132,10 @@ export const AuditVerifyResult = z.strictObject({
     .describe("Sealed events rehashed, the range's and their seals'"),
   events_unsealed: z.int().nonnegative().describe("The range's events not sealed yet"),
   seals_checked: z.int().nonnegative(),
+  seals_retired: z
+    .int()
+    .nonnegative()
+    .describe('Leading seals whose rows retention dropped: linked, not rehashed'),
   first_seq: z.int().positive().nullable(),
   last_seq: z.int().positive().nullable(),
   broken: z

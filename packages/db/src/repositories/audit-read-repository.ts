@@ -63,6 +63,8 @@ export interface AuditVerifyReport {
   readonly eventsChecked: number;
   readonly eventsUnsealed: number;
   readonly sealsChecked: number;
+  /** Leading seals whose rows retention dropped, linked but not rehashed. */
+  readonly sealsRetired: number;
   readonly firstSeq: number | null;
   readonly lastSeq: number | null;
   readonly broken: { readonly seq: number; readonly reason: AuditBreak } | null;
@@ -201,152 +203,219 @@ export function createAuditReadRepository(
       return rows.length > max ? 'too_many' : rows.map(toRecord);
     },
 
-    async verify(range, maxEvents) {
-      const end = (
-        await db
-          .selectFrom('audit_seals')
-          .select(sql<string | null>`max(tx_to)::text`.as('end'))
-          .where('workspace_id', '=', ws)
-          .executeTakeFirst()
-      )?.end;
-      let span = db
-        .selectFrom('audit_events')
-        .select([
-          sql<string>`count(*)::text`.as('n'),
-          sql<string>`count(*) FILTER (WHERE ${end ?? null}::xid8 IS NULL OR tx_id >= ${end ?? null}::xid8)::text`.as(
-            'unsealed',
-          ),
-          sql<string | null>`(min(tx_id) FILTER (WHERE tx_id < ${end ?? null}::xid8))::text`.as(
-            'low',
-          ),
-          sql<string | null>`(max(tx_id) FILTER (WHERE tx_id < ${end ?? null}::xid8))::text`.as(
-            'high',
-          ),
-        ])
-        .where('workspace_id', '=', ws);
-      if (range.from !== undefined)
-        span = span.where('occurred_at', '>=', sql<Date>`${range.from}::timestamptz`);
-      if (range.to !== undefined)
-        span = span.where('occurred_at', '<', sql<Date>`${range.to}::timestamptz`);
-      const s = await span.executeTakeFirstOrThrow();
-      const unsealed = Number(s.unsealed);
-      const report = (
-        status: AuditVerifyReport['status'],
-        rest: Partial<AuditVerifyReport> = {},
-      ): AuditVerifyReport => ({
-        status,
-        eventsChecked: 0,
-        eventsUnsealed: unsealed,
-        sealsChecked: 0,
-        firstSeq: null,
-        lastSeq: null,
-        broken: null,
-        ...rest,
-      });
-      if (Number(s.n) === 0) return report('empty');
-      if (s.low === null || s.high === null) return report('pending');
-      const { low, high } = s;
+    verify: (range, maxEvents) => verifyChain(db, ws, range, maxEvents),
+  };
+}
 
-      // Every seal whose transaction range meets the range's sealed rows, in chain order.
-      const seals = await db
-        .selectFrom('audit_seals')
-        .select([
-          'seq',
-          sql<string>`tx_from::text`.as('tx_from'),
-          sql<string>`tx_to::text`.as('tx_to'),
-          'event_count',
-          'first_id',
-          'last_id',
-          'prev_hash',
-          'hash',
-        ])
-        .where('workspace_id', '=', ws)
-        .where('tx_to', '>', sql<string>`${low}::xid8`)
-        .where('tx_from', '<=', sql<string>`${high}::xid8`)
-        .orderBy('seq')
-        .execute();
-      if (seals.reduce((n, x) => n + x.event_count, 0) > maxEvents) return 'too_many';
-      const first = seals[0];
-      // Rows below the first seal over them sit in a hole: name the seal that should hold them.
-      if (first === undefined || BigInt(first.tx_from) > BigInt(low))
-        return report('broken', {
-          broken: { seq: Math.max(1, Number(first?.seq ?? 1) - 1), reason: 'unsealed_gap' },
-        });
+/** How long after its newest row a seal may be written; bounds which seals a range can touch. */
+const SEAL_LAG = '1 day';
 
-      // The link into the window: the seal before the first one, or nothing for seq 1.
-      let prev: { readonly hash: Buffer; readonly txTo: string; readonly seq: number } | null =
-        null;
-      if (Number(first.seq) > 1) {
-        const before = await db
-          .selectFrom('audit_seals')
-          .select(['hash', sql<string>`tx_to::text`.as('tx_to')])
-          .where('workspace_id', '=', ws)
-          .where('seq', '=', String(Number(first.seq) - 1))
-          .executeTakeFirst();
-        if (before === undefined)
-          return report('broken', { broken: { seq: Number(first.seq), reason: 'chain_gap' } });
-        prev = { hash: before.hash, txTo: before.tx_to, seq: Number(first.seq) - 1 };
-      }
+/** The lower bound of the oldest monthly partition still attached, or null if none is. */
+async function oldestKeptMonth(db: Kysely<Database>): Promise<string | null> {
+  const res = await sql<{ name: string | null }>`
+    SELECT min(c.relname) AS name FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
+     WHERE i.inhparent = 'audit_events'::regclass
+       AND c.relname ~ '^audit_events_y[0-9]{4}m[0-9]{2}$'`.execute(db);
+  const m = /^audit_events_y(\d{4})m(\d{2})$/.exec(res.rows[0]?.name ?? '');
+  return m === null ? null : `${m[1] ?? ''}-${m[2] ?? ''}-01T00:00:00Z`;
+}
 
-      let checked = 0;
-      let done = 0;
-      for (const seal of seals) {
-        const seq = Number(seal.seq);
-        const fail = (reason: AuditBreak) =>
-          report('broken', {
-            eventsChecked: checked,
-            sealsChecked: done,
-            firstSeq: Number(first.seq),
-            lastSeq: seq,
-            broken: { seq, reason },
-          });
-        // Contiguous: numbered one after another, each starting where the last one ended.
-        const linked =
-          prev === null
-            ? seq === 1 && seal.tx_from === '0' && seal.prev_hash === null
-            : seq === prev.seq + 1 &&
-              seal.tx_from === prev.txTo &&
-              seal.prev_hash !== null &&
-              seal.prev_hash.equals(prev.hash);
-        if (!linked) return fail('chain_gap');
-        // Read exactly as the sealer read them, so the bytes hashed are the same.
-        const list = (
-          await sql<SealedAuditRow>`
-            SELECT ${sealedRowColumns} FROM audit_events
-             WHERE workspace_id = ${ws}
-               AND tx_id >= ${seal.tx_from}::xid8 AND tx_id < ${seal.tx_to}::xid8
-             ORDER BY id`.execute(db)
-        ).rows;
-        // Fewer rows than sealed: retention dropped a month the seal reached into, or rows were
-        // deleted; the hash can't be rechecked either way. More, or other ids: rows were added.
-        if (list.length < seal.event_count) return fail('rows_missing');
-        if (
-          list.length !== seal.event_count ||
-          list[0]?.id !== seal.first_id ||
-          list.at(-1)?.id !== seal.last_id
-        )
-          return fail('count_mismatch');
-        const hash = auditSealHash(prev?.hash ?? null, list);
-        if (!hash.equals(seal.hash)) return fail('hash_mismatch');
-        checked += list.length;
-        done += 1;
-        prev = { hash: seal.hash, txTo: seal.tx_to, seq };
-      }
-      // The last seal must reach past the range's newest sealed row, or that row sits in a hole.
-      if (prev === null || BigInt(prev.txTo) <= BigInt(high))
-        return report('broken', {
-          eventsChecked: checked,
-          sealsChecked: done,
-          firstSeq: Number(first.seq),
-          lastSeq: prev?.seq ?? null,
-          broken: { seq: (prev?.seq ?? Number(first.seq)) + 1, reason: 'unsealed_gap' },
-        });
-      return report('verified', {
+/**
+ * The chain check (REQ-215b, D-296). The seals a range touches are those over its sealed rows'
+ * transactions, and those written while it ran (so a seal whose rows were all deleted still
+ * shows); with no range, every seal. Each is linked to the one before, then its rows, read in
+ * one query the way the sealer read them, are rehashed. Leading seals that lost rows to
+ * retention (written before a day into the oldest kept month) are counted as retired, not broken.
+ */
+async function verifyChain(
+  db: Kysely<Database>,
+  ws: string,
+  range: Pick<AuditFilter, 'from' | 'to'>,
+  maxEvents: number,
+): Promise<AuditVerifyReport | 'too_many'> {
+  const endRow = await db
+    .selectFrom('audit_seals')
+    .select(sql<string | null>`max(tx_to)::text`.as('end'))
+    .where('workspace_id', '=', ws)
+    .executeTakeFirst();
+  const end = endRow?.end ?? null;
+  let span = db
+    .selectFrom('audit_events')
+    .select([
+      sql<string>`count(*)::text`.as('n'),
+      sql<string>`count(*) FILTER (WHERE ${end}::xid8 IS NULL OR tx_id >= ${end}::xid8)::text`.as(
+        'unsealed',
+      ),
+      sql<string | null>`(min(tx_id) FILTER (WHERE tx_id < ${end}::xid8))::text`.as('low'),
+      sql<string | null>`(max(tx_id) FILTER (WHERE tx_id < ${end}::xid8))::text`.as('high'),
+    ])
+    .where('workspace_id', '=', ws);
+  if (range.from !== undefined)
+    span = span.where('occurred_at', '>=', sql<Date>`${range.from}::timestamptz`);
+  if (range.to !== undefined)
+    span = span.where('occurred_at', '<', sql<Date>`${range.to}::timestamptz`);
+  const s = await span.executeTakeFirstOrThrow();
+  const { low, high } = s;
+  const report = (
+    status: AuditVerifyReport['status'],
+    rest: Partial<AuditVerifyReport> = {},
+  ): AuditVerifyReport => ({
+    status,
+    eventsChecked: 0,
+    eventsUnsealed: Number(s.unsealed),
+    sealsChecked: 0,
+    sealsRetired: 0,
+    firstSeq: null,
+    lastSeq: null,
+    broken: null,
+    ...rest,
+  });
+
+  const touched = sql<boolean>`(
+    (${low}::xid8 IS NOT NULL AND tx_to > ${low}::xid8 AND tx_from <= ${high}::xid8)
+    OR (sealed_at >= coalesce(${range.from ?? null}::timestamptz, '-infinity')
+        AND sealed_at < coalesce(${range.to ?? null}::timestamptz + ${SEAL_LAG}::interval, 'infinity')))`;
+  const bounds = await db
+    .selectFrom('audit_seals')
+    .select([
+      sql<string | null>`min(seq)::text`.as('a'),
+      sql<string | null>`max(seq)::text`.as('b'),
+    ])
+    .where('workspace_id', '=', ws)
+    .where(touched)
+    .executeTakeFirstOrThrow();
+  if (bounds.a === null || bounds.b === null) {
+    if (Number(s.n) === 0) return report('empty');
+    if (low === null) return report('pending');
+    return report('broken', { broken: { seq: 1, reason: 'unsealed_gap' } });
+  }
+  const a = Number(bounds.a);
+  const seals = await db
+    .selectFrom('audit_seals')
+    .select([
+      'seq',
+      sql<string>`tx_from::text`.as('tx_from'),
+      sql<string>`tx_to::text`.as('tx_to'),
+      'event_count',
+      'first_id',
+      'last_id',
+      'prev_hash',
+      'hash',
+      sql<
+        boolean | null
+      >`(sealed_at < ${await oldestKeptMonth(db)}::timestamptz + ${SEAL_LAG}::interval)`.as(
+        'before_kept',
+      ),
+    ])
+    .where('workspace_id', '=', ws)
+    .where('seq', '>=', bounds.a)
+    .where('seq', '<=', bounds.b)
+    .orderBy('seq')
+    .execute();
+  if (seals.reduce((n, x) => n + x.event_count, 0) > maxEvents) return 'too_many';
+  const first = seals[0];
+  const last = seals.at(-1);
+  if (first === undefined || last === undefined) return report('empty');
+
+  // The link into the window: the seal before the first one, or nothing for seq 1.
+  let prev: { readonly hash: Buffer; readonly txTo: string; readonly seq: number } | null = null;
+  if (a > 1) {
+    const before = await db
+      .selectFrom('audit_seals')
+      .select(['hash', sql<string>`tx_to::text`.as('tx_to')])
+      .where('workspace_id', '=', ws)
+      .where('seq', '=', String(a - 1))
+      .executeTakeFirst();
+    if (before === undefined)
+      return report('broken', { broken: { seq: a - 1, reason: 'chain_gap' } });
+    prev = { hash: before.hash, txTo: before.tx_to, seq: a - 1 };
+  }
+
+  // Every row of the window's seals in one read, as the sealer read them, then split by seal.
+  const rows = (
+    await sql<SealedAuditRow>`
+      SELECT ${sealedRowColumns} FROM audit_events
+       WHERE workspace_id = ${ws}
+         AND tx_id >= ${first.tx_from}::xid8 AND tx_id < ${last.tx_to}::xid8
+       ORDER BY id`.execute(db)
+  ).rows;
+  const starts = seals.map((x) => BigInt(x.tx_from));
+  const buckets: SealedAuditRow[][] = seals.map(() => []);
+  for (const r of rows) {
+    const tx = BigInt(r.tx_id);
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if ((starts[mid] ?? 0n) <= tx) lo = mid;
+      else hi = mid - 1;
+    }
+    const seal = seals[lo];
+    if (seal !== undefined && tx < BigInt(seal.tx_to)) buckets[lo]?.push(r);
+  }
+
+  let checked = 0;
+  let done = 0;
+  let retired = 0;
+  for (const [k, seal] of seals.entries()) {
+    const seq = Number(seal.seq);
+    const fail = (reason: AuditBreak, at = seq) =>
+      report('broken', {
         eventsChecked: checked,
         sealsChecked: done,
+        sealsRetired: retired,
         firstSeq: Number(first.seq),
-        lastSeq: prev.seq,
+        lastSeq: seq,
+        broken: { seq: at, reason },
       });
-    },
-  };
+    // Contiguous: numbered one after another, each starting where the last one ended.
+    if (prev !== null && seq !== prev.seq + 1) return fail('chain_gap', prev.seq + 1);
+    const linked =
+      prev === null
+        ? seq === 1 && seal.tx_from === '0' && seal.prev_hash === null
+        : seal.tx_from === prev.txTo && seal.prev_hash !== null && seal.prev_hash.equals(prev.hash);
+    if (!linked) return fail('chain_gap');
+    const list = buckets[k] ?? [];
+    if (list.length < seal.event_count) {
+      // Retention drops whole months, so a seal written before the oldest kept month (plus the
+      // sealer's lag) may have lost rows to it. Only a leading run of seals can be like that.
+      const retiredEdge = done === 0 && seal.before_kept === true;
+      if (!retiredEdge) return fail('rows_missing');
+      retired += 1;
+      prev = { hash: seal.hash, txTo: seal.tx_to, seq };
+      continue;
+    }
+    if (
+      list.length !== seal.event_count ||
+      list[0]?.id !== seal.first_id ||
+      list.at(-1)?.id !== seal.last_id
+    )
+      return fail('count_mismatch');
+    const hash = auditSealHash(prev?.hash ?? null, list);
+    if (!hash.equals(seal.hash)) return fail('hash_mismatch');
+    checked += list.length;
+    done += 1;
+    prev = { hash: seal.hash, txTo: seal.tx_to, seq };
+  }
+  // The range's sealed rows must sit inside the window, or some of them are in a hole.
+  if (
+    low !== null &&
+    high !== null &&
+    (BigInt(low) < BigInt(first.tx_from) || BigInt(high) >= BigInt(last.tx_to))
+  )
+    return report('broken', {
+      eventsChecked: checked,
+      sealsChecked: done,
+      sealsRetired: retired,
+      firstSeq: Number(first.seq),
+      lastSeq: Number(last.seq),
+      broken: { seq: Number(last.seq) + 1, reason: 'unsealed_gap' },
+    });
+  return report('verified', {
+    eventsChecked: checked,
+    sealsChecked: done,
+    sealsRetired: retired,
+    firstSeq: Number(first.seq),
+    lastSeq: Number(last.seq),
+  });
 }

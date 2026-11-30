@@ -88,6 +88,7 @@ export function createAuditController(service: AuditReadService): AuditControlle
           events_checked: r.eventsChecked,
           events_unsealed: r.eventsUnsealed,
           seals_checked: r.sealsChecked,
+          seals_retired: r.sealsRetired,
           first_seq: r.firstSeq,
           last_seq: r.lastSeq,
           broken: r.broken,

@@ -4,6 +4,7 @@ import {
   createAuditReadRepository,
   createAuditRepository,
   createDb,
+  ensureAuditPartitions,
   sealAuditEvents,
   toAuditPageKey,
   type AuditFilter,
@@ -208,7 +209,25 @@ describe('audit reader', () => {
     });
   });
 
-  it('REQ-215b: a removed seal leaves its rows outside the chain, so it can’t pass as a shorter chain', async () => {
+  it('REQ-215b: a range whose rows were all deleted is still checked, through the seals written in it', async () => {
+    const t0 =
+      (
+        await db.pool.query<{ t: string }>(
+          `SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS t`,
+        )
+      ).rows[0]?.t ?? '';
+    await writer().append(event({ action: 'gone_a' }));
+    await writer().append(event({ action: 'gone_b' }));
+    await sealAll();
+    expect(await reader().verify({ from: t0 }, 100_000)).toMatchObject({ status: 'verified' });
+    await db.pool.query(`DELETE FROM audit_events WHERE action IN ('gone_a', 'gone_b')`);
+    expect(await reader().verify({ from: t0 }, 100_000)).toMatchObject({
+      status: 'broken',
+      broken: { reason: 'rows_missing' },
+    });
+  });
+
+  it('REQ-215b: a removed seal is a chain gap, so the chain can’t pass as a shorter one', async () => {
     const seals = await db.pool.query<{ seq: string }>(
       `SELECT seq::text AS seq FROM audit_seals WHERE workspace_id = $1 ORDER BY seq`,
       [WS],
@@ -217,7 +236,7 @@ describe('audit reader', () => {
     await db.pool.query(`DELETE FROM audit_seals WHERE workspace_id = $1 AND seq = 1`, [WS]);
     expect(await reader().verify({}, 100_000)).toMatchObject({
       status: 'broken',
-      broken: { seq: 1, reason: 'unsealed_gap' },
+      broken: { seq: 1, reason: 'chain_gap' },
     });
   });
 
@@ -236,5 +255,61 @@ describe('audit reader', () => {
       ['2026-01-20T12:00:00.000000Z', '9223372036854775808'],
     ] as const)
       expect(toAuditPageKey(t, id), `${t} ${id}`).toBeNull();
+  });
+});
+
+describe('audit reader after retention', () => {
+  let old: TestDatabase;
+  afterAll(async () => {
+    await old.drop();
+  });
+
+  it('REQ-215b: leading seals that lost rows to retention are retired, not broken; a later loss still is', async () => {
+    old = await createTestDatabase();
+    const kdb = createDb(old.pool);
+    // This month's partition first, so the rows below land in it and it is the oldest kept.
+    await ensureAuditPartitions(kdb);
+    const w = createAuditRepository(kdb);
+    const r = createAuditReadRepository(kdb);
+    const sealNow = async () => {
+      for (let i = 0; i < 200; i += 1) {
+        await sealAuditEvents(kdb);
+        const left = await old.pool.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM audit_events
+            WHERE tx_id >= (SELECT coalesce(max(tx_to), '0'::xid8) FROM audit_seals)`,
+        );
+        if (left.rows[0]?.n === 0) return;
+        await sleep(25);
+      }
+      throw new Error('audit rows stayed unsealed');
+    };
+    await w.append(event({ action: 'old_month' }));
+    await sealNow();
+    await w.append(event({ action: 'kept_a' }));
+    await w.append(event({ action: 'kept_b' }));
+    await sealNow();
+    expect(await r.verify({}, 100_000)).toMatchObject({ status: 'verified', sealsRetired: 0 });
+
+    // As if seal 1 were written last month and its month's partition then dropped.
+    await old.pool.query(
+      `UPDATE audit_seals SET sealed_at = now() - interval '40 days' WHERE seq = 1`,
+    );
+    await old.pool.query(`DELETE FROM audit_events WHERE action = 'old_month'`);
+    const after = await r.verify({}, 100_000);
+    expect(after).toMatchObject({
+      status: 'verified',
+      sealsRetired: 1,
+      sealsChecked: 1,
+      firstSeq: 1,
+      lastSeq: 2,
+    });
+
+    // A loss in a seal written inside the kept range is still a break.
+    await old.pool.query(`DELETE FROM audit_events WHERE action = 'kept_b'`);
+    expect(await r.verify({}, 100_000)).toMatchObject({
+      status: 'broken',
+      sealsRetired: 1,
+      broken: { seq: 2, reason: 'rows_missing' },
+    });
   });
 });
