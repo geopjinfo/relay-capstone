@@ -108,6 +108,10 @@ export function createPlatformAuth(
     // Stamped before the scope check: the key was presented, even if this route refuses it.
     keys.touch(key.id);
     const actor: Actor = { kind: 'api_key', keyId: key.id, workspaceId: key.workspaceId, scopes };
+    // The workspace first, as before roles, so a foreign key always hears about its workspace.
+    if (key.workspaceId !== keys.servedWorkspaceId) {
+      return forbidden(reply, "This API key's workspace is not served by this api yet");
+    }
     const route = permissionFor(req.method, req.routeOptions.url);
     if (route === null) return forbidden(reply, 'API keys can not call this route');
     const verdict = decide(actor, route.action, { workspaceId: keys.servedWorkspaceId });
@@ -155,7 +159,6 @@ async function sessionAuth(
   }
   // Caches treat Authorization as private by rule but not cookies, so say it outright.
   void reply.header('cache-control', 'private, no-store');
-  sessions.touch(found.sessionId);
   const member = await access.accessOf(found.userId);
   if (member === null) return forbidden(reply, 'You are not a member of this workspace');
   const actor: Actor = {
@@ -175,6 +178,8 @@ async function sessionAuth(
     if (workflowId !== null) verdict = decide(actor, route.action, { ...resource, workflowId });
   }
   if (!verdict.allowed) return forbidden(reply, denialMessage(verdict, route));
+  // Only an allowed request counts as use, so a removed member's polling tab still idles out.
+  sessions.touch(found.sessionId);
   actors.set(req, actor);
 }
 

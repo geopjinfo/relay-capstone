@@ -358,6 +358,21 @@ describe('platform auth for sessions (REQ-213)', () => {
     expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('database_unavailable');
   });
 
+  it('REQ-213: a lost database while finding a run for a grant answers 503', async () => {
+    const access = resolver(member('viewer', { wf_a: 'editor' }));
+    access.workflowOf = () => Promise.reject(new DatabaseFailureError('down'));
+    const api = buildWith(access);
+    const res = await api.inject({ method: 'POST', url: '/runs/run_a/cancel', headers: cookie });
+    expect(res.statusCode).toBe(503);
+  });
+
+  it('REQ-213: HEAD needs what GET needs', async () => {
+    const api = buildWith(resolver(member('viewer')));
+    expect((await api.inject({ method: 'HEAD', url: '/runs', headers: cookie })).statusCode).toBe(
+      200,
+    );
+  });
+
   it('REQ-213: the role is not read before the session and CSRF checks pass', async () => {
     const access = resolver(member('owner'));
     const api = buildWith(access);

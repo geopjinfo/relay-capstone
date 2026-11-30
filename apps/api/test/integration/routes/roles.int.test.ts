@@ -79,7 +79,7 @@ async function member(role: WorkspaceRole): Promise<Member> {
   };
 }
 
-const call = (who: Member | null, method: 'GET' | 'POST', url: string, body?: unknown) =>
+const call = (who: Member | null, method: 'GET' | 'POST' | 'PUT', url: string, body?: unknown) =>
   h.app.inject({
     method,
     url,
@@ -128,6 +128,16 @@ describe('roles on platform routes (REQ-213)', () => {
       const cancel = await call(m, 'POST', `/runs/${await runOf(SLOW)}/cancel`);
       expect(cancel.statusCode, `${role} cancel`).toBe(rank >= 2 ? 200 : 403);
 
+      // Every workflow change needs editor: create, compile, edit and publish.
+      const create = await call(m, 'POST', '/workflows', { name: 'x' });
+      expect(create.statusCode === 403, `${role} create`).toBe(rank < 2);
+      const compile = await call(m, 'POST', '/workflows/compile', { prompt: 'x' });
+      expect(compile.statusCode === 403, `${role} compile`).toBe(rank < 2);
+      const edit = await call(m, 'PUT', `/workflows/${RUNAWAY}`, { name: 'x' });
+      expect(edit.statusCode === 403, `${role} edit`).toBe(rank < 2);
+      const publish = await call(m, 'POST', `/workflows/${RUNAWAY}/publish`);
+      expect(publish.statusCode === 403, `${role} publish`).toBe(rank < 2);
+
       const keys = await call(m, 'GET', '/api-keys');
       expect(keys.statusCode, `${role} keys`).toBe(rank >= 3 ? 200 : 403);
       if (rank < 3) {
@@ -151,6 +161,11 @@ describe('roles on platform routes (REQ-213)', () => {
     expect(other.statusCode).toBe(403);
     expect(errorOf(other.body).message).toBe('The viewer role does not allow runs:trigger');
     expect((await call(m, 'POST', `/runs/${await runOf(RUNAWAY)}/cancel`)).statusCode).toBe(403);
+    // Edit and publish follow the grant too: allowed past auth on SLOW, refused on RUNAWAY.
+    expect((await call(m, 'PUT', `/workflows/${SLOW}`, { name: 'x' })).statusCode).not.toBe(403);
+    expect((await call(m, 'PUT', `/workflows/${RUNAWAY}`, { name: 'x' })).statusCode).toBe(403);
+    expect((await call(m, 'POST', `/workflows/${SLOW}/publish`)).statusCode).not.toBe(403);
+    expect((await call(m, 'POST', `/workflows/${RUNAWAY}/publish`)).statusCode).toBe(403);
     // A grant is on one workflow, never on the workspace: it creates nothing new.
     expect((await call(m, 'POST', '/workflows', { name: 'x' })).statusCode).toBe(403);
     // A run that doesn't exist is refused, so a grant can't probe for run ids.

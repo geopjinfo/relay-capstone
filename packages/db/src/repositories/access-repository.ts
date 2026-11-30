@@ -43,23 +43,24 @@ export function createAccessRepository(
   const { workspaceId } = scope;
   return {
     async accessOf(userId) {
-      const member = await db
-        .selectFrom('workspace_memberships')
-        .select('role')
-        .where('workspace_id', '=', workspaceId)
-        .where('user_id', '=', userId)
-        .executeTakeFirst();
-      if (member === undefined) return null;
+      // One statement: the membership, with each of its grants as a row (none gives one row).
       const rows = await db
-        .selectFrom('workflow_grants')
-        .select(['workflow_id', 'role'])
-        .where('workspace_id', '=', workspaceId)
-        .where('user_id', '=', userId)
+        .selectFrom('workspace_memberships as m')
+        .leftJoin('workflow_grants as g', (j) =>
+          j.onRef('g.workspace_id', '=', 'm.workspace_id').onRef('g.user_id', '=', 'm.user_id'),
+        )
+        .select(['m.role', 'g.workflow_id', 'g.role as grant_role'])
+        .where('m.workspace_id', '=', workspaceId)
+        .where('m.user_id', '=', userId)
         .execute();
-      return {
-        role: member.role,
-        grants: new Map(rows.map((r) => [r.workflow_id, r.role] as const)),
-      };
+      const first = rows[0];
+      if (first === undefined) return null;
+      const grants = new Map<string, GrantRole>();
+      for (const r of rows) {
+        if (r.workflow_id !== null && r.grant_role !== null)
+          grants.set(r.workflow_id, r.grant_role);
+      }
+      return { role: first.role, grants };
     },
 
     async workflowOfRun(runId) {
