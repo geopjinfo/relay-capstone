@@ -7,7 +7,11 @@ import type {
   UserRepository,
 } from '@relay/db';
 import type { PasswordHasher } from '../../../src/lib/password.js';
-import { createAuthSampler, type AuthSampler } from '../../../src/services/auth-audit.js';
+import {
+  createAuthSampler,
+  createInFlight,
+  type AuthSampler,
+} from '../../../src/services/auth-audit.js';
 import { fakeAudit } from '../../support/audit-fakes.js';
 import {
   accountKey,
@@ -172,6 +176,24 @@ describe('login audit failures (D-303)', () => {
     });
     await settle();
     expect(warned).toEqual(['auth audit row not written']);
+  });
+});
+
+describe('refusal writes in flight', () => {
+  it('REQ-215: drain waits for writes started after their answer, failed ones included', async () => {
+    const inFlight = createInFlight();
+    let landed = 0;
+    inFlight.add(
+      new Promise<void>((resolve) => {
+        setTimeout(() => {
+          landed += 1;
+          resolve();
+        }, 20);
+      }),
+    );
+    inFlight.add(Promise.reject(new Error('lost')).catch(() => undefined));
+    await inFlight.drain();
+    expect(landed).toBe(1);
   });
 });
 

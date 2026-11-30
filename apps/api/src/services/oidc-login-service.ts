@@ -13,6 +13,7 @@ import {
   NO_TRAIL,
   recordSignIn,
   type AuthSampler,
+  type InFlight,
   type AuthTrail,
 } from './auth-audit.js';
 import { openSession, type SessionLifetimes, type SignedIn } from './login-service.js';
@@ -78,21 +79,25 @@ export function createOidcLoginService(deps: {
   readonly lifetimes: SessionLifetimes;
   readonly now?: () => number;
   readonly sampler?: AuthSampler;
+  /** Shared with shutdown, which waits for these rows (D-303). */
+  readonly inFlight?: InFlight;
   readonly log?: { warn(obj: object, msg: string): void };
 }): OidcLoginService {
   const now = deps.now ?? Date.now;
   const write = createRefusalWriter({
     uow: deps.uow,
     sampler: deps.sampler ?? createAuthSampler(DEFAULT_AUTH_SAMPLER),
+    inFlight: deps.inFlight,
     log: deps.log,
   });
-  // Anyone can hit the callback, so a refusal that matched no user is sampled; one that did
-  // names its target and isn't. A provider outage is the log's, not the audit's (D-303).
+  // Anyone can hit the callback, so refusals are sampled; one that matched a user names it, in
+  // a sample of its own so a flood of strangers can't hide it. There is no lockout behind
+  // these, so even targeted ones are capped. A provider outage is the log's (D-303).
   const audited = (outcome: OidcOutcome, trail: AuthTrail): OidcOutcome => {
     if (outcome.ok || outcome.reason === 'unavailable') return outcome;
     const refusal = { outcome: 'failure', method: 'oidc', reason: outcome.reason } as const;
     if (outcome.userId === undefined) write(trail, refusal, 'oidc_refused');
-    else write(trail, { ...refusal, userId: outcome.userId });
+    else write(trail, { ...refusal, userId: outcome.userId }, 'oidc_refused_known');
     return outcome;
   };
   return {

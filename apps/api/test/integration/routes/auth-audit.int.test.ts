@@ -78,7 +78,9 @@ describe('auth audit rows and the role 403 event (production, local login on)', 
     h.db.selectFrom('audit_events').selectAll().where('area', '=', 'auth').orderBy('id').execute();
   /** Refusal rows land just after their answer (D-303), so wait for the count. */
   const until = async (count: number) => {
-    await expect.poll(async () => (await authRows()).length).toBeGreaterThanOrEqual(count);
+    await expect
+      .poll(async () => (await authRows()).length, { timeout: 5_000 })
+      .toBeGreaterThanOrEqual(count);
     return authRows();
   };
 

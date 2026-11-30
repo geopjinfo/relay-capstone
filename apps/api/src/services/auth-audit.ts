@@ -31,7 +31,8 @@ export interface AuthRefusal {
  * Anyone can send these, at any rate, so they are sampled: an append-only table must not be a
  * way to fill the disk. The log line and counter still see every one (REQ-216).
  */
-export type SampledKind = 'login_throttled' | 'unknown_email' | 'oidc_refused';
+export type SampledKind =
+  'login_throttled' | 'unknown_email' | 'oidc_refused' | 'oidc_refused_known';
 
 export interface AuthSampler {
   /** Whether to write this one, and how many of its kind were skipped since the last written. */
@@ -93,6 +94,25 @@ export async function recordRefusal(
 
 export type RefusalWriter = (trail: AuthTrail, refusal: AuthRefusal, kind?: SampledKind) => void;
 
+/** Refusal writes still running, so shutdown can let them land before the pool closes. */
+export interface InFlight {
+  add(write: Promise<void>): void;
+  drain(): Promise<void>;
+}
+
+export function createInFlight(): InFlight {
+  const pending = new Set<Promise<void>>();
+  return {
+    add(write) {
+      pending.add(write);
+      void write.finally(() => pending.delete(write));
+    },
+    async drain() {
+      await Promise.allSettled([...pending]);
+    },
+  };
+}
+
 /**
  * Writes refusal rows after the answer, never before it (D-303). Awaiting the insert would make
  * a known account's 401 one durable commit slower than an unknown email's once the latter's
@@ -103,18 +123,23 @@ export function createRefusalWriter(deps: {
   readonly uow: UnitOfWork<{ readonly audit: Pick<AuditRepository, 'append'> }>;
   readonly sampler: AuthSampler;
   readonly log?: { warn(obj: object, msg: string): void } | undefined;
+  readonly inFlight?: InFlight | undefined;
 }): RefusalWriter {
   return (trail, refusal, kind) => {
     const taken = kind === undefined ? { write: true, skipped: 0 } : deps.sampler.take(kind);
     if (!taken.write) return;
-    deps.uow
+    const write = deps.uow
       .transaction(async ({ audit }) => {
         await recordRefusal(audit, trail, refusal, taken.skipped);
         return { ok: true };
       })
-      .catch((err: unknown) => {
-        deps.log?.warn({ err, unsampled: taken.skipped }, 'auth audit row not written');
-      });
+      .then(
+        () => undefined,
+        (err: unknown) => {
+          deps.log?.warn({ err, unsampled: taken.skipped }, 'auth audit row not written');
+        },
+      );
+    deps.inFlight?.add(write);
   };
 }
 

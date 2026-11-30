@@ -34,6 +34,8 @@ export function authRoutes(
     readonly local: boolean;
     readonly oidc: OidcController | null;
     readonly events?: SecurityEventSink;
+    /** Waits for writes that outlive their answer, before the database pool closes. */
+    readonly onClose?: () => Promise<void>;
   },
 ): RouteRegistrar {
   // Its own plugin scope, so the CSRF hook covers these routes and not /hooks or /health.
@@ -41,6 +43,8 @@ export function authRoutes(
     void root.register((app: RelayFastify, _opts, done) => {
       registerAuth(app, controller, opts.local, opts.events);
       if (opts.oidc !== null) registerOidc(app, opts.oidc);
+      const { onClose } = opts;
+      if (onClose !== undefined) app.addHook('onClose', onClose);
       done();
     });
   };

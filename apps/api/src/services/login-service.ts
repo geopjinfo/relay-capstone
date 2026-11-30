@@ -20,6 +20,7 @@ import {
   NO_TRAIL,
   recordSignIn,
   type AuthSampler,
+  type InFlight,
   type AuthTrail,
 } from './auth-audit.js';
 import { recordAudit } from './audit.js';
@@ -186,6 +187,8 @@ export function createLoginService(deps: {
   readonly now?: () => number;
   /** Caps the rows anonymous refusals write; DEFAULT_AUTH_SAMPLER otherwise. */
   readonly sampler?: AuthSampler;
+  /** Shared with shutdown, which waits for these rows (D-303). */
+  readonly inFlight?: InFlight;
   /** Where a refusal row that couldn't be written is reported. */
   readonly log?: { warn(obj: object, msg: string): void };
 }): LoginService {
@@ -193,6 +196,7 @@ export function createLoginService(deps: {
   const audited = createRefusalWriter({
     uow: deps.uow,
     sampler: deps.sampler ?? createAuthSampler(DEFAULT_AUTH_SAMPLER),
+    inFlight: deps.inFlight,
     log: deps.log,
   });
   // Made at creation, so even the first unknown email costs one verify and no hash.
