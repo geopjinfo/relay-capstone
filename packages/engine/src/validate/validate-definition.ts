@@ -476,7 +476,20 @@ function checkUsage(def: WorkflowDefinition, options: ValidateOptions, issues: I
     return;
   }
   (usage.examples ?? []).forEach((example, index) => {
-    if (compiled.validate(example.input)) return;
+    let matched: boolean;
+    try {
+      matched = compiled.validate(example.input);
+    } catch (err) {
+      // A schema with no references recurses only as deep as itself, so this is a backstop.
+      if (!(err instanceof RangeError)) throw err;
+      issues.error(
+        'invalid_usage',
+        `usage.examples.${String(index)}.input`,
+        `example "${example.name}" is nested too deeply to check`,
+      );
+      return;
+    }
+    if (matched) return;
     const first = compiled.validate.errors?.[0];
     const field = first === undefined ? [] : errorFieldPath(first);
     const where = field.length === 0 ? 'input' : `input.${field.join('.')}`;
