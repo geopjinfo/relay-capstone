@@ -8,6 +8,7 @@ import type {
   WorkflowPage,
   WorkflowSummary,
 } from '@relay/contract';
+import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import { triggerPath } from '../lib/workflow-facts.js';
 import type { DiscoveredView, WorkflowService } from '../services/workflow-service.js';
@@ -37,9 +38,9 @@ export interface WorkflowController {
   listPage(req: { readonly limit: number; readonly cursor?: string }): Res<WorkflowPage>;
   get(id: string): Res<Workflow>;
   discover(req: { readonly limit: number; readonly cursor?: string }): Res<DiscoveryPage>;
-  create(body: WorkflowDefinition, log: Logger): Res<Workflow>;
-  update(id: string, body: WorkflowDefinition, log: Logger): Res<Workflow>;
-  publish(id: string, log: Logger): Res<Workflow>;
+  create(body: WorkflowDefinition, log: Logger, source: AuditSource): Res<Workflow>;
+  update(id: string, body: WorkflowDefinition, log: Logger, source: AuditSource): Res<Workflow>;
+  publish(id: string, log: Logger, source: AuditSource): Res<Workflow>;
   validate(body: WorkflowDefinition): HttpResult<ValidateResponse>;
 }
 
@@ -81,14 +82,14 @@ export function createWorkflowController(service: WorkflowService): WorkflowCont
         ? { status: SUCCESS_STATUS.getWorkflow, body: toWorkflow(res.value) }
         : toErrorResult(res.error);
     },
-    async create(body, log) {
-      const res = await service.create(body, log);
+    async create(body, log, source) {
+      const res = await service.create(body, log, source);
       return res.ok
         ? { status: SUCCESS_STATUS.createWorkflow, body: toWorkflow(res.value) }
         : toErrorResult(res.error);
     },
-    async update(id, body, log) {
-      const res = await service.update(id, body, log);
+    async update(id, body, log, source) {
+      const res = await service.update(id, body, log, source);
       return res.ok
         ? { status: SUCCESS_STATUS.updateWorkflow, body: toWorkflow(res.value) }
         : toErrorResult(res.error);
@@ -104,8 +105,8 @@ export function createWorkflowController(service: WorkflowService): WorkflowCont
         },
       };
     },
-    async publish(id, log) {
-      const res = await service.publish(id, log);
+    async publish(id, log, source) {
+      const res = await service.publish(id, log, source);
       return res.ok
         ? {
             status: SUCCESS_STATUS.publishWorkflow,

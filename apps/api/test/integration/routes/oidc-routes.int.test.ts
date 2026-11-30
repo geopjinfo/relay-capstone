@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pino } from 'pino';
 import { SessionView } from '@relay/contract';
 import {
+  createAuditRepository,
   createUnitOfWork,
   createUserRepository,
   DEFAULT_ORG_ID,
@@ -57,7 +58,10 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
     seq += 1;
     const email = `sso${String(seq)}@example.com`;
     const admin = createUserAdminService({
-      uow: createUnitOfWork(h.db, (ex) => ({ users: createUserRepository(ex) })),
+      uow: createUnitOfWork(h.db, (ex) => ({
+        users: createUserRepository(ex),
+        audit: createAuditRepository(ex),
+      })),
       hasher: createArgon2Hasher(),
     });
     const res = await admin.createSsoOnly({
@@ -175,6 +179,30 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
     expect(logLines.some((l) => l.includes(u.id) && l.includes('"linked":false'))).toBe(true);
   });
 
+  it('REQ-215: an OIDC sign-in is a success auth row; a refused callback is an anonymous failure row', async () => {
+    const rows = () =>
+      h.db
+        .selectFrom('audit_events')
+        .selectAll()
+        .where('area', '=', 'auth')
+        .orderBy('id')
+        .execute();
+    const before = (await rows()).length;
+    const u = await ssoUser();
+    const res = await signIn({ sub: 'acct-audit', email: u.email, email_verified: true });
+    expect(res.headers.location).toBe('/console/');
+    expectRefused(await callback('code=x&state=y'), 'sso_failed');
+    // The refusal's row lands just after its redirect (D-303).
+    await expect.poll(async () => (await rows()).length, { timeout: 5_000 }).toBe(before + 2);
+    const got = (await rows()).slice(before);
+    expect(got.map((r) => [r.action, r.outcome, r.actor_id, r.target_id])).toEqual([
+      ['login', 'success', u.id, u.id],
+      ['login', 'failure', null, null],
+    ]);
+    expect(got[0]?.summary).toMatchObject({ method: 'oidc', linked: true });
+    expect(got[1]?.summary).toEqual({ method: 'oidc', reason: 'failed' });
+  });
+
   it('REQ-211: a forged, replayed, stale or tampered callback is refused on the sign-in page', async () => {
     const u = await ssoUser();
     const account = { sub: 'acct-2', email: u.email, email_verified: true };
@@ -270,7 +298,10 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
     // A local user (password and TOTP) is never linked by email, so the provider can't skip
     // their second factor; once an operator links them by hand, the link signs them in.
     const local = await createUserAdminService({
-      uow: createUnitOfWork(h.db, (ex) => ({ users: createUserRepository(ex) })),
+      uow: createUnitOfWork(h.db, (ex) => ({
+        users: createUserRepository(ex),
+        audit: createAuditRepository(ex),
+      })),
       hasher: createArgon2Hasher(),
     }).create({
       email: 'local-only@example.com',

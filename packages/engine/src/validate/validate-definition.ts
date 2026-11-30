@@ -15,6 +15,7 @@ import {
 import { isTriggerType } from '../catalog/catalog.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import { assertNever } from '../assert-never.js';
+import { checkCron } from '../schedule/cron.js';
 import { compileInputSchema, compileOutputSchema, errorFieldPath } from '../schema/json-schema.js';
 import { templateReferences } from '../templates/resolve.js';
 import {
@@ -146,6 +147,57 @@ function checkSigning(def: WorkflowDefinition, options: ValidateOptions, issues:
       );
     }
   }
+}
+
+const SCHEDULE_OPTIONS: Readonly<Record<string, readonly string[]>> = {
+  overlap: ['skip', 'allow'],
+  catch_up: ['once', 'none'],
+};
+
+/**
+ * v2 schedule settings (REQ-233, D-325). With schedules on, a schedule's cron and zone are
+ * checked by the same code that computes fire times, so anything publish accepts can fire. With
+ * them off (graded), the new keys are refused and the v1 field check stands.
+ */
+function checkSchedule(def: WorkflowDefinition, options: ValidateOptions, issues: IssueList): void {
+  const { type, cron, timezone } = def.trigger;
+  const extra = { timezone, overlap: def.trigger.overlap, catch_up: def.trigger.catch_up };
+  for (const [key, value] of Object.entries(extra)) {
+    if (value === undefined) continue;
+    if (type !== 'schedule') {
+      issues.error(
+        'unknown_trigger_config',
+        `trigger.${key}`,
+        `only a schedule trigger takes ${key}`,
+      );
+    } else if (options.schedules !== true) {
+      issues.error(
+        'unknown_trigger_config',
+        `trigger.${key}`,
+        `${key} needs schedules (RELAY_SCHEDULES)`,
+      );
+    } else {
+      const allowed = SCHEDULE_OPTIONS[key];
+      if (allowed !== undefined && !allowed.includes(value)) {
+        issues.error(
+          'invalid_enum_value',
+          `trigger.${key}`,
+          `${key} must be one of ${allowed.join(', ')}`,
+        );
+      }
+    }
+  }
+  if (
+    type !== 'schedule' ||
+    options.schedules !== true ||
+    cron === undefined ||
+    cron.trim() === ''
+  ) {
+    return;
+  }
+  const problem = checkCron(cron, timezone ?? 'UTC');
+  // A zone is part of when a cron fires, so a bad one is invalid_cron too, at its own path.
+  if (problem !== null) issues.error('invalid_cron', `trigger.${problem.field}`, problem.message);
 }
 
 function checkTrigger(def: WorkflowDefinition, catalog: Catalog, issues: IssueList): void {
@@ -442,11 +494,16 @@ function checkApprovalPaths(
   }
 }
 
-// timeout_seconds and max_ai_tokens are accepted (the pack's seeds set them) but nothing enforces
-// them yet, so publish says so instead of letting a reader assume a bound (REQ-202, D-272).
-function checkLimits(def: WorkflowDefinition, issues: IssueList): void {
+// timeout_seconds and max_ai_tokens are accepted (the pack's seeds set them), and until a limit
+// is enforced publish says so instead of letting a reader assume a bound (REQ-202, D-272).
+// RELAY_ENFORCE_LIMITS enforces them (REQ-234), and then says nothing.
+function checkLimits(
+  def: WorkflowDefinition,
+  issues: IssueList,
+  enforced: readonly EnforcedLimit[],
+): void {
   const { timeout_seconds: timeout, max_ai_tokens: tokens } = def.limits;
-  if (timeout !== undefined) {
+  if (timeout !== undefined && !enforced.includes('timeout_seconds')) {
     issues.warn(
       'limit_not_enforced',
       'limits.timeout_seconds',
@@ -454,11 +511,13 @@ function checkLimits(def: WorkflowDefinition, issues: IssueList): void {
     );
   }
   if (tokens === undefined) return;
-  issues.warn(
-    'limit_not_enforced',
-    'limits.max_ai_tokens',
-    'max_ai_tokens is recorded but not enforced: AI steps are not stopped when the run passes it',
-  );
+  if (!enforced.includes('max_ai_tokens')) {
+    issues.warn(
+      'limit_not_enforced',
+      'limits.max_ai_tokens',
+      'max_ai_tokens is recorded but not enforced: AI steps are not stopped when the run passes it',
+    );
+  }
   // 0 means the workflow is meant to spend no AI tokens (D-272), so an AI node contradicts it.
   if (tokens === 0) {
     def.nodes.forEach((node, index) => {
@@ -466,7 +525,9 @@ function checkLimits(def: WorkflowDefinition, issues: IssueList): void {
         issues.warn(
           'ai_token_budget_zero',
           `nodes.${String(index)}`,
-          `AI node "${node.id}" is in a workflow whose max_ai_tokens is 0; once limits are enforced it fails`,
+          enforced.includes('max_ai_tokens')
+            ? `AI node "${node.id}" is in a workflow whose max_ai_tokens is 0, so it fails before calling the model`
+            : `AI node "${node.id}" is in a workflow whose max_ai_tokens is 0; once limits are enforced it fails`,
         );
       }
     });
@@ -539,7 +600,13 @@ export interface ValidateOptions {
    * publish beside the pack's. Null or absent: only pack types, as under graded.
    */
   readonly extension?: ExtensionCatalog | null;
+  /** RELAY_SCHEDULES: a schedule may set timezone, overlap and catch_up, and its cron must compile (REQ-233). */
+  readonly schedules?: boolean;
+  /** The limits RELAY_ENFORCE_LIMITS enforces, which publish no longer warns about (REQ-234). */
+  readonly enforcedLimits?: readonly EnforcedLimit[];
 }
+
+export type EnforcedLimit = 'timeout_seconds' | 'max_ai_tokens';
 
 export function validateDefinition(
   def: WorkflowDefinition,
@@ -552,6 +619,7 @@ export function validateDefinition(
   checkUsage(def, options, issues);
   checkTrigger(def, catalog, issues);
   checkSigning(def, options, issues);
+  checkSchedule(def, options, issues);
 
   const byId = new Map<string, number>();
   def.nodes.forEach((node, index) => {
@@ -611,7 +679,7 @@ export function validateDefinition(
   });
 
   checkApprovalPaths(def, nodes, byId, issues);
-  checkLimits(def, issues);
+  checkLimits(def, issues, options.enforcedLimits ?? []);
 
   const warnings = Object.freeze(issues.warnings);
   const [first, ...rest] = issues.errors;

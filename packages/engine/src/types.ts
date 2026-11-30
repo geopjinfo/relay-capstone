@@ -8,6 +8,7 @@ export type StepErrorCode =
   | 'template_unresolved'
   | 'approval_required'
   | 'ai_output_invalid'
+  | 'ai_token_cap'
   | 'response_too_large'
   | 'upstream_timeout'
   | 'upstream_network'

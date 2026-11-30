@@ -2,6 +2,7 @@ import type { AuthMethods, LoginRequest, SessionView, SignInError } from '@relay
 import { useId, useState, type JSX, type SyntheticEvent } from 'react';
 import { useApi } from '../api/api-context.js';
 import { ApiError } from '../api/api-fetch.js';
+import { Button, buttonClass } from '../components/button.js';
 
 /** The OIDC start route; a full navigation, since the provider's page is not ours. */
 export const OIDC_START_PATH = '/auth/oidc/start';
@@ -70,12 +71,12 @@ export function SignInPage(props: {
   });
 
   return (
-    <main>
+    <main className="mx-auto max-w-[40rem] px-4 py-8">
       <h1>Sign in to Relay</h1>
       {notice !== null && <p role="alert">{notice}</p>}
       {props.methods.oidc && (
         <p>
-          <a className="button" href={OIDC_START_PATH}>
+          <a className={buttonClass('primary')} href={OIDC_START_PATH}>
             Sign in with SSO
           </a>
         </p>
@@ -119,9 +120,9 @@ export function SignInPage(props: {
         </form>
       )}
       <p>
-        <button type="button" className="link" onClick={props.onUseToken}>
+        <Button variant="link" onClick={props.onUseToken}>
           Use an API token instead
-        </button>
+        </Button>
       </p>
     </main>
   );

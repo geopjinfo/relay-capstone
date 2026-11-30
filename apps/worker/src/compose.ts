@@ -14,8 +14,11 @@ import {
   createRepositories,
   createSecretReader,
   createUnitOfWork,
+  ensureAuditPartitions,
+  sealAuditEvents,
   createWorkerPresenceRepository,
 } from '@relay/db';
+import { startAuditSealer } from './runner/audit-sealer.js';
 import {
   aiExecutor,
   approvalExecutor,
@@ -62,6 +65,23 @@ export function guardedDispatcher(
   config: Pick<WorkerConfig, 'ssrf'>,
 ): ReturnType<typeof createSsrfGuardedAgent> | null {
   return config.ssrf.enabled ? createSsrfGuardedAgent({ allow: config.ssrf.allow }) : null;
+}
+
+/**
+ * What a worker declares (REQ-223b, D-313): a feature only when its code is configured, so a
+ * worker without the secrets store or the extension catalog (REQ-623) never claims a run that
+ * needs it, and the api's start guard sees which workers enforce limits (REQ-234).
+ */
+export function declaredFeatures(on: {
+  readonly secrets: boolean;
+  readonly enforceLimits: boolean;
+  readonly extension: boolean;
+}): EngineFeature[] {
+  return [
+    ...(on.secrets ? (['secret_refs'] as const) : []),
+    ...(on.enforceLimits ? (['enforced_limits'] as const) : []),
+    ...(on.extension ? (['ext_nodes'] as const) : []),
+  ];
 }
 
 export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): ComposedWorker {
@@ -157,11 +177,11 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     retry,
     metrics,
     ...(secrets === null ? {} : { secrets }),
+    enforceLimits: config.enforceLimits,
   });
-  // What this worker declares (REQ-223b, D-313): a feature only when its code is configured, so
-  // a worker with the store off never claims a run that pinned secrets.
   const features = declaredFeatures({
     secrets: secrets !== null,
+    enforceLimits: config.enforceLimits,
     extension: catalogs.extension !== null,
   });
   const leases = createLeaseService(uow, { ...config.lease, features }, { log: logger, metrics });
@@ -183,13 +203,18 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     runHandler: steps.runHandler,
     metrics,
   });
+  const sealer = startAuditSealer(config.runner.auditSealMs, {
+    seal: () => sealAuditEvents(db),
+    ensurePartitions: () => ensureAuditPartitions(db),
+    log: logger.child({ component: 'audit-sealer' }),
+  });
   return {
     logger,
     metrics,
     shutdown: {
       stop: async () => {
         try {
-          await worker.stop();
+          await Promise.all([worker.stop(), sealer.stop()]);
         } finally {
           await presence?.stop();
         }
@@ -200,19 +225,4 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       },
     },
   };
-}
-
-/**
- * What a worker declares (REQ-223b, D-313): a feature only when its code is configured, so a
- * worker without the secrets store or the extension catalog (REQ-623) never claims a run that
- * needs it.
- */
-export function declaredFeatures(has: {
-  readonly secrets: boolean;
-  readonly extension: boolean;
-}): EngineFeature[] {
-  return [
-    ...(has.secrets ? (['secret_refs'] as const) : []),
-    ...(has.extension ? (['ext_nodes'] as const) : []),
-  ];
 }

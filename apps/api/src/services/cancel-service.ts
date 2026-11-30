@@ -1,12 +1,15 @@
 import type {
   ApprovalRepository,
+  AuditRepository,
   JobRepository,
   RunRepository,
   RunStatus,
   StepRepository,
   UnitOfWork,
 } from '@relay/db';
+import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
+import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 import type { ApiMetrics } from '../observability/metrics.js';
 
@@ -19,7 +22,7 @@ export interface CancelOutcome {
 }
 
 export interface CancelService {
-  cancel(runId: string, log: Logger): Promise<Result<CancelOutcome>>;
+  cancel(runId: string, log: Logger, source: AuditSource): Promise<Result<CancelOutcome>>;
 }
 
 /** Only what cancel touches, so a unit test can fake it (the full set satisfies it). */
@@ -28,6 +31,7 @@ export interface CancelRepositories {
   readonly runs: Pick<RunRepository, 'load' | 'requestCancel' | 'cancelUnleased'>;
   readonly steps: Pick<StepRepository, 'hasOpenDispatching' | 'cancelUnleasedWaits'>;
   readonly approvals: Pick<ApprovalRepository, 'closePending'>;
+  readonly audit: Pick<AuditRepository, 'append'>;
 }
 
 const TERMINAL: readonly RunStatus[] = ['succeeded', 'failed', 'cancelled'];
@@ -47,7 +51,7 @@ export function createCancelService(deps: {
   readonly metrics?: Pick<ApiMetrics, 'runCancelled'>;
 }): CancelService {
   return {
-    cancel: async (runId, log) => {
+    cancel: async (runId, log, source) => {
       const result = await deps.uow.transaction(async (repos) => {
         // Plain FOR UPDATE, no SKIP LOCKED: waits out a claim or checkpoint in progress (D-067).
         const job = await repos.jobs.lockForUpdate(runId);
@@ -87,6 +91,18 @@ export function createCancelService(deps: {
 
         const after = await repos.runs.load(runId);
         if (after === null) throw new CancelInvariantError(`run ${runId} vanished`);
+        // `requested`: a worker ends it at its next checkpoint; the run's row records how.
+        await recordAudit(repos.audit, source, {
+          area: 'runs',
+          action: kind === 'ended' ? 'cancelled' : 'cancel_requested',
+          targetType: 'run',
+          targetId: runId,
+          summary: {
+            workflow_id: run.workflowId,
+            before: { status: run.status },
+            after: { status: after.status },
+          },
+        });
         log.info(
           { run_id: runId, workflow_id: run.workflowId, outcome: kind, job_state: job.state },
           'run cancel',
