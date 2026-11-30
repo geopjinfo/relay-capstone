@@ -75,6 +75,17 @@ describe('rolling-deploy guard (REQ-223b)', () => {
     expect(await claim('capable', ['secret_refs'])).toBe(runId);
   });
 
+  it('REQ-223b: an expired lease on a run that needs a feature is reclaimed only by a worker that declares it', async () => {
+    const runId = await queuedNeeding(['secret_refs']);
+    expect(await claim('capable', ['secret_refs'])).toBe(runId);
+    await db.pool.query(
+      `UPDATE jobs SET lease_expires_at = now() - interval '1 second' WHERE run_id = $1`,
+      [runId],
+    );
+    expect(await claim('step-one')).toBeNull();
+    expect(await claim('capable-2', ['secret_refs'])).toBe(runId);
+  });
+
   it('REQ-223b: a run that needs nothing is claimed by any worker, so v1 and graded runs keep the v1 claim', async () => {
     const runId = await queuedNeeding([]);
     expect(await claim('step-one')).toBe(runId);

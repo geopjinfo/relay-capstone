@@ -85,7 +85,21 @@ const pool = createPool(config.database, {
 const db = createDb(pool);
 // Rolling-deploy guard, step two (REQ-223b, D-313): a flag whose runs need an engine feature
 // stays off while a live worker can't run it, so the api refuses to start with it on.
-const refusals = await featureRefusals(config.flags, createWorkerPresenceRepository(db));
+const refusals = await featureRefusals(config.flags, createWorkerPresenceRepository(db)).catch(
+  async (err: unknown) => {
+    // 42883: relay_workers_lacking() doesn't exist, so migration 0019 hasn't run yet.
+    const missing =
+      typeof err === 'object' && err !== null && 'code' in err && err.code === '42883';
+    logger.error(
+      { err },
+      missing
+        ? 'feature check needs migration 0019_engine_features: run migrations first'
+        : 'feature check could not reach the database',
+    );
+    await pool.end();
+    process.exit(1);
+  },
+);
 if (refusals.length > 0) {
   logger.error(
     {

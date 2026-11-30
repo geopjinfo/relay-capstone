@@ -286,6 +286,8 @@ Some v2 features change what a run needs from the worker that runs it: today, se
 
 - **Who is live.** `SELECT owner, worker_version, features, seen_at FROM worker_presence ORDER BY seen_at DESC;` A row older than 60 s no longer counts. A worker that was killed keeps its row until then, so wait a minute after a forced stop.
 - **A run stuck in `queued` with `required_features`.** No live worker declares what it needs (`SELECT required_features FROM runs WHERE id = '<run>'`). Turn the feature on for at least one worker; the run is claimed on its next poll.
+- **Every api start checks, not only the first.** A worker started later without the feature never claims those runs, so they wait; but the next api restart or scale-out refuses until that worker has the feature or is stopped. Keep canaries and one-off workers on the same feature settings.
+- **The api exits with `feature check needs migration 0019_engine_features`.** Migrations haven't run on this database yet: run them (the worker's migrate step), then start the api.
 - **Rolling back.** Turn the api flag off first, then the workers. Runs already queued with the feature still need a worker that declares it, so keep one until they finish.
 
 ## Signed webhooks

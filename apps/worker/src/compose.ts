@@ -181,8 +181,11 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     metrics,
     shutdown: {
       stop: async () => {
-        await worker.stop();
-        await presence?.stop();
+        try {
+          await worker.stop();
+        } finally {
+          await presence?.stop();
+        }
       },
       close: async () => {
         await pool.end();

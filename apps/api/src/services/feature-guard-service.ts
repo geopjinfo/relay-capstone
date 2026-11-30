@@ -38,7 +38,10 @@ export function describeRefusals(refusals: readonly FeatureRefusal[]): string {
   return refusals
     .map((r) => {
       const names = r.workers
-        .map((w) => `${w.owner} (${w.workerVersion ?? 'no feature-aware claim'})`)
+        .map(
+          (w) =>
+            `${w.owner} (${w.workerVersion ?? 'no fresh presence row: older worker or not announcing'})`,
+        )
         .join(', ');
       return `${r.flag} needs every live worker to run ${r.feature}; these don't: ${names}. Drain or upgrade them, turn the feature on for them, then start the api again.`;
     })

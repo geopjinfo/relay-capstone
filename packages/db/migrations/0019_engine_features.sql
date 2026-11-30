@@ -8,6 +8,11 @@ SET lock_timeout = '5s';
 
 ALTER TABLE runs ADD COLUMN required_features text[] NOT NULL DEFAULT '{}';
 
+-- Runs queued with pinned secrets before this migration (0017) need secret_refs too.
+UPDATE runs SET required_features = '{secret_refs}'
+ WHERE secret_pins <> '{}'::jsonb
+   AND status NOT IN ('succeeded', 'failed', 'cancelled');
+
 CREATE TABLE worker_presence (
   owner          text PRIMARY KEY CHECK (char_length(owner) BETWEEN 1 AND 200),
   worker_version text NOT NULL CHECK (char_length(worker_version) BETWEEN 1 AND 100),
@@ -16,13 +21,14 @@ CREATE TABLE worker_presence (
   seen_at        timestamptz NOT NULL DEFAULT now()
 );
 
--- Holds no workspace data, so no row-level security. Only the worker writes it, its own row.
+-- Holds no workspace data, so no row-level security. Only the worker role writes it; each
+-- worker writes its own row by convention, inside the same trust boundary as jobs and runs.
 GRANT SELECT, INSERT, UPDATE, DELETE ON worker_presence TO relay_worker;
 
 -- The api's one question: which live workers can't run `p_feature`? A worker is live when it
 -- announced itself within `p_fresh_seconds`, or when it holds an unexpired lease. A lease
--- holder with no fresh row is a worker from before this guard (it never announces), so it is
--- reported with a null version. Owned by the migrating owner because the api's view of jobs is
+-- holder with no fresh row is a worker from before this guard (it never announces) or one whose
+-- announces are failing, so it is reported with a null version. Owned by the migrating owner because the api's view of jobs is
 -- held to one workspace, and a worker anywhere counts; it returns owner names only.
 DO $$
 BEGIN

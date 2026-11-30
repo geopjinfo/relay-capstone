@@ -26,29 +26,42 @@ export function createPresenceService(
   log: Logger,
 ): PresenceService {
   let timer: NodeJS.Timeout | undefined;
+  let stopped = false;
+  // The announce in flight, so stop() can wait for it: a late upsert would bring the row back.
+  let inFlight: Promise<boolean> = Promise.resolve(true);
   const announcement = {
     owner: settings.owner,
     workerVersion: CLAIM_PROTOCOL,
     features: settings.features,
   };
-  const refresh = async (): Promise<void> => {
+  const announce = async (): Promise<boolean> => {
     try {
       await repo.announce(announcement);
+      return true;
     } catch (err) {
       log.warn({ err }, 'worker presence refresh failed');
+      return false;
     }
+  };
+  const refresh = (): Promise<boolean> => {
+    if (stopped) return Promise.resolve(false);
+    inFlight = inFlight.then(announce);
+    return inFlight;
   };
 
   return {
     async start() {
       timer = setInterval(() => void refresh(), settings.intervalMs);
       timer.unref();
-      await refresh();
-      log.info({ features: [...settings.features] }, 'worker presence announced');
+      if (await refresh()) {
+        log.info({ features: [...settings.features] }, 'worker presence announced');
+      }
     },
     async stop() {
+      stopped = true;
       if (timer !== undefined) clearInterval(timer);
       timer = undefined;
+      await inFlight;
       try {
         await repo.leave(settings.owner);
       } catch (err) {

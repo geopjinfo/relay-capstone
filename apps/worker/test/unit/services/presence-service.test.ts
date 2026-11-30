@@ -61,4 +61,33 @@ describe('worker presence (REQ-223b)', () => {
       vi.useRealTimers();
     }
   });
+
+  it('REQ-223b: stop waits for an announce in flight, so the row it removes does not come back', async () => {
+    const order: string[] = [];
+    let release: () => void = () => undefined;
+    const r: WorkerPresenceRepository = {
+      announce: () =>
+        new Promise<void>((resolve) => {
+          release = () => {
+            order.push('announce');
+            resolve();
+          };
+        }),
+      leave: () => {
+        order.push('leave');
+        return Promise.resolve();
+      },
+      lacking: () => Promise.resolve([]),
+    };
+    const p = createPresenceService(r, { owner: 'w1', features: [], intervalMs: 60_000 }, log);
+    const started = p.start();
+    const stopping = p.stop();
+    await vi.waitFor(() => {
+      expect(order).toEqual([]);
+      release();
+      expect(order).toEqual(['announce']);
+    });
+    await Promise.all([started, stopping]);
+    expect(order).toEqual(['announce', 'leave']);
+  });
 });

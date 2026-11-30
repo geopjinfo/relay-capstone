@@ -40,7 +40,7 @@ describe('feature guard (REQ-223b)', () => {
     const text = describeRefusals(refusals);
     expect(text).toContain('RELAY_SECRETS');
     expect(text).toContain('worker-a (claim-features/1)');
-    expect(text).toContain('worker-b (no feature-aware claim)');
+    expect(text).toContain('worker-b (no fresh presence row: older worker or not announcing)');
   });
 
   it('REQ-223b: with every live worker declaring it, the flag may turn on', async () => {
