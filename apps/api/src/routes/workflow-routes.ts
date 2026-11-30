@@ -1,9 +1,11 @@
 import {
+  DEFAULT_PAGE_SIZE,
   ErrorBody,
   NoBody,
   Workflow,
   WorkflowDefinition,
-  WorkflowList,
+  WorkflowListQuery,
+  WorkflowListResponse,
   WorkflowParams,
 } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
@@ -20,8 +22,28 @@ export function workflowRoutes(controller: WorkflowController): RouteRegistrar {
   return (app) => {
     app.get(
       '/workflows',
-      { schema: { tags: ['workflows'], response: { 200: WorkflowList, ...always } } },
-      async (_req, reply) => sendResult(reply, await controller.list()),
+      {
+        schema: {
+          tags: ['workflows'],
+          description:
+            'Without limit or cursor, every workflow newest first (v1). With either, ' +
+            '{ workflows, next_cursor } keyset paged in the same order.',
+          querystring: WorkflowListQuery,
+          response: { 200: WorkflowListResponse, 400: ErrorBody, ...always },
+        },
+      },
+      async (req, reply) => {
+        const { limit, cursor } = req.query;
+        if (limit === undefined && cursor === undefined)
+          return sendResult(reply, await controller.list());
+        return sendResult(
+          reply,
+          await controller.listPage({
+            limit: limit ?? DEFAULT_PAGE_SIZE,
+            ...(cursor === undefined ? {} : { cursor }),
+          }),
+        );
+      },
     );
     app.get(
       '/workflows/:workflowId',

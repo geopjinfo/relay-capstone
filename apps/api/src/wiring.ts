@@ -7,7 +7,9 @@ import {
   createUnitOfWork,
   isDatabaseFailure,
   pingDatabase,
+  toApprovalPageKey,
   toRunPageKey,
+  toWorkflowPageKey,
   type Database,
   createSessionRepository,
   createUserRepository,
@@ -116,7 +118,7 @@ export function wireApi(w: Wiring): ApiDeps {
     ping: () => pingDatabase(w.db),
     timeoutMs: READY_PING_TIMEOUT_MS,
   });
-  const workflows = createWorkflowService({ uow, catalog: w.catalog });
+  const workflows = createWorkflowService({ uow, catalog: w.catalog, pageKey: toWorkflowPageKey });
   const triggers = createTriggerController(createTriggerService({ uow }));
   const flags = w.flags ?? gradedDefaults();
   const ops = createOpsController(readiness, flags);
@@ -243,7 +245,9 @@ export function wireApi(w: Wiring): ApiDeps {
       workflowRoutes(createWorkflowController(workflows)),
       manualTriggerRoutes(triggers),
       approvalRoutes(
-        createApprovalController(createApprovalService({ uow, ...metricsDep(w.metrics) })),
+        createApprovalController(
+          createApprovalService({ uow, pageKey: toApprovalPageKey, ...metricsDep(w.metrics) }),
+        ),
       ),
       cancelRoutes(createCancelController(createCancelService({ uow, ...metricsDep(w.metrics) }))),
       runRoutes(createRunController(createRunService({ uow, pageKey: toRunPageKey }))),

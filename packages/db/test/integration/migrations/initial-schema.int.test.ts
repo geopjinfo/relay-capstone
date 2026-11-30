@@ -44,6 +44,7 @@ describe('initial migration', () => {
       '0008_user_identities',
       '0009_roles',
       '0010_run_list_filters',
+      '0011_approval_list_index',
     ]);
   });
 

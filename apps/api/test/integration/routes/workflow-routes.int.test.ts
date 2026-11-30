@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ErrorBody, Workflow, WorkflowList } from '@relay/contract';
+import { ErrorBody, Workflow, WorkflowList, WorkflowPage } from '@relay/contract';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 let h: ApiHarness;
@@ -277,6 +277,48 @@ describe('workflow routes', () => {
       payload: JSON.stringify(draft('wf_t_nul')).replace('"hi"', '"h\\u0000i"'),
     });
     expect(res.statusCode).toBe(400);
+    expect(errorOf(res.body).code).toBe('invalid_request');
+  });
+});
+
+describe('workflow pages', () => {
+  const get = (query: string) =>
+    h.app.inject({ method: 'GET', url: `/workflows${query}`, headers: AUTH });
+
+  it('REQ-225: limit asks for { workflows, next_cursor }, covering the v1 list in its order', async () => {
+    for (const id of ['wf_page_a', 'wf_page_b', 'wf_page_c'])
+      expect((await post('/workflows', draft(id))).statusCode).toBe(201);
+    const v1 = WorkflowList.parse(JSON.parse((await get('')).body)).map((w) => w.id);
+    const out: string[] = [];
+    let cursor: string | null = null;
+    for (let i = 0; i < 50; i += 1) {
+      const res = await get(`?limit=2${cursor === null ? '' : `&cursor=${cursor}`}`);
+      expect(res.statusCode, res.body).toBe(200);
+      const p: WorkflowPage = WorkflowPage.parse(JSON.parse(res.body));
+      out.push(...p.workflows.map((w) => w.id));
+      cursor = p.next_cursor;
+      if (cursor === null) break;
+    }
+    expect(out).toEqual(v1);
+    // v1 ignored unknown parameters here, and still answers them with the plain list.
+    const unknown = await get('?status=draft');
+    expect(unknown.statusCode).toBe(200);
+    expect(WorkflowList.parse(JSON.parse(unknown.body)).map((w) => w.id)).toEqual(v1);
+    // Rows are summaries, so a page can't leak a webhook secret.
+    expect((await get('?limit=200')).body).not.toContain('whsec_');
+  });
+
+  it.each([
+    ['garbage', '?cursor=***'],
+    [
+      'an approvals cursor',
+      `?cursor=${Buffer.from(JSON.stringify(['approvals', '2026-11-01T10:00:00.000000Z', 'apr_x', '*'])).toString('base64url')}`,
+    ],
+    ['limit 0', '?limit=0'],
+    ['limit over 200', '?limit=201'],
+  ])('REQ-225: %s is a 400 invalid_request', async (_label, query) => {
+    const res = await get(query);
+    expect(res.statusCode, res.body).toBe(400);
     expect(errorOf(res.body).code).toBe('invalid_request');
   });
 });

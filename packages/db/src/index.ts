@@ -43,6 +43,10 @@ export {
   type Approval,
   type ApprovalRepository,
   APPROVAL_LIST_LIMIT,
+  APPROVAL_PAGE_MAX,
+  type ApprovalPage,
+  type ApprovalPageQuery,
+  toApprovalPageKey,
   type ListedApproval,
   type ApprovalStatus,
   type DecideOutcome,
@@ -118,11 +122,16 @@ export {
   createWorkflowRepository,
   type CreateOutcome,
   type PublishOutcome,
+  toWorkflowPageKey,
   type UpdateOutcome,
+  WORKFLOW_PAGE_MAX,
+  type WorkflowPage,
+  type WorkflowPageQuery,
   type WorkflowRecord,
   type WorkflowRepository,
   type WorkflowStatus,
 } from './repositories/workflow-repository.js';
+export { type PageKey } from './repositories/page-key.js';
 export { migrate, MIGRATIONS_DIR, type MigrateOptions } from './migrate.js';
 export type { Database } from './schema/tables.js';
 export { loadSeeds, SeedError, type SeedInput, type SeedResult } from './seed/load-seeds.js';
