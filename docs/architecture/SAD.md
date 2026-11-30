@@ -308,7 +308,7 @@ flowchart LR
 |---|---|
 | Pages | `TokenPage`, `WorkflowsPage`, `WorkflowDetailPage`, `RunsPage` (filter by workflow), `RunDetailPage`, `ApprovalsPage` |
 | Shell (REQ-241) | `AppShell`: skip link, top bar (product, environment badge from `GET /ops/flags` for a signed-in session, who is signed in and the sign-out or forget-token button), main navigation with `aria-current`, and a `<main>` capped at 80 rem that scrolls wide tables itself. Each page's title is its one `<h1>` and names the browser tab. Nothing is sticky (D-390) |
-| Components | `Button` (five variants, REQ-240), `StatusBadge` (text + colour), `StepTraceTable`, `StepDetail` (resolved input, output, attempts, tokens, timing, error), `AiAttempts` (both attempts when a repair happened), `ApprovalRow` with approve/reject, `CancelRunButton`, `ErrorBanner`, `JsonView` (`<pre>` + `JSON.stringify`, no library) |
+| Components | `Button` (five variants, REQ-240); primitives (REQ-242, D-391): `StatusChip` (icon + text + colour), `IdCell` (middle truncate, tooltip, copy), `CopyButton`, `RelativeTime`, `Duration`, `Skeleton`, `EmptyState`, with icons from `components/icons.ts`; `StepTraceTable`, `StepDetail` (resolved input, output, attempts, tokens, timing, error), `AiAttempts` (both attempts when a repair happened), `ApprovalRow` with approve/reject, `CancelRunButton`, `ErrorBanner` (with an optional "Try again"), `JsonView` (`<pre>` + `JSON.stringify`, no library) |
 | API client | One `apiFetch()` that adds the Bearer header, applies `AbortSignal.timeout`, parses `{"error": {"message", "code"}}` into an `ApiError(status, code, message, requestId)`, and clears the token on 401 |
 | Query hooks | `useWorkflows`, `useRuns(workflowId?)`, `useRun(runId)`, `usePendingApprovals`, `useDecideApproval`, `useCancelRun`, `useProfile` (the shell's environment badge, REQ-241), optional `useTriggerRun` for demos |
 | Contract types | Request and response types shared with the api. Open decision, see 5.4 |
@@ -2097,6 +2097,8 @@ Versions were approved by George on 2026-11-26 (D-040) and are pinned exactly on
 | tailwindcss, @tailwindcss/vite | 4.3.5 (dev) | Build-time utility CSS over the brand tokens (REQ-240, ADR-0002) | approved (plan D5) |
 | @fontsource-variable/ibm-plex-sans | 5.3.0 | Self-hosted UI font, woff2 | approved (plan D5) |
 | @fontsource/ibm-plex-mono | 5.3.0 | Self-hosted mono font 400 and 500, woff2 | approved (plan D5) |
+| @base-ui/react | 1.9.0 | Headless primitives (tooltip now; menus, dialogs later) under `CSPProvider disableStyleElements` (REQ-242, D-391) | approved (plan D5) |
+| lucide-react | 1.73.0 | Icons, imported only through `components/icons.ts` (REQ-242, D-391) | approved (plan D5) |
 | Router | none (hash router, 5.3) | Routing | candidate gap below |
 | @testing-library/react | 16.3.3 (dev) | Component tests | approved |
 | @testing-library/dom | 10.4.2 (dev) | Required peer of Testing Library | approved |
