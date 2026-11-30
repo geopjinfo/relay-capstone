@@ -33,6 +33,7 @@ export const API_ERROR_CODES = [
   'workflow_already_exists',
   'workflow_changed',
   'workflow_not_published',
+  'idempotency_key_reused',
   'approval_already_decided',
   'run_already_terminal',
   'feature_disabled',

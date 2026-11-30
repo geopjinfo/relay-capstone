@@ -219,6 +219,17 @@ export interface SecretsTable {
   revoked_at: Timestamp | null;
 }
 
+/** A manual trigger's Idempotency-Key and the run it started (REQ-229). */
+export interface TriggerIdempotencyKeysTable {
+  workspace_id: string;
+  workflow_id: string;
+  idempotency_key: string;
+  request_sha256: Buffer;
+  run_id: string;
+  /** Reset when an expired key is claimed again, so it is updatable, unlike most created_at. */
+  created_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
 export interface Database {
   workflows: WorkflowsTable;
   runs: RunsTable;
@@ -238,4 +249,5 @@ export interface Database {
   workspace_keys: WorkspaceKeysTable;
   secrets: SecretsTable;
   workflow_grants: WorkflowGrantsTable;
+  trigger_idempotency_keys: TriggerIdempotencyKeysTable;
 }

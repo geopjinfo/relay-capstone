@@ -8,6 +8,7 @@ import { loadCatalog } from '@relay/engine';
 import { buildApi, type RelayFastify } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { mintApiKey } from '../../../src/lib/api-key.js';
+import { catalogFilesFor } from '../../../src/lib/catalog-files.js';
 import {
   NO_KEY,
   ROUTE_PERMISSIONS,
@@ -51,6 +52,7 @@ async function platformRoutesFor(env: Record<string, string>): Promise<{
     logger: pino({ level: 'silent' }),
     state: { draining: false },
     compile: () => Promise.reject(new Error('unused')),
+    catalogFiles: catalogFilesFor({}, false),
     flags: { profile: config.profile, flags: [...config.flags] },
     ...(config.secrets === null
       ? {}
@@ -97,6 +99,8 @@ describe('route scopes', () => {
     expect(ROUTE_SCOPES).toEqual({
       'GET /ops/flags': 'any_key',
       'POST /workflows/compile': 'workflows:write',
+      'POST /workflows/validate': 'workflows:read',
+      'GET /catalog': 'workflows:read',
       'GET /workflows': 'workflows:read',
       'GET /workflows/:workflowId': 'workflows:read',
       'POST /workflows': 'workflows:write',

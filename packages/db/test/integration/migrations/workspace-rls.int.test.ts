@@ -33,6 +33,7 @@ const TENANT_TABLES = [
   'workflow_grants',
   'workspace_keys',
   'secrets',
+  'trigger_idempotency_keys',
 ];
 
 let db: TestDatabase;
@@ -131,6 +132,13 @@ beforeAll(async () => {
     [otherRun],
   );
   await gate(otherRun, 'apr_other', 'ws_other');
+  // A trigger key in each workspace (REQ-229), so its table has rows to hide.
+  await db.pool.query(
+    `INSERT INTO trigger_idempotency_keys
+       (workspace_id, workflow_id, idempotency_key, request_sha256, run_id)
+     VALUES ('ws_default', $1, 'k-home', $3, $2), ('ws_other', $4, 'k-other', $3, $5)`,
+    [homeWf, homeRun, keyHash, otherWf, otherRun],
+  );
   // A home workflow with no runs, so it may be written and moved; the api can write workflows.
   freeWf = await insertWorkflow(db.pool, { status: 'draft' });
   const def = await db.pool.query<{ definition: unknown }>(

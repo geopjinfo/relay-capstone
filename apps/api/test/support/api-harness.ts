@@ -14,6 +14,7 @@ import {
 import { loadCatalog } from '@relay/engine';
 import { buildApi, type RelayFastify } from '../../src/app.js';
 import { loadApiConfig } from '../../src/config.js';
+import { catalogFilesFor } from '../../src/lib/catalog-files.js';
 import { createOidcProvider, type OidcProvider } from '../../src/lib/oidc-client.js';
 import type { Logger } from '../../src/observability/logger.js';
 import { createApiMetrics, type ApiMetrics } from '../../src/observability/metrics.js';
@@ -78,6 +79,7 @@ export async function startApi(
     ...wireApi({
       db,
       catalog: loadCatalog(catalogJson),
+      catalogFiles: catalogFilesFor(catalogJson, false),
       logger: opts.logger ?? pino({ level: 'silent' }),
       state: { draining: false },
       metrics,

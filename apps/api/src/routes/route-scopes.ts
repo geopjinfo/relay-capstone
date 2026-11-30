@@ -29,6 +29,8 @@ const on = (action: Action, target: RouteTarget = 'workspace'): RoutePermission 
 export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /ops/flags': on('flags:read'),
   'POST /workflows/compile': on('workflows:write'),
+  'POST /workflows/validate': on('workflows:read'),
+  'GET /catalog': on('workflows:read'),
   'GET /workflows': on('workflows:read'),
   'GET /workflows/:workflowId': on('workflows:read', 'workflow'),
   'POST /workflows': on('workflows:write'),

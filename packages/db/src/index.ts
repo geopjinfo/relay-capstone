@@ -64,6 +64,12 @@ export {
 } from './repositories/job-repository.js';
 export { createRepositories, type Repositories } from './repositories/repositories.js';
 export {
+  createTriggerKeyRepository,
+  type TriggerKeyClaim,
+  type TriggerKeyOutcome,
+  type TriggerKeyRepository,
+} from './repositories/trigger-key-repository.js';
+export {
   type ActiveSession,
   createSessionRepository,
   type NewSession,

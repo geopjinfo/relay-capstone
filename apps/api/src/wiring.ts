@@ -25,6 +25,7 @@ import {
 import { DatabaseFailureError, type Catalog, type SecretCipher } from '@relay/engine';
 import type { ApiDeps } from './app.js';
 import { createApprovalController } from './controllers/approval-controller.js';
+import { createCatalogController, type CatalogFiles } from './controllers/catalog-controller.js';
 import { createCancelController } from './controllers/cancel-controller.js';
 import { createCompileController } from './controllers/compile-controller.js';
 import { createOpsController } from './controllers/ops-controller.js';
@@ -41,7 +42,8 @@ import { opsFlagsRoutes, opsRoutes } from './routes/ops-routes.js';
 import { runRoutes } from './routes/run-routes.js';
 import { statsRoutes } from './routes/stats-routes.js';
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
-import { workflowRoutes } from './routes/workflow-routes.js';
+import { catalogRoutes } from './routes/catalog-routes.js';
+import { workflowRoutes, workflowValidateRoutes } from './routes/workflow-routes.js';
 import { createApiKeyAuth } from './services/api-key-auth-service.js';
 import { createApiKeyService } from './services/api-key-service.js';
 import { createSecretService } from './services/secret-service.js';
@@ -102,6 +104,8 @@ export interface Wiring {
   readonly oidc?: OidcProvider;
   /** Seals secrets; main.ts passes it only when RELAY_SECRETS is on (REQ-223). */
   readonly secretCipher?: SecretCipher;
+  /** The catalog files as read, for `GET /catalog`; required under the production profile (REQ-222). */
+  readonly catalogFiles?: CatalogFiles;
 }
 
 function gradedDefaults(): FlagsResponse {
@@ -134,8 +138,11 @@ export function wireApi(w: Wiring): ApiDeps {
     timeoutMs: READY_PING_TIMEOUT_MS,
   });
   const workflows = createWorkflowService({ uow, catalog: w.catalog, pageKey: toWorkflowPageKey });
-  const triggers = createTriggerController(createTriggerService({ uow }));
   const flags = w.flags ?? gradedDefaults();
+  const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
+  const triggers = createTriggerController(createTriggerService({ uow }), {
+    idempotencyKeys,
+  });
   const ops = createOpsController(readiness, flags);
   const apiKeyEnv = w.apiKeyEnv ?? 'test';
   // Key management exists only with keys on, so the graded route set stays the v1 one.
@@ -264,6 +271,22 @@ export function wireApi(w: Wiring): ApiDeps {
           ),
         ]
       : [];
+  // Validate and catalog are new routes, so like key management they exist only under production
+  // and the graded route set and OpenAPI stay v1's (D-316).
+  const production = flags.profile === 'production';
+  if (production && w.catalogFiles === undefined) {
+    throw new Error(
+      'the production profile serves GET /catalog, so the api needs its catalog files',
+    );
+  }
+  const workflowController = createWorkflowController(workflows);
+  const authoringRoutes =
+    production && w.catalogFiles !== undefined
+      ? [
+          workflowValidateRoutes(workflowController),
+          catalogRoutes(createCatalogController(w.catalogFiles)),
+        ]
+      : [];
   return {
     logger: w.logger,
     apiKeys,
@@ -279,8 +302,10 @@ export function wireApi(w: Wiring): ApiDeps {
             : createCompileService({ compile: w.compile, workflows }),
         ),
       ),
-      workflowRoutes(createWorkflowController(workflows)),
-      manualTriggerRoutes(triggers),
+      // Ahead of the workflow routes, so the literal /workflows/validate reads as its own route.
+      ...authoringRoutes,
+      workflowRoutes(workflowController),
+      manualTriggerRoutes(triggers, { idempotencyKeys }),
       approvalRoutes(
         createApprovalController(
           createApprovalService({ uow, pageKey: toApprovalPageKey, ...metricsDep(w.metrics) }),

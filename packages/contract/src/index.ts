@@ -50,6 +50,7 @@ export {
   type PublishErrorCode,
 } from './errors.js';
 export {
+  CatalogResponse,
   Limits,
   NodeDefinition,
   PublishWarning,
@@ -57,6 +58,7 @@ export {
   TriggerDefinition,
   TriggerRequest,
   TriggerResponse,
+  ValidateResponse,
   WebhookBody,
   Workflow,
   WorkflowDefinition,
