@@ -106,7 +106,7 @@ describe('run list', () => {
     ['limit 0', '?limit=0'],
     ['limit over 200', '?limit=201'],
     ['limit not a number', '?limit=ten'],
-    ['an unknown parameter', '?status=queued'],
+    ['an unknown parameter', '?state=queued'],
   ])('REQ-077: %s is a 400 invalid_request', async (_label, query) => {
     const res = await list(query);
     expect(res.statusCode, res.body).toBe(400);
@@ -136,5 +136,72 @@ describe('run list', () => {
   it('REQ-025: the list needs the token', async () => {
     const res = await h.app.inject({ method: 'GET', url: '/runs' });
     expect(res.statusCode).toBe(401);
+  });
+});
+
+describe('run list filters', () => {
+  const ids = async (query: string): Promise<string[]> =>
+    (await page(query)).runs.map((r) => r.run_id);
+  // Read when a test runs: `created` fills in beforeAll, after this block is collected.
+  const newest = () => [...created].reverse();
+
+  it('REQ-225: status, trigger and id prefix narrow the list, and filters combine with AND', async () => {
+    const all = newest();
+    expect(await ids('?trigger=webhook')).toEqual(all.slice(0, 2));
+    expect(await ids('?trigger=manual&workflowId=wf_runaway')).toEqual(all.slice(2));
+    expect(await ids('?status=queued')).toEqual(all);
+    expect(await ids('?status=failed,cancelled')).toEqual([]);
+    expect(await ids('?status=failed,queued,queued&trigger=webhook')).toEqual(all.slice(0, 2));
+    const one = created[3] ?? '';
+    expect(await ids(`?idPrefix=${one.slice(0, 16)}`)).toEqual([one]);
+    expect(await ids('?errorCode=max_steps_exceeded')).toEqual([]);
+  });
+
+  it('REQ-225: the time range is from inclusive and to exclusive', async () => {
+    const first = (await page(`?limit=1&trigger=webhook`)).runs[0];
+    const at = first?.created_at ?? '';
+    expect(await ids(`?createdFrom=2000-01-01T00:00:00Z&createdTo=2100-01-01T00:00:00Z`)).toEqual(
+      newest(),
+    );
+    expect(await ids(`?createdFrom=${at}`)).toContain(first?.run_id);
+    expect(await ids(`?createdTo=${at}`)).not.toContain(first?.run_id);
+    expect(await ids('?createdFrom=2100-01-01T00:00:00Z')).toEqual([]);
+    // Bounds keep their sub-millisecond digits, so these two are ordered and not equal.
+    expect(
+      await ids('?createdFrom=2026-11-01T10:00:00.0005Z&createdTo=2026-11-01T10:00:00.0009Z'),
+    ).toEqual([]);
+  });
+
+  it('REQ-225: a filtered list pages with the same cursor and covers every match once', async () => {
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    for (let i = 0; i < 10; i += 1) {
+      const p: RunList = await page(
+        `?trigger=manual&limit=2${cursor === null ? '' : `&cursor=${cursor}`}`,
+      );
+      seen.push(...p.runs.map((r) => r.run_id));
+      cursor = p.next_cursor;
+      if (cursor === null) break;
+    }
+    expect(seen).toEqual(created.slice(0, 5).reverse());
+  });
+
+  it.each([
+    ['an unknown status', '?status=done'],
+    ['an empty status', '?status='],
+    ['an empty item in the status list', '?status=queued,'],
+    ['an unknown trigger', '?trigger=schedule'],
+    ['an error code with capitals', '?errorCode=Max'],
+    ['a time without a zone', '?createdFrom=2026-11-01T10:00:00'],
+    ['a date only', '?createdTo=2026-11-01'],
+    ['more than microseconds', '?createdFrom=2026-11-01T10:00:00.1234567Z'],
+    ['year 0', '?createdFrom=0000-01-01T00:00:00Z'],
+    ['from not before to', '?createdFrom=2026-11-02T00:00:00Z&createdTo=2026-11-02T00:00:00Z'],
+    ['a LIKE wildcard in the prefix', '?idPrefix=run%25'],
+    ['an overlong prefix', `?idPrefix=${'a'.repeat(65)}`],
+  ])('REQ-225: %s is a 400 invalid_request', async (_label, query) => {
+    const res = await list(query);
+    expect(res.statusCode, res.body).toBe(400);
+    expect(errorOf(res.body).code).toBe('invalid_request');
   });
 });

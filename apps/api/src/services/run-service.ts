@@ -1,5 +1,6 @@
 import type {
   ApprovalRepository,
+  RunListFilter,
   RunPageKey,
   RunRepository,
   RunState,
@@ -26,7 +27,7 @@ export interface RunListPage {
   readonly nextCursor: string | null;
 }
 
-export interface RunListRequest {
+export interface RunListRequest extends RunListFilter {
   readonly workflowId?: string;
   readonly limit: number;
   readonly cursor?: string;
@@ -41,6 +42,15 @@ export interface RunRepositories {
   readonly runs: Pick<RunRepository, 'load' | 'listPage'>;
   readonly steps: Pick<StepRepository, 'listForRun'>;
   readonly approvals: Pick<ApprovalRepository, 'listForRun'>;
+}
+
+/**
+ * A sortable form of an RFC 3339 UTC time with up to nine fraction digits, so bounds that differ
+ * below a millisecond still compare (a `Date` would make them equal).
+ */
+function timeOrder(t: string): string {
+  const fraction = /\.(\d+)Z$/.exec(t)?.[1] ?? '';
+  return `${new Date(t).toISOString().slice(0, 19)}.${fraction.padEnd(9, '0')}`;
 }
 
 export function createRunService(deps: {
@@ -72,12 +82,15 @@ export function createRunService(deps: {
         after = pair === null ? null : deps.pageKey(pair.createdAt, pair.id);
         if (after === null) return fail('invalid_request', 'cursor is not one this api issued');
       }
+      if (
+        req.createdFrom !== undefined &&
+        req.createdTo !== undefined &&
+        timeOrder(req.createdFrom) >= timeOrder(req.createdTo)
+      )
+        return fail('invalid_request', 'createdFrom must be before createdTo');
       // Checked before the transaction: a bad cursor costs no connection.
-      const query = {
-        limit: req.limit,
-        ...(req.workflowId === undefined ? {} : { workflowId: req.workflowId }),
-        ...(after === null ? {} : { after }),
-      };
+      const { cursor, ...filter } = req;
+      const query = { ...filter, ...(cursor === undefined || after === null ? {} : { after }) };
       return deps.uow.transaction(async (repos) => {
         const page = await repos.runs.listPage(query);
         return ok({

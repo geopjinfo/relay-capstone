@@ -208,6 +208,17 @@ FROM pg_stat_user_tables WHERE relname IN ('jobs', 'steps', 'runs');
 - Every heartbeat leaves a dead tuple in `jobs` (SAD 13.1.5), so some churn is normal. If `n_dead_tup` stays above ten times `n_live_tup` on `jobs` after autovacuum has run, then that's the trigger for the deferred vacuum tuning. Record the numbers in a `fix/` task.
 - Right now, `VACUUM (VERBOSE) jobs;` is safe while the system runs. Don't run `VACUUM FULL` on a live stack: it locks the table and blocks every claim and heartbeat.
 
+## Indexes on a large table
+
+**You see.** A deploy about to run a migration that adds an index to `runs` or `approvals` (for example `0010_run_list_filters`) while those tables hold millions of rows. A plain `CREATE INDEX` blocks every insert and status update on the table until it's built.
+
+**Act.** Not run against a large table yet. Before the deploy, build each index from the migration file by hand with `CONCURRENTLY`, one at a time, outside a transaction:
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS runs_status_created_id_idx ON runs (status, created_at DESC, id DESC);
+```
+- The migration uses `CREATE INDEX IF NOT EXISTS`, so it then finds them and finishes at once.
+- A failed concurrent build leaves an `INVALID` index under the same name, which the migration would skip. Check `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;`, drop any it lists and build them again.
+
 ## Cancel or reset
 
 - **Cancel one run:** `POST /runs/<run_id>/cancel`. 200 if it wasn't leased, 202 if a worker holds it, 409 if it already ended.
