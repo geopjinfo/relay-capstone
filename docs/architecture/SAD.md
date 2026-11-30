@@ -1951,6 +1951,8 @@ Every limit in one place, so API4 and LLM10 have a single answer. Each links to 
 | Attempts per step | `HTTP_MAX_RETRIES + 1`, so 6 | 9b, REQ-054 | Decided (D-012) |
 | Model calls per `ai` attempt | 2 (first call plus one repair) | 9e, D-007 | Decided |
 | Tokens per model call | `AI_MAX_TOKENS` | Section 6, REQ-075 | Built |
+| Time per run | `limits.timeout_seconds` from the run's start; past it the api's limits sweeper cancels the run with `run_timeout` through the cancel path, so a leased run ends at its next checkpoint | REQ-103, REQ-234, D-381 | Built behind `RELAY_ENFORCE_LIMITS` (production, off by default) |
+| Time queued | `RELAY_QUEUE_TTL_SECONDS` (86,400) from creation for a run never started; then `queue_ttl_expired` | REQ-234, D-381 | Built behind `RELAY_ENFORCE_LIMITS` |
 | Tokens per run | `limits.max_ai_tokens`; past it an `ai` step fails `ai_token_cap` before its next call, so a run passes it by at most one call | REQ-103, REQ-234, D-380 | Built behind `RELAY_ENFORCE_LIMITS` (production, off by default) |
 | Upstream response body | `UPSTREAM_MAX_RESPONSE_BYTES`, 1 MiB; fails `response_too_large` | Section 6, REQ-076 | Built |
 | Time per outbound call | `HTTP_TIMEOUT_MS`, `AI_TIMEOUT_MS` | Section 10 | Decided |

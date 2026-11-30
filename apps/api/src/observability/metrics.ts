@@ -9,9 +9,10 @@ export interface ApiMetrics {
   observeRequest(route: string, method: string, statusCode: number, seconds: number): void;
   /**
    * A run the api itself ended `cancelled`: a cancel of an unleased run, or a reject. The worker
-   * owns `relay_runs_ended_total` and counts every other ending (D-275).
+   * owns `relay_runs_ended_total` and counts every other ending (D-275). `limit`: the limits
+   * sweeper's cancel of an unleased run past its timeout or queue TTL (REQ-234).
    */
-  runCancelled(via: 'cancel' | 'reject'): void;
+  runCancelled(via: 'cancel' | 'reject' | 'limit'): void;
   /** One auth failure (REQ-216); the label set is the closed event list. */
   securityEvent(event: SecurityEvent): void;
   /** One schedule occurrence handled (REQ-233), by outcome: fired, skipped_overlap, missed, ... */
