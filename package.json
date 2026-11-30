@@ -70,6 +70,11 @@
   "pnpm": {
     "onlyBuiltDependencies": [
       "esbuild"
-    ]
+    ],
+    "overrides": {
+      "@tanstack/react-store": "0.11.2",
+      "isbot": "5.2.3",
+      "seroval": "1.8.1"
+    }
   }
 }

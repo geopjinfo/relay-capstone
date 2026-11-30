@@ -1297,6 +1297,21 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** Base UI is the batch-D5 headless library and is CSP-safe once its style injection is off. One icon module keeps the bundle to the icons used and gives one place to swap the set. Graded behaviour stays locked.
 - **Trade-off:** Hand-written primitives mean no `shadcn add` upgrades; they are few and small. Two dependencies join the first-load bundle (tree-shaken; REQ-244 measures the budget).
 
+## D-392 Console routing: TanStack Router over hash history, matched before the first render, held to the v1 parser
+- **Date:** 2026-11-30
+- **Decision:** REQ-243.
+  - **Router.** `@tanstack/react-router` 1.170.46 with `createHashHistory`, one router and history per `App` mount. Code-based routes in `app/route-tree.tsx` (no file-based routing, no Vite plugin). The root route's component is the shell (`app/shell.tsx`); pages render through `<Outlet />`. The session store reaches the shell through React context, because router context is only filled in by a load.
+  - **First render.** `createConsoleRouter` matches the address as it creates the router (`router.stores.setMatches(router.matchRoutes(...))`). No route has a loader, so each match is complete at once. Without it, RouterProvider renders nothing until its first async load, and graded tests read the token prompt and each page's loading state on the first render.
+  - **v1 addresses.** `parseHash` and `hrefFor` stay as the reference for every v1 address (their graded tests are unchanged), and `route-tree.test.ts` resolves each address through the router and compares. The shell's `Route` view model, which titles the tab and marks the nav, comes from the matched route (`current-route.ts`), including TanStack's fuzzy not-found for `#/approvals/x`.
+  - **Search.** Plain `URLSearchParams` in both directions, not the JSON default, so `?workflowId=123` stays text and v1 links keep their shape. `validateSearch` returns every key, set to undefined when missing, because TanStack lays validated search over raw search and a left-out key would let `?workflowId=` through as "".
+  - **Navigation.** Shell redirects (signed in at `#/sign-in`) use `router.navigate` with `replace`. Plain `<a href>` links from `hrefFor` stay for now; G4b screens use `<Link>` and typed search.
+  - **Transitive age.** Four transitive packages were newer than two weeks; `pnpm.overrides` pins `@tanstack/react-store` 0.11.2 (with `@tanstack/store` 0.11.2), `isbot` 5.2.3 and `seroval` 1.8.1, each within the ranges the router asks for.
+- **Why:** The G4b screens keep facets, sort, time range, selection and saved views in the URL (REQ-246, REQ-257); typed search params make those links checkable at compile time. Hash history keeps static serving free of rewrites. The plan's D5 batch approved TanStack Router.
+- **Trade-off:**
+  - About 26 KB gzipped joins the first load (92.5 to 118.6 KB, budget 200 KB; REQ-244 measures it).
+  - Seeding the first match uses the router's public `stores.setMatches` and `matchRoutes`, which a router upgrade could change; `route-tree.test.ts` checks the first match exists before any load, so an upgrade that breaks it fails a test.
+  - Histories are never destroyed: `destroy()` would break React StrictMode's remount in development, and one page holds one App.
+
 ## D-298 Tests share one Postgres, use half the cores, and ci:local prunes after itself
 - **Date:** 2026-11-30
 - **Decision:** `test/harness/postgres-global-setup.ts` starts one Postgres container for the whole Vitest run, shared by every project's global setup through a promise on `globalThis` and stopped when the last project tears down; the template is migrated once. `vitest.config.ts` sets `maxWorkers` to `RELAY_TEST_MAX_WORKERS` or `50%`. `scripts/ci-local.sh` ends by pruning stopped containers, dangling images, unused volumes, build cache older than a day and unreferenced pnpm store packages; `RELAY_CI_PRUNE=0` turns that off. Parallel lanes run one `ci:local` at a time each.

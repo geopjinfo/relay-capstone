@@ -335,7 +335,7 @@ The run detail shows, per step: `step_seq`, node id and type, status, attempt co
 - **Polling, not push.** Run detail polls `GET /runs/{id}` every 2 s while the run isn't terminal and stops once it is. Approvals and run lists poll every 5 s and refetch on window focus. A live SSE view is a Good To Have and isn't planned. Polling is simple and correct with one api process, and the volume (a few requests a second at most) is fine.
 - **Mutations** (approve, reject, cancel) disable their button while pending, then invalidate the run, runs and approvals queries. A 409 isn't shown as a failure: it means someone already decided or the run already ended, so the console shows "already decided" or "already finished" and refetches. That makes a double click safe from the UI side too (REQ-016).
 - **Fetch and retry defaults.** One `QueryClient` setting, not per hook: queries retry only on a network error, a timeout or a 503, at most 2 times, waiting `Retry-After` when the api sends it (`database_busy` sends `Retry-After: 1`, 13.1.8); never on a 4xx, so a 401 goes straight to the token prompt and a 404 or 409 straight to `ErrorBanner`. Mutations don't retry (`retry: 0`), so approve, reject and cancel are sent once. `staleTime` 0. `apiFetch` times out after 10 s, a constant in `api-fetch.ts`, not env. Run history pages with `useInfiniteQuery`; the 5 s poll refetches the first page only, and new rows appear at the top.
-- **Routing.** Five routes (`#/workflows`, `#/workflows/:id`, `#/runs`, `#/runs/:id`, `#/approvals`), `#/sign-in` in v2 (REQ-211), plus the token prompt, which shows whenever no token is held and isn't a route. Recommendation: a small hash router (`#/runs/run_...`) built on `useSyncExternalStore` and `hashchange`, about 40 lines, no dependency. Hash URLs also mean static serving needs no SPA fallback rule. If it grows, TanStack Router or React Router is the candidate (section 15, gaps).
+- **Routing (REQ-243, D-392).** Five routes (`#/workflows`, `#/workflows/:id`, `#/runs`, `#/runs/:id`, `#/approvals`), `#/sign-in` in v2 (REQ-211), plus the token prompt, which shows whenever no token is held and isn't a route. v1 used a 40-line hash router; v2 uses TanStack Router over hash history (`app/route-tree.tsx`), because the v2 screens keep filters, sort, selection and views in typed search params. Hash URLs still mean static serving needs no SPA fallback rule, and every v1 address keeps its meaning: `parseHash` and `hrefFor` stay the reference and a test holds the router to them. Search params are plain text, not TanStack's JSON default. The root route's component is the shell, which gates on a token or session and renders the matched page through `<Outlet />`. The first match is made when the router is created, so the first render already shows the page. A new page scrolls to the top.
 
 ### 5.4 Shared contract types (open decision)
 
@@ -380,7 +380,7 @@ Kept minimal. The error boundary and a `window` `unhandledrejection` handler log
 
 | Level | What | Tooling |
 |---|---|---|
-| Unit | `apiFetch` error parsing and 401 handling, the hash router, formatting helpers | Vitest |
+| Unit | `apiFetch` error parsing and 401 handling, the hash router and the route tree held to it, formatting helpers | Vitest |
 | Component | Each page renders loading, empty, error and data states; approve/reject/cancel call the right endpoint and handle 409; secret never rendered; injection text rendered inert | Vitest + Testing Library + a DOM env (gaps, section 15). API faked by injecting a fake `fetch` into the client; MSW is a candidate but not needed |
 | E2E | Against the compose stack: trigger `wf_expense_approval` with $250, see it pending, approve, see `succeeded`; reject one and see `cancelled`; cancel a delayed `wf_slow_fulfillment` run | Playwright is the candidate (gap). Without it, the same flow is covered at the API level in `test/e2e` and by the demo checklist |
 
@@ -2099,7 +2099,7 @@ Versions were approved by George on 2026-11-26 (D-040) and are pinned exactly on
 | @fontsource/ibm-plex-mono | 5.3.0 | Self-hosted mono font 400 and 500, woff2 | approved (plan D5) |
 | @base-ui/react | 1.9.0 | Headless primitives (tooltip now; menus, dialogs later) under `CSPProvider disableStyleElements` (REQ-242, D-391) | approved (plan D5) |
 | lucide-react | 1.73.0 | Icons, imported only through `components/icons.ts` (REQ-242, D-391) | approved (plan D5) |
-| Router | none (hash router, 5.3) | Routing | candidate gap below |
+| @tanstack/react-router | 1.170.46 | Hash-history routing and typed search params (REQ-243, D-392) | approved (plan D5) |
 | @testing-library/react | 16.3.3 (dev) | Component tests | approved |
 | @testing-library/dom | 10.4.2 (dev) | Required peer of Testing Library | approved |
 | @testing-library/user-event | 14.6.13 (dev) | Interactions | approved |
@@ -2182,7 +2182,6 @@ Each was a **candidate, needs decision**. Rows whose lean starts with **Approved
 | pino-pretty in apps/worker (dev) | Readable worker logs | **Approved** | pino and prom-client are approved for the worker; this is only a placement note for the worker's package.json |
 | @testing-library/react + user-event + jsdom (or happy-dom) | Console component tests | **Approved** (with jest-dom; jsdom chosen) | No built-in way to render React in Vitest |
 | @playwright/test | Browser e2e for the console demo flow | Maybe | UI isn't graded; API-level e2e covers behaviour. Worth it if the demo flow keeps breaking |
-| Router (TanStack Router or React Router) | Console routing | No | Five routes; a hash router is ~40 lines |
 | msw | API fakes in component tests | No | Injecting a fake `fetch` into the client does the job |
 | openapi-typescript | Generated console types | No, if `packages/contract` (5.4) is chosen | Only needed for option B |
 | @fastify/static | api serves the console build | **Approved** for compose option 1 (5.9) | Otherwise a separate static image |
