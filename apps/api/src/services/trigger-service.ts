@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { definitionSecretNames, SecretsUnavailableError, type SecretCipher } from '@relay/engine';
 import type {
+  AuditRepository,
   JobRepository,
   RunRepository,
   SecretRepository,
@@ -10,12 +11,14 @@ import type {
   UnitOfWork,
   WorkflowRepository,
 } from '@relay/db';
+import type { AuditSource } from '../lib/audit-source.js';
 import { requestDigest } from '../lib/canonical-json.js';
 import { RATE_LIMITED, type RateVerdict } from '../lib/rate-limiter.js';
 import { secretEquals } from '../lib/secret-compare.js';
 import { verifySignature, type SignedRequest } from '../lib/standard-webhooks.js';
 import type { Logger } from '../observability/logger.js';
 import { startRunTrace, type RunTrace } from '../observability/tracing.js';
+import { recordAudit } from './audit.js';
 import { fail, ok, type Result, type ServiceFailure } from './result.js';
 
 export interface QueuedRun {
@@ -33,10 +36,13 @@ export interface TriggerService {
     workflowId: string,
     input: Readonly<Record<string, unknown>>,
     log: Logger,
+    /**
+     * Who started it (REQ-215). A signed-in person is also recorded on the run, for
+     * no-self-approval (REQ-214).
+     */
+    source: AuditSource,
     /** Opt-in Idempotency-Key (REQ-229); the controller passes it only with the flag on. */
     idempotencyKey?: string,
-    /** The signed-in person starting it, recorded for no-self-approval (REQ-214). */
-    startedByUserId?: string,
   ): Promise<Result<QueuedRun>>;
   /** `POST /hooks/{id}`: the secret is the only credential (REQ-005, SAD 9a). */
   webhook(
@@ -93,6 +99,7 @@ export interface TriggerRepositories {
   readonly triggerKeys?: Pick<TriggerKeyRepository, 'claim'>;
   /** Needed only with the secrets store on (REQ-223), to pin the versions a run uses. */
   readonly secrets?: Pick<SecretRepository, 'currentVersions' | 'readKey' | 'activeVersions'>;
+  readonly audit: Pick<AuditRepository, 'append'>;
 }
 
 /** Ends the span once the attempt settles, committed or not. */
@@ -229,7 +236,8 @@ export function createTriggerService(deps: {
     input: Readonly<Record<string, unknown>>,
     check: (wf: TriggerTarget | null) => ServiceFailure | null,
     log: Logger,
-    startedByUserId: string | null,
+    /** A manual trigger's caller; a webhook has none, and isn't an audited action. */
+    source: AuditSource | null,
     idempotencyKey?: string,
     signed?: SignedRequest,
   ): Promise<Result<QueuedRun>> =>
@@ -289,7 +297,7 @@ export function createTriggerService(deps: {
           traceId: trace.traceId,
           traceParent: trace.traceParent,
           ...(pins.value === null ? {} : { secretPins: pins.value }),
-          triggeredByUserId: startedByUserId,
+          triggeredByUserId: source?.actorType === 'user' ? source.actorId : null,
         });
         if (created.kind === 'not_published') {
           return fail('workflow_not_published', `Workflow ${workflowId} is not published`);
@@ -298,6 +306,16 @@ export function createTriggerService(deps: {
           return fail('workflow_changed', `Workflow ${workflowId} changed while triggering`);
         }
         await repos.jobs.enqueue(id);
+        // A replay above started nothing, so only a new run is audited.
+        if (source !== null) {
+          await recordAudit(repos.audit, source, {
+            area: 'runs',
+            action: 'triggered',
+            targetType: 'run',
+            targetId: id,
+            summary: { workflow_id: workflowId, trigger_type: triggerType },
+          });
+        }
         log.info(
           {
             workflow_id: workflowId,
@@ -322,16 +340,8 @@ export function createTriggerService(deps: {
   };
 
   return {
-    manual: (workflowId, input, log, idempotencyKey, startedByUserId) =>
-      trigger(
-        workflowId,
-        'manual',
-        input,
-        () => null,
-        log,
-        startedByUserId ?? null,
-        idempotencyKey,
-      ),
+    manual: (workflowId, input, log, source, idempotencyKey) =>
+      trigger(workflowId, 'manual', input, () => null, log, source, idempotencyKey),
     webhook: async (workflowId, secret, body, log, signed) => {
       // The limit is asked outside the trigger's transaction, so a request waiting for the
       // limiter's connection never holds one the run insert needs. A short read checks

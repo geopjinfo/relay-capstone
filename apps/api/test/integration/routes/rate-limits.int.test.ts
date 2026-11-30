@@ -3,6 +3,7 @@ import { ErrorBody } from '@relay/contract';
 import {
   createApiKeyRepository,
   createUnitOfWork,
+  createAuditRepository,
   createUserRepository,
   DEFAULT_ORG_ID,
   DEFAULT_SCOPE,
@@ -53,7 +54,10 @@ const PASSWORD = 'correct horse battery staple';
 /** Creates a viewer with local login and signs in; returns the session cookie. */
 async function viewerCookie(h: ApiHarness): Promise<string> {
   const admin = createUserAdminService({
-    uow: createUnitOfWork(h.db, (ex) => ({ users: createUserRepository(ex) })),
+    uow: createUnitOfWork(h.db, (ex) => ({
+      users: createUserRepository(ex),
+      audit: createAuditRepository(ex),
+    })),
     hasher: createArgon2Hasher(),
   });
   const created = await admin.create({

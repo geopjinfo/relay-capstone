@@ -248,6 +248,55 @@ export interface TriggerIdempotencyKeysTable {
   created_at: ColumnType<Date, Date | string | undefined, Date | string>;
 }
 
+export type AuditActorTypeColumn = 'user' | 'api_key' | 'demo_token' | 'system';
+export type AuditChannelColumn = 'console' | 'api' | 'cli' | 'scheduler' | 'system';
+export type AuditAreaColumn =
+  | 'auth'
+  | 'members'
+  | 'api_keys'
+  | 'workflows'
+  | 'secrets'
+  | 'webhooks'
+  | 'schedules'
+  | 'runs'
+  | 'approvals'
+  | 'data'
+  | 'platform';
+export type AuditOutcomeColumn = 'success' | 'failure' | 'denied';
+
+/** Append-only (REQ-215): nothing updates or deletes a row; retention drops partitions. */
+export interface AuditEventsTable {
+  id: Generated<string>;
+  occurred_at: Defaulted<Date>;
+  /** xid8, read as text: the sealer compares it, never does arithmetic on it. */
+  tx_id: Generated<string>;
+  workspace_id: string;
+  actor_type: AuditActorTypeColumn;
+  actor_id: string | null;
+  channel: AuditChannelColumn;
+  area: AuditAreaColumn;
+  action: string;
+  target_type: string | null;
+  target_id: string | null;
+  outcome: AuditOutcomeColumn;
+  summary: ColumnType<unknown, string | undefined, never>;
+  request_id: string | null;
+  trace_id: string | null;
+}
+
+export interface AuditSealsTable {
+  workspace_id: string;
+  seq: ColumnType<string, number | string, never>;
+  tx_from: string;
+  tx_to: string;
+  event_count: number;
+  first_id: ColumnType<string, number | string, never>;
+  last_id: ColumnType<string, number | string, never>;
+  prev_hash: Buffer | null;
+  hash: Buffer;
+  sealed_at: Defaulted<Date>;
+}
+
 /** A published definition, frozen: the database refuses any UPDATE (REQ-220). */
 export interface WorkflowVersionsTable {
   workspace_id: string;
@@ -305,6 +354,8 @@ export interface Database {
   secrets: SecretsTable;
   workflow_grants: WorkflowGrantsTable;
   trigger_idempotency_keys: TriggerIdempotencyKeysTable;
+  audit_events: AuditEventsTable;
+  audit_seals: AuditSealsTable;
   workflow_versions: WorkflowVersionsTable;
   login_throttle: LoginThrottleTable;
   worker_presence: WorkerPresenceTable;

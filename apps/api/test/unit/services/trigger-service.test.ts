@@ -1,3 +1,4 @@
+import { fakeAudit, TEST_SOURCE } from '../../support/audit-fakes.js';
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
 import type { CreateRunOutcome, NewRun, RunState, TriggerTarget } from '@relay/db';
@@ -27,6 +28,7 @@ const workflow: TriggerTarget = {
 function fakeUow(outcomes: CreateRunOutcome['kind'][]) {
   const committed: string[] = [];
   const created: NewRun[] = [];
+  const audit = fakeAudit();
   let reads = 0;
   const repos: TriggerRepositories = {
     workflows: {
@@ -51,12 +53,14 @@ function fakeUow(outcomes: CreateRunOutcome['kind'][]) {
         return Promise.resolve();
       },
     },
+    audit,
   };
   return {
     uow: { transaction: <T>(fn: (r: TriggerRepositories) => Promise<T>) => fn(repos) },
     repos,
     committed,
     created,
+    audited: audit.events,
     reads: () => reads,
   };
 }
@@ -99,7 +103,12 @@ const ids = {
 describe('trigger service', () => {
   it('D-094: a definition that changed under the trigger is read again once', async () => {
     const f = fakeUow(['changed', 'created']);
-    const res = await createTriggerService({ uow: f.uow, ...ids }).manual('wf_a', {}, log);
+    const res = await createTriggerService({ uow: f.uow, ...ids }).manual(
+      'wf_a',
+      {},
+      log,
+      TEST_SOURCE,
+    );
     expect(res.ok).toBe(true);
     expect(f.reads()).toBe(2);
     expect(f.committed).toHaveLength(1);
@@ -107,7 +116,12 @@ describe('trigger service', () => {
 
   it('D-094: two changes in a row give up with 409 workflow_changed', async () => {
     const f = fakeUow(['changed', 'changed', 'created']);
-    const res = await createTriggerService({ uow: f.uow, ...ids }).manual('wf_a', {}, log);
+    const res = await createTriggerService({ uow: f.uow, ...ids }).manual(
+      'wf_a',
+      {},
+      log,
+      TEST_SOURCE,
+    );
     expect(res.ok ? null : res.error.code).toBe('workflow_changed');
     expect(f.reads()).toBe(2);
     expect(f.committed).toHaveLength(0);
@@ -115,7 +129,12 @@ describe('trigger service', () => {
 
   it('REQ-002: unpublished between read and insert is 409 workflow_not_published, no retry', async () => {
     const f = fakeUow(['not_published']);
-    const res = await createTriggerService({ uow: f.uow, ...ids }).manual('wf_a', {}, log);
+    const res = await createTriggerService({ uow: f.uow, ...ids }).manual(
+      'wf_a',
+      {},
+      log,
+      TEST_SOURCE,
+    );
     expect(res.ok ? null : res.error.code).toBe('workflow_not_published');
     expect(f.reads()).toBe(1);
   });
@@ -123,8 +142,8 @@ describe('trigger service', () => {
   it('REQ-004: the run is created from the definition as read, with a fresh run and trace id', async () => {
     const f = fakeUow([]);
     const svc = createTriggerService({ uow: f.uow, ...ids });
-    await svc.manual('wf_a', { a: 1 }, log);
-    await svc.manual('wf_a', { a: 2 }, log);
+    await svc.manual('wf_a', { a: 1 }, log, TEST_SOURCE);
+    await svc.manual('wf_a', { a: 2 }, log, TEST_SOURCE);
     expect(f.created.map((r) => r.snapshot)).toEqual([workflow.definition, workflow.definition]);
     expect(new Set(f.created.map((r) => r.runId)).size).toBe(2);
   });
@@ -132,7 +151,7 @@ describe('trigger service', () => {
   it('REQ-061: each run stores its run.trigger trace and the span ends with the attempt', async () => {
     const f = fakeUow(['changed', 'created']);
     const before = ended;
-    await createTriggerService({ uow: f.uow, ...ids }).manual('wf_a', {}, log);
+    await createTriggerService({ uow: f.uow, ...ids }).manual('wf_a', {}, log, TEST_SOURCE);
     expect(f.created.map((r) => [r.traceId, r.traceParent])).toEqual([
       ['t'.repeat(32), `00-${'t'.repeat(32)}-${'s'.repeat(16)}-01`],
       ['t'.repeat(32), `00-${'t'.repeat(32)}-${'s'.repeat(16)}-01`],
@@ -143,7 +162,12 @@ describe('trigger service', () => {
 
   it('REQ-061: with tracing off the default still gives a 32-hex trace id and no traceparent', async () => {
     const f = fakeUow([]);
-    await createTriggerService({ uow: f.uow, runId: ids.runId }).manual('wf_a', {}, log);
+    await createTriggerService({ uow: f.uow, runId: ids.runId }).manual(
+      'wf_a',
+      {},
+      log,
+      TEST_SOURCE,
+    );
     expect(f.created[0]?.traceId).toMatch(/^[0-9a-f]{32}$/);
     expect(f.created[0]?.traceParent).toBeNull();
   });
@@ -164,18 +188,52 @@ describe('trigger service', () => {
     };
     const uow = { transaction: <T>(fn: (r: TriggerRepositories) => Promise<T>) => fn(repos) };
     const svc = createTriggerService({ uow, ...ids });
-    const first = await svc.manual('wf_a', { a: 1 }, log, 'k1');
+    const first = await svc.manual('wf_a', { a: 1 }, log, TEST_SOURCE, 'k1');
     expect(first.ok).toBe(true);
     // Each attempt claims with the run id it will insert; the rolled-back one leaves nothing.
     expect(claims).toEqual(f.created.map((r) => r.runId));
     if (!first.ok) return;
     existing = { runId: first.value.runId, requestSha256: requestDigest({ a: 1 }) };
     const before = f.created.length;
-    const replay = await svc.manual('wf_a', { a: 1 }, log, 'k1');
+    const replay = await svc.manual('wf_a', { a: 1 }, log, TEST_SOURCE, 'k1');
     expect(replay).toEqual({ ok: true, value: { runId: first.value.runId, replayed: true } });
     expect(f.created).toHaveLength(before);
-    const reused = await svc.manual('wf_a', { a: 2 }, log, 'k1');
+    const reused = await svc.manual('wf_a', { a: 2 }, log, TEST_SOURCE, 'k1');
     expect(reused.ok ? null : reused.error.code).toBe('idempotency_key_reused');
+  });
+
+  it('REQ-215: a new run is audited once, after its job, and a signed-in starter is recorded on it', async () => {
+    const f = fakeUow(['changed', 'created']);
+    const person = {
+      ...TEST_SOURCE,
+      actorType: 'user',
+      actorId: 'usr_1',
+      channel: 'console',
+    } as const;
+    const res = await createTriggerService({ uow: f.uow, ...ids }).manual('wf_a', {}, log, person);
+    if (!res.ok) throw new Error('trigger failed');
+    expect(f.created.map((r) => r.triggeredByUserId)).toEqual(['usr_1', 'usr_1']);
+    expect(f.audited).toEqual([
+      {
+        ...person,
+        area: 'runs',
+        action: 'triggered',
+        targetType: 'run',
+        targetId: res.value.runId,
+        outcome: 'success',
+        summary: { workflow_id: 'wf_a', trigger_type: 'manual' },
+      },
+    ]);
+  });
+
+  it('REQ-215: a key or the demo token starts a run with no starter recorded; a webhook is not audited', async () => {
+    const f = fakeUow([]);
+    const svc = createTriggerService({ uow: f.uow, ...ids });
+    await svc.manual('wf_a', {}, log, { ...TEST_SOURCE, actorType: 'api_key', actorId: 'key_1' });
+    expect(f.created[0]?.triggeredByUserId).toBeNull();
+    expect(f.audited.map((e) => e.actorId)).toEqual(['key_1']);
+    await svc.webhook('wf_a', undefined, {}, log);
+    expect(f.audited).toHaveLength(1);
   });
 });
 
@@ -196,6 +254,7 @@ describe('webhook rate limit (REQ-260)', () => {
         },
       },
       jobs: { enqueue: () => Promise.resolve() },
+      audit: fakeAudit(),
     };
     return {
       uow: {

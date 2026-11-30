@@ -62,6 +62,9 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
   relay_api: {
     api_keys: ['INSERT', 'SELECT', 'UPDATE'],
     approvals: ['SELECT', 'UPDATE'],
+    // Append-only (REQ-215): INSERT is a column grant (checked below); nothing changes a row.
+    audit_events: ['SELECT'],
+    audit_seals: ['SELECT'],
     jobs: ['INSERT', 'SELECT', 'UPDATE'],
     // Login attempts per account (REQ-216); the sweep deletes rows whose window is long over.
     login_throttle: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
@@ -95,6 +98,9 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
   },
   relay_worker: {
     approvals: ['INSERT', 'SELECT'],
+    // The sealer reads every workspace's events and appends seals (REQ-215).
+    audit_events: ['SELECT'],
+    audit_seals: ['INSERT', 'SELECT'],
     jobs: ['SELECT', 'UPDATE'],
     runs: ['SELECT', 'UPDATE'],
     // Read only, to resolve a pinned secret version at step time (REQ-223).
@@ -141,6 +147,26 @@ describe('database roles', () => {
       { table_name: 'sessions', column_name: 'last_seen_at', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'totp_last_step', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'updated_at', privilege_type: 'UPDATE' },
+    ]);
+    // The api names every audit column but id, occurred_at and tx_id, which keep their defaults.
+    const audit = await db.pool.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.role_column_grants
+       WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'INSERT'
+         AND table_name = 'audit_events' ORDER BY 1`,
+    );
+    expect(audit.rows.map((r) => r.column_name)).toEqual([
+      'action',
+      'actor_id',
+      'actor_type',
+      'area',
+      'channel',
+      'outcome',
+      'request_id',
+      'summary',
+      'target_id',
+      'target_type',
+      'trace_id',
+      'workspace_id',
     ]);
     const roles = await db.pool.query<{ rolname: string; rolcanlogin: boolean; rolsuper: boolean }>(
       `SELECT rolname, rolcanlogin, rolsuper FROM pg_roles WHERE rolname = ANY($1) ORDER BY 1`,

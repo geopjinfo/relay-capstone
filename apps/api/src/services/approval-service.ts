@@ -1,6 +1,7 @@
 import type {
   ApprovalPageQuery,
   ApprovalRepository,
+  AuditRepository,
   PageKey,
   ApprovalStatus,
   Decider,
@@ -13,7 +14,9 @@ import type {
   UnitOfWork,
 } from '@relay/db';
 import { higherRole, type Actor } from '../lib/permissions.js';
+import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
+import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 import { decodePageCursor, encodePageCursor } from '../lib/page-cursor.js';
 import type { ApiMetrics } from '../observability/metrics.js';
@@ -55,6 +58,7 @@ export interface ApprovalService {
     decision: Decision,
     request: DecisionInput,
     log: Logger,
+    source: AuditSource,
   ): Promise<Result<DecidedApproval>>;
 }
 
@@ -95,6 +99,7 @@ export interface ApprovalRepositories {
   readonly jobs: Pick<JobRepository, 'lockForUpdate' | 'markReady' | 'endUnleased'>;
   readonly steps: Pick<StepRepository, 'cancelUnleasedWaits'>;
   readonly runs: Pick<RunRepository, 'load' | 'cancelUnleased'>;
+  readonly audit: Pick<AuditRepository, 'append'>;
 }
 
 /**
@@ -161,7 +166,7 @@ export function createApprovalService(deps: {
       });
     },
 
-    decide: async (id, decision, request, log) => {
+    decide: async (id, decision, request, log, source) => {
       const result = await uow.transaction(async (repos) => {
         // A plain read first, so the job row can be locked before approvals (D-067, SAD 9d).
         const runId = await repos.approvals.findRunId(id);
@@ -218,6 +223,21 @@ export function createApprovalService(deps: {
         }
         const run = await repos.runs.load(runId);
         if (run === null) throw new ApprovalInvariantError(`run ${runId} vanished`);
+        // Last, after the jobs, approvals, runs locks (D-067). The comment is the decider's own
+        // words, already bounded by the contract; it is what a reviewer reads in the log.
+        await recordAudit(repos.audit, source, {
+          area: 'approvals',
+          action: decision,
+          targetType: 'approval',
+          targetId: id,
+          summary: {
+            run_id: runId,
+            workflow_id: run.workflowId,
+            node_id: decided.approval.nodeId,
+            ...(request.comment === undefined ? {} : { comment: request.comment }),
+            after: { run_status: run.status },
+          },
+        });
         log.info(
           {
             approval_id: id,

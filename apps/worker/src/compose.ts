@@ -14,8 +14,11 @@ import {
   createRepositories,
   createSecretReader,
   createUnitOfWork,
+  ensureAuditPartitions,
+  sealAuditEvents,
   createWorkerPresenceRepository,
 } from '@relay/db';
+import { startAuditSealer } from './runner/audit-sealer.js';
 import {
   aiExecutor,
   approvalExecutor,
@@ -176,13 +179,18 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     runHandler: steps.runHandler,
     metrics,
   });
+  const sealer = startAuditSealer(config.runner.auditSealMs, {
+    seal: () => sealAuditEvents(db),
+    ensurePartitions: () => ensureAuditPartitions(db),
+    log: logger.child({ component: 'audit-sealer' }),
+  });
   return {
     logger,
     metrics,
     shutdown: {
       stop: async () => {
         try {
-          await worker.stop();
+          await Promise.all([worker.stop(), sealer.stop()]);
         } finally {
           await presence?.stop();
         }

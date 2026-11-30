@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pino } from 'pino';
 import { SessionView } from '@relay/contract';
 import {
+  createAuditRepository,
   createUnitOfWork,
   createUserRepository,
   DEFAULT_ORG_ID,
@@ -57,7 +58,10 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
     seq += 1;
     const email = `sso${String(seq)}@example.com`;
     const admin = createUserAdminService({
-      uow: createUnitOfWork(h.db, (ex) => ({ users: createUserRepository(ex) })),
+      uow: createUnitOfWork(h.db, (ex) => ({
+        users: createUserRepository(ex),
+        audit: createAuditRepository(ex),
+      })),
       hasher: createArgon2Hasher(),
     });
     const res = await admin.createSsoOnly({
@@ -270,7 +274,10 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
     // A local user (password and TOTP) is never linked by email, so the provider can't skip
     // their second factor; once an operator links them by hand, the link signs them in.
     const local = await createUserAdminService({
-      uow: createUnitOfWork(h.db, (ex) => ({ users: createUserRepository(ex) })),
+      uow: createUnitOfWork(h.db, (ex) => ({
+        users: createUserRepository(ex),
+        audit: createAuditRepository(ex),
+      })),
       hasher: createArgon2Hasher(),
     }).create({
       email: 'local-only@example.com',
