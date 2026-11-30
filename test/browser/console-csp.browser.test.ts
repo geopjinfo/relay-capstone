@@ -136,6 +136,32 @@ describe('console under its CSP in a real browser', () => {
     TIMEOUT_MS,
   );
 
+  it(
+    'REQ-241: at 375 px no page scrolls sideways; wide tables scroll inside the page region',
+    async () => {
+      if (browser === undefined) throw new Error('browser not started');
+      const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
+      await page.goto(`${base()}/console/`);
+      await page.getByLabel('API token').fill(STACK_TOKEN);
+      await page.getByRole('button', { name: 'Continue' }).click();
+      const routes: [string, string][] = [
+        ['#/workflows', 'wf_expense_approval'],
+        ['#/workflows/wf_expense_approval', 'finance_gate'],
+        ['#/runs', runId],
+        [`#/runs/${runId}`, 'finance_gate'],
+        ['#/approvals', runId],
+      ];
+      for (const [hash, text] of routes) {
+        await page.goto(`${base()}/console/${hash}`);
+        await page.getByText(text, { exact: false }).first().waitFor({ timeout: 15_000 });
+        const width = await page.evaluate(() => document.documentElement.scrollWidth);
+        expect(width, hash).toBeLessThanOrEqual(375);
+      }
+      await page.close();
+    },
+    TIMEOUT_MS,
+  );
+
   it('REQ-203b: an inline script is reported, so the check above can fail', async () => {
     const { page } = await openPage();
     await page.goto(`${base()}/console/`);

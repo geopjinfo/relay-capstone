@@ -71,7 +71,7 @@ export function SignInPage(props: {
   });
 
   return (
-    <main>
+    <main className="mx-auto max-w-[40rem] px-4 py-8">
       <h1>Sign in to Relay</h1>
       {notice !== null && <p role="alert">{notice}</p>}
       {props.methods.oidc && (

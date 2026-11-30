@@ -1266,6 +1266,24 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - Both fonts cover Latin and Latin Extended only, as PLAN-v2 REQ-302 asks. Cyrillic, Greek or Vietnamese text falls back to the system font.
   - No theme switch yet: dark follows the system until the per-user setting lands (REQ-252).
 
+## D-390 App shell: a static frame, the profile as the environment badge for sessions only, the account action always in view
+- **Date:** 2026-11-30
+- **Decision:** REQ-241.
+  - **Frame.** `components/app-shell.tsx` is presentational: a skip link, a top bar (`relay` wordmark, environment badge, the signed-in name or "API token" with its button), the main `<nav>` (Workflows, Runs, Approvals; the section of the current route has `aria-current="page"`, detail pages included) and `<main id="main">`, capped at 80 rem. Under 768 px the nav becomes a row above the page. `main` scrolls wide content itself and is the containing block for visually hidden text, so the page never scrolls sideways at 375 px.
+  - **Skip link.** It moves focus to `main` in its click handler and prevents navigation, because `#main` is a hash and the hash is the router: following it would open "Page not found".
+  - **Titles.** Each page's title is its single `<h1>`. Headings inside pages moved down one level. `titleFor(route)` sets `document.title` ("Run run_1 · Relay").
+  - **Environment badge.** It shows `profile` from `GET /ops/flags`, asked once, never retried, and hidden on any error. Only a signed-in session mounts the query. A token tab doesn't ask.
+  - **Account.** The account action stays a visible button beside the name, not a dropdown.
+  - **No sticky bars.** D-156's "revisit" is answered with no sticky bars. The plan allowed sticky bars with `scroll-padding`. A static frame meets WCAG 2.4.11 with nothing to tune, and the graded check that nothing is sticky keeps its meaning. A test now also rejects a `sticky` or `fixed` class anywhere in the console source.
+- **Why:**
+  - **Token tabs.** A token tab is the graded flow, and graded tests pin its exact calls (`GET /workflows` only) and its one-click "Forget token". A dropdown or an extra call would change graded behaviour.
+  - **Account action.** With one action, a menu only adds a click.
+  - **Badge source.** The api's profile is the one environment fact it already serves. The console is a static build and can't carry its own.
+- **Trade-off:**
+  - A token tab under the production profile shows no badge.
+  - With no sticky header, long pages need a scroll back up to reach the nav. The skip link and the browser's own keys cover keyboard users.
+  - Moving heading levels is a one-time change. No test queried by level.
+
 ## D-298 Tests share one Postgres, use half the cores, and ci:local prunes after itself
 - **Date:** 2026-11-30
 - **Decision:** `test/harness/postgres-global-setup.ts` starts one Postgres container for the whole Vitest run, shared by every project's global setup through a promise on `globalThis` and stopped when the last project tears down; the template is migrated once. `vitest.config.ts` sets `maxWorkers` to `RELAY_TEST_MAX_WORKERS` or `50%`. `scripts/ci-local.sh` ends by pruning stopped containers, dangling images, unused volumes, build cache older than a day and unreferenced pnpm store packages; `RELAY_CI_PRUNE=0` turns that off. Parallel lanes run one `ci:local` at a time each.

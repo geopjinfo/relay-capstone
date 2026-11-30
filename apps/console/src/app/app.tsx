@@ -1,10 +1,13 @@
 import { QueryClientProvider, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState, useSyncExternalStore, type JSX } from 'react';
+import { AppShell, EnvironmentBadge } from '../components/app-shell.js';
+import { Button } from '../components/button.js';
 import { PageErrorBoundary } from '../components/error-boundary.js';
 import { ApiProvider, useApi, type ApiServices } from '../api/api-context.js';
 import { probeSession } from '../api/session-probe.js';
 import { createSessionStore, type SessionStore } from '../api/session-store.js';
 import { useToken } from '../hooks/use-token.js';
+import { useProfile } from '../hooks/use-profile.js';
 import { ApprovalsPage } from '../routes/approvals-page.js';
 import { RunDetailPage } from '../routes/run-detail-page.js';
 import { RunsPage } from '../routes/runs-page.js';
@@ -12,6 +15,7 @@ import { SignInPage } from '../routes/sign-in-page.js';
 import { TokenPage } from '../routes/token-page.js';
 import { WorkflowDetailPage } from '../routes/workflow-detail-page.js';
 import { WorkflowsPage } from '../routes/workflows-page.js';
+import { sectionOf, titleFor } from './page-title.js';
 import { hrefFor, useRoute, type Route } from './router.js';
 
 function Page(props: { route: Route }): JSX.Element {
@@ -32,7 +36,7 @@ function Page(props: { route: Route }): JSX.Element {
     case 'not_found':
       return (
         <section>
-          <h2>Page not found</h2>
+          <h1>Page not found</h1>
           <p>
             Nothing lives at <code>{route.hash}</code>.{' '}
             <a href={hrefFor({ name: 'workflows' })}>Go to workflows</a>.
@@ -40,6 +44,12 @@ function Page(props: { route: Route }): JSX.Element {
         </section>
       );
   }
+}
+
+/** The badge for a signed-in session; mounted only then, so token tabs never ask (REQ-241). */
+function SessionEnvironment(): JSX.Element | null {
+  const profile = useProfile();
+  return profile === null ? null : <EnvironmentBadge profile={profile} />;
 }
 
 function useSession(sessions: SessionStore) {
@@ -83,6 +93,10 @@ function Shell(props: { sessions: SessionStore }): JSX.Element {
 
   // Signed in already, so a #/sign-in address (an OIDC callback's) moves on to the default page.
   const inConsole = token !== null || session.status === 'signed_in';
+
+  useEffect(() => {
+    document.title = inConsole ? titleFor(route) : 'Sign in · Relay';
+  }, [inConsole, route]);
   useEffect(() => {
     if (inConsole && route.name === 'sign_in') {
       window.location.hash = hrefFor({ name: 'workflows' });
@@ -121,64 +135,82 @@ function Shell(props: { sessions: SessionStore }): JSX.Element {
     }
   }
 
-  const signOut =
+  const user =
     token !== null ? (
-      <button
-        type="button"
-        onClick={() => {
-          setExpired(false);
-          setPrevious(null);
-          tokens.clear();
-        }}
-      >
-        Forget token
-      </button>
+      <>
+        <span className="text-sm text-fg-muted">API token</span>
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setExpired(false);
+            setPrevious(null);
+            tokens.clear();
+          }}
+        >
+          Forget token
+        </Button>
+      </>
     ) : session.status === 'signed_in' ? (
-      <button
-        type="button"
-        disabled={signingOut}
-        onClick={() => {
-          const methods = session.methods;
-          setSigningOut(true);
-          setSignOutFailed(false);
-          // Polls stop first, so a late 401 can't read as the session having ended.
-          void queryClient.cancelQueries();
-          // The cookie is HttpOnly, so only the api can end it: signed out only once it has,
-          // or the next person at this browser would be let back in on a reload.
-          client
-            .request('/auth/logout', { method: 'POST', cookieOnly: true })
-            .then(() => {
-              sessions.set({ status: 'signed_out', methods, ended: false });
-            })
-            .catch(() => {
-              setSignOutFailed(true);
-            })
-            .finally(() => {
-              setSigningOut(false);
-            });
-        }}
-      >
-        Sign out {session.session.user.display_name ?? session.session.user.email}
-      </button>
+      <>
+        <span className="text-sm text-fg-muted">
+          {session.session.user.display_name ?? session.session.user.email}
+        </span>
+        <Button
+          variant="secondary"
+          disabled={signingOut}
+          onClick={() => {
+            const methods = session.methods;
+            setSigningOut(true);
+            setSignOutFailed(false);
+            // Polls stop first, so a late 401 can't read as the session having ended.
+            void queryClient.cancelQueries();
+            // The cookie is HttpOnly, so only the api can end it: signed out only once it has,
+            // or the next person at this browser would be let back in on a reload.
+            client
+              .request('/auth/logout', { method: 'POST', cookieOnly: true })
+              .then(() => {
+                sessions.set({ status: 'signed_out', methods, ended: false });
+              })
+              .catch(() => {
+                setSignOutFailed(true);
+              })
+              .finally(() => {
+                setSigningOut(false);
+              });
+          }}
+        >
+          Sign out{' '}
+          <span className="visually-hidden">
+            {session.session.user.display_name ?? session.session.user.email}
+          </span>
+        </Button>
+      </>
     ) : null;
 
+  const section = sectionOf(route);
+  const nav = [
+    { label: 'Workflows', href: hrefFor({ name: 'workflows' }), current: section === 'workflows' },
+    {
+      label: 'Runs',
+      href: hrefFor({ name: 'runs', workflowId: null }),
+      current: section === 'runs',
+    },
+    { label: 'Approvals', href: hrefFor({ name: 'approvals' }), current: section === 'approvals' },
+  ];
+
   return (
-    <>
-      <header>
-        <nav aria-label="Main">
-          <a href={hrefFor({ name: 'workflows' })}>Workflows</a>{' '}
-          <a href={hrefFor({ name: 'runs', workflowId: null })}>Runs</a>{' '}
-          <a href={hrefFor({ name: 'approvals' })}>Approvals</a> {signOut}
-        </nav>
-      </header>
-      <main>
-        {signOutFailed && <p role="alert">Couldn&apos;t sign out. Try again.</p>}
-        {/* Keyed by route, so moving to another page clears a caught error. */}
-        <PageErrorBoundary key={JSON.stringify(route)}>
-          <Page route={route} />
-        </PageErrorBoundary>
-      </main>
-    </>
+    <AppShell
+      nav={nav}
+      // Only a signed-in session asks for the badge: token tabs keep exactly v1's calls.
+      environment={token === null && session.status === 'signed_in' ? <SessionEnvironment /> : null}
+      user={user}
+    >
+      {signOutFailed && <p role="alert">Couldn&apos;t sign out. Try again.</p>}
+      {/* Keyed by route, so moving to another page clears a caught error. */}
+      <PageErrorBoundary key={JSON.stringify(route)}>
+        <Page route={route} />
+      </PageErrorBoundary>
+    </AppShell>
   );
 }
 
