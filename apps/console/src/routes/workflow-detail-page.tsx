@@ -22,7 +22,7 @@ function Detail(props: { workflow: Workflow }): JSX.Element {
   const { definition } = workflow;
   return (
     <>
-      <h2 id="workflow-title">{workflow.name}</h2>
+      <h1 id="workflow-title">{workflow.name}</h1>
       {workflow.description !== null && <p>{workflow.description}</p>}
       <dl>
         <dt>Id</dt>
@@ -53,7 +53,7 @@ function Detail(props: { workflow: Workflow }): JSX.Element {
       <p>
         <a href={hrefFor({ name: 'runs', workflowId: workflow.id })}>Runs of this workflow</a>
       </p>
-      <h3>Nodes</h3>
+      <h2>Nodes</h2>
       <table>
         <thead>
           <tr>
@@ -72,7 +72,7 @@ function Detail(props: { workflow: Workflow }): JSX.Element {
           ))}
         </tbody>
       </table>
-      <h3>Definition</h3>
+      <h2>Definition</h2>
       <JsonView value={definition} label="Workflow definition" />
     </>
   );
@@ -96,7 +96,7 @@ export function WorkflowDetailPage(props: { workflowId: string }): JSX.Element {
   const workflow = useWorkflow(props.workflowId);
   return (
     <section aria-labelledby="workflow-title">
-      {workflow.data === undefined && <h2 id="workflow-title">Workflow {props.workflowId}</h2>}
+      {workflow.data === undefined && <h1 id="workflow-title">Workflow {props.workflowId}</h1>}
       {workflow.isPending && <Loading />}
       {workflow.isError && <ErrorBanner error={workflow.error} />}
       {workflow.data !== undefined && <Detail workflow={masked(workflow.data)} />}

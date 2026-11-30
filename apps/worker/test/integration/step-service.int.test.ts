@@ -84,8 +84,9 @@ function messageOf(req: OutboundRequest): unknown {
   return typeof body === 'object' && body !== null && 'message' in body ? body.message : undefined;
 }
 
-function service(retries = 2, overrides: ExecutorRegistry = {}) {
+function service(retries = 2, overrides: ExecutorRegistry = {}, enforceLimits = false) {
   return createStepService({
+    enforceLimits,
     uow,
     catalog,
     stepCeiling: 1_000,
@@ -928,6 +929,62 @@ describe('step attempts and tokens', () => {
     const total = (step?.tokens_prompt ?? 0) + (step?.tokens_completion ?? 0);
     expect(total).toBeGreaterThan(0);
     expect(u.run).toMatchObject({ status: 'succeeded', ai_tokens_used: total });
+  });
+
+  const capped = (cap: number): WorkflowDefinition => {
+    const def = definition([
+      { ...triage, next: 'again' },
+      { ...triage, id: 'again' },
+    ]);
+    return { ...def, limits: { ...def.limits, max_ai_tokens: cap } };
+  };
+
+  it('REQ-234: with limits enforced, the AI step after the budget is spent fails ai_token_cap and ends the run', async () => {
+    const provider = new FakeAiProvider({ mode: 'canned' });
+    const runId = await trigger(capped(1), { message: 'where is my order?' });
+    await service(2, { ai: ai(provider) }, true).runHandler(await claim(runId), ctx());
+    const state = await readState(runId);
+    expect(provider.calls).toHaveLength(1);
+    expect(state.steps.map((s) => [s.node_id, s.status, s.error?.code ?? null])).toEqual([
+      ['classify', 'succeeded', null],
+      ['again', 'failed', 'ai_token_cap'],
+    ]);
+    expect(state.run).toMatchObject({
+      status: 'failed',
+      error: { code: 'ai_token_cap', node_id: 'again' },
+    });
+    expect(state.job.state).toBe('done');
+  });
+
+  it('REQ-234: the budget counts tokens earlier claims spent, and 0 never calls the model', async () => {
+    const provider = new FakeAiProvider({ mode: 'canned' });
+    const spentBefore = await trigger(capped(500), { message: 'hi' });
+    await db.pool.query('UPDATE runs SET ai_tokens_used = 500 WHERE id = $1', [spentBefore]);
+    await service(2, { ai: ai(provider) }, true).runHandler(await claim(spentBefore), ctx());
+    const zero = await trigger(capped(0), { message: 'hi' });
+    await service(2, { ai: ai(provider) }, true).runHandler(await claim(zero), ctx());
+    expect(provider.calls).toHaveLength(0);
+    for (const runId of [spentBefore, zero]) {
+      expect((await readState(runId)).run).toMatchObject({
+        status: 'failed',
+        error: { code: 'ai_token_cap', node_id: 'classify' },
+      });
+    }
+  });
+
+  it('REQ-234: a spent budget stops only AI steps; a notify after it still runs', async () => {
+    const def = definition([{ ...say('tell', 'hello'), id: 'tell' }]);
+    const runId = await trigger({ ...def, limits: { ...def.limits, max_ai_tokens: 0 } });
+    await service(2, {}, true).runHandler(await claim(runId), ctx());
+    expect((await readState(runId)).run?.status).toBe('succeeded');
+  });
+
+  it('REQ-234: with the flag off (its default, and forced off under graded), max_ai_tokens is not enforced', async () => {
+    const provider = new FakeAiProvider({ mode: 'canned' });
+    const runId = await trigger(capped(0), { message: 'hi' });
+    await service(2, { ai: ai(provider) }).runHandler(await claim(runId), ctx());
+    expect(provider.calls).toHaveLength(2);
+    expect((await readState(runId)).run?.status).toBe('succeeded');
   });
 
   it('REQ-014: an ai step that fails after its repair still counts the tokens of both calls', async () => {

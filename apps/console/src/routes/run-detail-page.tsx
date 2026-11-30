@@ -43,7 +43,7 @@ function RunHeader(props: { run: Run }): JSX.Element {
         <dt>Duration</dt>
         <dd>{formatDuration(run.duration_ms)}</dd>
       </dl>
-      <h3>Trigger input</h3>
+      <h2>Trigger input</h2>
       <JsonView value={run.input} label="Trigger input" />
       {run.error !== null && (
         <div role="note" aria-label="Run error">
@@ -62,7 +62,7 @@ export function RunDetailPage(props: { runId: string }): JSX.Element {
   const step = run.data?.steps.find((s) => s.step_seq === selected);
   return (
     <section aria-labelledby="run-title">
-      <h2 id="run-title">Run {props.runId}</h2>
+      <h1 id="run-title">Run {props.runId}</h1>
       {/* Announces polled status changes without moving focus (REQ-041). */}
       <p aria-live="polite" className="visually-hidden">
         {run.data !== undefined ? `Run status: ${run.data.status}` : ''}

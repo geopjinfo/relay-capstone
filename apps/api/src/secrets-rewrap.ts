@@ -1,5 +1,11 @@
 import { createLocalSecretCipher } from '@relay/clients';
-import { createDb, createPool, createUnitOfWork, createWorkspaceKeyRepository } from '@relay/db';
+import {
+  createAuditRepository,
+  createDb,
+  createPool,
+  createUnitOfWork,
+  createWorkspaceKeyRepository,
+} from '@relay/db';
 import { secretsToolKeksFromProcess, userToolDatabaseUrlFromProcess } from './config.js';
 import { rewrapWorkspaceKeys } from './services/secret-rewrap-service.js';
 
@@ -34,7 +40,10 @@ async function run(): Promise<number> {
       return 2;
     }
     const report = await rewrapWorkspaceKeys({
-      uow: createUnitOfWork(db, (ex) => ({ workspaceKeys: createWorkspaceKeyRepository(ex) })),
+      uow: createUnitOfWork(db, (ex) => ({
+        workspaceKeys: createWorkspaceKeyRepository(ex),
+        auditIn: (workspaceId: string) => createAuditRepository(ex, { workspaceId }),
+      })),
       cipher: createLocalSecretCipher(keks.keks.current, keks.keks.previous),
     });
     process.stdout.write(`Rewrapped ${String(report.rewrapped)} workspace key(s).\n`);

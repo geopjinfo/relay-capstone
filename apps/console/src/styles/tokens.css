@@ -1,0 +1,166 @@
+/*
+ * Design tokens, brand direction C "Instrument" (REQ-240). Every value here is a role token
+ * from the brand's C tables; components use these names, never a raw hex.
+ *
+ * The light theme is the default. The dark theme follows the operating system unless the
+ * page sets data-theme="light"; data-theme="dark" forces it. The two dark blocks hold the
+ * same values, and test/unit/styles.test.ts checks that they do and that every pair from the
+ * brand's contrast tables passes in both themes.
+ */
+:root {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --subtle: #f3f4f6;
+  --hover: #e5e6e9;
+  --border: #e5e6e9;
+  --border-strong: #6d6f72;
+  --fg: #16171a;
+  --fg-muted: #525457;
+  --fg-subtle: #6d6f72;
+  --primary: #16171a;
+  --primary-hover: #252729;
+  --on-primary: #ffffff;
+  --accent: #7a4ecf;
+  --link: #7a4ecf;
+  --secondary: #7a4ecf;
+  --focus: #7a4ecf;
+  --on-solid: #ffffff;
+  --success-solid: #05844b;
+  --success-text: #036a3b;
+  --success-subtle: #e3fbea;
+  --warning-solid: #7e4a03;
+  --warning-text: #603702;
+  --warning-subtle: #fff1e4;
+  --danger-solid: #c52b30;
+  --danger-text: #a50c1c;
+  --danger-subtle: #fef0ee;
+  --info-solid: #017a9b;
+  --info-text: #05617c;
+  --info-subtle: #e6f7fe;
+  --status-queued-fg: #3d434b;
+  --status-queued-bg: #f2f3f6;
+  --status-queued-dot: #858d99;
+  --status-running-fg: #004a5f;
+  --status-running-bg: #e6f7fe;
+  --status-running-dot: #017a9b;
+  --status-waiting-approval-fg: #583d01;
+  --status-waiting-approval-bg: #fff2dd;
+  --status-waiting-approval-dot: #906606;
+  --status-succeeded-fg: #00502b;
+  --status-succeeded-bg: #e3fbea;
+  --status-succeeded-dot: #05844b;
+  --status-failed-fg: #800312;
+  --status-failed-bg: #fef0ee;
+  --status-failed-dot: #c52b30;
+  --status-cancelled-fg: #414245;
+  --status-cancelled-bg: #f3f3f4;
+  --status-cancelled-dot: #8a8c90;
+
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #0a0b0e;
+    --surface: #16171a;
+    --subtle: #252729;
+    --hover: #252729;
+    --border: #252729;
+    --border-strong: #6d6f72;
+    --fg: #f9fafc;
+    --fg-muted: #d2d4d7;
+    --fg-subtle: #a0a2a5;
+    --primary: #f9fafc;
+    --primary-hover: #e5e6e9;
+    --on-primary: #0a0b0e;
+    --accent: #b9a1fe;
+    --link: #d7ccfe;
+    --secondary: #b9a1fe;
+    --focus: #d7ccfe;
+    --on-solid: #0a0b0e;
+    --success-solid: #69ca8f;
+    --success-text: #a4e6bb;
+    --success-subtle: #001f0d;
+    --warning-solid: #ed9f4b;
+    --warning-text: #ffc894;
+    --warning-subtle: #261301;
+    --danger-solid: #fe8e86;
+    --danger-text: #fec4be;
+    --danger-subtle: #360003;
+    --info-solid: #58c1e7;
+    --info-text: #9ce0fb;
+    --info-subtle: #011c25;
+    --status-queued-fg: #d0d4dc;
+    --status-queued-bg: #16181d;
+    --status-queued-dot: #acb3be;
+    --status-running-fg: #9ce0fb;
+    --status-running-bg: #011c25;
+    --status-running-dot: #58c1e7;
+    --status-waiting-approval-fg: #f4ce90;
+    --status-waiting-approval-bg: #231600;
+    --status-waiting-approval-dot: #dda949;
+    --status-succeeded-fg: #a4e6bb;
+    --status-succeeded-bg: #001f0d;
+    --status-succeeded-dot: #69ca8f;
+    --status-failed-fg: #fec4be;
+    --status-failed-bg: #360003;
+    --status-failed-dot: #fe8e86;
+    --status-cancelled-fg: #d3d4d7;
+    --status-cancelled-bg: #18181a;
+    --status-cancelled-dot: #b1b3b6;
+
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --bg: #0a0b0e;
+  --surface: #16171a;
+  --subtle: #252729;
+  --hover: #252729;
+  --border: #252729;
+  --border-strong: #6d6f72;
+  --fg: #f9fafc;
+  --fg-muted: #d2d4d7;
+  --fg-subtle: #a0a2a5;
+  --primary: #f9fafc;
+  --primary-hover: #e5e6e9;
+  --on-primary: #0a0b0e;
+  --accent: #b9a1fe;
+  --link: #d7ccfe;
+  --secondary: #b9a1fe;
+  --focus: #d7ccfe;
+  --on-solid: #0a0b0e;
+  --success-solid: #69ca8f;
+  --success-text: #a4e6bb;
+  --success-subtle: #001f0d;
+  --warning-solid: #ed9f4b;
+  --warning-text: #ffc894;
+  --warning-subtle: #261301;
+  --danger-solid: #fe8e86;
+  --danger-text: #fec4be;
+  --danger-subtle: #360003;
+  --info-solid: #58c1e7;
+  --info-text: #9ce0fb;
+  --info-subtle: #011c25;
+  --status-queued-fg: #d0d4dc;
+  --status-queued-bg: #16181d;
+  --status-queued-dot: #acb3be;
+  --status-running-fg: #9ce0fb;
+  --status-running-bg: #011c25;
+  --status-running-dot: #58c1e7;
+  --status-waiting-approval-fg: #f4ce90;
+  --status-waiting-approval-bg: #231600;
+  --status-waiting-approval-dot: #dda949;
+  --status-succeeded-fg: #a4e6bb;
+  --status-succeeded-bg: #001f0d;
+  --status-succeeded-dot: #69ca8f;
+  --status-failed-fg: #fec4be;
+  --status-failed-bg: #360003;
+  --status-failed-dot: #fe8e86;
+  --status-cancelled-fg: #d3d4d7;
+  --status-cancelled-bg: #18181a;
+  --status-cancelled-dot: #b1b3b6;
+
+  color-scheme: dark;
+}

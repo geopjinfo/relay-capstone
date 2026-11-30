@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { WorkflowRecord } from '@relay/db';
 import { assertNever, UpstreamError } from '@relay/engine';
 import type { CompileResult, DraftIdentity } from '@relay/nl-compiler';
+import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import { fail, ok, type Result } from './result.js';
 import type { WorkflowService } from './workflow-service.js';
@@ -23,7 +24,8 @@ export type CompileOutcome =
     };
 
 export interface CompileService {
-  compile(description: string, log: Logger): Promise<Result<CompileOutcome>>;
+  /** A compiled draft is created as `source`, so it is audited like POST /workflows. */
+  compile(description: string, log: Logger, source: AuditSource): Promise<Result<CompileOutcome>>;
 }
 
 /**
@@ -47,7 +49,7 @@ export function createCompileService(deps: {
 }): CompileService {
   const identity = deps.identity ?? newDraftIdentity;
   return {
-    async compile(description, log) {
+    async compile(description, log, source) {
       let result: CompileResult;
       try {
         result = await deps.compile(description, identity());
@@ -72,7 +74,7 @@ export function createCompileService(deps: {
           );
         case 'workflow': {
           // The same path as POST /workflows, so a compiled draft is an ordinary draft (REQ-106).
-          const created = await deps.workflows.create(result.definition, log);
+          const created = await deps.workflows.create(result.definition, log, source);
           if (!created.ok) return created;
           return ok({
             kind: 'draft',

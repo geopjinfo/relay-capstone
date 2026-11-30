@@ -16,6 +16,7 @@ import {
 } from '@relay/contract';
 import {
   createApiKeyRepository,
+  createAuditRepository,
   createUnitOfWork,
   createWorkspaceKeyRepository,
   DEFAULT_SCOPE,
@@ -55,6 +56,33 @@ async function row(h: ApiHarness, name: string, version: number) {
   const r = res.rows[0];
   if (r === undefined) throw new Error(`no row for ${name} v${String(version)}`);
   return r;
+}
+
+/** Audit rows after `after` (REQ-215), oldest first. */
+async function auditAfter(h: ApiHarness, after: string) {
+  const res = await h.tdb.pool.query<{
+    actor_type: string;
+    actor_id: string | null;
+    channel: string;
+    area: string;
+    action: string;
+    target_type: string | null;
+    target_id: string | null;
+    summary: Record<string, unknown>;
+    workspace_id: string;
+  }>(
+    `SELECT actor_type, actor_id, channel, area, action, target_type, target_id, summary, workspace_id
+       FROM audit_events WHERE id > $1::bigint ORDER BY id`,
+    [after],
+  );
+  return res.rows;
+}
+
+async function lastAuditId(h: ApiHarness): Promise<string> {
+  const res = await h.tdb.pool.query<{ id: string }>(
+    'SELECT coalesce(max(id), 0)::text AS id FROM audit_events',
+  );
+  return res.rows[0]?.id ?? '0';
 }
 
 describe('/secrets (production profile, RELAY_SECRETS on)', () => {
@@ -165,6 +193,40 @@ describe('/secrets (production profile, RELAY_SECRETS on)', () => {
     expect(none.current_version).toBeNull();
   });
 
+  it('REQ-215: a put and a revoke each write one audit row naming the secret and version, never the value', async () => {
+    const value = 'sk_live_audit-must-not-hold-this';
+    const start = await lastAuditId(h);
+    expect((await put(h, 'AUDITED', value)).statusCode).toBe(201);
+    expect((await put(h, 'AUDITED', 'second')).statusCode).toBe(201);
+    const revoke = (version: number) =>
+      h.app.inject({
+        method: 'POST',
+        url: `/secrets/AUDITED/versions/${String(version)}/revoke`,
+        headers: JSON_AUTH,
+      });
+    expect((await revoke(2)).statusCode).toBe(200);
+    // A repeat revoke changes nothing and an unknown version is refused: neither writes a row.
+    expect((await revoke(2)).statusCode).toBe(200);
+    expect((await revoke(9)).statusCode).toBe(404);
+    // Reads are not audited.
+    await h.app.inject({ method: 'GET', url: '/secrets/AUDITED', headers: AUTH });
+
+    const rows = await auditAfter(h, start);
+    expect(
+      rows.map((r) => [r.actor_type, r.channel, r.area, r.action, r.target_type, r.target_id]),
+    ).toEqual([
+      ['demo_token', 'api', 'secrets', 'version_added', 'secret', 'AUDITED'],
+      ['demo_token', 'api', 'secrets', 'version_added', 'secret', 'AUDITED'],
+      ['demo_token', 'api', 'secrets', 'version_revoked', 'secret', 'AUDITED'],
+    ]);
+    expect(rows.map((r) => r.summary)).toEqual([
+      { version: 1 },
+      { version: 2 },
+      { version: 2, before: { status: 'active' }, after: { status: 'revoked' } },
+    ]);
+    expect(JSON.stringify(rows)).not.toContain(value);
+  });
+
   it.each([
     ['an unknown name', 'GET', '/secrets/NOPE', 404, 'not_found'],
     ['an unknown version', 'POST', '/secrets/STRIPE_KEY/versions/99/revoke', 404, 'not_found'],
@@ -260,6 +322,7 @@ describe('/secrets KEK handling', () => {
   it('REQ-223: after a rotation the old key still opens, and the next put rewraps the workspace key under the new KEK', async () => {
     const before = await startApi({ env: { ...ENV, RELAY_SECRETS_KEK: KEK.toString('base64') } });
     try {
+      const start = await lastAuditId(before);
       expect((await put(before, 'API_TOKEN', 'first')).statusCode).toBe(201);
       // The same database under a rotated api: new KEK current, the old one kept as previous.
       const after = await startApi({
@@ -274,6 +337,24 @@ describe('/secrets KEK handling', () => {
         expect((await put(after, 'API_TOKEN', 'second')).statusCode).toBe(201);
         const stored = await row(before, 'API_TOKEN', 1);
         const rotated = createLocalKeyWrapper(NEW_KEK);
+        // REQ-215: the put that made the workspace key, and the one that moved it, say so.
+        expect((await auditAfter(before, start)).map((r) => r.summary)).toEqual([
+          {
+            version: 1,
+            workspace_key: {
+              change: 'created',
+              after: { kek_id: createLocalKeyWrapper(KEK).currentKekId },
+            },
+          },
+          {
+            version: 2,
+            workspace_key: {
+              change: 'rewrapped',
+              before: { kek_id: createLocalKeyWrapper(KEK).currentKekId },
+              after: { kek_id: rotated.currentKekId },
+            },
+          },
+        ]);
         expect(stored.kek_id).toBe(rotated.currentKekId);
         const dek = await rotated.unwrap(
           stored.wrapped_key,
@@ -322,13 +403,35 @@ describe('secrets rewrap tool', () => {
       expect((await put(h, 'TOOL_TOKEN', 'kept')).statusCode).toBe(201);
       const uow = createUnitOfWork(h.db, (ex) => ({
         workspaceKeys: createWorkspaceKeyRepository(ex),
+        auditIn: (workspaceId: string) => createAuditRepository(ex, { workspaceId }),
       }));
+      const KEK_ID = createLocalSecretCipher(KEK).currentKekId;
       const rotated = createLocalSecretCipher(NEW_KEK, [KEK]);
+      const before = await lastAuditId(h);
       expect(await rewrapWorkspaceKeys({ uow, cipher: rotated, batch: 1 })).toEqual({
         rewrapped: 1,
         failed: [],
         remaining: 0,
       });
+      // REQ-215: each key moved is one row, in its own workspace, by the operator's tool.
+      const moved = await auditAfter(h, before);
+      expect(moved).toEqual([
+        {
+          actor_type: 'system',
+          actor_id: null,
+          channel: 'cli',
+          area: 'secrets',
+          action: 'key_rewrapped',
+          target_type: 'workspace',
+          target_id: 'ws_default',
+          workspace_id: 'ws_default',
+          summary: {
+            before: { kek_id: KEK_ID },
+            after: { kek_id: rotated.currentKekId },
+          },
+        },
+      ]);
+      const afterFirst = await lastAuditId(h);
       expect(await rewrapWorkspaceKeys({ uow, cipher: rotated })).toEqual({
         rewrapped: 0,
         failed: [],
@@ -351,6 +454,8 @@ describe('secrets rewrap tool', () => {
         failed: ['ws_default'],
         remaining: 1,
       });
+      // A run that moved nothing, or couldn't open a key, writes no row.
+      expect(await auditAfter(h, afterFirst)).toEqual([]);
     } finally {
       await h.close();
     }

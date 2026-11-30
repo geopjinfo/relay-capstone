@@ -2,9 +2,14 @@ import { flagOn, type FlagName, type ResolvedFlag } from '@relay/contract';
 import type { LackingWorker, WorkerPresenceRepository } from '@relay/db';
 import { ENGINE_FEATURES, PRESENCE_FRESH_SECONDS, type EngineFeature } from '@relay/engine';
 
-/** The api flag that makes new runs need each engine feature (REQ-223b, D-313). */
+/**
+ * The api flag each engine feature guards (REQ-223b, D-313): with it on, every live worker must
+ * declare the feature. `secret_refs` is also what new runs need; `enforced_limits` only guards
+ * the rollout (REQ-234).
+ */
 export const FEATURE_FLAGS: Readonly<Record<EngineFeature, FlagName>> = {
   secret_refs: 'RELAY_SECRETS',
+  enforced_limits: 'RELAY_ENFORCE_LIMITS',
 };
 
 export interface FeatureRefusal {

@@ -1,4 +1,5 @@
 import type { ErrorBody, TriggerResponse } from '@relay/contract';
+import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import type { SignedRequest } from '../lib/standard-webhooks.js';
 import type { QueuedRun, TriggerService } from '../services/trigger-service.js';
@@ -13,8 +14,8 @@ export interface TriggerController {
     workflowId: string,
     input: Readonly<Record<string, unknown>>,
     log: Logger,
+    source: AuditSource,
     idempotencyKey?: string,
-    startedByUserId?: string,
   ): Res;
   webhook(
     workflowId: string,
@@ -43,10 +44,10 @@ export function createTriggerController(
   opts: { readonly idempotencyKeys?: boolean } = {},
 ): TriggerController {
   return {
-    manual: async (workflowId, input, log, idempotencyKey, startedByUserId) => {
+    manual: async (workflowId, input, log, source, idempotencyKey) => {
       // Off (the graded profile), the header is ignored, as in v1.
       if (opts.idempotencyKeys !== true || idempotencyKey === undefined) {
-        return toResponse(await service.manual(workflowId, input, log, undefined, startedByUserId));
+        return toResponse(await service.manual(workflowId, input, log, source));
       }
       if (!KEY_SHAPE.test(idempotencyKey)) {
         return toErrorResult({
@@ -61,9 +62,7 @@ export function createTriggerController(
           ],
         });
       }
-      return toResponse(
-        await service.manual(workflowId, input, log, idempotencyKey, startedByUserId),
-      );
+      return toResponse(await service.manual(workflowId, input, log, source, idempotencyKey));
     },
     webhook: async (workflowId, secret, body, log, signed) =>
       toResponse(await service.webhook(workflowId, secret, body, log, signed)),

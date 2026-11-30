@@ -1,3 +1,4 @@
+import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type UserConfig } from 'vite';
 
@@ -8,7 +9,8 @@ const API_ORIGIN = 'http://localhost:8080';
 export const consoleConfig: UserConfig = {
   // The api serves the build under /console/ (SAD 5.9, REQ-048); dev uses the same base.
   base: '/console/',
-  plugins: [react()],
+  // Tailwind runs at build time only and emits a static stylesheet (REQ-240, ADR-0002).
+  plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
     strictPort: true,

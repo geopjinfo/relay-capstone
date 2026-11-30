@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ErrorBody } from '@relay/contract';
 import {
   createApiKeyRepository,
+  createAuditRepository,
   createUnitOfWork,
   createUserRepository,
   DEFAULT_ORG_ID,
@@ -44,7 +45,10 @@ describe('security baseline (production)', () => {
     expect((await docs({ authorization: `Bearer ${minted.key}` })).statusCode).toBe(200);
 
     const admin = createUserAdminService({
-      uow: createUnitOfWork(h.db, (ex) => ({ users: createUserRepository(ex) })),
+      uow: createUnitOfWork(h.db, (ex) => ({
+        users: createUserRepository(ex),
+        audit: createAuditRepository(ex),
+      })),
       hasher: createArgon2Hasher(),
     });
     const created = await admin.create({
