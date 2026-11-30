@@ -70,13 +70,13 @@ export const WORKER_ENV_SCHEMA = z
         return port >= 1 && port <= 65_535;
       }, 'port must be 1 to 65535')
       .optional(),
-    // REQ-268: extra host:port pairs the SSRF guard lets through, comma-separated. The mock world
-    // and the loopback forwarder are always on the list; anything else is an operator's choice.
     // The secrets store's KEK (REQ-223, D-310), the same value the api has; read only with
     // RELAY_SECRETS on, to open the versions a step references.
     RELAY_SECRETS_KEK: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_FILE: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_PREVIOUS: z.string().optional(),
+    // REQ-268: extra host:port pairs the SSRF guard lets through, comma-separated. The mock world
+    // and the loopback forwarder are always on the list; anything else is an operator's choice.
     RELAY_SSRF_ALLOWLIST: z
       .string()
       .default('')

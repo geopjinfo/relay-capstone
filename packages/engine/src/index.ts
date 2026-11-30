@@ -47,6 +47,7 @@ export {
 export {
   definitionSecretNames,
   isSecretRef,
+  literalOrigin,
   materializeSecrets,
   nodeSecretRefs,
   SECRET_NAME_PATTERN,

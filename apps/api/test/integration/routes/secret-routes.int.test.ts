@@ -389,9 +389,9 @@ describe('secret references in workflows', () => {
       });
       expect((await send(h, 'POST', '/workflows', good)).statusCode).toBe(201);
       expect((await send(h, 'POST', '/workflows/wf_ref_ok/publish')).statusCode).toBe(200);
-      // A reference holds no value, so the read keeps it where a literal token reads [Redacted].
+      // A credential header reads [Redacted] whatever it holds, reference or not.
       const read = await send(h, 'GET', '/workflows/wf_ref_ok');
-      expect(read.body).toContain('"Authorization":{"$secret":"CHARGE_TOKEN"}');
+      expect(read.body).not.toContain('CHARGE_TOKEN');
 
       // Nothing stored under the name yet: the run could only fail, so the trigger refuses.
       const missing = await send(h, 'POST', '/workflows/wf_ref_ok/trigger', { input: {} });
@@ -415,6 +415,18 @@ describe('secret references in workflows', () => {
       );
       // The newest active version: 2 is revoked, so 1.
       expect(pins.rows[0]?.secret_pins).toEqual({ CHARGE_TOKEN: 1 });
+
+      // A templated host could send the secret anywhere: refused.
+      const anywhere = def('wf_ref_host', '{{trigger.body.callback}}', {
+        Authorization: { $secret: 'CHARGE_TOKEN' },
+      });
+      expect((await send(h, 'POST', '/workflows', anywhere)).statusCode).toBe(201);
+      const host = await send(h, 'POST', '/workflows/wf_ref_host/publish');
+      expect(host.statusCode).toBe(422);
+      expect(errorOf(host.body)).toMatchObject({
+        code: 'invalid_secret_ref',
+        details: [{ path: 'nodes.0.params.url' }],
+      });
 
       // A malformed reference is refused at publish, naming where it is.
       const bad = def('wf_ref_bad', 'https://api.example.test/', {

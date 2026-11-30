@@ -12,6 +12,7 @@ import {
   DomainError,
   equalJitterMs,
   isNodeType,
+  nodeSecretRefs,
   planNextStep,
   resumeApproval,
   resumeDelay,
@@ -546,6 +547,23 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       if (!materialized.ok)
         return { result: materialized.result, elapsedMs: Math.max(0, now() - started) };
       toRun = { ...planned, input: materialized.input };
+    } else if (
+      Object.keys(p.run.secretPins).length > 0 &&
+      nodeSecretRefs(planned.node).length > 0
+    ) {
+      // The api pinned secrets but this worker can't open them (RELAY_SECRETS off here, a
+      // rolling deploy or a config slip): retry rather than send the references as literals.
+      return {
+        result: {
+          kind: 'failed',
+          class: 'transient',
+          error: {
+            code: 'secret_unavailable',
+            message: 'this worker runs with RELAY_SECRETS off and cannot open the pinned secrets',
+          },
+        },
+        elapsedMs: Math.max(0, now() - started),
+      };
     }
     // Anything other than a StepResult (a thrown non-upstream error) is a runner bug (D-059).
     const result = await executor.execute(toRun, { attempt, signal: ctx.signal });

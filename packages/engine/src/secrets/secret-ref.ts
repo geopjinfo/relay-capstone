@@ -87,6 +87,22 @@ export function definitionSecretNames(def: WorkflowDefinition): readonly string[
   return [...names].sort();
 }
 
+// Scheme and authority with no template in them, ending where the path, query or fragment starts.
+const LITERAL_ORIGIN = /^(https?:\/\/[^/?#{}@\s]+)(?=[/?#]|$)/i;
+
+/**
+ * The origin of a URL param as published, when no template can change it: the scheme and host
+ * are literal and something other than a template follows the host. Null otherwise. A step that
+ * sends a secret must keep this origin (REQ-223, D-311), or a caller who controls a templated
+ * host, or a value pasted straight after it (`{{x}}` = `@evil.test`), would choose where it goes.
+ */
+export function literalOrigin(url: unknown): string | null {
+  if (typeof url !== 'string') return null;
+  const m = LITERAL_ORIGIN.exec(url);
+  if (m?.[1] === undefined) return null;
+  return URL.parse(m[1])?.origin ?? null;
+}
+
 function setAt(target: unknown, path: readonly string[], replacement: unknown): unknown {
   const [head, ...rest] = path;
   if (head === undefined) return replacement;
