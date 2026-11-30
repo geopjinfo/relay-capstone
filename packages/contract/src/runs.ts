@@ -96,7 +96,8 @@ export const Step = z.strictObject({
 });
 
 /** How a run started; not the definition's trigger types, which include `schedule`. */
-export const RUN_TRIGGER_TYPES = ['manual', 'webhook'] as const;
+// 'schedule' is v2 (REQ-233): only the production scheduler starts such a run.
+export const RUN_TRIGGER_TYPES = ['manual', 'webhook', 'schedule'] as const;
 
 /** `GET /runs/{runId}`. `definition` is the snapshot, its secret redacted (REQ-004, REQ-045). */
 export const Run = z.strictObject({

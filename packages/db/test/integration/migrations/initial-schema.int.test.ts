@@ -52,6 +52,7 @@ describe('initial migration', () => {
       '0017_run_secret_pins',
       '0018_login_throttle',
       '0019_engine_features',
+      '0021_schedules',
     ]);
   });
 
@@ -82,6 +83,37 @@ describe('initial migration', () => {
         wf,
       ]),
     ).rejects.toMatchObject({ code: '23502', column: 'definition_snapshot' });
+  });
+
+  it('REQ-233: a schedule run carries its occurrence, no other run does, and an occurrence runs once', async () => {
+    const wf = await insertWorkflow(db.pool);
+    const runId = await insertQueuedRun(db.pool, { workflowId: wf });
+    await rejects(
+      `UPDATE runs SET trigger_type = 'cron' WHERE id = $1`,
+      [runId],
+      'runs_trigger_type_check',
+    );
+    await rejects(
+      `UPDATE runs SET trigger_type = 'schedule' WHERE id = $1`,
+      [runId],
+      'runs_scheduled_for_check',
+    );
+    await rejects(
+      `UPDATE runs SET scheduled_for = now() WHERE id = $1`,
+      [runId],
+      'runs_scheduled_for_check',
+    );
+    const occurrence = '2026-03-08T07:00:00Z';
+    await db.pool.query(
+      `UPDATE runs SET trigger_type = 'schedule', scheduled_for = $2 WHERE id = $1`,
+      [runId, occurrence],
+    );
+    await rejects(
+      `INSERT INTO runs (id, workflow_id, definition_snapshot, trigger_type, scheduled_for)
+       SELECT $1, id, definition, 'schedule', $3 FROM workflows WHERE id = $2`,
+      [newRunId(), wf, occurrence],
+      'runs_schedule_occurrence_key',
+    );
   });
 
   it('D-060: a run status outside the contract set is rejected, and only terminal runs are finished', async () => {

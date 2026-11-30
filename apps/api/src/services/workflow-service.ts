@@ -8,6 +8,7 @@ import type {
   WorkflowVersionSummary,
 } from '@relay/db';
 import {
+  nextFireAfter,
   validateDefinition,
   type Catalog,
   type PublishWarning,
@@ -17,6 +18,7 @@ import { canonicalJson } from '../lib/canonical-json.js';
 import { restoreRedacted } from '../lib/redact.js';
 import type { Logger } from '../observability/logger.js';
 import { fail, ok, type Result } from './result.js';
+import { scheduleSpec } from './schedule-spec.js';
 import { decodePageCursor, encodePageCursor } from '../lib/page-cursor.js';
 
 /** What controllers see of a stored workflow; they never import the db package. */
@@ -120,9 +122,35 @@ export function createWorkflowService(deps: {
   readonly webhookDedupe?: boolean;
   /** RELAY_LIVE_EDIT (REQ-220); off keeps D-024. */
   readonly liveEdit?: boolean;
+  /** RELAY_SCHEDULES: publish checks schedule settings and keeps the schedule row in step (REQ-233). */
+  readonly schedules?: boolean;
 }): WorkflowService {
   const { uow, catalog } = deps;
-  const options = { secrets: deps.secrets === true, webhookDedupe: deps.webhookDedupe === true };
+  const options = {
+    secrets: deps.secrets === true,
+    webhookDedupe: deps.webhookDedupe === true,
+    schedules: deps.schedules === true,
+  };
+
+  /**
+   * Publish keeps the schedule row in step with what now serves (REQ-233, D-325): a schedule
+   * trigger upserts it, with the next occurrence after the database's now; any other trigger
+   * removes it. A pause survives a republish.
+   */
+  const syncSchedule = async (
+    repos: Repositories,
+    id: string,
+    definition: WorkflowDefinition,
+  ): Promise<void> => {
+    const t = definition.trigger;
+    if (t.type !== 'schedule' || t.cron === undefined) {
+      await repos.schedules.remove(id);
+      return;
+    }
+    const spec = scheduleSpec({ ...t, cron: t.cron });
+    const now = await repos.schedules.now();
+    await repos.schedules.upsert(id, spec, nextFireAfter(spec.cron, spec.timezone, now));
+  };
 
   /**
    * The one publish path (REQ-220): validates the stored draft and freezes it as the next
@@ -147,6 +175,7 @@ export function createWorkflowService(deps: {
     if (res.kind === 'changed') {
       return fail('workflow_changed', `Workflow ${id} changed while publishing; publish again`);
     }
+    if (options.schedules) await syncSchedule(repos, id, wf.definition);
     log.info(
       {
         workflow_id: id,

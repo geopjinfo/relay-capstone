@@ -78,6 +78,9 @@ import { createTriggerService } from './services/trigger-service.js';
 import { createWorkflowService } from './services/workflow-service.js';
 import { createVersionController } from './controllers/version-controller.js';
 import { versionRoutes } from './routes/version-routes.js';
+import { createScheduleController } from './controllers/schedule-controller.js';
+import { scheduleRoutes } from './routes/schedule-routes.js';
+import { createScheduleService, type ScheduleService } from './services/schedule-service.js';
 
 // exactOptionalPropertyTypes: pass the key only when there's a value.
 function metricsDep(metrics: Pick<ApiMetrics, 'runCancelled'> | undefined): {
@@ -95,7 +98,7 @@ export interface Wiring {
   readonly logger: Logger;
   readonly state: DrainState;
   /** Counts the runs reject and cancel end, and auth failures; absent in tests that don't read them. */
-  readonly metrics?: Pick<ApiMetrics, 'runCancelled' | 'securityEvent'>;
+  readonly metrics?: Pick<ApiMetrics, 'runCancelled' | 'securityEvent' | 'scheduleFire'>;
   /** The NL compiler, bound to its model; main.ts passes it only when NL_COMPILER_ENABLED is on. */
   readonly compile?: CompileFn;
   /** What `GET /ops/flags` reports; main.ts passes the config's, tests get the graded defaults. */
@@ -126,7 +129,13 @@ function gradedDefaults(): FlagsResponse {
  * Services, controllers and routes over one data source. main.ts and the in-process test
  * harness (D-018) both build the api through this, so tests run the production wiring.
  */
-export function wireApi(w: Wiring): ApiDeps {
+/** What main.ts gets: the app's dependencies, plus the scheduler it starts after listen. */
+export type WiredApi = ApiDeps & {
+  /** Present with RELAY_SCHEDULES on (REQ-233). */
+  readonly scheduler?: Pick<ScheduleService, 'fireNext'>;
+};
+
+export function wireApi(w: Wiring): WiredApi {
   // One workspace until a request can name its own (D1, D-282, D-291). Every api transaction also
   // sets relay.workspace_id, which the RLS policies hold the api's database role to (REQ-219,
   // D-287); the repositories filter by the same scope.
@@ -155,6 +164,7 @@ export function wireApi(w: Wiring): ApiDeps {
     secrets: secretsOn,
     webhookDedupe: idempotencyKeys,
     liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
+    schedules: flagOn(flags.flags, 'RELAY_SCHEDULES'),
   });
   // Production only, so the graded hook and logs stay exactly v1's (REQ-216).
   const securityEvents =
@@ -172,18 +182,26 @@ export function wireApi(w: Wiring): ApiDeps {
         hooks,
       )
     : uow;
-  const triggers = createTriggerController(
-    createTriggerService({
-      uow: triggerUow,
-      secrets: secretsOn,
-      ...(w.secretCipher === undefined
-        ? {}
-        : { cipher: w.secretCipher, workspaceId: DEFAULT_SCOPE.workspaceId }),
-    }),
-    {
-      idempotencyKeys,
-    },
-  );
+  const triggerService = createTriggerService({
+    uow: triggerUow,
+    secrets: secretsOn,
+    ...(w.secretCipher === undefined
+      ? {}
+      : { cipher: w.secretCipher, workspaceId: DEFAULT_SCOPE.workspaceId }),
+  });
+  const triggers = createTriggerController(triggerService, { idempotencyKeys });
+  // Schedules (REQ-233): production only, behind RELAY_SCHEDULES. Fires go through the same
+  // trigger path, in a transaction that also holds the schedule row.
+  const schedulesOn = flagOn(flags.flags, 'RELAY_SCHEDULES');
+  const schedules = schedulesOn
+    ? createScheduleService({
+        uow: triggerUow,
+        triggers: triggerService,
+        ...(w.metrics === undefined
+          ? {}
+          : { onFire: (outcome: string) => w.metrics?.scheduleFire(outcome) }),
+      })
+    : undefined;
   const ops = createOpsController(readiness, flags);
   const apiKeyEnv = w.apiKeyEnv ?? 'test';
   // Key management exists only with keys on, so the graded route set stays the v1 one.
@@ -334,10 +352,12 @@ export function wireApi(w: Wiring): ApiDeps {
           workflowValidateRoutes(workflowController),
           catalogRoutes(createCatalogController(w.catalogFiles)),
           versionRoutes(createVersionController(workflows)),
+          ...(schedules === undefined ? [] : [scheduleRoutes(createScheduleController(schedules))]),
         ]
       : [];
   return {
     logger: w.logger,
+    ...(schedules === undefined ? {} : { scheduler: schedules }),
     apiKeys,
     sessions,
     access,

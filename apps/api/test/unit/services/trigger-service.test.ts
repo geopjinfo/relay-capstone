@@ -42,6 +42,7 @@ function fakeUow(outcomes: CreateRunOutcome['kind'][]) {
         if (kind === 'created') {
           return Promise.resolve({ kind, run: { ...stub, id: run.runId } });
         }
+        if (kind === 'duplicate') return Promise.resolve({ kind, runId: 'run_taken' });
         return Promise.resolve({ kind });
       },
     },

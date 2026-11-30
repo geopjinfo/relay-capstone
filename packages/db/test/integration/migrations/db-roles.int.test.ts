@@ -69,10 +69,14 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     organizations: ['SELECT'],
     projects: ['SELECT'],
     runs: ['INSERT', 'SELECT', 'UPDATE'],
+    // Publish upserts the schedule, the scheduler claims and advances it, and publishing another
+    // trigger type removes it (REQ-233).
+    schedules: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     // Secrets are written and revoked, never deleted or rewritten (REQ-223): UPDATE only on
     // status and revoked_at, a column grant (checked below).
     secrets: ['INSERT', 'SELECT'],
-    // Logout and revoke delete the row (REQ-211); with login_throttle, the api's only deletes.
+    // Logout and revoke delete the row (REQ-211); with login_throttle and schedules, the api's
+    // only deletes.
     sessions: ['DELETE', 'INSERT', 'SELECT'],
     steps: ['SELECT', 'UPDATE'],
     // A key is claimed, and re-pointed once its replay window has passed; never deleted (REQ-229).
@@ -172,7 +176,7 @@ describe('database roles', () => {
     });
   });
 
-  it("REQ-218: the worker can't read identity or keys, or delete runs; the api deletes nothing but sessions and login throttle rows", async () => {
+  it("REQ-218: the worker can't read identity or keys, or delete runs; the api deletes nothing but sessions, login throttle and schedule rows", async () => {
     for (const table of [
       'api_keys',
       'users',

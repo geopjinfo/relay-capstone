@@ -66,6 +66,16 @@ export {
 } from './repositories/job-repository.js';
 export { createRepositories, type Repositories } from './repositories/repositories.js';
 export {
+  createScheduleRepository,
+  type DueSchedule,
+  type PreviousScheduledRun,
+  type ScheduleCatchUp,
+  type ScheduleOverlap,
+  type ScheduleRepository,
+  type ScheduleRow,
+  type ScheduleSpec,
+} from './repositories/schedule-repository.js';
+export {
   createWorkerPresenceRepository,
   type LackingWorker,
   type WorkerAnnouncement,

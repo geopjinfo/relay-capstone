@@ -26,6 +26,7 @@ import type { DrainState } from './services/readiness-service.js';
 import { createShutdown } from './shutdown.js';
 import { readApiVersion } from './version.js';
 import { describeRefusals, featureRefusals } from './services/feature-guard-service.js';
+import { SCHEDULER_POLL_MS, startScheduler } from './services/schedule-service.js';
 import { wireApi } from './wiring.js';
 
 // Same depth from src/ and dist/, so dev and the built image both find the pack.
@@ -120,27 +121,28 @@ const metrics = createApiMetrics({
   approvalsPending: () => pendingApprovalCount(db),
   log: logger,
 });
+const wired = wireApi({
+  db,
+  catalog,
+  logger,
+  state,
+  metrics,
+  flags: { profile: config.profile, flags: [...config.flags] },
+  apiKeyEnv: apiKeyEnvFor(config.nodeEnv),
+  sessionLifetimes: {
+    idleSeconds: config.auth.sessionIdleSeconds,
+    absoluteSeconds: config.auth.sessionAbsoluteSeconds,
+  },
+  loginThrottle: config.auth.loginThrottle,
+  ...(config.oidc === null ? {} : { oidc: createOidcProvider(config.oidc) }),
+  ...(config.secrets === null
+    ? {}
+    : { secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous) }),
+  catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null),
+  ...compilerFor(config.compilerAi, catalog),
+});
 const app = buildApi(config, {
-  ...wireApi({
-    db,
-    catalog,
-    logger,
-    state,
-    metrics,
-    flags: { profile: config.profile, flags: [...config.flags] },
-    apiKeyEnv: apiKeyEnvFor(config.nodeEnv),
-    sessionLifetimes: {
-      idleSeconds: config.auth.sessionIdleSeconds,
-      absoluteSeconds: config.auth.sessionAbsoluteSeconds,
-    },
-    loginThrottle: config.auth.loginThrottle,
-    ...(config.oidc === null ? {} : { oidc: createOidcProvider(config.oidc) }),
-    ...(config.secrets === null
-      ? {}
-      : { secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous) }),
-    catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null),
-    ...compilerFor(config.compilerAi, catalog),
-  }),
+  ...wired,
   metrics,
   version: readApiVersion(),
   consoleDir: fileURLToPath(CONSOLE_DIST),
@@ -148,6 +150,8 @@ const app = buildApi(config, {
 // Its own listener, before the api's, so a port clash fails the start (SAD 11).
 const metricsServer = await startMetricsServer(metrics.registry, config.metrics, logger);
 
+// Set once the api listens; shutdown stops it if it started.
+const running: { scheduler?: { stop(): Promise<void> } } = {};
 const shutdown = createShutdown({
   state,
   drainMs: config.http.drainMs,
@@ -155,6 +159,8 @@ const shutdown = createShutdown({
   closeServer: () => app.close(),
   // Tracing last, so the drain's spans are flushed.
   closeResources: [
+    // Before the pool goes: a fire in flight commits or rolls back first.
+    () => running.scheduler?.stop() ?? Promise.resolve(),
     () => db.destroy(),
     () => metricsServer.close(),
     // Bounded and never rejects: a collector that is down costs a warning, not exit 1.
@@ -172,3 +178,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
 }
 
 await app.listen({ host: config.http.host, port: config.http.port });
+// Schedules (REQ-233): every replica polls, with no leader; SKIP LOCKED keeps them apart.
+if (wired.scheduler !== undefined) {
+  running.scheduler = startScheduler(wired.scheduler, { pollMs: SCHEDULER_POLL_MS, log: logger });
+}

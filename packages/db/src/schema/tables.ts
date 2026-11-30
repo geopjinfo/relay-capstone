@@ -34,7 +34,7 @@ export interface RunsTable {
   workflow_id: string;
   definition_snapshot: Json;
   status: Defaulted<RunStatusColumn>;
-  trigger_type: 'manual' | 'webhook';
+  trigger_type: 'manual' | 'webhook' | 'schedule';
   input: ColumnType<unknown, string | undefined, string>;
   current_node_id: string | null;
   steps_executed: Defaulted<number>;
@@ -52,6 +52,8 @@ export interface RunsTable {
   secret_pins: ColumnType<unknown, string | undefined, string>;
   /** Engine features the claiming worker must declare (REQ-223b, D-313); `{}` when none. */
   required_features: Defaulted<string[]>;
+  /** The schedule occurrence a `schedule` run fired for (REQ-233); null for other runs. */
+  scheduled_for: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
   /** The person who started a manual run (REQ-214); null for webhooks, tokens and keys. */
   triggered_by_user_id: Defaulted<string | null>;
   /** The version the run started from; null for runs from before versions (REQ-220). */
@@ -267,6 +269,21 @@ export interface LoginThrottleTable {
   updated_at: Defaulted<Date>;
 }
 
+/** One row per scheduled workflow (REQ-233). */
+export interface SchedulesTable {
+  workspace_id: string;
+  workflow_id: string;
+  cron: string;
+  timezone: Defaulted<string>;
+  overlap: Defaulted<string>;
+  catch_up: Defaulted<string>;
+  next_fire_at: ColumnType<Date | null, Date | string | null, Date | string | null>;
+  paused_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  last_fired_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  created_at: ColumnType<Date, Date | string | undefined, Date | string>;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
 /** One row per live worker process and what it declares (REQ-223b, D-313). */
 export interface WorkerPresenceTable {
   owner: string;
@@ -299,4 +316,5 @@ export interface Database {
   workflow_versions: WorkflowVersionsTable;
   login_throttle: LoginThrottleTable;
   worker_presence: WorkerPresenceTable;
+  schedules: SchedulesTable;
 }

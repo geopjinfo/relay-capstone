@@ -13,6 +13,8 @@ export interface ApiMetrics {
   runCancelled(via: 'cancel' | 'reject'): void;
   /** One auth failure (REQ-216); the label set is the closed event list. */
   securityEvent(event: SecurityEvent): void;
+  /** One schedule occurrence handled (REQ-233), by outcome: fired, skipped_overlap, missed, ... */
+  scheduleFire(outcome: string): void;
 }
 
 export interface ApiMetricSources {
@@ -77,6 +79,8 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
   // Registered at the first event, which only production records, so a graded scrape doesn't
   // even carry its HELP and TYPE lines.
   let security: Counter | undefined;
+  // Same rule: only a production api with RELAY_SCHEDULES fires, so graded never registers it.
+  let fires: Counter | undefined;
 
   return {
     registry,
@@ -96,6 +100,15 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
         registers,
       });
       security.inc({ event });
+    },
+    scheduleFire(outcome) {
+      fires ??= new Counter({
+        name: 'relay_schedule_fires_total',
+        help: 'Schedule occurrences handled, by outcome (REQ-233)',
+        labelNames: ['outcome'],
+        registers,
+      });
+      fires.inc({ outcome });
     },
   };
 }

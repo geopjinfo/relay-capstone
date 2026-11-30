@@ -13,7 +13,7 @@ import type { Database, RunsTable, RunStatusColumn } from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
 
 export type RunStatus = RunStatusColumn;
-export type TriggerType = 'manual' | 'webhook';
+export type TriggerType = 'manual' | 'webhook' | 'schedule';
 
 export interface RunError {
   readonly code: string;
@@ -66,12 +66,16 @@ export interface NewRun {
   readonly secretPins?: Readonly<Record<string, number>>;
   /** A signed-in person's manual trigger (REQ-214). */
   readonly triggeredByUserId?: string | null;
+  /** The schedule occurrence a `schedule` run fires for (REQ-233); required for that type only. */
+  readonly scheduledFor?: Date;
 }
 
 export type CreateRunOutcome =
   | { readonly kind: 'created'; readonly run: RunState }
   /** The workflow is missing or a draft. */
   | { readonly kind: 'not_published' }
+  /** A run for this schedule occurrence already exists (REQ-233); nothing was inserted. */
+  | { readonly kind: 'duplicate'; readonly runId: string }
   /** Still published, but another version serves since the caller read it; read again. */
   | { readonly kind: 'changed' };
 
@@ -333,6 +337,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
           'triggered_by_user_id',
           'workflow_version',
           'required_features',
+          'scheduled_for',
         ])
         .expression((eb) =>
           eb
@@ -353,15 +358,33 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
               'published_version as workflow_version',
               // What the claiming worker must declare (REQ-223b, D-313); '{}' for a v1-shaped run.
               sql<string[]>`${requiredFeatures(run)}::text[]`.as('required_features'),
+              sql<Date | null>`${run.scheduledFor ?? null}::timestamptz`.as('scheduled_for'),
             ])
             .where('id', '=', run.workflowId)
             .where(workflowInWorkspace)
             .where('status', '=', 'published')
             .where('published_version', '=', run.workflowVersion),
         )
+        // A second run for one schedule occurrence inserts nothing (REQ-233).
+        .onConflict((oc) =>
+          oc
+            .columns(['workspace_id', 'workflow_id', 'scheduled_for'])
+            .where('scheduled_for', 'is not', null)
+            .doNothing(),
+        )
         .returning(COLUMNS)
         .executeTakeFirst();
       if (row !== undefined) return { kind: 'created', run: toRunState(row) };
+      if (run.scheduledFor !== undefined) {
+        const taken = await db
+          .selectFrom('runs')
+          .select('id')
+          .where('workflow_id', '=', run.workflowId)
+          .where(sql<boolean>`scheduled_for = ${run.scheduledFor}::timestamptz`)
+          .where(runInWorkspace)
+          .executeTakeFirst();
+        if (taken !== undefined) return { kind: 'duplicate', runId: taken.id };
+      }
       const wf = await db
         .selectFrom('workflows')
         .select('status')

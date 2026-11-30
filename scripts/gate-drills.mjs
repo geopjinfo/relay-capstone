@@ -217,6 +217,58 @@ await drill('two workers, 20 runs', async () => {
   }
 });
 
+// REQ-233: schedules exist only when the api reads RELAY_SCHEDULES as on (production profile);
+// graded forces it off, so this drill reports a skip there. When it runs, a minute cron is made
+// three minutes overdue, the api is killed -9 once the catch-up run lands, and after a restart
+// every occurrence is checked to have exactly one run, keyed by scheduled_for.
+const schedulesOn = async () =>
+  (await api('GET', '/ops/flags')).flags.some((f) => f.name === 'RELAY_SCHEDULES' && f.value);
+if (results.some((r) => r.startsWith('FAIL'))) results.push('skip  schedule occurrences');
+else if (!(await schedulesOn().catch(() => false)))
+  results.push('skip  schedule occurrences: RELAY_SCHEDULES is off under this profile');
+else
+  await drill('schedule occurrences, kill -9 of the api', async () => {
+    await resetWorld();
+    const id = `wf_gate_schedule_${Date.now()}`;
+    if (!/^wf_gate_schedule_\d+$/.test(id)) throw new Error(`unexpected workflow id ${id}`);
+    await api('POST', '/workflows', {
+      id,
+      name: 'Gate schedule drill',
+      trigger: { type: 'schedule', cron: '* * * * *', timezone: 'UTC' },
+      entry: 'tick',
+      limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
+      nodes: [
+        {
+          id: 'tick',
+          type: 'notify',
+          params: { channel: 'chat', to: '#gate', message: 'tick' },
+          next: null,
+        },
+      ],
+    });
+    await api('POST', `/workflows/${id}/publish`);
+    sql(`UPDATE schedules SET next_fire_at = date_trunc('minute', now()) - interval '3 minutes'
+          WHERE workflow_id = '${id}'`);
+    const runsOf = () => Number(sql(`SELECT count(*) FROM runs WHERE workflow_id = '${id}'`));
+    await waitFor('the catch-up run', async () => runsOf() >= 1, 30_000);
+    compose('kill', '-s', 'SIGKILL', 'api');
+    compose('start', 'api');
+    // The next minute's occurrence fires from the restarted api.
+    await waitFor('a second occurrence', async () => runsOf() >= 2, 90_000);
+    const twice = Number(
+      sql(`SELECT count(*) FROM (SELECT scheduled_for FROM runs WHERE workflow_id = '${id}'
+            GROUP BY scheduled_for HAVING count(*) > 1) d`),
+    );
+    if (twice !== 0) throw new Error(`${twice} occurrence(s) ran more than once`);
+    const ids = sql(`SELECT id FROM runs WHERE workflow_id = '${id}'`).split('\n');
+    await waitSucceeded(ids, 60_000);
+    // Turn it off, so later steps of the gate see no more of its runs.
+    await api('POST', `/workflows/${id}/schedule/pause`);
+    const check = duplicationCheck();
+    if (check.code !== 0) throw new Error(check.out);
+    return `${ids.length} occurrences, one run each, executed ${check.executed}, duplicates 0`;
+  });
+
 console.log('\ngate drills');
 for (const r of results) console.log(`  ${r}`);
 // gate-graded.sh repeats these lines in its final summary.

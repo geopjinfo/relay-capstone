@@ -110,6 +110,14 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api', 'worker'],
   },
   {
+    name: 'RELAY_SCHEDULES',
+    description:
+      'Published schedule triggers fire: every api replica polls due schedules with SKIP LOCKED and starts each occurrence once (REQ-233)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: true },
+    readBy: ['api'],
+  },
+  {
     name: 'RELAY_TRIGGER_IDEMPOTENCY',
     description:
       'POST /workflows/{id}/trigger honours an Idempotency-Key header: the same key and body within 24 h return the first run (REQ-229)',
@@ -155,6 +163,7 @@ export const FLAG_NAMES = [
   'RELAY_SSRF_GUARD',
   'RELAY_LIVE_EDIT',
   'RELAY_SECRETS',
+  'RELAY_SCHEDULES',
   'RELAY_TRIGGER_IDEMPOTENCY',
   'RELAY_NO_SELF_APPROVAL',
   'RELAY_SECURITY_HEADERS',
