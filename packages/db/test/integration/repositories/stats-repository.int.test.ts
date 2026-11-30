@@ -159,7 +159,9 @@ describe('stats repository', () => {
       { onIdleClientError: () => undefined },
     );
     try {
-      const tz = await zoned.query<{ tz: string }>('SELECT current_setting($1) AS tz', ['TimeZone']);
+      const tz = await zoned.query<{ tz: string }>('SELECT current_setting($1) AS tz', [
+        'TimeZone',
+      ]);
       expect(tz.rows[0]?.tz).toBe('Asia/Kolkata');
       const { s } = await stats(
         '2026-11-14T00:00:00Z',

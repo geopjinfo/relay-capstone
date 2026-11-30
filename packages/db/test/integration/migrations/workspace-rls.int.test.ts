@@ -348,6 +348,9 @@ describe('workspace row-level security', () => {
       expect(await keys.touch(keyId, 60)).toBe(true);
       expect(await keys.touch(keyId, 60)).toBe(false);
     } finally {
+      // The backend drops a session's temp tables after the socket closes, so pool.end() can
+      // return first and the DROP ROLE in afterAll then fails with 2BP01. Drop it in-session.
+      await pool.query('DROP TABLE IF EXISTS pg_temp.api_keys');
       await pool.end();
     }
     // Everything else on api_keys is still held to the workspace.

@@ -81,7 +81,10 @@ describe('stats route', () => {
     ['from not before to', '?from=2026-11-02T00:00:00Z&to=2026-11-02T00:00:00Z'],
     ['a window over 31 days', '?from=2026-01-01T00:00:00Z&to=2026-02-02T00:00:00Z'],
     ['31 days and a microsecond', '?from=2026-01-01T00:00:00Z&to=2026-02-01T00:00:00.000001Z'],
-    ['to before from by a microsecond', '?from=2026-11-01T00:00:00.000002Z&to=2026-11-01T00:00:00.000001Z'],
+    [
+      'to before from by a microsecond',
+      '?from=2026-11-01T00:00:00.000002Z&to=2026-11-01T00:00:00.000001Z',
+    ],
     ['a time without a zone', '?from=2026-11-01T00:00:00'],
     ['an unknown bucket', '?bucket=week'],
     ['an unknown parameter', '?status=failed'],
