@@ -8,9 +8,11 @@ import {
   DEFAULT_WORKSPACE_ID,
   loadSeeds,
 } from '@relay/db';
-import { loadCatalog } from '@relay/engine';
+import { flagOn } from '@relay/contract';
+import { loadCatalogs } from '@relay/engine';
 import { buildApi } from '../../../apps/api/src/app.js';
 import { loadApiConfig } from '../../../apps/api/src/config.js';
+import { catalogFilesFor } from '../../../apps/api/src/lib/catalog-files.js';
 import { createLogger } from '../../../apps/api/src/observability/logger.js';
 import { createApiMetrics } from '../../../apps/api/src/observability/metrics.js';
 import { readApiVersion } from '../../../apps/api/src/version.js';
@@ -66,12 +68,15 @@ export async function startStack(opts: {
   readonly consoleDir?: string;
   /** More worker env, such as RELAY_PROFILE=production for the SSRF guard (REQ-268). */
   readonly workerEnv?: Readonly<Record<string, string>>;
+  /** More api env, such as RELAY_PROFILE=production with RELAY_EXT_CATALOG (REQ-623). */
+  readonly apiEnv?: Readonly<Record<string, string>>;
 }): Promise<InProcessStack> {
   const config = loadApiConfig({
     NODE_ENV: 'test',
     LOG_LEVEL: 'error',
     DATABASE_URL: opts.databaseUrl,
     RELAY_DEMO_TOKEN: STACK_TOKEN,
+    ...opts.apiEnv,
   });
   const logger = createLogger(config.log);
   const pool = createPool(config.database, {
@@ -96,13 +101,25 @@ export async function startStack(opts: {
       approvalsPending: () => pendingApprovalCount(db),
       log: logger,
     });
+    // As main.ts: the extension catalog only with RELAY_EXT_CATALOG (REQ-207).
+    const packCatalog = readPack('node_catalog.json');
+    const catalogs = loadCatalogs(packCatalog, {
+      extension: flagOn(config.flags, 'RELAY_EXT_CATALOG'),
+    });
     const app = buildApi(config, {
       ...wireApi({
         db,
-        catalog: loadCatalog(readPack('node_catalog.json')),
+        catalog: catalogs.pack,
+        extension: catalogs.extension,
         logger,
         state: { draining: false },
         metrics,
+        ...(opts.apiEnv === undefined
+          ? {}
+          : {
+              flags: { profile: config.profile, flags: [...config.flags] },
+              catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null),
+            }),
       }),
       metrics,
       version: readApiVersion(),
