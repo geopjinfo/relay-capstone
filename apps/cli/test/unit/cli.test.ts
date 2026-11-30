@@ -76,6 +76,43 @@ const runBody = (status: string, steps: unknown[], error: unknown = null) => ({
   error,
 });
 
+const chatRow = {
+  id: 'wf_chat_intake',
+  name: 'Support chat intake',
+  description: null,
+  version: 1,
+  trigger: { type: 'webhook', path: '/hooks/wf_chat_intake' },
+  usage: {
+    when_to_use: 'A customer typed a message in the support chat widget.\nNot for refunds.',
+    input_schema: {
+      type: 'object',
+      required: ['session_id'],
+      properties: {
+        session_id: { type: 'string', description: 'The chat session' },
+        text: { type: 'string', description: 'What the customer typed' },
+        order_id: { type: 'string' },
+      },
+      additionalProperties: false,
+    },
+    examples: [{ name: 'question', input: { session_id: 's_1', text: 'Do you ship to Canada?' } }],
+    returns: 'One chat message.',
+  },
+  needs_approval: false,
+  side_effects: [],
+  ai_steps: 1,
+};
+const refundRow = {
+  id: 'wf_refund_approval',
+  name: 'Refund',
+  description: null,
+  version: 2,
+  trigger: { type: 'manual', path: '/workflows/wf_refund_approval/trigger' },
+  usage: null,
+  needs_approval: true,
+  side_effects: ['order_action'],
+  ai_steps: 0,
+};
+
 describe('relay CLI', () => {
   it('REQ-228: help prints usage; no command or an unknown one is a usage error', async () => {
     expect((await run(['help'])).code).toBe(EXIT.ok);
@@ -248,6 +285,74 @@ describe('relay CLI', () => {
       EXIT.failed,
       ["relay: can't reach http://relay.test: fetch failed"],
     ]);
+  });
+
+  it('REQ-625: discover lists every page of published workflows with where to start each', async () => {
+    const api = fakeApi({
+      'GET /catalog/workflows': (call) =>
+        call.path.includes('cursor=c2')
+          ? Response.json({ workflows: [refundRow], next_cursor: null })
+          : Response.json({ workflows: [chatRow], next_cursor: 'c2' }),
+    });
+    const r = await run(['discover'], api.fetch);
+    expect(r.code).toBe(EXIT.ok);
+    expect(api.calls.map((c) => c.path)).toEqual([
+      '/catalog/workflows',
+      '/catalog/workflows?cursor=c2',
+    ]);
+    expect(api.calls[0]?.headers.get('authorization')).toBe('Bearer tok_cli');
+    expect(r.out).toEqual([
+      'wf_chat_intake v1 webhook POST /hooks/wf_chat_intake',
+      '  A customer typed a message in the support chat widget.',
+      'wf_refund_approval v2 manual POST /workflows/wf_refund_approval/trigger [approval] [changes: order_action]',
+      '  (no usage block)',
+    ]);
+  });
+
+  it('REQ-625: discover <id> shows when to use it, its input fields and examples', async () => {
+    const api = fakeApi({
+      'GET /catalog/workflows': () =>
+        Response.json({ workflows: [refundRow, chatRow], next_cursor: null }),
+    });
+    const r = await run(['discover', 'wf_chat_intake'], api.fetch);
+    expect(r.code).toBe(EXIT.ok);
+    expect(r.out).toEqual([
+      'wf_chat_intake v1: Support chat intake',
+      'start: POST /hooks/wf_chat_intake (webhook)',
+      'when to use: A customer typed a message in the support chat widget. Not for refunds.',
+      'input (no other fields):',
+      '  session_id  string  required  The chat session',
+      '  text        string  optional  What the customer typed',
+      '  order_id    string  optional',
+      'example question: {"session_id":"s_1","text":"Do you ship to Canada?"}',
+      'returns: One chat message.',
+      'approval: no; changes: nothing outside Relay; AI steps: 1',
+    ]);
+  });
+
+  it('REQ-625: discover of an unknown or usage-less workflow says so', async () => {
+    const api = fakeApi({
+      'GET /catalog/workflows': () => Response.json({ workflows: [refundRow], next_cursor: null }),
+    });
+    const missing = await run(['discover', 'wf_nope'], api.fetch);
+    expect([missing.code, missing.err]).toEqual([EXIT.failed, ['wf_nope is not published']]);
+    const bare = await run(['discover', 'wf_refund_approval'], api.fetch);
+    expect(bare.code).toBe(EXIT.ok);
+    expect(bare.out).toEqual([
+      'wf_refund_approval v2: Refund',
+      'start: POST /workflows/wf_refund_approval/trigger (manual)',
+      'when to use: not declared (no usage block)',
+      'approval: yes; changes: order_action; AI steps: 0',
+    ]);
+    const denied = fakeApi({
+      'GET /catalog/workflows': () =>
+        Response.json(
+          { error: { code: 'forbidden', message: 'needs workflows:read' } },
+          { status: 403 },
+        ),
+    });
+    const d = await run(['discover'], denied.fetch);
+    expect([d.code, d.err]).toEqual([EXIT.failed, ['403 forbidden: needs workflows:read']]);
   });
 
   it('REQ-228: config reads RELAY_URL and RELAY_TOKEN and refuses a bad URL', () => {

@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { WorkflowDefinition } from '@relay/contract';
 import { createRelayClient, type RelayClient, type RequestBody } from '@relay/sdk';
+import type { DiscoveredWorkflow } from '@relay/contract';
 import type { CliConfig } from './config.js';
 
 /** Exit codes, stable for scripts and CI (REQ-228). */
@@ -28,6 +29,8 @@ Commands:
       --input-file <path>         Trigger input from a JSON file
       --idempotency-key <key>     Send Idempotency-Key (production profile)
       --tail                      Then follow the run until it ends
+  discover [workflowId]           List published workflows and where to start each, or
+                                  show one's usage: when to use it, its input and examples
   tail <runId>                    Follow a run until it ends
       --interval <ms>             Poll interval (default 1000)
       --timeout <s>               Give up after this long (default 600)
@@ -196,6 +199,132 @@ async function trigger(
   return res.data.run_id;
 }
 
+type Json = Readonly<Record<string, unknown>>;
+
+const isJson = (value: unknown): value is Json =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** One page of `GET /catalog/workflows` (REQ-621), or the exit code after reporting its error. */
+async function discoveryPage(
+  client: RelayClient,
+  io: CliIo,
+  cursor: string | null,
+): Promise<
+  { readonly rows: readonly DiscoveredWorkflow[]; readonly next: string | null } | ExitCode
+> {
+  const res = await client.GET('/catalog/workflows', {
+    params: { query: cursor === null ? {} : { cursor } },
+  });
+  if (res.data === undefined) {
+    io.err(describeError(res.response.status, res.error));
+    return EXIT.failed;
+  }
+  return { rows: res.data.workflows, next: res.data.next_cursor };
+}
+
+/** Every published workflow, following next_cursor to the last page. */
+async function allPublished(
+  client: RelayClient,
+  io: CliIo,
+): Promise<readonly DiscoveredWorkflow[] | ExitCode> {
+  const rows: DiscoveredWorkflow[] = [];
+  const seen = new Set<string>();
+  let cursor: string | null = null;
+  do {
+    const page = await discoveryPage(client, io, cursor);
+    if (typeof page === 'number') return page;
+    rows.push(...page.rows);
+    cursor = page.next;
+    // A cursor the api already gave would page forever.
+    if (cursor !== null && seen.has(cursor)) break;
+    if (cursor !== null) seen.add(cursor);
+  } while (cursor !== null);
+  return rows;
+}
+
+const startLine = (w: DiscoveredWorkflow): string =>
+  w.trigger.path === null ? w.trigger.type : `${w.trigger.type} POST ${w.trigger.path}`;
+
+const typeName = (schema: unknown): string => {
+  if (!isJson(schema)) return 'any';
+  const type = schema['type'];
+  if (typeof type === 'string') return type;
+  if (Array.isArray(type)) return type.map(String).join('|');
+  return 'any';
+};
+
+/** One line per top-level field of input_schema: name, type, required or optional, description. */
+function inputLines(schema: Json): string[] {
+  const props = isJson(schema['properties']) ? Object.entries(schema['properties']) : [];
+  const required = new Set(Array.isArray(schema['required']) ? schema['required'].map(String) : []);
+  const closed = schema['additionalProperties'] === false;
+  if (props.length === 0) return [closed ? 'input: an empty object' : 'input: any object'];
+  const nameWidth = Math.max(...props.map(([name]) => name.length));
+  const typeWidth = Math.max(...props.map(([, s]) => typeName(s).length));
+  return [
+    closed ? 'input (no other fields):' : 'input:',
+    ...props.map(([name, s]) => {
+      const description = isJson(s) && typeof s['description'] === 'string' ? s['description'] : '';
+      const need = required.has(name) ? 'required' : 'optional';
+      return `  ${name.padEnd(nameWidth)}  ${typeName(s).padEnd(typeWidth)}  ${need}  ${description}`.trimEnd();
+    }),
+  ];
+}
+
+/** Collapses whitespace, so a multi-line paragraph prints on one line. */
+const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
+
+async function discover(
+  client: RelayClient,
+  io: CliIo,
+  workflowId: string | undefined,
+): Promise<ExitCode> {
+  const rows = await allPublished(client, io);
+  if (typeof rows === 'number') return rows;
+  if (workflowId === undefined) {
+    for (const w of rows) {
+      const flags = [
+        ...(w.needs_approval ? ['[approval]'] : []),
+        ...(w.side_effects.length > 0 ? [`[changes: ${w.side_effects.join(', ')}]`] : []),
+      ];
+      io.out([`${w.id} v${String(w.version)} ${startLine(w)}`, ...flags].join(' '));
+      const first = w.usage?.when_to_use.split('\n')[0];
+      io.out(`  ${first === undefined ? '(no usage block)' : oneLine(first)}`);
+    }
+    return EXIT.ok;
+  }
+  const w = rows.find((row) => row.id === workflowId);
+  if (w === undefined) {
+    io.err(`${workflowId} is not published`);
+    return EXIT.failed;
+  }
+  io.out(`${w.id} v${String(w.version)}: ${w.name}`);
+  io.out(
+    w.trigger.path === null
+      ? `start: on its schedule (${w.trigger.type})`
+      : `start: POST ${w.trigger.path} (${w.trigger.type})`,
+  );
+  if (w.usage === null) {
+    io.out('when to use: not declared (no usage block)');
+  } else {
+    io.out(`when to use: ${oneLine(w.usage.when_to_use)}`);
+    for (const line of w.usage.input_schema === undefined
+      ? ['input: not declared']
+      : inputLines(w.usage.input_schema)) {
+      io.out(line);
+    }
+    for (const ex of w.usage.examples ?? []) {
+      io.out(`example ${ex.name}: ${JSON.stringify(ex.input)}`);
+    }
+    if (w.usage.returns !== undefined) io.out(`returns: ${oneLine(w.usage.returns)}`);
+  }
+  const changes = w.side_effects.length === 0 ? 'nothing outside Relay' : w.side_effects.join(', ');
+  io.out(
+    `approval: ${w.needs_approval ? 'yes' : 'no'}; changes: ${changes}; AI steps: ${String(w.ai_steps)}`,
+  );
+  return EXIT.ok;
+}
+
 /** Runs one command and returns its exit code; never calls process.exit (REQ-228). */
 export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCode> {
   const [command, ...rest] = argv;
@@ -235,6 +364,10 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
         const started = await trigger(client, io, one(positionals, 'workflow id'), values);
         if (typeof started !== 'string') return started;
         return values.tail === true ? await tail(client, io, started, tailOpts) : EXIT.ok;
+      }
+      case 'discover': {
+        if (positionals.length > 1) throw new UsageError('expected at most one workflow id');
+        return await discover(client, io, positionals[0]);
       }
       case 'tail':
         return await tail(client, io, one(positionals, 'run id'), tailOpts);
