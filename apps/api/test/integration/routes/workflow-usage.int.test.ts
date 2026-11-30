@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ErrorBody, ValidateResponse, Workflow } from '@relay/contract';
+import { sql } from 'kysely';
+import { ErrorBody, TriggerResponse, ValidateResponse, Workflow } from '@relay/contract';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
@@ -97,5 +98,51 @@ describe('workflow usage block (REQ-620)', () => {
     const res = await post(prod, '/workflows', definition('wf_usage_shape', { when_to_use: '' }));
     expect(res.statusCode).toBe(400);
     expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('invalid_request');
+  });
+
+  it('REQ-620: create and update both answer 400 for each malformed block shape', async () => {
+    const bad: unknown[] = [
+      { when_to_use: '' },
+      { when_to_use: 'x', extra: 1 },
+      { when_to_use: 'x', input_schema: [] },
+      {
+        when_to_use: 'x',
+        input_schema: { type: 'object' },
+        examples: [{ name: 'a', input: 'text' }],
+      },
+      {
+        when_to_use: 'x',
+        input_schema: { type: 'object' },
+        examples: Array.from({ length: 11 }, (_, i) => ({ name: `e${String(i)}`, input: {} })),
+      },
+    ];
+    expect((await post(prod, '/workflows', definition('wf_usage_upd'))).statusCode).toBe(201);
+    for (const [i, block] of bad.entries()) {
+      const created = await post(
+        prod,
+        '/workflows',
+        definition(`wf_usage_bad_${String(i)}`, block),
+      );
+      expect(created.statusCode, `create ${String(i)}`).toBe(400);
+      const updated = await prod.app.inject({
+        method: 'PUT',
+        url: '/workflows/wf_usage_upd',
+        headers: JSON_HEADERS,
+        payload: JSON.stringify(definition('wf_usage_upd', block)),
+      });
+      expect(updated.statusCode, `update ${String(i)}`).toBe(400);
+      expect(ErrorBody.parse(JSON.parse(updated.body)).error.code).toBe('invalid_request');
+    }
+  });
+
+  it('REQ-620: a run snapshot leaves the usage block out, since the worker never reads it', async () => {
+    const res = await post(prod, '/workflows/wf_usage_ok/trigger', { input: {} });
+    expect(res.statusCode).toBe(202);
+    const runId = TriggerResponse.parse(JSON.parse(res.body)).run_id;
+    const row = await sql<{ has_usage: boolean }>`
+      SELECT definition_snapshot ? 'usage' AS has_usage FROM runs WHERE id = ${runId}`.execute(
+      prod.db,
+    );
+    expect(row.rows[0]?.has_usage).toBe(false);
   });
 });

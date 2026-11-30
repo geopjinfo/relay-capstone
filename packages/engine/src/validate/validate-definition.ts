@@ -3,7 +3,7 @@ import type { Catalog, NodeSpec, ParamSpec } from '../catalog/catalog.js';
 import { isNodeType, isTriggerType } from '../catalog/catalog.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import { assertNever } from '../assert-never.js';
-import { compileInputSchema, compileOutputSchema } from '../schema/json-schema.js';
+import { compileInputSchema, compileOutputSchema, errorFieldPath } from '../schema/json-schema.js';
 import { templateReferences } from '../templates/resolve.js';
 import {
   isSecretRef,
@@ -478,7 +478,8 @@ function checkUsage(def: WorkflowDefinition, options: ValidateOptions, issues: I
   (usage.examples ?? []).forEach((example, index) => {
     if (compiled.validate(example.input)) return;
     const first = compiled.validate.errors?.[0];
-    const where = first === undefined || first.instancePath === '' ? 'input' : first.instancePath;
+    const field = first === undefined ? [] : errorFieldPath(first);
+    const where = field.length === 0 ? 'input' : `input.${field.join('.')}`;
     issues.error(
       'invalid_usage',
       `usage.examples.${String(index)}.input`,
