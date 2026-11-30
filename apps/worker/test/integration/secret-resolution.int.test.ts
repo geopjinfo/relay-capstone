@@ -102,7 +102,10 @@ async function put(name: string, value: string): Promise<number> {
   return res.version;
 }
 
-function callWith(headers: Record<string, unknown>): WorkflowDefinition {
+function callWith(
+  headers: Record<string, unknown>,
+  body: Record<string, unknown> = { n: 1 },
+): WorkflowDefinition {
   seq += 1;
   const def: WorkflowDefinition = {
     id: `wf_secret_${String(seq)}`,
@@ -114,7 +117,12 @@ function callWith(headers: Record<string, unknown>): WorkflowDefinition {
       {
         id: 'call',
         type: 'http_request',
-        params: { method: 'POST', url: 'https://api.example.test/charge', headers, body: { n: 1 } },
+        params: {
+          method: 'POST',
+          url: 'https://api.example.test/charge',
+          headers,
+          body,
+        },
         next: null,
       },
     ],
@@ -155,7 +163,7 @@ async function claim(runId: string): Promise<Lease> {
 async function stepOf(runId: string) {
   const res = await db.pool.query<{
     status: string;
-    resolved_input: { headers: Record<string, unknown> };
+    resolved_input: { headers: Record<string, unknown>; body: Record<string, unknown> };
     error: { code: string; message: string } | null;
   }>('SELECT status, resolved_input, error FROM steps WHERE run_id = $1', [runId]);
   const run = await db.pool.query<{ status: string; error: { code: string } | null }>(
@@ -200,21 +208,31 @@ afterAll(async () => {
 describe('secret resolution at step time', () => {
   it('REQ-223: the step sends the pinned version, and every stored copy keeps the reference', async () => {
     const v1 = await put('API_TOKEN', 'Bearer first');
-    const runId = await trigger(callWith({ Authorization: { $secret: 'API_TOKEN' } }), {
-      API_TOKEN: v1,
-    });
+    const body = await put('BODY_TOKEN', 'body-secret');
+    const runId = await trigger(
+      callWith(
+        { Authorization: { $secret: 'API_TOKEN' } },
+        { n: 1, token: { $secret: 'BODY_TOKEN' } },
+      ),
+      { API_TOKEN: v1, BODY_TOKEN: body },
+    );
     // A put after the trigger doesn't change what the run sends.
     await put('API_TOKEN', 'Bearer second');
     await service(createLocalSecretCipher(KEK)).runHandler(await claim(runId), ctx());
-    expect(sent.map((r) => r.headers['Authorization'])).toEqual(['Bearer first']);
+    expect(sent.map((r) => [r.headers['Authorization'], r.body])).toEqual([
+      ['Bearer first', { n: 1, token: 'body-secret' }],
+    ]);
     const { step, run } = await stepOf(runId);
     expect(run?.status).toBe('succeeded');
-    expect(step?.resolved_input.headers['Authorization']).toEqual({ $secret: 'API_TOKEN' });
+    // A credential header is redacted as ever; the body keeps the reference, never the value.
+    expect(step?.resolved_input.headers['Authorization']).toBe('[Redacted]');
+    expect(step?.resolved_input.body).toEqual({ n: 1, token: { $secret: 'BODY_TOKEN' } });
     const rows = await db.pool.query<{ t: string }>(
       `SELECT concat(s::text, r::text) AS t FROM steps s JOIN runs r ON r.id = s.run_id WHERE r.id = $1`,
       [runId],
     );
     expect(rows.rows[0]?.t).not.toContain('Bearer first');
+    expect(rows.rows[0]?.t).not.toContain('body-secret');
   });
 
   it('REQ-223: a revoked pinned version fails the step as secret_revoked, permanently, and nothing is sent', async () => {
@@ -254,6 +272,32 @@ describe('secret resolution at step time', () => {
     const { step, run } = await stepOf(runId);
     expect(step).toMatchObject({ status: 'retry_wait', error: { code: 'secret_unavailable' } });
     expect(run?.status).toBe('running');
+    // With the KEK back, the next attempt sends.
+    await db.pool.query('UPDATE jobs SET run_at = now() WHERE run_id = $1', [runId]);
+    await service(createLocalSecretCipher(KEK)).runHandler(await claim(runId), ctx());
+    expect(sent.map((r) => r.headers['Authorization'])).toEqual(['v']);
+    expect((await stepOf(runId)).run?.status).toBe('succeeded');
+  });
+
+  it('REQ-223: a worker with the store off retries a pinned step instead of sending the reference', async () => {
+    const version = await put('OFF_HERE', 'v');
+    const runId = await trigger(callWith({ Authorization: { $secret: 'OFF_HERE' } }), {
+      OFF_HERE: version,
+    });
+    const off = createStepService({
+      uow,
+      catalog,
+      stepCeiling: 1_000,
+      retry: retryPolicy({ httpMaxRetries: 2, retryBaseMs: 2_000, retryCapMs: 30_000 }),
+      random: () => 0.5,
+      executors: { http_request: httpRequestExecutor({ client }) },
+    });
+    await off.runHandler(await claim(runId), ctx());
+    expect(sent).toEqual([]);
+    expect((await stepOf(runId)).step).toMatchObject({
+      status: 'retry_wait',
+      error: { code: 'secret_unavailable' },
+    });
   });
 
   it('REQ-223: a ciphertext moved to another version is a permanent secret_unavailable', async () => {

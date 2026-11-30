@@ -1,5 +1,6 @@
 import type { RunState, SecretReader, UnitOfWork } from '@relay/db';
 import {
+  literalOrigin,
   materializeSecrets,
   nodeSecretRefs,
   SecretIntegrityError,
@@ -45,6 +46,26 @@ export function createSecretResolver(deps: {
     async materialize(run, planned) {
       const sites = nodeSecretRefs(planned.node);
       if (sites.length === 0) return { ok: true, input: planned.input };
+      // Publish already refuses a templated origin; this holds even for a snapshot it never saw.
+      const published = literalOrigin(planned.node.params?.['url']);
+      const sending = planned.input['url'];
+      if (
+        published === null ||
+        typeof sending !== 'string' ||
+        URL.parse(sending)?.origin !== published
+      ) {
+        return {
+          ok: false,
+          result: {
+            kind: 'failed',
+            class: 'permanent',
+            error: {
+              code: 'invalid_url',
+              message: 'a step that sends a secret must go to the host its definition names',
+            },
+          },
+        };
+      }
       const names = [...new Set(sites.map((s) => s.name))];
       const pinned: [string, number][] = [];
       for (const name of names) {

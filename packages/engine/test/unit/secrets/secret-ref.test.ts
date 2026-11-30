@@ -4,6 +4,7 @@ import { parseDefinition, type WorkflowDefinition } from '../../../src/definitio
 import {
   definitionSecretNames,
   isSecretRef,
+  literalOrigin,
   materializeSecrets,
   nodeSecretRefs,
 } from '../../../src/secrets/secret-ref.js';
@@ -115,5 +116,34 @@ describe('secret references', () => {
 
   it('REQ-223: with the store off, a definition is v1 data and a $secret object is not checked', () => {
     expect(issues(call({ body: { a: { $secret: 'bad-name', extra: 1 } } }), false)).toEqual([]);
+  });
+
+  it('REQ-223: a node that sends a secret keeps a literal origin; no template may choose the host', () => {
+    expect(literalOrigin('https://api.example.test/v1/{{trigger.body.id}}')).toBe(
+      'https://api.example.test',
+    );
+    expect(literalOrigin('https://api.example.test')).toBe('https://api.example.test');
+    for (const url of [
+      '{{trigger.body.callback}}',
+      'https://{{trigger.body.host}}/x',
+      'https://api.example.test{{trigger.body.p}}',
+      'https://user@api.example.test/x',
+      'ftp://api.example.test/x',
+      42,
+    ]) {
+      expect(literalOrigin(url), String(url)).toBeNull();
+    }
+    const ref = { Authorization: { $secret: 'API_TOKEN' } };
+    expect(issues(call({ url: '{{trigger.body.callback}}', headers: ref }))).toEqual([
+      ['invalid_secret_ref', 'nodes.0.params.url'],
+    ]);
+    expect(
+      issues(call({ url: 'https://api.stripe.test{{trigger.body.p}}', headers: ref })),
+    ).toEqual([['invalid_secret_ref', 'nodes.0.params.url']]);
+    expect(
+      issues(call({ url: 'https://api.example.test/{{trigger.body.p}}', headers: ref })),
+    ).toEqual([]);
+    // Without a reference a templated URL is as v1 allowed it.
+    expect(issues(call({ url: '{{trigger.body.callback}}' }))).toEqual([]);
   });
 });

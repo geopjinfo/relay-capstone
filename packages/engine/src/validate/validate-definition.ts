@@ -7,6 +7,8 @@ import { compileOutputSchema } from '../schema/json-schema.js';
 import { templateReferences } from '../templates/resolve.js';
 import {
   isSecretRef,
+  literalOrigin,
+  nodeSecretRefs,
   refAllowedAt,
   SECRET_REF_KEY,
   SECRET_REF_PARAMS,
@@ -251,6 +253,14 @@ function checkTemplates(
 // literal object. With it off, a definition is v1 data and an object with a `$secret` key is sent
 // as written.
 function checkSecretRefs(node: NodeDef, base: string, issues: IssueList): void {
+  // A secret goes only to the host the author wrote: no template may reach the URL's origin.
+  if (nodeSecretRefs(node).length > 0 && literalOrigin(node.params?.['url']) === null) {
+    issues.error(
+      'invalid_secret_ref',
+      `${base}.params.url`,
+      'a node that sends a secret needs a literal http(s) scheme and host in url, with any template only after the path starts',
+    );
+  }
   for (const { path, value } of secretKeySites(node.params ?? {})) {
     const at = `${base}.params.${path.join('.')}`;
     if (!isSecretRef(value)) {
