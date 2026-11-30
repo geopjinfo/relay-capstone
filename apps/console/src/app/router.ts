@@ -1,8 +1,8 @@
-import { useSyncExternalStore } from 'react';
-
 /**
- * The console routes (SAD 5.3). The token prompt isn't one: it shows whenever no token is held.
- * `sign_in` is where an OIDC sign-in returns, with its `error` (REQ-211).
+ * The console routes (SAD 5.3), as the view model the shell titles and marks the nav by.
+ * TanStack Router matches the address (`route-tree.tsx`, REQ-243); `parseHash` and `hrefFor`
+ * stay the reference for every v1 address and are held to the router by a test.
+ * The token prompt isn't a route: it shows whenever no token is held. `sign_in` is where an OIDC sign-in returns, with its `error` (REQ-211).
  */
 export type Route =
   | { name: 'sign_in'; error: string | null }
@@ -77,17 +77,4 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
         ? '#/sign-in'
         : `#/sign-in?${new URLSearchParams({ error: route.error }).toString()}`;
   }
-}
-
-function subscribe(listener: () => void): () => void {
-  window.addEventListener('hashchange', listener);
-  return () => {
-    window.removeEventListener('hashchange', listener);
-  };
-}
-
-const currentHash = (): string => window.location.hash;
-
-export function useRoute(): Route {
-  return parseHash(useSyncExternalStore(subscribe, currentHash));
 }
