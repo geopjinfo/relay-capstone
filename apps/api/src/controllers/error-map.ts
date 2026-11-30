@@ -89,7 +89,7 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   workflow_changed: 'An edit landed while publishing or triggering; retry the same call',
   workflow_not_published: 'Trigger of a draft or unknown-to-publish workflow',
   input_invalid:
-    "Trigger: the body does not match the serving version's usage.input_schema; details name each field (production profile, REQ-622)",
+    "Trigger: the body does not match the serving version's usage.input_schema; details name the first field that fails (production profile, REQ-622)",
   idempotency_key_reused:
     'Trigger: the Idempotency-Key was already used with a different body (production profile)',
   approval_already_decided: 'Approve or reject of an approval that is not pending',

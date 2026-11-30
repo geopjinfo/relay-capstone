@@ -70,13 +70,6 @@ async function publish(h: ApiHarness, def: Record<string, unknown>) {
   ).toBe(200);
 }
 
-async function runCount(h: ApiHarness, workflowId: string): Promise<number> {
-  const res = await sql<{
-    n: string;
-  }>`SELECT count(*) AS n FROM runs WHERE workflow_id = ${workflowId}`.execute(h.db);
-  return Number(res.rows[0]?.n ?? 0);
-}
-
 /** Runs, jobs and steps a workflow has, so a refusal can show it wrote none of them. */
 async function rowCounts(h: ApiHarness, workflowId: string): Promise<number[]> {
   const res = await sql<{ runs: string; jobs: string; steps: string }>`
@@ -109,7 +102,7 @@ describe('trigger input check (REQ-622)', () => {
         message: "must have required property 'order_id'",
       },
     ]);
-    expect(await runCount(prod, 'wf_in_manual')).toBe(0);
+    expect(await rowCounts(prod, 'wf_in_manual')).toEqual([0, 0, 0]);
   });
 
   it('REQ-622: a matching manual input starts a run as before', async () => {

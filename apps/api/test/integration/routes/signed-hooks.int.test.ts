@@ -193,6 +193,23 @@ describe('signed webhooks (production profile, RELAY_SECRETS on)', () => {
     expect(errorOf(signed.body).code).toBe('input_invalid');
     expect((await hook('wf_signed_in', '{"order_id":"o_1"}', KEY_3)).statusCode).toBe(202);
   });
+
+  it('REQ-622: with dedupe, a refused body releases its webhook-id, so a corrected redelivery starts the run', async () => {
+    await putSecret('HOOK_DEDUPE_IN', whsec(KEY_3));
+    await publish({
+      ...definition('wf_dedupe_in', { signing_secret: 'HOOK_DEDUPE_IN', dedupe: true }),
+      usage: {
+        when_to_use: 'A signed order event, redelivered on failure.',
+        input_schema: { type: 'object', required: ['order_id'] },
+      },
+    });
+    const refused = await hook('wf_dedupe_in', '{"n":1}', KEY_3, { id: 'msg_fix' });
+    expect(refused.statusCode).toBe(422);
+    expect(errorOf(refused.body).code).toBe('input_invalid');
+    const fixed = await hook('wf_dedupe_in', '{"order_id":"o_2"}', KEY_3, { id: 'msg_fix' });
+    expect(fixed.statusCode, fixed.body).toBe(202);
+    expect(fixed.headers['idempotent-replayed']).toBeUndefined();
+  });
 });
 
 describe('signed webhooks with the store off', () => {

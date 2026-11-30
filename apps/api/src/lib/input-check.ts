@@ -45,7 +45,18 @@ interface Entry {
   readonly size: number;
 }
 
-export function createInputChecker(): InputChecker {
+export interface InputCheckerLimits {
+  /** Compiled schemas kept at most (default 256). */
+  readonly maxEntries?: number;
+  /** Generated validator source kept at most, in characters (default 16 Mi). */
+  readonly maxSourceChars?: number;
+  /** Called once per compile; tests count cache misses with it. */
+  readonly onCompile?: (key: string) => void;
+}
+
+export function createInputChecker(limits: InputCheckerLimits = {}): InputChecker {
+  const maxEntries = limits.maxEntries ?? CACHE_ENTRIES;
+  const maxSource = limits.maxSourceChars ?? CACHE_SOURCE_BUDGET;
   // A version is immutable (REQ-220), so (workflow, version) names one schema for good.
   const cache = new Map<string, Entry>();
   let total = 0;
@@ -58,6 +69,7 @@ export function createInputChecker(): InputChecker {
     }
     // The input_schema grammar stops at the first error and checks each value against at most
     // one subschema, so a body's cost is linear in its size, however many fields fail (D-360).
+    limits.onCompile?.(key);
     const res = compileInputSchema(schema);
     // Publish compiled this schema before the version could serve, so this is a broken row.
     if (!res.ok) throw new Error(`input_schema of ${key} no longer compiles: ${res.reason}`);
@@ -65,7 +77,7 @@ export function createInputChecker(): InputChecker {
     cache.set(key, entry);
     total += entry.size;
     for (const [oldKey, old] of cache) {
-      if (cache.size <= CACHE_ENTRIES && total <= CACHE_SOURCE_BUDGET) break;
+      if (cache.size <= maxEntries && total <= maxSource) break;
       if (oldKey === key) break;
       cache.delete(oldKey);
       total -= old.size;

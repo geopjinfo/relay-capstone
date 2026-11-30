@@ -65,4 +65,29 @@ describe('trigger input check (REQ-622)', () => {
       /no longer compiles/,
     );
   });
+
+  it('REQ-622: the cache keeps the most recently used versions within its entry bound', () => {
+    const compiled: string[] = [];
+    const checker = createInputChecker({ maxEntries: 2, onCompile: (k) => compiled.push(k) });
+    const check = (version: number) => checker.check('wf', version, schema, { text: 'hi' });
+    check(1);
+    check(2);
+    check(1); // a hit makes version 1 the most recent
+    check(3); // evicts version 2, the least recently used
+    check(1);
+    expect(compiled).toEqual(['wf@1', 'wf@2', 'wf@3']);
+    check(2);
+    expect(compiled).toEqual(['wf@1', 'wf@2', 'wf@3', 'wf@2']);
+  });
+
+  it('REQ-622: the source budget evicts old entries, but always keeps the newest even when it alone is over', () => {
+    const compiled: string[] = [];
+    const checker = createInputChecker({ maxSourceChars: 1, onCompile: (k) => compiled.push(k) });
+    checker.check('wf', 1, schema, { text: 'hi' });
+    checker.check('wf', 1, schema, { text: 'hi' });
+    expect(compiled).toEqual(['wf@1']);
+    checker.check('wf', 2, schema, { text: 'hi' });
+    checker.check('wf', 1, schema, { text: 'hi' });
+    expect(compiled).toEqual(['wf@1', 'wf@2', 'wf@1']);
+  });
 });
