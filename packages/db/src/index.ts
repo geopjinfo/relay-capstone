@@ -77,6 +77,18 @@ export {
   type ServingSchedule,
 } from './repositories/schedule-repository.js';
 export {
+  createWebhookDeriveRepository,
+  createWebhookRepository,
+  type DerivedDelivery,
+  type NewWebhookEndpoint,
+  type WebhookDeliveryRecord,
+  type WebhookDeliveryState,
+  type WebhookDeriveRepository,
+  type WebhookEndpointPatch,
+  type WebhookEndpointRecord,
+  type WebhookRepository,
+} from './repositories/webhook-repository.js';
+export {
   auditSealHash,
   createAuditRepository,
   ensureAuditPartitions,
