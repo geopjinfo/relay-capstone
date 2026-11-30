@@ -328,6 +328,43 @@ describe('run events outbox', () => {
     expect((await drainUntil(atLeast(1))).map((e) => e.runId)).toEqual([runId]);
   });
 
+  it('REQ-235: the request read sees only the workspace its transaction set, and nothing without one', async () => {
+    const mine = await insertQueuedRun(db.pool, { workflowId: wf });
+    const theirs = await insertQueuedRun(db.pool, { workflowId: wf });
+    await drainUntil(atLeast(2));
+    await db.pool.query(`UPDATE run_events SET workspace_id = 'ws_other' WHERE run_id = $1`, [
+      theirs,
+    ]);
+    const read = async (workspace: string | null): Promise<string[]> => {
+      const client = await db.pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SET LOCAL ROLE relay_api');
+        if (workspace !== null) {
+          await client.query(`SELECT set_config('relay.workspace_id', $1, true)`, [workspace]);
+        }
+        const res = await client.query<{ run_id: string }>(
+          `SELECT run_id FROM relay_run_events_workspace_after('0'::xid8, 0, 100)`,
+        );
+        return res.rows.map((r) => r.run_id);
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+    };
+    expect(await read('ws_default')).toEqual([mine]);
+    expect(await read('ws_other')).toEqual([theirs]);
+    expect(await read(null)).toEqual([]);
+    const scoped = createUnitOfWork(createDb(pool), createRepositories, {
+      workspaceId: 'ws_default',
+    });
+    const got = await scoped.transaction(async (r) => ({
+      ok: true,
+      events: await r.runEvents.afterInWorkspace(FEED_START, 100),
+    }));
+    expect(got.events.map((e) => e.runId)).toEqual([mine]);
+  });
+
   it('REQ-235: the api and worker roles can read events only through the functions and never write them', async () => {
     const runId = await insertQueuedRun(db.pool, { workflowId: wf });
     for (const role of ['relay_api', 'relay_worker', 'relay_purge']) {

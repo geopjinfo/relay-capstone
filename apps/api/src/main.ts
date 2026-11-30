@@ -144,6 +144,7 @@ const app = buildApi(config, {
       ? {}
       : { secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous) }),
     catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null),
+    eventStream: { pollMs: config.changeFeed.pollMs, maxStreams: config.changeFeed.maxStreams },
     ...compilerFor(config.compilerAi, catalog),
   }),
   metrics,

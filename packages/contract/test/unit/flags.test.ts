@@ -107,6 +107,7 @@ describe('profile and flag registry', () => {
       ['RELAY_DOCS_AUTH', false, 'default'],
       ['RELAY_RATE_LIMITS', false, 'default'],
       ['RELAY_ENFORCE_LIMITS', false, 'default'],
+      ['RELAY_EVENT_STREAM', false, 'default'],
     ]);
     expect(issuesOf({ OTEL_ENABLED: 'yes' })).toEqual([
       { path: 'OTEL_ENABLED', message: 'must be true or false' },

@@ -231,6 +231,10 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS runs_status_created_id_idx ON runs (stat
 3. A failing batch is retried every pass with backoff up to 30 s; fix what the log names. The batch is handled once it succeeds, never twice.
 4. `run event cursor … is ahead of this server's transaction ids` after a `pg_dump` restore or a move to a new cluster: transaction ids restarted lower, so every new event would sort behind the stored position. Set the cursor to the head as the owner, `UPDATE run_event_cursors SET (xact_id, event_id) = (SELECT xact_id, event_id FROM relay_run_events_head()) WHERE name = '<name>';`, accepting that events written before the restore and not yet handled are skipped.
 
+## Event streams (SSE)
+
+`GET /events` (production, `RELAY_EVENT_STREAM`) holds a connection open per console tab or client. Behind a reverse proxy, turn off response buffering for it and raise the read timeout above 15 s (the heartbeat): with Caddy nothing is needed; with nginx the api already sends `X-Accel-Buffering: no`. Each api process holds at most `RELAY_EVENTS_MAX_STREAMS` (500); past it a new stream gets 429 with `Retry-After: 5`, and EventSource retries after 3 s. Streams end on shutdown and clients reconnect with `Last-Event-ID`, so a deploy loses nothing. A stream whose credential is revoked ends within 60 s with `event: revoked`.
+
 ## Cancel or reset
 
 - **Cancel one run:** `POST /runs/<run_id>/cancel`. 200 if it wasn't leased, 202 if a worker holds it, 409 if it already ended.

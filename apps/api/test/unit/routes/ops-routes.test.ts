@@ -94,6 +94,7 @@ describe('ops routes', () => {
       'RELAY_DOCS_AUTH',
       'RELAY_RATE_LIMITS',
       'RELAY_ENFORCE_LIMITS',
+      'RELAY_EVENT_STREAM',
     ]);
   });
 
