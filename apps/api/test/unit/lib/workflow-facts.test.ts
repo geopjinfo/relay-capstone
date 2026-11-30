@@ -34,6 +34,20 @@ describe('workflow facts (REQ-621)', () => {
     });
   });
 
+  it('REQ-621: an http_request GET is a read, as the engine runs it; other methods are side effects', () => {
+    const def = (method: string) =>
+      ({
+        id: 'wf_x',
+        name: 'x',
+        trigger: { type: 'manual' },
+        entry: 'a',
+        limits: { max_steps: 1 },
+        nodes: [{ id: 'a', type: 'http_request', params: { method, url: 'http://x' }, next: null }],
+      }) satisfies WorkflowDefinition;
+    expect(workflowFacts(def('GET'), catalog).sideEffects).toEqual([]);
+    expect(workflowFacts(def('POST'), catalog).sideEffects).toEqual(['http_request']);
+  });
+
   it('REQ-621: trigger paths are encoded, and a schedule has none', () => {
     expect(triggerPath('wf a/b', 'webhook')).toBe('/hooks/wf%20a%2Fb');
     expect(triggerPath('wf_1', 'manual')).toBe('/workflows/wf_1/trigger');
