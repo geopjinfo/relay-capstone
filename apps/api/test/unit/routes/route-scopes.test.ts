@@ -7,7 +7,12 @@ import { loadCatalog } from '@relay/engine';
 import { buildApi, type RelayFastify } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { mintApiKey } from '../../../src/lib/api-key.js';
-import { NO_KEY, ROUTE_SCOPES, scopeFor } from '../../../src/routes/route-scopes.js';
+import {
+  NO_KEY,
+  ROUTE_PERMISSIONS,
+  ROUTE_SCOPES,
+  scopeFor,
+} from '../../../src/routes/route-scopes.js';
 import { wireApi } from '../../../src/wiring.js';
 
 const catalog = loadCatalog(
@@ -72,10 +77,46 @@ async function platformRoutesFor(env: Record<string, string>): Promise<{
 }
 
 describe('route scopes', () => {
-  it('REQ-212: the scope table lists exactly the platform routes the production api registers', async () => {
+  it('REQ-212, REQ-213: the permission table lists exactly the platform routes the production api registers', async () => {
     const api = await platformRoutesFor({ RELAY_PROFILE: 'production' });
     await api.close();
-    expect(api.routes).toEqual(Object.keys(ROUTE_SCOPES).sort());
+    expect(api.routes).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
+    expect(Object.keys(ROUTE_SCOPES).sort()).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
+  });
+
+  it('REQ-212: reading key scopes off the actions keeps every route at its REQ-212 scope', () => {
+    expect(ROUTE_SCOPES).toEqual({
+      'GET /ops/flags': 'any_key',
+      'POST /workflows/compile': 'workflows:write',
+      'GET /workflows': 'workflows:read',
+      'GET /workflows/:workflowId': 'workflows:read',
+      'POST /workflows': 'workflows:write',
+      'PUT /workflows/:workflowId': 'workflows:write',
+      'POST /workflows/:workflowId/publish': 'workflows:write',
+      'POST /workflows/:workflowId/trigger': 'runs:write',
+      'GET /runs': 'runs:read',
+      'GET /runs/:runId': 'runs:read',
+      'POST /runs/:runId/cancel': 'runs:write',
+      'GET /approvals': 'approvals:read',
+      'POST /approvals/:approvalId/approve': 'approvals:decide',
+      'POST /approvals/:approvalId/reject': 'approvals:decide',
+      'POST /api-keys': 'no_key',
+      'GET /api-keys': 'no_key',
+      'GET /api-keys/:keyId': 'no_key',
+      'POST /api-keys/:keyId/revoke': 'no_key',
+    });
+  });
+
+  it('REQ-213: a route acting on one workflow, run or approval names it in its path', () => {
+    for (const [route, p] of Object.entries(ROUTE_PERMISSIONS)) {
+      const param = {
+        workspace: null,
+        workflow: ':workflowId',
+        run: ':runId',
+        approval: ':approvalId',
+      }[p.target];
+      if (param !== null) expect(route, route).toContain(param);
+    }
   });
 
   it('REQ-212: under graded the key routes are not registered, so the route set is the v1 one', async () => {

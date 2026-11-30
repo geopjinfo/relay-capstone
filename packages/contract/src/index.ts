@@ -18,6 +18,7 @@ export {
   SessionView,
   type SignInError,
 } from './auth.js';
+export { GRANT_ROLES, GrantRole, WORKSPACE_ROLES, WorkspaceRole } from './roles.js';
 export {
   CREDENTIAL_HEADER,
   DurationMs,

@@ -42,6 +42,7 @@ describe('initial migration', () => {
       '0006_workspace_rls',
       '0007_local_login',
       '0008_user_identities',
+      '0009_roles',
     ]);
   });
 

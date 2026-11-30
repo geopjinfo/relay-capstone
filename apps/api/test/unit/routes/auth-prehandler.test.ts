@@ -7,6 +7,9 @@ import { loadApiConfig } from '../../../src/config.js';
 import { mintApiKey } from '../../../src/lib/api-key.js';
 import { actorOf } from '../../../src/routes/auth-prehandler.js';
 import type { ApiKeyVerifier } from '../../../src/lib/api-key.js';
+import type { AccessResolver, MemberAccess } from '../../../src/lib/permissions.js';
+import { hashSessionToken, type SessionVerifier } from '../../../src/lib/session-token.js';
+import { DatabaseFailureError } from '@relay/engine';
 
 const TOKEN = 't'.repeat(43);
 const BASE = {
@@ -49,6 +52,7 @@ const routes: RouteRegistrar = (app) => {
   app.get('/runs', (req) => ({ actor: actorOf(req) ?? null }));
   app.post('/workflows/:workflowId/trigger', () => ({ ok: true }));
   app.post('/approvals/:approvalId/approve', () => ({ ok: true }));
+  app.post('/runs/:runId/cancel', () => ({ ok: true }));
   app.get('/ops/flags', () => ({ ok: true }));
   app.get('/not-in-the-table', () => ({ ok: true }));
   app.post('/api-keys', () => ({ ok: true }));
@@ -222,5 +226,180 @@ describe('platform auth', () => {
 
   it('REQ-212: keys on without a key store is a build error, not an open door', () => {
     expect(() => build({ RELAY_PROFILE: 'production' })).toThrow(/API key store/);
+  });
+});
+
+describe('platform auth for sessions (REQ-213)', () => {
+  const TOKEN_S = 's'.repeat(43);
+  const cookie = { cookie: `__Host-relay_session=${TOKEN_S}`, 'x-relay-csrf': '1' };
+  const sessions: SessionVerifier = {
+    find: (hash) =>
+      Promise.resolve(
+        hash.equals(hashSessionToken(TOKEN_S)) ? { sessionId: 'ses_1', userId: 'usr_1' } : null,
+      ),
+    touch: () => undefined,
+  };
+
+  function resolver(
+    member: MemberAccess | null | Error,
+    owners: Record<string, string> = {},
+  ): AccessResolver & { reads: number; lookups: string[] } {
+    const lookups: string[] = [];
+    const r = {
+      workspaceId: 'ws_default',
+      reads: 0,
+      lookups,
+      accessOf() {
+        r.reads += 1;
+        return member instanceof Error ? Promise.reject(member) : Promise.resolve(member);
+      },
+      workflowOf(kind: 'run' | 'approval', id: string) {
+        r.lookups.push(`${kind}:${id}`);
+        return Promise.resolve(owners[id] ?? null);
+      },
+    };
+    return r;
+  }
+
+  function buildWith(access: AccessResolver): RelayFastify {
+    app = buildApi(
+      loadApiConfig({ ...BASE, RELAY_PROFILE: 'production', RELAY_LOCAL_LOGIN: 'true' }),
+      {
+        logger: pino({ level: 'silent' }),
+        platformRoutes: [routes],
+        publicRoutes: [],
+        apiKeys: store(new Map()),
+        sessions,
+        access,
+      },
+    );
+    return app;
+  }
+
+  const member = (
+    role: MemberAccess['role'],
+    grants: Record<string, 'editor' | 'approver'> = {},
+  ) => ({
+    role,
+    grants: new Map(Object.entries(grants)),
+  });
+  const message = (body: string) => ErrorBody.parse(JSON.parse(body)).error.message;
+
+  it('REQ-213: the role decides; a refusal names the role and the action', async () => {
+    const access = resolver(member('viewer'));
+    const api = buildWith(access);
+    const read = await api.inject({ method: 'GET', url: '/runs', headers: cookie });
+    expect(read.statusCode).toBe(200);
+    expect(JSON.parse(read.body)).toMatchObject({
+      actor: { kind: 'session', userId: 'usr_1', workspaceId: 'ws_default', role: 'viewer' },
+    });
+    const write = await api.inject({ method: 'POST', url: '/runs/run_1/cancel', headers: cookie });
+    expect(write.statusCode).toBe(403);
+    expect(message(write.body)).toBe('The viewer role does not allow runs:cancel');
+    // No grant could help, so the run was never looked up.
+    expect(access.lookups).toEqual([]);
+  });
+
+  it('REQ-213: a non-member is refused every route, reads included', async () => {
+    const api = buildWith(resolver(null));
+    const res = await api.inject({ method: 'GET', url: '/runs', headers: cookie });
+    expect(res.statusCode).toBe(403);
+    expect(message(res.body)).toBe('You are not a member of this workspace');
+  });
+
+  it('REQ-213: a grant counts on the workflow it names, found from the path', async () => {
+    const access = resolver(member('viewer', { wf_a: 'editor' }), { run_a: 'wf_a', run_b: 'wf_b' });
+    const api = buildWith(access);
+    const post = (url: string) => api.inject({ method: 'POST', url, headers: cookie });
+    expect((await post('/workflows/wf_a/trigger')).statusCode).toBe(200);
+    expect((await post('/workflows/wf_b/trigger')).statusCode).toBe(403);
+    expect((await post('/runs/run_a/cancel')).statusCode).toBe(200);
+    expect((await post('/runs/run_b/cancel')).statusCode).toBe(403);
+    // An unknown run is refused, not passed on to a 404.
+    expect((await post('/runs/run_missing/cancel')).statusCode).toBe(403);
+    expect(access.lookups).toEqual(['run:run_a', 'run:run_b', 'run:run_missing']);
+    // A workspace-wide action ignores grants.
+    expect((await post('/api-keys')).statusCode).toBe(403);
+  });
+
+  it("REQ-213: an approval's workflow is looked up only when a grant could decide it", async () => {
+    const access = resolver(member('viewer', { wf_a: 'approver' }), { apr_1: 'wf_a' });
+    const api = buildWith(access);
+    const res = await api.inject({
+      method: 'POST',
+      url: '/approvals/apr_1/approve',
+      headers: cookie,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(access.lookups).toEqual(['approval:apr_1']);
+    const approver = resolver(member('approver', { wf_a: 'approver' }));
+    const api2 = buildWith(approver);
+    await api.close();
+    const res2 = await api2.inject({
+      method: 'POST',
+      url: '/approvals/apr_1/approve',
+      headers: cookie,
+    });
+    expect(res2.statusCode).toBe(200);
+    expect(approver.lookups).toEqual([]);
+  });
+
+  it('REQ-213: a route with no permission row is refused to sessions', async () => {
+    const api = buildWith(resolver(member('owner')));
+    const res = await api.inject({ method: 'GET', url: '/not-in-the-table', headers: cookie });
+    expect(res.statusCode).toBe(403);
+    expect(message(res.body)).toBe('Signed-in users can not call this route');
+  });
+
+  it('REQ-213: a lost database while reading the role answers 503, never lets the request in', async () => {
+    const api = buildWith(resolver(new DatabaseFailureError('down')));
+    const res = await api.inject({ method: 'GET', url: '/runs', headers: cookie });
+    expect(res.statusCode).toBe(503);
+    expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('database_unavailable');
+  });
+
+  it('REQ-213: a lost database while finding a run for a grant answers 503', async () => {
+    const access = resolver(member('viewer', { wf_a: 'editor' }));
+    access.workflowOf = () => Promise.reject(new DatabaseFailureError('down'));
+    const api = buildWith(access);
+    const res = await api.inject({ method: 'POST', url: '/runs/run_a/cancel', headers: cookie });
+    expect(res.statusCode).toBe(503);
+  });
+
+  it('REQ-213: HEAD needs what GET needs', async () => {
+    const api = buildWith(resolver(member('viewer')));
+    expect((await api.inject({ method: 'HEAD', url: '/runs', headers: cookie })).statusCode).toBe(
+      200,
+    );
+  });
+
+  it('REQ-213: the role is not read before the session and CSRF checks pass', async () => {
+    const access = resolver(member('owner'));
+    const api = buildWith(access);
+    const noCsrf = await api.inject({
+      method: 'POST',
+      url: '/runs/run_1/cancel',
+      headers: { cookie: cookie.cookie },
+    });
+    expect(noCsrf.statusCode).toBe(403);
+    const bad = await api.inject({
+      method: 'GET',
+      url: '/runs',
+      headers: { cookie: '__Host-relay_session=' + 'x'.repeat(43) },
+    });
+    expect(bad.statusCode).toBe(401);
+    expect(access.reads).toBe(0);
+  });
+
+  it('REQ-213: sessions on without an access resolver is a build error, not an open door', () => {
+    expect(() =>
+      buildApi(loadApiConfig({ ...BASE, RELAY_PROFILE: 'production', RELAY_LOCAL_LOGIN: 'true' }), {
+        logger: pino({ level: 'silent' }),
+        platformRoutes: [routes],
+        publicRoutes: [],
+        apiKeys: store(new Map()),
+        sessions,
+      }),
+    ).toThrow(/access resolver/);
   });
 });
