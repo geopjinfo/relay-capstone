@@ -10,6 +10,7 @@ import type {
   ApprovalPageRequest,
   ApprovalService,
   Decision,
+  DecisionInput,
 } from '../services/approval-service.js';
 import { toApproval } from './approval-mappers.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
@@ -20,7 +21,7 @@ export interface ApprovalController {
   list(status: ApprovalStatus | undefined): Res<Approval[]>;
   listPage(req: ApprovalPageRequest): Res<ApprovalPage>;
   get(id: string): Res<Approval>;
-  decide(id: string, decision: Decision, log: Logger): Res<DecisionResponse>;
+  decide(id: string, decision: Decision, input: DecisionInput, log: Logger): Res<DecisionResponse>;
 }
 
 export function createApprovalController(service: ApprovalService): ApprovalController {
@@ -49,8 +50,8 @@ export function createApprovalController(service: ApprovalService): ApprovalCont
         ? { status: SUCCESS_STATUS.getApproval, body: toApproval(res.value) }
         : toErrorResult(res.error);
     },
-    async decide(id, decision, log) {
-      const res = await service.decide(id, decision, log);
+    async decide(id, decision, input, log) {
+      const res = await service.decide(id, decision, input, log);
       return res.ok
         ? {
             status: SUCCESS_STATUS.decideApproval,

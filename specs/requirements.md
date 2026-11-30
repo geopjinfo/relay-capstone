@@ -811,6 +811,17 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Both tables carry `workspace_id` with the same row-level security as the other tenant tables (REQ-219); the api may only read them. The operator sets roles and grants with `user-access`, and `user-create --role` sets the first role (viewer by default), until member management lands (REQ-435).
 - Under `graded` there are no sessions, so nothing changes.
 
+### REQ-214 Approver identity (v2 Must, G1, GR)
+
+- A decision records who made it and how. Migration `0013_approver_identity.sql` adds to `approvals`: `decided_via` (`demo_token`, `api_key` or `session`), `decided_by_user_id` (the Relay user, kept null if the user is deleted), `decided_role` (the role the person held on that workflow) and `comment`. A CHECK lets only an approved or rejected row carry any of them, and a role or user id only with `session`, so the worker's pending insert can't set them.
+- `decided_by` keeps its v1 meaning and its D-020 CHECK: `demo-approver` for the demo token, the key's id for an API key, the user's id for a signed-in person. The engine still reads only `decided_by`, so the gate step's output `{decision, decided_by}` now carries the key or user id under production, and the reject message names it ("Rejected at finance_gate by usr_…").
+- A person's recorded role is the higher of their workspace role and their grant on the run's workflow (REQ-213), so an approver by grant is recorded as `approver`.
+- The approval response adds `decided_via`, and for a person `decided_by_user_id` and `decided_role`, only for an API key or a session. A demo-token decision answers the v1 shape byte for byte; under production, a comment sent with it adds `comment` and nothing else.
+- Under `RELAY_PROFILE=production`, approve and reject take an optional JSON body `{"comment": "…"}`, trimmed, 1 to 1000 characters (counted as UTF-16 units, so the database's 1000 code points always hold it), no other keys (400 `validation_error` otherwise). The comment is stored and returned. Under `graded` the routes keep v1's no-body rule.
+- A run started by hand by a signed-in person records them in `runs.triggered_by_user_id`; a key, the demo token or a webhook records none.
+- The v2 flag `RELAY_NO_SELF_APPROVAL` (off by default, refused under `graded`) refuses a decision by the person who started the run: 403 `forbidden`, "You started this run, so someone else must decide its approval". It is checked after the pending check, so a decided approval is still 409.
+- The decision keeps the lock order jobs, approvals, runs (D-067) and stays one conditional UPDATE (SAD 9d).
+
 ### REQ-218 Separate database roles (v2 Should, G1, GR)
 - Migration `0005_db_roles.sql` creates three NOLOGIN group roles, if they don't exist yet: `relay_api`, `relay_worker` and `relay_purge` (D-285). A deployment logs each process in as its own member role; migrations keep running as the owner.
 - `relay_api` reads the tables it serves and inserts and updates workflows, runs, jobs and API keys, updates steps and approvals, and deletes nothing.
@@ -882,6 +893,14 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Under `RELAY_PROFILE=production`, `GET /catalog` answers 200 `{pack, extension}`: `pack` is `pack/data/node_catalog.json` exactly as the api read it, and `extension` the extension catalog file when `RELAY_EXT_CATALOG` loaded it, otherwise null.
 - Both are platform routes: they need a credential, and both take the `workflows:read` action (REQ-213): a key with `workflows:read` or a signed-in viewer or above.
 - Under `RELAY_PROFILE=graded` neither route is registered (404), so the graded route set and the committed `openapi.json` don't change.
+
+### REQ-220 Immutable workflow versions and live edit (v2 Must, G2, GR)
+- Every publish freezes the definition it validated as a numbered row in `workflow_versions` (migration `0015_workflow_versions.sql`), in the publish transaction. Publishing a draft equal to the latest version serves that version again and adds none, so publishing twice makes one version. Concurrent publishes of one draft make one version.
+- No role may change a version: the database refuses any UPDATE on `workflow_versions`, and the api's role has only SELECT and INSERT on it.
+- `workflows.published_version` names the version that serves triggers and hooks; it is null exactly when the workflow is a draft. Every workflow published before the migration became version 1, and seeds publish as version 1.
+- Manual triggers and hooks run the serving version: the run's snapshot is that version's definition, `runs.workflow_version` records it, and the run is created only while it still serves (a publish in between is `workflow_changed`, retried once, D-094). A hook checks its secret against the serving version.
+- Under `RELAY_PROFILE=production`, the v2 flag `RELAY_LIVE_EDIT` (off by default, refused under `graded`) makes `PUT /workflows/{id}` on a published workflow change only its draft: the workflow stays `published`, the published version keeps serving hooks and triggers, and the next successful publish makes the draft the next version. A draft that fails validation never serves.
+- Without the flag, in either profile, D-024 holds: `PUT` on a published workflow moves it to `draft`, its hooks answer 409 `workflow_not_published`, and the next publish serves the edit. Response bodies and the committed `openapi.json` don't change.
 
 ### REQ-224 Standard Webhooks signatures on inbound hooks (v2 Should, G2)
 - With `RELAY_SECRETS` on (production profile), a webhook trigger may name `signing_secret`, a secrets-store name. `POST /hooks/{id}` then also needs a Standard Webhooks signature: `webhook-id`, `webhook-timestamp` (Unix seconds) and `webhook-signature` (`v1,<base64 HMAC-SHA256 of id.timestamp.body>`, several space-separated), over the body bytes as sent (D-312). It is additive: `X-Relay-Secret` is checked first, as before.

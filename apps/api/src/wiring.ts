@@ -146,6 +146,7 @@ export function wireApi(w: Wiring): ApiDeps {
     pageKey: toWorkflowPageKey,
     secrets: secretsOn,
     webhookDedupe: idempotencyKeys,
+    liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
   });
   // With the store on, a trigger also pins secret versions (REQ-223), through the scoped secrets
   // repository in the same transaction as the run insert.
@@ -336,8 +337,15 @@ export function wireApi(w: Wiring): ApiDeps {
       manualTriggerRoutes(triggers, { idempotencyKeys }),
       approvalRoutes(
         createApprovalController(
-          createApprovalService({ uow, pageKey: toApprovalPageKey, ...metricsDep(w.metrics) }),
+          createApprovalService({
+            uow,
+            pageKey: toApprovalPageKey,
+            ...metricsDep(w.metrics),
+            noSelfApproval: flagOn(flags.flags, 'RELAY_NO_SELF_APPROVAL'),
+          }),
         ),
+        // Decision comments are v2 (REQ-214); graded keeps the v1 empty body.
+        { comments: flags.profile === 'production' },
       ),
       cancelRoutes(createCancelController(createCancelService({ uow, ...metricsDep(w.metrics) }))),
       runRoutes(createRunController(createRunService({ uow, pageKey: toRunPageKey }))),

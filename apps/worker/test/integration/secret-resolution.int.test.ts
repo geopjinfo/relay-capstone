@@ -141,6 +141,7 @@ async function trigger(def: WorkflowDefinition, pins: Record<string, number>): P
       runId,
       workflowId: def.id,
       snapshot: def,
+      workflowVersion: 1,
       triggerType: 'manual',
       input: {},
       traceId: 'a'.repeat(32),

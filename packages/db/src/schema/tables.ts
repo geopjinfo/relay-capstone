@@ -25,6 +25,8 @@ export interface WorkflowsTable {
   published_at: Timestamp | null;
   workspace_id: Defaulted<string>;
   project_id: string | null;
+  /** The version that serves triggers; null exactly when the workflow is a draft (REQ-220). */
+  published_version: number | null;
 }
 
 export interface RunsTable {
@@ -48,6 +50,10 @@ export interface RunsTable {
   workspace_id: Defaulted<string>;
   /** Secret name to the version this run uses (REQ-223); `{}` when it references none. */
   secret_pins: ColumnType<unknown, string | undefined, string>;
+  /** The person who started a manual run (REQ-214); null for webhooks, tokens and keys. */
+  triggered_by_user_id: Defaulted<string | null>;
+  /** The version the run started from; null for runs from before versions (REQ-220). */
+  workflow_version: number | null;
 }
 
 export interface StepsTable {
@@ -84,7 +90,15 @@ export interface ApprovalsTable {
   decided_at: Timestamp | null;
   created_at: CreatedAt;
   workspace_id: Defaulted<string>;
+  /** How the decision was made (REQ-214); null while pending and on v1 rows. */
+  decided_via: Defaulted<DecidedViaColumn | null>;
+  decided_by_user_id: Defaulted<string | null>;
+  /** The role the person held on the run's workflow when they decided. */
+  decided_role: Defaulted<WorkspaceRoleColumn | null>;
+  comment: Defaulted<string | null>;
 }
+
+export type DecidedViaColumn = 'demo_token' | 'api_key' | 'session';
 
 export interface JobsTable {
   run_id: string;
@@ -232,6 +246,15 @@ export interface TriggerIdempotencyKeysTable {
   created_at: ColumnType<Date, Date | string | undefined, Date | string>;
 }
 
+/** A published definition, frozen: the database refuses any UPDATE (REQ-220). */
+export interface WorkflowVersionsTable {
+  workspace_id: string;
+  workflow_id: string;
+  version: number;
+  definition: Json;
+  created_at: CreatedAt;
+}
+
 export interface Database {
   workflows: WorkflowsTable;
   runs: RunsTable;
@@ -252,4 +275,5 @@ export interface Database {
   secrets: SecretsTable;
   workflow_grants: WorkflowGrantsTable;
   trigger_idempotency_keys: TriggerIdempotencyKeysTable;
+  workflow_versions: WorkflowVersionsTable;
 }

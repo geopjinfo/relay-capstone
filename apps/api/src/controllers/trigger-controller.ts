@@ -14,6 +14,7 @@ export interface TriggerController {
     input: Readonly<Record<string, unknown>>,
     log: Logger,
     idempotencyKey?: string,
+    startedByUserId?: string,
   ): Res;
   webhook(
     workflowId: string,
@@ -42,10 +43,10 @@ export function createTriggerController(
   opts: { readonly idempotencyKeys?: boolean } = {},
 ): TriggerController {
   return {
-    manual: async (workflowId, input, log, idempotencyKey) => {
+    manual: async (workflowId, input, log, idempotencyKey, startedByUserId) => {
       // Off (the graded profile), the header is ignored, as in v1.
       if (opts.idempotencyKeys !== true || idempotencyKey === undefined) {
-        return toResponse(await service.manual(workflowId, input, log));
+        return toResponse(await service.manual(workflowId, input, log, undefined, startedByUserId));
       }
       if (!KEY_SHAPE.test(idempotencyKey)) {
         return toErrorResult({
@@ -60,7 +61,9 @@ export function createTriggerController(
           ],
         });
       }
-      return toResponse(await service.manual(workflowId, input, log, idempotencyKey));
+      return toResponse(
+        await service.manual(workflowId, input, log, idempotencyKey, startedByUserId),
+      );
     },
     webhook: async (workflowId, secret, body, log, signed) =>
       toResponse(await service.webhook(workflowId, secret, body, log, signed)),

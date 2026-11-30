@@ -56,7 +56,9 @@ describe('signed webhooks (production profile, RELAY_SECRETS on)', () => {
       headers: body === undefined ? AUTH : JSON_AUTH,
       ...(body === undefined ? {} : { payload: JSON.stringify(body) }),
     });
-  const putSecret = async (name: string, value: string) => { expect((await call('PUT', `/secrets/${name}`, { value })).statusCode).toBe(201); };
+  const putSecret = async (name: string, value: string) => {
+    expect((await call('PUT', `/secrets/${name}`, { value })).statusCode).toBe(201);
+  };
   const publish = async (def: ReturnType<typeof definition>) => {
     expect((await call('POST', '/workflows', def)).statusCode).toBe(201);
     const res = await call('POST', `/workflows/${def.id}/publish`);

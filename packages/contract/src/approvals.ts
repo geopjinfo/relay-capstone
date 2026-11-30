@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { QueryInt, Timestamp } from './common.js';
 import { RunStatusSchema } from './runs.js';
+import { WorkspaceRole } from './roles.js';
 
 export const APPROVAL_STATUSES = ['pending', 'approved', 'rejected', 'closed'] as const;
 export const ApprovalStatus = z.enum(APPROVAL_STATUSES);
@@ -17,7 +18,24 @@ export const Approval = z.strictObject({
   decided_by: z.string().nullable(),
   decided_at: Timestamp.nullable(),
   created_at: Timestamp,
+  // Who decided and how (REQ-214). Present only for a decision a person or an API key made, so
+  // a demo-token decision, the only kind under graded, is the v1 object exactly.
+  decided_via: z.enum(['api_key', 'session']).optional(),
+  decided_by_user_id: z.string().optional(),
+  decided_role: WorkspaceRole.optional(),
+  comment: z.string().optional(),
 });
+
+/** The longest decision comment (REQ-214); the database CHECK holds the same bound. */
+export const MAX_DECISION_COMMENT = 1_000;
+
+/**
+ * Approve and reject's optional body under the production profile (REQ-214). Graded keeps v1's
+ * empty body, which this also accepts: no body, `null` or `{}`.
+ */
+export const DecisionRequest = z
+  .strictObject({ comment: z.string().trim().min(1).max(MAX_DECISION_COMMENT).optional() })
+  .nullish();
 
 /** `GET /approvals?status=pending` is a plain list, as the contract shows it (13.1.5). */
 export const ApprovalList = z.array(Approval);
@@ -56,3 +74,4 @@ export type ApprovalParams = z.infer<typeof ApprovalParams>;
 export type ApprovalListQuery = z.infer<typeof ApprovalListQuery>;
 export type ApprovalPage = z.infer<typeof ApprovalPage>;
 export type DecisionResponse = z.infer<typeof DecisionResponse>;
+export type DecisionRequest = z.infer<typeof DecisionRequest>;
