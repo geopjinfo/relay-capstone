@@ -10,6 +10,7 @@ export const SECURITY_EVENTS = [
   'api_key_forbidden',
   'bearer_rejected',
   'session_rejected',
+  'session_forbidden',
   'csrf_rejected',
 ] as const;
 export type SecurityEvent = (typeof SECURITY_EVENTS)[number];

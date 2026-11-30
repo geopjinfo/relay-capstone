@@ -65,6 +65,7 @@ import { apiKeyRoutes } from './routes/api-key-routes.js';
 import { createAuthController } from './controllers/auth-controller.js';
 import { createOidcController } from './controllers/oidc-controller.js';
 import type { OidcProvider } from './lib/oidc-client.js';
+import { createInFlight } from './services/auth-audit.js';
 import { createOidcLoginService } from './services/oidc-login-service.js';
 import { createArgon2Hasher, type PasswordHasher } from './lib/password.js';
 import { authRoutes } from './routes/auth-routes.js';
@@ -317,9 +318,13 @@ export function wireApi(w: Wiring): ApiDeps {
       users: createUserRepository(ex),
       sessions: createSessionRepository(ex),
       throttle: createLoginThrottleRepository(ex),
+      audit: createAuditRepository(ex),
     }),
     hooks,
   );
+  // Refusal rows land after their answer (D-303); app.close waits for them before main closes
+  // the pool.
+  const refusals = createInFlight();
   const loginRoutes =
     localOn || oidcOn
       ? [
@@ -330,17 +335,26 @@ export function wireApi(w: Wiring): ApiDeps {
                 hasher: w.passwords ?? createArgon2Hasher(),
                 lifetimes,
                 throttlePolicy: w.loginThrottle ?? DEFAULT_LOGIN_THROTTLE,
+                log: w.logger,
+                inFlight: refusals,
               }),
               { local: localOn, oidc: oidcOn },
               eventsDep,
             ),
             {
               ...eventsDep,
+              onClose: () => refusals.drain(),
               local: localOn,
               oidc:
                 oidcOn && w.oidc !== undefined
                   ? createOidcController(
-                      createOidcLoginService({ provider: w.oidc, uow: loginUow, lifetimes }),
+                      createOidcLoginService({
+                        provider: w.oidc,
+                        uow: loginUow,
+                        lifetimes,
+                        log: w.logger,
+                        inFlight: refusals,
+                      }),
                     )
                   : null,
             },
