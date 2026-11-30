@@ -5949,7 +5949,7 @@ export interface paths {
                         };
                         name: string;
                       }[];
-                      /** @description JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object */
+                      /** @description JSON Schema (draft 2020-12) for `trigger.body`, at most 8 KiB: an object root, and only type, properties, required, additionalProperties, items, enum and const of scalars, format (date, time, date-time, duration, email, hostname, ipv4, ipv6, uri, uuid), size and number limits, title, description and $comment; up to 16 levels, 100 properties and 100 enum values per subschema */
                       input_schema?: {
                         [key: string]: unknown;
                       };
@@ -6093,7 +6093,7 @@ export interface paths {
                         };
                         name: string;
                       }[];
-                      /** @description JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object */
+                      /** @description JSON Schema (draft 2020-12) for `trigger.body`, at most 8 KiB: an object root, and only type, properties, required, additionalProperties, items, enum and const of scalars, format (date, time, date-time, duration, email, hostname, ipv4, ipv6, uri, uuid), size and number limits, title, description and $comment; up to 16 levels, 100 properties and 100 enum values per subschema */
                       input_schema?: {
                         [key: string]: unknown;
                       };
@@ -10018,7 +10018,7 @@ export interface paths {
                 };
                 name: string;
               }[];
-              /** @description JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object */
+              /** @description JSON Schema (draft 2020-12) for `trigger.body`, at most 8 KiB: an object root, and only type, properties, required, additionalProperties, items, enum and const of scalars, format (date, time, date-time, duration, email, hostname, ipv4, ipv6, uri, uuid), size and number limits, title, description and $comment; up to 16 levels, 100 properties and 100 enum values per subschema */
               input_schema?: {
                 [key: string]: unknown;
               };
@@ -10076,7 +10076,7 @@ export interface paths {
                     };
                     name: string;
                   }[];
-                  /** @description JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object */
+                  /** @description JSON Schema (draft 2020-12) for `trigger.body`, at most 8 KiB: an object root, and only type, properties, required, additionalProperties, items, enum and const of scalars, format (date, time, date-time, duration, email, hostname, ipv4, ipv6, uri, uuid), size and number limits, title, description and $comment; up to 16 levels, 100 properties and 100 enum values per subschema */
                   input_schema?: {
                     [key: string]: unknown;
                   };
@@ -10759,7 +10759,7 @@ export interface paths {
                     };
                     name: string;
                   }[];
-                  /** @description JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object */
+                  /** @description JSON Schema (draft 2020-12) for `trigger.body`, at most 8 KiB: an object root, and only type, properties, required, additionalProperties, items, enum and const of scalars, format (date, time, date-time, duration, email, hostname, ipv4, ipv6, uri, uuid), size and number limits, title, description and $comment; up to 16 levels, 100 properties and 100 enum values per subschema */
                   input_schema?: {
                     [key: string]: unknown;
                   };
@@ -11159,7 +11159,7 @@ export interface paths {
                 };
                 name: string;
               }[];
-              /** @description JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object */
+              /** @description JSON Schema (draft 2020-12) for `trigger.body`, at most 8 KiB: an object root, and only type, properties, required, additionalProperties, items, enum and const of scalars, format (date, time, date-time, duration, email, hostname, ipv4, ipv6, uri, uuid), size and number limits, title, description and $comment; up to 16 levels, 100 properties and 100 enum values per subschema */
               input_schema?: {
                 [key: string]: unknown;
               };
@@ -11217,7 +11217,7 @@ export interface paths {
                     };
                     name: string;
                   }[];
-                  /** @description JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object */
+                  /** @description JSON Schema (draft 2020-12) for `trigger.body`, at most 8 KiB: an object root, and only type, properties, required, additionalProperties, items, enum and const of scalars, format (date, time, date-time, duration, email, hostname, ipv4, ipv6, uri, uuid), size and number limits, title, description and $comment; up to 16 levels, 100 properties and 100 enum values per subschema */
                   input_schema?: {
                     [key: string]: unknown;
                   };
@@ -12353,7 +12353,7 @@ export interface paths {
                     };
                     name: string;
                   }[];
-                  /** @description JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object */
+                  /** @description JSON Schema (draft 2020-12) for `trigger.body`, at most 8 KiB: an object root, and only type, properties, required, additionalProperties, items, enum and const of scalars, format (date, time, date-time, duration, email, hostname, ipv4, ipv6, uri, uuid), size and number limits, title, description and $comment; up to 16 levels, 100 properties and 100 enum values per subschema */
                   input_schema?: {
                     [key: string]: unknown;
                   };
@@ -13990,7 +13990,7 @@ export interface paths {
                     };
                     name: string;
                   }[];
-                  /** @description JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object */
+                  /** @description JSON Schema (draft 2020-12) for `trigger.body`, at most 8 KiB: an object root, and only type, properties, required, additionalProperties, items, enum and const of scalars, format (date, time, date-time, duration, email, hostname, ipv4, ipv6, uri, uuid), size and number limits, title, description and $comment; up to 16 levels, 100 properties and 100 enum values per subschema */
                   input_schema?: {
                     [key: string]: unknown;
                   };
@@ -14478,7 +14478,7 @@ export interface paths {
                     };
                     name: string;
                   }[];
-                  /** @description JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object */
+                  /** @description JSON Schema (draft 2020-12) for `trigger.body`, at most 8 KiB: an object root, and only type, properties, required, additionalProperties, items, enum and const of scalars, format (date, time, date-time, duration, email, hostname, ipv4, ipv6, uri, uuid), size and number limits, title, description and $comment; up to 16 levels, 100 properties and 100 enum values per subschema */
                   input_schema?: {
                     [key: string]: unknown;
                   };
@@ -15248,7 +15248,7 @@ export interface paths {
                       };
                       name: string;
                     }[];
-                    /** @description JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object */
+                    /** @description JSON Schema (draft 2020-12) for `trigger.body`, at most 8 KiB: an object root, and only type, properties, required, additionalProperties, items, enum and const of scalars, format (date, time, date-time, duration, email, hostname, ipv4, ipv6, uri, uuid), size and number limits, title, description and $comment; up to 16 levels, 100 properties and 100 enum values per subschema */
                     input_schema?: {
                       [key: string]: unknown;
                     };
@@ -15990,7 +15990,7 @@ export interface paths {
                 };
                 name: string;
               }[];
-              /** @description JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object */
+              /** @description JSON Schema (draft 2020-12) for `trigger.body`, at most 8 KiB: an object root, and only type, properties, required, additionalProperties, items, enum and const of scalars, format (date, time, date-time, duration, email, hostname, ipv4, ipv6, uri, uuid), size and number limits, title, description and $comment; up to 16 levels, 100 properties and 100 enum values per subschema */
               input_schema?: {
                 [key: string]: unknown;
               };
