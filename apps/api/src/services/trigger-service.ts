@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { definitionSecretNames } from '@relay/engine';
 import type {
   JobRepository,
   RunRepository,
+  SecretRepository,
   TriggerKeyRepository,
   TriggerType,
   UnitOfWork,
@@ -77,6 +79,8 @@ export interface TriggerRepositories {
   readonly jobs: Pick<JobRepository, 'enqueue'>;
   /** Needed only for a manual trigger that carries an Idempotency-Key (REQ-229). */
   readonly triggerKeys?: Pick<TriggerKeyRepository, 'claim'>;
+  /** Needed only with the secrets store on (REQ-223), to pin the versions a run uses. */
+  readonly secrets?: Pick<SecretRepository, 'currentVersions'>;
 }
 
 /** Ends the span once the attempt settles, committed or not. */
@@ -93,9 +97,36 @@ export function createTriggerService(deps: {
   readonly runId?: () => string;
   /** Opens the run's run.trigger span; with tracing off, a random trace id and no traceparent. */
   readonly runTrace?: (workflowId: string) => RunTrace;
+  /** RELAY_SECRETS: pin each referenced secret's current version on the run (REQ-223). */
+  readonly secrets?: boolean;
 }): TriggerService {
   const runId = deps.runId ?? newRunId;
   const runTrace = deps.runTrace ?? startRunTrace;
+
+  /**
+   * The current version of each secret the definition references, read in the trigger's own
+   * transaction, so the run keeps using it whatever is put or revoked later (REQ-223, D-311).
+   * A name with no active version refuses the trigger: the run could only fail at that step.
+   * Null when the store is off or nothing is referenced.
+   */
+  async function pinSecrets(
+    repos: TriggerRepositories,
+    definition: WorkflowRecord['definition'],
+  ): Promise<Result<Readonly<Record<string, number>> | null>> {
+    if (deps.secrets !== true) return ok(null);
+    const names = definitionSecretNames(definition);
+    if (names.length === 0) return ok(null);
+    if (repos.secrets === undefined) throw new Error('the secrets repository is not wired');
+    const current = await repos.secrets.currentVersions(names);
+    const missing = names.filter((n) => !current.has(n));
+    if (missing.length > 0) {
+      return fail(
+        'secret_missing',
+        `the workflow references ${missing.join(', ')}, which ${missing.length === 1 ? 'has' : 'have'} no active version`,
+      );
+    }
+    return ok(Object.fromEntries(names.map((n) => [n, current.get(n) ?? 0])));
+  }
 
   /** One transaction: read the workflow, check it, insert the run and its job (SAD 9a). */
   const attempt = (
@@ -140,6 +171,8 @@ export function createTriggerService(deps: {
         if (wf.status !== 'published') {
           return fail('workflow_not_published', `Workflow ${workflowId} is not published`);
         }
+        const pins = await pinSecrets(repos, wf.definition);
+        if (!pins.ok) return pins;
         const created = await repos.runs.createQueued({
           runId: id,
           workflowId,
@@ -148,6 +181,7 @@ export function createTriggerService(deps: {
           input,
           traceId: trace.traceId,
           traceParent: trace.traceParent,
+          ...(pins.value === null ? {} : { secretPins: pins.value }),
         });
         if (created.kind === 'not_published') {
           return fail('workflow_not_published', `Workflow ${workflowId} is not published`);

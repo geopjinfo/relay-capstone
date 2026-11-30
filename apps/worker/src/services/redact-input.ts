@@ -1,4 +1,5 @@
 import { CREDENTIAL_HEADER } from '@relay/contract';
+import { isSecretRef } from '@relay/engine';
 import { REDACTED } from '../observability/logger.js';
 
 export { REDACTED };
@@ -14,7 +15,8 @@ export function redactInput(input: Readonly<Record<string, unknown>>): Record<st
     return { ...input };
   const safe: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(headers)) {
-    safe[name] = CREDENTIAL_HEADER.test(name) ? REDACTED : value;
+    // A `{"$secret": "NAME"}` reference holds no value, so the trace shows which secret ran.
+    safe[name] = CREDENTIAL_HEADER.test(name) && !isSecretRef(value) ? REDACTED : value;
   }
   return { ...input, headers: safe };
 }

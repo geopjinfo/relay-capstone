@@ -2,12 +2,19 @@
 // entrypoints, so a drill runs the product worker and differs only in what it wraps.
 import { readFileSync } from 'node:fs';
 import {
+  createLocalSecretCipher,
   createSsrfGuardedAgent,
   HttpSideEffectClient,
   OpenAiCompatibleProvider,
 } from '@relay/clients';
 import { flagOn } from '@relay/contract';
-import { createDb, createPool, createRepositories, createUnitOfWork } from '@relay/db';
+import {
+  createDb,
+  createPool,
+  createRepositories,
+  createSecretReader,
+  createUnitOfWork,
+} from '@relay/db';
 import {
   aiExecutor,
   approvalExecutor,
@@ -25,6 +32,7 @@ import { createWorkerMetrics, type WorkerMetrics } from './observability/metrics
 import { tracedAiProvider } from './observability/tracing.js';
 import type { ShutdownTarget } from './runner/shutdown.js';
 import { createLeaseService } from './services/lease-service.js';
+import { createSecretResolver, type SecretResolver } from './services/secret-resolver.js';
 import { createStepService, type ExecutorRegistry } from './services/step-service.js';
 import { startWorker, workerRetryPolicy } from './worker.js';
 
@@ -58,14 +66,24 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       logger.warn({ err }, 'idle database client failed');
     },
   });
-  const uow = createUnitOfWork(createDb(pool), createRepositories, {
-    onRollbackError: (err) => {
+  const hooks = {
+    onRollbackError: (err: unknown) => {
       logger.warn({ err }, 'rollback failed');
     },
-    onDeadlockRetry: (err) => {
+    onDeadlockRetry: (err: unknown) => {
       logger.warn({ err }, 'deadlock, retrying transaction');
     },
-  });
+  };
+  const db = createDb(pool);
+  const uow = createUnitOfWork(db, createRepositories, hooks);
+  // REQ-223: with the store on, a step's `{"$secret": ...}` references open at step time.
+  const secrets: SecretResolver | null =
+    config.secrets === null
+      ? null
+      : createSecretResolver({
+          uow: createUnitOfWork(db, (ex) => ({ secretReads: createSecretReader(ex) }), hooks),
+          cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+        });
 
   const metrics = createWorkerMetrics({
     queueDepth: async () =>
@@ -130,6 +148,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     stepCeiling: config.engine.maxStepsCeiling,
     retry,
     metrics,
+    ...(secrets === null ? {} : { secrets }),
   });
   const leases = createLeaseService(uow, config.lease, { log: logger, metrics });
   const worker = startWorker(config, {

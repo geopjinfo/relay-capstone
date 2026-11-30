@@ -17,6 +17,7 @@ export const PUBLISH_ERROR_CODES = [
   'invalid_edge',
   'dangling_reference',
   'invalid_template',
+  'invalid_secret_ref',
 ] as const;
 
 /** Every `error.code` the api can send. The status for each lives in the api's error map. */
@@ -40,6 +41,7 @@ export const API_ERROR_CODES = [
   'compile_failed',
   'compile_upstream_failed',
   'secrets_unavailable',
+  'secret_missing',
   'database_unavailable',
   'database_busy',
   'draining',

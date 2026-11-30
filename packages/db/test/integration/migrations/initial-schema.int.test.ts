@@ -47,6 +47,7 @@ describe('initial migration', () => {
       '0011_approval_list_index',
       '0012_trigger_idempotency',
       '0014_secrets',
+      '0015_run_secret_pins',
     ]);
   });
 

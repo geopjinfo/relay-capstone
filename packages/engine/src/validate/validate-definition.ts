@@ -5,6 +5,13 @@ import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import { assertNever } from '../assert-never.js';
 import { compileOutputSchema } from '../schema/json-schema.js';
 import { templateReferences } from '../templates/resolve.js';
+import {
+  isSecretRef,
+  refAllowedAt,
+  SECRET_REF_KEY,
+  SECRET_REF_PARAMS,
+  secretKeySites,
+} from '../secrets/secret-ref.js';
 
 export type PublishErrorCode =
   | 'invalid_trigger_type'
@@ -21,7 +28,8 @@ export type PublishErrorCode =
   | 'invalid_output_schema'
   | 'invalid_edge'
   | 'dangling_reference'
-  | 'invalid_template';
+  | 'invalid_template'
+  | 'invalid_secret_ref';
 
 export type PublishWarningCode =
   'approval_path_missing' | 'approval_already_used' | 'limit_not_enforced' | 'ai_token_budget_zero';
@@ -238,6 +246,32 @@ function checkTemplates(
   }
 }
 
+// With the secrets store on (REQ-223, D-311), `{"$secret": "NAME"}` is a reference. One that is
+// malformed, or sits where it would never resolve, fails publish rather than going out as a
+// literal object. With it off, a definition is v1 data and an object with a `$secret` key is sent
+// as written.
+function checkSecretRefs(node: NodeDef, base: string, issues: IssueList): void {
+  for (const { path, value } of secretKeySites(node.params ?? {})) {
+    const at = `${base}.params.${path.join('.')}`;
+    if (!isSecretRef(value)) {
+      issues.error(
+        'invalid_secret_ref',
+        at,
+        `a secret reference is {"${SECRET_REF_KEY}": "NAME"} and nothing else, NAME a letter then letters, digits or _ (at most 64)`,
+      );
+    } else if (!refAllowedAt(node.type, path)) {
+      const where = Object.entries(SECRET_REF_PARAMS)
+        .map(([type, params]) => `${type} ${(params ?? []).join(' values and ')}`)
+        .join('; ');
+      issues.error(
+        'invalid_secret_ref',
+        at,
+        `a secret reference can only be a value in ${where}; it would be sent as written here`,
+      );
+    }
+  }
+}
+
 function checkEdgeShape(node: NodeDef, spec: NodeSpec, base: string, issues: IssueList): void {
   const branching = spec.branches.length > 0;
   if (branching) {
@@ -365,7 +399,16 @@ function checkLimits(def: WorkflowDefinition, issues: IssueList): void {
  * Structural publish validation (D-005): every problem with its own code, in definition order.
  * Cycles are allowed. A sensitive node with no approval on some path is a warning, not an error.
  */
-export function validateDefinition(def: WorkflowDefinition, catalog: Catalog): ValidationResult {
+export interface ValidateOptions {
+  /** RELAY_SECRETS: `{"$secret": "NAME"}` is a reference to check (REQ-223). */
+  readonly secrets?: boolean;
+}
+
+export function validateDefinition(
+  def: WorkflowDefinition,
+  catalog: Catalog,
+  options: ValidateOptions = {},
+): ValidationResult {
   const issues = new IssueList();
   checkTrigger(def, catalog, issues);
 
@@ -394,6 +437,7 @@ export function validateDefinition(def: WorkflowDefinition, catalog: Catalog): V
       checkParams(node, spec, base, issues);
       checkTemplates(node, spec, base, byId, issues);
       checkEdgeShape(node, spec, base, issues);
+      if (options.secrets === true) checkSecretRefs(node, base, issues);
     } else {
       issues.error('invalid_node_type', `${base}.type`, `unknown node type "${node.type}"`);
     }

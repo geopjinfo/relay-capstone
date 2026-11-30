@@ -33,6 +33,7 @@ import type { WorkerMetrics } from '../observability/metrics.js';
 import { annotateAttempt, inAttemptSpan, inClaimSpan } from '../observability/tracing.js';
 import type { RunHandler, RunHandlerContext } from '../runner/run-handler.js';
 import { redactInput } from './redact-input.js';
+import type { SecretResolver } from './secret-resolver.js';
 
 export type ExecutorRegistry = Readonly<Partial<Record<NodeType, NodeExecutor>>>;
 
@@ -50,6 +51,8 @@ export interface StepServiceDeps {
   readonly random?: () => number;
   /** Step, token and run-end metrics; absent in tests that don't read them. */
   readonly metrics?: StepMetrics;
+  /** Resolves `{"$secret": ...}` references; present only with RELAY_SECRETS on (REQ-223). */
+  readonly secrets?: SecretResolver;
 }
 
 export type StepMetrics = Pick<
@@ -524,6 +527,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
   }
 
   async function execute(
+    p: Progress,
     planned: PlannedStep,
     attempt: number,
     ctx: RunHandlerContext,
@@ -534,8 +538,17 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       throw new DomainError('unreachable', `no executor for node type ${planned.nodeType}`);
     }
     const started = now();
+    // Secret values go into this copy of the input only, just before the call; every stored
+    // copy (resolved_input, the trace) keeps the references (REQ-223).
+    let toRun = planned;
+    if (deps.secrets !== undefined) {
+      const materialized = await deps.secrets.materialize(p.run, planned);
+      if (!materialized.ok)
+        return { result: materialized.result, elapsedMs: Math.max(0, now() - started) };
+      toRun = { ...planned, input: materialized.input };
+    }
     // Anything other than a StepResult (a thrown non-upstream error) is a runner bug (D-059).
-    const result = await executor.execute(planned, { attempt, signal: ctx.signal });
+    const result = await executor.execute(toRun, { attempt, signal: ctx.signal });
     return { result, elapsedMs: Math.max(0, now() - started) };
   }
 
@@ -642,7 +655,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       if (cancelled !== null) return cancelled;
     }
     if (isAborted(ctx)) return { done: true, aborted: true };
-    const { result, elapsedMs } = await execute(planned, attempt, ctx);
+    const { result, elapsedMs } = await execute(p, planned, attempt, ctx);
     // An aborted attempt commits nothing: its dispatching row stays open for a re-send.
     if (isAborted(ctx)) return { done: true, aborted: true };
     return commitResult(lease, ctx, p, planned, result, attempt, elapsedMs);

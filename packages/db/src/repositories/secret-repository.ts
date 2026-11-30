@@ -48,6 +48,8 @@ export interface SecretRepository {
   /** Every version of `name`, newest first; empty when there is no such secret. */
   versions(name: string): Promise<readonly SecretVersion[]>;
   revoke(name: string, version: number): Promise<SecretRevokeOutcome>;
+  /** The newest active version of each name; a name with none is missing from the map. */
+  currentVersions(names: readonly string[]): Promise<ReadonlyMap<string, number>>;
 }
 
 const VERSION_COLUMNS = ['name', 'version', 'status', 'created_at', 'revoked_at'] as const;
@@ -176,6 +178,58 @@ export function createSecretRepository(
         .where('version', '=', version)
         .executeTakeFirst();
       return found === undefined ? 'not_found' : 'already_revoked';
+    },
+
+    async currentVersions(names) {
+      if (names.length === 0) return new Map();
+      const rows = await db
+        .selectFrom('secrets')
+        .select((eb) => ['name', eb.fn.max<number>('version').as('version')])
+        .where('workspace_id', '=', ws)
+        .where('name', 'in', names)
+        .where('status', '=', 'active')
+        .groupBy('name')
+        .execute();
+      return new Map(rows.map((r) => [r.name, r.version]));
+    },
+  };
+}
+
+/** A pinned version as the worker reads it at step time. */
+export interface PinnedSecret {
+  readonly status: SecretStatus;
+  readonly ciphertext: Buffer;
+}
+
+/**
+ * The worker's read of the secrets store (REQ-223 part two). It runs as `relay_worker`, which
+ * may only select, by the run's own workspace id; the api's scoped repository never serves it.
+ */
+export interface SecretReader {
+  key(workspaceId: string): Promise<WorkspaceKey | null>;
+  /** One version; null when the row doesn't exist. */
+  version(workspaceId: string, name: string, version: number): Promise<PinnedSecret | null>;
+}
+
+export function createSecretReader(db: Kysely<Database>): SecretReader {
+  return {
+    async key(workspaceId) {
+      const row = await db
+        .selectFrom('workspace_keys')
+        .select(['kek_id', 'wrapped_key'])
+        .where('workspace_id', '=', workspaceId)
+        .executeTakeFirst();
+      return row === undefined ? null : { kekId: row.kek_id, wrappedKey: row.wrapped_key };
+    },
+    async version(workspaceId, name, version) {
+      const row = await db
+        .selectFrom('secrets')
+        .select(['status', 'ciphertext'])
+        .where('workspace_id', '=', workspaceId)
+        .where('name', '=', name)
+        .where('version', '=', version)
+        .executeTakeFirst();
+      return row === undefined ? null : { status: row.status, ciphertext: row.ciphertext };
     },
   };
 }

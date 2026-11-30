@@ -1,5 +1,5 @@
 import { CREDENTIAL_HEADER, REDACTED, type RedactedDefinition } from '@relay/contract';
-import type { WorkflowDefinition } from '@relay/engine';
+import { isSecretRef, type WorkflowDefinition } from '@relay/engine';
 
 type NodeDef = WorkflowDefinition['nodes'][number];
 
@@ -11,7 +11,8 @@ function redactHeaders(headers: unknown): unknown {
   if (!isRecord(headers)) return headers;
   const out: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(headers)) {
-    out[name] = CREDENTIAL_HEADER.test(name) ? REDACTED : value;
+    // A `{"$secret": "NAME"}` reference names a secret and holds no value, so it stays readable.
+    out[name] = CREDENTIAL_HEADER.test(name) && !isSecretRef(value) ? REDACTED : value;
   }
   return out;
 }

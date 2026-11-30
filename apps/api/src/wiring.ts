@@ -137,12 +137,33 @@ export function wireApi(w: Wiring): ApiDeps {
     ping: () => pingDatabase(w.db),
     timeoutMs: READY_PING_TIMEOUT_MS,
   });
-  const workflows = createWorkflowService({ uow, catalog: w.catalog, pageKey: toWorkflowPageKey });
   const flags = w.flags ?? gradedDefaults();
-  const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
-  const triggers = createTriggerController(createTriggerService({ uow }), {
-    idempotencyKeys,
+  const secretsOn = flagOn(flags.flags, 'RELAY_SECRETS');
+  const workflows = createWorkflowService({
+    uow,
+    catalog: w.catalog,
+    pageKey: toWorkflowPageKey,
+    secrets: secretsOn,
   });
+  const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
+  // With the store on, a trigger also pins secret versions (REQ-223), through the scoped secrets
+  // repository in the same transaction as the run insert.
+  const triggerUow = secretsOn
+    ? createUnitOfWork(
+        w.db,
+        (ex) => ({
+          ...createRepositories(ex, DEFAULT_SCOPE),
+          secrets: createSecretRepository(ex, DEFAULT_SCOPE),
+        }),
+        hooks,
+      )
+    : uow;
+  const triggers = createTriggerController(
+    createTriggerService({ uow: triggerUow, secrets: secretsOn }),
+    {
+      idempotencyKeys,
+    },
+  );
   const ops = createOpsController(readiness, flags);
   const apiKeyEnv = w.apiKeyEnv ?? 'test';
   // Key management exists only with keys on, so the graded route set stays the v1 one.

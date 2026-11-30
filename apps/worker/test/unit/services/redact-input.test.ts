@@ -58,4 +58,12 @@ describe('redactInput', () => {
     redactInput(input);
     expect(input.headers.authorization).toBe('Bearer t');
   });
+
+  it('REQ-223: keeps a secret reference in a credential header, since it holds no value', () => {
+    expect(
+      redactInput({
+        headers: { Authorization: { $secret: 'API_TOKEN' }, 'X-Api-Key': { $secret: 'bad-name' } },
+      }),
+    ).toEqual({ headers: { Authorization: { $secret: 'API_TOKEN' }, 'X-Api-Key': REDACTED } });
+  });
 });

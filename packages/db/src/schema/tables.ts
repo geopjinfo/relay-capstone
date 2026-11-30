@@ -46,6 +46,8 @@ export interface RunsTable {
   started_at: Timestamp | null;
   finished_at: Timestamp | null;
   workspace_id: Defaulted<string>;
+  /** Secret name to the version this run uses (REQ-223); `{}` when it references none. */
+  secret_pins: ColumnType<unknown, string | undefined, string>;
 }
 
 export interface StepsTable {

@@ -28,6 +28,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   invalid_edge: 422,
   dangling_reference: 422,
   invalid_template: 422,
+  invalid_secret_ref: 422,
   workflow_already_exists: 409,
   workflow_changed: 409,
   workflow_not_published: 409,
@@ -38,6 +39,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   compile_failed: 422,
   compile_upstream_failed: 502,
   secrets_unavailable: 503,
+  secret_missing: 422,
   database_unavailable: 503,
   database_busy: 503,
   draining: 503,
@@ -70,6 +72,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   invalid_edge: 'Publish: an edge key the node type does not take',
   dangling_reference: 'Publish: next, on_true, on_false or a template names no node',
   invalid_template: 'Publish: a template is not a path under trigger.body or nodes.<id>.output',
+  invalid_secret_ref:
+    'Publish: a {"$secret": "NAME"} reference is malformed or outside http_request headers and body (REQ-223)',
   workflow_already_exists: 'Create with an id that is taken',
   workflow_changed: 'An edit landed while publishing or triggering; retry the same call',
   workflow_not_published: 'Trigger of a draft or unknown-to-publish workflow',
@@ -81,6 +85,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Compile: the model still broke a rule after the last repair; details lists the issues',
   compile_upstream_failed: 'Compile: the model call failed or timed out',
   run_already_terminal: 'Cancel of a succeeded, failed or cancelled run',
+  secret_missing:
+    'Trigger: the workflow references a secret with no active version in this workspace (REQ-223)',
   secrets_unavailable:
     "The workspace key can't be unwrapped: its KEK is not configured or the key service is down",
   database_unavailable: 'Postgres is down, paused or out of connections',
