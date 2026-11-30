@@ -19,6 +19,23 @@ export {
   type SignInError,
 } from './auth.js';
 export {
+  AUDIT_ACTOR_TYPES,
+  AUDIT_AREAS,
+  AUDIT_BREAKS,
+  AUDIT_CHANNELS,
+  AUDIT_EXPORT_MAX,
+  AUDIT_OUTCOMES,
+  AUDIT_PAGE_DEFAULT,
+  AUDIT_PAGE_MAX,
+  AUDIT_VERIFY_MAX,
+  AuditEvent,
+  AuditEventList,
+  AuditEventListQuery,
+  AuditExportQuery,
+  AuditVerifyQuery,
+  AuditVerifyResult,
+} from './audit.js';
+export {
   PutSecretRequest,
   Secret,
   SECRET_NAME_PATTERN,
@@ -151,3 +168,4 @@ export {
   type ProfileResult,
 } from './flags.js';
 export { Stats, STATS_BUCKETS, STATS_MAX_WINDOW_DAYS, StatsQuery } from './stats.js';
+export { Schedule } from './schedules.js';

@@ -15,6 +15,12 @@ export const TriggerDefinition = z.strictObject({
   signing_secret: z.string().optional(),
   /** v2 (REQ-224): with signing on, a repeated `webhook-id` replays the first run. */
   dedupe: z.boolean().optional(),
+  /** v2 (REQ-233): the IANA zone a schedule's cron is read in; UTC when absent. */
+  timezone: z.string().optional(),
+  /** v2 (REQ-233): `skip` (default) or `allow` a fire while the previous scheduled run is live. */
+  overlap: z.string().optional(),
+  /** v2 (REQ-233): `once` (default) fires once for missed occurrences; `none` skips them. */
+  catch_up: z.string().optional(),
 });
 
 export const Limits = z.strictObject({

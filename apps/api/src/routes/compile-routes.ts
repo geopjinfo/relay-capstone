@@ -6,6 +6,7 @@ import {
 } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { CompileController } from '../controllers/compile-controller.js';
+import { auditSourceFor } from './audit-source.js';
 import { sendResult } from './send-result.js';
 
 /** POST /workflows/compile (REQ-101). A platform route, so it needs the Bearer token (REQ-107). */
@@ -36,7 +37,10 @@ export function compileRoutes(controller: CompileController): RouteRegistrar {
         },
       },
       async (req, reply) =>
-        sendResult(reply, await controller.compile(req.body.description, req.log)),
+        sendResult(
+          reply,
+          await controller.compile(req.body.description, req.log, auditSourceFor(req)),
+        ),
     );
   };
 }

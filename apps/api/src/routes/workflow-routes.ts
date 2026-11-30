@@ -12,6 +12,7 @@ import {
 import type { RouteRegistrar } from '../app.js';
 import type { WorkflowController } from '../controllers/workflow-controller.js';
 import { sendResult } from './send-result.js';
+import { auditSourceFor } from './audit-source.js';
 
 // Every route can also get the shell's 500 and the database's or the drain's 503.
 const always = { 401: ErrorBody, 500: ErrorBody, 503: ErrorBody };
@@ -66,7 +67,8 @@ export function workflowRoutes(controller: WorkflowController): RouteRegistrar {
           response: { 201: Workflow, ...writes },
         },
       },
-      async (req, reply) => sendResult(reply, await controller.create(req.body, req.log)),
+      async (req, reply) =>
+        sendResult(reply, await controller.create(req.body, req.log, auditSourceFor(req))),
     );
     app.put(
       '/workflows/:workflowId',
@@ -79,7 +81,10 @@ export function workflowRoutes(controller: WorkflowController): RouteRegistrar {
         },
       },
       async (req, reply) =>
-        sendResult(reply, await controller.update(req.params.workflowId, req.body, req.log)),
+        sendResult(
+          reply,
+          await controller.update(req.params.workflowId, req.body, req.log, auditSourceFor(req)),
+        ),
     );
     app.post(
       '/workflows/:workflowId/publish',
@@ -92,7 +97,10 @@ export function workflowRoutes(controller: WorkflowController): RouteRegistrar {
         },
       },
       async (req, reply) =>
-        sendResult(reply, await controller.publish(req.params.workflowId, req.log)),
+        sendResult(
+          reply,
+          await controller.publish(req.params.workflowId, req.log, auditSourceFor(req)),
+        ),
     );
   };
 }

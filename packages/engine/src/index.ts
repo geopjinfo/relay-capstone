@@ -49,6 +49,7 @@ export {
   type PublishIssue,
   type PublishWarning,
   type PublishWarningCode,
+  type EnforcedLimit,
   type ValidateOptions,
   type ValidationResult,
 } from './validate/validate-definition.js';
@@ -71,6 +72,13 @@ export {
   requiredFeatures,
   type EngineFeature,
 } from './features/engine-features.js';
+export {
+  canonicalTimeZone,
+  checkCron,
+  isTimeZone,
+  nextFireAfter,
+  type CronProblem,
+} from './schedule/cron.js';
 export {
   renderTemplate,
   resolveParams,

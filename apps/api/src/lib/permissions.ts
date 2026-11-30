@@ -17,6 +17,7 @@ export const ACTIONS = [
   'approvals:decide',
   'keys:manage',
   'secrets:manage',
+  'audit:read',
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -65,6 +66,8 @@ export const KEY_SCOPE: Readonly<Record<Action, KeyScope>> = {
   'keys:manage': NO_KEY,
   // Like key management: a key that could rewrite secrets could redirect every workflow call.
   'secrets:manage': NO_KEY,
+  // The trail names every actor and key; a leaked key must not be able to map the workspace.
+  'audit:read': NO_KEY,
 };
 
 // Each role holds every right of the roles below it, so one rank per role is the whole matrix.
@@ -89,6 +92,7 @@ export const MIN_ROLE: Readonly<Record<Action, WorkspaceRole>> = {
   'runs:cancel': 'editor',
   'keys:manage': 'admin',
   'secrets:manage': 'admin',
+  'audit:read': 'admin',
 };
 
 /** The higher of two roles, for the role a person holds on a workflow with a grant there. */

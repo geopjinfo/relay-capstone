@@ -2,6 +2,7 @@ import { isIP } from 'node:net';
 import { z } from 'zod';
 import { flagOn, resolveProfile, type RelayProfile, type ResolvedFlag } from '@relay/contract';
 import type { DatabasePoolConfig, LoginThrottlePolicy } from '@relay/db';
+import type { RateLimitPolicy } from './lib/rate-limiter.js';
 import { loadLocalKeks, type KekConfigResult, type LocalKeks } from '@relay/clients';
 
 /** `10.0.0.5`, `10.0.0.0/8`, `::1` or `fd00::/8`. */
@@ -60,6 +61,11 @@ export const API_ENV_SCHEMA = z
     RELAY_LOGIN_MAX_ATTEMPTS: int(1, 1_000).default(10),
     RELAY_LOGIN_MAX_FAILURES: int(1, 100).default(5),
     RELAY_LOGIN_LOCK_MINUTES: int(1, 1_440).default(15),
+    // Request limits per fixed window (REQ-260, D-302); read only with RELAY_RATE_LIMITS on.
+    RELAY_RATE_WINDOW_SECONDS: int(1, 3_600).default(60),
+    RELAY_RATE_HOOK_IP: int(1, 1_000_000).default(300),
+    RELAY_RATE_HOOK_WORKFLOW: int(1, 1_000_000).default(600),
+    RELAY_RATE_API_KEY: int(1, 1_000_000).default(600),
     // OIDC sign-in (REQ-211 part two, D-289); required and used only with RELAY_OIDC_LOGIN on.
     RELAY_OIDC_ISSUER: z.url().optional(),
     RELAY_OIDC_CLIENT_ID: z.string().min(1).max(255).optional(),
@@ -81,6 +87,10 @@ export const API_ENV_SCHEMA = z
     RELAY_SECRETS_KEK: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_FILE: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_PREVIOUS: z.string().optional(),
+    // The change feed (REQ-235, D-335): how often its relay polls run_events when caught up,
+    // and how long an event every cursor has passed is kept.
+    RELAY_CHANGE_FEED_POLL_MS: int(50, 60_000).default(1_000),
+    RELAY_RUN_EVENTS_RETENTION_HOURS: int(1, 8_760).default(72),
     OTEL_ENABLED: bool.default(false),
     OTEL_EXPORTER_OTLP_ENDPOINT: z.url().default('http://localhost:4318'),
   })
@@ -156,6 +166,8 @@ export interface ApiConfig {
     readonly sessionAbsoluteSeconds: number;
     readonly loginThrottle: LoginThrottlePolicy;
   };
+  /** Request limits (REQ-260); null with RELAY_RATE_LIMITS off, always under graded. */
+  readonly rateLimits: RateLimitPolicy | null;
   /** The KEKs, set only when RELAY_SECRETS is on (REQ-223). Never logged. */
   readonly secrets: LocalKeks | null;
   /** Set only when RELAY_OIDC_LOGIN is on (REQ-211). */
@@ -176,6 +188,8 @@ export interface ApiConfig {
     readonly timeoutMs: number;
     readonly maxTokens: number;
   } | null;
+  /** The run_events relay and its retention (REQ-235). */
+  readonly changeFeed: { readonly pollMs: number; readonly retentionSeconds: number };
   readonly otel: { readonly enabled: boolean; readonly endpoint: string };
 }
 
@@ -266,6 +280,16 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
         lockSeconds: e.RELAY_LOGIN_LOCK_MINUTES * 60,
       },
     },
+    rateLimits: flagOn(profile.flags, 'RELAY_RATE_LIMITS')
+      ? {
+          windowSeconds: e.RELAY_RATE_WINDOW_SECONDS,
+          limits: {
+            hook_ip: e.RELAY_RATE_HOOK_IP,
+            hook_workflow: e.RELAY_RATE_HOOK_WORKFLOW,
+            api_key: e.RELAY_RATE_API_KEY,
+          },
+        }
+      : null,
     secrets: keks?.ok === true ? keks.keks : null,
     oidc: flagOn(profile.flags, 'RELAY_OIDC_LOGIN') ? oidcSettings(e) : null,
     nlCompilerEnabled: e.NL_COMPILER_ENABLED,
@@ -279,6 +303,10 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
             maxTokens: e.AI_MAX_TOKENS,
           }
         : null,
+    changeFeed: {
+      pollMs: e.RELAY_CHANGE_FEED_POLL_MS,
+      retentionSeconds: e.RELAY_RUN_EVENTS_RETENTION_HOURS * 3_600,
+    },
     otel: { enabled: e.OTEL_ENABLED, endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT },
   });
 }

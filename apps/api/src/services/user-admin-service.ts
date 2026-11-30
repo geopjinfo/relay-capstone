@@ -1,7 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import type { OrgRole, UnitOfWork, UserRepository, WorkspaceRole } from '@relay/db';
+import type {
+  AuditRepository,
+  OrgRole,
+  UnitOfWork,
+  UserRepository,
+  WorkspaceRole,
+} from '@relay/db';
+import { CLI_SOURCE } from '../lib/audit-source.js';
 import { MIN_PASSWORD_LENGTH, type PasswordHasher } from '../lib/password.js';
 import { base32Encode, generateTotpSecret, otpauthUri } from '../lib/totp.js';
+import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 
 export interface NewUserRequest {
@@ -37,7 +45,11 @@ const EMAIL = /^[^\s@]+@[^\s@]+$/;
  * wizard (REQ-431) exist. TOTP is enrolled at creation, since local login requires it.
  */
 export function createUserAdminService(deps: {
-  readonly uow: UnitOfWork<{ readonly users: UserRepository }>;
+  /** `audit` writes to the workspace the user joins (REQ-215). */
+  readonly uow: UnitOfWork<{
+    readonly users: UserRepository;
+    readonly audit: Pick<AuditRepository, 'append'>;
+  }>;
   readonly hasher: PasswordHasher;
 }): UserAdminService {
   return {
@@ -53,7 +65,7 @@ export function createUserAdminService(deps: {
       const secret = generateTotpSecret();
       const userId = `usr_${randomUUID()}`;
       const passwordHash = await deps.hasher.hash(req.password);
-      return deps.uow.transaction(async ({ users }) => {
+      return deps.uow.transaction(async ({ users, audit }) => {
         const outcome = await users.createLocal({
           id: userId,
           email,
@@ -67,6 +79,7 @@ export function createUserAdminService(deps: {
         });
         if (outcome === 'email_taken')
           return fail('invalid_request', 'email: a user with it exists');
+        await recordAudit(audit, CLI_SOURCE, created(userId, req, 'local'));
         return ok({
           userId,
           otpauthUri: otpauthUri(secret, email),
@@ -79,7 +92,7 @@ export function createUserAdminService(deps: {
       const email = req.email.trim();
       if (!validEmail(email)) return fail('invalid_request', 'email: must be an email address');
       const userId = `usr_${randomUUID()}`;
-      return deps.uow.transaction(async ({ users }) => {
+      return deps.uow.transaction(async ({ users, audit }) => {
         const outcome = await users.createSsoOnly({
           id: userId,
           email,
@@ -91,10 +104,24 @@ export function createUserAdminService(deps: {
         });
         if (outcome === 'email_taken')
           return fail('invalid_request', 'email: a user with it exists');
+        await recordAudit(audit, CLI_SOURCE, created(userId, req, 'sso'));
         return ok({ userId });
       });
     },
   };
+}
+
+/** Never the email, password or TOTP secret: the id, the roles and how they sign in. */
+function created(userId: string, req: NewSsoUserRequest, signIn: 'local' | 'sso') {
+  return {
+    area: 'members',
+    action: 'user_created',
+    targetType: 'user',
+    targetId: userId,
+    summary: {
+      after: { org_role: req.orgRole, workspace_role: req.workspaceRole, sign_in: signIn },
+    },
+  } as const;
 }
 
 function validEmail(email: string): boolean {

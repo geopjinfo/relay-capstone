@@ -9,7 +9,7 @@ export function WorkflowsPage(): JSX.Element {
   const workflows = useWorkflows();
   return (
     <section aria-labelledby="workflows-title">
-      <h2 id="workflows-title">Workflows</h2>
+      <h1 id="workflows-title">Workflows</h1>
       {workflows.isPending && <Loading />}
       {workflows.isError && <ErrorBanner error={workflows.error} />}
       {workflows.data !== undefined && workflows.data.length === 0 && <p>No workflows yet.</p>}

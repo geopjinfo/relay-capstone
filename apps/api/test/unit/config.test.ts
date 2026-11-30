@@ -113,6 +113,39 @@ describe('api config', () => {
     }
   });
 
+  it('REQ-260: rate limits exist only with RELAY_RATE_LIMITS, on by default under production', () => {
+    expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).rateLimits).toBeNull();
+    const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
+    expect(loadApiConfig(prod).rateLimits).toEqual({
+      windowSeconds: 60,
+      limits: { hook_ip: 300, hook_workflow: 600, api_key: 600 },
+    });
+    expect(
+      loadApiConfig({
+        ...prod,
+        RELAY_RATE_WINDOW_SECONDS: '10',
+        RELAY_RATE_HOOK_IP: '5',
+        RELAY_RATE_HOOK_WORKFLOW: '50',
+        RELAY_RATE_API_KEY: '20',
+      }).rateLimits,
+    ).toEqual({ windowSeconds: 10, limits: { hook_ip: 5, hook_workflow: 50, api_key: 20 } });
+    expect(loadApiConfig({ ...prod, RELAY_RATE_LIMITS: 'false' }).rateLimits).toBeNull();
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_RATE_LIMITS: 'true' }).variables,
+    ).toEqual(['RELAY_RATE_LIMITS']);
+    for (const name of [
+      'RELAY_RATE_WINDOW_SECONDS',
+      'RELAY_RATE_HOOK_IP',
+      'RELAY_RATE_HOOK_WORKFLOW',
+      'RELAY_RATE_API_KEY',
+    ]) {
+      expect(errorFor({ ...prod, [name]: '0' }).variables).toContain(name);
+    }
+    expect(errorFor({ ...prod, RELAY_RATE_WINDOW_SECONDS: '3601' }).variables).toEqual([
+      'RELAY_RATE_WINDOW_SECONDS',
+    ]);
+  });
+
   it('REQ-211: session lifetimes have bounds, and the idle one may not outlast the absolute one', () => {
     expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).auth).toMatchObject({
       sessionIdleSeconds: 1_800,
