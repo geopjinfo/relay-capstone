@@ -16,6 +16,8 @@ export interface ApiMetrics {
   securityEvent(event: SecurityEvent): void;
   /** One request refused by a rate limit (REQ-260), by bucket scope. */
   rateLimited(scope: RateScope): void;
+  /** One committed change feed batch (REQ-235): its size and its newest event's age. */
+  changeFeedRelayed(consumer: string, count: number, lagSeconds: number): void;
 }
 
 export interface ApiMetricSources {
@@ -81,6 +83,8 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
   // even carry its HELP and TYPE lines.
   let security: Counter | undefined;
   let limited: Counter | undefined;
+  // Registered at the first batch: a process with no feed consumer carries neither.
+  let relayed: { events: Counter; lag: Gauge } | undefined;
 
   return {
     registry,
@@ -110,6 +114,24 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
         registers,
       });
       limited.inc({ scope });
+    },
+    changeFeedRelayed(consumer, count, lagSeconds) {
+      relayed ??= {
+        events: new Counter({
+          name: 'relay_change_feed_events_total',
+          help: 'Run events a change feed consumer handled and committed (REQ-235)',
+          labelNames: ['consumer'],
+          registers,
+        }),
+        lag: new Gauge({
+          name: 'relay_change_feed_lag_seconds',
+          help: "Age of the newest event in a consumer's last batch (REQ-235)",
+          labelNames: ['consumer'],
+          registers,
+        }),
+      };
+      relayed.events.inc({ consumer }, count);
+      relayed.lag.set({ consumer }, lagSeconds);
     },
   };
 }

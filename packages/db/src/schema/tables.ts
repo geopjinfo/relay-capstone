@@ -56,6 +56,8 @@ export interface RunsTable {
   triggered_by_user_id: Defaulted<string | null>;
   /** The version the run started from; null for runs from before versions (REQ-220). */
   workflow_version: number | null;
+  /** Bumped by the change feed trigger on each status change (REQ-235). */
+  event_seq: Defaulted<number>;
 }
 
 export interface StepsTable {

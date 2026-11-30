@@ -54,6 +54,7 @@ describe('initial migration', () => {
       '0019_engine_features',
       '0020_audit_events',
       '0021_rate_limits',
+      '0022_run_events',
     ]);
   });
 

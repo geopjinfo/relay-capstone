@@ -3,6 +3,7 @@ import type { Database } from '../schema/tables.js';
 import { createApprovalRepository, type ApprovalRepository } from './approval-repository.js';
 import { createAuditRepository, type AuditRepository } from './audit-repository.js';
 import { createJobRepository, type JobRepository } from './job-repository.js';
+import { createRunEventRepository, type RunEventRepository } from './run-event-repository.js';
 import { createRunRepository, type RunRepository } from './run-repository.js';
 import { createStatsRepository, type StatsRepository } from './stats-repository.js';
 import { createStepRepository, type StepRepository } from './step-repository.js';
@@ -17,6 +18,8 @@ export interface Repositories {
   readonly audit: AuditRepository;
   readonly jobs: JobRepository;
   readonly runs: RunRepository;
+  /** The change feed outbox (REQ-235): the api's relay reads it; nothing writes it directly. */
+  readonly runEvents: RunEventRepository;
   readonly stats: StatsRepository;
   readonly steps: StepRepository;
   /** The api's trigger Idempotency-Keys (REQ-229); the worker never calls it. */
@@ -37,6 +40,7 @@ export function createRepositories(
     audit: createAuditRepository(executor, scope),
     jobs: createJobRepository(executor),
     runs: createRunRepository(executor, scope),
+    runEvents: createRunEventRepository(executor),
     stats: createStatsRepository(executor, scope),
     steps: createStepRepository(executor),
     triggerKeys: createTriggerKeyRepository(executor, scope),

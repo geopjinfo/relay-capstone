@@ -4,6 +4,9 @@ import { OpenAiCompatibleProvider } from '@relay/clients';
 import {
   createDb,
   createPool,
+  createRepositories,
+  createRunEventRepository,
+  createUnitOfWork,
   createWorkerPresenceRepository,
   pendingApprovalCount,
 } from '@relay/db';
@@ -23,6 +26,7 @@ import { startMetricsServer } from './observability/metrics-server.js';
 import { startTracing } from './observability/tracing.js';
 import type { CompileFn } from './services/compile-service.js';
 import type { DrainState } from './services/readiness-service.js';
+import { createChangeFeedRelay } from './services/change-feed-service.js';
 import { createShutdown } from './shutdown.js';
 import { readApiVersion } from './version.js';
 import { describeRefusals, featureRefusals } from './services/feature-guard-service.js';
@@ -146,6 +150,29 @@ const app = buildApi(config, {
   version: readApiVersion(),
   consoleDir: fileURLToPath(CONSOLE_DIST),
 });
+// The change feed relay (REQ-235, D-335). It has no consumer yet, so it only runs retention;
+// the webhook deriver (REQ-237) is the first. Retention runs in both profiles, since the
+// trigger writes run_events in both.
+const changeFeed = createChangeFeedRelay({
+  uow: createUnitOfWork(db, createRepositories, {
+    onRollbackError: (err) => {
+      logger.warn({ err }, 'change feed rollback failed');
+    },
+  }),
+  events: createRunEventRepository(db),
+  consumers: [],
+  pollMs: config.changeFeed.pollMs,
+  batchSize: 500,
+  retention: {
+    olderThanSeconds: config.changeFeed.retentionSeconds,
+    everyMs: 60_000,
+    batch: 5_000,
+  },
+  log: logger,
+  onRelayed: (consumer, count, lag) => {
+    metrics.changeFeedRelayed(consumer, count, lag);
+  },
+});
 // Its own listener, before the api's, so a port clash fails the start (SAD 11).
 const metricsServer = await startMetricsServer(metrics.registry, config.metrics, logger);
 
@@ -156,6 +183,8 @@ const shutdown = createShutdown({
   closeServer: () => app.close(),
   // Tracing last, so the drain's spans are flushed.
   closeResources: [
+    // Before the pool, so a batch in flight commits or rolls back on a live connection.
+    () => changeFeed.stop(),
     () => db.destroy(),
     () => metricsServer.close(),
     // Bounded and never rejects: a collector that is down costs a warning, not exit 1.
@@ -173,3 +202,4 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
 }
 
 await app.listen({ host: config.http.host, port: config.http.port });
+changeFeed.start();
