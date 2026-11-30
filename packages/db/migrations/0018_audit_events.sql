@@ -71,6 +71,9 @@ DECLARE
   created integer := 0;
   part text;
 BEGIN
+  -- Creating a partition locks the parent for a moment. A writer's long transaction must not
+  -- make it queue, since every insert would then queue behind it: give up and retry next hour.
+  PERFORM set_config('lock_timeout', '2s', true);
   IF months_ahead < 0 OR months_ahead > 24 THEN
     RAISE EXCEPTION 'months_ahead must be between 0 and 24';
   END IF;

@@ -6,8 +6,10 @@ import {
   type PublishWarning,
   type WorkflowDefinition,
 } from '@relay/engine';
+import type { AuditSource } from '../lib/audit-source.js';
 import { restoreRedacted } from '../lib/redact.js';
 import type { Logger } from '../observability/logger.js';
+import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 import { decodePageCursor, encodePageCursor } from '../lib/page-cursor.js';
 
@@ -40,13 +42,26 @@ export interface WorkflowService {
   }): Promise<Result<WorkflowPageView>>;
   get(id: string): Promise<Result<WorkflowRecord>>;
   /** A draft holding the definition as sent; validation waits for publish (D-093). */
-  create(definition: WorkflowDefinition, log: Logger): Promise<Result<WorkflowRecord>>;
+  create(
+    definition: WorkflowDefinition,
+    log: Logger,
+    source: AuditSource,
+  ): Promise<Result<WorkflowRecord>>;
   /** Replaces the definition; a published workflow moves back to draft (D-024). */
-  update(id: string, definition: WorkflowDefinition, log: Logger): Promise<Result<WorkflowRecord>>;
-  publish(id: string, log: Logger): Promise<Result<PublishedWorkflow>>;
+  update(
+    id: string,
+    definition: WorkflowDefinition,
+    log: Logger,
+    source: AuditSource,
+  ): Promise<Result<WorkflowRecord>>;
+  publish(id: string, log: Logger, source: AuditSource): Promise<Result<PublishedWorkflow>>;
   /** Publish's checks on a definition that isn't stored; no transaction, no write (REQ-222). */
   validate(definition: WorkflowDefinition): ValidationView;
 }
+
+// The audit summary names the workflow and its status, never the definition (REQ-215).
+const target = (wf: WorkflowRecord) =>
+  ({ area: 'workflows', targetType: 'workflow', targetId: wf.id }) as const;
 
 const notFound = (id: string) => fail('not_found', `Workflow ${id} not found`);
 const placeholder = (path: string, reason: string) =>
@@ -94,7 +109,7 @@ export function createWorkflowService(deps: {
         return wf === null ? notFound(id) : ok(wf);
       }),
 
-    create: (definition, log) =>
+    create: (definition, log, source) =>
       uow.transaction(async (repos) => {
         // A taken id is a 409 whatever the body holds.
         if ((await repos.workflows.get(definition.id)) !== null) {
@@ -106,11 +121,16 @@ export function createWorkflowService(deps: {
         if (res.kind === 'duplicate') {
           return fail('workflow_already_exists', `Workflow ${definition.id} already exists`);
         }
+        await recordAudit(repos.audit, source, {
+          ...target(res.workflow),
+          action: 'created',
+          summary: { after: { name: res.workflow.name, status: res.workflow.status } },
+        });
         log.info({ workflow_id: definition.id }, 'workflow created');
         return ok(res.workflow);
       }),
 
-    update: async (id, definition, log) => {
+    update: async (id, definition, log, source) => {
       // A pure input check, so it costs no transaction or pool connection.
       if (definition.id !== id) {
         return fail('invalid_request', `Body id ${definition.id} does not match path id ${id}`, [
@@ -127,6 +147,14 @@ export function createWorkflowService(deps: {
         if (!restored.ok) return placeholder(restored.path, restored.reason);
         const res = await repos.workflows.update(id, restored.definition);
         if (res.kind === 'not_found') return notFound(id);
+        await recordAudit(repos.audit, source, {
+          ...target(res.workflow),
+          action: 'updated',
+          summary: {
+            before: { name: stored.name, status: stored.status },
+            after: { name: res.workflow.name, status: res.workflow.status },
+          },
+        });
         log.info({ workflow_id: id }, 'workflow updated');
         return ok(res.workflow);
       });
@@ -140,7 +168,7 @@ export function createWorkflowService(deps: {
       };
     },
 
-    publish: (id, log) =>
+    publish: (id, log, source) =>
       uow.transaction(async (repos) => {
         const wf = await repos.workflows.get(id);
         if (wf === null) return notFound(id);
@@ -155,6 +183,15 @@ export function createWorkflowService(deps: {
         if (res.kind === 'changed') {
           return fail('workflow_changed', `Workflow ${id} changed while publishing; publish again`);
         }
+        await recordAudit(repos.audit, source, {
+          ...target(res.workflow),
+          action: 'published',
+          summary: {
+            before: { status: wf.status },
+            after: { status: res.workflow.status },
+            warnings: checked.warnings.length,
+          },
+        });
         log.info({ workflow_id: id, warnings: checked.warnings.length }, 'workflow published');
         return ok({ workflow: res.workflow, warnings: checked.warnings });
       }),

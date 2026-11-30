@@ -2,6 +2,7 @@ import type { Kysely } from 'kysely';
 import {
   createAccessRepository,
   createApiKeyRepository,
+  createAuditRepository,
   createRepositories,
   DEFAULT_SCOPE,
   createUnitOfWork,
@@ -147,7 +148,10 @@ export function wireApi(w: Wiring): ApiDeps {
             createApiKeyService({
               uow: createUnitOfWork(
                 w.db,
-                (ex) => ({ apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE) }),
+                (ex) => ({
+                  apiKeys: createApiKeyRepository(ex, DEFAULT_SCOPE),
+                  audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                }),
                 hooks,
               ),
               env: apiKeyEnv,

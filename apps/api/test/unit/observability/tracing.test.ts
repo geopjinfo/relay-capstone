@@ -2,7 +2,8 @@ import { pino } from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApi, type RouteRegistrar } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
-import type { NewRun, RunState, WorkflowRecord } from '@relay/db';
+import type { NewAuditEvent, NewRun, RunState, WorkflowRecord } from '@relay/db';
+import { auditSourceFor } from '../../../src/routes/audit-source.js';
 import { startTracing, type Tracing } from '../../../src/observability/tracing.js';
 import {
   createTriggerService,
@@ -51,7 +52,7 @@ const workflow: WorkflowRecord = {
 };
 
 /** The real trigger service over in-memory repositories, behind the real hooks. */
-function triggerApp(created: NewRun[]) {
+function triggerApp(created: NewRun[], audited: NewAuditEvent[] = []) {
   const repos: TriggerRepositories = {
     workflows: { get: () => Promise.resolve(workflow) },
     runs: {
@@ -80,13 +81,19 @@ function triggerApp(created: NewRun[]) {
       },
     },
     jobs: { enqueue: () => Promise.resolve() },
+    audit: {
+      append: (event) => {
+        audited.push(event);
+        return Promise.resolve();
+      },
+    },
   };
   const triggers = createTriggerService({
     uow: { transaction: <T>(fn: (r: TriggerRepositories) => Promise<T>) => fn(repos) },
   });
   const routes: RouteRegistrar = (a) => {
     a.post('/workflows/:id/trigger', async (req) => {
-      const res = await triggers.manual('wf_demo', {}, req.log);
+      const res = await triggers.manual('wf_demo', {}, req.log, auditSourceFor(req));
       return { ok: res.ok };
     });
   };
@@ -100,11 +107,12 @@ function triggerApp(created: NewRun[]) {
 describe('api tracing', () => {
   it('REQ-061: the trigger service stores the run.trigger trace, nested under the request span', async () => {
     const created: NewRun[] = [];
-    const app = triggerApp(created);
+    const audited: NewAuditEvent[] = [];
+    const app = triggerApp(created, audited);
     const res = await app.inject({
       method: 'POST',
       url: '/workflows/wf_demo/trigger',
-      headers: { authorization: `Bearer ${TOKEN}` },
+      headers: { authorization: `Bearer ${TOKEN}`, 'x-request-id': 'req-trace-1' },
     });
     await app.close();
     expect(res.statusCode).toBe(200);
@@ -121,6 +129,10 @@ describe('api tracing', () => {
     expect(created[0]?.traceParent).toBe(
       `00-${trigger?.spanContext().traceId ?? ''}-${trigger?.spanContext().spanId ?? ''}-01`,
     );
+    // The audit row carries the request's trace and id, so a reviewer can jump to it (REQ-215).
+    expect(audited).toMatchObject([
+      { actorType: 'demo_token', requestId: 'req-trace-1', traceId: created[0]?.traceId },
+    ]);
     // The raw path never becomes a span name or attribute.
     expect(JSON.stringify(collected.spans.map((s) => [s.name, s.attributes]))).not.toContain(
       'wf_demo/trigger',

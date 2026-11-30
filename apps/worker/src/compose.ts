@@ -7,7 +7,15 @@ import {
   OpenAiCompatibleProvider,
 } from '@relay/clients';
 import { flagOn } from '@relay/contract';
-import { createDb, createPool, createRepositories, createUnitOfWork } from '@relay/db';
+import {
+  createDb,
+  createPool,
+  createRepositories,
+  createUnitOfWork,
+  ensureAuditPartitions,
+  sealAuditEvents,
+} from '@relay/db';
+import { startAuditSealer } from './runner/audit-sealer.js';
 import {
   aiExecutor,
   approvalExecutor,
@@ -58,7 +66,8 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       logger.warn({ err }, 'idle database client failed');
     },
   });
-  const uow = createUnitOfWork(createDb(pool), createRepositories, {
+  const db = createDb(pool);
+  const uow = createUnitOfWork(db, createRepositories, {
     onRollbackError: (err) => {
       logger.warn({ err }, 'rollback failed');
     },
@@ -139,11 +148,18 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     runHandler: steps.runHandler,
     metrics,
   });
+  const sealer = startAuditSealer(config.runner.auditSealMs, {
+    seal: () => sealAuditEvents(db),
+    ensurePartitions: () => ensureAuditPartitions(db),
+    log: logger.child({ component: 'audit-sealer' }),
+  });
   return {
     logger,
     metrics,
     shutdown: {
-      stop: () => worker.stop(),
+      stop: async () => {
+        await Promise.all([worker.stop(), sealer.stop()]);
+      },
       close: async () => {
         await pool.end();
         await guard?.close();

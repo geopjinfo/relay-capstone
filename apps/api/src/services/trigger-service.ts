@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type {
+  AuditRepository,
   JobRepository,
   RunRepository,
   TriggerKeyRepository,
@@ -8,10 +9,12 @@ import type {
   WorkflowRecord,
   WorkflowRepository,
 } from '@relay/db';
+import type { AuditSource } from '../lib/audit-source.js';
 import { requestDigest } from '../lib/canonical-json.js';
 import { secretEquals } from '../lib/secret-compare.js';
 import type { Logger } from '../observability/logger.js';
 import { startRunTrace, type RunTrace } from '../observability/tracing.js';
+import { recordAudit } from './audit.js';
 import { fail, ok, type Result, type ServiceFailure } from './result.js';
 
 export interface QueuedRun {
@@ -29,10 +32,13 @@ export interface TriggerService {
     workflowId: string,
     input: Readonly<Record<string, unknown>>,
     log: Logger,
+    /**
+     * Who started it (REQ-215). A signed-in person is also recorded on the run, for
+     * no-self-approval (REQ-214).
+     */
+    source: AuditSource,
     /** Opt-in Idempotency-Key (REQ-229); the controller passes it only with the flag on. */
     idempotencyKey?: string,
-    /** The signed-in person starting it, recorded for no-self-approval (REQ-214). */
-    startedByUserId?: string,
   ): Promise<Result<QueuedRun>>;
   /** `POST /hooks/{id}`: the secret is the only credential (REQ-005, SAD 9a). */
   webhook(
@@ -79,6 +85,7 @@ export interface TriggerRepositories {
   readonly jobs: Pick<JobRepository, 'enqueue'>;
   /** Needed only for a manual trigger that carries an Idempotency-Key (REQ-229). */
   readonly triggerKeys?: Pick<TriggerKeyRepository, 'claim'>;
+  readonly audit: Pick<AuditRepository, 'append'>;
 }
 
 /** Ends the span once the attempt settles, committed or not. */
@@ -106,7 +113,8 @@ export function createTriggerService(deps: {
     input: Readonly<Record<string, unknown>>,
     check: (wf: WorkflowRecord | null) => ServiceFailure | null,
     log: Logger,
-    startedByUserId: string | null,
+    /** A manual trigger's caller; a webhook has none, and isn't an audited action. */
+    source: AuditSource | null,
     idempotencyKey?: string,
   ): Promise<Result<QueuedRun>> =>
     within(runTrace(workflowId), (trace) =>
@@ -151,7 +159,7 @@ export function createTriggerService(deps: {
           input,
           traceId: trace.traceId,
           traceParent: trace.traceParent,
-          triggeredByUserId: startedByUserId,
+          triggeredByUserId: source?.actorType === 'user' ? source.actorId : null,
         });
         if (created.kind === 'not_published') {
           return fail('workflow_not_published', `Workflow ${workflowId} is not published`);
@@ -160,6 +168,16 @@ export function createTriggerService(deps: {
           return fail('workflow_changed', `Workflow ${workflowId} changed while triggering`);
         }
         await repos.jobs.enqueue(id);
+        // A replay above started nothing, so only a new run is audited.
+        if (source !== null) {
+          await recordAudit(repos.audit, source, {
+            area: 'runs',
+            action: 'triggered',
+            targetType: 'run',
+            targetId: id,
+            summary: { workflow_id: workflowId, trigger_type: triggerType },
+          });
+        }
         log.info(
           {
             workflow_id: workflowId,
@@ -184,16 +202,8 @@ export function createTriggerService(deps: {
   };
 
   return {
-    manual: (workflowId, input, log, idempotencyKey, startedByUserId) =>
-      trigger(
-        workflowId,
-        'manual',
-        input,
-        () => null,
-        log,
-        startedByUserId ?? null,
-        idempotencyKey,
-      ),
+    manual: (workflowId, input, log, source, idempotencyKey) =>
+      trigger(workflowId, 'manual', input, () => null, log, source, idempotencyKey),
     webhook: (workflowId, secret, body, log) =>
       trigger(workflowId, 'webhook', body, (wf) => checkWebhook(wf, workflowId, secret), log, null),
   };
