@@ -85,13 +85,15 @@ export function createWorkflowService(deps: {
   readonly catalog: Catalog;
   /** `toWorkflowPageKey` from the db package: checks a decoded cursor's parts, null if forged. */
   readonly pageKey: (createdAt: string, id: string) => PageKey | null;
-  /** RELAY_SECRETS: publish checks `{"$secret": ...}` references (REQ-223). */
+  /** RELAY_SECRETS: publish checks `{"$secret": ...}` references (REQ-223) and allows signing (REQ-224). */
   readonly secrets?: boolean;
+  /** RELAY_TRIGGER_IDEMPOTENCY: a signed webhook may dedupe on `webhook-id` (REQ-224). */
+  readonly webhookDedupe?: boolean;
   /** RELAY_LIVE_EDIT (REQ-220); off keeps D-024. */
   readonly liveEdit?: boolean;
 }): WorkflowService {
   const { uow, catalog } = deps;
-  const options = { secrets: deps.secrets === true };
+  const options = { secrets: deps.secrets === true, webhookDedupe: deps.webhookDedupe === true };
   return {
     list: () => uow.transaction(async (repos) => ok(await repos.workflows.list())),
 

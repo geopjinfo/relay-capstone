@@ -8,6 +8,7 @@ import {
 import { z } from 'zod';
 import type { RouteRegistrar } from '../app.js';
 import type { TriggerController } from '../controllers/trigger-controller.js';
+import { rawBodyOf } from '../lib/raw-body.js';
 import { sendResult } from './send-result.js';
 import { auditSourceFor } from './audit-source.js';
 
@@ -84,29 +85,74 @@ export function manualTriggerRoutes(
   };
 }
 
-/** `POST /hooks/{id}`: public, the workflow's `X-Relay-Secret` is the only credential (AC §2). */
-export function webhookRoutes(controller: TriggerController): RouteRegistrar {
-  return (app) => {
-    app.post(
-      '/hooks/:workflowId',
-      {
-        schema: {
-          tags: ['triggers'],
-          params: WorkflowParams,
-          body: WebhookBody,
-          response: { 202: TriggerResponse, 403: ErrorBody, ...errors },
+/** The Standard Webhooks headers, for the document (REQ-224); loose, so nothing is stripped. */
+const SignedHeaders = z.looseObject({
+  'webhook-id': z
+    .string()
+    .optional()
+    .describe('The message id; with `dedupe` on, a repeat replays the first run.'),
+  'webhook-timestamp': z
+    .string()
+    .optional()
+    .describe('Unix seconds; refused when over 5 minutes from now.'),
+  'webhook-signature': z
+    .string()
+    .optional()
+    .describe(
+      '`v1,<base64 HMAC-SHA256 of id.timestamp.body>`, several space-separated while rotating.',
+    ),
+});
+
+/**
+ * `POST /hooks/{id}`: public, the workflow's `X-Relay-Secret` is the credential (AC §2). With
+ * signing available (RELAY_SECRETS on, REQ-224) a workflow can also require a Standard Webhooks
+ * signature; otherwise the schema is the v1 one, so graded's `openapi.json` doesn't change.
+ */
+export function webhookRoutes(
+  controller: TriggerController,
+  opts: { readonly signing: boolean } = { signing: false },
+): RouteRegistrar {
+  const schema = opts.signing
+    ? {
+        tags: ['triggers'],
+        description:
+          'A workflow whose trigger names `signing_secret` also needs a Standard Webhooks signature (webhook-id, webhook-timestamp, webhook-signature) by one of the two newest active versions of that secret. With `dedupe`, a repeated webhook-id replays the first run with `Idempotent-Replayed: true`.',
+        params: WorkflowParams,
+        headers: SignedHeaders,
+        body: WebhookBody,
+        response: {
+          202: TriggerResponse,
+          403: ErrorBody,
+          ...errors,
+          422: ErrorBody,
+          503: ErrorBody,
         },
-      },
-      async (req, reply) =>
-        sendResult(
-          reply,
-          await controller.webhook(
-            req.params.workflowId,
-            joinedHeader(req.headers['x-relay-secret']),
-            req.body,
-            req.log,
-          ),
+      }
+    : {
+        tags: ['triggers'],
+        params: WorkflowParams,
+        body: WebhookBody,
+        response: { 202: TriggerResponse, 403: ErrorBody, ...errors },
+      };
+  return (app) => {
+    app.post('/hooks/:workflowId', { schema }, async (req, reply) =>
+      sendResult(
+        reply,
+        await controller.webhook(
+          req.params.workflowId,
+          joinedHeader(req.headers['x-relay-secret']),
+          req.body,
+          req.log,
+          opts.signing
+            ? {
+                id: joinedHeader(req.headers['webhook-id']),
+                timestamp: joinedHeader(req.headers['webhook-timestamp']),
+                signature: joinedHeader(req.headers['webhook-signature']),
+                rawBody: rawBodyOf(req),
+              }
+            : undefined,
         ),
+      ),
     );
   };
 }

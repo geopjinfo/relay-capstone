@@ -146,18 +146,19 @@ export function wireApi(w: Wiring): ApiDeps {
   });
   const flags = w.flags ?? gradedDefaults();
   const secretsOn = flagOn(flags.flags, 'RELAY_SECRETS');
+  const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
   const workflows = createWorkflowService({
     uow,
     catalog: w.catalog,
     pageKey: toWorkflowPageKey,
     secrets: secretsOn,
+    webhookDedupe: idempotencyKeys,
     liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
   });
   // Production only, so the graded hook and logs stay exactly v1's (REQ-216).
   const securityEvents =
     flags.profile === 'production' ? createSecurityEvents(w.metrics) : undefined;
   const eventsDep = securityEvents === undefined ? {} : { events: securityEvents };
-  const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
   // With the store on, a trigger also pins secret versions (REQ-223), through the scoped secrets
   // repository in the same transaction as the run insert.
   const triggerUow = secretsOn
@@ -171,7 +172,13 @@ export function wireApi(w: Wiring): ApiDeps {
       )
     : uow;
   const triggers = createTriggerController(
-    createTriggerService({ uow: triggerUow, secrets: secretsOn }),
+    createTriggerService({
+      uow: triggerUow,
+      secrets: secretsOn,
+      ...(w.secretCipher === undefined
+        ? {}
+        : { cipher: w.secretCipher, workspaceId: DEFAULT_SCOPE.workspaceId }),
+    }),
     {
       idempotencyKeys,
     },
@@ -336,7 +343,7 @@ export function wireApi(w: Wiring): ApiDeps {
     sessions,
     access,
     ...(securityEvents === undefined ? {} : { securityEvents }),
-    publicRoutes: [opsRoutes(ops), webhookRoutes(triggers), ...loginRoutes],
+    publicRoutes: [opsRoutes(ops), webhookRoutes(triggers, { signing: secretsOn }), ...loginRoutes],
     platformRoutes: [
       opsFlagsRoutes(ops),
       compileRoutes(
