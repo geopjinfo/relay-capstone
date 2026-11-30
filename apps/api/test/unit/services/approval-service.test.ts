@@ -25,6 +25,7 @@ function brokenRepos(calls: string[]): ApprovalRepositories {
     approvals: {
       list: () => Promise.resolve([]),
       listPage: () => Promise.resolve({ approvals: [], next: null }),
+      getListed: () => Promise.resolve(null),
       findRunId: () => Promise.resolve('run_1'),
       decidePending: () => Promise.resolve({ kind: 'decided', approval }),
     },

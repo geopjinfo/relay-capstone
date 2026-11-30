@@ -102,6 +102,8 @@ export const RUN_TRIGGER_TYPES = ['manual', 'webhook'] as const;
 export const Run = z.strictObject({
   run_id: z.string(),
   workflow_id: z.string(),
+  /** The name in the run's snapshot (REQ-227). */
+  workflow_name: z.string(),
   status: RunStatusSchema,
   trigger_type: z.enum(RUN_TRIGGER_TYPES),
   input: JsonObject,
@@ -119,7 +121,32 @@ export const Run = z.strictObject({
   steps: z.array(Step),
 });
 
+/** A step without its payloads: `GET /runs/{runId}?steps=summary` (REQ-227). */
+export const StepSummary = Step.omit({ input: true, output: true, attempts: true });
+
+/** The run with summary steps; fetch one step's I/O from `GET /runs/{runId}/steps/{stepSeq}`. */
+export const RunOverview = Run.extend({ steps: z.array(StepSummary) });
+
+/** Both are strict, so a reply matches exactly one of them. */
+export const RunResponse = z.union([Run, RunOverview]);
+
 export const RunParams = z.strictObject({ runId: z.string().min(1) });
+
+/**
+ * `GET /runs/{runId}` query. `steps=summary` leaves out each step's input, output and attempts
+ * (REQ-227). Not strict: v1 had no query schema here and ignored unknown parameters.
+ */
+export const RunQuery = z.object({
+  steps: z
+    .enum(['full', 'summary'])
+    .optional()
+    .describe('summary leaves out step input, output and attempts; default full'),
+});
+
+export const StepParams = z.strictObject({
+  runId: z.string().min(1),
+  stepSeq: QueryInt.pipe(z.int().min(1)),
+});
 
 export const MAX_PAGE_SIZE = 200;
 export const DEFAULT_PAGE_SIZE = 50;
@@ -169,12 +196,16 @@ export const RunListQuery = z.strictObject({
 export const RunSummary = z.strictObject({
   run_id: z.string(),
   workflow_id: z.string(),
+  /** The name in the run's snapshot (REQ-227). */
+  workflow_name: z.string(),
   status: RunStatusSchema,
   trigger_type: z.enum(RUN_TRIGGER_TYPES),
   error: RunError.nullable(),
   created_at: Timestamp,
   started_at: Timestamp.nullable(),
   finished_at: Timestamp.nullable(),
+  /** From started_at to finished_at; null until the run has both (REQ-227). */
+  duration_ms: DurationMs.nullable(),
 });
 
 export const RunList = z.strictObject({
@@ -200,6 +231,10 @@ export type AiCallAttempt = z.infer<typeof AiCallAttempt>;
 export type HttpCallAttempt = z.infer<typeof HttpCallAttempt>;
 export type Attempt = z.infer<typeof Attempt>;
 export type RunParams = z.infer<typeof RunParams>;
+export type RunQuery = z.infer<typeof RunQuery>;
+export type StepSummary = z.infer<typeof StepSummary>;
+export type RunOverview = z.infer<typeof RunOverview>;
+export type StepParams = z.infer<typeof StepParams>;
 export type Step = z.infer<typeof Step>;
 export type Run = z.infer<typeof Run>;
 export type RunListQuery = z.infer<typeof RunListQuery>;

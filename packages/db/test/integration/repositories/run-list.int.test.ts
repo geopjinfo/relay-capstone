@@ -158,6 +158,7 @@ describe('run list', () => {
         {
           id,
           workflowId: mine,
+          workflowName: 'Test workflow',
           status: 'failed',
           triggerType: 'manual',
           error: { code: 'max_steps_exceeded', message: 'step cap 5 reached', node_id: 'done' },

@@ -12,6 +12,9 @@ import type {
 import { decodeRunCursor, encodeRunCursor } from '../lib/run-cursor.js';
 import { fail, ok, type Result } from './result.js';
 
+/** A trace step as controllers see it. */
+export type StepView = StepRecord;
+
 /** A run with its trace, as controllers see it; they never import the db package. */
 export interface RunTrace {
   readonly run: RunState;
@@ -33,14 +36,22 @@ export interface RunListRequest extends RunListFilter {
   readonly cursor?: string;
 }
 
+/** One step of a run, with the approval its gate created (REQ-227). */
+export interface RunStep {
+  readonly step: StepRecord;
+  readonly approvalId: string | null;
+}
+
 export interface RunService {
-  get(runId: string): Promise<Result<RunTrace>>;
+  /** `summary` reads the steps without their I/O columns (REQ-227). */
+  get(runId: string, opts?: { readonly summary?: boolean }): Promise<Result<RunTrace>>;
+  getStep(runId: string, stepSeq: number): Promise<Result<RunStep>>;
   list(req: RunListRequest): Promise<Result<RunListPage>>;
 }
 
 export interface RunRepositories {
   readonly runs: Pick<RunRepository, 'load' | 'listPage'>;
-  readonly steps: Pick<StepRepository, 'listForRun'>;
+  readonly steps: Pick<StepRepository, 'listForRun' | 'listSummariesForRun' | 'getForRun'>;
   readonly approvals: Pick<ApprovalRepository, 'listForRun'>;
 }
 
@@ -59,19 +70,36 @@ export function createRunService(deps: {
   readonly pageKey: (createdAt: string, id: string) => RunPageKey | null;
 }): RunService {
   return {
-    get: (runId) =>
+    get: (runId, opts) =>
       deps.uow.transaction(async (repos) => {
         // The run before its steps: a checkpoint commits a step and the run's new status
         // together, so this order can show a run with one step more than its status implies,
         // never a terminal status with its last step missing (a poller stops on that).
         const run = await repos.runs.load(runId);
         if (run === null) return fail('not_found', `Run ${runId} not found`);
-        const steps = await repos.steps.listForRun(runId);
+        const steps =
+          opts?.summary === true
+            ? await repos.steps.listSummariesForRun(runId)
+            : await repos.steps.listForRun(runId);
         const approvals = await repos.approvals.listForRun(runId);
         return ok({
           run,
           steps,
           approvalBySeq: new Map(approvals.map((a) => [a.stepSeq, a.id])),
+        });
+      }),
+
+    getStep: (runId, stepSeq) =>
+      deps.uow.transaction(async (repos) => {
+        // The run first: it is the workspace-scoped read, so a step of another tenant's run 404s.
+        const run = await repos.runs.load(runId);
+        if (run === null) return fail('not_found', `Run ${runId} not found`);
+        const step = await repos.steps.getForRun(runId, stepSeq);
+        if (step === null) return fail('not_found', `Run ${runId} has no step ${String(stepSeq)}`);
+        const approvals = await repos.approvals.listForRun(runId);
+        return ok({
+          step,
+          approvalId: approvals.find((a) => a.stepSeq === stepSeq)?.id ?? null,
         });
       }),
 
