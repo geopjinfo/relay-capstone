@@ -1329,6 +1329,20 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - Without recursive dependencies, a package only the builder uses but the group doesn't name (such as React Flow's d3 and zustand dependencies) lands in an unnamed lazy chunk. It stays out of the first load but doesn't count toward the builder's own 200 KB. REQ-249 and REQ-315 add those packages' entries when they bring them.
   - Gzip level is Node's default, a little above what `gzip -9` reports (verification report): the budget is checked conservatively.
 
+## D-394 Runs list v2 only for signed-in sessions, filters in the URL, counts from /stats, saved views in localStorage
+- **Date:** 2026-11-30
+- **Decision:** REQ-246.
+  - **Who sees it.** The v2 list renders only for a signed-in session with no token (`useSignedIn`). A token tab renders v1's `RunsPage` unchanged, so the graded tests' markup and exact calls hold.
+  - **URL state.** `status`, `trigger`, `range`, `q` and `sort` are search params beside `workflowId`, parsed by `app/run-filter.ts`, which drops unknown values. Status is written in the facet's order, so one filter set has one URL. Each filter set remounts the page, so the window's start and the frozen "Load more" pages belong to one query.
+  - **Time range.** Presets only (1 h, 24 h, 7 d, 30 d), turned into `createdFrom` once when the page mounts. No custom range yet: presets cover the triage cases and keep links short.
+  - **Counts.** From `GET /stats` for the same window, every 30 s. Stats count every workflow and ignore the other facets, so counts show only with a range and no workflow filter, and the panel says what they cover.
+  - **Sort.** The api's keyset order is newest first only, so "longest first" sorts the loaded rows and the caption says so. A server-side sort would need another index per sort key.
+  - **Saved views.** In localStorage, per browser, as URL queries rendered as links. They hold only filter values; an api for shared views waits for a need.
+  - **Measured.** The first load goes from 114.8 KB to 145.6 KB gzipped, within the 200 KB budget. Nearly all of it is Base UI's tooltip, which `IdCell` brings into the first load for the first time.
+  - **Fix.** The REQ-244 build test had measured React's development bundle (218.8 KB with this change), because the build inherited Vitest's `NODE_ENV=test`. It now builds with `NODE_ENV=production` and fails if a bundle carries `jsxDEV`.
+- **Why:** The graded console behaviour is locked, and a session tab is the only place v2 calls can go without touching it. Facets that come from one existing endpoint need no new api work. Filters in the URL make every view linkable and make back and forward work.
+- **Trade-off:** Facet counts don't narrow with the other facets, which a dedicated facet endpoint could do later. Saved views don't follow a user to another browser. "Longest first" ranks only what is loaded. The tooltip costs about 30 KB of the first load's remaining 85 KB; lazy-loading it would delay the first tooltip.
+
 ## D-298 Tests share one Postgres, use half the cores, and ci:local prunes after itself
 - **Date:** 2026-11-30
 - **Decision:** `test/harness/postgres-global-setup.ts` starts one Postgres container for the whole Vitest run, shared by every project's global setup through a promise on `globalThis` and stopped when the last project tears down; the template is migrated once. `vitest.config.ts` sets `maxWorkers` to `RELAY_TEST_MAX_WORKERS` or `50%`. `scripts/ci-local.sh` ends by pruning stopped containers, dangling images, unused volumes, build cache older than a day and unreferenced pnpm store packages; `RELAY_CI_PRUNE=0` turns that off. Parallel lanes run one `ci:local` at a time each.

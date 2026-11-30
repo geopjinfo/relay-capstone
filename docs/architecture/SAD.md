@@ -320,7 +320,7 @@ flowchart LR
 | Token prompt | none (stores the token, first call proves it) | | REQ-025 |
 | Workflow list | `GET /workflows` | yes | REQ-001, 023 |
 | Workflow detail (read-only definition, secret redacted) | `GET /workflows/{id}` | route yes, body shape ours | REQ-021, 023 |
-| Run history | `GET /runs?workflowId=...` | no, from the suggested surface | REQ-023 |
+| Run history | `GET /runs?workflowId=...`; a signed-in session adds `status`, `trigger`, `createdFrom`, `idPrefix` and `GET /stats` facet counts | no, from the suggested surface | REQ-023, 246 |
 | Run detail with step trace | `GET /runs/{runId}` | yes (`status`, `steps[].node_id`, `steps[].status`) | REQ-013, 014, 022, 023 |
 | Cancel run (button on run detail) | `POST /runs/{runId}/cancel` | no, semantics in AC §5 | REQ-020 |
 | Pending approvals | `GET /approvals?status=pending` | yes | REQ-016, 023 |
@@ -331,7 +331,7 @@ The run detail shows, per step: `step_seq`, node id and type, status, attempt co
 
 ### 5.3 State, polling and mutations
 
-- **Server state lives in TanStack Query only.** No global store. UI state (selected step, filters) is local `useState`.
+- **Server state lives in TanStack Query only.** No global store. UI state (selected step) is local `useState`; list filters, sort and views live in the URL's search params (REQ-246), and saved views in this browser's localStorage.
 - **Polling, not push.** Run detail polls `GET /runs/{id}` every 2 s while the run isn't terminal and stops once it is. Approvals and run lists poll every 5 s and refetch on window focus. A live SSE view is a Good To Have and isn't planned. Polling is simple and correct with one api process, and the volume (a few requests a second at most) is fine.
 - **Mutations** (approve, reject, cancel) disable their button while pending, then invalidate the run, runs and approvals queries. A 409 isn't shown as a failure: it means someone already decided or the run already ended, so the console shows "already decided" or "already finished" and refetches. That makes a double click safe from the UI side too (REQ-016).
 - **Fetch and retry defaults.** One `QueryClient` setting, not per hook: queries retry only on a network error, a timeout or a 503, at most 2 times, waiting `Retry-After` when the api sends it (`database_busy` sends `Retry-After: 1`, 13.1.8); never on a 4xx, so a 401 goes straight to the token prompt and a 404 or 409 straight to `ErrorBanner`. Mutations don't retry (`retry: 0`), so approve, reject and cancel are sent once. `staleTime` 0. `apiFetch` times out after 10 s, a constant in `api-fetch.ts`, not env. Run history pages with `useInfiniteQuery`; the 5 s poll refetches the first page only, and new rows appear at the top.

@@ -9,11 +9,14 @@ import {
 import type { JSX } from 'react';
 import { ApprovalsPage } from '../routes/approvals-page.js';
 import { RunDetailPage } from '../routes/run-detail-page.js';
+import { RunsExplorer } from '../routes/runs-explorer.js';
 import { RunsPage } from '../routes/runs-page.js';
 import { WorkflowDetailPage } from '../routes/workflow-detail-page.js';
 import { WorkflowsPage } from '../routes/workflows-page.js';
 import { hrefFor } from './router.js';
+import { parseRunFilter, runFilterSearch, type RunsSearchText } from './run-filter.js';
 import { Shell } from './shell.js';
+import { useSignedIn } from './use-signed-in.js';
 
 /** A search value as sent, or nothing when it's missing, empty or not text. */
 function text(value: unknown): string | undefined {
@@ -76,22 +79,47 @@ const workflowRoute = createRoute({
   },
 });
 
-/** `#/runs?workflowId=…`: the runs list, filtered to one workflow when the param is set. */
-export interface RunsSearch {
-  // Set to undefined rather than left out: TanStack lays the validated search over the raw one,
-  // so a left-out key would let `?workflowId=` through as "".
-  workflowId?: string | undefined;
-}
+/**
+ * `#/runs?workflowId=…`: the runs list, filtered to one workflow when the param is set. A
+ * signed-in session also reads the v2 filters (REQ-246): status, trigger, range, q and sort.
+ */
+// Each key set to undefined rather than left out: TanStack lays the validated search over the
+// raw one, so a left-out key would let `?workflowId=` through as "".
+export type RunsSearch = RunsSearchText;
 
 const runsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'runs',
   validateSearch: (search: Record<string, unknown>): RunsSearch => {
-    return { workflowId: text(search['workflowId']) };
+    return {
+      workflowId: text(search['workflowId']),
+      status: text(search['status']),
+      trigger: text(search['trigger']),
+      range: text(search['range']),
+      q: text(search['q']),
+      sort: text(search['sort']),
+    };
   },
   component: function RunsRoute(): JSX.Element {
-    const workflowId = runsRoute.useSearch({ select: (s) => s.workflowId ?? null });
-    return <RunsPage key={workflowId ?? ''} workflowId={workflowId} />;
+    const search = runsRoute.useSearch();
+    const navigate = runsRoute.useNavigate();
+    const signedIn = useSignedIn();
+    if (!signedIn) {
+      const workflowId = search.workflowId ?? null;
+      return <RunsPage key={workflowId ?? ''} workflowId={workflowId} />;
+    }
+    const filter = parseRunFilter(search);
+    const query = stringifySearch({ ...runFilterSearch(filter) });
+    return (
+      <RunsExplorer
+        key={query}
+        filter={filter}
+        query={query}
+        onChange={(next) => {
+          void navigate({ search: runFilterSearch(next) });
+        }}
+      />
+    );
   },
 });
 
