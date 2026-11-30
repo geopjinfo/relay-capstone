@@ -3,7 +3,7 @@
   "info": {
     "title": "Relay API",
     "version": "0.0.0",
-    "description": "Durable workflow engine. Platform routes take `Authorization: Bearer <RELAY_DEMO_TOKEN>`; webhooks take the workflow secret in `X-Relay-Secret`. Every error is `{\"error\": {\"code\", \"message\", \"details?\"}}`.\n\n## Error catalogue\n\n| `error.code` | Status | Meaning |\n|---|---|---|\n| `unauthorized` | 401 | Missing or wrong Bearer token |\n| `forbidden` | 403 | An API key without the route's scope, on a route keys can't call, or from another workspace (production profile) |\n| `webhook_secret_missing` | 401 | No X-Relay-Secret header on a webhook |\n| `webhook_secret_invalid` | 403 | X-Relay-Secret does not match the workflow secret |\n| `not_found` | 404 | Unknown workflow, run, approval or route |\n| `invalid_request` | 400 | Body, params or query fail the schema (unknown keys included) |\n| `payload_too_large` | 413 | Body over the route's limit: 1 MiB on the pack routes, less on some production routes |\n| `unsupported_media_type` | 415 | A body that is not application/json |\n| `invalid_trigger_type` | 422 | Publish: trigger type not in the catalog |\n| `missing_trigger_config` | 422 | Publish: webhook secret or schedule cron missing |\n| `unknown_trigger_config` | 422 | Publish: trigger key the trigger type does not take |\n| `invalid_cron` | 422 | Publish: cron is not five fields |\n| `dangling_entry` | 422 | Publish: entry names no node |\n| `duplicate_node_id` | 422 | Publish: two nodes share an id |\n| `invalid_node_type` | 422 | Publish: node type not in the catalog |\n| `missing_required_param` | 422 | Publish: a required catalog param is missing |\n| `unknown_param` | 422 | Publish: a param the catalog does not list |\n| `invalid_param_type` | 422 | Publish: a param has the wrong type or is out of range |\n| `invalid_enum_value` | 422 | Publish: a param is outside its enum |\n| `invalid_output_schema` | 422 | Publish: output_schema does not compile |\n| `invalid_edge` | 422 | Publish: an edge key the node type does not take |\n| `dangling_reference` | 422 | Publish: next, on_true, on_false or a template names no node |\n| `invalid_template` | 422 | Publish: a template is not a path under trigger.body or nodes.<id>.output |\n| `invalid_secret_ref` | 422 | Publish: a {\"$secret\": \"NAME\"} reference is malformed or outside http_request headers and body (REQ-223) |\n| `workflow_already_exists` | 409 | Create with an id that is taken |\n| `workflow_changed` | 409 | An edit landed while publishing or triggering; retry the same call |\n| `workflow_not_published` | 409 | Trigger of a draft or unknown-to-publish workflow |\n| `idempotency_key_reused` | 422 | Trigger: the Idempotency-Key was already used with a different body (production profile) |\n| `approval_already_decided` | 409 | Approve or reject of an approval that is not pending |\n| `run_already_terminal` | 409 | Cancel of a succeeded, failed or cancelled run |\n| `feature_disabled` | 404 | An add-on route whose flag is off (NL_COMPILER_ENABLED) |\n| `rate_limited` | 429 | Too many attempts; retry after Retry-After seconds (local login lockout and rate limit, production profile) |\n| `compile_failed` | 422 | Compile: the model still broke a rule after the last repair; details lists the issues |\n| `compile_upstream_failed` | 502 | Compile: the model call failed or timed out |\n| `secrets_unavailable` | 503 | The workspace key can't be unwrapped: its KEK is not configured or the key service is down |\n| `secret_missing` | 422 | Trigger: the workflow references a secret with no active version in this workspace (REQ-223) |\n| `webhook_signature_missing` | 401 | A signed webhook (REQ-224) without webhook-id, webhook-timestamp and webhook-signature |\n| `webhook_signature_invalid` | 403 | A signed webhook whose signature matches neither active signing secret, or whose timestamp is over 5 minutes off |\n| `database_unavailable` | 503 | Postgres is down, paused or out of connections |\n| `database_busy` | 503 | A run row lock wait timed out; retry after Retry-After |\n| `draining` | 503 | The api is shutting down |\n| `internal_error` | 500 | Anything unexpected; logged once with the request id |"
+    "description": "Durable workflow engine. Platform routes take `Authorization: Bearer <RELAY_DEMO_TOKEN>`; webhooks take the workflow secret in `X-Relay-Secret`. Every error is `{\"error\": {\"code\", \"message\", \"details?\"}}`.\n\n## Error catalogue\n\n| `error.code` | Status | Meaning |\n|---|---|---|\n| `unauthorized` | 401 | Missing or wrong Bearer token |\n| `forbidden` | 403 | An API key without the route's scope, on a route keys can't call, or from another workspace (production profile) |\n| `webhook_secret_missing` | 401 | No X-Relay-Secret header on a webhook |\n| `webhook_secret_invalid` | 403 | X-Relay-Secret does not match the workflow secret |\n| `not_found` | 404 | Unknown workflow, run, approval or route |\n| `invalid_request` | 400 | Body, params or query fail the schema (unknown keys included) |\n| `payload_too_large` | 413 | Body over the route's limit: 1 MiB on the pack routes, less on some production routes |\n| `unsupported_media_type` | 415 | A body that is not application/json |\n| `invalid_trigger_type` | 422 | Publish: trigger type not in the catalog |\n| `missing_trigger_config` | 422 | Publish: webhook secret or schedule cron missing |\n| `unknown_trigger_config` | 422 | Publish: trigger key the trigger type does not take |\n| `invalid_cron` | 422 | Publish: cron is not five fields |\n| `dangling_entry` | 422 | Publish: entry names no node |\n| `duplicate_node_id` | 422 | Publish: two nodes share an id |\n| `invalid_node_type` | 422 | Publish: node type not in the catalog |\n| `missing_required_param` | 422 | Publish: a required catalog param is missing |\n| `unknown_param` | 422 | Publish: a param the catalog does not list |\n| `invalid_param_type` | 422 | Publish: a param has the wrong type or is out of range |\n| `invalid_enum_value` | 422 | Publish: a param is outside its enum |\n| `invalid_output_schema` | 422 | Publish: output_schema does not compile |\n| `invalid_edge` | 422 | Publish: an edge key the node type does not take |\n| `dangling_reference` | 422 | Publish: next, on_true, on_false or a template names no node |\n| `invalid_template` | 422 | Publish: a template is not a path under trigger.body or nodes.<id>.output |\n| `invalid_secret_ref` | 422 | Publish: a {\"$secret\": \"NAME\"} reference is malformed or outside http_request headers and body (REQ-223) |\n| `workflow_already_exists` | 409 | Create with an id that is taken |\n| `workflow_changed` | 409 | An edit landed while publishing or triggering; retry the same call |\n| `workflow_not_published` | 409 | Trigger of a draft or unknown-to-publish workflow |\n| `idempotency_key_reused` | 422 | Trigger: the Idempotency-Key was already used with a different body (production profile) |\n| `approval_already_decided` | 409 | Approve or reject of an approval that is not pending |\n| `run_already_terminal` | 409 | Cancel of a succeeded, failed or cancelled run |\n| `feature_disabled` | 404 | An add-on route whose flag is off (NL_COMPILER_ENABLED) |\n| `rate_limited` | 429 | Too many attempts or requests; retry after Retry-After seconds (local login lockout, and limits on /hooks and API keys; production profile) |\n| `compile_failed` | 422 | Compile: the model still broke a rule after the last repair; details lists the issues |\n| `compile_upstream_failed` | 502 | Compile: the model call failed or timed out |\n| `secrets_unavailable` | 503 | The workspace key can't be unwrapped: its KEK is not configured or the key service is down |\n| `secret_missing` | 422 | Trigger: the workflow references a secret with no active version in this workspace (REQ-223) |\n| `webhook_signature_missing` | 401 | A signed webhook (REQ-224) without webhook-id, webhook-timestamp and webhook-signature |\n| `webhook_signature_invalid` | 403 | A signed webhook whose signature matches neither active signing secret, or whose timestamp is over 5 minutes off |\n| `database_unavailable` | 503 | Postgres is down, paused or out of connections |\n| `database_busy` | 503 | A run row lock wait timed out; retry after Retry-After |\n| `draining` | 503 | The api is shutting down |\n| `internal_error` | 500 | Anything unexpected; logged once with the request id |"
   },
   "components": {
     "securitySchemes": {
@@ -767,6 +767,88 @@
             }
           },
           "422": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
             "description": "Default Response",
             "content": {
               "application/json": {
