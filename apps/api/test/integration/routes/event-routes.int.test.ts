@@ -34,6 +34,7 @@ async function openStream(
   query = '',
 ): Promise<{
   status: number;
+  headers: Headers;
   frames: Frame[];
   done: () => boolean;
   until: (pred: (f: Frame[]) => boolean) => Promise<void>;
@@ -83,6 +84,7 @@ async function openStream(
   }
   return {
     status: res.status,
+    headers: res.headers,
     frames,
     done: () => ended,
     until: async (pred) => {
@@ -147,6 +149,9 @@ describe('GET /events (production)', () => {
   it('REQ-235: a stream delivers a new run as it happens, with an id to resume from', async () => {
     const s = await openStream(base, AUTH);
     expect(s.status).toBe(200);
+    expect(s.headers.get('content-type')).toBe('text/event-stream; charset=utf-8');
+    // The security headers the request hooks set survive the hand-over to the raw socket.
+    expect(s.headers.get('x-frame-options')).toBe('DENY');
     const runId = await trigger();
     await s.until((f) => runsOf(f).some((m) => m.run_id === runId));
     const got = runsOf(s.frames).find((m) => m.run_id === runId);
@@ -237,11 +242,16 @@ describe('GET /events (production)', () => {
     const { key: secret } = await key(['workflows:read']);
     expect((await openStream(base, { authorization: `Bearer ${secret}` })).status).toBe(403);
     expect((await openStream(base, { ...AUTH, 'last-event-id': 'nope' })).status).toBe(400);
+    // Twenty digits, but past xid8's range: refused up front, not a 200 that ends at once.
+    expect(
+      (await openStream(base, { ...AUTH, 'last-event-id': '99999999999999999999-1' })).status,
+    ).toBe(400);
+    const unknown = await openStream(base, { ...AUTH, 'last-event-id': '1-1' });
+    await unknown.until((f) => f.some((x) => x.event === 'reset'));
+    unknown.close();
     expect((await openStream(base, {})).status).toBe(401);
     const open = await Promise.all([1, 2, 3, 4].map(() => openStream(base, AUTH)));
     expect(open.map((s) => s.status)).toEqual([200, 200, 200, 200]);
-    // Give the server a moment to register the four.
-    await new Promise((r) => setTimeout(r, 100));
     const extra = await openStream(base, AUTH);
     expect(extra.status).toBe(429);
     for (const s of open) s.close();

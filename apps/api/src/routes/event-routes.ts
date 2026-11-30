@@ -3,13 +3,11 @@ import { ErrorBody, EventsQuery } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import { errorBody } from '../controllers/http-result.js';
 import { ERROR_STATUS } from '../controllers/error-map.js';
-import type { EventController } from '../controllers/event-controller.js';
-import { recheckOf } from './auth-prehandler.js';
+import type { EventController, EventSink } from '../controllers/event-controller.js';
+import { actorOf, recheckOf } from './auth-prehandler.js';
 
-const always = { 401: ErrorBody, 403: ErrorBody, 500: ErrorBody, 503: ErrorBody };
+const always = { 401: ErrorBody, 403: ErrorBody, 500: ErrorBody };
 
-/** A client this far behind is dropped rather than buffered without bound. */
-const MAX_UNSENT_BYTES = 1_048_576;
 /** What EventSource waits before reconnecting. */
 const RETRY_MS = 3_000;
 
@@ -21,7 +19,7 @@ const RETRY_MS = 3_000;
  */
 export function eventRoutes(
   streams: EventController,
-  opts: { workspaceId: string },
+  opts: { defaultWorkspaceId: string },
 ): RouteRegistrar {
   return (app) => {
     // Before the server stops accepting: an open stream would otherwise hold the close forever.
@@ -36,9 +34,9 @@ export function eventRoutes(
           description:
             'Run status changes as text/event-stream. Each `event: run` carries an id; send it ' +
             'back as Last-Event-ID (or last_event_id) to resume with nothing missed or repeated. ' +
-            '`event: reset` means the gap was too long to replay: refetch state. `event: revoked` ' +
-            'means the credential no longer allows this; the stream then ends. Comments keep ' +
-            'the connection alive every 15 s.',
+            '`event: reset` means the gap was too long, or the id is no longer known: refetch ' +
+            'state. `event: revoked` means the credential no longer allows this; the stream then ' +
+            'ends. Comments keep the connection alive every 15 s.',
           querystring: EventsQuery,
           response: {
             200: {
@@ -53,6 +51,7 @@ export function eventRoutes(
             },
             400: ErrorBody,
             429: ErrorBody,
+            503: ErrorBody,
             ...always,
           },
         },
@@ -68,55 +67,97 @@ export function eventRoutes(
               errorBody({ code: 'invalid_request', message: 'Last-Event-ID is not an event id' }),
             );
         }
-        if (!streams.hasRoom()) {
+        const actor = actorOf(req);
+        const principal =
+          actor === undefined || actor.kind === 'demo_token'
+            ? 'demo_token'
+            : actor.kind === 'api_key'
+              ? `key:${actor.keyId}`
+              : `session:${actor.sessionId}`;
+        const workspaceId =
+          actor === undefined || actor.kind === 'demo_token'
+            ? opts.defaultWorkspaceId
+            : actor.workspaceId;
+        let started;
+        try {
+          started = await streams.start({
+            workspaceId,
+            principal,
+            from,
+            ...(req.query.run_id === undefined ? {} : { runId: req.query.run_id }),
+            ...(req.query.workflow_id === undefined ? {} : { workflowId: req.query.workflow_id }),
+            recheck: recheckOf(req) ?? (() => Promise.resolve(false)),
+          });
+        } catch (err) {
+          req.log.warn({ err }, 'event stream could not start');
+          return reply
+            .code(ERROR_STATUS.database_unavailable)
+            .header('retry-after', '5')
+            .send(errorBody({ code: 'database_unavailable', message: 'Event stream unavailable' }));
+        }
+        if (!started.ok) {
           return reply
             .code(ERROR_STATUS.rate_limited)
             .header('retry-after', '5')
-            .send(errorBody({ code: 'rate_limited', message: 'Too many open event streams' }));
+            .send(
+              errorBody({
+                code: 'rate_limited',
+                message:
+                  started.reason === 'caller_full'
+                    ? 'Too many open event streams for this caller'
+                    : 'Too many open event streams',
+              }),
+            );
         }
-        const recheck = recheckOf(req) ?? (() => Promise.resolve(false));
+        const stream = started.stream;
+        // Headers the request hooks set (security headers among them) survive the hijack.
+        const carried: Record<string, string | number | string[]> = {};
+        for (const [name, value] of Object.entries(reply.getHeaders())) {
+          if (value !== undefined) carried[name] = value;
+        }
         reply.hijack();
         const res = reply.raw;
         res.writeHead(200, {
+          ...carried,
           'content-type': 'text/event-stream; charset=utf-8',
           'cache-control': 'no-store',
           // Proxies such as nginx otherwise buffer the stream.
           'x-accel-buffering': 'no',
           connection: 'keep-alive',
         });
-        res.write(`retry: ${String(RETRY_MS)}\n\n`);
-        // The client can leave during replay, before open returns its closer.
-        const link: { end: (() => void) | null; gone: boolean } = { end: null, gone: false };
-        req.raw.on('close', () => {
-          link.gone = true;
-          link.end?.();
+        res.on('close', () => {
+          stream.close();
         });
+        const sink: EventSink = {
+          write: (chunk) => {
+            if (res.destroyed || res.writableEnded) return false;
+            res.write(chunk);
+            return true;
+          },
+          unsent: () => res.writableLength,
+          drained: () =>
+            res.writableNeedDrain && !res.destroyed
+              ? new Promise((resolve) => {
+                  const done = (): void => {
+                    res.off('drain', done);
+                    res.off('close', done);
+                    resolve();
+                  };
+                  res.on('drain', done);
+                  res.on('close', done);
+                })
+              : Promise.resolve(),
+          end: () => {
+            if (!res.writableEnded) res.end();
+          },
+        };
+        sink.write(`retry: ${String(RETRY_MS)}\n\n`);
         try {
-          link.end = await streams.open({
-            workspaceId: opts.workspaceId,
-            from,
-            ...(req.query.run_id === undefined ? {} : { runId: req.query.run_id }),
-            ...(req.query.workflow_id === undefined ? {} : { workflowId: req.query.workflow_id }),
-            recheck,
-            sink: {
-              write: (chunk) => {
-                if (res.destroyed) return false;
-                // Its own return is only backpressure; a slow reader is judged by what's unsent.
-                res.write(chunk);
-                return res.writableLength <= MAX_UNSENT_BYTES;
-              },
-              end: () => {
-                if (!res.writableEnded) res.end();
-              },
-            },
-          });
+          await stream.run(sink);
         } catch (err) {
-          req.log.warn({ err }, 'event stream could not start');
-          res.end();
-          return;
+          req.log.warn({ err }, 'event stream replay failed');
+          sink.end();
         }
-        if (link.end === null) res.end();
-        else if (link.gone) link.end();
       },
     );
   };

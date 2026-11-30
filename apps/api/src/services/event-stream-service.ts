@@ -23,10 +23,14 @@ export function comparePositions(a: RunEventPosition, b: RunEventPosition): numb
 /** `<xact>-<id>`, the SSE event id. */
 export const eventIdOf = (p: RunEventPosition): string => `${p.xactId}-${p.eventId}`;
 
-/** The position an event id names; null when it isn't one. */
+const XID8_MAX = 2n ** 64n - 1n;
+const BIGINT_MAX = 2n ** 63n - 1n;
+
+/** The position an event id names; null when it isn't one, or is out of the columns' range. */
 export function positionOf(id: string): RunEventPosition | null {
   const m = /^([0-9]{1,20})-([0-9]{1,20})$/.exec(id);
   if (m?.[1] === undefined || m[2] === undefined) return null;
+  if (BigInt(m[1]) > XID8_MAX || BigInt(m[2]) > BIGINT_MAX) return null;
   return { xactId: m[1], eventId: m[2] };
 }
 
@@ -49,33 +53,55 @@ export function frame(event: string, data: unknown, id?: string): string {
 }
 
 export interface EventSink {
-  /** Writes a chunk; false when the client is gone or too far behind to keep. */
+  /** Writes a chunk; false when the client is gone. */
   write(chunk: string): boolean;
+  /** Bytes written but not yet sent. */
+  unsent(): number;
+  /** Resolves once the unsent bytes have gone out, or the client has. */
+  drained(): Promise<void>;
   /** Ends the response. */
   end(): void;
 }
 
 export interface StreamRequest {
   readonly workspaceId: string;
+  /** Who is asking (a key, a session, the demo token): the per-caller cap counts by it. */
+  readonly principal: string;
   /** Resume after this position; null starts live. */
   readonly from: RunEventPosition | null;
   readonly runId?: string;
   readonly workflowId?: string;
-  readonly sink: EventSink;
   /** The caller's credential, checked again every `recheckMs`; false ends the stream. */
   readonly recheck: () => Promise<boolean>;
 }
+
+/** A stream that has its slot and is collecting the tail, before any byte is sent. */
+export interface PendingStream {
+  /** Sends the replay, if any, then live events, until the client or the server ends it. */
+  run(sink: EventSink): Promise<void>;
+  /** Gives the slot back: the client left, or the response failed. */
+  close(): void;
+}
+
+export type StartResult =
+  | { readonly ok: true; readonly stream: PendingStream }
+  | { readonly ok: false; readonly reason: 'full' | 'caller_full' };
 
 export interface EventStreamOptions {
   /** Every workspace: the tail. */
   readonly after: (position: RunEventPosition, limit: number) => Promise<RunEvent[]>;
   readonly head: () => Promise<RunEventPosition>;
-  /** The request's workspace only: replay. */
+  /** The request's workspace only: replay, and whether a resume point still exists. */
   readonly replay: (position: RunEventPosition, limit: number) => Promise<RunEvent[]>;
+  readonly exists: (position: RunEventPosition) => Promise<boolean>;
   readonly pollMs: number;
   readonly maxStreams: number;
+  /** Streams one caller may hold, so one key can't take every slot. */
+  readonly maxPerCaller: number;
   /** Replay at most this many events; past it the stream says `reset` and goes live. */
   readonly maxReplay: number;
+  /** A live client this far behind is dropped rather than buffered without bound. */
+  readonly maxUnsentBytes: number;
   readonly heartbeatMs: number;
   readonly recheckMs: number;
   readonly log: { warn(obj: object, msg: string): void };
@@ -83,12 +109,11 @@ export interface EventStreamOptions {
 
 export interface EventStreams {
   /**
-   * Starts a stream, replaying first when it resumes; returns the function that ends it (the
-   * client went away), or null when the process is at `maxStreams` or shutting down.
+   * Takes a slot, makes sure the tail runs and checks the resume point, before the response
+   * starts, so a full process or a database outage can still answer 429 or 503. Throws on a
+   * database error.
    */
-  open(req: StreamRequest): Promise<(() => void) | null>;
-  /** Whether another stream fits now. */
-  hasRoom(): boolean;
+  start(req: StreamRequest): Promise<StartResult>;
   /** Ends every stream and stops the tail: shutdown. */
   closeAll(): Promise<void>;
 }
@@ -97,48 +122,76 @@ const PAGE = 500;
 
 interface Stream {
   readonly req: StreamRequest;
+  sink: EventSink | null;
   last: RunEventPosition | null;
-  /** Tail events that arrived while replay ran. */
+  /** Tail events that arrived before the stream went live. */
   buffer: RunEvent[] | null;
+  /** The resume point is gone or unknown: tell the client to refetch, then go live. */
+  reset: boolean;
   timers: NodeJS.Timeout[];
   closed: boolean;
 }
 
 export function createEventStreams(opts: EventStreamOptions): EventStreams {
   const streams = new Set<Stream>();
+  let stopped = false;
+
+  // The tail. `generation` changes whenever it stops, so a poll from an older run neither
+  // moves the position nor schedules itself again.
+  let generation = 0;
+  let starting: Promise<void> | null = null;
   let position: RunEventPosition | null = null;
   let tailTimer: NodeJS.Timeout | undefined;
   let tailing: Promise<void> = Promise.resolve();
-  let stopped = false;
 
-  function close(s: Stream): void {
-    if (s.closed) return;
-    s.closed = true;
-    for (const t of s.timers) clearInterval(t);
-    streams.delete(s);
-    s.req.sink.end();
-    if (streams.size === 0) stopTail();
+  function ensureTail(): Promise<void> {
+    if (starting !== null) return starting;
+    const gen = generation;
+    const begun = opts.head().then((h) => {
+      if (gen !== generation) return;
+      position = h;
+      schedule(gen);
+    });
+    starting = begun.catch((err: unknown) => {
+      if (gen === generation) starting = null;
+      throw err;
+    });
+    return starting;
   }
 
-  function deliver(s: Stream, e: RunEvent): void {
-    if (s.closed) return;
-    if (s.last !== null && comparePositions(e.position, s.last) <= 0) return;
-    s.last = e.position;
-    if (s.req.runId !== undefined && e.runId !== s.req.runId) return;
-    if (s.req.workflowId !== undefined && e.workflowId !== s.req.workflowId) return;
-    // A client that stops reading is dropped rather than buffered without bound.
-    if (!s.req.sink.write(frame('run', toMessage(e), eventIdOf(e.position)))) close(s);
+  function stopTail(): void {
+    generation += 1;
+    starting = null;
+    position = null;
+    clearTimeout(tailTimer);
+    tailTimer = undefined;
   }
 
-  async function poll(): Promise<void> {
-    if (position === null) position = await opts.head();
+  function schedule(gen: number): void {
+    if (stopped || gen !== generation) return;
+    tailTimer = setTimeout(() => {
+      tailing = poll(gen).then(
+        () => {
+          schedule(gen);
+        },
+        (err: unknown) => {
+          opts.log.warn({ err }, 'event stream tail failed');
+          schedule(gen);
+        },
+      );
+    }, opts.pollMs);
+  }
+
+  async function poll(gen: number): Promise<void> {
     for (;;) {
+      if (gen !== generation || position === null) return;
       const batch = await opts.after(position, PAGE);
+      if (gen !== generation) return;
       for (const e of batch) {
         for (const s of streams) {
           if (s.req.workspaceId !== e.workspaceId) continue;
           if (s.buffer !== null) s.buffer.push(e);
-          else deliver(s, e);
+          else deliver(s, e, true);
         }
       }
       const last = batch.at(-1);
@@ -147,97 +200,147 @@ export function createEventStreams(opts: EventStreamOptions): EventStreams {
     }
   }
 
-  function scheduleTail(): void {
-    if (stopped || streams.size === 0) return;
-    tailTimer = setTimeout(() => {
-      tailing = poll().then(
-        () => {
-          scheduleTail();
-        },
-        (err: unknown) => {
-          opts.log.warn({ err }, 'event stream tail failed');
-          scheduleTail();
-        },
-      );
-    }, opts.pollMs);
+  // A stream can close during any await (the client left, shutdown); read it through a call so
+  // the check isn't narrowed away.
+  const isClosed = (s: Stream): boolean => s.closed;
+
+  function close(s: Stream): void {
+    if (s.closed) return;
+    s.closed = true;
+    for (const t of s.timers) clearInterval(t);
+    s.timers = [];
+    streams.delete(s);
+    s.sink?.end();
+    if (streams.size === 0) stopTail();
   }
 
-  function stopTail(): void {
-    clearTimeout(tailTimer);
-    tailTimer = undefined;
-    // The next first stream starts again at the head, so an idle process reads nothing.
-    position = null;
+  /** Writes one event if it is new to this stream and passes its filters. */
+  function deliver(s: Stream, e: RunEvent, live: boolean): void {
+    const sink = s.sink;
+    if (s.closed || sink === null) return;
+    if (s.last !== null && comparePositions(e.position, s.last) <= 0) return;
+    s.last = e.position;
+    if (s.req.runId !== undefined && e.runId !== s.req.runId) return;
+    if (s.req.workflowId !== undefined && e.workflowId !== s.req.workflowId) return;
+    if (!sink.write(frame('run', toMessage(e), eventIdOf(e.position)))) {
+      close(s);
+      return;
+    }
+    // Replay waits for the socket instead; only a live client is judged by its backlog.
+    if (live && sink.unsent() > opts.maxUnsentBytes) close(s);
   }
 
-  async function replay(s: Stream, from: RunEventPosition): Promise<void> {
+  async function replay(s: Stream, sink: EventSink, from: RunEventPosition): Promise<void> {
     let at = from;
     let sent = 0;
     for (;;) {
       const page = await opts.replay(at, PAGE);
-      for (const e of page) deliver(s, e);
+      for (const e of page) deliver(s, e, false);
+      if (isClosed(s)) return;
+      await sink.drained();
+      if (isClosed(s)) return;
       sent += page.length;
       const last = page.at(-1);
       if (last === undefined || page.length < PAGE) return;
       at = last.position;
       if (sent >= opts.maxReplay) {
-        // Too far behind to catch up event by event: the client refetches state instead.
-        if (!s.req.sink.write(frame('reset', { reason: 'replay_limit' }))) close(s);
-        s.last = null;
+        // Too far behind to catch up event by event: the client refetches state. `last`
+        // stays, so tail events already replayed aren't sent twice.
+        if (!sink.write(frame('reset', { reason: 'replay_limit' }))) close(s);
         return;
       }
     }
   }
 
+  function startTimers(s: Stream, sink: EventSink): void {
+    let checking = false;
+    s.timers.push(
+      setInterval(() => {
+        if (!sink.write(': ping\n\n')) close(s);
+      }, opts.heartbeatMs),
+      setInterval(() => {
+        // One check at a time, however slow the database is.
+        if (checking) return;
+        checking = true;
+        s.req.recheck().then(
+          (ok) => {
+            checking = false;
+            if (ok || s.closed) return;
+            sink.write(frame('revoked', {}));
+            close(s);
+          },
+          (err: unknown) => {
+            checking = false;
+            // A database blip doesn't end the stream; the next check decides.
+            opts.log.warn({ err }, 'event stream principal check failed');
+          },
+        );
+      }, opts.recheckMs),
+    );
+  }
+
   return {
-    async open(req) {
-      if (stopped || streams.size >= opts.maxStreams) return null;
-      const s: Stream = { req, last: req.from, buffer: [], timers: [], closed: false };
+    async start(req) {
+      if (stopped || streams.size >= opts.maxStreams) return { ok: false, reason: 'full' };
+      let mine = 0;
+      for (const s of streams) if (s.req.principal === req.principal) mine += 1;
+      if (mine >= opts.maxPerCaller) return { ok: false, reason: 'caller_full' };
+      // The slot and the buffer first, so nothing the tail reads from here on is missed.
+      const s: Stream = {
+        req,
+        sink: null,
+        last: req.from,
+        buffer: [],
+        reset: false,
+        timers: [],
+        closed: false,
+      };
       streams.add(s);
-      // The tail first, so nothing that commits during replay is missed; replay then fills
-      // what came before, and positions drop whatever both saw.
-      if (tailTimer === undefined) {
-        try {
-          if (position === null) position = await opts.head();
-        } catch (err) {
-          close(s);
-          throw err;
+      try {
+        await ensureTail();
+        if (req.from !== null && !(await opts.exists(req.from))) {
+          // Purged by retention, another workspace's, or never written: replaying from it
+          // would skip events silently (or, for an id from the future, drop every new one).
+          s.reset = true;
+          s.last = null;
         }
-        scheduleTail();
-      }
-      if (req.from !== null) {
-        try {
-          await replay(s, req.from);
-        } catch (err) {
-          close(s);
-          throw err;
-        }
-      }
-      const pending = s.buffer ?? [];
-      s.buffer = null;
-      for (const e of pending) deliver(s, e);
-      s.timers.push(
-        setInterval(() => {
-          if (!req.sink.write(': ping\n\n')) close(s);
-        }, opts.heartbeatMs),
-        setInterval(() => {
-          req.recheck().then(
-            (ok) => {
-              if (ok) return;
-              req.sink.write(frame('revoked', {}));
-              close(s);
-            },
-            (err: unknown) => {
-              // A database blip doesn't end the stream; the next check decides.
-              opts.log.warn({ err }, 'event stream principal check failed');
-            },
-          );
-        }, opts.recheckMs),
-      );
-      return () => {
+      } catch (err) {
         close(s);
+        throw err;
+      }
+      return {
+        ok: true,
+        stream: {
+          async run(sink) {
+            if (s.closed) {
+              sink.end();
+              return;
+            }
+            s.sink = sink;
+            if (s.reset) {
+              if (!sink.write(frame('reset', { reason: 'unknown_last_event_id' }))) close(s);
+            } else if (req.from !== null) {
+              try {
+                await replay(s, sink, req.from);
+              } catch (err) {
+                close(s);
+                throw err;
+              }
+            }
+            // Closed during replay (the client left, or shutdown): no timers, no tail.
+            if (isClosed(s)) return;
+            const pending = s.buffer ?? [];
+            s.buffer = null;
+            for (const e of pending) deliver(s, e, true);
+            if (isClosed(s)) return;
+            startTimers(s, sink);
+          },
+          close: () => {
+            close(s);
+          },
+        },
       };
     },
-    hasRoom: () => !stopped && streams.size < opts.maxStreams,
     async closeAll() {
       stopped = true;
       for (const s of [...streams]) close(s);

@@ -146,7 +146,9 @@ export interface Wiring {
 export interface EventStreamTuning {
   readonly pollMs: number;
   readonly maxStreams: number;
+  readonly maxPerCaller: number;
   readonly maxReplay: number;
+  readonly maxUnsentBytes: number;
   readonly heartbeatMs: number;
   readonly recheckMs: number;
 }
@@ -154,7 +156,10 @@ export interface EventStreamTuning {
 export const DEFAULT_EVENT_STREAM: EventStreamTuning = {
   pollMs: 1_000,
   maxStreams: 500,
+  // A console user with a few tabs fits; one key can't take every slot.
+  maxPerCaller: 20,
   maxReplay: 10_000,
+  maxUnsentBytes: 1_048_576,
   heartbeatMs: 15_000,
   // The plan's 60 s: a revoked key or ended session loses its stream within a minute.
   recheckMs: 60_000,
@@ -495,8 +500,17 @@ function eventRoutesFor(w: Wiring, uow: UnitOfWork<Repositories>, on: boolean): 
           events: await r.runEvents.afterInWorkspace(p, n),
         }))
       ).events,
+    exists: async (p) =>
+      (
+        await uow.transaction(async (r) => ({
+          ok: true,
+          found: await r.runEvents.existsInWorkspace(p),
+        }))
+      ).found,
     ...tuning,
     log: w.logger,
   });
-  return [eventRoutes(createEventController(streams), { workspaceId: DEFAULT_SCOPE.workspaceId })];
+  return [
+    eventRoutes(createEventController(streams), { defaultWorkspaceId: DEFAULT_SCOPE.workspaceId }),
+  ];
 }

@@ -42,6 +42,8 @@ export interface RunEventRepository {
    * when it set nothing: the read for a request (SSE replay), never for the relay.
    */
   afterInWorkspace(position: RunEventPosition, limit: number): Promise<RunEvent[]>;
+  /** Whether `position` is an event of the transaction's workspace that retention still keeps. */
+  existsInWorkspace(position: RunEventPosition): Promise<boolean>;
   /** The newest position a reader could have reached now. */
   head(): Promise<RunEventPosition>;
   /**
@@ -137,6 +139,14 @@ export function createRunEventRepository(db: Kysely<Database>): RunEventReposito
         db,
       );
       return res.rows.map(toEvent);
+    },
+    async existsInWorkspace(position) {
+      const p = checked(position);
+      const res = await sql<{ found: boolean }>`
+        SELECT relay_run_events_workspace_has(${p.xactId}::xid8, ${p.eventId}::bigint) AS found`.execute(
+        db,
+      );
+      return res.rows[0]?.found === true;
     },
     head,
     async lockCursor(name) {

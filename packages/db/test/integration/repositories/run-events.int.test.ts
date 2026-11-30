@@ -363,6 +363,15 @@ describe('run events outbox', () => {
       events: await r.runEvents.afterInWorkspace(FEED_START, 100),
     }));
     expect(got.events.map((e) => e.runId)).toEqual([mine]);
+    const all = await drain();
+    const at = (run: string) => all.find((e) => e.runId === run)?.position ?? FEED_START;
+    const has = await scoped.transaction(async (r) => ({
+      ok: true,
+      mine: await r.runEvents.existsInWorkspace(at(mine)),
+      theirs: await r.runEvents.existsInWorkspace(at(theirs)),
+      none: await r.runEvents.existsInWorkspace({ xactId: '1', eventId: '1' }),
+    }));
+    expect(has).toEqual({ ok: true, mine: true, theirs: false, none: false });
   });
 
   it('REQ-235: the api and worker roles can read events only through the functions and never write them', async () => {

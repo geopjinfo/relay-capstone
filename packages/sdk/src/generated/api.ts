@@ -5331,7 +5331,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Run status changes as text/event-stream. Each `event: run` carries an id; send it back as Last-Event-ID (or last_event_id) to resume with nothing missed or repeated. `event: reset` means the gap was too long to replay: refetch state. `event: revoked` means the credential no longer allows this; the stream then ends. Comments keep the connection alive every 15 s. */
+    /** @description Run status changes as text/event-stream. Each `event: run` carries an id; send it back as Last-Event-ID (or last_event_id) to resume with nothing missed or repeated. `event: reset` means the gap was too long, or the id is no longer known: refetch state. `event: revoked` means the credential no longer allows this; the stream then ends. Comments keep the connection alive every 15 s. */
     get: {
       parameters: {
         query?: {
@@ -5399,6 +5399,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'feature_disabled'
                   | 'rate_limited'
+                  | 'range_too_large'
                   | 'compile_failed'
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
@@ -5461,6 +5462,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'feature_disabled'
                   | 'rate_limited'
+                  | 'range_too_large'
                   | 'compile_failed'
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
@@ -5523,6 +5525,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'feature_disabled'
                   | 'rate_limited'
+                  | 'range_too_large'
                   | 'compile_failed'
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
@@ -5585,6 +5588,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'feature_disabled'
                   | 'rate_limited'
+                  | 'range_too_large'
                   | 'compile_failed'
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
@@ -5647,6 +5651,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'feature_disabled'
                   | 'rate_limited'
+                  | 'range_too_large'
                   | 'compile_failed'
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
@@ -5709,6 +5714,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'feature_disabled'
                   | 'rate_limited'
+                  | 'range_too_large'
                   | 'compile_failed'
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
