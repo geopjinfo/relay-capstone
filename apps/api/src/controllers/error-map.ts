@@ -34,6 +34,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   workflow_already_exists: 409,
   workflow_changed: 409,
   workflow_not_published: 409,
+  node_type_unavailable: 409,
   idempotency_key_reused: 422,
   input_invalid: 422,
   approval_already_decided: 409,
@@ -88,6 +89,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   workflow_already_exists: 'Create with an id that is taken',
   workflow_changed: 'An edit landed while publishing or triggering; retry the same call',
   workflow_not_published: 'Trigger of a draft or unknown-to-publish workflow',
+  node_type_unavailable:
+    'Trigger: the serving version uses an extension node type (match_input) while RELAY_EXT_CATALOG is off, so no worker could run it (REQ-623)',
   input_invalid:
     "Trigger: the body does not match the serving version's usage.input_schema; details name each field (production profile, REQ-622)",
   idempotency_key_reused:

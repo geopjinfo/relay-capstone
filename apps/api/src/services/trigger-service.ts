@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { definitionSecretNames, SecretsUnavailableError, type SecretCipher } from '@relay/engine';
+import {
+  definitionSecretNames,
+  requiredFeatures,
+  SecretsUnavailableError,
+  type SecretCipher,
+} from '@relay/engine';
 import type {
   JobRepository,
   RunRepository,
@@ -131,6 +136,8 @@ export function createTriggerService(deps: {
   readonly nowSeconds?: () => number;
   /** RELAY_WORKFLOW_USAGE: check the body against the serving version's input_schema (REQ-622). */
   readonly inputCheck?: InputChecker;
+  /** RELAY_EXT_CATALOG: extension node types may run (REQ-623). Off, such a version is refused. */
+  readonly extNodes?: boolean;
 }): TriggerService {
   const nowSeconds = deps.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
 
@@ -284,6 +291,17 @@ export function createTriggerService(deps: {
         }
         if (wf.status !== 'published' || wf.version === null) {
           return fail('workflow_not_published', `Workflow ${workflowId} is not published`);
+        }
+        // REQ-623: a version published while the extension catalog was on would wait forever for
+        // a worker declaring ext_nodes once it is off, so it is refused before anything is kept.
+        if (
+          deps.extNodes !== true &&
+          requiredFeatures({ snapshot: wf.definition }).includes('ext_nodes')
+        ) {
+          return fail(
+            'node_type_unavailable',
+            `Workflow ${workflowId} uses an extension node type, and RELAY_EXT_CATALOG is off`,
+          );
         }
         // REQ-622: refuse a body the serving version says it can't use, before any run exists.
         // Inside the transaction, so a claimed Idempotency-Key rolls back with the refusal.

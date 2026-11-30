@@ -9,6 +9,11 @@ import { nextOf, type NodeExecutor } from './executor.js';
 
 /** The most cases one match_input node may list (REQ-623). */
 export const MATCH_INPUT_MAX_CASES = 20;
+/**
+ * The most cases all of a definition's match_input nodes may list together. Each case schema is
+ * compiled at publish, at up to about 20 ms each, so this bounds a publish or validate (D-363).
+ */
+export const MATCH_INPUT_MAX_CASES_PER_DEFINITION = 40;
 /** A route name: what a later condition compares `{{nodes.<id>.output.route}}` with. */
 const ROUTE = /^[a-z][a-z0-9_]{0,63}$/;
 
@@ -17,9 +22,13 @@ interface MatchCase {
   readonly schema: Readonly<Record<string, unknown>>;
 }
 
+type Validate = Extract<ReturnType<typeof compileInputSchema>, { ok: true }>['validate'];
+
 interface Routing {
   readonly cases: readonly MatchCase[];
   readonly default: string | null;
+  /** One per case, in case order. */
+  readonly validators: readonly Validate[];
 }
 
 export interface MatchInputProblem {
@@ -60,6 +69,7 @@ function readRouting(raw: unknown): { problems: MatchInputProblem[]; routing: Ro
   }
   const seen = new Set<string>();
   const parsed: MatchCase[] = [];
+  const validators: Validate[] = [];
   cases.forEach((c: unknown, i) => {
     const at = `routing.cases.${String(i)}`;
     if (!isObject(c)) {
@@ -82,7 +92,11 @@ function readRouting(raw: unknown): { problems: MatchInputProblem[]; routing: Ro
       return;
     }
     if (jsonBytesUpTo(schema, INPUT_SCHEMA_MAX_BYTES) > INPUT_SCHEMA_MAX_BYTES) {
-      bad(`${at}.schema`, `a case schema is at most ${String(INPUT_SCHEMA_MAX_BYTES)} bytes`);
+      problems.push({
+        code: 'invalid_input_schema',
+        path: `${at}.schema`,
+        message: `a case schema is at most ${String(INPUT_SCHEMA_MAX_BYTES)} bytes of JSON`,
+      });
       return;
     }
     const compiled = compileInputSchema(schema);
@@ -94,24 +108,29 @@ function readRouting(raw: unknown): { problems: MatchInputProblem[]; routing: Ro
       });
       return;
     }
-    if (typeof route === 'string') parsed.push({ route, schema });
+    if (typeof route === 'string') {
+      parsed.push({ route, schema });
+      validators.push(compiled.validate);
+    }
   });
   return problems.length > 0
     ? { problems, routing: null }
     : {
         problems,
-        routing: { cases: parsed, default: typeof fallback === 'string' ? fallback : null },
+        routing: {
+          cases: parsed,
+          default: typeof fallback === 'string' ? fallback : null,
+          validators,
+        },
       };
 }
 
 /** Publish's match_input check (REQ-623), called by the validator for that node type. */
 export function checkMatchInputParams(
-  params: Readonly<Record<string, unknown>>,
+  routing: Readonly<Record<string, unknown>>,
 ): readonly MatchInputProblem[] {
-  return readRouting(params['routing']).problems;
+  return readRouting(routing).problems;
 }
-
-type Validate = Extract<ReturnType<typeof compileInputSchema>, { ok: true }>['validate'];
 
 /**
  * Routes a run on the shape of a value, usually `{{trigger.body}}` (REQ-623): the first case
@@ -119,24 +138,24 @@ type Validate = Extract<ReturnType<typeof compileInputSchema>, { ok: true }>['va
  * reruns safely after a crash. A value that isn't a JSON object matches no case.
  */
 export function createMatchInputExecutor(): NodeExecutor {
-  // Cases come from a frozen snapshot, so the schema text names one validator for good.
-  const cache = new Map<string, Validate>();
+  // Routing comes from a frozen snapshot, so its JSON text names one compiled routing for good:
+  // a hit costs a JSON.stringify, and only a miss compiles (once per routing per worker).
+  const cache = new Map<string, Routing | null>();
   const CACHE_ENTRIES = 256;
-  const validatorFor = (schema: Readonly<Record<string, unknown>>): Validate | null => {
-    const key = JSON.stringify(schema);
+  const routingFor = (raw: unknown): Routing | null => {
+    const key = JSON.stringify(raw);
     const hit = cache.get(key);
     if (hit !== undefined) return hit;
-    const compiled = compileInputSchema(schema, { forRequests: true });
-    if (!compiled.ok) return null;
-    cache.set(key, compiled.validate);
+    const { routing } = readRouting(raw);
+    cache.set(key, routing);
     if (cache.size > CACHE_ENTRIES) {
       const oldest = cache.keys().next();
       if (oldest.done !== true) cache.delete(oldest.value);
     }
-    return compiled.validate;
+    return routing;
   };
   const run = (step: PlannedStep): StepResult => {
-    const { routing } = readRouting(step.input['routing']);
+    const routing = routingFor(step.input['routing']);
     if (routing === null) {
       return {
         kind: 'failed',
@@ -147,9 +166,7 @@ export function createMatchInputExecutor(): NodeExecutor {
     const value = parseValue(step.input['value']);
     if (value !== null) {
       for (const [index, c] of routing.cases.entries()) {
-        const validate = validatorFor(c.schema);
-        if (validate === null) continue;
-        if (validate(value)) {
+        if (routing.validators[index]?.(value) === true) {
           return {
             kind: 'succeeded',
             output: { route: c.route, matched: true, case_index: index },

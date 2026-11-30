@@ -1,5 +1,8 @@
 import { MAX_DELAY_SECONDS } from '../executors/delay.js';
-import { checkMatchInputParams } from '../executors/match-input.js';
+import {
+  checkMatchInputParams,
+  MATCH_INPUT_MAX_CASES_PER_DEFINITION,
+} from '../executors/match-input.js';
 import {
   nodeLookup,
   type Catalog,
@@ -559,6 +562,7 @@ export function validateDefinition(
   }
 
   const seenIds = new Set<string>();
+  let matchCases = 0;
   def.nodes.forEach((node, index) => {
     const base = `nodes.${String(index)}`;
     if (seenIds.has(node.id)) {
@@ -573,9 +577,20 @@ export function validateDefinition(
     if (nodes.has(node.type)) {
       const spec = nodes.node(node.type);
       checkParams(node, spec, base, issues);
-      if (spec.type === 'match_input') {
-        for (const problem of checkMatchInputParams(node.params ?? {})) {
-          issues.error(problem.code, `${base}.params.${problem.path}`, problem.message);
+      const routing = node.params?.['routing'];
+      // checkParams already reported a missing or non-object routing; this checks its insides.
+      if (spec.type === 'match_input' && isJsonObject(routing)) {
+        matchCases += Array.isArray(routing['cases']) ? routing['cases'].length : 0;
+        if (matchCases > MATCH_INPUT_MAX_CASES_PER_DEFINITION) {
+          issues.error(
+            'invalid_param_type',
+            `${base}.params.routing.cases`,
+            `a workflow's match_input nodes list at most ${String(MATCH_INPUT_MAX_CASES_PER_DEFINITION)} cases in all`,
+          );
+        } else {
+          for (const problem of checkMatchInputParams(routing)) {
+            issues.error(problem.code, `${base}.params.${problem.path}`, problem.message);
+          }
         }
       }
       checkTemplates(node, spec, base, byId, issues);

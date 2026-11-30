@@ -160,10 +160,10 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   });
   // What this worker declares (REQ-223b, D-313): a feature only when its code is configured, so
   // a worker with the store off never claims a run that pinned secrets.
-  const features: EngineFeature[] = [
-    ...(secrets === null ? [] : (['secret_refs'] as const)),
-    ...(catalogs.extension === null ? [] : (['ext_nodes'] as const)),
-  ];
+  const features = declaredFeatures({
+    secrets: secrets !== null,
+    extension: catalogs.extension !== null,
+  });
   const leases = createLeaseService(uow, { ...config.lease, features }, { log: logger, metrics });
   // Production only, so a graded worker writes nothing new (the graded claim is unchanged: its
   // runs need no feature).
@@ -200,4 +200,19 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       },
     },
   };
+}
+
+/**
+ * What a worker declares (REQ-223b, D-313): a feature only when its code is configured, so a
+ * worker without the secrets store or the extension catalog (REQ-623) never claims a run that
+ * needs it.
+ */
+export function declaredFeatures(has: {
+  readonly secrets: boolean;
+  readonly extension: boolean;
+}): EngineFeature[] {
+  return [
+    ...(has.secrets ? (['secret_refs'] as const) : []),
+    ...(has.extension ? (['ext_nodes'] as const) : []),
+  ];
 }

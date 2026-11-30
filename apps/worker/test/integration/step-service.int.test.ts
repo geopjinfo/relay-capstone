@@ -1151,6 +1151,48 @@ describe('step attempts and tokens', () => {
     expect(client.sent.map(messageOf)).toEqual(['Looking up o_7', 'Route question', 'Route other']);
   });
 
+  it('REQ-623: a worker killed after match_input computed its route leaves no row; the reclaim runs it once', async () => {
+    const def = definition([
+      {
+        id: 'shape',
+        type: 'match_input',
+        params: {
+          value: '{{trigger.body}}',
+          routing: {
+            cases: [{ route: 'order', schema: { type: 'object', required: ['order_id'] } }],
+          },
+        },
+        next: 'reply',
+      },
+      say('reply', 'route {{nodes.shape.output.route}}'),
+    ]);
+    const runId = await trigger(def, { order_id: 'o_9' });
+    const real = createMatchInputExecutor();
+    const dying: NodeExecutor = {
+      type: 'match_input',
+      execute: async (step, c) => {
+        await real.execute(step, c);
+        throw new Error('worker killed before the checkpoint');
+      },
+    };
+    await expect(
+      service(2, { match_input: dying }, true).runHandler(await claim(runId, extLeases()), ctx()),
+    ).rejects.toThrow('worker killed before the checkpoint');
+    expect((await readState(runId)).steps).toEqual([]);
+    await db.pool.query(
+      `UPDATE jobs SET lease_expires_at = now() - interval '1 second' WHERE run_id = $1`,
+      [runId],
+    );
+    await service(2, {}, true).runHandler(await claim(runId, extLeases()), ctx());
+    const s = await readState(runId);
+    expect(s.run).toMatchObject({ status: 'succeeded', steps_executed: 2 });
+    expect(s.steps.map((r) => [r.step_seq, r.node_id, r.output])).toEqual([
+      [1, 'shape', { route: 'order', matched: true, case_index: 0 }],
+      [2, 'reply', expect.anything()],
+    ]);
+    expect(client.sent.map(messageOf)).toEqual(['route order']);
+  });
+
   it('REQ-623: a run with match_input needs ext_nodes, so a worker without the extension never claims it', async () => {
     const def = definition([
       {
