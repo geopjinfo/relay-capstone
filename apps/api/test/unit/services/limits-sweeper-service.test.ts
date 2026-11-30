@@ -111,6 +111,23 @@ describe('limits sweeper (REQ-234, D-381)', () => {
     expect(calls.map((c) => c.runId)).toEqual(['x', 'y', 'z']);
   });
 
+  it('REQ-234: a pass that stops at its batch cap resumes there next time, then starts over', async () => {
+    const failing = Array.from({ length: 12 }, (_, i) =>
+      due(`f${String(i).padStart(2, '0')}`, 'run_timeout', i),
+    );
+    const refuse: Record<string, Refusal> = Object.fromEntries(
+      failing.map((d) => [d.runId, 'boom' as const]),
+    );
+    const { sweeper, calls } = setup([...failing, due('ok', 'run_timeout', 30)], refuse, 1);
+    expect(await sweeper.sweep()).toBe(0);
+    expect(calls).toHaveLength(10);
+    expect(await sweeper.sweep()).toBe(1);
+    expect(calls.slice(10).map((c) => c.runId)).toEqual(['f10', 'f11', 'ok']);
+    calls.length = 0;
+    await sweeper.sweep();
+    expect(calls[0]?.runId).toBe('f00');
+  });
+
   it('REQ-234: start sweeps on its interval, and stop waits for a pass in flight and ends the loop', async () => {
     vi.useFakeTimers();
     try {

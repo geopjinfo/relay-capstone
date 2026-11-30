@@ -198,7 +198,7 @@ describe('limits sweeper (REQ-234)', () => {
   it('REQ-234: a person cancel after a limit flag ends the run with the first reason', async () => {
     const runId = await queuedRun();
     await w().delay(await w().claim(runId), 600_000);
-    // The limit flagged it while a worker held it; the worker died before its checkpoint.
+    // A limit flag that landed while a worker held the run, before it parked in the delay.
     const uow = createUnitOfWork(h.db, (ex) => createRepositories(ex, DEFAULT_SCOPE));
     await uow.transaction(async ({ runs }) => ({
       ok: true,

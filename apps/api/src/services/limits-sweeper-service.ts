@@ -43,6 +43,8 @@ const MAX_ROUNDS = 10;
  * and a run already terminal or already flagged is simply skipped.
  */
 export function createLimitsSweeper(opts: LimitsSweeperOptions): LimitsSweeper {
+  let resumeAt: OverLimitKey | undefined;
+
   async function round(
     after: OverLimitKey | undefined,
   ): Promise<{ seen: number; acted: number; last: OverLimitKey | undefined }> {
@@ -83,13 +85,16 @@ export function createLimitsSweeper(opts: LimitsSweeperOptions): LimitsSweeper {
 
   async function sweep(): Promise<number> {
     let total = 0;
-    // Each round pages past the last, so runs that keep failing can't hide newer ones.
-    let after: OverLimitKey | undefined;
+    // Each round pages past the last, and a pass that stops early resumes there next time, so
+    // runs that keep failing can never hide newer ones; the end of the list starts over.
     for (let i = 0; i < MAX_ROUNDS; i += 1) {
-      const r = await round(after);
+      const r = await round(resumeAt);
       total += r.acted;
-      after = r.last;
-      if (r.seen < opts.batch) break;
+      if (r.seen < opts.batch) {
+        resumeAt = undefined;
+        break;
+      }
+      resumeAt = r.last;
     }
     return total;
   }
