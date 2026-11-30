@@ -12,7 +12,7 @@ const on: ValidateOptions = { workflowUsage: true };
 
 const inputSchema = {
   type: 'object',
-  properties: { text: { type: 'string' }, order_id: { type: 'string', pattern: '^ord_' } },
+  properties: { text: { type: 'string' }, order_id: { type: 'string', minLength: 5 } },
   additionalProperties: false,
 };
 
@@ -124,7 +124,7 @@ describe('workflow usage block (REQ-620)', () => {
       { code: 'invalid_usage', path: 'usage.examples.2.input' },
     ]);
     expect(res.errors[0].message).toContain("required property 'text'");
-    expect(res.errors[1]?.message).toContain('/order_id');
+    expect(res.errors[1]?.message).toContain('input.order_id');
   });
 
   it('REQ-620: examples without an input_schema are refused, since nothing checks them', () => {
@@ -148,5 +148,62 @@ describe('workflow usage block (REQ-620)', () => {
       'invalid_input_schema',
       'invalid_trigger_type',
     ]);
+  });
+
+  it('REQ-620: a regular expression anywhere in input_schema is refused, so no request can backtrack the api', () => {
+    const refused = (schema: Record<string, unknown>) =>
+      errors(withUsage({ when_to_use: 'x', input_schema: schema }));
+    expect(
+      refused({ type: 'object', properties: { t: { type: 'string', pattern: '^(a+)+$' } } }),
+    ).toEqual([{ code: 'invalid_input_schema', path: 'usage.input_schema' }]);
+    expect(refused({ type: 'object', patternProperties: { '^x': {} } })).toEqual([
+      { code: 'invalid_input_schema', path: 'usage.input_schema' },
+    ]);
+    expect(
+      refused({ type: 'object', anyOf: [{ properties: { a: { items: { pattern: 'x' } } } }] }),
+    ).toEqual([{ code: 'invalid_input_schema', path: 'usage.input_schema' }]);
+    // Nested under fields or $defs named like keywords: Ajv, not a name check, decides.
+    for (const name of ['properties', '$defs']) {
+      expect(
+        refused({ type: 'object', properties: { [name]: { type: 'string', pattern: '^(a+)+$' } } }),
+        name,
+      ).toEqual([{ code: 'invalid_input_schema', path: 'usage.input_schema' }]);
+    }
+    expect(
+      refused({
+        type: 'object',
+        $defs: { properties: { type: 'string', pattern: '^(a+)+$' } },
+        properties: { t: { $ref: '#/$defs/properties' } },
+      }),
+    ).toEqual([{ code: 'invalid_input_schema', path: 'usage.input_schema' }]);
+    expect(refused({ type: 'object', propertyNames: { pattern: '^x' } })).toEqual([
+      { code: 'invalid_input_schema', path: 'usage.input_schema' },
+    ]);
+    // A field called "pattern", or data that holds the word, is no regex.
+    expect(refused({ type: 'object', properties: { pattern: { type: 'string' } } })).toEqual([]);
+    expect(refused({ type: 'object', properties: { t: { enum: [{ pattern: 'x' }] } } })).toEqual(
+      [],
+    );
+  });
+
+  it('REQ-620: an example with a misspelled key names that key', () => {
+    const res = validateDefinition(
+      withUsage({
+        when_to_use: 'x',
+        input_schema: {
+          type: 'object',
+          properties: { text: { type: 'string' } },
+          additionalProperties: false,
+        },
+        examples: [{ name: 'typo', input: { txt: 'hi' } }],
+      }),
+      catalog,
+      on,
+    );
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.errors[0].message).toBe(
+      'example "typo" does not match input_schema: input.txt must NOT have additional properties',
+    );
   });
 });

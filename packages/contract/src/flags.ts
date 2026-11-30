@@ -144,7 +144,7 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   {
     name: 'RELAY_WORKFLOW_USAGE',
     description:
-      'A workflow definition may carry a usage block (when_to_use, input_schema, examples, returns) that discovery returns (REQ-620)',
+      'A workflow definition may carry a usage block (when_to_use, input_schema, examples, returns) for callers, checked at publish (REQ-620)',
     graded: 'forced_off',
     // Metadata only until a trigger checks input against it (REQ-622), so on by default in production.
     defaults: { graded: false, production: true },

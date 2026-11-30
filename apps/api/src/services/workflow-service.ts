@@ -127,6 +127,9 @@ const placeholder = (path: string, reason: string) =>
     },
   ]);
 
+// Its own list name, so a GET /workflows cursor (which can point at a draft) isn't accepted here.
+const DISCOVERY_LIST = 'workflow-discovery';
+
 export function createWorkflowService(deps: {
   readonly uow: UnitOfWork<Repositories>;
   readonly catalog: Catalog;
@@ -151,7 +154,7 @@ export function createWorkflowService(deps: {
   /** A workflows cursor's key: undefined with no cursor, null for one this api didn't issue. */
   const afterKey = (cursor: string | undefined): PageKey | undefined | null => {
     if (cursor === undefined) return undefined;
-    const parts = decodePageCursor('workflows', 2, cursor);
+    const parts = decodePageCursor(DISCOVERY_LIST, 2, cursor);
     return parts === null ? null : deps.pageKey(parts[0] ?? '', parts[1] ?? '');
   };
 
@@ -207,7 +210,7 @@ export function createWorkflowService(deps: {
           nextCursor:
             page.next === null
               ? null
-              : encodePageCursor('workflows', [page.next.createdAt, page.next.id]),
+              : encodePageCursor(DISCOVERY_LIST, [page.next.createdAt, page.next.id]),
         });
       });
     },

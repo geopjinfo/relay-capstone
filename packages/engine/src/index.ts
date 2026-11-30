@@ -34,7 +34,7 @@ export {
   type WorkflowUsage,
 } from './definition/definition.js';
 export { loadSeedWorkflows } from './definition/seed-workflows.js';
-export { compileInputSchema, createAjv } from './schema/json-schema.js';
+export { compileInputSchema, createAjv, errorFieldPath } from './schema/json-schema.js';
 export {
   validateDefinition,
   type PublishError,

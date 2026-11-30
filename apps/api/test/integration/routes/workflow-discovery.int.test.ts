@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DiscoveryPage, ErrorBody, type DiscoveredWorkflow } from '@relay/contract';
+import { DiscoveryPage, ErrorBody, WorkflowPage, type DiscoveredWorkflow } from '@relay/contract';
+import { createApiKeyRepository, DEFAULT_SCOPE } from '@relay/db';
+import { mintApiKey } from '../../../src/lib/api-key.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
@@ -154,5 +156,49 @@ describe('workflow discovery (REQ-621)', () => {
       401,
     );
     expect((await get(graded, '/catalog/workflows')).statusCode).toBe(404);
+  });
+
+  it('REQ-621: the order is GET /workflows newest first with drafts left out', async () => {
+    const res = await get(live, '/workflows?limit=200');
+    const listed = WorkflowPage.parse(JSON.parse(res.body))
+      .workflows.filter((w) => w.status === 'published')
+      .map((w) => w.id);
+    expect((await discoverAll(live, 2)).map((w) => w.id)).toEqual(listed);
+  });
+
+  it('REQ-621: limit is 1 to 200, and a GET /workflows cursor is refused here', async () => {
+    for (const limit of ['0', '201', 'x']) {
+      expect((await get(live, `/catalog/workflows?limit=${limit}`)).statusCode, limit).toBe(400);
+    }
+    const wfPage = WorkflowPage.parse(JSON.parse((await get(live, '/workflows?limit=1')).body));
+    expect(wfPage.next_cursor).not.toBeNull();
+    const cross = await get(
+      live,
+      `/catalog/workflows?cursor=${encodeURIComponent(wfPage.next_cursor ?? '')}`,
+    );
+    expect(cross.statusCode).toBe(400);
+  });
+
+  it('REQ-621: an API key needs workflows:read', async () => {
+    const repo = createApiKeyRepository(live.db, DEFAULT_SCOPE);
+    const keyWith = async (id: string, scopes: string[]) => {
+      const minted = mintApiKey('test');
+      await repo.create({
+        id,
+        name: 'discovery',
+        prefix: minted.prefix,
+        secretSha256: minted.secretSha256,
+        scopes,
+        createdByUserId: null,
+        expiresAt: null,
+      });
+      return { authorization: `Bearer ${minted.key}` };
+    };
+    const reader = await keyWith('key_disc00001', ['workflows:read']);
+    const runner = await keyWith('key_disc00002', ['runs:read']);
+    const as = (headers: Record<string, string>) =>
+      live.app.inject({ method: 'GET', url: '/catalog/workflows', headers });
+    expect((await as(reader)).statusCode).toBe(200);
+    expect((await as(runner)).statusCode).toBe(403);
   });
 });

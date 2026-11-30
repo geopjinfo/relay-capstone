@@ -16,7 +16,10 @@ export function workflowFacts(def: WorkflowDefinition, catalog: Catalog): Workfl
     if (node.type === 'approval') needsApproval = true;
     if (node.type === 'ai') aiSteps += 1;
     // A published definition only holds catalog types, but a row is data: skip what isn't one.
-    if (isNodeType(node.type) && catalog.node(node.type).sideEffect) sideEffects.add(node.type);
+    if (!isNodeType(node.type) || !catalog.node(node.type).sideEffect) continue;
+    // The engine treats a GET as a read with no key (plan-next-step), so discovery does too.
+    if (node.type === 'http_request' && node.params?.['method'] === 'GET') continue;
+    sideEffects.add(node.type);
   }
   return { needsApproval, sideEffects: [...sideEffects].sort(), aiSteps };
 }

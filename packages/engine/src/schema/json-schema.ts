@@ -1,15 +1,16 @@
 import { Ajv2020 } from 'ajv/dist/2020.js';
-import type { ValidateFunction } from 'ajv';
+import type { ErrorObject, ValidateFunction } from 'ajv';
 import addFormats from 'ajv-formats';
 
 /** Ajv for draft 2020-12, shared by the publish check and the AI node so both read a schema the same way. */
-export function createAjv(): Ajv2020 {
+export function createAjv(opts: { readonly validateSchema?: boolean } = {}): Ajv2020 {
   // strictSchema rejects unknown keywords (a typo like "requried"); strictTypes and strictTuples are off, since they only warn about legal schemas.
   const ajv = new Ajv2020({
     allErrors: true,
     strictSchema: true,
     strictTypes: false,
     strictTuples: false,
+    ...(opts.validateSchema === false ? { validateSchema: false } : {}),
   });
   // ajv-formats is CommonJS; under NodeNext its default import is the module, which carries the plugin as .default.
   addFormats.default(ajv);
@@ -43,10 +44,63 @@ export function compileOutputSchema(schema: Readonly<Record<string, unknown>>): 
 /**
  * Compiles a workflow's `usage.input_schema` (REQ-620): the output-schema rules, plus a root
  * `type: "object"`, since `trigger.body` is always a JSON object and any other root can't match.
+ * `pattern` and `patternProperties` are removed from this Ajv, so strict mode refuses them as
+ * unknown keywords wherever they sit in keyword position: Ajv runs them with the native RegExp,
+ * which has no backtracking limit, and this schema runs on untrusted bodies in the api (D-360).
+ * `enum`, `const`, `format` and length limits cover routing needs without one.
  */
 export function compileInputSchema(schema: Readonly<Record<string, unknown>>): CompiledSchema {
   if (schema.type !== 'object') {
     return { ok: false, reason: 'the root of input_schema must be {"type": "object"}' };
   }
-  return compileOutputSchema(schema);
+  // The draft 2020-12 meta-schema itself uses `pattern`, so the meta check runs on a full Ajv
+  // first, and the restricted one compiles without re-checking against the meta-schema.
+  const meta = createAjv();
+  if (meta.validateSchema(schema) !== true) {
+    return { ok: false, reason: `schema is invalid: ${meta.errorsText(meta.errors)}` };
+  }
+  const ajv = createAjv({ validateSchema: false });
+  ajv.removeKeyword('pattern');
+  ajv.removeKeyword('patternProperties');
+  let validate: ValidateFunction;
+  try {
+    validate = ajv.compile(schema);
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    return /pattern/.test(reason)
+      ? {
+          ok: false,
+          reason: `${reason}: regular expressions are not allowed in input_schema; use enum, const, format or length limits`,
+        }
+      : { ok: false, reason };
+  }
+  if ('$async' in validate && validate.$async === true) {
+    return { ok: false, reason: 'async schemas ($async) are not supported' };
+  }
+  return { ok: true, validate };
+}
+
+/**
+ * The field an Ajv error is about, as path segments under the checked value. Ajv reports a
+ * missing, extra or badly named property on its parent; this names the property itself.
+ */
+export function errorFieldPath(err: ErrorObject): string[] {
+  const parts =
+    err.instancePath === ''
+      ? []
+      : err.instancePath
+          .slice(1)
+          .split('/')
+          .map((part) => part.replaceAll('~1', '/').replaceAll('~0', '~'));
+  const params: Readonly<Record<string, unknown>> = err.params;
+  for (const key of [
+    'missingProperty',
+    'additionalProperty',
+    'unevaluatedProperty',
+    'propertyName',
+  ]) {
+    const named = params[key];
+    if (typeof named === 'string') return [...parts, named];
+  }
+  return parts;
 }
