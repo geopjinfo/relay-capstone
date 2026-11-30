@@ -62,6 +62,9 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
   relay_api: {
     api_keys: ['INSERT', 'SELECT', 'UPDATE'],
     approvals: ['SELECT', 'UPDATE'],
+    // Append-only (REQ-215): an audited action adds its row; nothing changes or removes one.
+    audit_events: ['INSERT', 'SELECT'],
+    audit_seals: ['SELECT'],
     jobs: ['INSERT', 'SELECT', 'UPDATE'],
     org_memberships: ['SELECT'],
     organizations: ['SELECT'],
@@ -85,6 +88,9 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
   },
   relay_worker: {
     approvals: ['INSERT', 'SELECT'],
+    // The sealer reads every workspace's events and appends seals (REQ-215).
+    audit_events: ['SELECT'],
+    audit_seals: ['INSERT', 'SELECT'],
     jobs: ['SELECT', 'UPDATE'],
     runs: ['SELECT', 'UPDATE'],
     steps: ['INSERT', 'SELECT', 'UPDATE'],
