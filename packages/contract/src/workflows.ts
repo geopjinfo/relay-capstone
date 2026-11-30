@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { JsonObject, REDACTED, Timestamp } from './common.js';
+import { JsonObject, QueryInt, REDACTED, Timestamp } from './common.js';
 
 // The seed shape (pack/docs/API_CONTRACT.md, fixed contract 1). Strict like the engine's parser
 // (D-050), and loose on types and refs so publish validation can give each problem its own code.
@@ -62,6 +62,25 @@ export const WorkflowSummary = z.strictObject({
 
 export const WorkflowList = z.array(WorkflowSummary);
 
+/**
+ * With `limit` or `cursor` the reply is a `WorkflowPage`; with neither, the v1 list (REQ-225).
+ * Not strict: v1 had no query schema here and ignored unknown parameters, and still does.
+ */
+export const WorkflowListQuery = z.object({
+  limit: QueryInt.pipe(z.int().min(1).max(200))
+    .optional()
+    .describe('Rows per page, 1 to 200; asks for the paged reply'),
+  cursor: z.string().min(1).optional().describe("The previous page's next_cursor; opaque"),
+});
+
+/** Newest first, like the list. */
+export const WorkflowPage = z.strictObject({
+  workflows: z.array(WorkflowSummary),
+  next_cursor: z.string().nullable().describe('Pass back as cursor; null on the last page'),
+});
+
+export const WorkflowListResponse = z.union([WorkflowList, WorkflowPage]);
+
 export const PublishWarning = z.strictObject({
   code: z.string(),
   path: z.string(),
@@ -93,6 +112,8 @@ export type TriggerDefinition = z.infer<typeof TriggerDefinition>;
 export type Limits = z.infer<typeof Limits>;
 export type RedactedDefinition = z.infer<typeof RedactedDefinition>;
 export type WorkflowList = z.infer<typeof WorkflowList>;
+export type WorkflowListQuery = z.infer<typeof WorkflowListQuery>;
+export type WorkflowPage = z.infer<typeof WorkflowPage>;
 export type WorkflowParams = z.infer<typeof WorkflowParams>;
 export type WebhookBody = z.infer<typeof WebhookBody>;
 export type NodeDefinition = z.infer<typeof NodeDefinition>;

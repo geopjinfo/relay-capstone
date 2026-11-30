@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Timestamp } from './common.js';
+import { QueryInt, Timestamp } from './common.js';
 import { RunStatusSchema } from './runs.js';
 import { WorkspaceRole } from './roles.js';
 
@@ -40,7 +40,27 @@ export const DecisionRequest = z
 /** `GET /approvals?status=pending` is a plain list, as the contract shows it (13.1.5). */
 export const ApprovalList = z.array(Approval);
 
-export const ApprovalListQuery = z.strictObject({ status: ApprovalStatus.optional() });
+/** With `limit` or `cursor` the reply is an `ApprovalPage`; with neither, the v1 list (REQ-225). */
+export const ApprovalListQuery = z.strictObject({
+  status: ApprovalStatus.optional(),
+  limit: QueryInt.pipe(z.int().min(1).max(200))
+    .optional()
+    .describe('Rows per page, 1 to 200; asks for the paged reply'),
+  cursor: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("The previous page's next_cursor, with the same status; opaque"),
+});
+
+/** The paged reply: pending oldest first, any other filter newest first, like the list. */
+export const ApprovalPage = z.strictObject({
+  approvals: z.array(Approval),
+  next_cursor: z.string().nullable().describe('Pass back as cursor; null on the last page'),
+});
+
+/** v1 list without paging parameters, the page with them. */
+export const ApprovalListResponse = z.union([ApprovalList, ApprovalPage]);
 
 export const ApprovalParams = z.strictObject({ approvalId: z.string().min(1) });
 
@@ -52,5 +72,6 @@ export type Approval = z.infer<typeof Approval>;
 export type ApprovalList = z.infer<typeof ApprovalList>;
 export type ApprovalParams = z.infer<typeof ApprovalParams>;
 export type ApprovalListQuery = z.infer<typeof ApprovalListQuery>;
+export type ApprovalPage = z.infer<typeof ApprovalPage>;
 export type DecisionResponse = z.infer<typeof DecisionResponse>;
 export type DecisionRequest = z.infer<typeof DecisionRequest>;

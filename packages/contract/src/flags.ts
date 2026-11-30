@@ -84,6 +84,14 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
   },
   {
+    name: 'RELAY_SSRF_GUARD',
+    description:
+      'Outbound http_request, notify and order_action calls resolve DNS once, refuse private, loopback and link-local addresses unless allowlisted, and connect only to the checked address (REQ-268)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: true },
+    readBy: ['worker'],
+  },
+  {
     name: 'RELAY_NO_SELF_APPROVAL',
     description:
       'A signed-in person may not approve or reject a run they started themselves (REQ-214)',
@@ -102,6 +110,7 @@ export const FLAG_NAMES = [
   'RELAY_DEMO_TOKEN_DISABLED',
   'RELAY_LOCAL_LOGIN',
   'RELAY_OIDC_LOGIN',
+  'RELAY_SSRF_GUARD',
   'RELAY_NO_SELF_APPROVAL',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];

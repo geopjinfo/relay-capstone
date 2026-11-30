@@ -1,4 +1,10 @@
-import type { ErrorBody, Workflow, WorkflowDefinition, WorkflowSummary } from '@relay/contract';
+import type {
+  ErrorBody,
+  Workflow,
+  WorkflowDefinition,
+  WorkflowPage,
+  WorkflowSummary,
+} from '@relay/contract';
 import type { Logger } from '../observability/logger.js';
 import type { WorkflowService } from '../services/workflow-service.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
@@ -8,6 +14,7 @@ type Res<T> = Promise<HttpResult<T | ErrorBody>>;
 
 export interface WorkflowController {
   list(): Res<WorkflowSummary[]>;
+  listPage(req: { readonly limit: number; readonly cursor?: string }): Res<WorkflowPage>;
   get(id: string): Res<Workflow>;
   create(body: WorkflowDefinition, log: Logger): Res<Workflow>;
   update(id: string, body: WorkflowDefinition, log: Logger): Res<Workflow>;
@@ -20,6 +27,18 @@ export function createWorkflowController(service: WorkflowService): WorkflowCont
       const res = await service.list();
       return res.ok
         ? { status: SUCCESS_STATUS.listWorkflows, body: res.value.map(toWorkflowSummary) }
+        : toErrorResult(res.error);
+    },
+    async listPage(req) {
+      const res = await service.listPage(req);
+      return res.ok
+        ? {
+            status: SUCCESS_STATUS.listWorkflows,
+            body: {
+              workflows: res.value.workflows.map(toWorkflowSummary),
+              next_cursor: res.value.nextCursor,
+            },
+          }
         : toErrorResult(res.error);
     },
     async get(id) {

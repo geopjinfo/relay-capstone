@@ -1,5 +1,7 @@
 import type {
+  ApprovalPageQuery,
   ApprovalRepository,
+  PageKey,
   ApprovalStatus,
   Decider,
   Decision,
@@ -13,6 +15,7 @@ import type {
 import { higherRole, type Actor } from '../lib/permissions.js';
 import type { Logger } from '../observability/logger.js';
 import { fail, ok, type Result } from './result.js';
+import { decodePageCursor, encodePageCursor } from '../lib/page-cursor.js';
 import type { ApiMetrics } from '../observability/metrics.js';
 
 /** With one demo token there is one decider; the field still exists (AC §4, SAD 7). */
@@ -29,8 +32,24 @@ export interface DecidedApproval {
   readonly runStatus: RunStatus;
 }
 
+export interface ApprovalPageView {
+  readonly approvals: readonly ApprovalView[];
+  /** Pass back as `cursor`; null on the last page. */
+  readonly nextCursor: string | null;
+}
+
+export interface ApprovalPageRequest {
+  readonly status?: ApprovalStatus;
+  readonly limit: number;
+  readonly cursor?: string;
+}
+
 export interface ApprovalService {
   list(status: ApprovalStatus | undefined): Promise<Result<readonly ApprovalView[]>>;
+  /** One approval by id (REQ-227). */
+  get(id: string): Promise<Result<ApprovalView>>;
+  /** The keyset-paged list (REQ-225); a cursor only works with the status it was issued for. */
+  listPage(req: ApprovalPageRequest): Promise<Result<ApprovalPageView>>;
   decide(
     id: string,
     decision: Decision,
@@ -69,7 +88,10 @@ export function deciderFor(input: DecisionInput, workflowId: string): Decider {
 
 /** Only what the decision touches, so a unit test can fake it (the full set satisfies it). */
 export interface ApprovalRepositories {
-  readonly approvals: Pick<ApprovalRepository, 'list' | 'findRunId' | 'decidePending'>;
+  readonly approvals: Pick<
+    ApprovalRepository,
+    'list' | 'listPage' | 'getListed' | 'findRunId' | 'decidePending'
+  >;
   readonly jobs: Pick<JobRepository, 'lockForUpdate' | 'markReady' | 'endUnleased'>;
   readonly steps: Pick<StepRepository, 'cancelUnleasedWaits'>;
   readonly runs: Pick<RunRepository, 'load' | 'cancelUnleased'>;
@@ -87,8 +109,14 @@ class ApprovalInvariantError extends Error {
   }
 }
 
+const CURSOR_LIST = 'approvals';
+// The cursor names the status it was issued for; '*' is the unfiltered list.
+const ALL = '*';
+
 export function createApprovalService(deps: {
   readonly uow: UnitOfWork<ApprovalRepositories>;
+  /** `toApprovalPageKey` from the db package: checks a decoded cursor's parts, null if forged. */
+  readonly pageKey: (createdAt: string, id: string) => PageKey | null;
   /** Counts a run a reject ended, after the commit (D-121). */
   readonly metrics?: Pick<ApiMetrics, 'runCancelled'>;
   /** RELAY_NO_SELF_APPROVAL (REQ-214): the person who started a run can't decide its gates. */
@@ -97,6 +125,41 @@ export function createApprovalService(deps: {
   const { uow } = deps;
   return {
     list: (status) => uow.transaction(async (repos) => ok(await repos.approvals.list(status))),
+
+    get: (id) =>
+      uow.transaction(async (repos) => {
+        const approval = await repos.approvals.getListed(id);
+        return approval === null ? fail('not_found', `Approval ${id} not found`) : ok(approval);
+      }),
+
+    async listPage(req) {
+      const tag = req.status ?? ALL;
+      let after: PageKey | null = null;
+      if (req.cursor !== undefined) {
+        const parts = decodePageCursor(CURSOR_LIST, 3, req.cursor);
+        after = parts === null ? null : deps.pageKey(parts[0] ?? '', parts[1] ?? '');
+        if (after === null) return fail('invalid_request', 'cursor is not one this api issued');
+        // Pending pages oldest first and the rest newest first, so another status's cursor
+        // would point the wrong way.
+        if (parts?.[2] !== tag)
+          return fail('invalid_request', 'cursor was issued for a different status');
+      }
+      const query: ApprovalPageQuery = {
+        limit: req.limit,
+        ...(req.status === undefined ? {} : { status: req.status }),
+        ...(after === null ? {} : { after }),
+      };
+      return uow.transaction(async (repos) => {
+        const page = await repos.approvals.listPage(query);
+        return ok({
+          approvals: page.approvals,
+          nextCursor:
+            page.next === null
+              ? null
+              : encodePageCursor(CURSOR_LIST, [page.next.createdAt, page.next.id, tag]),
+        });
+      });
+    },
 
     decide: async (id, decision, request, log) => {
       const result = await uow.transaction(async (repos) => {

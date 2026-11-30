@@ -7,12 +7,20 @@ import {
   createUnitOfWork,
   isDatabaseFailure,
   pingDatabase,
+  toApprovalPageKey,
   toRunPageKey,
+  toWorkflowPageKey,
   type Database,
   createSessionRepository,
   createUserRepository,
 } from '@relay/db';
-import { flagOn, resolveProfile, type ApiKeyEnv, type FlagsResponse } from '@relay/contract';
+import {
+  flagOn,
+  resolveProfile,
+  STATS_MAX_WINDOW_DAYS,
+  type ApiKeyEnv,
+  type FlagsResponse,
+} from '@relay/contract';
 import { DatabaseFailureError, type Catalog } from '@relay/engine';
 import type { ApiDeps } from './app.js';
 import { createApprovalController } from './controllers/approval-controller.js';
@@ -20,6 +28,7 @@ import { createCancelController } from './controllers/cancel-controller.js';
 import { createCompileController } from './controllers/compile-controller.js';
 import { createOpsController } from './controllers/ops-controller.js';
 import { createRunController } from './controllers/run-controller.js';
+import { createStatsController } from './controllers/stats-controller.js';
 import { createTriggerController } from './controllers/trigger-controller.js';
 import { createWorkflowController } from './controllers/workflow-controller.js';
 import type { Logger } from './observability/logger.js';
@@ -29,6 +38,7 @@ import { cancelRoutes } from './routes/cancel-routes.js';
 import { compileRoutes } from './routes/compile-routes.js';
 import { opsFlagsRoutes, opsRoutes } from './routes/ops-routes.js';
 import { runRoutes } from './routes/run-routes.js';
+import { statsRoutes } from './routes/stats-routes.js';
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
 import { workflowRoutes } from './routes/workflow-routes.js';
 import { createApiKeyAuth } from './services/api-key-auth-service.js';
@@ -52,6 +62,7 @@ import { createApprovalService } from './services/approval-service.js';
 import { createCancelService } from './services/cancel-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
 import { createRunService } from './services/run-service.js';
+import { createStatsService } from './services/stats-service.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
 import { createTriggerService } from './services/trigger-service.js';
 import { createWorkflowService } from './services/workflow-service.js';
@@ -116,7 +127,7 @@ export function wireApi(w: Wiring): ApiDeps {
     ping: () => pingDatabase(w.db),
     timeoutMs: READY_PING_TIMEOUT_MS,
   });
-  const workflows = createWorkflowService({ uow, catalog: w.catalog });
+  const workflows = createWorkflowService({ uow, catalog: w.catalog, pageKey: toWorkflowPageKey });
   const triggers = createTriggerController(createTriggerService({ uow }));
   const flags = w.flags ?? gradedDefaults();
   const ops = createOpsController(readiness, flags);
@@ -246,6 +257,7 @@ export function wireApi(w: Wiring): ApiDeps {
         createApprovalController(
           createApprovalService({
             uow,
+            pageKey: toApprovalPageKey,
             ...metricsDep(w.metrics),
             noSelfApproval: flagOn(flags.flags, 'RELAY_NO_SELF_APPROVAL'),
           }),
@@ -255,6 +267,9 @@ export function wireApi(w: Wiring): ApiDeps {
       ),
       cancelRoutes(createCancelController(createCancelService({ uow, ...metricsDep(w.metrics) }))),
       runRoutes(createRunController(createRunService({ uow, pageKey: toRunPageKey }))),
+      statsRoutes(
+        createStatsController(createStatsService({ uow, maxWindowDays: STATS_MAX_WINDOW_DAYS })),
+      ),
       ...keyRoutes,
     ],
   };

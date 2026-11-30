@@ -76,6 +76,8 @@ function repos(opts: {
   return {
     approvals: {
       list: () => Promise.resolve([]),
+      listPage: () => Promise.resolve({ approvals: [], next: null }),
+      getListed: () => Promise.resolve(null),
       findRunId: () => Promise.resolve('run_1'),
       decidePending: (_id, _decision, decider) => {
         opts.calls.push('decide');
@@ -113,7 +115,10 @@ describe('approval service', () => {
     'REQ-056: %s on a pending approval whose job is not parked throws, so the decision rolls back',
     async (decision) => {
       const calls: string[] = [];
-      const svc = createApprovalService({ uow: uowOf(repos({ calls, parked: false })) });
+      const svc = createApprovalService({
+        pageKey: () => null,
+        uow: uowOf(repos({ calls, parked: false })),
+      });
       await expect(svc.decide('apr_1', decision, {}, log)).rejects.toThrow(/not parked/);
       // The job lock came first, then the run read, then the approval (D-067).
       expect(calls.slice(0, 3)).toEqual(['lock', 'load', 'decide']);
@@ -144,6 +149,7 @@ describe('approval service', () => {
   it('REQ-214: with no-self-approval on, the person who started the run is refused', async () => {
     const calls: string[] = [];
     const svc = createApprovalService({
+      pageKey: () => null,
       uow: uowOf(repos({ calls, parked: true, startedBy: 'usr_1' })),
       noSelfApproval: true,
     });
@@ -161,10 +167,12 @@ describe('approval service', () => {
 
   it('REQ-214: with the rule off, or for a token, the starter may decide', async () => {
     const off = createApprovalService({
+      pageKey: () => null,
       uow: uowOf(repos({ calls: [], parked: true, startedBy: 'usr_1' })),
     });
     expect((await off.decide('apr_1', 'approved', { actor: session('usr_1') }, log)).ok).toBe(true);
     const token = createApprovalService({
+      pageKey: () => null,
       uow: uowOf(repos({ calls: [], parked: true, startedBy: 'usr_1' })),
       noSelfApproval: true,
     });
@@ -175,7 +183,10 @@ describe('approval service', () => {
 
   it('REQ-214: the comment and the identity reach the repository', async () => {
     const deciders: Decider[] = [];
-    const svc = createApprovalService({ uow: uowOf(repos({ calls: [], parked: true, deciders })) });
+    const svc = createApprovalService({
+      pageKey: () => null,
+      uow: uowOf(repos({ calls: [], parked: true, deciders })),
+    });
     await svc.decide('apr_1', 'rejected', { actor: session('usr_9'), comment: 'too much' }, log);
     expect(deciders).toEqual([
       { by: 'usr_9', via: 'session', userId: 'usr_9', role: 'approver', comment: 'too much' },

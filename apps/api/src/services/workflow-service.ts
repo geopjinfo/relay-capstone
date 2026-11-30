@@ -1,5 +1,5 @@
 import type { ErrorDetail } from '@relay/contract';
-import type { Repositories, UnitOfWork, WorkflowRecord } from '@relay/db';
+import type { PageKey, Repositories, UnitOfWork, WorkflowRecord } from '@relay/db';
 import {
   validateDefinition,
   type Catalog,
@@ -9,6 +9,7 @@ import {
 import { restoreRedacted } from '../lib/redact.js';
 import type { Logger } from '../observability/logger.js';
 import { fail, ok, type Result } from './result.js';
+import { decodePageCursor, encodePageCursor } from '../lib/page-cursor.js';
 
 /** What controllers see of a stored workflow; they never import the db package. */
 export type WorkflowView = WorkflowRecord;
@@ -18,8 +19,19 @@ export interface PublishedWorkflow {
   readonly warnings: readonly PublishWarning[];
 }
 
+export interface WorkflowPageView {
+  readonly workflows: readonly WorkflowRecord[];
+  /** Pass back as `cursor`; null on the last page. */
+  readonly nextCursor: string | null;
+}
+
 export interface WorkflowService {
   list(): Promise<Result<readonly WorkflowRecord[]>>;
+  /** The keyset-paged list, newest first (REQ-225). */
+  listPage(req: {
+    readonly limit: number;
+    readonly cursor?: string;
+  }): Promise<Result<WorkflowPageView>>;
   get(id: string): Promise<Result<WorkflowRecord>>;
   /** A draft holding the definition as sent; validation waits for publish (D-093). */
   create(definition: WorkflowDefinition, log: Logger): Promise<Result<WorkflowRecord>>;
@@ -41,10 +53,32 @@ const placeholder = (path: string, reason: string) =>
 export function createWorkflowService(deps: {
   readonly uow: UnitOfWork<Repositories>;
   readonly catalog: Catalog;
+  /** `toWorkflowPageKey` from the db package: checks a decoded cursor's parts, null if forged. */
+  readonly pageKey: (createdAt: string, id: string) => PageKey | null;
 }): WorkflowService {
   const { uow, catalog } = deps;
   return {
     list: () => uow.transaction(async (repos) => ok(await repos.workflows.list())),
+
+    async listPage(req) {
+      let after: PageKey | null = null;
+      if (req.cursor !== undefined) {
+        const parts = decodePageCursor('workflows', 2, req.cursor);
+        after = parts === null ? null : deps.pageKey(parts[0] ?? '', parts[1] ?? '');
+        if (after === null) return fail('invalid_request', 'cursor is not one this api issued');
+      }
+      const query = { limit: req.limit, ...(after === null ? {} : { after }) };
+      return uow.transaction(async (repos) => {
+        const page = await repos.workflows.listPage(query);
+        return ok({
+          workflows: page.workflows,
+          nextCursor:
+            page.next === null
+              ? null
+              : encodePageCursor('workflows', [page.next.createdAt, page.next.id]),
+        });
+      });
+    },
 
     get: (id) =>
       uow.transaction(async (repos) => {
