@@ -5,7 +5,7 @@ import { CancelRunButton } from '../components/cancel-run-button.js';
 import { JsonView } from '../components/json-view.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
-import { StatusBadge } from '../components/status-badge.js';
+import { StatusChip } from '../components/status-chip.js';
 import { StepDetail } from '../components/step-detail.js';
 import { StepTraceTable } from '../components/step-trace-table.js';
 import { formatDuration, Time } from '../components/time.js';
@@ -18,7 +18,7 @@ function RunHeader(props: { run: Run }): JSX.Element {
       <dl>
         <dt>Status</dt>
         <dd>
-          <StatusBadge status={run.status} />
+          <StatusChip status={run.status} />
         </dd>
         <dt>Workflow</dt>
         <dd>

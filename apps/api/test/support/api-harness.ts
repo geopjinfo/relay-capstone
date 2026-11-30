@@ -22,7 +22,7 @@ import { createApiMetrics, type ApiMetrics } from '../../src/observability/metri
 import { readApiVersion } from '../../src/version.js';
 import type { CompileFn } from '../../src/services/compile-service.js';
 import type { ScheduleService } from '../../src/services/schedule-service.js';
-import { wireApi } from '../../src/wiring.js';
+import { wireApi, type EventStreamTuning } from '../../src/wiring.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 
 export const TOKEN = 'test-token-'.padEnd(43, 'x');
@@ -63,6 +63,8 @@ export async function startApi(
     readonly oidc?: OidcProvider;
     /** Another harness's database, so a second api (a restart, a rotated KEK) shares it. */
     readonly database?: TestDatabase;
+    /** `GET /events` timings, shortened by the stream tests (REQ-235). */
+    readonly eventStream?: Partial<EventStreamTuning>;
   } = {},
 ): Promise<ApiHarness> {
   const tdb = opts.database ?? (await createTestDatabase());
@@ -97,6 +99,7 @@ export async function startApi(
     },
     loginThrottle: config.auth.loginThrottle,
     rateLimits: config.rateLimits,
+    ...(opts.eventStream === undefined ? {} : { eventStream: opts.eventStream }),
     ...(opts.compile === undefined ? {} : { compile: opts.compile }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
     ...(config.secrets === null

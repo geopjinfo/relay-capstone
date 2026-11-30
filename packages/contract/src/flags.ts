@@ -175,6 +175,14 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     defaults: { graded: false, production: false },
     readBy: ['api', 'worker'],
   },
+  {
+    name: 'RELAY_EVENT_STREAM',
+    description:
+      'GET /events: run status changes as server-sent events, resumable with Last-Event-ID, closed when the caller loses access (REQ-235)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: true },
+    readBy: ['api'],
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -197,6 +205,7 @@ export const FLAG_NAMES = [
   'RELAY_WORKFLOW_USAGE',
   'RELAY_RATE_LIMITS',
   'RELAY_ENFORCE_LIMITS',
+  'RELAY_EVENT_STREAM',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 
