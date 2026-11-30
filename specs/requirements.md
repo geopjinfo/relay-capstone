@@ -1088,6 +1088,13 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Links, the back and forward buttons and an edited address all move between pages. The OIDC return from `#/sign-in` replaces its history entry with `#/workflows`. A new page opens scrolled to the top; back and forward return to where that page was left.
 - The router adds no script, style element or call: token tabs still make exactly v1's calls, and the browser CSP check still passes.
 
+### REQ-244 Bundle budget (v2 Must, G4a)
+- `apps/console/bundle-budget.ts` holds the budget: at most 200 KB gzipped of JavaScript in the first load (REQ-088), counting what `index.html` loads before any lazy import, its module scripts and modulepreloads.
+- Code only some routes need is in lazy groups. The builder group holds React Flow, dagre, `src/builder/` and `src/graph/`, with its own 200 KB budget. The charts group holds uPlot and `src/charts/`. The build puts each group's modules in chunks named after it.
+- `pnpm check:bundle` fails when the first load is over budget, when any chunk of a lazy group is in the first load, or when the builder group is over its own budget. It also fails when a file `index.html` names is missing. The console's build test runs it on every build.
+- A route whose page needs a lazy group loads it with `lazyRouteComponent` and shows the skeleton while it loads. The v1 pages stay in the first load, because they render on the first paint.
+- Raising a budget needs a D-entry with the measurements.
+
 ## v2 G5 scale and operations
 
 ### REQ-260 Postgres rate limiter (v2 Must, G5)
