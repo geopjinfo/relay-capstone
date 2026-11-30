@@ -50,6 +50,13 @@ export interface SecretRepository {
   revoke(name: string, version: number): Promise<SecretRevokeOutcome>;
   /** The newest active version of each name; a name with none is missing from the map. */
   currentVersions(names: readonly string[]): Promise<ReadonlyMap<string, number>>;
+  /** The workspace key without a lock, for reads that open values (webhook signing). */
+  readKey(): Promise<WorkspaceKey | null>;
+  /** Up to `limit` active versions of `name`, newest first, with their sealed values. */
+  activeVersions(
+    name: string,
+    limit: number,
+  ): Promise<readonly { readonly version: number; readonly ciphertext: Buffer }[]>;
 }
 
 const VERSION_COLUMNS = ['name', 'version', 'status', 'created_at', 'revoked_at'] as const;
@@ -192,6 +199,26 @@ export function createSecretRepository(
         .execute();
       return new Map(rows.map((r) => [r.name, r.version]));
     },
+
+    async readKey() {
+      const row = await db
+        .selectFrom('workspace_keys')
+        .select(['kek_id', 'wrapped_key'])
+        .where('workspace_id', '=', ws)
+        .executeTakeFirst();
+      return row === undefined ? null : { kekId: row.kek_id, wrappedKey: row.wrapped_key };
+    },
+
+    activeVersions: (name, limit) =>
+      db
+        .selectFrom('secrets')
+        .select(['version', 'ciphertext'])
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .where('status', '=', 'active')
+        .orderBy('version', 'desc')
+        .limit(limit)
+        .execute(),
   };
 }
 

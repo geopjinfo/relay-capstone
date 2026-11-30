@@ -34,6 +34,7 @@ import type { SessionVerifier } from './lib/session-token.js';
 import type { AccessResolver } from './lib/permissions.js';
 import type { SecurityEventSink } from './observability/security-events.js';
 import type { ServiceFailure } from './services/result.js';
+import { rememberRawBody } from './lib/raw-body.js';
 
 export type RelayFastify = FastifyInstance<
   RawServerDefault,
@@ -306,6 +307,8 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
   app.removeAllContentTypeParsers();
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
     const text = typeof body === 'string' ? body : body.toString('utf8');
+    // A Standard Webhooks signature covers these exact bytes (REQ-224).
+    rememberRawBody(req, text);
     if (text.trim() === '') {
       done(null, undefined);
       return;

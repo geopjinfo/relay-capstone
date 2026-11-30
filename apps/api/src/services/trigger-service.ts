@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { definitionSecretNames } from '@relay/engine';
+import { definitionSecretNames, SecretsUnavailableError, type SecretCipher } from '@relay/engine';
 import type {
   JobRepository,
   RunRepository,
@@ -12,6 +12,7 @@ import type {
 } from '@relay/db';
 import { requestDigest } from '../lib/canonical-json.js';
 import { secretEquals } from '../lib/secret-compare.js';
+import { verifySignature, type SignedRequest } from '../lib/standard-webhooks.js';
 import type { Logger } from '../observability/logger.js';
 import { startRunTrace, type RunTrace } from '../observability/tracing.js';
 import { fail, ok, type Result, type ServiceFailure } from './result.js';
@@ -42,8 +43,13 @@ export interface TriggerService {
     secret: string | undefined,
     body: Readonly<Record<string, unknown>>,
     log: Logger,
+    /** The Standard Webhooks headers and raw body; checked when the trigger names a signing secret (REQ-224). */
+    signed?: SignedRequest,
   ): Promise<Result<QueuedRun>>;
 }
+
+/** How many active versions of a signing secret verify at once: the new one and the old (REQ-224). */
+export const SIGNING_VERSIONS = 2;
 
 /** `run_` + a random UUID, so an id never repeats, even after a wipe (SAD 7, 9c). */
 export const newRunId = (): string => `run_${randomUUID()}`;
@@ -85,7 +91,7 @@ export interface TriggerRepositories {
   /** Needed only for a manual trigger that carries an Idempotency-Key (REQ-229). */
   readonly triggerKeys?: Pick<TriggerKeyRepository, 'claim'>;
   /** Needed only with the secrets store on (REQ-223), to pin the versions a run uses. */
-  readonly secrets?: Pick<SecretRepository, 'currentVersions'>;
+  readonly secrets?: Pick<SecretRepository, 'currentVersions' | 'readKey' | 'activeVersions'>;
 }
 
 /** Ends the span once the attempt settles, committed or not. */
@@ -104,7 +110,84 @@ export function createTriggerService(deps: {
   readonly runTrace?: (workflowId: string) => RunTrace;
   /** RELAY_SECRETS: pin each referenced secret's current version on the run (REQ-223). */
   readonly secrets?: boolean;
+  /** Opens signing secrets (REQ-224); given with RELAY_SECRETS on. */
+  readonly cipher?: SecretCipher;
+  /** The workspace whose secrets sign its webhooks; required with `cipher`. */
+  readonly workspaceId?: string;
+  /** Unix seconds, for the signature timestamp; injectable for tests. */
+  readonly nowSeconds?: () => number;
 }): TriggerService {
+  const nowSeconds = deps.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
+
+  /**
+   * A signed webhook (REQ-224, D-312): the request must carry a Standard Webhooks signature by
+   * one of the two newest active versions of the named secret, within the timestamp tolerance,
+   * as well as `X-Relay-Secret`. Returns the verified `webhook-id`, or the refusal. Fails closed:
+   * a trigger that names a signing secret is never accepted unsigned, even with the store off.
+   */
+  async function checkSignature(
+    repos: TriggerRepositories,
+    name: string,
+    signed: SignedRequest | undefined,
+    log: Logger,
+  ): Promise<Result<string>> {
+    if (
+      signed === undefined ||
+      signed.signature === undefined ||
+      signed.id === undefined ||
+      signed.timestamp === undefined
+    )
+      return fail(
+        'webhook_signature_missing',
+        'webhook-id, webhook-timestamp and webhook-signature are required',
+      );
+    const { cipher, workspaceId: ws } = deps;
+    if (
+      deps.secrets !== true ||
+      cipher === undefined ||
+      ws === undefined ||
+      repos.secrets === undefined
+    ) {
+      log.error({ signing_secret: name }, 'signed webhook while the secrets store is off');
+      return fail('secrets_unavailable', 'webhook signing is unavailable');
+    }
+    const key = await repos.secrets.readKey();
+    const versions = await repos.secrets.activeVersions(name, SIGNING_VERSIONS);
+    if (key === null || versions.length === 0) {
+      log.error({ signing_secret: name }, 'webhook signing secret has no active version');
+      return fail('webhook_signature_invalid', 'webhook signature does not verify');
+    }
+    let values: string[];
+    let dataKey: Buffer | null = null;
+    try {
+      dataKey = await cipher.unwrap(ws, key);
+      const k = dataKey;
+      values = versions.map((v) =>
+        cipher.open(k, { workspaceId: ws, name, version: v.version }, v.ciphertext),
+      );
+    } catch (err) {
+      if (err instanceof SecretsUnavailableError) {
+        log.error({ signing_secret: name }, "workspace key can't be unwrapped for webhook signing");
+        return fail('secrets_unavailable', 'webhook signing is unavailable; try again later');
+      }
+      throw err;
+    } finally {
+      dataKey?.fill(0);
+    }
+    const checked = verifySignature(signed, values, nowSeconds());
+    if (checked.ok) return ok(checked.id);
+    if (checked.reason === 'bad_secret')
+      log.error(
+        { signing_secret: name },
+        'webhook signing secret is not a whsec_ key of 24 to 64 bytes',
+      );
+    return fail(
+      'webhook_signature_invalid',
+      checked.reason === 'stale'
+        ? 'webhook-timestamp is more than 5 minutes from now'
+        : 'webhook signature does not verify',
+    );
+  }
   const runId = deps.runId ?? newRunId;
   const runTrace = deps.runTrace ?? startRunTrace;
 
@@ -142,6 +225,7 @@ export function createTriggerService(deps: {
     log: Logger,
     startedByUserId: string | null,
     idempotencyKey?: string,
+    signed?: SignedRequest,
   ): Promise<Result<QueuedRun>> =>
     within(runTrace(workflowId), (trace) =>
       deps.uow.transaction(async (repos) => {
@@ -149,16 +233,25 @@ export function createTriggerService(deps: {
         const refused = check(wf);
         if (refused !== null) return { ok: false, error: refused };
         if (wf === null) return fail('not_found', `Workflow ${workflowId} not found`);
+        // A signed webhook (REQ-224): verified after X-Relay-Secret, before anything is claimed.
+        // With dedupe on, its verified webhook-id is the trigger key, so a redelivery replays.
+        let key = idempotencyKey;
+        const { signing_secret: signingSecret, dedupe } = wf.definition.trigger;
+        if (triggerType === 'webhook' && signingSecret !== undefined) {
+          const verified = await checkSignature(repos, signingSecret, signed, log);
+          if (!verified.ok) return verified;
+          if (dedupe === true) key = `webhook-id:${verified.value}`;
+        }
         const id = runId();
         // The key is claimed before the run exists, so a concurrent request with the same key
         // waits here until this one commits or rolls back. A failure below rolls the claim back
         // with the transaction, so the key stays free (D-317).
-        if (idempotencyKey !== undefined) {
+        if (key !== undefined) {
           if (repos.triggerKeys === undefined) throw new Error('trigger keys are not wired');
           const digest = requestDigest(input);
           const claim = await repos.triggerKeys.claim({
             workflowId,
-            key: idempotencyKey,
+            key,
             requestSha256: digest,
             runId: id,
             windowSeconds: TRIGGER_KEY_WINDOW_SECONDS,
@@ -233,7 +326,16 @@ export function createTriggerService(deps: {
         startedByUserId ?? null,
         idempotencyKey,
       ),
-    webhook: (workflowId, secret, body, log) =>
-      trigger(workflowId, 'webhook', body, (wf) => checkWebhook(wf, workflowId, secret), log, null),
+    webhook: (workflowId, secret, body, log, signed) =>
+      trigger(
+        workflowId,
+        'webhook',
+        body,
+        (wf) => checkWebhook(wf, workflowId, secret),
+        log,
+        null,
+        undefined,
+        signed,
+      ),
   };
 }

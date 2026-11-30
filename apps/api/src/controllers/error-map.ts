@@ -41,6 +41,8 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   compile_upstream_failed: 502,
   secrets_unavailable: 503,
   secret_missing: 422,
+  webhook_signature_missing: 401,
+  webhook_signature_invalid: 403,
   database_unavailable: 503,
   database_busy: 503,
   draining: 503,
@@ -89,6 +91,10 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Compile: the model still broke a rule after the last repair; details lists the issues',
   compile_upstream_failed: 'Compile: the model call failed or timed out',
   run_already_terminal: 'Cancel of a succeeded, failed or cancelled run',
+  webhook_signature_missing:
+    'A signed webhook (REQ-224) without webhook-id, webhook-timestamp and webhook-signature',
+  webhook_signature_invalid:
+    'A signed webhook whose signature matches neither active signing secret, or whose timestamp is over 5 minutes off',
   secret_missing:
     'Trigger: the workflow references a secret with no active version in this workspace (REQ-223)',
   secrets_unavailable:
