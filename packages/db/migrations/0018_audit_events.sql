@@ -63,8 +63,10 @@ CREATE INDEX audit_seals_tx_to_idx ON audit_seals (tx_to);
 
 -- Creates this month's partition and `months_ahead` more; an existing one is left alone, and a
 -- month the default partition already holds rows for is skipped (it would fail to attach).
+-- Months are UTC whatever the caller's TimeZone, so bounds made by any session line up.
 CREATE FUNCTION relay_audit_ensure_partitions(months_ahead integer)
-RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public, pg_temp SET timezone = 'UTC' AS $$
 DECLARE
   start_month date := date_trunc('month', now())::date;
   m date;
@@ -96,13 +98,19 @@ $$;
 -- Retention (REQ-215): drops whole monthly partitions older than `keep_months` whose rows are
 -- all sealed, so a drop never takes an unsealed row. Seals stay, so verification knows the range
 -- was retired rather than altered. Returns the partitions dropped.
+-- Every partition is checked before any is dropped, so the parent's lock, taken by the first
+-- drop and held to commit, never waits on a scan; and the drop gives up after 2 s rather than
+-- queue every audited insert behind it.
 CREATE FUNCTION relay_audit_drop_partitions(keep_months integer)
-RETURNS SETOF text LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+RETURNS SETOF text LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public, pg_temp SET timezone = 'UTC' AS $$
 DECLARE
   cutoff timestamptz;
   sealed_to xid8;
   r record;
   unsealed boolean;
+  doomed text[] := '{}';
+  part text;
 BEGIN
   IF keep_months < 1 THEN
     RAISE EXCEPTION 'keep_months must be at least 1';
@@ -110,7 +118,7 @@ BEGIN
   cutoff := date_trunc('month', now()) - make_interval(months => keep_months);
   SELECT coalesce(max(tx_to), '0'::xid8) INTO sealed_to FROM audit_seals;
   FOR r IN
-    SELECT c.relname AS name, pg_get_expr(c.relpartbound, c.oid) AS bound
+    SELECT c.relname AS name
     FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
     WHERE i.inhparent = 'audit_events'::regclass AND c.relname ~ '^audit_events_y[0-9]{4}m[0-9]{2}$'
     ORDER BY c.relname
@@ -121,8 +129,12 @@ BEGIN
     EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I WHERE tx_id >= %L)', r.name, sealed_to)
       INTO unsealed;
     CONTINUE WHEN unsealed;
-    EXECUTE format('DROP TABLE %I', r.name);
-    RETURN NEXT r.name;
+    doomed := doomed || r.name;
+  END LOOP;
+  PERFORM set_config('lock_timeout', '2s', true);
+  FOREACH part IN ARRAY doomed LOOP
+    EXECUTE format('DROP TABLE %I', part);
+    RETURN NEXT part;
   END LOOP;
 END
 $$;
@@ -131,7 +143,11 @@ SELECT relay_audit_ensure_partitions(3);
 
 -- Privileges (REQ-218): the api appends and reads its workspace's rows; the worker reads every
 -- row and appends seals; purge only runs retention. Nobody may UPDATE or DELETE either table.
-GRANT SELECT, INSERT ON audit_events TO relay_api;
+-- INSERT names its columns, so id, occurred_at and tx_id always take their defaults: a row can't
+-- claim a time or a transaction that would hide it from the sealer or from retention.
+GRANT SELECT ON audit_events TO relay_api;
+GRANT INSERT (workspace_id, actor_type, actor_id, channel, area, action, target_type, target_id,
+  outcome, summary, request_id, trace_id) ON audit_events TO relay_api;
 GRANT SELECT ON audit_seals TO relay_api;
 GRANT SELECT ON audit_events TO relay_worker;
 GRANT SELECT, INSERT ON audit_seals TO relay_worker;

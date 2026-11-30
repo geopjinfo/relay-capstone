@@ -133,11 +133,37 @@ export interface SealOutcome {
 const SEALER_LOCK = 7_261_215;
 
 /**
+ * About the most rows one pass reads, so catching up after a long stall stays a bounded batch;
+ * a pass can go over by the rest of one transaction's rows, which are never split.
+ */
+export const SEAL_BATCH_MAX = 10_000;
+
+/** The pass lost a race with another sealer that committed under its snapshot; nothing was written. */
+function lostRace(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null || !('code' in err)) return false;
+  return err.code === '23505' || err.code === '40001';
+}
+
+/**
  * Seals every audit row whose transaction ended before this snapshot began (REQ-215). The batch
  * is [last seal's tx_to, snapshot xmin): every transaction below xmin has committed or aborted,
- * so no row can join a sealed range later, and writers never wait on the sealer.
+ * so no row can join a sealed range later, and writers never wait on the sealer. A batch of more
+ * than SEAL_BATCH_MAX rows ends at a transaction boundary, and the next pass takes the rest.
+ * Each workspace's seal starts where its previous one ended, so its chain covers one contiguous
+ * range of transactions and a verifier needs no other workspace's seals.
  */
 export async function sealAuditEvents(db: Kysely<Database>): Promise<SealOutcome> {
+  try {
+    return await sealPass(db);
+  } catch (err) {
+    // The snapshot is taken as the lock statement starts, so a sealer that committed between the
+    // two leaves this pass a stale head; the key or serialization check refuses it. Next pass.
+    if (lostRace(err)) return { ran: false, seals: 0, events: 0 };
+    throw err;
+  }
+}
+
+async function sealPass(db: Kysely<Database>): Promise<SealOutcome> {
   return db
     .transaction()
     .setIsolationLevel('repeatable read')
@@ -149,10 +175,20 @@ export async function sealAuditEvents(db: Kysely<Database>): Promise<SealOutcome
       const bounds = await sql<{ from: string; to: string }>`
         SELECT coalesce((SELECT max(tx_to) FROM audit_seals), '0'::xid8)::text AS "from",
                pg_snapshot_xmin(pg_current_snapshot())::text AS "to"`.execute(trx);
-      const range = bounds.rows[0];
-      if (range === undefined || BigInt(range.from) >= BigInt(range.to)) {
+      const bounded = bounds.rows[0];
+      if (bounded === undefined || BigInt(bounded.from) >= BigInt(bounded.to)) {
         return { ran: true, seals: 0, events: 0 };
       }
+      // Past the cap, end after the whole transaction of the cap's last row: a transaction's
+      // rows never split across batches, and the batch is never empty, so the watermark moves.
+      const cap = await sql<{ tx: string | null }>`
+        SELECT min(tx_id)::text AS tx FROM audit_events
+        WHERE tx_id < ${bounded.to}::xid8 AND tx_id > (
+          SELECT tx_id FROM audit_events
+          WHERE tx_id >= ${bounded.from}::xid8 AND tx_id < ${bounded.to}::xid8
+          ORDER BY tx_id OFFSET ${SEAL_BATCH_MAX - 1} LIMIT 1)`.execute(trx);
+      const capped = cap.rows[0]?.tx ?? null;
+      const range = capped === null ? bounded : { from: bounded.from, to: capped };
       const rows = await sql<SealedAuditRow>`
         SELECT ${sealedRowColumns} FROM audit_events
         WHERE tx_id >= ${range.from}::xid8 AND tx_id < ${range.to}::xid8
@@ -167,7 +203,7 @@ export async function sealAuditEvents(db: Kysely<Database>): Promise<SealOutcome
       for (const [workspaceId, list] of byWorkspace) {
         const last = await trx
           .selectFrom('audit_seals')
-          .select(['seq', 'hash'])
+          .select(['seq', 'hash', 'tx_to'])
           .where('workspace_id', '=', workspaceId)
           .orderBy('seq', 'desc')
           .limit(1)
@@ -181,7 +217,7 @@ export async function sealAuditEvents(db: Kysely<Database>): Promise<SealOutcome
           .values({
             workspace_id: workspaceId,
             seq: last === undefined ? 1 : (BigInt(last.seq) + 1n).toString(),
-            tx_from: range.from,
+            tx_from: last?.tx_to ?? '0',
             tx_to: range.to,
             event_count: list.length,
             first_id: first.id,

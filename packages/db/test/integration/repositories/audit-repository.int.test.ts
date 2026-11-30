@@ -8,6 +8,7 @@ import {
   createAuditRepository,
   createDb,
   ensureAuditPartitions,
+  SEAL_BATCH_MAX,
   sealAuditEvents,
   sealedRowColumns,
   type NewAuditEvent,
@@ -175,7 +176,7 @@ describe('audit events', () => {
     await createAuditRepository(kdb).append(event({ actorType: 'demo_token', actorId: null }));
     await sealAll();
     const [seal1] = await sealsOf('ws_audit');
-    expect(seal1).toMatchObject({ seq: '1', prev_hash: null });
+    expect(seal1).toMatchObject({ seq: '1', prev_hash: null, tx_from: '0' });
     const sealedCount = async (): Promise<number> =>
       (await sealsOf('ws_audit')).reduce((a, x) => a + x.event_count, 0);
     expect(await sealedCount()).toBe(2);
@@ -188,9 +189,8 @@ describe('audit events', () => {
     expect(seals.map((x) => x.seq)).toEqual(seals.map((_, i) => String(i + 1)));
     for (let i = 1; i < seals.length; i += 1) {
       expect(seals[i]?.prev_hash?.equals(seals[i - 1]?.hash ?? Buffer.alloc(0))).toBe(true);
-      expect(BigInt(seals[i]?.tx_from ?? '0')).toBeGreaterThanOrEqual(
-        BigInt(seals[i - 1]?.tx_to ?? '0'),
-      );
+      // One contiguous range per workspace: each seal starts where the last ended.
+      expect(seals[i]?.tx_from).toBe(seals[i - 1]?.tx_to);
     }
     expect(await sealedCount()).toBe(3);
     expect(await verify('ws_audit')).toBe(true);
@@ -276,6 +276,19 @@ describe('audit events', () => {
          VALUES ('ws_audit', 'demo_token', 'api', 'runs', 'cancelled', 'success')`,
       ),
     );
+    // The api can't pick a row's id, time or transaction, which would hide it from the sealer.
+    for (const column of ['tx_id', 'occurred_at']) {
+      const value = column === 'tx_id' ? `'1'::xid8` : `'2020-01-15'`;
+      await expect(
+        inWorkspace((c) =>
+          c.query(
+            `INSERT INTO audit_events (${column}, workspace_id, actor_type, channel, area, action, outcome)
+             VALUES (${value}, 'ws_audit', 'demo_token', 'api', 'runs', 'cancelled', 'success')`,
+          ),
+        ),
+        column,
+      ).rejects.toMatchObject({ code: '42501' });
+    }
     for (const stmt of [
       `UPDATE audit_events SET action = 'x'`,
       `DELETE FROM audit_events`,
@@ -357,4 +370,67 @@ describe('audit events', () => {
     );
     expect(kept.rows[0]?.n).toBeGreaterThan(0);
   });
+
+  it('REQ-215: partitions are UTC months whatever the session time zone', async () => {
+    const c = await db.pool.connect();
+    try {
+      await c.query(`SET TIME ZONE 'Europe/Berlin'`);
+      await c.query('SELECT relay_audit_ensure_partitions(6)');
+      await c.query(`SET TIME ZONE 'America/Los_Angeles'`);
+      await c.query('SELECT relay_audit_ensure_partitions(8)');
+    } finally {
+      await c.query('RESET TIME ZONE');
+      c.release();
+    }
+    // Bounds rendered in UTC, so a month that starts at UTC midnight reads 00:00:00+00.
+    const bounds = await db.pool.query<{ bound: string }>(
+      `SELECT format('FROM (%L) TO (%L)',
+                to_char(lower_t AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS+00'),
+                to_char(upper_t AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS+00')) AS bound
+       FROM (
+         SELECT (regexp_match(pg_get_expr(c.relpartbound, c.oid), 'FROM \\(''([^'']+)''\\)'))[1]::timestamptz AS lower_t,
+                (regexp_match(pg_get_expr(c.relpartbound, c.oid), 'TO \\(''([^'']+)''\\)'))[1]::timestamptz AS upper_t
+         FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
+         WHERE i.inhparent = 'audit_events'::regclass AND c.relname ~ '^audit_events_y'
+       ) b`,
+    );
+    expect(bounds.rows.length).toBeGreaterThanOrEqual(9);
+    for (const { bound } of bounds.rows) {
+      expect(bound).toMatch(
+        /FROM \('\d{4}-\d\d-01 00:00:00\+00'\) TO \('\d{4}-\d\d-01 00:00:00\+00'\)/,
+      );
+    }
+  });
+
+  it('REQ-215: a pass stops at a transaction boundary past the batch cap and the next one goes on', async () => {
+    // Its own workspace: the retention test above retired ws_audit's oldest rows.
+    await db.pool.query(
+      `INSERT INTO workspaces (id, org_id, name) VALUES ('ws_batch', 'org_default', 'Batch')`,
+    );
+    const big = await db.pool.connect();
+    try {
+      // One transaction over the cap is never split: it is sealed whole.
+      await big.query('BEGIN');
+      await big.query(
+        `INSERT INTO audit_events (workspace_id, actor_type, channel, area, action, outcome)
+         SELECT 'ws_batch', 'system', 'system', 'data', 'exported', 'success'
+         FROM generate_series(1, $1::int)`,
+        [SEAL_BATCH_MAX + 5],
+      );
+      await big.query('COMMIT');
+    } catch (err) {
+      await big.query('ROLLBACK');
+      throw err;
+    } finally {
+      big.release();
+    }
+    await createAuditRepository(createDb(db.pool), { workspaceId: 'ws_batch' }).append(event());
+    await sealAll();
+    expect(await verify('ws_batch')).toBe(true);
+    const seals = await sealsOf('ws_batch');
+    // The big transaction is one batch on its own, the small one the next.
+    expect(seals.map((x) => x.event_count)).toEqual([SEAL_BATCH_MAX + 5, 1]);
+    const total = seals.reduce((a, x) => a + x.event_count, 0);
+    expect(total).toBe((await rowsOf('ws_batch')).length);
+  }, 60_000);
 });

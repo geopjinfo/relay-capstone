@@ -324,7 +324,7 @@ docker compose exec -T postgres psql -U relay -c \
   "SELECT occurred_at, actor_type, actor_id, channel, area, action, target_id, summary FROM audit_events ORDER BY occurred_at DESC LIMIT 50"
 ```
 
-The worker seals finished rows into `audit_seals` every `AUDIT_SEAL_MS` (10 s). If `max(sealed_at)` stops moving, look for `audit seal pass failed` in the worker log, or a transaction left open for a long time (`SELECT pid, xact_start, state FROM pg_stat_activity ORDER BY xact_start`): sealing waits for the oldest open transaction on the server and catches up once it ends. The worker also creates monthly partitions three months ahead; a row that lands in `audit_events_default` means that has failed for a month, and that month is then skipped (the row is safe, but retention can't drop it).
+The worker seals finished rows into `audit_seals` every `AUDIT_SEAL_MS` (10 s). If unsealed rows grow old (`SELECT min(occurred_at) FROM audit_events WHERE tx_id >= (SELECT coalesce(max(tx_to), '0') FROM audit_seals)` more than a minute or two ago), look for `audit seal pass failed` in the worker log, or a transaction left open for a long time (`SELECT pid, xact_start, state FROM pg_stat_activity ORDER BY xact_start`): sealing waits for the oldest open transaction on the server and catches up once it ends. The worker also creates monthly partitions three months ahead; a row that lands in `audit_events_default` means that has failed for a month, and that month is then skipped (the row is safe, but retention can't drop it).
 
 Retention drops whole months whose rows are all sealed. Run it as the purge role, keeping, for example, 13 months:
 

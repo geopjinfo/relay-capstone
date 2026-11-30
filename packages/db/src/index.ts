@@ -69,6 +69,7 @@ export {
   auditSealHash,
   createAuditRepository,
   ensureAuditPartitions,
+  SEAL_BATCH_MAX,
   sealAuditEvents,
   sealedRowColumns,
   type AuditActorType,
