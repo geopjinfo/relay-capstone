@@ -48,6 +48,8 @@ describe('initial migration', () => {
       '0012_trigger_idempotency',
       '0013_approver_identity',
       '0015_workflow_versions',
+      '0016_secrets',
+      '0017_run_secret_pins',
       '0018_login_throttle',
     ]);
   });

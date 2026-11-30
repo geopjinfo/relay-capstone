@@ -79,6 +79,8 @@ const stub: RunState = {
   createdAt: new Date(0),
   startedAt: null,
   finishedAt: null,
+  workspaceId: 'ws_default',
+  secretPins: {},
 };
 
 let n = 0;

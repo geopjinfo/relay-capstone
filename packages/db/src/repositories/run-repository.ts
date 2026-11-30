@@ -35,6 +35,9 @@ export interface RunState {
   readonly createdAt: Date;
   readonly startedAt: Date | null;
   readonly finishedAt: Date | null;
+  readonly workspaceId: string;
+  /** Secret name to the version the trigger pinned (REQ-223); empty when none is referenced. */
+  readonly secretPins: Readonly<Record<string, number>>;
   /** The person who started a manual run (REQ-214); absent or null otherwise. */
   readonly triggeredByUserId?: string | null;
 }
@@ -53,6 +56,8 @@ export interface NewRun {
   readonly input: Readonly<Record<string, unknown>>;
   readonly traceId: string;
   readonly traceParent: string | null;
+  /** The secret versions this run uses (REQ-223); omitted means none. */
+  readonly secretPins?: Readonly<Record<string, number>>;
   /** A signed-in person's manual trigger (REQ-214). */
   readonly triggeredByUserId?: string | null;
 }
@@ -208,8 +213,12 @@ const COLUMNS = [
   'created_at',
   'started_at',
   'finished_at',
+  'workspace_id',
+  'secret_pins',
   'triggered_by_user_id',
 ] as const;
+
+const secretPins = z.record(z.string(), z.number().int().min(1));
 
 function bad(runId: string, column: string, cause?: unknown): RepositoryError {
   return new RepositoryError('unexpected_row', `runs.${column} of ${runId} does not parse`, {
@@ -231,6 +240,8 @@ export function toRunState(row: Pick<Selectable<RunsTable>, (typeof COLUMNS)[num
   const input = jsonObject.safeParse(row.input);
   if (!input.success) throw bad(row.id, 'input', input.error);
   const error = parseRunError(row.id, row.error);
+  const pins = secretPins.safeParse(row.secret_pins);
+  if (!pins.success) throw bad(row.id, 'secret_pins', pins.error);
   return {
     id: row.id,
     workflowId: row.workflow_id,
@@ -249,6 +260,8 @@ export function toRunState(row: Pick<Selectable<RunsTable>, (typeof COLUMNS)[num
     createdAt: row.created_at,
     startedAt: row.started_at,
     finishedAt: row.finished_at,
+    workspaceId: row.workspace_id,
+    secretPins: pins.data,
     triggeredByUserId: row.triggered_by_user_id,
   };
 }
@@ -310,6 +323,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
           'trace_id',
           'trace_parent',
           'workspace_id',
+          'secret_pins',
           'triggered_by_user_id',
           'workflow_version',
         ])
@@ -327,6 +341,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
               sql<string>`${run.traceId}`.as('trace_id'),
               sql<string | null>`${run.traceParent}`.as('trace_parent'),
               'workspace_id',
+              sql<string>`${JSON.stringify(run.secretPins ?? {})}::jsonb`.as('secret_pins'),
               sql<string | null>`${run.triggeredByUserId ?? null}`.as('triggered_by_user_id'),
               'published_version as workflow_version',
             ])

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { flagOn, resolveProfile, type RelayProfile, type ResolvedFlag } from '@relay/contract';
 import type { DatabasePoolConfig, LoginThrottlePolicy } from '@relay/db';
+import { loadLocalKeks, type KekConfigResult, type LocalKeks } from '@relay/clients';
 
 const int = (min = 1, max = Number.MAX_SAFE_INTEGER) => z.coerce.number().int().min(min).max(max);
 const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
@@ -52,6 +53,10 @@ export const API_ENV_SCHEMA = z
     RELAY_OIDC_CLIENT_SECRET: z.string().min(1).optional(),
     RELAY_OIDC_REDIRECT_URL: z.url().optional(),
     RELAY_OIDC_TIMEOUT_MS: int(1_000, 60_000).default(10_000),
+    // The secrets store's KEK (REQ-223, D-310); required and used only with RELAY_SECRETS on.
+    RELAY_SECRETS_KEK: z.string().min(1).optional(),
+    RELAY_SECRETS_KEK_FILE: z.string().min(1).optional(),
+    RELAY_SECRETS_KEK_PREVIOUS: z.string().optional(),
     OTEL_ENABLED: bool.default(false),
     OTEL_EXPORTER_OTLP_ENDPOINT: z.url().default('http://localhost:4318'),
   })
@@ -121,6 +126,8 @@ export interface ApiConfig {
     readonly sessionAbsoluteSeconds: number;
     readonly loginThrottle: LoginThrottlePolicy;
   };
+  /** The KEKs, set only when RELAY_SECRETS is on (REQ-223). Never logged. */
+  readonly secrets: LocalKeks | null;
   /** Set only when RELAY_OIDC_LOGIN is on (REQ-211). */
   readonly oidc: {
     readonly issuer: URL;
@@ -157,6 +164,14 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
   const parsed = API_ENV_SCHEMA.safeParse(env);
   // The registry reads the raw env, so a flag's source (default or env) is known.
   const profile = resolveProfile(env, 'api');
+  const keks =
+    parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_SECRETS')
+      ? loadLocalKeks({
+          kek: parsed.data.RELAY_SECRETS_KEK,
+          kekFile: parsed.data.RELAY_SECRETS_KEK_FILE,
+          previous: parsed.data.RELAY_SECRETS_KEK_PREVIOUS,
+        })
+      : null;
   // One message lists every problem, schema and profile alike. Messages name the variable and
   // the rule, never the value, so a token can't reach stderr.
   const issues = [
@@ -173,6 +188,7 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_OIDC_LOGIN')
       ? oidcIssues(parsed.data)
       : []),
+    ...(keks !== null && !keks.ok ? keks.issues : []),
   ];
   if (!parsed.success || !profile.ok || issues.length > 0) {
     const lines = issues.map((i) => `${i.path}: ${i.message}`);
@@ -208,6 +224,7 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
         lockSeconds: e.RELAY_LOGIN_LOCK_MINUTES * 60,
       },
     },
+    secrets: keks?.ok === true ? keks.keks : null,
     oidc: flagOn(profile.flags, 'RELAY_OIDC_LOGIN') ? oidcSettings(e) : null,
     nlCompilerEnabled: e.NL_COMPILER_ENABLED,
     compilerAi:
@@ -308,6 +325,15 @@ export function loadUserToolDatabaseUrl(env: Readonly<Record<string, string | un
 /** The user tool's env, read here so the lint rule keeps one place that reads it. */
 export function userToolDatabaseUrlFromProcess(): string {
   return loadUserToolDatabaseUrl(process.env);
+}
+
+/** The KEKs for the rewrap tool, from the same variables the api reads. */
+export function secretsToolKeksFromProcess(): KekConfigResult {
+  return loadLocalKeks({
+    kek: process.env['RELAY_SECRETS_KEK'],
+    kekFile: process.env['RELAY_SECRETS_KEK_FILE'],
+    previous: process.env['RELAY_SECRETS_KEK_PREVIOUS'],
+  });
 }
 
 /** The process's env, read here only, so the lint rule has one place to allow. */

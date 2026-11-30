@@ -73,6 +73,13 @@ describe('profile and flag registry', () => {
           graded: 'forced_off',
           description: FLAG_REGISTRY.find((f) => f.name === 'RELAY_SSRF_GUARD')?.description,
         },
+        {
+          name: 'RELAY_SECRETS',
+          value: false,
+          source: 'default',
+          graded: 'forced_off',
+          description: FLAG_REGISTRY.find((f) => f.name === 'RELAY_SECRETS')?.description,
+        },
       ],
     });
     // Each process sees only the flags it reads.
@@ -86,6 +93,7 @@ describe('profile and flag registry', () => {
       ['RELAY_LOCAL_LOGIN', false, 'default'],
       ['RELAY_OIDC_LOGIN', false, 'default'],
       ['RELAY_LIVE_EDIT', false, 'default'],
+      ['RELAY_SECRETS', false, 'default'],
       ['RELAY_TRIGGER_IDEMPOTENCY', false, 'default'],
       ['RELAY_NO_SELF_APPROVAL', false, 'default'],
     ]);

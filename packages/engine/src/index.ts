@@ -41,8 +41,20 @@ export {
   type PublishIssue,
   type PublishWarning,
   type PublishWarningCode,
+  type ValidateOptions,
   type ValidationResult,
 } from './validate/validate-definition.js';
+export {
+  definitionSecretNames,
+  isSecretRef,
+  literalOrigin,
+  materializeSecrets,
+  nodeSecretRefs,
+  SECRET_NAME_PATTERN,
+  SECRET_REF_KEY,
+  type SecretRefSite,
+  type SecretRefValue,
+} from './secrets/secret-ref.js';
 export {
   renderTemplate,
   resolveParams,
@@ -118,3 +130,10 @@ export {
 } from './retry/retry-policy.js';
 export { maxReclaimsError, reclaimBackoffMs, reclaimCapExceeded } from './reclaim/reclaim-cap.js';
 export type { AiProvider, AiRequest, AiResponse, ChatMessage } from './ports/ai-provider.js';
+export {
+  type SecretCipher,
+  type SecretRef,
+  SecretIntegrityError,
+  SecretsUnavailableError,
+  type WrappedKey,
+} from './ports/secret-cipher.js';

@@ -11,6 +11,7 @@ import { catalogFilesFor } from './lib/catalog-files.js';
 import { CONSOLE_DIST } from './console.js';
 import { ConfigError, loadApiConfigFromProcess, type ApiConfig } from './config.js';
 import { createOidcProvider } from './lib/oidc-client.js';
+import { createLocalSecretCipher } from '@relay/clients';
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
@@ -97,6 +98,9 @@ const app = buildApi(config, {
     },
     loginThrottle: config.auth.loginThrottle,
     ...(config.oidc === null ? {} : { oidc: createOidcProvider(config.oidc) }),
+    ...(config.secrets === null
+      ? {}
+      : { secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous) }),
     catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null),
     ...compilerFor(config.compilerAi, catalog),
   }),
