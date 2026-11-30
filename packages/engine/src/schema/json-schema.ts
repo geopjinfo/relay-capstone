@@ -3,13 +3,14 @@ import type { ErrorObject, ValidateFunction } from 'ajv';
 import addFormats from 'ajv-formats';
 
 /** Ajv for draft 2020-12, shared by the publish check and the AI node so both read a schema the same way. */
-export function createAjv(): Ajv2020 {
+export function createAjv(opts: { readonly validateSchema?: boolean } = {}): Ajv2020 {
   // strictSchema rejects unknown keywords (a typo like "requried"); strictTypes and strictTuples are off, since they only warn about legal schemas.
   const ajv = new Ajv2020({
     allErrors: true,
     strictSchema: true,
     strictTypes: false,
     strictTuples: false,
+    ...(opts.validateSchema === false ? { validateSchema: false } : {}),
   });
   // ajv-formats is CommonJS; under NodeNext its default import is the module, which carries the plugin as .default.
   addFormats.default(ajv);
@@ -40,48 +41,43 @@ export function compileOutputSchema(schema: Readonly<Record<string, unknown>>): 
   return { ok: true, validate };
 }
 
-// Keywords whose value is a regular expression Ajv runs with the native RegExp, which has no
-// backtracking limit. input_schema runs against untrusted bodies in the api (D-360).
-const REGEX_KEYWORDS = new Set(['pattern', 'patternProperties']);
-
-/** The first regex keyword anywhere in a schema, as a dotted path, or null. */
-function findRegexKeyword(value: unknown, path: readonly string[]): string | null {
-  if (Array.isArray(value)) {
-    for (const [i, item] of value.entries()) {
-      const found = findRegexKeyword(item, [...path, String(i)]);
-      if (found !== null) return found;
-    }
-    return null;
-  }
-  if (typeof value !== 'object' || value === null) return null;
-  for (const [key, child] of Object.entries(value)) {
-    // Under `properties` the keys are field names, so a field called "pattern" is fine.
-    const isFieldMap = path.at(-1) === 'properties' || path.at(-1) === '$defs';
-    if (!isFieldMap && REGEX_KEYWORDS.has(key)) return [...path, key].join('.');
-    const found = findRegexKeyword(child, [...path, key]);
-    if (found !== null) return found;
-  }
-  return null;
-}
-
 /**
  * Compiles a workflow's `usage.input_schema` (REQ-620): the output-schema rules, plus a root
- * `type: "object"`, since `trigger.body` is always a JSON object and any other root can't match,
- * and no `pattern` or `patternProperties`, since a catastrophic regex on a request body would
- * block the api. `enum`, `const`, `format`, lengths and types cover routing needs without one.
+ * `type: "object"`, since `trigger.body` is always a JSON object and any other root can't match.
+ * `pattern` and `patternProperties` are removed from this Ajv, so strict mode refuses them as
+ * unknown keywords wherever they sit in keyword position: Ajv runs them with the native RegExp,
+ * which has no backtracking limit, and this schema runs on untrusted bodies in the api (D-360).
+ * `enum`, `const`, `format` and length limits cover routing needs without one.
  */
 export function compileInputSchema(schema: Readonly<Record<string, unknown>>): CompiledSchema {
   if (schema.type !== 'object') {
     return { ok: false, reason: 'the root of input_schema must be {"type": "object"}' };
   }
-  const regex = findRegexKeyword(schema, []);
-  if (regex !== null) {
-    return {
-      ok: false,
-      reason: `${regex}: regular expressions are not allowed in input_schema; use enum, const, format or length limits`,
-    };
+  // The draft 2020-12 meta-schema itself uses `pattern`, so the meta check runs on a full Ajv
+  // first, and the restricted one compiles without re-checking against the meta-schema.
+  const meta = createAjv();
+  if (meta.validateSchema(schema) !== true) {
+    return { ok: false, reason: `schema is invalid: ${meta.errorsText(meta.errors)}` };
   }
-  return compileOutputSchema(schema);
+  const ajv = createAjv({ validateSchema: false });
+  ajv.removeKeyword('pattern');
+  ajv.removeKeyword('patternProperties');
+  let validate: ValidateFunction;
+  try {
+    validate = ajv.compile(schema);
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    return /pattern/.test(reason)
+      ? {
+          ok: false,
+          reason: `${reason}: regular expressions are not allowed in input_schema; use enum, const, format or length limits`,
+        }
+      : { ok: false, reason };
+  }
+  if ('$async' in validate && validate.$async === true) {
+    return { ok: false, reason: 'async schemas ($async) are not supported' };
+  }
+  return { ok: true, validate };
 }
 
 /**
