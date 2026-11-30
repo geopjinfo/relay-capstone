@@ -92,7 +92,7 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   node_type_unavailable:
     'Trigger: the serving version uses an extension node type (match_input) while RELAY_EXT_CATALOG is off, so no worker could run it (REQ-623)',
   input_invalid:
-    "Trigger: the body does not match the serving version's usage.input_schema; details name each field (production profile, REQ-622)",
+    "Trigger: the body does not match the serving version's usage.input_schema; details name the first field that fails (production profile, REQ-622)",
   idempotency_key_reused:
     'Trigger: the Idempotency-Key was already used with a different body (production profile)',
   approval_already_decided: 'Approve or reject of an approval that is not pending',
