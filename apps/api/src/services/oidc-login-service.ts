@@ -1,4 +1,4 @@
-import type { SessionRepository, UnitOfWork, UserRepository } from '@relay/db';
+import type { AuditRepository, SessionRepository, UnitOfWork, UserRepository } from '@relay/db';
 import {
   OidcRejectedError,
   OidcUnavailableError,
@@ -6,6 +6,16 @@ import {
   type OidcProvider,
 } from '../lib/oidc-client.js';
 import type { OidcFlow } from '../lib/oidc-flow.js';
+import {
+  createAuthSampler,
+  createRefusalWriter,
+  DEFAULT_AUTH_SAMPLER,
+  NO_TRAIL,
+  recordSignIn,
+  type AuthSampler,
+  type InFlight,
+  type AuthTrail,
+} from './auth-audit.js';
 import { openSession, type SessionLifetimes, type SignedIn } from './login-service.js';
 
 /**
@@ -19,7 +29,13 @@ export type OidcFailureReason = 'unavailable' | 'failed' | 'no_account';
 
 export type OidcOutcome =
   | { readonly ok: true; readonly signedIn: SignedIn; readonly linked: boolean }
-  | { readonly ok: false; readonly reason: OidcFailureReason; readonly detail: string };
+  | {
+      readonly ok: false;
+      readonly reason: OidcFailureReason;
+      readonly detail: string;
+      /** The Relay user the account matched, when it did: the audit row's target. */
+      readonly userId?: string;
+    };
 
 export interface OidcLoginService {
   start(): Promise<
@@ -30,6 +46,7 @@ export interface OidcLoginService {
     readonly callbackQuery: string;
     readonly flow: OidcFlow | null;
     readonly userAgent: string | null;
+    readonly trail?: AuthTrail;
   }): Promise<OidcOutcome>;
 }
 
@@ -38,10 +55,11 @@ function describe(err: Error): string {
   return err.cause instanceof Error ? `${err.message}: ${err.cause.message}` : err.message;
 }
 
-const refuse = (reason: OidcFailureReason, detail: string): OidcOutcome => ({
+const refuse = (reason: OidcFailureReason, detail: string, userId?: string): OidcOutcome => ({
   ok: false,
   reason,
   detail,
+  ...(userId === undefined ? {} : { userId }),
 });
 
 /**
@@ -56,11 +74,32 @@ export function createOidcLoginService(deps: {
   readonly uow: UnitOfWork<{
     readonly users: UserRepository;
     readonly sessions: SessionRepository;
+    readonly audit: Pick<AuditRepository, 'append'>;
   }>;
   readonly lifetimes: SessionLifetimes;
   readonly now?: () => number;
+  readonly sampler?: AuthSampler;
+  /** Shared with shutdown, which waits for these rows (D-303). */
+  readonly inFlight?: InFlight;
+  readonly log?: { warn(obj: object, msg: string): void };
 }): OidcLoginService {
   const now = deps.now ?? Date.now;
+  const write = createRefusalWriter({
+    uow: deps.uow,
+    sampler: deps.sampler ?? createAuthSampler(DEFAULT_AUTH_SAMPLER),
+    inFlight: deps.inFlight,
+    log: deps.log,
+  });
+  // Anyone can hit the callback, so refusals are sampled; one that matched a user names it, in
+  // a sample of its own so a flood of strangers can't hide it. There is no lockout behind
+  // these, so even targeted ones are capped. A provider outage is the log's (D-303).
+  const audited = (outcome: OidcOutcome, trail: AuthTrail): OidcOutcome => {
+    if (outcome.ok || outcome.reason === 'unavailable') return outcome;
+    const refusal = { outcome: 'failure', method: 'oidc', reason: outcome.reason } as const;
+    if (outcome.userId === undefined) write(trail, refusal, 'oidc_refused');
+    else write(trail, { ...refusal, userId: outcome.userId }, 'oidc_refused_known');
+    return outcome;
+  };
   return {
     async start() {
       try {
@@ -75,49 +114,69 @@ export function createOidcLoginService(deps: {
     },
 
     async finish(attempt) {
-      if (attempt.flow === null) return refuse('failed', 'no sign-in in progress');
-      let account: OidcAccount;
-      try {
-        account = await deps.provider.finish(attempt.callbackQuery, attempt.flow);
-      } catch (err) {
-        if (err instanceof OidcUnavailableError) return refuse('unavailable', describe(err));
-        if (err instanceof OidcRejectedError) return refuse('failed', describe(err));
-        throw err;
-      }
-      return deps.uow.transaction(async ({ users, sessions }) => {
-        let user = await users.findByIdentity(account.issuer, account.subject);
-        let linked = false;
-        if (user === null) {
-          if (account.email === null || !account.emailVerified) {
-            return refuse('no_account', 'unlinked account without a verified email');
-          }
-          const candidate = await users.findByEmail(account.email);
-          if (candidate === null) return refuse('no_account', 'no user with that email');
-          if (candidate.disabledAt !== null) return refuse('no_account', 'user is disabled');
-          // A local user's password and TOTP must not be bypassed by whoever proves the same
-          // email at the provider; an operator links such a user by hand (RUNBOOK).
-          if (candidate.hasLocalLogin) {
-            return refuse('no_account', 'user has local login, so is not linked by email');
-          }
-          if (!(await users.linkIdentity(candidate.id, account.issuer, account.subject))) {
-            // Another sign-in may have just made this same link; anything else is a clash.
-            const holder = await users.findByIdentity(account.issuer, account.subject);
-            if (holder?.id !== candidate.id) {
-              return refuse('no_account', 'user is linked to another account at this provider');
-            }
-          } else {
-            linked = true;
-          }
-          user = candidate;
-        }
-        if (user.disabledAt !== null) return refuse('no_account', 'user is disabled');
-        const signedIn = await openSession(sessions, user, 'oidc', {
-          lifetimes: deps.lifetimes,
-          nowMs: now(),
-          userAgent: attempt.userAgent,
-        });
-        return { ok: true, signedIn, linked };
-      });
+      return audited(await finish(attempt), attempt.trail ?? NO_TRAIL);
     },
   };
+
+  // The sign-in itself; finish() above adds the refusal's audit row.
+  async function finish(attempt: Parameters<OidcLoginService['finish']>[0]): Promise<OidcOutcome> {
+    if (attempt.flow === null) return refuse('failed', 'no sign-in in progress');
+    let account: OidcAccount;
+    try {
+      account = await deps.provider.finish(attempt.callbackQuery, attempt.flow);
+    } catch (err) {
+      if (err instanceof OidcUnavailableError) return refuse('unavailable', describe(err));
+      if (err instanceof OidcRejectedError) return refuse('failed', describe(err));
+      throw err;
+    }
+    return deps.uow.transaction(async ({ users, sessions, audit }) => {
+      let user = await users.findByIdentity(account.issuer, account.subject);
+      let linked = false;
+      if (user === null) {
+        if (account.email === null || !account.emailVerified) {
+          return refuse('no_account', 'unlinked account without a verified email');
+        }
+        const candidate = await users.findByEmail(account.email);
+        if (candidate === null) return refuse('no_account', 'no user with that email');
+        if (candidate.disabledAt !== null) {
+          return refuse('no_account', 'user is disabled', candidate.id);
+        }
+        // A local user's password and TOTP must not be bypassed by whoever proves the same
+        // email at the provider; an operator links such a user by hand (RUNBOOK).
+        if (candidate.hasLocalLogin) {
+          return refuse(
+            'no_account',
+            'user has local login, so is not linked by email',
+            candidate.id,
+          );
+        }
+        if (!(await users.linkIdentity(candidate.id, account.issuer, account.subject))) {
+          // Another sign-in may have just made this same link; anything else is a clash.
+          const holder = await users.findByIdentity(account.issuer, account.subject);
+          if (holder?.id !== candidate.id) {
+            return refuse(
+              'no_account',
+              'user is linked to another account at this provider',
+              candidate.id,
+            );
+          }
+        } else {
+          linked = true;
+        }
+        user = candidate;
+      }
+      if (user.disabledAt !== null) return refuse('no_account', 'user is disabled', user.id);
+      const signedIn = await openSession(sessions, user, 'oidc', {
+        lifetimes: deps.lifetimes,
+        nowMs: now(),
+        userAgent: attempt.userAgent,
+      });
+      await recordSignIn(audit, attempt.trail ?? NO_TRAIL, user.id, {
+        method: 'oidc',
+        session_id: signedIn.sessionId,
+        linked,
+      });
+      return { ok: true, signedIn, linked };
+    });
+  }
 }

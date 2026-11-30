@@ -12,6 +12,7 @@ import {
 } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { VersionController } from '../controllers/version-controller.js';
+import { auditSourceFor } from './audit-source.js';
 import { sendResult } from './send-result.js';
 
 const always = { 401: ErrorBody, 403: ErrorBody, 500: ErrorBody, 503: ErrorBody };
@@ -98,7 +99,12 @@ export function versionRoutes(controller: VersionController): RouteRegistrar {
       async (req, reply) =>
         sendResult(
           reply,
-          await controller.rollback(req.params.workflowId, req.params.version, req.log),
+          await controller.rollback(
+            req.params.workflowId,
+            req.params.version,
+            req.log,
+            auditSourceFor(req),
+          ),
         ),
     );
   };

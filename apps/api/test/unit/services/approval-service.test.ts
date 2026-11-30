@@ -1,6 +1,7 @@
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
-import type { Approval, Decider, RunState } from '@relay/db';
+import type { Approval, Decider, NewAuditEvent, RunState } from '@relay/db';
+import { TEST_SOURCE } from '../../support/audit-fakes.js';
 import type { Actor } from '../../../src/lib/permissions.js';
 import {
   createApprovalService,
@@ -74,6 +75,7 @@ function repos(opts: {
   parked: boolean;
   startedBy?: string | null;
   deciders?: Decider[];
+  audited?: NewAuditEvent[];
 }): ApprovalRepositories {
   return {
     approvals: {
@@ -105,6 +107,13 @@ function repos(opts: {
       },
       cancelUnleased: () => Promise.resolve(opts.parked),
     },
+    audit: {
+      append: (event) => {
+        opts.calls.push('audit');
+        opts.audited?.push(event);
+        return Promise.resolve();
+      },
+    },
   };
 }
 
@@ -121,7 +130,9 @@ describe('approval service', () => {
         pageKey: () => null,
         uow: uowOf(repos({ calls, parked: false })),
       });
-      await expect(svc.decide('apr_1', decision, {}, log)).rejects.toThrow(/not parked/);
+      await expect(svc.decide('apr_1', decision, {}, log, TEST_SOURCE)).rejects.toThrow(
+        /not parked/,
+      );
       // The job lock came first, then the run read, then the approval (D-067).
       expect(calls.slice(0, 3)).toEqual(['lock', 'load', 'decide']);
     },
@@ -155,7 +166,13 @@ describe('approval service', () => {
       uow: uowOf(repos({ calls, parked: true, startedBy: 'usr_1' })),
       noSelfApproval: true,
     });
-    const self = await svc.decide('apr_1', 'approved', { actor: session('usr_1') }, log);
+    const self = await svc.decide(
+      'apr_1',
+      'approved',
+      { actor: session('usr_1') },
+      log,
+      TEST_SOURCE,
+    );
     expect(self).toEqual({
       ok: false,
       error: {
@@ -163,7 +180,13 @@ describe('approval service', () => {
         message: 'You started this run, so someone else must decide its approval',
       },
     });
-    const other = await svc.decide('apr_1', 'approved', { actor: session('usr_2') }, log);
+    const other = await svc.decide(
+      'apr_1',
+      'approved',
+      { actor: session('usr_2') },
+      log,
+      TEST_SOURCE,
+    );
     expect(other.ok).toBe(true);
   });
 
@@ -172,14 +195,17 @@ describe('approval service', () => {
       pageKey: () => null,
       uow: uowOf(repos({ calls: [], parked: true, startedBy: 'usr_1' })),
     });
-    expect((await off.decide('apr_1', 'approved', { actor: session('usr_1') }, log)).ok).toBe(true);
+    expect(
+      (await off.decide('apr_1', 'approved', { actor: session('usr_1') }, log, TEST_SOURCE)).ok,
+    ).toBe(true);
     const token = createApprovalService({
       pageKey: () => null,
       uow: uowOf(repos({ calls: [], parked: true, startedBy: 'usr_1' })),
       noSelfApproval: true,
     });
     expect(
-      (await token.decide('apr_1', 'approved', { actor: { kind: 'demo_token' } }, log)).ok,
+      (await token.decide('apr_1', 'approved', { actor: { kind: 'demo_token' } }, log, TEST_SOURCE))
+        .ok,
     ).toBe(true);
   });
 
@@ -189,9 +215,77 @@ describe('approval service', () => {
       pageKey: () => null,
       uow: uowOf(repos({ calls: [], parked: true, deciders })),
     });
-    await svc.decide('apr_1', 'rejected', { actor: session('usr_9'), comment: 'too much' }, log);
+    await svc.decide(
+      'apr_1',
+      'rejected',
+      { actor: session('usr_9'), comment: 'too much' },
+      log,
+      TEST_SOURCE,
+    );
     expect(deciders).toEqual([
       { by: 'usr_9', via: 'session', userId: 'usr_9', role: 'approver', comment: 'too much' },
     ]);
+  });
+
+  it.each(['approved', 'rejected'] as const)(
+    'REQ-215: %s is audited last in its transaction, after every lock, with the comment',
+    async (decision) => {
+      const calls: string[] = [];
+      const audited: NewAuditEvent[] = [];
+      const svc = createApprovalService({
+        pageKey: () => null,
+        uow: uowOf(repos({ calls, parked: true, audited })),
+      });
+      const source = {
+        ...TEST_SOURCE,
+        actorType: 'user',
+        actorId: 'usr_9',
+        channel: 'console',
+      } as const;
+      const res = await svc.decide(
+        'apr_1',
+        decision,
+        { actor: session('usr_9'), comment: 'checked' },
+        log,
+        source,
+      );
+      expect(res.ok).toBe(true);
+      expect(calls.at(-1)).toBe('audit');
+      expect(calls.indexOf('audit')).toBeGreaterThan(calls.lastIndexOf('load'));
+      const [row] = audited;
+      expect(audited).toHaveLength(1);
+      expect({ ...row, summary: undefined }).toEqual({
+        ...source,
+        area: 'approvals',
+        action: decision,
+        targetType: 'approval',
+        targetId: 'apr_1',
+        outcome: 'success',
+        summary: undefined,
+      });
+      expect(row?.summary).toMatchObject({
+        run_id: 'run_1',
+        node_id: approval.nodeId,
+        comment: 'checked',
+      });
+    },
+  );
+
+  it('REQ-215: a refused decision writes no audit row', async () => {
+    const calls: string[] = [];
+    const svc = createApprovalService({
+      pageKey: () => null,
+      uow: uowOf(repos({ calls, parked: true, startedBy: 'usr_1' })),
+      noSelfApproval: true,
+    });
+    const res = await svc.decide(
+      'apr_1',
+      'approved',
+      { actor: session('usr_1') },
+      log,
+      TEST_SOURCE,
+    );
+    expect(res.ok).toBe(false);
+    expect(calls).not.toContain('audit');
   });
 });

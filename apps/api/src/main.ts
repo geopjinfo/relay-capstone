@@ -4,6 +4,9 @@ import { OpenAiCompatibleProvider } from '@relay/clients';
 import {
   createDb,
   createPool,
+  createRepositories,
+  createRunEventRepository,
+  createUnitOfWork,
   createWorkerPresenceRepository,
   pendingApprovalCount,
 } from '@relay/db';
@@ -23,9 +26,11 @@ import { startMetricsServer } from './observability/metrics-server.js';
 import { startTracing } from './observability/tracing.js';
 import type { CompileFn } from './services/compile-service.js';
 import type { DrainState } from './services/readiness-service.js';
+import { createChangeFeedRelay } from './services/change-feed-service.js';
 import { createShutdown } from './shutdown.js';
 import { readApiVersion } from './version.js';
 import { describeRefusals, featureRefusals } from './services/feature-guard-service.js';
+import { SCHEDULER_POLL_MS, startScheduler } from './services/schedule-service.js';
 import { wireApi } from './wiring.js';
 
 // Same depth from src/ and dist/, so dev and the built image both find the pack.
@@ -120,34 +125,61 @@ const metrics = createApiMetrics({
   approvalsPending: () => pendingApprovalCount(db),
   log: logger,
 });
+const wired = wireApi({
+  db,
+  catalog,
+  logger,
+  state,
+  metrics,
+  flags: { profile: config.profile, flags: [...config.flags] },
+  apiKeyEnv: apiKeyEnvFor(config.nodeEnv),
+  sessionLifetimes: {
+    idleSeconds: config.auth.sessionIdleSeconds,
+    absoluteSeconds: config.auth.sessionAbsoluteSeconds,
+  },
+  loginThrottle: config.auth.loginThrottle,
+  rateLimits: config.rateLimits,
+  ...(config.oidc === null ? {} : { oidc: createOidcProvider(config.oidc) }),
+  ...(config.secrets === null
+    ? {}
+    : { secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous) }),
+  catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null),
+  ...compilerFor(config.compilerAi, catalog),
+});
 const app = buildApi(config, {
-  ...wireApi({
-    db,
-    catalog,
-    logger,
-    state,
-    metrics,
-    flags: { profile: config.profile, flags: [...config.flags] },
-    apiKeyEnv: apiKeyEnvFor(config.nodeEnv),
-    sessionLifetimes: {
-      idleSeconds: config.auth.sessionIdleSeconds,
-      absoluteSeconds: config.auth.sessionAbsoluteSeconds,
-    },
-    loginThrottle: config.auth.loginThrottle,
-    ...(config.oidc === null ? {} : { oidc: createOidcProvider(config.oidc) }),
-    ...(config.secrets === null
-      ? {}
-      : { secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous) }),
-    catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null),
-    ...compilerFor(config.compilerAi, catalog),
-  }),
+  ...wired,
   metrics,
   version: readApiVersion(),
   consoleDir: fileURLToPath(CONSOLE_DIST),
 });
+// The change feed relay (REQ-235, D-335). It has no consumer yet, so it only runs retention;
+// the webhook deriver (REQ-237) is the first. Retention runs in both profiles, since the
+// trigger writes run_events in both.
+const changeFeed = createChangeFeedRelay({
+  uow: createUnitOfWork(db, createRepositories, {
+    onRollbackError: (err) => {
+      logger.warn({ err }, 'change feed rollback failed');
+    },
+  }),
+  events: createRunEventRepository(db),
+  consumers: [],
+  pollMs: config.changeFeed.pollMs,
+  batchSize: 500,
+  retention: {
+    olderThanSeconds: config.changeFeed.retentionSeconds,
+    everyMs: 60_000,
+    batch: 5_000,
+  },
+  log: logger,
+  onPass: (consumer, count, lag) => {
+    metrics.changeFeedPass(consumer, count, lag);
+  },
+});
 // Its own listener, before the api's, so a port clash fails the start (SAD 11).
 const metricsServer = await startMetricsServer(metrics.registry, config.metrics, logger);
 
+// Set once the api listens; shutdown stops it if it started.
+const running: { scheduler?: { stop(): Promise<void> } } = {};
 const shutdown = createShutdown({
   state,
   drainMs: config.http.drainMs,
@@ -155,6 +187,10 @@ const shutdown = createShutdown({
   closeServer: () => app.close(),
   // Tracing last, so the drain's spans are flushed.
   closeResources: [
+    // Before the pool goes: a fire in flight commits or rolls back first.
+    () => running.scheduler?.stop() ?? Promise.resolve(),
+    // Before the pool, so a batch in flight commits or rolls back on a live connection.
+    () => changeFeed.stop(),
     () => db.destroy(),
     () => metricsServer.close(),
     // Bounded and never rejects: a collector that is down costs a warning, not exit 1.
@@ -172,3 +208,10 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
 }
 
 await app.listen({ host: config.http.host, port: config.http.port });
+changeFeed.start();
+// Schedules (REQ-233): every replica polls, with no leader; SKIP LOCKED keeps them apart.
+if (wired.scheduler !== undefined) {
+  // Rows for workflows published before 0023 or while the flag was off; stale rows go.
+  await wired.scheduler.reconcile(logger);
+  running.scheduler = startScheduler(wired.scheduler, { pollMs: SCHEDULER_POLL_MS, log: logger });
+}

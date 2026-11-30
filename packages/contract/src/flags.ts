@@ -110,6 +110,14 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api', 'worker'],
   },
   {
+    name: 'RELAY_SCHEDULES',
+    description:
+      'Published schedule triggers fire: every api replica polls due schedules with SKIP LOCKED and starts each occurrence once (REQ-233)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: true },
+    readBy: ['api'],
+  },
+  {
     name: 'RELAY_TRIGGER_IDEMPOTENCY',
     description:
       'POST /workflows/{id}/trigger honours an Idempotency-Key header: the same key and body within 24 h return the first run (REQ-229)',
@@ -150,6 +158,23 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     defaults: { graded: false, production: true },
     readBy: ['api'],
   },
+  {
+    name: 'RELAY_RATE_LIMITS',
+    description:
+      'Fixed-window request limits in Postgres: /hooks per client address and per workflow, platform routes per API key; over the limit is 429 rate_limited (REQ-260)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: true },
+    readBy: ['api'],
+  },
+  {
+    name: 'RELAY_ENFORCE_LIMITS',
+    description:
+      "A definition's limits are enforced: an AI step fails with ai_token_cap once the run has spent max_ai_tokens (REQ-234)",
+    graded: 'forced_off',
+    // Off by default: it changes when runs end, and the seeds set limits.
+    defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -164,11 +189,14 @@ export const FLAG_NAMES = [
   'RELAY_SSRF_GUARD',
   'RELAY_LIVE_EDIT',
   'RELAY_SECRETS',
+  'RELAY_SCHEDULES',
   'RELAY_TRIGGER_IDEMPOTENCY',
   'RELAY_NO_SELF_APPROVAL',
   'RELAY_SECURITY_HEADERS',
   'RELAY_DOCS_AUTH',
   'RELAY_WORKFLOW_USAGE',
+  'RELAY_RATE_LIMITS',
+  'RELAY_ENFORCE_LIMITS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

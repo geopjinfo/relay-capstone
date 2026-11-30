@@ -8,9 +8,10 @@ import {
 import { z } from 'zod';
 import type { RouteRegistrar } from '../app.js';
 import type { TriggerController } from '../controllers/trigger-controller.js';
+import { hookRateLimit, type RateLimiter } from '../lib/rate-limiter.js';
 import { rawBodyOf } from '../lib/raw-body.js';
 import { sendResult } from './send-result.js';
-import { actorOf } from './auth-prehandler.js';
+import { auditSourceFor } from './audit-source.js';
 
 const errors = {
   400: ErrorBody,
@@ -71,15 +72,14 @@ export function manualTriggerRoutes(
       };
   return (app) => {
     app.post('/workflows/:workflowId/trigger', { schema }, async (req, reply) => {
-      const actor = actorOf(req);
       return sendResult(
         reply,
         await controller.manual(
           req.params.workflowId,
           req.body.input,
           req.log,
+          auditSourceFor(req),
           joinedHeader(req.headers['idempotency-key']),
-          actor?.kind === 'session' ? actor.userId : undefined,
         ),
       );
     });
@@ -111,8 +111,15 @@ const SignedHeaders = z.looseObject({
  */
 export function webhookRoutes(
   controller: TriggerController,
-  opts: { readonly signing: boolean } = { signing: false },
+  opts: {
+    readonly signing: boolean;
+    /** Per client address and per workflow, production only (REQ-260); null is v1. */
+    readonly limiter?: RateLimiter | null;
+  } = { signing: false },
 ): RouteRegistrar {
+  const limiter = opts.limiter ?? null;
+  // The 429 is declared only when it can happen, so graded's document stays v1 (D-284).
+  const limited = limiter === null ? {} : { 429: ErrorBody };
   const schema = opts.signing
     ? {
         tags: ['triggers'],
@@ -126,6 +133,7 @@ export function webhookRoutes(
           403: ErrorBody,
           ...errors,
           422: ErrorBody,
+          ...limited,
           503: ErrorBody,
         },
       }
@@ -133,10 +141,11 @@ export function webhookRoutes(
         tags: ['triggers'],
         params: WorkflowParams,
         body: WebhookBody,
-        response: { 202: TriggerResponse, 403: ErrorBody, ...errors },
+        response: { 202: TriggerResponse, 403: ErrorBody, ...errors, ...limited },
       };
+  const onRequest = limiter === null ? [] : [hookRateLimit(limiter)];
   return (app) => {
-    app.post('/hooks/:workflowId', { schema }, async (req, reply) =>
+    app.post('/hooks/:workflowId', { schema, onRequest }, async (req, reply) =>
       sendResult(
         reply,
         await controller.webhook(

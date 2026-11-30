@@ -325,3 +325,42 @@ describe('ai executor', () => {
     }
   });
 });
+
+describe('ai executor under max_ai_tokens (REQ-234)', () => {
+  const capped = (aiTokensLeft: number) => ({ ...ctx, aiTokensLeft });
+
+  it('REQ-234: no budget left fails permanent ai_token_cap before calling the model', async () => {
+    const provider = new ScriptedProvider([]);
+    const result = await aiExecutor({ provider, ...config }).execute(aiStep(), capped(0));
+    expect(result).toEqual({
+      kind: 'failed',
+      class: 'permanent',
+      error: { code: 'ai_token_cap', message: 'the run has spent its max_ai_tokens budget' },
+    });
+    expect(provider.requests).toHaveLength(0);
+  });
+
+  it('REQ-234: a repair is not sent once the first call spent the budget, and that call is kept', async () => {
+    const provider = new ScriptedProvider([
+      { text: 'nope', usage: { prompt: 40, completion: 10 } },
+    ]);
+    const result = await aiExecutor({ provider, ...config }).execute(aiStep(), capped(50));
+    expect(result).toMatchObject({
+      kind: 'failed',
+      class: 'permanent',
+      error: { code: 'ai_token_cap' },
+      tokens: { prompt: 40, completion: 10 },
+    });
+    expect(provider.requests).toHaveLength(1);
+    expect(calls(result)).toHaveLength(1);
+  });
+
+  it('REQ-234: within the budget the step runs as before, repair included', async () => {
+    const provider = new ScriptedProvider([
+      { text: 'nope', usage: { prompt: 40, completion: 9 } },
+      { usage: { prompt: 60, completion: 20 } },
+    ]);
+    const result = await aiExecutor({ provider, ...config }).execute(aiStep(), capped(50));
+    expect(result).toMatchObject({ kind: 'succeeded', tokens: { prompt: 100, completion: 29 } });
+  });
+});

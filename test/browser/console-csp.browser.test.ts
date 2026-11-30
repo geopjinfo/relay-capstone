@@ -136,6 +136,78 @@ describe('console under its CSP in a real browser', () => {
     TIMEOUT_MS,
   );
 
+  it(
+    'REQ-241: at 375 px no page scrolls sideways; wide tables scroll inside the page region',
+    async () => {
+      if (browser === undefined) throw new Error('browser not started');
+      const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
+      await page.goto(`${base()}/console/`);
+      await page.getByLabel('API token').fill(STACK_TOKEN);
+      await page.getByRole('button', { name: 'Continue' }).click();
+      const routes: [string, string][] = [
+        ['#/workflows', 'wf_expense_approval'],
+        ['#/workflows/wf_expense_approval', 'finance_gate'],
+        ['#/runs', runId],
+        [`#/runs/${runId}`, 'finance_gate'],
+        ['#/approvals', runId],
+      ];
+      for (const [hash, text] of routes) {
+        await page.goto(`${base()}/console/${hash}`);
+        await page.getByText(text, { exact: false }).first().waitFor({ timeout: 15_000 });
+        const width = await page.evaluate(() => document.documentElement.scrollWidth);
+        expect(width, hash).toBeLessThanOrEqual(375);
+      }
+      // The run page's trace is wider than the phone: it scrolls inside main, not the page.
+      await page.goto(`${base()}/console/#/runs/${runId}`);
+      await page.getByText('finance_gate', { exact: false }).first().waitFor({ timeout: 15_000 });
+      const main = await page.evaluate(() => {
+        const el = document.querySelector('main');
+        return el === null
+          ? null
+          : { overflow: getComputedStyle(el).overflowX, wider: el.scrollWidth > el.clientWidth };
+      });
+      expect(main).toEqual({ overflow: 'auto', wider: true });
+      await page.close();
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'REQ-241: in the dark theme every route renders with no CSP violation, and the skip link shows on focus',
+    async () => {
+      if (browser === undefined) throw new Error('browser not started');
+      const page = await browser.newPage({ colorScheme: 'dark' });
+      const seen: string[] = [];
+      await page.addInitScript(() => {
+        window.__cspViolations = [];
+        document.addEventListener('securitypolicyviolation', (e) => {
+          window.__cspViolations?.push(`${e.violatedDirective} ${e.blockedURI}`);
+        });
+      });
+      page.on('pageerror', (err) => seen.push(err.message));
+      await page.goto(`${base()}/console/`);
+      await page.getByLabel('API token').fill(STACK_TOKEN);
+      await page.getByRole('button', { name: 'Continue' }).click();
+      for (const [hash, text] of [
+        ['#/workflows', 'wf_expense_approval'],
+        [`#/runs/${runId}`, 'finance_gate'],
+        ['#/approvals', runId],
+      ] as const) {
+        await page.goto(`${base()}/console/${hash}`);
+        await page.getByText(text, { exact: false }).first().waitFor({ timeout: 15_000 });
+        expect(await violations(page), hash).toEqual([]);
+      }
+      expect(await page.evaluate(() => getComputedStyle(document.body).colorScheme)).toBe('dark');
+      await page.keyboard.press('Tab');
+      const skip = page.getByRole('link', { name: 'Skip to main content' });
+      await expect.poll(() => skip.evaluate((el) => el === document.activeElement)).toBe(true);
+      await expect.poll(async () => (await skip.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(0);
+      expect(seen).toEqual([]);
+      await page.close();
+    },
+    TIMEOUT_MS,
+  );
+
   it('REQ-203b: an inline script is reported, so the check above can fail', async () => {
     const { page } = await openPage();
     await page.goto(`${base()}/console/`);

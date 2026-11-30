@@ -5,15 +5,20 @@ import type {
   CreatedApiKey,
   ErrorBody,
 } from '@relay/contract';
+import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import type { ApiKeyService, ApiKeyView } from '../services/api-key-service.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
 export interface ApiKeyController {
-  create(body: CreateApiKeyRequest, log: Logger): Promise<HttpResult<CreatedApiKey | ErrorBody>>;
+  create(
+    body: CreateApiKeyRequest,
+    log: Logger,
+    source: AuditSource,
+  ): Promise<HttpResult<CreatedApiKey | ErrorBody>>;
   list(): Promise<HttpResult<ApiKeyList | ErrorBody>>;
   get(id: string): Promise<HttpResult<ApiKey | ErrorBody>>;
-  revoke(id: string, log: Logger): Promise<HttpResult<ApiKey | ErrorBody>>;
+  revoke(id: string, log: Logger, source: AuditSource): Promise<HttpResult<ApiKey | ErrorBody>>;
 }
 
 const iso = (d: Date | null): string | null => (d === null ? null : d.toISOString());
@@ -33,12 +38,15 @@ function toWire(r: ApiKeyView): ApiKey {
 
 export function createApiKeyController(service: ApiKeyService): ApiKeyController {
   return {
-    async create(body, log) {
-      const res = await service.create({
-        name: body.name,
-        scopes: body.scopes,
-        expiresAt: body.expires_at == null ? null : new Date(body.expires_at),
-      });
+    async create(body, log, source) {
+      const res = await service.create(
+        {
+          name: body.name,
+          scopes: body.scopes,
+          expiresAt: body.expires_at == null ? null : new Date(body.expires_at),
+        },
+        source,
+      );
       if (!res.ok) return toErrorResult(res.error);
       // The id and prefix only: the key itself never reaches a log.
       log.info({ api_key_id: res.value.record.id }, 'api key created');
@@ -60,8 +68,8 @@ export function createApiKeyController(service: ApiKeyService): ApiKeyController
         ? { status: SUCCESS_STATUS.getApiKey, body: toWire(res.value) }
         : toErrorResult(res.error);
     },
-    async revoke(id, log) {
-      const res = await service.revoke(id);
+    async revoke(id, log, source) {
+      const res = await service.revoke(id, source);
       if (!res.ok) return toErrorResult(res.error);
       if (res.value.revoked) log.info({ api_key_id: id }, 'api key revoked');
       return { status: SUCCESS_STATUS.revokeApiKey, body: toWire(res.value.record) };

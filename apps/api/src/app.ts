@@ -32,6 +32,7 @@ import { createPlatformAuth } from './routes/auth-prehandler.js';
 import type { ApiKeyVerifier } from './lib/api-key.js';
 import type { SessionVerifier } from './lib/session-token.js';
 import type { AccessResolver } from './lib/permissions.js';
+import type { RateLimiter } from './lib/rate-limiter.js';
 import type { SecurityEventSink } from './observability/security-events.js';
 import type { ServiceFailure } from './services/result.js';
 import { rememberRawBody } from './lib/raw-body.js';
@@ -67,6 +68,8 @@ export interface ApiDeps {
   readonly access?: AccessResolver;
   /** Auth failures as log lines and a counter; wired under production only (REQ-216). */
   readonly securityEvents?: SecurityEventSink;
+  /** Per-key limits on platform routes; wired only with RELAY_RATE_LIMITS on (REQ-260). */
+  readonly rateLimiter?: RateLimiter;
 }
 
 /** Fastify's default, set explicitly so the 413 rule is visible here (SAD 11, REQ-071). */
@@ -360,6 +363,7 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
     sessions: sessionsOn ? (deps.sessions ?? null) : null,
     access: sessionsOn ? (deps.access ?? null) : null,
     events: deps.securityEvents ?? null,
+    rateLimiter: deps.rateLimiter ?? null,
   });
   // In production /docs takes the same credentials as a platform route (REQ-269).
   registerDocs(app, deps.version ?? '0.0.0', {

@@ -80,6 +80,13 @@ describe('profile and flag registry', () => {
           graded: 'forced_off',
           description: FLAG_REGISTRY.find((f) => f.name === 'RELAY_SECRETS')?.description,
         },
+        {
+          name: 'RELAY_ENFORCE_LIMITS',
+          value: false,
+          source: 'default',
+          graded: 'forced_off',
+          description: FLAG_REGISTRY.find((f) => f.name === 'RELAY_ENFORCE_LIMITS')?.description,
+        },
       ],
     });
     // Each process sees only the flags it reads.
@@ -94,11 +101,14 @@ describe('profile and flag registry', () => {
       ['RELAY_OIDC_LOGIN', false, 'default'],
       ['RELAY_LIVE_EDIT', false, 'default'],
       ['RELAY_SECRETS', false, 'default'],
+      ['RELAY_SCHEDULES', false, 'default'],
       ['RELAY_TRIGGER_IDEMPOTENCY', false, 'default'],
       ['RELAY_NO_SELF_APPROVAL', false, 'default'],
       ['RELAY_SECURITY_HEADERS', false, 'default'],
       ['RELAY_DOCS_AUTH', false, 'default'],
       ['RELAY_WORKFLOW_USAGE', false, 'default'],
+      ['RELAY_RATE_LIMITS', false, 'default'],
+      ['RELAY_ENFORCE_LIMITS', false, 'default'],
     ]);
     expect(issuesOf({ OTEL_ENABLED: 'yes' })).toEqual([
       { path: 'OTEL_ENABLED', message: 'must be true or false' },
@@ -230,6 +240,16 @@ describe('profile and flag registry', () => {
     });
     const prod = resolveProfile({ RELAY_PROFILE: 'production' }, 'api');
     expect(prod.ok && flagOn(prod.flags, 'RELAY_TRIGGER_IDEMPOTENCY')).toBe(true);
+  });
+
+  it('REQ-233: RELAY_SCHEDULES is a v2 flag the api reads, on by default only under production', () => {
+    expect(FLAG_REGISTRY.find((f) => f.name === 'RELAY_SCHEDULES')).toMatchObject({
+      graded: 'forced_off',
+      defaults: { graded: false, production: true },
+      readBy: ['api'],
+    });
+    const prod = resolveProfile({ RELAY_PROFILE: 'production' }, 'api');
+    expect(prod.ok && flagOn(prod.flags, 'RELAY_SCHEDULES')).toBe(true);
   });
 
   it('REQ-220: RELAY_LIVE_EDIT is a v2 flag the api reads, off by default in both profiles', () => {
