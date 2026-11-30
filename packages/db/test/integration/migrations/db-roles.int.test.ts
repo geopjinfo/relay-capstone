@@ -73,6 +73,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     projects: ['SELECT'],
     // Request limits (REQ-260); the sweep deletes buckets whose window is long over.
     rate_limit_buckets: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    // The change feed's stored positions (REQ-235); run_events itself only through functions.
+    run_event_cursors: ['INSERT', 'SELECT', 'UPDATE'],
     runs: ['INSERT', 'SELECT', 'UPDATE'],
     // Secrets are written and revoked, never deleted or rewritten (REQ-223): UPDATE only on
     // status and revoked_at, a column grant (checked below).
