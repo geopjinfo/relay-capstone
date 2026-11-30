@@ -1,0 +1,47 @@
+/**
+ * The console's bundle budget (REQ-088, REQ-244). Vite's build reads the lazy groups to put
+ * their modules in named chunks, and `pnpm check:bundle` reads the numbers to hold the build
+ * to them. Raising a number needs a D-entry with the measurements that justify it.
+ *
+ * Plain TypeScript with only erasable syntax, so Node runs it as is from the checker script.
+ */
+
+/** What index.html loads before any lazy import, gzipped. */
+export const INITIAL_BUDGET_KB = 200;
+
+export interface LazyGroup {
+  /** The chunk's name: its files are `assets/<name>-<hash>.js`. */
+  readonly name: string;
+  /** The group's own gzipped budget, or null when only "never in the first load" applies. */
+  readonly budgetKb: number | null;
+  /** Path fragments: a module whose path contains one, after a slash, belongs to the group. */
+  readonly modules: readonly string[];
+}
+
+/**
+ * Code that only some routes need, kept out of the first load. Builder: the canvas (React Flow
+ * and dagre), the builder code and the read-only graph view built from it (REQ-249, REQ-315).
+ * Charts: uPlot and the overview charts (REQ-248). motion's Tier 3 joins the builder group with
+ * REQ-350, which brings the package.
+ */
+export const LAZY_GROUPS: readonly LazyGroup[] = [
+  {
+    name: 'builder',
+    budgetKb: 200,
+    modules: [
+      'node_modules/@xyflow/',
+      'node_modules/dagre/',
+      'node_modules/@dagrejs/',
+      'src/builder/',
+      'src/graph/',
+    ],
+  },
+  { name: 'charts', budgetKb: null, modules: ['node_modules/uplot/', 'src/charts/'] },
+];
+
+/** The lazy group a module belongs to, by its path, or null when it belongs to none. */
+export function lazyGroupOf(id: string): string | null {
+  const path = id.replaceAll('\\', '/');
+  const group = LAZY_GROUPS.find((g) => g.modules.some((m) => path.includes(`/${m}`)));
+  return group === undefined ? null : group.name;
+}

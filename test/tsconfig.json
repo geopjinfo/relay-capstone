@@ -6,7 +6,12 @@
     "types": ["node"],
     "rootDir": ".."
   },
-  "include": ["**/*.ts", "../examples/**/*.ts", "../vitest.config.ts"],
+  "include": [
+    "**/*.ts",
+    "../examples/**/*.ts",
+    "../vitest.config.ts",
+    "../apps/console/bundle-budget.ts"
+  ],
   "exclude": ["unit/tooling/fixtures/**"],
   "references": [
     {
