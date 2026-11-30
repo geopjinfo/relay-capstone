@@ -166,6 +166,8 @@ export {
   WORKFLOW_PAGE_MAX,
   type WorkflowPage,
   type WorkflowPageQuery,
+  type ServingPage,
+  type ServingWorkflow,
   type WorkflowRecord,
   type WorkflowRepository,
   type WorkflowStatus,

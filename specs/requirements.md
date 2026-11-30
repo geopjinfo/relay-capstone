@@ -971,3 +971,10 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - Each example that doesn't match `input_schema` is its own 422 `invalid_usage` at `usage.examples.N.input`, naming the field. Examples without an `input_schema` are refused at `usage.examples`.
 - `POST /workflows/validate` reports the same errors, and `GET /workflows/{id}` returns the block as stored.
 
+### REQ-621 Workflow discovery (v2 Should, G2)
+- Under `RELAY_PROFILE=production`, `GET /catalog/workflows` lists published workflows newest first, as their serving versions define them: `id`, `name`, `description`, `version`, `trigger` (`type` and `path`: `/hooks/{id}` for a webhook, `/workflows/{id}/trigger` for manual, null for a schedule), `usage` (the REQ-620 block, or null), `needs_approval`, `side_effects` (the side-effect node types, sorted, once each) and `ai_steps`.
+- Drafts never appear. Under `RELAY_LIVE_EDIT`, an unpublished edit to a published workflow doesn't show until it is published.
+- No row carries the webhook secret or the node list.
+- `limit` (1 to 200, default 50) and `cursor` page it in the workflow list's order; a cursor the api didn't issue is 400 `invalid_request`.
+- It is a platform route taking `workflows:read` (REQ-213). Under `RELAY_PROFILE=graded` it isn't registered (404).
+

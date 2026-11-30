@@ -51,6 +51,10 @@ export {
 } from './errors.js';
 export {
   CatalogResponse,
+  DiscoveredWorkflow,
+  DiscoveryPage,
+  UsageExample,
+  WorkflowUsage,
   Limits,
   NodeDefinition,
   PublishWarning,

@@ -45,7 +45,7 @@ import { opsFlagsRoutes, opsRoutes } from './routes/ops-routes.js';
 import { runRoutes } from './routes/run-routes.js';
 import { statsRoutes } from './routes/stats-routes.js';
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
-import { catalogRoutes } from './routes/catalog-routes.js';
+import { catalogRoutes, workflowDiscoveryRoutes } from './routes/catalog-routes.js';
 import { workflowRoutes, workflowValidateRoutes } from './routes/workflow-routes.js';
 import { createApiKeyAuth } from './services/api-key-auth-service.js';
 import { createApiKeyService } from './services/api-key-service.js';
@@ -334,6 +334,7 @@ export function wireApi(w: Wiring): ApiDeps {
       ? [
           workflowValidateRoutes(workflowController),
           catalogRoutes(createCatalogController(w.catalogFiles)),
+          workflowDiscoveryRoutes(workflowController),
           versionRoutes(createVersionController(workflows)),
         ]
       : [];
