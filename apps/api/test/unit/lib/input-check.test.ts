@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createInputChecker, INPUT_ERROR_LIMIT } from '../../../src/lib/input-check.js';
+import { createInputChecker, PATH_SEGMENT_MAX } from '../../../src/lib/input-check.js';
 
 const schema = {
   type: 'object',
@@ -19,27 +19,36 @@ describe('trigger input check (REQ-622)', () => {
     ).toEqual([]);
   });
 
-  it('REQ-622: names each failing field as trigger.body.<path>, a missing one by its own name', () => {
-    const problems = createInputChecker().check('wf', 1, schema, {
-      'a/b': 'nope',
-      items: [{ sku: 'x' }, {}],
-      extra: true,
-    });
-    expect(problems.map((p) => [p.code, p.path])).toEqual([
+  it('REQ-622: names the first failing field as trigger.body.<path>, a missing one by its own name', () => {
+    const at = (body: Record<string, unknown>) =>
+      createInputChecker()
+        .check('wf', 1, schema, body)
+        .map((p) => [p.code, p.path]);
+    expect(at({ 'a/b': 'nope', items: [{ sku: 'x' }, {}], extra: true })).toEqual([
       ['input_invalid', 'trigger.body.text'],
-      ['input_invalid', 'trigger.body.extra'],
-      ['input_invalid', 'trigger.body.a/b'],
+    ]);
+    expect(at({ text: 'hi', extra: true })).toEqual([['input_invalid', 'trigger.body.extra']]);
+    expect(at({ text: 'hi', 'a/b': 'nope' })).toEqual([['input_invalid', 'trigger.body.a/b']]);
+    expect(at({ text: 'hi', items: [{ sku: 'x' }, {}] })).toEqual([
       ['input_invalid', 'trigger.body.items.1.sku'],
     ]);
-    expect(problems[0]?.message).toBe("must have required property 'text'");
+    expect(createInputChecker().check('wf', 1, schema, {})[0]?.message).toBe(
+      "must have required property 'text'",
+    );
   });
 
-  it('REQ-622: lists at most INPUT_ERROR_LIMIT problems', () => {
-    const props = Object.fromEntries(
-      Array.from({ length: 30 }, (_, i) => [`f${String(i)}`, { type: 'string' }]),
-    );
-    const wide = { type: 'object', properties: props, required: Object.keys(props) };
-    expect(createInputChecker().check('wf', 1, wide, {})).toHaveLength(INPUT_ERROR_LIMIT);
+  it('REQ-622: stops at the first error, so a large body that fails everywhere stays cheap', () => {
+    const items = { type: 'object', properties: { items: schema.properties.items } };
+    const body = { items: Array.from({ length: 500_000 }, () => 0) };
+    const started = performance.now();
+    expect(createInputChecker().check('wf', 1, items, body)).toHaveLength(1);
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
+  it('REQ-622: a long caller-supplied key is cut in the path', () => {
+    const closed = { type: 'object', additionalProperties: false };
+    const [problem] = createInputChecker().check('wf', 1, closed, { ['k'.repeat(10_000)]: 1 });
+    expect(problem?.path).toBe(`trigger.body.${'k'.repeat(PATH_SEGMENT_MAX)}…`);
   });
 
   it('REQ-622: one workflow version keeps its compiled schema; another version compiles its own', () => {

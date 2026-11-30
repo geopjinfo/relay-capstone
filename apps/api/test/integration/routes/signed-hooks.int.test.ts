@@ -170,6 +170,29 @@ describe('signed webhooks (production profile, RELAY_SECRETS on)', () => {
       expect(ErrorBody.parse(JSON.parse(res.body)).error.details?.[0]?.path).toBe(path);
     }
   });
+
+  it('REQ-622: the signature is checked before input_schema, so an unsigned caller learns nothing of it', async () => {
+    await putSecret('HOOK_SIGNING_IN', whsec(KEY_3));
+    const def = {
+      ...definition('wf_signed_in', { signing_secret: 'HOOK_SIGNING_IN' }),
+      usage: {
+        when_to_use: 'A signed order event.',
+        input_schema: { type: 'object', required: ['order_id'] },
+      },
+    };
+    await publish(def);
+    const raw = '{"n":1}';
+    const unsigned = await hook('wf_signed_in', raw, null);
+    expect(unsigned.statusCode).toBe(401);
+    expect(errorOf(unsigned.body).code).toBe('webhook_signature_missing');
+    const wrong = await hook('wf_signed_in', raw, KEY_1);
+    expect(wrong.statusCode).toBe(403);
+    expect(errorOf(wrong.body).code).toBe('webhook_signature_invalid');
+    const signed = await hook('wf_signed_in', raw, KEY_3);
+    expect(signed.statusCode).toBe(422);
+    expect(errorOf(signed.body).code).toBe('input_invalid');
+    expect((await hook('wf_signed_in', '{"order_id":"o_1"}', KEY_3)).statusCode).toBe(202);
+  });
 });
 
 describe('signed webhooks with the store off', () => {

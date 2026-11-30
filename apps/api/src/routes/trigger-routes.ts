@@ -44,14 +44,15 @@ const IdempotencyHeaders = z.looseObject({
     ),
 });
 
+/** Added to a trigger route's description when the input check is on (REQ-622). */
+const INPUT_CHECK_NOTE =
+  " A workflow whose serving version has `usage.input_schema` refuses a body that doesn't match it with 422 `input_invalid`, naming the first field that fails as `trigger.body.<field>`, and starts nothing.";
+
 /**
  * `POST /workflows/{id}/trigger`: a platform route, behind the Bearer check (AC §2). With
  * Idempotency-Key off (always under graded) the schema is the v1 one, so the graded route set and
  * `openapi.json` don't change (D-284, D-317).
  */
-const INPUT_CHECK_NOTE =
-  " A workflow whose serving version has `usage.input_schema` refuses a body that doesn't match it with 422 `input_invalid`, naming each field as `trigger.body.<field>`, and starts nothing.";
-
 export function manualTriggerRoutes(
   controller: TriggerController,
   opts: { readonly idempotencyKeys: boolean; readonly inputCheck?: boolean } = {

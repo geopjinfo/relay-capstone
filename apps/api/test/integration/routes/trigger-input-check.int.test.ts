@@ -8,13 +8,16 @@ const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
 let prod: ApiHarness;
 let prodOff: ApiHarness;
 beforeAll(async () => {
-  [prod, prodOff] = await Promise.all([
-    startApi({ env: { RELAY_PROFILE: 'production' } }),
-    startApi({ env: { RELAY_PROFILE: 'production', RELAY_WORKFLOW_USAGE: 'false' } }),
-  ]);
+  prod = await startApi({ env: { RELAY_PROFILE: 'production' } });
+  // The same database, so a version published with input_schema is triggered with the flag off.
+  prodOff = await startApi({
+    env: { RELAY_PROFILE: 'production', RELAY_WORKFLOW_USAGE: 'false' },
+    database: prod.tdb,
+  });
 });
 afterAll(async () => {
-  await Promise.all([prod.close(), prodOff.close()]);
+  await prodOff.close();
+  await prod.close();
 });
 
 const usage = {
@@ -74,6 +77,19 @@ async function runCount(h: ApiHarness, workflowId: string): Promise<number> {
   return Number(res.rows[0]?.n ?? 0);
 }
 
+/** Runs, jobs and steps a workflow has, so a refusal can show it wrote none of them. */
+async function rowCounts(h: ApiHarness, workflowId: string): Promise<number[]> {
+  const res = await sql<{ runs: string; jobs: string; steps: string }>`
+    SELECT
+      (SELECT count(*) FROM runs WHERE workflow_id = ${workflowId}) AS runs,
+      (SELECT count(*) FROM jobs j JOIN runs r ON r.id = j.run_id
+        WHERE r.workflow_id = ${workflowId}) AS jobs,
+      (SELECT count(*) FROM steps s JOIN runs r ON r.id = s.run_id
+        WHERE r.workflow_id = ${workflowId}) AS steps`.execute(h.db);
+  const row = res.rows[0];
+  return [Number(row?.runs), Number(row?.jobs), Number(row?.steps)];
+}
+
 describe('trigger input check (REQ-622)', () => {
   beforeAll(async () => {
     await publish(prod, flow('wf_in_manual', { type: 'manual' }));
@@ -116,10 +132,11 @@ describe('trigger input check (REQ-622)', () => {
     expect((await hook({ order_id: 42 }, 'wrong')).statusCode).toBe(403);
     const bad = await hook({ order_id: 42, extra: 1 });
     expect(bad.statusCode).toBe(422);
+    // The first problem only: a body that fails everywhere costs no more to refuse (D-362).
     expect(ErrorBody.parse(JSON.parse(bad.body)).error.details?.map((d) => d.path)).toEqual([
       'trigger.body.extra',
-      'trigger.body.order_id',
     ]);
+    expect(await rowCounts(prod, 'wf_in_hook')).toEqual([0, 0, 0]);
     expect((await hook({ order_id: 'ord_1' })).statusCode).toBe(202);
   });
 
@@ -141,10 +158,10 @@ describe('trigger input check (REQ-622)', () => {
     ).toBe(202);
   });
 
-  it('REQ-622: with RELAY_WORKFLOW_USAGE off nothing is checked', async () => {
-    await publish(prodOff, flow('wf_in_off', { type: 'manual' }, false));
-    expect(
-      (await post(prodOff, '/workflows/wf_in_off/trigger', { input: { order_id: 1 } })).statusCode,
-    ).toBe(202);
+  it('REQ-622: with RELAY_WORKFLOW_USAGE off a version published with input_schema is not checked', async () => {
+    // wf_in_manual was published with input_schema while the flag was on; prod still refuses.
+    const input = { input: { order_id: 1 } };
+    expect((await post(prod, '/workflows/wf_in_manual/trigger', input)).statusCode).toBe(422);
+    expect((await post(prodOff, '/workflows/wf_in_manual/trigger', input)).statusCode).toBe(202);
   });
 });

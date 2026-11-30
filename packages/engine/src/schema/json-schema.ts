@@ -3,10 +3,12 @@ import type { ErrorObject, ValidateFunction } from 'ajv';
 import addFormats from 'ajv-formats';
 
 /** Ajv for draft 2020-12, shared by the publish check and the AI node so both read a schema the same way. */
-export function createAjv(opts: { readonly validateSchema?: boolean } = {}): Ajv2020 {
+export function createAjv(
+  opts: { readonly validateSchema?: boolean; readonly allErrors?: boolean } = {},
+): Ajv2020 {
   // strictSchema rejects unknown keywords (a typo like "requried"); strictTypes and strictTuples are off, since they only warn about legal schemas.
   const ajv = new Ajv2020({
-    allErrors: true,
+    allErrors: opts.allErrors ?? true,
     strictSchema: true,
     strictTypes: false,
     strictTuples: false,
@@ -65,11 +67,19 @@ const INPUT_SCHEMA_REFUSED = [
  * The keywords in INPUT_SCHEMA_REFUSED are removed from this Ajv, so strict mode refuses them as
  * unknown keywords wherever they sit in keyword position.
  * `enum`, `const`, `format` and length limits cover routing needs without one.
+ *
+ * `forRequests` is for checking trigger bodies against a schema publish already accepted
+ * (REQ-622): it skips the meta-schema check and stops at the first error, so a large body that
+ * fails everywhere costs no more than one that fails once (D-362).
  */
-export function compileInputSchema(schema: Readonly<Record<string, unknown>>): CompiledSchema {
+export function compileInputSchema(
+  schema: Readonly<Record<string, unknown>>,
+  opts: { readonly forRequests?: boolean } = {},
+): CompiledSchema {
   if (schema.type !== 'object') {
     return { ok: false, reason: 'the root of input_schema must be {"type": "object"}' };
   }
+  if (opts.forRequests === true) return compileRestricted(schema, false);
   // The draft 2020-12 meta-schema itself uses `pattern`, so the meta check runs on a full Ajv
   // first, and the restricted one compiles without re-checking against the meta-schema.
   const meta = createAjv();
@@ -81,7 +91,14 @@ export function compileInputSchema(schema: Readonly<Record<string, unknown>>): C
     // An unknown $schema throws rather than failing validation.
     return { ok: false, reason: err instanceof Error ? err.message : String(err) };
   }
-  const ajv = createAjv({ validateSchema: false });
+  return compileRestricted(schema, true);
+}
+
+function compileRestricted(
+  schema: Readonly<Record<string, unknown>>,
+  allErrors: boolean,
+): CompiledSchema {
+  const ajv = createAjv({ validateSchema: false, allErrors });
   for (const keyword of INPUT_SCHEMA_REFUSED) ajv.removeKeyword(keyword);
   let validate: ValidateFunction;
   try {
