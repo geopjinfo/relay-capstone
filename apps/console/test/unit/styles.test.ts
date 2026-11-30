@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { compile } from 'tailwindcss';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { BUTTON_VARIANTS, type ButtonVariant } from '../../src/components/button.js';
@@ -104,15 +106,124 @@ const ROLE_PAIRS: [fg: string, bg: string, min: number, light: number, dark: num
   ['--info-text', '--info-subtle', 4.5, 6.35, 12.12],
 ];
 
-/* Brand C's run-status chip table: text on chip ratio, light then dark. */
-const CHIPS: [status: string, light: number, dark: number][] = [
-  ['queued', 9.0, 11.95],
-  ['running', 8.91, 12.12],
-  ['waiting-approval', 9.12, 11.87],
-  ['succeeded', 8.82, 12.16],
-  ['failed', 9.75, 11.96],
-  ['cancelled', 9.06, 11.96],
+/*
+ * Brand C's run-status chip table: text on chip, then dot on surface, each light then dark.
+ */
+const CHIPS: [status: string, light: number, dark: number, dotLight: number, dotDark: number][] = [
+  ['queued', 9.0, 11.95, 3.35, 8.49],
+  ['running', 8.91, 12.12, 4.93, 8.7],
+  ['waiting-approval', 9.12, 11.87, 5.14, 8.4],
+  ['succeeded', 8.82, 12.16, 4.76, 8.92],
+  ['failed', 9.75, 11.96, 5.58, 8.05],
+  ['cancelled', 9.06, 11.96, 3.37, 8.53],
 ];
+
+/*
+ * Every hex in brand C's role-token and chip tables, light and dark, copied from the brand
+ * document. A ratio can't pin a colour (--hover and --border are in no pair, and a shifted
+ * colour can keep its ratio), so the values themselves are compared too.
+ */
+const BRAND_C: Record<Theme, Record<string, string>> = {
+  light: {
+    '--bg': '#ffffff',
+    '--surface': '#ffffff',
+    '--subtle': '#f3f4f6',
+    '--hover': '#e5e6e9',
+    '--border': '#e5e6e9',
+    '--border-strong': '#6d6f72',
+    '--fg': '#16171a',
+    '--fg-muted': '#525457',
+    '--fg-subtle': '#6d6f72',
+    '--primary': '#16171a',
+    '--primary-hover': '#252729',
+    '--on-primary': '#ffffff',
+    '--accent': '#7a4ecf',
+    '--link': '#7a4ecf',
+    '--secondary': '#7a4ecf',
+    '--focus': '#7a4ecf',
+    '--success-solid': '#05844b',
+    '--success-text': '#036a3b',
+    '--success-subtle': '#e3fbea',
+    '--warning-solid': '#7e4a03',
+    '--warning-text': '#603702',
+    '--warning-subtle': '#fff1e4',
+    '--danger-solid': '#c52b30',
+    '--danger-text': '#a50c1c',
+    '--danger-subtle': '#fef0ee',
+    '--info-solid': '#017a9b',
+    '--info-text': '#05617c',
+    '--info-subtle': '#e6f7fe',
+    '--status-queued-fg': '#3d434b',
+    '--status-queued-bg': '#f2f3f6',
+    '--status-queued-dot': '#858d99',
+    '--status-running-fg': '#004a5f',
+    '--status-running-bg': '#e6f7fe',
+    '--status-running-dot': '#017a9b',
+    '--status-waiting-approval-fg': '#583d01',
+    '--status-waiting-approval-bg': '#fff2dd',
+    '--status-waiting-approval-dot': '#906606',
+    '--status-succeeded-fg': '#00502b',
+    '--status-succeeded-bg': '#e3fbea',
+    '--status-succeeded-dot': '#05844b',
+    '--status-failed-fg': '#800312',
+    '--status-failed-bg': '#fef0ee',
+    '--status-failed-dot': '#c52b30',
+    '--status-cancelled-fg': '#414245',
+    '--status-cancelled-bg': '#f3f3f4',
+    '--status-cancelled-dot': '#8a8c90',
+  },
+  dark: {
+    '--bg': '#0a0b0e',
+    '--surface': '#16171a',
+    '--subtle': '#252729',
+    '--hover': '#252729',
+    '--border': '#252729',
+    '--border-strong': '#6d6f72',
+    '--fg': '#f9fafc',
+    '--fg-muted': '#d2d4d7',
+    '--fg-subtle': '#a0a2a5',
+    '--primary': '#f9fafc',
+    '--primary-hover': '#e5e6e9',
+    '--on-primary': '#0a0b0e',
+    '--accent': '#b9a1fe',
+    '--link': '#d7ccfe',
+    '--secondary': '#b9a1fe',
+    '--focus': '#d7ccfe',
+    '--success-solid': '#69ca8f',
+    '--success-text': '#a4e6bb',
+    '--success-subtle': '#001f0d',
+    '--warning-solid': '#ed9f4b',
+    '--warning-text': '#ffc894',
+    '--warning-subtle': '#261301',
+    '--danger-solid': '#fe8e86',
+    '--danger-text': '#fec4be',
+    '--danger-subtle': '#360003',
+    '--info-solid': '#58c1e7',
+    '--info-text': '#9ce0fb',
+    '--info-subtle': '#011c25',
+    '--status-queued-fg': '#d0d4dc',
+    '--status-queued-bg': '#16181d',
+    '--status-queued-dot': '#acb3be',
+    '--status-running-fg': '#9ce0fb',
+    '--status-running-bg': '#011c25',
+    '--status-running-dot': '#58c1e7',
+    '--status-waiting-approval-fg': '#f4ce90',
+    '--status-waiting-approval-bg': '#231600',
+    '--status-waiting-approval-dot': '#dda949',
+    '--status-succeeded-fg': '#a4e6bb',
+    '--status-succeeded-bg': '#001f0d',
+    '--status-succeeded-dot': '#69ca8f',
+    '--status-failed-fg': '#fec4be',
+    '--status-failed-bg': '#360003',
+    '--status-failed-dot': '#fe8e86',
+    '--status-cancelled-fg': '#d3d4d7',
+    '--status-cancelled-bg': '#18181a',
+    '--status-cancelled-dot': '#b1b3b6',
+  },
+};
+
+/* Text on a solid status fill: not in the brand's role table, chosen in D-297 to reproduce its ratios. */
+const ON_SOLID: Record<Theme, string> = { light: '#ffffff', dark: '#0a0b0e' };
 
 describe('console design tokens (brand C, REQ-240)', () => {
   it('REQ-240: the contrast check itself matches known values', () => {
@@ -123,6 +234,12 @@ describe('console design tokens (brand C, REQ-240)', () => {
   it('REQ-240: the dark theme is the same whether the system or the page chooses it', () => {
     expect(DARK_SYSTEM.size).toBeGreaterThan(40);
     expect([...DARK_CHOSEN]).toEqual([...DARK_SYSTEM]);
+  });
+
+  it.each(['light', 'dark'] as const)('REQ-240: every %s token is the brand C value', (theme) => {
+    const { '--on-solid': onSolid, ...rest } = Object.fromEntries(THEMES[theme]);
+    expect(rest).toEqual(BRAND_C[theme]);
+    expect(onSolid).toBe(ON_SOLID[theme]);
   });
 
   it('REQ-240: light and dark define the same tokens', () => {
@@ -137,12 +254,17 @@ describe('console design tokens (brand C, REQ-240)', () => {
       expect(ratio).toBeCloseTo(theme === 'light' ? l : d, 2);
     });
 
-    it.each(CHIPS)('REQ-240: the %s chip is at least 4.5:1, its dot 3:1', (status, l, d) => {
-      const ratio = pairRatio(theme, `--status-${status}-fg`, `--status-${status}-bg`);
-      expect(ratio).toBeCloseTo(theme === 'light' ? l : d, 2);
-      expect(ratio).toBeGreaterThanOrEqual(4.5);
-      expect(pairRatio(theme, `--status-${status}-dot`, '--surface')).toBeGreaterThanOrEqual(3);
-    });
+    it.each(CHIPS)(
+      'REQ-240: the %s chip is at least 4.5:1, its dot 3:1',
+      (status, l, d, dotL, dotD) => {
+        const ratio = pairRatio(theme, `--status-${status}-fg`, `--status-${status}-bg`);
+        expect(ratio).toBeCloseTo(theme === 'light' ? l : d, 2);
+        expect(ratio).toBeGreaterThanOrEqual(4.5);
+        const dot = pairRatio(theme, `--status-${status}-dot`, '--surface');
+        expect(dot).toBeCloseTo(theme === 'light' ? dotL : dotD, 2);
+        expect(dot).toBeGreaterThanOrEqual(3);
+      },
+    );
   });
 });
 
@@ -207,8 +329,21 @@ describe('console base styles (REQ-084, REQ-240)', () => {
     }
   });
 
-  it("REQ-240: Tailwind's stock palette is off, so only brand colours exist", () => {
-    expect(globalCss).toMatch(/@theme inline \{\s*--color-\*:\s*initial;/);
+  it("REQ-240: Tailwind's stock palette is off, so only brand colours exist", async () => {
+    // Compile global.css with Tailwind itself and ask for stock and brand classes by name.
+    const entry = join(consoleDir, 'src/styles/global.css');
+    const require = createRequire(join(consoleDir, 'package.json'));
+    const compiler = await compile(readFileSync(entry, 'utf8'), {
+      base: dirname(entry),
+      loadStylesheet: (id: string, base: string) => {
+        const path =
+          id === 'tailwindcss' ? require.resolve('tailwindcss/index.css') : join(base, id);
+        return Promise.resolve({ path, base: dirname(path), content: readFileSync(path, 'utf8') });
+      },
+    });
+    const out = compiler.build(['bg-blue-500', 'text-white', 'border-gray-200', 'bg-primary']);
+    expect(out).not.toMatch(/\.(bg-blue-500|text-white|border-gray-200)\b/);
+    expect(out).toMatch(/\.bg-primary\s*\{/);
   });
 
   it('REQ-084: buttons, fields and links are at least 24 by 24 px', () => {
@@ -234,6 +369,15 @@ describe('console base styles (REQ-084, REQ-240)', () => {
       expect(source).not.toMatch(/outline(-style)?:\s*none/);
       expect(source).not.toMatch(/outline(-width)?:\s*0(px|rem|em)?\s*[;}]/);
       expect(source).not.toMatch(/\boutline-(none|hidden|0)\b/);
+    }
+  });
+
+  it('REQ-084: fields are outlined in --border-strong, 3:1 on the page (WCAG 1.4.11)', () => {
+    // --border is a hairline for panels and tables, far below 3:1, so inputs must not use it.
+    const input = baseRules().find((r) => r.selector === 'input');
+    expect(input?.body).toMatch(/border:\s*1px solid var\(--border-strong\)/);
+    for (const theme of ['light', 'dark'] as const) {
+      expect(pairRatio(theme, '--border-strong', '--surface')).toBeGreaterThanOrEqual(3);
     }
   });
 

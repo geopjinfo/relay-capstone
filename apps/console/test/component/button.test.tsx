@@ -4,12 +4,7 @@ import { createRef } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import {
-  BUTTON_VARIANTS,
-  Button,
-  buttonClass,
-  type ButtonVariant,
-} from '../../src/components/button.js';
+import { Button, buttonClass, type ButtonVariant } from '../../src/components/button.js';
 import { axeViolations } from '../support/axe.js';
 
 const VARIANTS: ButtonVariant[] = ['primary', 'secondary', 'ghost', 'destructive', 'link'];
@@ -40,10 +35,15 @@ describe('Button', () => {
     expect(screen.getByRole('button', { name: 'Sign in' })).toHaveAttribute('type', 'submit');
   });
 
-  it.each(VARIANTS)('REQ-240: the %s variant carries its classes', (variant) => {
+  it.each([
+    ['primary', 'bg-primary', 'text-on-primary'],
+    ['secondary', 'border-border-strong', 'text-fg'],
+    ['ghost', 'bg-transparent', 'text-fg'],
+    ['destructive', 'bg-danger-solid', 'text-on-solid'],
+    ['link', 'underline', 'text-link'],
+  ] as const)('REQ-240: the %s variant is drawn with %s and %s', (variant, a, b) => {
     render(<Button variant={variant}>Go</Button>);
-    const button = screen.getByRole('button', { name: 'Go' });
-    for (const cls of BUTTON_VARIANTS[variant].split(' ')) expect(button).toHaveClass(cls);
+    expect(screen.getByRole('button', { name: 'Go' })).toHaveClass(a, b);
   });
 
   it('REQ-240: primary is the default, and extra classes are kept', () => {
@@ -72,7 +72,7 @@ describe('Button', () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
-  it('REQ-084: every variant passes axe', async () => {
+  it('REQ-084: every variant passes axe for role and name (jsdom loads no CSS; contrast is in styles.test.ts)', async () => {
     const { container } = render(
       <div>
         {VARIANTS.map((variant) => (

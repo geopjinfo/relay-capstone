@@ -2419,4 +2419,4 @@ Production practices we skip on purpose, with what we do instead. Revisit one on
 | Staging, blue/green, canary | One demo target | A tag is the release; the previous tag is the rollback (13.1.6) | Users who'd notice downtime |
 | DORA four-key dashboards | One person, few deploys | Time-to-restore recorded in each drill | A team |
 | Full ASVS Level 2 audit | One demo token, one role | Level 1 plus selected Level 2 chapters (13.1.7) | Multi-user auth (Good To Have roles) |
-| Global state library, design system, Storybook | Five screens, polish not graded | TanStack Query, CSS Modules | The console grows past a demo tool |
+| Global state library, design system, Storybook | Five screens, polish not graded | TanStack Query, one global stylesheet; v2 uses Tailwind v4 over brand tokens (ADR-0002) | The console grows past a demo tool |

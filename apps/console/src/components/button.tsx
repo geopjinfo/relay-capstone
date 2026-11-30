@@ -4,7 +4,7 @@ export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'destructive' | 
 
 const BASE =
   'inline-flex items-center justify-center gap-1.5 rounded-control py-1 font-medium ' +
-  'transition-colors duration-[80ms] ease-instrument cursor-pointer ' +
+  'transition-colors duration-[80ms] ease-instrument motion-reduce:transition-none cursor-pointer ' +
   'disabled:cursor-not-allowed disabled:border-border disabled:bg-subtle disabled:text-fg-subtle';
 
 /**

@@ -4,7 +4,8 @@
  * style tags at runtime (REQ-083, REQ-240, ADR-0002). Colours come only from tokens.css;
  * test/unit/styles.test.ts checks every pair for contrast in both themes (REQ-084).
  */
-@import 'tailwindcss';
+/* Only src/ is scanned for class names, so a class used in a test never ships. */
+@import 'tailwindcss' source('../');
 @import './tokens.css';
 
 /*
