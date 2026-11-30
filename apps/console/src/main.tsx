@@ -6,6 +6,9 @@ import { createTokenStore } from './api/token-store.js';
 import { App } from './app/app.js';
 import { installGlobalErrorLogging } from './app/global-errors.js';
 import { createQueryClient } from './app/query-client.js';
+// Self-hosted fonts: Vite emits each woff2 as its own file under /console/assets (REQ-240).
+import '@fontsource-variable/ibm-plex-sans/index.css';
+import './styles/fonts.css';
 import './styles/global.css';
 
 const root = document.getElementById('root');

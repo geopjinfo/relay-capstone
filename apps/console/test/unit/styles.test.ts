@@ -2,17 +2,40 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { BUTTON_VARIANTS, type ButtonVariant } from '../../src/components/button.js';
 
 const consoleDir = fileURLToPath(new URL('../..', import.meta.url));
-const css = readFileSync(join(consoleDir, 'src/styles/global.css'), 'utf8');
+const read = (file: string): string =>
+  readFileSync(join(consoleDir, 'src/styles', file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const tokensCss = read('tokens.css');
+const globalCss = read('global.css');
 
-function tokens(): Map<string, string> {
+type Theme = 'light' | 'dark';
+type Tokens = ReadonlyMap<string, string>;
+
+/** The `--name: #hex;` declarations inside the first block that `opener` starts. */
+function block(css: string, opener: RegExp): Tokens {
+  const start = opener.exec(css);
+  expect(start, String(opener)).not.toBeNull();
+  const from = (start?.index ?? 0) + (start?.[0].length ?? 0);
+  const body = css.slice(from, css.indexOf('}', from));
   const map = new Map<string, string>();
-  for (const m of css.matchAll(/(--[a-z-]+):\s*(#[0-9a-f]{6});/g)) {
+  for (const m of body.matchAll(/(--[a-z-]+):\s*(#[0-9a-f]{6});/g)) {
     const [, name, value] = m;
     if (name !== undefined && value !== undefined) map.set(name, value);
   }
   return map;
+}
+
+const LIGHT = block(tokensCss, /^:root \{/m);
+const DARK_SYSTEM = block(tokensCss, /:root:not\(\[data-theme='light'\]\) \{/);
+const DARK_CHOSEN = block(tokensCss, /:root\[data-theme='dark'\] \{/);
+const THEMES: Record<Theme, Tokens> = { light: LIGHT, dark: DARK_SYSTEM };
+
+function token(theme: Theme, name: string): string {
+  const value = THEMES[theme].get(name);
+  if (value === undefined) throw new Error(`${name} is not defined in the ${theme} theme`);
+  return value;
 }
 
 /** WCAG 2.2 relative luminance and contrast ratio. */
@@ -29,98 +52,218 @@ function contrast(a: string, b: string): number {
   return ((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05);
 }
 
-/** Every rule's selector with its declarations, comments stripped. */
-function rules(): { selector: string; body: string }[] {
-  const plain = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  return [...plain.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => ({
+const pairRatio = (theme: Theme, fg: string, bg: string): number =>
+  contrast(token(theme, fg), token(theme, bg));
+
+/** global.css's base layer as flat rules, the Tailwind imports and @theme block left out. */
+function baseRules(): { selector: string; body: string }[] {
+  const at = globalCss.indexOf('@layer base {');
+  expect(at).toBeGreaterThan(-1);
+  const inner = globalCss.slice(at + '@layer base {'.length, globalCss.lastIndexOf('}'));
+  return [...inner.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => ({
     selector: (m[1] ?? '').trim(),
     body: m[2] ?? '',
   }));
 }
 
-describe('console styles', () => {
-  // Colours that inherit onto a background set elsewhere; rules setting both are checked below.
-  const pairs: [string, string][] = [
-    ['--text', '--bg'],
-    ['--text', '--surface'],
-    ['--link', '--bg'],
-    ['--link', '--surface'],
-    ['--danger-text', '--danger-bg'],
-    ['--ok-text', '--ok-bg'],
-    ['--wait-text', '--wait-bg'],
-    ['--button-text', '--button-bg'],
-    ['--button-disabled-text', '--button-disabled-bg'],
-    ['--button-bg', '--bg'],
-  ];
+/*
+ * Brand direction C's role contrast table (brand.md section 4, "Contrast, roles"): the pair,
+ * the WCAG minimum it must meet, and the ratio the brand computed for light and for dark.
+ */
+const ROLE_PAIRS: [fg: string, bg: string, min: number, light: number, dark: number][] = [
+  ['--fg', '--bg', 4.5, 17.92, 18.84],
+  ['--fg', '--surface', 4.5, 17.92, 17.16],
+  ['--fg', '--subtle', 4.5, 16.29, 14.35],
+  ['--fg-muted', '--bg', 4.5, 7.6, 13.25],
+  ['--fg-muted', '--surface', 4.5, 7.6, 12.07],
+  ['--fg-muted', '--subtle', 4.5, 6.9, 10.09],
+  ['--fg-subtle', '--bg', 4.5, 5.04, 7.69],
+  ['--fg-subtle', '--surface', 4.5, 5.04, 7.0],
+  ['--fg-subtle', '--subtle', 4.5, 4.58, 5.86],
+  ['--link', '--bg', 4.5, 5.5, 13.08],
+  ['--link', '--surface', 4.5, 5.5, 11.91],
+  ['--link', '--subtle', 4.5, 5.0, 9.96],
+  ['--on-primary', '--primary', 4.5, 17.92, 18.84],
+  ['--on-primary', '--primary-hover', 4.5, 14.99, 15.77],
+  ['--border-strong', '--bg', 3, 5.04, 3.9],
+  ['--border-strong', '--surface', 3, 5.04, 3.56],
+  ['--focus', '--bg', 3, 5.5, 13.08],
+  ['--secondary', '--surface', 3, 5.5, 8.19],
+  ['--accent', '--surface', 3, 5.5, 8.19],
+  ['--on-solid', '--success-solid', 4.5, 4.76, 9.79],
+  ['--success-text', '--surface', 4.5, 6.71, 12.47],
+  ['--success-text', '--success-subtle', 4.5, 6.15, 12.16],
+  ['--on-solid', '--warning-solid', 4.5, 7.32, 9.05],
+  ['--warning-text', '--surface', 4.5, 10.27, 11.9],
+  ['--warning-text', '--warning-subtle', 4.5, 9.27, 11.85],
+  ['--on-solid', '--danger-solid', 4.5, 5.58, 8.83],
+  ['--danger-text', '--surface', 4.5, 7.87, 11.82],
+  ['--danger-text', '--danger-subtle', 4.5, 7.09, 11.96],
+  ['--on-solid', '--info-solid', 4.5, 4.93, 9.56],
+  ['--info-text', '--surface', 4.5, 6.98, 12.35],
+  ['--info-text', '--info-subtle', 4.5, 6.35, 12.12],
+];
 
-  it.each(pairs)('REQ-084: %s on %s is at least 4.5:1', (fg, bg) => {
-    const t = tokens();
-    const a = t.get(fg);
-    const b = t.get(bg);
-    expect(a, fg).toBeDefined();
-    expect(b, bg).toBeDefined();
-    expect(contrast(a ?? '', b ?? '')).toBeGreaterThanOrEqual(4.5);
-  });
+/* Brand C's run-status chip table: text on chip ratio, light then dark. */
+const CHIPS: [status: string, light: number, dark: number][] = [
+  ['queued', 9.0, 11.95],
+  ['running', 8.91, 12.12],
+  ['waiting-approval', 9.12, 11.87],
+  ['succeeded', 8.82, 12.16],
+  ['failed', 9.75, 11.96],
+  ['cancelled', 9.06, 11.96],
+];
 
-  it('REQ-084: the focus ring and field borders reach 3:1 against the page (WCAG 1.4.11)', () => {
-    const t = tokens();
-    for (const name of ['--focus', '--border']) {
-      expect(contrast(t.get(name) ?? '', t.get('--bg') ?? '')).toBeGreaterThanOrEqual(3);
-    }
-  });
-
-  it('REQ-084: the contrast check itself matches known values', () => {
+describe('console design tokens (brand C, REQ-240)', () => {
+  it('REQ-240: the contrast check itself matches known values', () => {
     expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 5);
     expect(contrast('#767676', '#ffffff')).toBeCloseTo(4.54, 2);
   });
 
+  it('REQ-240: the dark theme is the same whether the system or the page chooses it', () => {
+    expect(DARK_SYSTEM.size).toBeGreaterThan(40);
+    expect([...DARK_CHOSEN]).toEqual([...DARK_SYSTEM]);
+  });
+
+  it('REQ-240: light and dark define the same tokens', () => {
+    expect([...DARK_SYSTEM.keys()].sort()).toEqual([...LIGHT.keys()].sort());
+  });
+
+  describe.each(['light', 'dark'] as const)('%s theme', (theme) => {
+    it.each(ROLE_PAIRS)('REQ-240, REQ-084: %s on %s meets its minimum', (fg, bg, min, l, d) => {
+      const ratio = pairRatio(theme, fg, bg);
+      expect(ratio).toBeGreaterThanOrEqual(min);
+      // The value brand.md computed, so a token can't drift from the approved table.
+      expect(ratio).toBeCloseTo(theme === 'light' ? l : d, 2);
+    });
+
+    it.each(CHIPS)('REQ-240: the %s chip is at least 4.5:1, its dot 3:1', (status, l, d) => {
+      const ratio = pairRatio(theme, `--status-${status}-fg`, `--status-${status}-bg`);
+      expect(ratio).toBeCloseTo(theme === 'light' ? l : d, 2);
+      expect(ratio).toBeGreaterThanOrEqual(4.5);
+      expect(pairRatio(theme, `--status-${status}-dot`, '--surface')).toBeGreaterThanOrEqual(3);
+    });
+  });
+});
+
+describe('console buttons (REQ-240)', () => {
+  /** The token behind one Tailwind colour utility, e.g. `hover:bg-primary-hover`. */
+  function colour(classes: string, prefix: string): string | undefined {
+    const escaped = prefix.replace(/[.*+?^${}()|[\]\\:]/g, '\\$&');
+    const m = new RegExp(`(?:^|\\s)${escaped}-([a-z-]+)(?=\\s|$)`).exec(classes);
+    const name = m?.[1];
+    return name === undefined || name === 'transparent' ? undefined : `--${name}`;
+  }
+
+  const VARIANTS: ButtonVariant[] = ['primary', 'secondary', 'ghost', 'destructive', 'link'];
+
+  it('REQ-240: there are exactly five variants', () => {
+    expect(Object.keys(BUTTON_VARIANTS).sort()).toEqual([...VARIANTS].sort());
+  });
+
+  describe.each(['light', 'dark'] as const)('%s theme', (theme) => {
+    it.each(VARIANTS)(
+      'REQ-240, REQ-084: %s text is at least 4.5:1 at rest and on hover',
+      (variant) => {
+        const classes = BUTTON_VARIANTS[variant];
+        const fg = colour(classes, 'text');
+        expect(fg, variant).toBeDefined();
+        // A transparent button sits on the page or a panel, so it must read on both.
+        const rest = colour(classes, 'bg');
+        const grounds = rest === undefined ? ['--bg', '--surface', '--subtle'] : [rest];
+        const hover = colour(classes, 'hover:bg');
+        if (hover !== undefined) grounds.push(hover);
+        for (const bg of grounds) {
+          expect(pairRatio(theme, fg ?? '', bg), `${variant} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+        }
+      },
+    );
+
+    it('REQ-240: the secondary outline reaches 3:1 against the page (WCAG 1.4.11)', () => {
+      const border = colour(BUTTON_VARIANTS.secondary, 'border');
+      expect(border).toBe('--border-strong');
+      expect(pairRatio(theme, '--border-strong', '--bg')).toBeGreaterThanOrEqual(3);
+    });
+  });
+});
+
+describe('console base styles (REQ-084, REQ-240)', () => {
+  it('REQ-240: every var() and colour utility names a defined token', () => {
+    const used = [...globalCss.matchAll(/var\((--[a-z-]+)\)/g)]
+      .map((m) => m[1] ?? '')
+      .filter((name) => !name.startsWith('--font-'));
+    const themed = [...globalCss.matchAll(/--color-[a-z-]+:\s*var\((--[a-z-]+)\)/g)].map(
+      (m) => m[1] ?? '',
+    );
+    for (const name of [...used, ...themed]) expect(LIGHT.has(name), name).toBe(true);
+    // Each colour utility a button uses is one of the @theme names above.
+    const utilities = new Set(themed.map((t) => t.slice(2)));
+    for (const classes of Object.values(BUTTON_VARIANTS)) {
+      for (const m of classes.matchAll(/(?:^|\s)(?:[a-z]+:)*(?:text|bg|border)-([a-z-]+)/g)) {
+        const name = m[1] ?? '';
+        if (name === 'transparent' || /^(x|y|t|b|l|r)$/.test(name)) continue;
+        expect(utilities.has(name), name).toBe(true);
+      }
+    }
+  });
+
+  it("REQ-240: Tailwind's stock palette is off, so only brand colours exist", () => {
+    expect(globalCss).toMatch(/@theme inline \{\s*--color-\*:\s*initial;/);
+  });
+
   it('REQ-084: buttons, fields and links are at least 24 by 24 px', () => {
-    const floor = rules().find((r) => /min-height:\s*24px/.test(r.body));
+    const rules = baseRules();
+    const floor = rules.find((r) => /min-height:\s*24px/.test(r.body));
     expect(floor?.body).toMatch(/min-width:\s*24px/);
     const selectors = (floor?.selector ?? '').split(',').map((s) => s.trim());
     expect(selectors).toEqual(expect.arrayContaining(['button', 'input', 'a']));
     // Min sizes do nothing on an inline box, so every link rule must take it out of inline.
-    const linkDisplays = rules()
+    const linkDisplays = rules
       .filter((r) => r.selector.split(',').some((s) => /(^|\s)a$/.test(s.trim())))
       .flatMap((r) => [...r.body.matchAll(/display:\s*([a-z-]+)/g)].map((m) => m[1]));
     expect(linkDisplays.length).toBeGreaterThan(0);
     for (const display of linkDisplays) expect(display).toMatch(/^inline-(block|flex)$/);
-    const plain = rules().find((r) => r.selector === 'a');
-    expect(plain?.body).toMatch(/display:\s*inline-block/);
+    expect(rules.find((r) => r.selector === 'a')?.body).toMatch(/display:\s*inline-block/);
   });
 
   it('REQ-084: every focusable control shows a visible focus ring', () => {
-    const focus = rules().find((r) => r.selector === ':focus-visible');
+    const focus = baseRules().find((r) => r.selector === ':focus-visible');
     expect(focus?.body).toMatch(/outline:\s*3px solid var\(--focus\)/);
-    // Nothing may switch the ring off, in shorthand or longhand.
-    expect(css).not.toMatch(/outline(-style)?:\s*none/);
-    expect(css).not.toMatch(/outline(-width)?:\s*0(px|rem|em)?\s*[;}]/);
-    expect(css).not.toMatch(/outline:\s*0(px|rem|em)?\s*[;}]/);
+    // Nothing may switch the ring off, in shorthand or longhand, here or on a button.
+    for (const source of [globalCss, ...Object.values(BUTTON_VARIANTS)]) {
+      expect(source).not.toMatch(/outline(-style)?:\s*none/);
+      expect(source).not.toMatch(/outline(-width)?:\s*0(px|rem|em)?\s*[;}]/);
+      expect(source).not.toMatch(/\boutline-(none|hidden|0)\b/);
+    }
   });
 
   it('REQ-084: the selected step button is styled apart from the rest', () => {
-    const pressed = rules().find((r) => r.selector === "button[aria-pressed='true']");
+    const pressed = baseRules().find((r) => r.selector === "button[aria-pressed='true']");
     expect(pressed?.body).toMatch(/border:\s*2px solid/);
     expect(pressed?.body).toMatch(/background:\s*var\(--bg\)/);
   });
 
-  it('REQ-084: every rule that sets both a text and a background colour is at least 4.5:1', () => {
-    const t = tokens();
-    const both = rules()
-      .map((r) => ({
-        selector: r.selector,
-        fg: /(?:^|[;\s])color:\s*var\((--[a-z-]+)\)/.exec(r.body)?.[1],
-        bg: /background:\s*var\((--[a-z-]+)\)/.exec(r.body)?.[1],
-      }))
-      .filter((r) => r.fg !== undefined && r.bg !== undefined);
-    expect(both.length).toBeGreaterThan(5);
-    for (const r of both) {
-      const ratio = contrast(t.get(r.fg ?? '') ?? '', t.get(r.bg ?? '') ?? '');
-      expect(ratio, r.selector).toBeGreaterThanOrEqual(4.5);
-    }
-  });
+  it.each(['light', 'dark'] as const)(
+    'REQ-084: in %s, every rule that sets a text and a background colour is at least 4.5:1',
+    (theme) => {
+      const both = baseRules()
+        .map((r) => ({
+          selector: r.selector,
+          fg: /(?:^|[;\s])color:\s*var\((--[a-z-]+)\)/.exec(r.body)?.[1],
+          bg: /background:\s*var\((--[a-z-]+)\)/.exec(r.body)?.[1],
+        }))
+        .filter((r) => r.fg !== undefined && r.bg !== undefined);
+      expect(both.length).toBeGreaterThan(8);
+      for (const r of both) {
+        expect(pairRatio(theme, r.fg ?? '', r.bg ?? ''), r.selector).toBeGreaterThanOrEqual(4.5);
+      }
+    },
+  );
 
   it('REQ-084: nothing is sticky or fixed, so no header or banner can hide the focused control', () => {
-    expect(css).not.toMatch(/position:\s*(sticky|fixed)/);
+    expect(globalCss).not.toMatch(/position:\s*(sticky|fixed)/);
+    for (const classes of Object.values(BUTTON_VARIANTS)) {
+      expect(classes).not.toMatch(/\b(sticky|fixed)\b/);
+    }
   });
 });

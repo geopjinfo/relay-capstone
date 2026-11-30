@@ -369,6 +369,8 @@ Semantic tables with header cells for traces and lists, real `<button>`s, labell
 
 Checks: an automated axe pass in the component tests (`vitest-axe` or `axe-core`, needs George's OK, section 15), plus the manual keyboard pass in [docs/DEMO.md](../DEMO.md). Without the package, the manual pass and a contrast check by hand are the whole check.
 
+**Design tokens (REQ-240, [ADR-0002](../adr/0002-console-styling-tailwind.md)).** Brand direction C "Instrument": ink primary, one ultraviolet accent, graphite neutrals, 2 px radius, hairline borders. `apps/console/src/styles/tokens.css` holds the role tokens (`--bg`, `--surface`, `--fg`, `--primary`, `--link`, `--focus`, the success, warning, danger and info triples, and the six run-status chip colours) for light and dark. Dark follows the system unless `data-theme` on `<html>` says otherwise, ready for the per-user setting (REQ-252). `styles.test.ts` asserts every pair in the brand's contrast and chip tables in both themes, at the brand's computed ratio, and every button variant's text on its ground and hover. IBM Plex Sans Variable and IBM Plex Mono 400 and 500 are self-hosted woff2 files.
+
 ### 5.7 Observability
 
 Kept minimal. The error boundary and a `window` `unhandledrejection` handler log to the browser console. There's no third-party error reporting. Every request carries an `x-request-id` header the console generates (`crypto.randomUUID()`), which the api logs as `request_id`, so a console error can be matched to api logs. A `POST /client-errors` endpoint is not planned.
@@ -411,7 +413,7 @@ Paths on the api, for reference:
 | `/console/` | `Content-Security-Policy: default-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'` |
 | `/docs` | Its own looser policy, because Swagger UI may need inline styles. The value is set when the UI is wired and checked in a browser |
 
-Vite's production build emits no inline script, which is what makes `default-src 'self'` workable, and CSS Modules output plain files. Check the policy against the built `index.html` before turning it on: a violation shows in the browser console as a blocked resource.
+Vite's production build emits no inline script, which is what makes `default-src 'self'` workable, and Tailwind compiles to one plain stylesheet at build time, with the Plex fonts as separate woff2 files (REQ-240, ADR-0002). Check the policy against the built `index.html` before turning it on: a violation shows in the browser console as a blocked resource.
 
 **Browser check (REQ-203b, [D-281](../../DECISIONS.md)).** `pnpm test:browser`, run by `pnpm ci:local` and ci.yml (which installs Chromium first), starts the api in-process serving the built console under its real CSP, parks a `wf_expense_approval` run at its gate, and visits the token page and every route in Chromium (Playwright). Any `securitypolicyviolation` event or CSP console error fails it; a planted inline script proves the listener reports. It isn't part of `pnpm test`, so the plain suite needs no browser.
 
@@ -2061,6 +2063,9 @@ Versions were approved by George on 2026-11-26 (D-040) and are pinned exactly on
 | vite | 8.3.8 | Dev server, proxy, build | approved |
 | @vitejs/plugin-react | 6.3.0 | JSX, fast refresh | approved |
 | @tanstack/react-query | 5.108.4 | Server state, polling, mutations | approved |
+| tailwindcss, @tailwindcss/vite | 4.3.5 (dev) | Build-time utility CSS over the brand tokens (REQ-240, ADR-0002) | approved (plan D5) |
+| @fontsource-variable/ibm-plex-sans | 5.3.0 | Self-hosted UI font, woff2 | approved (plan D5) |
+| @fontsource/ibm-plex-mono | 5.3.0 | Self-hosted mono font 400 and 500, woff2 | approved (plan D5) |
 | Router | none (hash router, 5.3) | Routing | candidate gap below |
 | @testing-library/react | 16.3.3 (dev) | Component tests | approved |
 | @testing-library/dom | 10.4.2 (dev) | Required peer of Testing Library | approved |
