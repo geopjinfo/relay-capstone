@@ -51,7 +51,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   webhook_secret_invalid: 'X-Relay-Secret does not match the workflow secret',
   not_found: 'Unknown workflow, run, approval or route',
   invalid_request: 'Body, params or query fail the schema (unknown keys included)',
-  payload_too_large: 'Body over 1 MiB',
+  payload_too_large:
+    "Body over the route's limit: 1 MiB on the pack routes, less on some production routes",
   unsupported_media_type: 'A body that is not application/json',
   invalid_trigger_type: 'Publish: trigger type not in the catalog',
   missing_trigger_config: 'Publish: webhook secret or schedule cron missing',

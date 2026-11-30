@@ -422,3 +422,4 @@ None of these block planning. They block a REQ from reaching done, and a row mov
 | Optional console trigger button | SAD 5.2 | Left out on purpose |
 | Verification report contents and README sections | PS Deliverables | Tracked in section 4, not as REQs |
 | Demo deploy (Fly.io or Render) | SAD 13 | Optional, first to cut |
+| REQ-269 | Body limits, TLS at a proxy, security headers, /docs behind auth | v2 Must | Platform | v2 G2, D-301 | SAD 11 Security baseline, RUNBOOK TLS and the reverse proxy, threat model | packages/contract flags; apps/api app, docs, config, routes/body-limits, routes/auth-routes, routes/api-key-routes, controllers/error-map | unit | apps/api/test/unit/security-baseline.test.ts, apps/api/test/unit/config.test.ts | gate:graded | done |

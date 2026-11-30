@@ -19,7 +19,7 @@ describe('api config', () => {
   it('REQ-070: fills the SAD section 13 defaults and the api pool guards', () => {
     const c = loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'change-me' });
     expect(c.nodeEnv).toBe('development');
-    expect(c.http).toEqual({ host: '127.0.0.1', port: 8_080, drainMs: 8_000 });
+    expect(c.http).toEqual({ host: '127.0.0.1', port: 8_080, drainMs: 8_000, trustedProxies: [] });
     expect(c.database).toEqual({
       connectionString: BASE.DATABASE_URL,
       max: 10,
@@ -159,6 +159,32 @@ describe('api config', () => {
       errorFor({ ...OIDC, RELAY_OIDC_ISSUER: 'ftp://x', RELAY_OIDC_CLIENT_SECRET: 'sekret-value' })
         .message,
     ).not.toContain('sekret-value');
+  });
+
+  it('REQ-269: trusted proxies are IPs or CIDR ranges, and graded refuses them', () => {
+    expect(
+      loadApiConfig({
+        ...BASE,
+        RELAY_DEMO_TOKEN: 'dev',
+        RELAY_PROFILE: 'production',
+        RELAY_TRUSTED_PROXIES: ' 10.0.0.0/8,127.0.0.1 , fd00::/8',
+      }).http.trustedProxies,
+    ).toEqual(['10.0.0.0/8', '127.0.0.1', 'fd00::/8']);
+    for (const bad of ['proxy.local', '10.0.0.0/33', '10.0.0.1/8/1', '::1/129', '10.0.0.0/x']) {
+      expect(
+        errorFor({
+          ...BASE,
+          RELAY_DEMO_TOKEN: 'dev',
+          RELAY_PROFILE: 'production',
+          RELAY_TRUSTED_PROXIES: bad,
+        }).variables,
+        bad,
+      ).toEqual(['RELAY_TRUSTED_PROXIES']);
+    }
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_TRUSTED_PROXIES: '127.0.0.1' }).variables,
+    ).toEqual(['RELAY_TRUSTED_PROXIES']);
+    expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).http.trustedProxies).toEqual([]);
   });
 
   it('REQ-070: every schema key has a line in .env.example', () => {

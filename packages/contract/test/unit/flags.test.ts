@@ -78,6 +78,8 @@ describe('profile and flag registry', () => {
       ['RELAY_DEMO_TOKEN_DISABLED', false, 'default'],
       ['RELAY_LOCAL_LOGIN', false, 'default'],
       ['RELAY_OIDC_LOGIN', false, 'default'],
+      ['RELAY_SECURITY_HEADERS', false, 'default'],
+      ['RELAY_DOCS_AUTH', false, 'default'],
     ]);
     expect(issuesOf({ OTEL_ENABLED: 'yes' })).toEqual([
       { path: 'OTEL_ENABLED', message: 'must be true or false' },

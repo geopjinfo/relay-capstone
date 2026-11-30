@@ -24,7 +24,7 @@ Scope is the core compose stack under `RELAY_PROFILE=graded` (api, worker, Postg
 |---|---|---|
 | Operator (builder, operator and approver are one persona in v1) | `RELAY_DEMO_TOKEN` | Everything on the platform routes. One token covers all three roles, which the contract allows (SAD 11) |
 | Webhook caller | One workflow's `trigger.secret` | Starting that one workflow with a body of its choosing. Nothing else |
-| Anonymous network client | Nothing | `/health`, `/ready`, the console's static files and `/docs`, none of which carry data |
+| Anonymous network client | Nothing | `/health`, `/ready` and the console's static files, none of which carry data; `/docs` too under graded, but not under production (REQ-269) |
 | Upstream services (mock world, real APIs later) | Nothing of ours | Nothing: every response is untrusted data |
 | The model (mock LLM, a real provider, or Prism-lite in front of one) | Nothing of ours | Nothing: every reply is untrusted data that may carry an injected instruction |
 | Someone with shell on the host | Everything | Out of scope. Compose ports bind to loopback, so this is the line |
@@ -86,6 +86,8 @@ Each row is one threat. **Built** cites the control and its test or decision; **
 | I | Responses leak secrets | Response mappers redact `trigger.secret` and every credential header (REQ-045); `/metrics` is off the public port (D-121) | Built |
 | I | Any token holder reads any object (BOLA) | Single tenant and one role, stated | Accepted. Workspaces are built: the schema keeps a run's rows in its workspace and the api's repositories are scoped to one (REQ-210, D-282); with the roles, row-level security holds the api's role to the workspace its transaction sets, so a repository that forgets its filter still can't cross (REQ-219, D-287). API keys are built (REQ-212); roles planned (REQ-213, G1) |
 | D | Expensive list or trace reads | List `limit` at most 200 (SAD 13.1.9), statement timeout on the pool | Built |
+| I | Sniff or downgrade traffic, frame the console, or read the API map | TLS ends at a reverse proxy; under production the api sends HSTS, `X-Frame-Options: DENY`, COOP, CORP and a deny-all CSP on JSON answers, and `/docs` needs a credential; only listed proxies' forwarded headers are believed (REQ-269, D-301) | Built, production profile only. Under graded `/docs` stays public as in v1 |
+| D | Send big bodies to small routes | 1 MiB on pack routes; 8 KiB on login and key creation, 1 KiB on logout and revoke, refused before parsing (REQ-269) | Built |
 | E | An operator triggers a refund without a human decision | Not possible: the gate is a database row, and the token holder is the human. Self-approval is the same token by design in v1 | Accepted. Optional no-self-approval planned (REQ-214) |
 
 ### B4 Database

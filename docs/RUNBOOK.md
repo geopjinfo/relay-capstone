@@ -272,6 +272,22 @@ The browser lands on the console (`/console/`) signed in, or on its sign-in page
 | `sso_failed` | `failed` | No or a stale flow cookie (more than ten minutes at the provider, or cookies blocked), a state, nonce or signature check failed, the code was used twice, the person cancelled at the provider, or they started a second sign-in in another tab, which replaces the first tab's flow. `detail` names the check |
 | `no_account` | `no_account` | The account proved itself but no enabled user matches: no user with that email, the email isn't verified, the user is disabled, the user has local login (link by hand, above), or the user is already linked to another account at this provider |
 
+## TLS and the reverse proxy
+
+The api speaks plain HTTP. In production, put a reverse proxy in front of it to end TLS, and keep the api's port off the public network (REQ-269). Under `RELAY_PROFILE=production` the api sends `Strict-Transport-Security`, so once a browser has seen the site over HTTPS it refuses plain HTTP for a year. Only turn the profile on behind a working certificate.
+
+A minimal Caddyfile, which gets and renews the certificate itself:
+
+```
+relay.example.com {
+  reverse_proxy 127.0.0.1:8080
+}
+```
+
+Then tell the api which address the proxy connects from, so it believes the proxy's `X-Forwarded-For` and `X-Forwarded-Proto` and nobody else's: `RELAY_TRUSTED_PROXIES=127.0.0.1` here, or the proxy's container network range, for example `RELAY_TRUSTED_PROXIES=172.16.0.0/12`. Without it, every log line and security event shows the proxy's address as the client. Never list a range that untrusted clients can connect from, or they can forge their address.
+
+Check it: `curl -sI https://relay.example.com/health` shows `strict-transport-security`, `x-frame-options: DENY` and `content-security-policy: default-src 'none'; frame-ancestors 'none'`. `/docs` answers 401 without a credential. Open it signed in to the console in the same browser, or fetch `/docs/json` with the demo token. Set `RELAY_DOCS_AUTH=false` to make it public again.
+
 ## Backup and restore
 
 The dump is the only backup (SAD section 7, Data governance). `pnpm db:backup [dir]` and `pnpm db:restore <file> --yes` run the steps below (REQ-205). The backup goes to `backups/` by default, which is gitignored, with the directory at mode 0700 and each dump at 0600; the script checks the dump with `pg_restore --list` before it keeps it. The restore refuses to run without `--yes`, because step 2 drops the current database. Keep copies outside the repo checkout and outside the volume.
