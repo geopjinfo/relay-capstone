@@ -187,9 +187,15 @@ export function createLoginService(deps: {
       const policy = deps.throttlePolicy;
       // Counted before anything is read or verified, so a locked account costs one upsert and
       // an unknown email is counted exactly like a real one (REQ-216).
-      const { admission } = await deps.uow.transaction(async ({ throttle }) => {
+      const { admission } = await deps.uow.transaction(async ({ throttle }) => ({
+        ok: true,
+        admission: await throttle.admit(account, policy),
+      }));
+      // Its own transaction, after the admit commits: holding the sweep's row locks while
+      // upserting could deadlock two logins whose sweeps each took the other's stale row.
+      await deps.uow.transaction(async ({ throttle }) => {
         await throttle.sweep(Math.max(policy.windowSeconds, policy.lockSeconds), SWEEP_BATCH);
-        return { ok: true, admission: await throttle.admit(account, policy) };
+        return { ok: true };
       });
       if (!admission.allowed) {
         return {

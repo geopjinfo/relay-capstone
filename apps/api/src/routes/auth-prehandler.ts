@@ -5,7 +5,12 @@ import { ERROR_STATUS } from '../controllers/error-map.js';
 import { looksLikeApiKey, parseApiKey, type ApiKeyVerifier } from '../lib/api-key.js';
 import type { SecurityEventSink } from '../observability/security-events.js';
 import { secretEquals } from '../lib/secret-compare.js';
-import { hashSessionToken, sessionTokenFrom, type SessionVerifier } from '../lib/session-token.js';
+import {
+  hashSessionToken,
+  sessionCookieSent,
+  sessionTokenFrom,
+  type SessionVerifier,
+} from '../lib/session-token.js';
 import { ANY_KEY, NO_KEY, scopeFor } from './route-scopes.js';
 
 const BEARER = /^Bearer[ ]+(\S+)[ ]*$/i;
@@ -120,7 +125,8 @@ export function createPlatformAuth(
     // Stamped before the scope check: the key was presented, even if this route refuses it.
     keys.touch(key.id);
     const denied = (reason: string): void => {
-      events?.record(req, 'api_key_forbidden', { reason, api_key_id: key.id });
+      // req.log already carries api_key_id.
+      events?.record(req, 'api_key_forbidden', { reason });
     };
     if (key.workspaceId !== keys.servedWorkspaceId) {
       denied('other_workspace');
@@ -148,7 +154,12 @@ async function sessionAuth(
   reply: FastifyReply,
 ): Promise<void> {
   const token = sessionTokenFrom(req.headers.cookie);
-  if (token === null) return unauthorized(reply);
+  if (token === null) {
+    if (sessionCookieSent(req.headers.cookie)) {
+      events?.record(req, 'session_rejected', { reason: 'malformed_cookie' });
+    }
+    return unauthorized(reply);
+  }
   const found = await sessions.find(hashSessionToken(token));
   if (found === null) {
     // Mostly a session that ended on time; a burst of them is a guessed or stolen cookie.
@@ -158,7 +169,8 @@ async function sessionAuth(
   req.log = req.log.child({ user_id: found.userId, session_id: found.sessionId });
   reply.log = reply.log.child({ user_id: found.userId, session_id: found.sessionId });
   if (!csrfHeaderOk(req)) {
-    events?.record(req, 'csrf_rejected', { reason: 'platform_route', user_id: found.userId });
+    // req.log already carries user_id.
+    events?.record(req, 'csrf_rejected', { reason: 'platform_route' });
     return forbidden(reply, `A signed-in change needs the ${CSRF_HEADER}: 1 header`);
   }
   // Caches treat Authorization as private by rule but not cookies, so say it outright.

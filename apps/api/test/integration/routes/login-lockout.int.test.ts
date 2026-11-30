@@ -191,17 +191,56 @@ describe('login lockout and rate limit (production, RELAY_LOCAL_LOGIN on)', () =
     await t.login({ email: u.email, password: PASSWORD, code: totpAt(u.secret, s - 3) });
     await t.login({ email: u.email, password: PASSWORD, code: totpAt(u.secret, s) });
     await t.login({ email: u.email, password: PASSWORD, code: totpAt(u.secret, s) });
+    await t.h.db
+      .updateTable('users')
+      .set({ disabled_at: new Date() })
+      .where('id', '=', u.id)
+      .execute();
+    await t.login({ email: u.email, password: PASSWORD, code: totpAt(u.secret, s + 1) });
+    // The success at step s forgave the first failure, so three more make five and lock; the
+    // next attempt is throttled.
+    for (let i = 0; i < 4; i += 1) {
+      await t.login({ email: u.email, password: 'wrong', code: '000000' });
+    }
     const reasons = t
       .events()
       .filter((e) => e.account_ref === accountRef(u.email))
-      .map((e) => e.reason);
-    expect(reasons).toEqual(['wrong_code', 'reused_code']);
-    const metrics = await t.h.metrics.registry.getSingleMetricAsString(
+      .map((e) => [e.security_event, e.reason]);
+    expect(reasons).toEqual([
+      ['login_failed', 'wrong_code'],
+      ['login_failed', 'reused_code'],
+      ['login_failed', 'user_disabled'],
+      ['login_failed', 'wrong_password'],
+      ['login_failed', 'wrong_password'],
+      ['login_failed', 'wrong_password'],
+      ['login_locked', 'max_failures'],
+      ['login_throttled', 'locked'],
+    ]);
+    const counter = await t.h.metrics.registry.getSingleMetricAsString(
       'relay_security_events_total',
     );
-    expect(metrics).toMatch(/relay_security_events_total\{event="login_failed"\} \d+/);
-    expect(metrics).toMatch(/relay_security_events_total\{event="login_locked"\} \d+/);
-    expect(metrics).toMatch(/relay_security_events_total\{event="login_throttled"\} \d+/);
+    for (const event of ['login_failed', 'login_locked', 'login_throttled']) {
+      expect(counter).toMatch(new RegExp(`relay_security_events_total\\{event="${event}"\\} \\d+`));
+    }
+  });
+
+  it('REQ-216: more attempts than the window allows get 429 even with no failures', async () => {
+    const email = 'busy@example.com';
+    expect((await t.login({ email, password: 'x', code: '000000' })).statusCode).toBe(401);
+    // Ten attempts so far, failures forgiven: as if nine had succeeded.
+    await t.h.db
+      .updateTable('login_throttle')
+      .set({ attempts: 10, failures: 0 })
+      .where('account_sha256', '=', createHash('sha256').update(email).digest())
+      .execute();
+    const res = await t.login({ email, password: 'x', code: '000000' });
+    expect(res.statusCode).toBe(429);
+    expect(Number(res.headers['retry-after'])).toBeGreaterThan(0);
+    const last = t
+      .events()
+      .filter((e) => e.account_ref === accountRef(email))
+      .at(-1);
+    expect(last).toMatchObject({ security_event: 'login_throttled', reason: 'too_many_attempts' });
   });
 
   it('REQ-216: bearer, key, session and CSRF failures are security events; the bodies stay v1', async () => {
@@ -219,16 +258,32 @@ describe('login lockout and rate limit (production, RELAY_LOCAL_LOGIN on)', () =
     const before = t.events().length;
     const get = (headers: Record<string, string>, url = '/runs') =>
       t.h.app.inject({ method: 'GET', url, headers });
-    expect((await get({ authorization: 'Basic abc' })).statusCode).toBe(401);
-    expect((await get({ authorization: 'Bearer not-a-token' })).statusCode).toBe(401);
+    const V1_401 = { error: { code: 'unauthorized', message: 'Missing or invalid bearer token' } };
+    const refused401 = async (headers: Record<string, string>): Promise<void> => {
+      const res = await get(headers);
+      expect(res.statusCode).toBe(401);
+      expect(JSON.parse(res.body)).toEqual(V1_401);
+      expect(res.headers['www-authenticate']).toBe('Bearer');
+    };
+    await refused401({ authorization: 'Basic abc' });
+    await refused401({ authorization: 'Bearer not-a-token' });
     // Right shape, wrong checksum.
     const broken = `${minted.key.slice(0, -1)}${minted.key.endsWith('A') ? 'B' : 'A'}`;
-    expect((await get({ authorization: `Bearer ${broken}` })).statusCode).toBe(401);
-    expect((await get({ authorization: `Bearer ${minted.key}` }, '/workflows')).statusCode).toBe(
-      403,
-    );
-    expect((await get({ cookie: '__Host-relay_session=' + 'x'.repeat(43) })).statusCode).toBe(401);
-    expect((await get({})).statusCode).toBe(401);
+    await refused401({ authorization: `Bearer ${broken}` });
+    // A well-formed key that was never stored.
+    await refused401({ authorization: `Bearer ${mintApiKey('test').key}` });
+    const scope = await get({ authorization: `Bearer ${minted.key}` }, '/workflows');
+    expect(scope.statusCode).toBe(403);
+    expect(JSON.parse(scope.body)).toEqual({
+      error: { code: 'forbidden', message: 'This API key lacks the workflows:read scope' },
+    });
+    const keysRoute = await get({ authorization: `Bearer ${minted.key}` }, '/api-keys');
+    expect(JSON.parse(keysRoute.body)).toEqual({
+      error: { code: 'forbidden', message: 'API keys can not call this route' },
+    });
+    await refused401({ cookie: '__Host-relay_session=' + 'x'.repeat(43) });
+    await refused401({ cookie: '__Host-relay_session=abc' });
+    await refused401({});
     const u = await t.user();
     const signed = await t.login({
       email: u.email,
@@ -261,8 +316,11 @@ describe('login lockout and rate limit (production, RELAY_LOCAL_LOGIN on)', () =
       ['bearer_rejected', 'malformed_header'],
       ['bearer_rejected', 'unknown_bearer'],
       ['api_key_rejected', 'malformed_key'],
+      ['api_key_rejected', 'unknown_revoked_or_expired'],
       ['api_key_forbidden', 'missing_scope'],
+      ['api_key_forbidden', 'route_refuses_keys'],
       ['session_rejected', 'no_active_session'],
+      ['session_rejected', 'malformed_cookie'],
       ['csrf_rejected', 'platform_route'],
       ['csrf_rejected', 'auth_route'],
     ]);
@@ -289,9 +347,8 @@ describe('security events under graded', () => {
     );
     expect((await t.h.app.inject({ method: 'POST', url: '/auth/login' })).statusCode).toBe(404);
     expect(t.events()).toEqual([]);
-    const metrics = await t.h.metrics.registry.getSingleMetricAsString(
-      'relay_security_events_total',
-    );
-    expect(metrics).not.toMatch(/relay_security_events_total\{/);
+    // Not even registered, so a graded scrape carries no HELP or TYPE line for it.
+    expect(t.h.metrics.registry.getSingleMetric('relay_security_events_total')).toBeUndefined();
+    expect(await t.h.metrics.registry.metrics()).not.toContain('relay_security_events_total');
   });
 });

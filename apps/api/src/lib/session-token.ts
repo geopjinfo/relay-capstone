@@ -45,6 +45,11 @@ export function sessionTokenFrom(cookieHeader: string | undefined): string | nul
   return found !== null && TOKEN_SHAPE.test(found) ? found : null;
 }
 
+/** True when a session cookie was sent at all, well-formed or not (REQ-216's events). */
+export function sessionCookieSent(cookieHeader: string | undefined): boolean {
+  return cookieFrom(cookieHeader, SESSION_COOKIE) !== null;
+}
+
 /** The Set-Cookie value that stores a session for `maxAgeSeconds`. */
 export function sessionCookie(token: string, maxAgeSeconds: number): string {
   return `${SESSION_COOKIE}=${token}; Path=/; Max-Age=${String(Math.max(0, Math.floor(maxAgeSeconds)))}; Secure; HttpOnly; SameSite=Lax`;

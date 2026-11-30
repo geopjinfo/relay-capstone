@@ -69,7 +69,7 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     organizations: ['SELECT'],
     projects: ['SELECT'],
     runs: ['INSERT', 'SELECT', 'UPDATE'],
-    // Logout and revoke delete the row (REQ-211); the api's only delete.
+    // Logout and revoke delete the row (REQ-211); with login_throttle, the api's only deletes.
     sessions: ['DELETE', 'INSERT', 'SELECT'],
     steps: ['SELECT', 'UPDATE'],
     // UPDATE only on totp_last_step and updated_at, a column grant (checked below).

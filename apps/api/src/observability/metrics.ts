@@ -74,13 +74,9 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
     registers,
   });
   for (const via of ['cancel', 'reject']) cancelled.inc({ via }, 0);
-  // No zero samples: under graded nothing records these, and the series shouldn't appear.
-  const security = new Counter({
-    name: 'relay_security_events_total',
-    help: 'Auth failures by event (REQ-216)',
-    labelNames: ['event'],
-    registers,
-  });
+  // Registered at the first event, which only production records, so a graded scrape doesn't
+  // even carry its HELP and TYPE lines.
+  let security: Counter | undefined;
 
   return {
     registry,
@@ -93,6 +89,12 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
       cancelled.inc({ via });
     },
     securityEvent(event) {
+      security ??= new Counter({
+        name: 'relay_security_events_total',
+        help: 'Auth failures by event (REQ-216)',
+        labelNames: ['event'],
+        registers,
+      });
       security.inc({ event });
     },
   };

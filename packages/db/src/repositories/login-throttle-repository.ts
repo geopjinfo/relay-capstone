@@ -100,8 +100,8 @@ export function createLoginThrottleRepository(db: Kysely<Database>): LoginThrott
     },
 
     async sweep(olderThan, limit) {
-      // SKIP LOCKED, so two sweeps (or a sweep and a login) never wait on, or deadlock with,
-      // each other.
+      // SKIP LOCKED, so a sweep never waits on a login's row or another sweep. Run it in its own
+      // transaction: its locks held across another write could still deadlock.
       const res = await sql`
         DELETE FROM login_throttle WHERE account_sha256 IN (
           SELECT account_sha256 FROM login_throttle
