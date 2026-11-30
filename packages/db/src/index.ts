@@ -93,11 +93,29 @@ export {
   type SealOutcome,
 } from './repositories/audit-repository.js';
 export {
+  createAuditReadRepository,
+  toAuditPageKey,
+  type AuditBreak,
+  type AuditEventRecord,
+  type AuditFilter,
+  type AuditPage,
+  type AuditPageKey,
+  type AuditReadRepository,
+  type AuditVerifyReport,
+} from './repositories/audit-read-repository.js';
+export {
   createWorkerPresenceRepository,
   type LackingWorker,
   type WorkerAnnouncement,
   type WorkerPresenceRepository,
 } from './repositories/worker-presence-repository.js';
+export {
+  FEED_START,
+  createRunEventRepository,
+  type RunEvent,
+  type RunEventPosition,
+  type RunEventRepository,
+} from './repositories/run-event-repository.js';
 export {
   createTriggerKeyRepository,
   type TriggerKeyClaim,
@@ -118,6 +136,14 @@ export {
   type LoginThrottlePolicy,
   type LoginThrottleRepository,
 } from './repositories/login-throttle-repository.js';
+export {
+  bucketKey,
+  createRateLimitRepository,
+  RATE_SCOPES,
+  type RateHit,
+  type RateLimitRepository,
+  type RateScope,
+} from './repositories/rate-limit-repository.js';
 export {
   type CreateUserOutcome,
   createUserRepository,

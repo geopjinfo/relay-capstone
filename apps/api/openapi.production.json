@@ -3,7 +3,7 @@
   "info": {
     "title": "Relay API",
     "version": "0.0.0",
-    "description": "Durable workflow engine. Platform routes take `Authorization: Bearer <RELAY_DEMO_TOKEN>`; webhooks take the workflow secret in `X-Relay-Secret`. Every error is `{\"error\": {\"code\", \"message\", \"details?\"}}`.\n\n## Error catalogue\n\n| `error.code` | Status | Meaning |\n|---|---|---|\n| `unauthorized` | 401 | Missing or wrong Bearer token |\n| `forbidden` | 403 | An API key without the route's scope, on a route keys can't call, or from another workspace (production profile) |\n| `webhook_secret_missing` | 401 | No X-Relay-Secret header on a webhook |\n| `webhook_secret_invalid` | 403 | X-Relay-Secret does not match the workflow secret |\n| `not_found` | 404 | Unknown workflow, run, approval or route |\n| `invalid_request` | 400 | Body, params or query fail the schema (unknown keys included) |\n| `payload_too_large` | 413 | Body over the route's limit: 1 MiB on the pack routes, less on some production routes |\n| `unsupported_media_type` | 415 | A body that is not application/json |\n| `invalid_trigger_type` | 422 | Publish: trigger type not in the catalog |\n| `missing_trigger_config` | 422 | Publish: webhook secret or schedule cron missing |\n| `unknown_trigger_config` | 422 | Publish: trigger key the trigger type does not take |\n| `invalid_cron` | 422 | Publish: cron is not five fields |\n| `dangling_entry` | 422 | Publish: entry names no node |\n| `duplicate_node_id` | 422 | Publish: two nodes share an id |\n| `invalid_node_type` | 422 | Publish: node type not in the catalog |\n| `missing_required_param` | 422 | Publish: a required catalog param is missing |\n| `unknown_param` | 422 | Publish: a param the catalog does not list |\n| `invalid_param_type` | 422 | Publish: a param has the wrong type or is out of range |\n| `invalid_enum_value` | 422 | Publish: a param is outside its enum |\n| `invalid_output_schema` | 422 | Publish: output_schema does not compile |\n| `invalid_edge` | 422 | Publish: an edge key the node type does not take |\n| `dangling_reference` | 422 | Publish: next, on_true, on_false or a template names no node |\n| `invalid_template` | 422 | Publish: a template is not a path under trigger.body or nodes.<id>.output |\n| `invalid_secret_ref` | 422 | Publish: a {\"$secret\": \"NAME\"} reference is malformed or outside http_request headers and body (REQ-223) |\n| `workflow_already_exists` | 409 | Create with an id that is taken |\n| `workflow_changed` | 409 | An edit landed while publishing or triggering; retry the same call |\n| `workflow_not_published` | 409 | Trigger of a draft or unknown-to-publish workflow |\n| `idempotency_key_reused` | 422 | Trigger: the Idempotency-Key was already used with a different body (production profile) |\n| `approval_already_decided` | 409 | Approve or reject of an approval that is not pending |\n| `run_already_terminal` | 409 | Cancel of a succeeded, failed or cancelled run |\n| `feature_disabled` | 404 | An add-on route whose flag is off (NL_COMPILER_ENABLED) |\n| `rate_limited` | 429 | Too many attempts; retry after Retry-After seconds (local login lockout and rate limit, production profile) |\n| `compile_failed` | 422 | Compile: the model still broke a rule after the last repair; details lists the issues |\n| `compile_upstream_failed` | 502 | Compile: the model call failed or timed out |\n| `secrets_unavailable` | 503 | The workspace key can't be unwrapped: its KEK is not configured or the key service is down |\n| `secret_missing` | 422 | Trigger: the workflow references a secret with no active version in this workspace (REQ-223) |\n| `webhook_signature_missing` | 401 | A signed webhook (REQ-224) without webhook-id, webhook-timestamp and webhook-signature |\n| `webhook_signature_invalid` | 403 | A signed webhook whose signature matches neither active signing secret, or whose timestamp is over 5 minutes off |\n| `database_unavailable` | 503 | Postgres is down, paused or out of connections |\n| `database_busy` | 503 | A run row lock wait timed out; retry after Retry-After |\n| `draining` | 503 | The api is shutting down |\n| `internal_error` | 500 | Anything unexpected; logged once with the request id |"
+    "description": "Durable workflow engine. Platform routes take `Authorization: Bearer <RELAY_DEMO_TOKEN>`; webhooks take the workflow secret in `X-Relay-Secret`. Every error is `{\"error\": {\"code\", \"message\", \"details?\"}}`.\n\n## Error catalogue\n\n| `error.code` | Status | Meaning |\n|---|---|---|\n| `unauthorized` | 401 | Missing or wrong Bearer token |\n| `forbidden` | 403 | An API key without the route's scope, on a route keys can't call, or from another workspace (production profile) |\n| `webhook_secret_missing` | 401 | No X-Relay-Secret header on a webhook |\n| `webhook_secret_invalid` | 403 | X-Relay-Secret does not match the workflow secret |\n| `not_found` | 404 | Unknown workflow, run, approval or route |\n| `invalid_request` | 400 | Body, params or query fail the schema (unknown keys included) |\n| `payload_too_large` | 413 | Body over the route's limit: 1 MiB on the pack routes, less on some production routes |\n| `unsupported_media_type` | 415 | A body that is not application/json |\n| `invalid_trigger_type` | 422 | Publish: trigger type not in the catalog |\n| `missing_trigger_config` | 422 | Publish: webhook secret or schedule cron missing |\n| `unknown_trigger_config` | 422 | Publish: trigger key the trigger type does not take |\n| `invalid_cron` | 422 | Publish: cron is not five fields |\n| `dangling_entry` | 422 | Publish: entry names no node |\n| `duplicate_node_id` | 422 | Publish: two nodes share an id |\n| `invalid_node_type` | 422 | Publish: node type not in the catalog |\n| `missing_required_param` | 422 | Publish: a required catalog param is missing |\n| `unknown_param` | 422 | Publish: a param the catalog does not list |\n| `invalid_param_type` | 422 | Publish: a param has the wrong type or is out of range |\n| `invalid_enum_value` | 422 | Publish: a param is outside its enum |\n| `invalid_output_schema` | 422 | Publish: output_schema does not compile |\n| `invalid_edge` | 422 | Publish: an edge key the node type does not take |\n| `dangling_reference` | 422 | Publish: next, on_true, on_false or a template names no node |\n| `invalid_template` | 422 | Publish: a template is not a path under trigger.body or nodes.<id>.output |\n| `invalid_secret_ref` | 422 | Publish: a {\"$secret\": \"NAME\"} reference is malformed or outside http_request headers and body (REQ-223) |\n| `workflow_already_exists` | 409 | Create with an id that is taken |\n| `workflow_changed` | 409 | An edit landed while publishing or triggering; retry the same call |\n| `workflow_not_published` | 409 | Trigger of a draft or unknown-to-publish workflow |\n| `idempotency_key_reused` | 422 | Trigger: the Idempotency-Key was already used with a different body (production profile) |\n| `approval_already_decided` | 409 | Approve or reject of an approval that is not pending |\n| `run_already_terminal` | 409 | Cancel of a succeeded, failed or cancelled run |\n| `feature_disabled` | 404 | An add-on route whose flag is off (NL_COMPILER_ENABLED) |\n| `rate_limited` | 429 | Too many attempts or requests; retry after Retry-After seconds (local login lockout, and limits on /hooks and API keys; production profile) |\n| `range_too_large` | 422 | Audit export or verify: the range holds more events than one call answers; narrow it (production profile) |\n| `compile_failed` | 422 | Compile: the model still broke a rule after the last repair; details lists the issues |\n| `compile_upstream_failed` | 502 | Compile: the model call failed or timed out |\n| `secrets_unavailable` | 503 | The workspace key can't be unwrapped: its KEK is not configured or the key service is down |\n| `secret_missing` | 422 | Trigger: the workflow references a secret with no active version in this workspace (REQ-223) |\n| `webhook_signature_missing` | 401 | A signed webhook (REQ-224) without webhook-id, webhook-timestamp and webhook-signature |\n| `webhook_signature_invalid` | 403 | A signed webhook whose signature matches neither active signing secret, or whose timestamp is over 5 minutes off |\n| `database_unavailable` | 503 | Postgres is down, paused or out of connections |\n| `database_busy` | 503 | A run row lock wait timed out; retry after Retry-After |\n| `draining` | 503 | The api is shutting down |\n| `internal_error` | 500 | Anything unexpected; logged once with the request id |"
   },
   "components": {
     "securitySchemes": {
@@ -95,6 +95,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -237,6 +238,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -319,6 +321,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -401,6 +404,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -483,6 +487,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -565,6 +570,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -647,6 +653,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -729,6 +736,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -811,6 +819,90 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -893,6 +985,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -1014,6 +1107,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -1096,6 +1190,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -1178,6 +1273,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -1442,6 +1538,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -1524,6 +1621,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -1606,6 +1704,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -1688,6 +1787,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -1770,6 +1870,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -1852,6 +1953,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -1934,6 +2036,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -2016,6 +2119,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -2098,6 +2202,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -2180,6 +2285,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -2383,6 +2489,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -2465,6 +2572,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -2547,6 +2655,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -2629,6 +2738,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -2711,6 +2821,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -2793,6 +2904,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -2875,6 +2987,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -2987,6 +3100,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -3069,6 +3183,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -3151,6 +3266,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -3233,6 +3349,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -3401,6 +3518,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -3483,6 +3601,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -3565,6 +3684,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -3647,6 +3767,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -3729,6 +3850,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -3811,6 +3933,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -4002,6 +4125,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -4084,6 +4208,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -4166,6 +4291,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -4248,6 +4374,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -4330,6 +4457,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -4412,6 +4540,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -4566,6 +4695,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -4648,6 +4778,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -4730,6 +4861,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -4812,6 +4944,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -4894,6 +5027,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -4976,6 +5110,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -5221,6 +5356,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -5303,6 +5439,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -5385,6 +5522,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -5467,6 +5605,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -5549,6 +5688,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -5631,6 +5771,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -5713,6 +5854,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -5795,6 +5937,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -5877,6 +6020,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -5959,6 +6103,1929 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/audit-events": {
+      "get": {
+        "tags": ["audit"],
+        "description": "Audit events, newest first, filtered and paged by cursor.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "allOf": [
+                {
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                { "pattern": "^(?!0000)\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z$" }
+              ]
+            },
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "description": "Only events at or after this time"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "allOf": [
+                {
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                { "pattern": "^(?!0000)\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z$" }
+              ]
+            },
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "description": "Only events before this time"
+          },
+          {
+            "schema": { "type": "string", "enum": ["user", "api_key", "demo_token", "system"] },
+            "in": "query",
+            "name": "actorType",
+            "required": false,
+            "description": "Only events by this kind of actor"
+          },
+          {
+            "schema": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "in": "query",
+            "name": "actorId",
+            "required": false,
+            "description": "Only events by this user or API key id"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "auth",
+                "members",
+                "api_keys",
+                "workflows",
+                "secrets",
+                "webhooks",
+                "schedules",
+                "runs",
+                "approvals",
+                "data",
+                "platform"
+              ]
+            },
+            "in": "query",
+            "name": "area",
+            "required": false,
+            "description": "Only events in this area"
+          },
+          {
+            "schema": { "type": "string", "pattern": "^[a-z][a-z_]{0,63}$" },
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "description": "Only events with this action, for example published"
+          },
+          {
+            "schema": { "type": "string", "pattern": "^[a-z][a-z_]{0,31}$" },
+            "in": "query",
+            "name": "targetType",
+            "required": false,
+            "description": "Only events on this kind of target"
+          },
+          {
+            "schema": { "type": "string", "minLength": 1, "maxLength": 255 },
+            "in": "query",
+            "name": "targetId",
+            "required": false,
+            "description": "Only events on this target id"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["console", "api", "cli", "scheduler", "system"]
+            },
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "description": "Only events through this channel"
+          },
+          {
+            "schema": { "type": "string", "enum": ["success", "failure", "denied"] },
+            "in": "query",
+            "name": "outcome",
+            "required": false,
+            "description": "Only events with this outcome"
+          },
+          {
+            "schema": { "type": "string", "pattern": "^[0-9]{1,9}$" },
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "description": "Rows per page, 1 to 200; default 50"
+          },
+          {
+            "schema": { "type": "string", "minLength": 1 },
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "description": "The previous page's next_cursor, with the same filters; opaque"
+          }
+        ],
+        "security": [{ "bearer": [] }],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": { "type": "string", "description": "Increasing; opaque" },
+                          "occurred_at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                            "description": "UTC, with microseconds"
+                          },
+                          "actor_type": {
+                            "type": "string",
+                            "enum": ["user", "api_key", "demo_token", "system"]
+                          },
+                          "actor_id": {
+                            "description": "The user or key id; null for the demo token or system",
+                            "type": ["string", "null"]
+                          },
+                          "channel": {
+                            "type": "string",
+                            "enum": ["console", "api", "cli", "scheduler", "system"]
+                          },
+                          "area": {
+                            "type": "string",
+                            "enum": [
+                              "auth",
+                              "members",
+                              "api_keys",
+                              "workflows",
+                              "secrets",
+                              "webhooks",
+                              "schedules",
+                              "runs",
+                              "approvals",
+                              "data",
+                              "platform"
+                            ]
+                          },
+                          "action": { "type": "string" },
+                          "target_type": { "type": ["string", "null"] },
+                          "target_id": { "type": ["string", "null"] },
+                          "outcome": { "type": "string", "enum": ["success", "failure", "denied"] },
+                          "summary": { "type": "object", "additionalProperties": true },
+                          "request_id": { "type": ["string", "null"] },
+                          "trace_id": { "type": ["string", "null"] },
+                          "sealed": {
+                            "type": "boolean",
+                            "description": "True once the sealer has hashed it into the chain"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "occurred_at",
+                          "actor_type",
+                          "actor_id",
+                          "channel",
+                          "area",
+                          "action",
+                          "target_type",
+                          "target_id",
+                          "outcome",
+                          "summary",
+                          "request_id",
+                          "trace_id",
+                          "sealed"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Newest first"
+                    },
+                    "next_cursor": {
+                      "description": "Pass back as cursor; null on the last page",
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["events", "next_cursor"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/audit-events/verify": {
+      "get": {
+        "tags": ["audit"],
+        "description": "Rehashes the sealed chain over a time range's events and names the first seal that fails.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "allOf": [
+                {
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                { "pattern": "^(?!0000)\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z$" }
+              ]
+            },
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "description": "Check events at or after this time"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "allOf": [
+                {
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                { "pattern": "^(?!0000)\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z$" }
+              ]
+            },
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "description": "Check events before this time"
+          }
+        ],
+        "security": [{ "bearer": [] }],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": ["verified", "broken", "pending", "empty"]
+                    },
+                    "from": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        { "type": "null" }
+                      ]
+                    },
+                    "to": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        { "type": "null" }
+                      ]
+                    },
+                    "events_checked": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Sealed events rehashed, the range's and their seals'"
+                    },
+                    "events_unsealed": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "The range's events not sealed yet"
+                    },
+                    "seals_checked": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "seals_retired": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Leading seals whose rows retention dropped: linked, not rehashed"
+                    },
+                    "first_seq": {
+                      "anyOf": [
+                        { "type": "integer", "exclusiveMinimum": 0, "maximum": 9007199254740991 },
+                        { "type": "null" }
+                      ]
+                    },
+                    "last_seq": {
+                      "anyOf": [
+                        { "type": "integer", "exclusiveMinimum": 0, "maximum": 9007199254740991 },
+                        { "type": "null" }
+                      ]
+                    },
+                    "broken": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "seq": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "reason": {
+                              "type": "string",
+                              "enum": [
+                                "hash_mismatch",
+                                "count_mismatch",
+                                "rows_missing",
+                                "chain_gap",
+                                "unsealed_gap"
+                              ]
+                            }
+                          },
+                          "required": ["seq", "reason"],
+                          "additionalProperties": false
+                        },
+                        { "type": "null" }
+                      ],
+                      "description": "The first seal that failed, and why; null unless broken"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "from",
+                    "to",
+                    "events_checked",
+                    "events_unsealed",
+                    "seals_checked",
+                    "seals_retired",
+                    "first_seq",
+                    "last_seq",
+                    "broken"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/audit-events/export": {
+      "get": {
+        "tags": ["audit"],
+        "description": "The filtered events as JSON Lines or CSV, as a file. The export is itself audited.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "allOf": [
+                {
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                { "pattern": "^(?!0000)\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z$" }
+              ]
+            },
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "description": "Only events at or after this time"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "allOf": [
+                {
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                { "pattern": "^(?!0000)\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z$" }
+              ]
+            },
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "description": "Only events before this time"
+          },
+          {
+            "schema": { "type": "string", "enum": ["user", "api_key", "demo_token", "system"] },
+            "in": "query",
+            "name": "actorType",
+            "required": false,
+            "description": "Only events by this kind of actor"
+          },
+          {
+            "schema": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "in": "query",
+            "name": "actorId",
+            "required": false,
+            "description": "Only events by this user or API key id"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "auth",
+                "members",
+                "api_keys",
+                "workflows",
+                "secrets",
+                "webhooks",
+                "schedules",
+                "runs",
+                "approvals",
+                "data",
+                "platform"
+              ]
+            },
+            "in": "query",
+            "name": "area",
+            "required": false,
+            "description": "Only events in this area"
+          },
+          {
+            "schema": { "type": "string", "pattern": "^[a-z][a-z_]{0,63}$" },
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "description": "Only events with this action, for example published"
+          },
+          {
+            "schema": { "type": "string", "pattern": "^[a-z][a-z_]{0,31}$" },
+            "in": "query",
+            "name": "targetType",
+            "required": false,
+            "description": "Only events on this kind of target"
+          },
+          {
+            "schema": { "type": "string", "minLength": 1, "maxLength": 255 },
+            "in": "query",
+            "name": "targetId",
+            "required": false,
+            "description": "Only events on this target id"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["console", "api", "cli", "scheduler", "system"]
+            },
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "description": "Only events through this channel"
+          },
+          {
+            "schema": { "type": "string", "enum": ["success", "failure", "denied"] },
+            "in": "query",
+            "name": "outcome",
+            "required": false,
+            "description": "Only events with this outcome"
+          },
+          {
+            "schema": { "default": "jsonl", "type": "string", "enum": ["jsonl", "csv"] },
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "description": "jsonl (one event per line) or csv; default jsonl"
+          }
+        ],
+        "security": [{ "bearer": [] }],
+        "responses": {
+          "200": {
+            "description": "JSON Lines (application/x-ndjson) or CSV (text/csv)",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string",
+                  "description": "JSON Lines (application/x-ndjson) or CSV (text/csv)"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "description": "JSON Lines (application/x-ndjson) or CSV (text/csv)"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -6111,6 +8178,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -6193,6 +8261,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -6275,6 +8344,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -6357,6 +8427,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -6439,6 +8510,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -6521,6 +8593,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -6686,6 +8759,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -6768,6 +8842,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -6850,6 +8925,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -6932,6 +9008,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -7014,6 +9091,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -7096,6 +9174,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -7178,6 +9257,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -7260,6 +9340,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -7425,6 +9506,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -7507,6 +9589,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -7589,6 +9672,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -7671,6 +9755,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -7753,6 +9838,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -7835,6 +9921,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -7917,6 +10004,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -7999,6 +10087,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -8216,6 +10305,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -8298,6 +10388,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -8380,6 +10471,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -8462,6 +10554,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -8747,6 +10840,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -8829,6 +10923,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -8911,6 +11006,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -8993,6 +11089,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -9075,6 +11172,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -9157,6 +11255,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -9239,6 +11338,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -9321,6 +11421,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -9403,6 +11504,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -9627,6 +11729,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -9709,6 +11812,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -9791,6 +11895,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -9873,6 +11978,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -9955,6 +12061,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -10248,6 +12355,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -10330,6 +12438,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -10412,6 +12521,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -10494,6 +12604,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -10576,6 +12687,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -10658,6 +12770,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -10740,6 +12853,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -10822,6 +12936,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -10904,6 +13019,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -11141,6 +13257,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -11223,6 +13340,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -11305,6 +13423,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -11387,6 +13506,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -11469,6 +13589,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -11551,6 +13672,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -11633,6 +13755,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -11715,6 +13838,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -11797,6 +13921,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -11934,6 +14059,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -12016,6 +14142,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -12098,6 +14225,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -12180,6 +14308,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -12262,6 +14391,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -12344,6 +14474,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -12426,6 +14557,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -12677,6 +14809,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -12759,6 +14892,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -12841,6 +14975,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -12923,6 +15058,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -13083,6 +15219,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -13165,6 +15302,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -13247,6 +15385,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -13329,6 +15468,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -13411,6 +15551,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -13602,6 +15743,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -13684,6 +15826,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -13766,6 +15909,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -13848,6 +15992,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -13930,6 +16075,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -14012,6 +16158,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -14094,6 +16241,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -14176,6 +16324,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -14367,6 +16516,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -14449,6 +16599,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -14531,6 +16682,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -14613,6 +16765,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -14695,6 +16848,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -14777,6 +16931,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -14859,6 +17014,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -14941,6 +17097,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -15124,6 +17281,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -15206,6 +17364,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -15288,6 +17447,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -15370,6 +17530,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -15452,6 +17613,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -15534,6 +17696,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -15616,6 +17779,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -15892,6 +18056,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -15974,6 +18139,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -16056,6 +18222,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -16138,6 +18305,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -16983,6 +19151,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -17065,6 +19234,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -17147,6 +19317,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -17229,6 +19400,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -17311,6 +19483,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -17652,6 +19825,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -17734,6 +19908,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -17816,6 +19991,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -17898,6 +20074,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -17980,6 +20157,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -18308,6 +20486,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -18390,6 +20569,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -18472,6 +20652,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -18554,6 +20735,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -18762,6 +20944,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -18844,6 +21027,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -18926,6 +21110,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -19008,6 +21193,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -19090,6 +21276,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -19172,6 +21359,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -19254,6 +21442,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -19336,6 +21525,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -19509,6 +21699,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -19591,6 +21782,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -19673,6 +21865,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -19755,6 +21948,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -19928,6 +22122,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -20010,6 +22205,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -20092,6 +22288,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -20174,6 +22371,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -20256,6 +22454,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -20338,6 +22537,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -20524,6 +22724,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -20606,6 +22807,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -20688,6 +22890,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -20770,6 +22973,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -20852,6 +23056,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -20934,6 +23139,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -21016,6 +23222,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -21098,6 +23305,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -21241,6 +23449,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -21323,6 +23532,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -21405,6 +23615,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -21487,6 +23698,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -21569,6 +23781,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -21651,6 +23864,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -21733,6 +23947,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -21815,6 +24030,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -21965,6 +24181,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -22047,6 +24264,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -22129,6 +24347,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -22211,6 +24430,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -22293,6 +24513,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -22375,6 +24596,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -22506,6 +24728,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -22588,6 +24811,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -22670,6 +24894,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -22752,6 +24977,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -22901,6 +25127,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -22983,6 +25210,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -23065,6 +25293,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -23147,6 +25376,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -23229,6 +25459,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -23311,6 +25542,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -23393,6 +25625,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",
@@ -23475,6 +25708,7 @@
                             "run_already_terminal",
                             "feature_disabled",
                             "rate_limited",
+                            "range_too_large",
                             "compile_failed",
                             "compile_upstream_failed",
                             "secrets_unavailable",

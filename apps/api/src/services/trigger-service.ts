@@ -13,6 +13,7 @@ import type {
 } from '@relay/db';
 import { SCHEDULER_SOURCE, type AuditSource } from '../lib/audit-source.js';
 import { requestDigest } from '../lib/canonical-json.js';
+import { RATE_LIMITED, type RateVerdict } from '../lib/rate-limiter.js';
 import { secretEquals } from '../lib/secret-compare.js';
 import { verifySignature, type SignedRequest } from '../lib/standard-webhooks.js';
 import type { Logger } from '../observability/logger.js';
@@ -134,6 +135,11 @@ export function createTriggerService(deps: {
   readonly workspaceId?: string;
   /** Unix seconds, for the signature timestamp; injectable for tests. */
   readonly nowSeconds?: () => number;
+  /**
+   * The per-workflow hook limit (REQ-260), asked only once X-Relay-Secret is right, so only
+   * a sender who knows the secret uses it up. Absent: unlimited, as in v1.
+   */
+  readonly admitWebhook?: (workflowId: string) => Promise<RateVerdict>;
 }): TriggerService {
   const nowSeconds = deps.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
 
@@ -388,8 +394,27 @@ export function createTriggerService(deps: {
       }),
     manual: (workflowId, input, log, source, idempotencyKey) =>
       trigger(workflowId, 'manual', input, () => null, log, source, idempotencyKey),
-    webhook: (workflowId, secret, body, log, signed) =>
-      trigger(
+    webhook: async (workflowId, secret, body, log, signed) => {
+      // The limit is asked outside the trigger's transaction, so a request waiting for the
+      // limiter's connection never holds one the run insert needs. A short read checks
+      // X-Relay-Secret first, and its refusal is the answer: junk costs one read, never the
+      // limit or a second transaction. The signature, when there is one, is checked later.
+      if (deps.admitWebhook !== undefined) {
+        const read = await deps.uow.transaction(async (repos) => ({
+          ok: true,
+          target: await repos.workflows.getTriggerTarget(workflowId),
+        }));
+        const refused = checkWebhook(read.target, workflowId, secret);
+        if (refused !== null) return { ok: false, error: refused };
+        const verdict = await deps.admitWebhook(workflowId);
+        if (!verdict.allowed) {
+          return {
+            ok: false,
+            error: { ...RATE_LIMITED, retryAfterSeconds: verdict.retryAfterSeconds },
+          };
+        }
+      }
+      return trigger(
         workflowId,
         'webhook',
         body,
@@ -398,6 +423,7 @@ export function createTriggerService(deps: {
         null,
         undefined,
         signed,
-      ),
+      );
+    },
   };
 }

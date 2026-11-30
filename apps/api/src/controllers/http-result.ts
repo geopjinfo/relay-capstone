@@ -41,6 +41,9 @@ export const SUCCESS_STATUS = {
   compileRefusal: 200,
   createApiKey: 201,
   listApiKeys: 200,
+  listAuditEvents: 200,
+  verifyAudit: 200,
+  exportAudit: 200,
   getApiKey: 200,
   revokeApiKey: 200,
   putSecret: 201,
@@ -71,5 +74,13 @@ export function toErrorResult(failure: ServiceFailure): HttpResult<ErrorBody> {
     body: errorBody(failure),
     // database_busy is a lock wait that timed out; one second is enough for it to clear.
     ...(failure.code === 'database_busy' ? { headers: { 'retry-after': '1' } } : {}),
+    ...(failure.retryAfterSeconds === undefined
+      ? {}
+      : {
+          headers: {
+            'retry-after': String(failure.retryAfterSeconds),
+            'cache-control': 'no-store',
+          },
+        }),
   };
 }

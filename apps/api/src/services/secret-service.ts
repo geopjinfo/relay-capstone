@@ -1,4 +1,5 @@
 import type {
+  AuditRepository,
   SecretRepository,
   SecretSummary,
   SecretVersion,
@@ -6,6 +7,8 @@ import type {
   WorkspaceKey,
 } from '@relay/db';
 import { SecretsUnavailableError, type SecretCipher } from '@relay/engine';
+import type { AuditSource } from '../lib/audit-source.js';
+import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 
 /** A version as controllers see it; they never import the db package. */
@@ -14,7 +17,17 @@ export type SecretSummaryView = SecretSummary;
 
 export interface SecretRepositories {
   readonly secrets: SecretRepository;
+  readonly audit: AuditRepository;
 }
+
+/** What a write did to the workspace key on the way; ids only, never key material. */
+type KeyChange =
+  | { readonly change: 'created'; readonly after: { readonly kek_id: string } }
+  | {
+      readonly change: 'rewrapped';
+      readonly before: { readonly kek_id: string };
+      readonly after: { readonly kek_id: string };
+    };
 
 export interface SecretDetail {
   readonly name: string;
@@ -24,13 +37,14 @@ export interface SecretDetail {
 
 export interface SecretService {
   /** Stores `value` as the next version of `name`; earlier versions are untouched. */
-  put(name: string, value: string): Promise<Result<SecretVersionView>>;
+  put(name: string, value: string, source: AuditSource): Promise<Result<SecretVersionView>>;
   list(): Promise<Result<readonly SecretSummaryView[]>>;
   get(name: string): Promise<Result<SecretDetail>>;
   /** Revoking a revoked version answers with it as it is (`revoked` false). */
   revoke(
     name: string,
     version: number,
+    source: AuditSource,
   ): Promise<Result<{ readonly record: SecretVersionView; readonly revoked: boolean }>>;
 }
 
@@ -49,7 +63,9 @@ export function createSecretService(deps: {
   const notFound = (name: string) => fail('not_found', `secret ${name} not found`);
 
   /** The workspace's data key in the clear, made on first use, rewrapped if its KEK is old. */
-  async function dataKey(secrets: SecretRepository): Promise<Buffer> {
+  async function dataKey(
+    secrets: SecretRepository,
+  ): Promise<{ readonly key: Buffer; readonly keyChange: KeyChange | null }> {
     const stored = await secrets.lockKey();
     if (stored === null) {
       const made = await cipher.newKey(ws);
@@ -61,9 +77,13 @@ export function createSecretService(deps: {
         throw err;
       }
       // A concurrent first write won the insert: use its key, not ours.
-      if (kept.wrappedKey.equals(made.wrapped.wrappedKey)) return made.dataKey;
+      if (kept.wrappedKey.equals(made.wrapped.wrappedKey))
+        return {
+          key: made.dataKey,
+          keyChange: { change: 'created', after: { kek_id: kept.kekId } },
+        };
       made.dataKey.fill(0);
-      return cipher.unwrap(ws, kept);
+      return { key: await cipher.unwrap(ws, kept), keyChange: null };
     }
     const key = await cipher.unwrap(ws, stored);
     // A write after a KEK rotation moves this workspace to the current KEK (RUNBOOK).
@@ -74,22 +94,43 @@ export function createSecretService(deps: {
         key.fill(0);
         throw err;
       }
+      return {
+        key,
+        keyChange: {
+          change: 'rewrapped',
+          before: { kek_id: stored.kekId },
+          after: { kek_id: cipher.currentKekId },
+        },
+      };
     }
-    return key;
+    return { key, keyChange: null };
   }
 
   return {
-    async put(name, value) {
+    async put(name, value, source) {
       try {
-        return await deps.uow.transaction(async ({ secrets }) => {
-          const key = await dataKey(secrets);
+        return await deps.uow.transaction(async ({ secrets, audit }) => {
+          const { key, keyChange } = await dataKey(secrets);
+          let added: SecretVersionView;
           try {
             const version = await secrets.nextVersion(name);
             const sealed = cipher.seal(key, { workspaceId: ws, name, version }, value);
-            return ok(await secrets.addVersion(name, version, sealed));
+            added = await secrets.addVersion(name, version, sealed);
           } finally {
             key.fill(0);
           }
+          // REQ-215: the name and version, and any key change; the value never.
+          await recordAudit(audit, source, {
+            area: 'secrets',
+            action: 'version_added',
+            targetType: 'secret',
+            targetId: name,
+            summary: {
+              version: added.version,
+              ...(keyChange === null ? {} : { workspace_key: keyChange }),
+            },
+          });
+          return ok(added);
         });
       } catch (err) {
         if (err instanceof SecretsUnavailableError)
@@ -111,15 +152,24 @@ export function createSecretService(deps: {
         return ok({ name, currentVersion: active?.version ?? null, versions });
       }),
 
-    revoke: (name, version) =>
-      deps.uow.transaction(async ({ secrets }) => {
+    revoke: (name, version, source) =>
+      deps.uow.transaction(async ({ secrets, audit }) => {
         const outcome = await secrets.revoke(name, version);
         if (outcome === 'not_found')
           return fail('not_found', `secret ${name} has no version ${String(version)}`);
         const record = (await secrets.versions(name)).find((v) => v.version === version);
-        return record === undefined
-          ? notFound(name)
-          : ok({ record, revoked: outcome === 'revoked' });
+        if (record === undefined) return notFound(name);
+        const revoked = outcome === 'revoked';
+        // A repeat revoke changed nothing, so it has nothing to record.
+        if (revoked)
+          await recordAudit(audit, source, {
+            area: 'secrets',
+            action: 'version_revoked',
+            targetType: 'secret',
+            targetId: name,
+            summary: { version, before: { status: 'active' }, after: { status: 'revoked' } },
+          });
+        return ok({ record, revoked });
       }),
   };
 }

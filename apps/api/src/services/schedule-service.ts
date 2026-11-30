@@ -50,7 +50,7 @@ export interface ScheduleService {
   fireNext(log: Logger): Promise<FireOutcome>;
   /**
    * At scheduler start: gives every published schedule trigger its row and removes rows whose
-   * workflow no longer serves one, so a workflow published before migration 0021 or while
+   * workflow no longer serves one, so a workflow published before migration 0023 or while
    * RELAY_SCHEDULES was off fires, and nothing stale does (REQ-233).
    */
   reconcile(log: Logger): Promise<{ readonly added: number; readonly removed: number }>;

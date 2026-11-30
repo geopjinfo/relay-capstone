@@ -276,7 +276,7 @@ describe('schedules (REQ-233)', () => {
   it('REQ-233: at start the scheduler reconciles: a published schedule without a row gets one, a stale row goes and never fires', async () => {
     const scheduler = prod.scheduler;
     if (scheduler === undefined) throw new Error('the production harness has no scheduler');
-    // Published before 0021, or while RELAY_SCHEDULES was off: no row.
+    // Published before 0023, or while RELAY_SCHEDULES was off: no row.
     await publish('wf_s_old');
     await sql`DELETE FROM schedules WHERE workflow_id = 'wf_s_old'`.execute(prod.db);
     // A row left behind by a publish of a webhook trigger while the flag was off.

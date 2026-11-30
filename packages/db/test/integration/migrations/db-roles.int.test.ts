@@ -71,6 +71,10 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     org_memberships: ['SELECT'],
     organizations: ['SELECT'],
     projects: ['SELECT'],
+    // Request limits (REQ-260); the sweep deletes buckets whose window is long over.
+    rate_limit_buckets: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    // The change feed's stored positions (REQ-235); run_events itself only through functions.
+    run_event_cursors: ['INSERT', 'SELECT', 'UPDATE'],
     runs: ['INSERT', 'SELECT', 'UPDATE'],
     // Publish upserts the schedule, the scheduler claims and advances it, and publishing another
     // trigger type removes it (REQ-233).
@@ -78,8 +82,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Secrets are written and revoked, never deleted or rewritten (REQ-223): UPDATE only on
     // status and revoked_at, a column grant (checked below).
     secrets: ['INSERT', 'SELECT'],
-    // Logout and revoke delete the row (REQ-211); with login_throttle and schedules, the api's
-    // only deletes.
+    // Logout and revoke delete the row (REQ-211); with the two throttle tables and schedules,
+    // the api's only deletes.
     sessions: ['DELETE', 'INSERT', 'SELECT'],
     steps: ['SELECT', 'UPDATE'],
     // A key is claimed, and re-pointed once its replay window has passed; never deleted (REQ-229).
@@ -202,7 +206,7 @@ describe('database roles', () => {
     });
   });
 
-  it("REQ-218: the worker can't read identity or keys, or delete runs; the api deletes nothing but sessions, login throttle and schedule rows", async () => {
+  it("REQ-218: the worker can't read identity or keys, or delete runs; the api deletes nothing but sessions, login throttle rows, rate limit buckets and schedules", async () => {
     for (const table of [
       'api_keys',
       'users',
@@ -210,6 +214,7 @@ describe('database roles', () => {
       'pgmigrations',
       'sessions',
       'login_throttle',
+      'rate_limit_buckets',
       'user_credentials',
       'user_identities',
     ]) {

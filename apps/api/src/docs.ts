@@ -85,6 +85,33 @@ function securityFor(url: string): Record<string, string[]>[] {
 }
 
 /**
+ * Routes whose success body is text, not JSON: the route schema says string, and this names
+ * the media types the client gets instead of application/json (REQ-215b's export).
+ */
+const TEXT_RESPONSES: Readonly<Record<string, readonly string[]>> = {
+  '/audit-events/export': ['application/x-ndjson', 'text/csv'],
+};
+
+function textResponses<T extends { paths?: Record<string, unknown> }>(doc: T): T {
+  for (const [path, types] of Object.entries(TEXT_RESPONSES)) {
+    const op: unknown = doc.paths?.[path];
+    if (typeof op !== 'object' || op === null || !('get' in op)) continue;
+    const get: unknown = op.get;
+    if (typeof get !== 'object' || get === null || !('responses' in get)) continue;
+    const responses: unknown = get.responses;
+    if (typeof responses !== 'object' || responses === null || !('200' in responses)) continue;
+    const ok: unknown = responses['200'];
+    if (typeof ok !== 'object' || ok === null || !('content' in ok)) continue;
+    const content: unknown = ok.content;
+    if (typeof content !== 'object' || content === null || !('application/json' in content))
+      continue;
+    const schema: unknown = content['application/json'];
+    ok.content = Object.fromEntries(types.map((t) => [t, schema]));
+  }
+  return doc;
+}
+
+/**
  * OpenAPI generated from the route schemas, served with Swagger UI at /docs (REQ-047): without
  * auth under graded, behind `guard` when RELAY_DOCS_AUTH is on (REQ-269). Registered before any
  * route, so its onRoute hook sees every one.
@@ -118,6 +145,8 @@ export function registerDocs(
       const out = zodTransform(input);
       return { ...out, schema: { ...out.schema, security: securityFor(input.url) } };
     },
+    transformObject: (doc) =>
+      'openapiObject' in doc ? textResponses(doc.openapiObject) : doc.swaggerObject,
   });
   void app.register(swaggerUi, {
     routePrefix: '/docs',

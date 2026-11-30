@@ -219,6 +219,18 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS runs_status_created_id_idx ON runs (stat
 - The migration uses `CREATE INDEX IF NOT EXISTS`, so it then finds them and finishes at once.
 - A failed concurrent build leaves an `INVALID` index under the same name, which the migration would skip. Check `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;`, drop any it lists and build them again.
 
+## Change feed falling behind
+
+**Symptom.** `relay_change_feed_lag_seconds{consumer}` (the age of the oldest event the consumer hasn't handled) keeps growing, or `run_events` keeps growing past `RELAY_RUN_EVENTS_RETENTION_HOURS` (72).
+
+**Why.** Readers only see events from transactions older than the oldest one still running on the server (REQ-235, D-335), so a long transaction anywhere on the Postgres server, in any database, holds every consumer back until it ends. A consumer whose batch keeps failing (`change feed batch failed` in the api log) doesn't move its cursor, and retention keeps every event after the slowest cursor.
+
+**Fix.**
+1. Find the oldest transaction: `SELECT pid, datname, application_name, xact_start, state FROM pg_stat_activity WHERE backend_xid IS NOT NULL ORDER BY xact_start LIMIT 5;` End it if it isn't yours to wait for (`SELECT pg_terminate_backend(<pid>)`). A forgotten prepared transaction holds the feed too: `SELECT gid, prepared, database FROM pg_prepared_xacts;`, then `ROLLBACK PREPARED '<gid>'`.
+2. Read the cursors: `SELECT name, xact_id, event_id, updated_at FROM run_event_cursors;` A cursor whose consumer is gone for good (its feature turned off) holds retention: delete its row as the owner. It starts again at the head if the consumer comes back.
+3. A failing batch is retried every pass with backoff up to 30 s; fix what the log names. The batch is handled once it succeeds, never twice.
+4. `run event cursor … is ahead of this server's transaction ids` after a `pg_dump` restore or a move to a new cluster: transaction ids restarted lower, so every new event would sort behind the stored position. Set the cursor to the head as the owner, `UPDATE run_event_cursors SET (xact_id, event_id) = (SELECT xact_id, event_id FROM relay_run_events_head()) WHERE name = '<name>';`, accepting that events written before the restore and not yet handled are skipped.
+
 ## Cancel or reset
 
 - **Cancel one run:** `POST /runs/<run_id>/cancel`. 200 if it wasn't leased, 202 if a worker holds it, 409 if it already ended.
@@ -370,7 +382,7 @@ docker compose exec -T postgres psql -U relay -c \
 
 Set `RELAY_NO_SELF_APPROVAL=true` on the api to stop the person who started a run from deciding its approvals; they get 403 and someone else must decide. Only runs started from a signed-in session record a starter, so a run started with a key, the demo token or a webhook can be decided by anyone allowed. Rows decided before migration 0013 have no `decided_via`.
 
-**Audit trail (REQ-215).** Every workflow create, edit and publish, manual trigger, cancel, approval decision, API key create and revoke, and every `user-create` and `user-access` change writes one row to `audit_events` in the same transaction as the action. A request's row carries its `x-request-id` and, with tracing on, its trace id, so a row leads to the log lines and the trace. To read the latest:
+**Audit trail (REQ-215).** Every workflow create, edit and publish, manual trigger, cancel, approval decision, API key create and revoke, secret version add and revoke, each workspace key `secrets-rewrap` moves, and every `user-create` and `user-access` change writes one row to `audit_events` in the same transaction as the action. Under `production`, sign-ins and logouts write `area = 'auth'` rows too, and so do refused sign-ins, as the system with the account's user id as target when known and `account_ref` (the same 16-hex ref the `login_failed` log line has) in the summary. Refusals that name no account are sampled at 10 a minute per kind and api process; a row's `unsampled_before` counts the ones skipped before it, so `SELECT occurred_at, outcome, summary FROM audit_events WHERE area = 'auth' AND outcome <> 'success' ORDER BY occurred_at DESC` shows an attack's start and size, and the logs show every attempt. Refusal rows are written just after their answer, so two close attempts' rows can land in either order. A request's row carries its `x-request-id` and, with tracing on, its trace id, so a row leads to the log lines and the trace. To read the latest:
 
 ```sh
 docker compose exec -T postgres psql -U relay -c \
@@ -386,6 +398,27 @@ docker compose exec -T postgres psql -U relay -c "SET ROLE relay_purge; SELECT r
 ```
 
 It prints each partition it dropped. The seals stay, so the retired range is still on record. Nobody can edit or delete a single row through the api, worker or purge roles; the owner still can, and a sealed row changed by hand breaks its workspace's chain.
+**Reading and checking the trail (REQ-215b).** Owners and admins can page it with `GET /audit-events` (filters: `from`, `to`, `actorType`, `actorId`, `area`, `action`, `targetType`, `targetId`, `channel`, `outcome`), export it with `GET /audit-events/export?format=csv` or `jsonl`, and check it with `GET /audit-events/verify?from=...&to=...`. If verify says `broken`, its `broken.seq` names the first seal whose rows no longer hash to it:
+- `hash_mismatch` or `count_mismatch` means a row was changed or added after sealing, which only the owner role can do. Treat it as an incident and compare with a backup.
+- `rows_missing` means rows were deleted after sealing. Seals at the start of the kept range that lost rows to retention are not an error: verify links them, skips rehashing them and counts them in `seals_retired`.
+- `pending` means the sealer hasn't reached those events yet. Check the worker is up and `AUDIT_SEAL_MS`.
+
+A range of more than 100,000 events, or an export of more than 50,000, is refused with `range_too_large`: split it by `from` and `to`.
+
+## Rate limits
+
+Under `RELAY_PROFILE=production`, `RELAY_RATE_LIMITS` is on by default (REQ-260). Each fixed window of `RELAY_RATE_WINDOW_SECONDS` (60) allows `RELAY_RATE_HOOK_IP` (300) hooks per client address (an IPv6 address counts as its /64), `RELAY_RATE_HOOK_WORKFLOW` (600) accepted hooks per workflow (only requests with the right secret count), and `RELAY_RATE_API_KEY` (600) platform requests per API key. Over a limit is 429 `rate_limited` with `Retry-After`. The demo token and console sessions aren't limited.
+
+Behind a proxy, set `RELAY_TRUSTED_PROXIES` (see below) first: without it every hook seems to come from the proxy, and they all share one address's limit.
+
+Watch `relay_rate_limited_total{scope}`. A steady `hook_workflow` count means a sender with the secret is sending more than the workflow's limit: raise it if the traffic is real, or rotate the secret if it leaked. A high `hook_ip` count is one client, or one IPv6 /64, flooding: block it at the proxy. To see the hottest buckets now:
+
+```sh
+docker compose exec -T postgres psql -U relay -c \
+  "SELECT scope, hits, window_started_at FROM rate_limit_buckets ORDER BY hits DESC LIMIT 20"
+```
+
+The ids are hashed, so a row doesn't name the address, workflow or key. To check one, hash `scope:id` the way the api does: `printf '%s' 'api_key:key_abc123' | sha256sum` (an IPv6 client's id is its /64, such as `hook_ip:2001:db8:1:2::/64`), then match `encode(bucket_sha256, 'hex')`. To lift a limit early, delete that row; truncating the table forgives everyone. The table is UNLOGGED, so a Postgres crash empties it.
 
 ## TLS and the reverse proxy
 

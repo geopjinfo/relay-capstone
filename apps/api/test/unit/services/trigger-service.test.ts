@@ -237,3 +237,84 @@ describe('trigger service', () => {
     expect(f.audited).toHaveLength(1);
   });
 });
+
+describe('webhook rate limit (REQ-260)', () => {
+  const hooked: TriggerTarget = {
+    ...workflow,
+    definition: { ...workflow.definition, trigger: { type: 'webhook', secret: 'whsec_right' } },
+  };
+  function hookUow() {
+    let transactions = 0;
+    const created: NewRun[] = [];
+    const repos: TriggerRepositories = {
+      workflows: { getTriggerTarget: () => Promise.resolve(hooked) },
+      runs: {
+        createQueued: (run) => {
+          created.push(run);
+          return Promise.resolve({ kind: 'created', run: { ...stub, id: run.runId } });
+        },
+      },
+      jobs: { enqueue: () => Promise.resolve() },
+      audit: fakeAudit(),
+    };
+    return {
+      uow: {
+        transaction: <T>(fn: (r: TriggerRepositories) => Promise<T>) => {
+          transactions += 1;
+          return fn(repos);
+        },
+      },
+      created,
+      transactions: () => transactions,
+    };
+  }
+
+  it('REQ-260: without a limiter a hook is one transaction, as in v1', async () => {
+    const f = hookUow();
+    const svc = createTriggerService({ uow: f.uow });
+    expect((await svc.webhook('wf_a', 'whsec_right', {}, log)).ok).toBe(true);
+    expect(f.transactions()).toBe(1);
+  });
+
+  it('REQ-260: a wrong or missing secret is refused by the pre-read alone; the limit is never asked', async () => {
+    const f = hookUow();
+    const asked: string[] = [];
+    const svc = createTriggerService({
+      uow: f.uow,
+      admitWebhook: (id) => {
+        asked.push(id);
+        return Promise.resolve({ allowed: true });
+      },
+    });
+    const wrong = await svc.webhook('wf_a', 'whsec_wrong', {}, log);
+    expect(wrong.ok ? null : wrong.error.code).toBe('webhook_secret_invalid');
+    const missing = await svc.webhook('wf_a', undefined, {}, log);
+    expect(missing.ok ? null : missing.error.code).toBe('webhook_secret_missing');
+    expect(asked).toEqual([]);
+    expect(f.transactions()).toBe(2);
+    expect(f.created).toHaveLength(0);
+  });
+
+  it('REQ-260: the right secret over the limit is 429 with Retry-After and no run; under it, the run starts', async () => {
+    const f = hookUow();
+    let allowed = false;
+    const svc = createTriggerService({
+      uow: f.uow,
+      admitWebhook: () =>
+        Promise.resolve(allowed ? { allowed: true } : { allowed: false, retryAfterSeconds: 17 }),
+    });
+    const refused = await svc.webhook('wf_a', 'whsec_right', {}, log);
+    expect(refused).toEqual({
+      ok: false,
+      error: {
+        code: 'rate_limited',
+        message: 'Too many requests. Try again later.',
+        retryAfterSeconds: 17,
+      },
+    });
+    expect(f.created).toHaveLength(0);
+    allowed = true;
+    expect((await svc.webhook('wf_a', 'whsec_right', {}, log)).ok).toBe(true);
+    expect(f.created).toHaveLength(1);
+  });
+});

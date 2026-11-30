@@ -58,6 +58,8 @@ export interface RunsTable {
   triggered_by_user_id: Defaulted<string | null>;
   /** The version the run started from; null for runs from before versions (REQ-220). */
   workflow_version: number | null;
+  /** Bumped by the change feed trigger on each status change (REQ-235). */
+  event_seq: Defaulted<number>;
 }
 
 export interface StepsTable {
@@ -343,6 +345,15 @@ export interface WorkerPresenceTable {
   seen_at: Defaulted<Timestamp>;
 }
 
+/** One rate-limit bucket's fixed window (REQ-260); the id is hashed with its scope. */
+export interface RateLimitBucketsTable {
+  bucket_sha256: Buffer;
+  scope: 'hook_ip' | 'hook_workflow' | 'api_key';
+  window_started_at: Defaulted<Date>;
+  hits: Defaulted<number>;
+  updated_at: Defaulted<Date>;
+}
+
 export interface Database {
   workflows: WorkflowsTable;
   runs: RunsTable;
@@ -369,4 +380,5 @@ export interface Database {
   login_throttle: LoginThrottleTable;
   worker_presence: WorkerPresenceTable;
   schedules: SchedulesTable;
+  rate_limit_buckets: RateLimitBucketsTable;
 }

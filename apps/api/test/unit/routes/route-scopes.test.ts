@@ -131,6 +131,9 @@ describe('route scopes', () => {
       'GET /secrets': 'no_key',
       'GET /secrets/:name': 'no_key',
       'POST /secrets/:name/versions/:version/revoke': 'no_key',
+      'GET /audit-events': 'no_key',
+      'GET /audit-events/verify': 'no_key',
+      'GET /audit-events/export': 'no_key',
     });
   });
 
@@ -170,7 +173,7 @@ describe('route scopes', () => {
     expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('database_unavailable');
   });
 
-  it('REQ-212, REQ-223: no key can call a key management or secrets route', () => {
+  it('REQ-212, REQ-223, REQ-215b: no key can call a key management, secrets or audit route', () => {
     expect(
       Object.entries(ROUTE_SCOPES)
         .filter(([, scope]) => scope === NO_KEY)
@@ -186,6 +189,9 @@ describe('route scopes', () => {
         'GET /secrets/:name',
         'POST /secrets/:name/versions/:version/revoke',
         'PUT /secrets/:name',
+        'GET /audit-events',
+        'GET /audit-events/verify',
+        'GET /audit-events/export',
       ].sort(),
     );
   });

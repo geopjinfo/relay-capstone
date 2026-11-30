@@ -1,4 +1,5 @@
 import { collectDefaultMetrics, Counter, Gauge, Histogram, Registry } from 'prom-client';
+import type { RateScope } from '@relay/db';
 import type { SecurityEvent } from './security-events.js';
 
 /** What the api reports; prom-client stays behind this (CODING_STANDARDS 11). */
@@ -15,6 +16,13 @@ export interface ApiMetrics {
   securityEvent(event: SecurityEvent): void;
   /** One schedule occurrence handled (REQ-233), by outcome: fired, skipped_overlap, missed, ... */
   scheduleFire(outcome: string): void;
+  /** One request refused by a rate limit (REQ-260), by bucket scope. */
+  rateLimited(scope: RateScope): void;
+  /**
+   * One change feed pass for a consumer (REQ-235): the events it handled, and the age of the
+   * oldest one it hasn't.
+   */
+  changeFeedPass(consumer: string, count: number, lagSeconds: number): void;
 }
 
 export interface ApiMetricSources {
@@ -81,6 +89,9 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
   let security: Counter | undefined;
   // Same rule: only a production api with RELAY_SCHEDULES fires, so graded never registers it.
   let fires: Counter | undefined;
+  let limited: Counter | undefined;
+  // Registered at the first pass: a process with no feed consumer carries neither.
+  let relayed: { events: Counter; lag: Gauge } | undefined;
 
   return {
     registry,
@@ -109,6 +120,34 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
         registers,
       });
       fires.inc({ outcome });
+    },
+    rateLimited(scope) {
+      // Lazy too, so a graded scrape shows exactly v1's series.
+      limited ??= new Counter({
+        name: 'relay_rate_limited_total',
+        help: 'Requests refused by a rate limit, by bucket scope (REQ-260)',
+        labelNames: ['scope'],
+        registers,
+      });
+      limited.inc({ scope });
+    },
+    changeFeedPass(consumer, count, lagSeconds) {
+      relayed ??= {
+        events: new Counter({
+          name: 'relay_change_feed_events_total',
+          help: 'Run events a change feed consumer handled and committed (REQ-235)',
+          labelNames: ['consumer'],
+          registers,
+        }),
+        lag: new Gauge({
+          name: 'relay_change_feed_lag_seconds',
+          help: 'Age of the oldest run event a change feed consumer has not handled (REQ-235)',
+          labelNames: ['consumer'],
+          registers,
+        }),
+      };
+      relayed.events.inc({ consumer }, count);
+      relayed.lag.set({ consumer }, lagSeconds);
     },
   };
 }
