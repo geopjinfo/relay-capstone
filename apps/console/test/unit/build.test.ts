@@ -218,8 +218,11 @@ describe('console build', () => {
     expect(initialBytes).toBeGreaterThan(0);
   });
 
-  /** Builds a two-file app with the console's chunk groups; `how` is how main loads builder code. */
-  async function buildFixture(how: 'lazy' | 'static'): Promise<string> {
+  /**
+   * Builds a small app with the console's chunk groups; `how` is how main loads builder code.
+   * `shared`: builder code and main both import src/shared.ts, as builder pages will React.
+   */
+  async function buildFixture(how: 'lazy' | 'static' | 'shared'): Promise<string> {
     const root = mkdtempSync(join(tmpdir(), 'relay-split-'));
     fixtures.push(root);
     mkdirSync(join(root, 'src', 'builder'), { recursive: true });
@@ -228,14 +231,23 @@ describe('console build', () => {
       '<!doctype html><html><body><script type="module" src="/src/main.ts"></script></body></html>',
     );
     writeFileSync(
-      join(root, 'src', 'builder', 'canvas.ts'),
-      'export const canvas = () => "canvas";\n',
+      join(root, 'src', 'shared.ts'),
+      'export const shared = (s: string) => `shared-marker:${s}`;\n',
     );
+    writeFileSync(
+      join(root, 'src', 'builder', 'canvas.ts'),
+      how === 'shared'
+        ? 'import { shared } from "../shared.ts"; export const canvas = () => shared("canvas");\n'
+        : 'export const canvas = () => "canvas";\n',
+    );
+    const lazy = 'void import("./builder/canvas.ts").then((m) => m.canvas());';
     writeFileSync(
       join(root, 'src', 'main.ts'),
       how === 'lazy'
-        ? 'document.title = "x"; void import("./builder/canvas.ts").then((m) => m.canvas());\n'
-        : 'import { canvas } from "./builder/canvas.ts"; document.title = canvas();\n',
+        ? `document.title = "x"; ${lazy}\n`
+        : how === 'shared'
+          ? `import { shared } from "./shared.ts"; document.title = shared("main"); ${lazy}\n`
+          : 'import { canvas } from "./builder/canvas.ts"; document.title = canvas();\n',
     );
     await build({
       root,
@@ -254,6 +266,15 @@ describe('console build', () => {
     const dist = await buildFixture('lazy');
     expect(readdirSync(join(dist, 'assets')).some((f) => /^builder-.+\.js$/.test(f))).toBe(true);
     expect(checkBundle(dist).failures).toEqual([]);
+  }, 60_000);
+
+  it('REQ-244: a module both the first load and builder code import stays out of the builder chunk', async () => {
+    const dist = await buildFixture('shared');
+    const builder = readdirSync(join(dist, 'assets')).filter((f) => /^builder-.+\.js$/.test(f));
+    expect(builder).toHaveLength(1);
+    expect(checkBundle(dist).failures).toEqual([]);
+    const chunk = readFileSync(join(dist, 'assets', builder[0] ?? ''), 'utf8');
+    expect(chunk).not.toContain('shared-marker');
   }, 60_000);
 
   it('REQ-244: builder code imported up front fails the budget check', async () => {

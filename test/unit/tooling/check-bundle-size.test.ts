@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { LAZY_GROUPS, lazyGroupOf } from '../../../apps/console/bundle-budget.js';
+import { isGroupChunk, LAZY_GROUPS, lazyGroupOf } from '../../../apps/console/bundle-budget.js';
 import { checkBundle, groupOfFile, initialFiles } from '../../../scripts/check-bundle-size.mjs';
 
 const dirs: string[] = [];
@@ -35,7 +35,7 @@ function dist(initial: string[], files: Record<string, number>, preload: string[
 
 describe('check:bundle', () => {
   it('REQ-244: a build within budget passes and reports each group', () => {
-    const dir = dist(['index-a.js'], { 'index-a.js': 50_000, 'builder-b.js': 30_000 });
+    const dir = dist(['index-a.js'], { 'index-a.js': 50_000, 'builder-Bb12cd34.js': 30_000 });
     const { failures, lines, initialBytes } = checkBundle(dir);
     expect(failures).toEqual([]);
     expect(initialBytes).toBeGreaterThan(49_000);
@@ -53,19 +53,19 @@ describe('check:bundle', () => {
   });
 
   it('REQ-244: a lazy group in the first load fails, however small', () => {
-    const dir = dist(['index-a.js'], { 'index-a.js': 1_000, 'charts-d.js': 1_000 }, [
-      'charts-d.js',
+    const dir = dist(['index-a.js'], { 'index-a.js': 1_000, 'charts-Dd12cd34.js': 1_000 }, [
+      'charts-Dd12cd34.js',
     ]);
     expect(checkBundle(dir).failures).toEqual([
-      'assets/charts-d.js is in the first load, but the charts group is lazy',
+      'assets/charts-Dd12cd34.js is in the first load, but the charts group is lazy',
     ]);
   });
 
   it('REQ-244: the builder group over its own 200 KB fails, across its chunks', () => {
     const dir = dist(['index-a.js'], {
       'index-a.js': 1_000,
-      'builder-e.js': 110_000,
-      'builder-f.js': 110_000,
+      'builder-Ee12cd34.js': 110_000,
+      'builder-Ff12cd34.js': 110_000,
     });
     expect(checkBundle(dir).failures).toEqual([
       expect.stringMatching(/^the builder group is .* over 200 KB$/),
@@ -91,8 +91,14 @@ describe('check:bundle', () => {
     expect(lazyGroupOf('/w/apps/console/src/graph/graph-view.tsx')).toBe('builder');
     expect(lazyGroupOf('C:\\w\\node_modules\\uplot\\dist\\uPlot.esm.js')).toBe('charts');
     expect(lazyGroupOf('/w/apps/console/src/routes/runs-page.tsx')).toBeNull();
-    expect(groupOfFile('assets/builder-x1.js')).toBe('builder');
+    expect(groupOfFile('assets/builder-X1_x-2y3.js')).toBe('builder');
     expect(groupOfFile('assets/index-x1.js')).toBeNull();
+    // Only the group's own chunk: a module named after the group, or a short hash, doesn't count.
+    expect(groupOfFile('assets/builder-utils-Ab12cd34.js')).toBeNull();
+    expect(groupOfFile('assets/builder-x1.js')).toBeNull();
+    expect(isGroupChunk('builder-Ab12cd34.js', 'builder')).toBe(true);
+    // A package's own src/graph/ isn't console source.
+    expect(lazyGroupOf('/w/node_modules/some-lib/src/graph/index.js')).toBeNull();
     expect(LAZY_GROUPS.map((g) => g.name)).toEqual(['builder', 'charts']);
     expect(
       initialFiles('/nowhere', '<script type="module" src="https://cdn.example/x.js"></script>'),

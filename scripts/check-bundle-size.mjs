@@ -4,11 +4,11 @@
 // - Lazy groups (apps/console/bundle-budget.ts): no chunk of a group is in the first load,
 //   and a group with a budget stays within it.
 // `--dist <dir>` checks another build; the default is apps/console/dist.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { INITIAL_BUDGET_KB, LAZY_GROUPS } from '../apps/console/bundle-budget.ts';
+import { INITIAL_BUDGET_KB, isGroupChunk, LAZY_GROUPS } from '../apps/console/bundle-budget.ts';
 
 const kb = (bytes) => `${(bytes / 1024).toFixed(1).padStart(8)} KB`;
 const gzipped = (file) => gzipSync(readFileSync(file)).length;
@@ -40,8 +40,7 @@ export function initialFiles(dist, html) {
 
 /** The lazy group a built file belongs to, by its `<name>-<hash>.js` name, or null. */
 export function groupOfFile(file, groups = LAZY_GROUPS) {
-  const base = file.split('/').pop() ?? '';
-  return groups.find((g) => base.startsWith(`${g.name}-`))?.name ?? null;
+  return groups.find((g) => isGroupChunk(file, g.name))?.name ?? null;
 }
 
 /** Checks a build; `failures` is empty when it keeps the budget. */
@@ -96,7 +95,12 @@ export function checkBundle(dist, budget = { initialKb: INITIAL_BUDGET_KB, group
   return { lines, failures, initialBytes };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Compared as real paths, so a symlink, a space in the path or Windows can't skip the check.
+const invoked = process.argv[1];
+if (
+  invoked !== undefined &&
+  realpathSync(invoked) === realpathSync(fileURLToPath(import.meta.url))
+) {
   const i = process.argv.indexOf('--dist');
   const dist =
     i > 0 && process.argv[i + 1] !== undefined

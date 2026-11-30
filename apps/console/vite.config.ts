@@ -29,6 +29,9 @@ export const consoleConfig: UserConfig = {
           groups: LAZY_GROUPS.map((group) => ({
             name: group.name,
             test: (id: string) => lazyGroupOf(id) === group.name,
+            // Only the group's own modules: by default Rolldown also pulls in everything they
+            // import, React included, and the entry would then load the group's chunk.
+            includeDependenciesRecursively: false,
           })),
         },
       },

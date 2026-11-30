@@ -14,7 +14,11 @@ export interface LazyGroup {
   readonly name: string;
   /** The group's own gzipped budget, or null when only "never in the first load" applies. */
   readonly budgetKb: number | null;
-  /** Path fragments: a module whose path contains one, after a slash, belongs to the group. */
+  /**
+   * Path fragments: a module whose path contains one, after a slash, belongs to the group. A
+   * `node_modules/` fragment names a package; any other names console source, and never matches
+   * a file inside a package.
+   */
   readonly modules: readonly string[];
 }
 
@@ -39,9 +43,18 @@ export const LAZY_GROUPS: readonly LazyGroup[] = [
   { name: 'charts', budgetKb: null, modules: ['node_modules/uplot/', 'src/charts/'] },
 ];
 
+/** A group's built chunk: `<name>-<8-character hash>.js`, so a module's own name can't pass. */
+export function isGroupChunk(file: string, name: string): boolean {
+  const base = file.split('/').pop() ?? '';
+  return new RegExp(`^${name}-[A-Za-z0-9_-]{8}\\.js$`).test(base);
+}
+
 /** The lazy group a module belongs to, by its path, or null when it belongs to none. */
 export function lazyGroupOf(id: string): string | null {
   const path = id.replaceAll('\\', '/');
-  const group = LAZY_GROUPS.find((g) => g.modules.some((m) => path.includes(`/${m}`)));
+  const inPackage = path.includes('/node_modules/');
+  const group = LAZY_GROUPS.find((g) =>
+    g.modules.some((m) => path.includes(`/${m}`) && (m.startsWith('node_modules/') || !inPackage)),
+  );
   return group === undefined ? null : group.name;
 }
