@@ -133,7 +133,7 @@ function checkWebhook(
 /** Only what a trigger touches, so a unit test can fake it (the full set satisfies it). */
 export interface TriggerRepositories {
   readonly workflows: Pick<WorkflowRepository, 'getTriggerTarget'>;
-  /** `load` is needed only for a re-run (REQ-230). */
+  /** `load` is needed only for a re-run (REQ-230); the api always wires the full repository. */
   readonly runs: Pick<RunRepository, 'createQueued'> & Partial<Pick<RunRepository, 'load'>>;
   readonly jobs: Pick<JobRepository, 'enqueue'>;
   /** Needed only for a manual trigger that carries an Idempotency-Key (REQ-229). */
@@ -441,14 +441,19 @@ export function createTriggerService(deps: {
       let target: TriggerTarget = serving;
       if (options.version === 'original') {
         const version = original.workflowVersion ?? null;
+        // Not a retryable conflict: the same body can never succeed for this run.
         if (version === null) {
           return fail(
-            'workflow_changed',
-            `Run ${sourceRunId} predates workflow versions; re-run it with version "current"`,
+            'invalid_request',
+            `Run ${sourceRunId} predates workflow versions, so its version can't be re-run; send "version": "current"`,
           );
         }
         // The run's snapshot is that version's definition, frozen when it started (REQ-220).
         target = { ...serving, version, definition: original.snapshot };
+      }
+      const workflowVersion = target.version;
+      if (workflowVersion === null) {
+        return fail('workflow_not_published', `Workflow ${original.workflowId} is not published`);
       }
       const id = runId();
       const res = await within(runTrace(original.workflowId), (trace) =>
@@ -460,10 +465,10 @@ export function createTriggerService(deps: {
       );
       if (!res.ok) return res;
       log.info(
-        { run_id: id, rerun_of: original.id, workflow_version: target.version },
+        { run_id: id, rerun_of: original.id, workflow_version: workflowVersion },
         'run re-run',
       );
-      return ok({ runId: id, rerunOf: original.id, workflowVersion: target.version ?? 0 });
+      return ok({ runId: id, rerunOf: original.id, workflowVersion });
     });
 
   return {

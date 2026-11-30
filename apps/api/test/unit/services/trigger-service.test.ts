@@ -38,6 +38,7 @@ function fakeUow(outcomes: CreateRunOutcome['kind'][]) {
       },
     },
     runs: {
+      load: (id) => Promise.resolve({ ...stub, id, status: 'failed', workflowVersion: 1 }),
       createQueued: (run) => {
         created.push(run);
         const kind = outcomes.shift() ?? 'created';
@@ -102,6 +103,33 @@ const ids = {
 };
 
 describe('trigger service', () => {
+  it('REQ-230: a re-run of the current version is read again once when a publish lands in between', async () => {
+    const f = fakeUow(['changed', 'created']);
+    const svc = createTriggerService({ uow: f.uow, ...ids });
+    const res = await svc.rerun('run_old', { version: 'current' }, log, TEST_SOURCE);
+    expect(res.ok && res.value.rerunOf).toBe('run_old');
+    expect(f.reads()).toBe(2);
+    expect(f.created.map((r) => [r.rerunOf, r.pinVersion])).toEqual([
+      ['run_old', undefined],
+      ['run_old', undefined],
+    ]);
+    expect(f.audited.map((a) => a.action)).toEqual(['rerun']);
+  });
+
+  it('REQ-230: a re-run of the original version pins it and is not retried', async () => {
+    const f = fakeUow(['changed', 'created']);
+    const svc = createTriggerService({ uow: f.uow, ...ids });
+    const res = await svc.rerun(
+      'run_old',
+      { version: 'original', input: { a: 1 } },
+      log,
+      TEST_SOURCE,
+    );
+    expect(res.ok ? null : res.error.code).toBe('workflow_changed');
+    expect(f.created).toHaveLength(1);
+    expect(f.created[0]).toMatchObject({ pinVersion: true, workflowVersion: 1, input: { a: 1 } });
+  });
+
   it('D-094: a definition that changed under the trigger is read again once', async () => {
     const f = fakeUow(['changed', 'created']);
     const res = await createTriggerService({ uow: f.uow, ...ids }).manual(

@@ -1,6 +1,8 @@
 import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ErrorBody, RerunResponse, Run, TriggerResponse } from '@relay/contract';
+import { createApiKeyRepository, DEFAULT_SCOPE } from '@relay/db';
+import { mintApiKey } from '../../../src/lib/api-key.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
@@ -155,9 +157,14 @@ describe('re-run as a new run (REQ-230)', () => {
     await published('wf_r_no');
     const live = await send(prod, 'POST', '/workflows/wf_r_no/trigger', { input: {} });
     const liveId = TriggerResponse.parse(JSON.parse(live.body)).run_id;
-    const busy = await rerun(liveId);
-    expect(busy.statusCode).toBe(409);
-    expect(ErrorBody.parse(JSON.parse(busy.body)).error.code).toBe('run_not_finished');
+    for (const status of ['queued', 'running', 'waiting_approval']) {
+      await sql`UPDATE runs SET status = ${status},
+                  started_at = CASE WHEN ${status} = 'queued' THEN NULL ELSE now() END
+                 WHERE id = ${liveId}`.execute(prod.db);
+      const busy = await rerun(liveId);
+      expect(busy.statusCode, status).toBe(409);
+      expect(ErrorBody.parse(JSON.parse(busy.body)).error.code).toBe('run_not_finished');
+    }
     const finished = await finishedRun('wf_r_no');
     for (const body of [
       {},
@@ -180,6 +187,48 @@ describe('re-run as a new run (REQ-230)', () => {
       SELECT count(*)::int AS n FROM runs WHERE rerun_of IS NOT NULL
          AND workflow_id = 'wf_r_no'`.execute(prod.db);
     expect(runs.rows[0]?.n).toBe(0);
+  });
+
+  it('REQ-230: a run from before versions re-runs only as the current version', async () => {
+    await published('wf_r_old');
+    const old = await finishedRun('wf_r_old');
+    await sql`UPDATE runs SET workflow_version = NULL WHERE id = ${old}`.execute(prod.db);
+    const refused = await rerun(old);
+    expect(refused.statusCode).toBe(400);
+    expect(ErrorBody.parse(JSON.parse(refused.body)).error.message).toContain('"current"');
+    const current = await rerun(old, { confirm: true, version: 'current' });
+    expect(current.statusCode, current.body).toBe(202);
+  });
+
+  it('REQ-230, REQ-212: a re-run takes the trigger permission: runs:read is refused, runs:write starts it', async () => {
+    await published('wf_r_key');
+    const original = await finishedRun('wf_r_key');
+    const repo = createApiKeyRepository(prod.db, DEFAULT_SCOPE);
+    const keyFor = async (id: string, scopes: string[]) => {
+      const minted = mintApiKey('test');
+      await repo.create({
+        id,
+        name: 'rerun',
+        prefix: minted.prefix,
+        secretSha256: minted.secretSha256,
+        scopes,
+        createdByUserId: null,
+        expiresAt: null,
+      });
+      return { authorization: `Bearer ${minted.key}`, 'content-type': 'application/json' };
+    };
+    const asKey = async (id: string, scopes: string[]) =>
+      prod.app.inject({
+        method: 'POST',
+        url: `/runs/${original}/rerun`,
+        headers: await keyFor(id, scopes),
+        payload: JSON.stringify({ confirm: true }),
+      });
+    const reader = await asKey('key_rerun_read', ['runs:read']);
+    expect(reader.statusCode).toBe(403);
+    expect(ErrorBody.parse(JSON.parse(reader.body)).error.code).toBe('forbidden');
+    const writer = await asKey('key_rerun_write', ['runs:write']);
+    expect(writer.statusCode, writer.body).toBe(202);
   });
 
   it('REQ-230: under graded the re-run route does not exist', async () => {

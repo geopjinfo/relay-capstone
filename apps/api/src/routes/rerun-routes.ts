@@ -18,7 +18,7 @@ export function rerunRoutes(controller: RerunController): RouteRegistrar {
           description:
             'Starts a finished run again as a new run with its own id: new step keys, fresh ' +
             'approvals, and the original never reopens. Input is reused unless `input` is ' +
-            'given; `version` is the original run\'s (default) or the current one. Side effects ' +
+            "given; `version` is the original run's (default) or the current one. Side effects " +
             'the original made may happen again.',
           params: RunParams,
           body: RerunRequest,
