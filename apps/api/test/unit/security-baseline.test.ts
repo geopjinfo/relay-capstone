@@ -5,6 +5,11 @@ import { buildApi, formatBytes, SECURITY_HEADERS, type RelayFastify } from '../.
 import { loadApiConfig, type ApiConfig } from '../../src/config.js';
 import { DOCS_CSP } from '../../src/docs.js';
 import { SMALL_BODY_BYTES } from '../../src/routes/body-limits.js';
+import {
+  DOCS_PERMISSION,
+  permissionFor,
+  ROUTE_PERMISSIONS,
+} from '../../src/routes/route-scopes.js';
 
 const TOKEN = 't'.repeat(43);
 const AUTH = { authorization: `Bearer ${TOKEN}` };
@@ -94,7 +99,7 @@ describe('security headers', () => {
 });
 
 describe('/docs behind auth', () => {
-  it('REQ-269: production /docs, its JSON and its files need the demo token, with the v1 401 otherwise', async () => {
+  it('REQ-269: production /docs, its JSON and its files need a credential, with the v1 401 otherwise', async () => {
     const api = build(loadApiConfig(PRODUCTION));
     for (const url of ['/docs', '/docs/', '/docs/json', '/docs/static/index.html']) {
       const res = await api.inject({ method: 'GET', url });
@@ -113,6 +118,17 @@ describe('/docs behind auth', () => {
     const json = await api.inject({ method: 'GET', url: '/docs/json', headers: AUTH });
     expect(json.statusCode).toBe(200);
     expect(JSON.parse(json.body)).toMatchObject({ openapi: '3.1.0' });
+  });
+
+  it('REQ-269: every /docs route takes the read-only flags permission, outside the platform table', () => {
+    expect(DOCS_PERMISSION.action).toBe('flags:read');
+    for (const url of ['/docs', '/docs/', '/docs/json', '/docs/yaml', '/docs/static/*']) {
+      expect(permissionFor('GET', url), url).toBe(DOCS_PERMISSION);
+      expect(permissionFor('HEAD', url), url).toBe(DOCS_PERMISSION);
+    }
+    expect(permissionFor('POST', '/docs/json')).toBeNull();
+    expect(permissionFor('GET', '/docsx')).toBeNull();
+    expect(Object.keys(ROUTE_PERMISSIONS).some((k) => k.includes('/docs'))).toBe(false);
   });
 
   it('REQ-269: graded /docs stays public', async () => {

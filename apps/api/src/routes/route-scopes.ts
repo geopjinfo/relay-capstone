@@ -1,42 +1,72 @@
-import type { ApiKeyScope } from '@relay/contract';
+import { ANY_KEY, KEY_SCOPE, NO_KEY, type Action, type KeyScope } from '../lib/permissions.js';
 
-/** Any valid key may call the route; used only for read-only platform metadata. */
-export const ANY_KEY = 'any_key' as const;
-/** No key may call the route, whatever its scopes: only the demo token can (D-284). */
-export const NO_KEY = 'no_key' as const;
-export type RouteScope = ApiKeyScope | typeof ANY_KEY | typeof NO_KEY;
+export { ANY_KEY, NO_KEY };
+export type RouteScope = KeyScope;
 
 /**
- * The scope an API key needs for each platform route (REQ-212, D-283), keyed by
- * `<METHOD> <route template>`. A platform route missing here is refused to every key with 403,
- * and a test keeps this table equal to the routes the api registers, so a new route can't ship
- * open to keys by accident. The demo token is not scoped: it keeps its v1 reach.
+ * What a route acts on, so the hook knows which resource to check (REQ-213): the workspace, or
+ * the workflow named by the route's `:workflowId`, or the workflow of its `:runId` or
+ * `:approvalId`. A per-workflow grant counts only on the last three.
  */
-export const ROUTE_SCOPES: Readonly<Record<string, RouteScope>> = {
-  'GET /ops/flags': ANY_KEY,
-  'POST /workflows/compile': 'workflows:write',
-  'GET /workflows': 'workflows:read',
-  'GET /workflows/:workflowId': 'workflows:read',
-  'POST /workflows': 'workflows:write',
-  'PUT /workflows/:workflowId': 'workflows:write',
-  'POST /workflows/:workflowId/publish': 'workflows:write',
-  'POST /workflows/:workflowId/trigger': 'runs:write',
-  'GET /runs': 'runs:read',
-  'GET /runs/:runId': 'runs:read',
-  'POST /runs/:runId/cancel': 'runs:write',
-  'GET /approvals': 'approvals:read',
-  'POST /approvals/:approvalId/approve': 'approvals:decide',
-  'POST /approvals/:approvalId/reject': 'approvals:decide',
-  // A key that could mint keys could mint itself every scope, so keys can't manage keys.
-  'POST /api-keys': NO_KEY,
-  'GET /api-keys': NO_KEY,
-  'GET /api-keys/:keyId': NO_KEY,
-  'POST /api-keys/:keyId/revoke': NO_KEY,
+export type RouteTarget = 'workspace' | 'workflow' | 'run' | 'approval';
+
+export interface RoutePermission {
+  readonly action: Action;
+  readonly target: RouteTarget;
+}
+
+const on = (action: Action, target: RouteTarget = 'workspace'): RoutePermission => ({
+  action,
+  target,
+});
+
+/**
+ * The action each platform route performs (REQ-212, REQ-213, D-283, D-291), keyed by
+ * `<METHOD> <route template>`. A platform route missing here is refused to every key and every
+ * session with 403, and a test keeps this table equal to the routes the api registers, so a
+ * new route can't ship open by accident. The demo token is not checked: it keeps its v1 reach.
+ */
+export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
+  'GET /ops/flags': on('flags:read'),
+  'POST /workflows/compile': on('workflows:write'),
+  'GET /workflows': on('workflows:read'),
+  'GET /workflows/:workflowId': on('workflows:read', 'workflow'),
+  'POST /workflows': on('workflows:write'),
+  'PUT /workflows/:workflowId': on('workflows:write', 'workflow'),
+  'POST /workflows/:workflowId/publish': on('workflows:publish', 'workflow'),
+  'POST /workflows/:workflowId/trigger': on('runs:trigger', 'workflow'),
+  'GET /runs': on('runs:read'),
+  'GET /runs/:runId': on('runs:read', 'run'),
+  'POST /runs/:runId/cancel': on('runs:cancel', 'run'),
+  'GET /approvals': on('approvals:read'),
+  'POST /approvals/:approvalId/approve': on('approvals:decide', 'approval'),
+  'POST /approvals/:approvalId/reject': on('approvals:decide', 'approval'),
+  'POST /api-keys': on('keys:manage'),
+  'GET /api-keys': on('keys:manage'),
+  'GET /api-keys/:keyId': on('keys:manage'),
+  'POST /api-keys/:keyId/revoke': on('keys:manage'),
 };
 
-/** The scope for a request; HEAD is a GET without the body, so it needs the GET scope. */
-export function scopeFor(method: string, url: string | undefined): RouteScope | null {
+/** The scope an API key needs for each platform route, read off its action. */
+export const ROUTE_SCOPES: Readonly<Record<string, RouteScope>> = Object.fromEntries(
+  Object.entries(ROUTE_PERMISSIONS).map(([route, p]) => [route, KEY_SCOPE[p.action]]),
+);
+
+/** The route's permission; HEAD is a GET without the body, so it needs the GET one. */
+/** The API map is read-only metadata, like the flags: any key, any member (REQ-269, D-301). */
+export const DOCS_PERMISSION: RoutePermission = on('flags:read');
+
+export function permissionFor(method: string, url: string | undefined): RoutePermission | null {
   if (url === undefined) return null;
   const verb = method === 'HEAD' ? 'GET' : method;
-  return ROUTE_SCOPES[`${verb} ${url}`] ?? null;
+  // Swagger UI's own routes, checked only with RELAY_DOCS_AUTH (REQ-269). Kept out of the table,
+  // which lists the platform routes.
+  if (verb === 'GET' && (url === '/docs' || url.startsWith('/docs/'))) return DOCS_PERMISSION;
+  return ROUTE_PERMISSIONS[`${verb} ${url}`] ?? null;
+}
+
+/** The scope for a request, or null for a route that isn't a platform route. */
+export function scopeFor(method: string, url: string | undefined): RouteScope | null {
+  const p = permissionFor(method, url);
+  return p === null ? null : KEY_SCOPE[p.action];
 }
