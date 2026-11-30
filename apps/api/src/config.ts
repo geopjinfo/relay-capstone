@@ -87,6 +87,10 @@ export const API_ENV_SCHEMA = z
     RELAY_SECRETS_KEK: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_FILE: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_PREVIOUS: z.string().optional(),
+    // The change feed (REQ-235, D-335): how often its relay polls run_events when caught up,
+    // and how long an event every cursor has passed is kept.
+    RELAY_CHANGE_FEED_POLL_MS: int(50, 60_000).default(1_000),
+    RELAY_RUN_EVENTS_RETENTION_HOURS: int(1, 8_760).default(72),
     OTEL_ENABLED: bool.default(false),
     OTEL_EXPORTER_OTLP_ENDPOINT: z.url().default('http://localhost:4318'),
   })
@@ -184,6 +188,8 @@ export interface ApiConfig {
     readonly timeoutMs: number;
     readonly maxTokens: number;
   } | null;
+  /** The run_events relay and its retention (REQ-235). */
+  readonly changeFeed: { readonly pollMs: number; readonly retentionSeconds: number };
   readonly otel: { readonly enabled: boolean; readonly endpoint: string };
 }
 
@@ -297,6 +303,10 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
             maxTokens: e.AI_MAX_TOKENS,
           }
         : null,
+    changeFeed: {
+      pollMs: e.RELAY_CHANGE_FEED_POLL_MS,
+      retentionSeconds: e.RELAY_RUN_EVENTS_RETENTION_HOURS * 3_600,
+    },
     otel: { enabled: e.OTEL_ENABLED, endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT },
   });
 }

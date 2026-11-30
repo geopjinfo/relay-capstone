@@ -5,6 +5,7 @@ import type {
   SecretList,
   SecretVersion as WireVersion,
 } from '@relay/contract';
+import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import type { SecretService, SecretVersionView } from '../services/secret-service.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
@@ -14,10 +15,16 @@ export interface SecretController {
     name: string,
     body: PutSecretRequest,
     log: Logger,
+    source: AuditSource,
   ): Promise<HttpResult<WireVersion | ErrorBody>>;
   list(): Promise<HttpResult<SecretList | ErrorBody>>;
   get(name: string): Promise<HttpResult<Secret | ErrorBody>>;
-  revoke(name: string, version: number, log: Logger): Promise<HttpResult<WireVersion | ErrorBody>>;
+  revoke(
+    name: string,
+    version: number,
+    log: Logger,
+    source: AuditSource,
+  ): Promise<HttpResult<WireVersion | ErrorBody>>;
 }
 
 function toWire(v: SecretVersionView): WireVersion {
@@ -32,8 +39,8 @@ function toWire(v: SecretVersionView): WireVersion {
 
 export function createSecretController(service: SecretService): SecretController {
   return {
-    async put(name, body, log) {
-      const res = await service.put(name, body.value);
+    async put(name, body, log, source) {
+      const res = await service.put(name, body.value, source);
       if (!res.ok) {
         // The operator's hint stays in the log; the client sees only the 503.
         if (res.error.code === 'secrets_unavailable')
@@ -74,8 +81,8 @@ export function createSecretController(service: SecretService): SecretController
         },
       };
     },
-    async revoke(name, version, log) {
-      const res = await service.revoke(name, version);
+    async revoke(name, version, log, source) {
+      const res = await service.revoke(name, version, source);
       if (!res.ok) return toErrorResult(res.error);
       if (res.value.revoked)
         log.info({ secret_name: name, secret_version: version }, 'secret version revoked');

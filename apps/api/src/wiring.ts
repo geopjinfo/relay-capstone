@@ -241,7 +241,10 @@ export function wireApi(w: Wiring): ApiDeps {
               createSecretService({
                 uow: createUnitOfWork(
                   w.db,
-                  (ex) => ({ secrets: createSecretRepository(ex, DEFAULT_SCOPE) }),
+                  (ex) => ({
+                    secrets: createSecretRepository(ex, DEFAULT_SCOPE),
+                    audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                  }),
                   hooks,
                 ),
                 cipher: w.secretCipher,

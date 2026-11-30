@@ -219,6 +219,18 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS runs_status_created_id_idx ON runs (stat
 - The migration uses `CREATE INDEX IF NOT EXISTS`, so it then finds them and finishes at once.
 - A failed concurrent build leaves an `INVALID` index under the same name, which the migration would skip. Check `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;`, drop any it lists and build them again.
 
+## Change feed falling behind
+
+**Symptom.** `relay_change_feed_lag_seconds{consumer}` (the age of the oldest event the consumer hasn't handled) keeps growing, or `run_events` keeps growing past `RELAY_RUN_EVENTS_RETENTION_HOURS` (72).
+
+**Why.** Readers only see events from transactions older than the oldest one still running on the server (REQ-235, D-335), so a long transaction anywhere on the Postgres server, in any database, holds every consumer back until it ends. A consumer whose batch keeps failing (`change feed batch failed` in the api log) doesn't move its cursor, and retention keeps every event after the slowest cursor.
+
+**Fix.**
+1. Find the oldest transaction: `SELECT pid, datname, application_name, xact_start, state FROM pg_stat_activity WHERE backend_xid IS NOT NULL ORDER BY xact_start LIMIT 5;` End it if it isn't yours to wait for (`SELECT pg_terminate_backend(<pid>)`). A forgotten prepared transaction holds the feed too: `SELECT gid, prepared, database FROM pg_prepared_xacts;`, then `ROLLBACK PREPARED '<gid>'`.
+2. Read the cursors: `SELECT name, xact_id, event_id, updated_at FROM run_event_cursors;` A cursor whose consumer is gone for good (its feature turned off) holds retention: delete its row as the owner. It starts again at the head if the consumer comes back.
+3. A failing batch is retried every pass with backoff up to 30 s; fix what the log names. The batch is handled once it succeeds, never twice.
+4. `run event cursor … is ahead of this server's transaction ids` after a `pg_dump` restore or a move to a new cluster: transaction ids restarted lower, so every new event would sort behind the stored position. Set the cursor to the head as the owner, `UPDATE run_event_cursors SET (xact_id, event_id) = (SELECT xact_id, event_id FROM relay_run_events_head()) WHERE name = '<name>';`, accepting that events written before the restore and not yet handled are skipped.
+
 ## Cancel or reset
 
 - **Cancel one run:** `POST /runs/<run_id>/cancel`. 200 if it wasn't leased, 202 if a worker holds it, 409 if it already ended.
@@ -356,7 +368,7 @@ docker compose exec -T postgres psql -U relay -c \
 
 Set `RELAY_NO_SELF_APPROVAL=true` on the api to stop the person who started a run from deciding its approvals; they get 403 and someone else must decide. Only runs started from a signed-in session record a starter, so a run started with a key, the demo token or a webhook can be decided by anyone allowed. Rows decided before migration 0013 have no `decided_via`.
 
-**Audit trail (REQ-215).** Every workflow create, edit and publish, manual trigger, cancel, approval decision, API key create and revoke, and every `user-create` and `user-access` change writes one row to `audit_events` in the same transaction as the action. Under `production`, sign-ins and logouts write `area = 'auth'` rows too, and so do refused sign-ins, as the system with the account's user id as target when known and `account_ref` (the same 16-hex ref the `login_failed` log line has) in the summary. Refusals that name no account are sampled at 10 a minute per kind and api process; a row's `unsampled_before` counts the ones skipped before it, so `SELECT occurred_at, outcome, summary FROM audit_events WHERE area = 'auth' AND outcome <> 'success' ORDER BY occurred_at DESC` shows an attack's start and size, and the logs show every attempt. Refusal rows are written just after their answer, so two close attempts' rows can land in either order. A request's row carries its `x-request-id` and, with tracing on, its trace id, so a row leads to the log lines and the trace. To read the latest:
+**Audit trail (REQ-215).** Every workflow create, edit and publish, manual trigger, cancel, approval decision, API key create and revoke, secret version add and revoke, each workspace key `secrets-rewrap` moves, and every `user-create` and `user-access` change writes one row to `audit_events` in the same transaction as the action. Under `production`, sign-ins and logouts write `area = 'auth'` rows too, and so do refused sign-ins, as the system with the account's user id as target when known and `account_ref` (the same 16-hex ref the `login_failed` log line has) in the summary. Refusals that name no account are sampled at 10 a minute per kind and api process; a row's `unsampled_before` counts the ones skipped before it, so `SELECT occurred_at, outcome, summary FROM audit_events WHERE area = 'auth' AND outcome <> 'success' ORDER BY occurred_at DESC` shows an attack's start and size, and the logs show every attempt. Refusal rows are written just after their answer, so two close attempts' rows can land in either order. A request's row carries its `x-request-id` and, with tracing on, its trace id, so a row leads to the log lines and the trace. To read the latest:
 
 ```sh
 docker compose exec -T postgres psql -U relay -c \

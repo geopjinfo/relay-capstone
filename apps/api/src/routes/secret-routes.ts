@@ -10,6 +10,7 @@ import {
 } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { SecretController } from '../controllers/secret-controller.js';
+import { auditSourceFor } from './audit-source.js';
 import { sendResult } from './send-result.js';
 
 const always = { 401: ErrorBody, 403: ErrorBody, 500: ErrorBody, 503: ErrorBody };
@@ -33,7 +34,10 @@ export function secretRoutes(controller: SecretController): RouteRegistrar {
         },
       },
       async (req, reply) =>
-        sendResult(reply, await controller.put(req.params.name, req.body, req.log)),
+        sendResult(
+          reply,
+          await controller.put(req.params.name, req.body, req.log, auditSourceFor(req)),
+        ),
     );
     app.get(
       '/secrets',
@@ -56,7 +60,15 @@ export function secretRoutes(controller: SecretController): RouteRegistrar {
         },
       },
       async (req, reply) =>
-        sendResult(reply, await controller.revoke(req.params.name, req.params.version, req.log)),
+        sendResult(
+          reply,
+          await controller.revoke(
+            req.params.name,
+            req.params.version,
+            req.log,
+            auditSourceFor(req),
+          ),
+        ),
     );
   };
 }

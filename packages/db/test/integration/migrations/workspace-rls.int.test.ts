@@ -37,7 +37,11 @@ const TENANT_TABLES = [
   'audit_events',
   'audit_seals',
   'workflow_versions',
+  // The change feed outbox (REQ-235): policy only, no grant; the api reads it through functions.
+  'run_events',
 ];
+/** The tenant tables the api role holds a grant on. */
+const GRANTED_TABLES = TENANT_TABLES.filter((t) => t !== 'run_events');
 
 let db: TestDatabase;
 let apiPool: pg.Pool;
@@ -243,7 +247,7 @@ describe('workspace row-level security', () => {
       expect(owner.rows[0]?.n, table).toBeGreaterThan(0);
     }
     await asApi(null, async (c) => {
-      for (const table of TENANT_TABLES) expect(await count(c, table), table).toBe(0);
+      for (const table of GRANTED_TABLES) expect(await count(c, table), table).toBe(0);
       const upd = await c.query(`UPDATE runs SET status = 'failed' WHERE id = $1`, [homeRun]);
       expect(upd.rowCount).toBe(0);
     });
