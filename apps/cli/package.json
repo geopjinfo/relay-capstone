@@ -1,0 +1,28 @@
+{
+  "name": "@relay/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "relay": "./dist/main.js"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.tsbuildinfo"
+  ],
+  "exports": {
+    ".": {
+      "@relay/source": "./src/cli.ts",
+      "types": "./dist/cli.d.ts",
+      "default": "./dist/cli.js"
+    }
+  },
+  "dependencies": {
+    "@relay/contract": "workspace:*",
+    "@relay/sdk": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "scripts": {
+    "dev": "tsx --conditions=@relay/source src/main.ts"
+  }
+}
