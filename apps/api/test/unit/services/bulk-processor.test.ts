@@ -12,7 +12,7 @@ import type { TriggerService } from '../../../src/services/trigger-service.js';
 
 const unused = (): Promise<never> => Promise.reject(new Error('not used by the processor'));
 
-type Behaviour = 'ok' | 'changed' | 'throw' | 'refused';
+type Behaviour = 'ok' | 'changed' | 'throw' | 'refused' | 'full';
 
 /** Pending items in memory; `behaviour` says what each run's re-run does. */
 function setup(behaviour: Record<string, Behaviour>, perTick = 10) {
@@ -80,6 +80,7 @@ function setup(behaviour: Record<string, Behaviour>, perTick = 10) {
       const b = behaviour[runId];
       if (b === 'throw') return Promise.reject(new Error('connection reset'));
       if (b === 'changed') return Promise.resolve(fail('workflow_changed', 'moved'));
+      if (b === 'full') return Promise.resolve(fail('queue_full', 'backlog'));
       if (b === 'refused') return Promise.resolve(fail('secret_missing', 'no secret'));
       return Promise.resolve(ok({ runId: `new_${runId}`, rerunOf: runId, workflowVersion: 1 }));
     },
@@ -133,6 +134,16 @@ describe('bulk processor (REQ-232)', () => {
     expect(delays).toEqual([5, 5, 10, 10, 15, 15]);
     expect(metrics.filter((m) => m === 'rerun:retry')).toHaveLength(2 * (BULK_MAX_ATTEMPTS - 1));
     expect(metrics.filter((m) => m === 'rerun:failed')).toHaveLength(2);
+  });
+
+  it('REQ-261: a re-run refused by queue admission is held back and tried again, like a transient failure', async () => {
+    const { processor, finished, metrics, release } = setup({ busy: 'full' }, 10);
+    expect(await processor.tick()).toBe(1);
+    expect(finished.size).toBe(0);
+    expect(metrics).toEqual(['rerun:retry']);
+    release();
+    expect(await processor.tick()).toBe(1);
+    expect(finished.size).toBe(0);
   });
 
   it('REQ-232: a refused run is failed with its code at once, and the next run still goes', async () => {
