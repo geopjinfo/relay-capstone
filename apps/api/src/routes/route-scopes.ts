@@ -50,6 +50,10 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /api-keys': on('keys:manage'),
   'GET /api-keys/:keyId': on('keys:manage'),
   'POST /api-keys/:keyId/revoke': on('keys:manage'),
+  'PUT /secrets/:name': on('secrets:manage'),
+  'GET /secrets': on('secrets:manage'),
+  'GET /secrets/:name': on('secrets:manage'),
+  'POST /secrets/:name/versions/:version/revoke': on('secrets:manage'),
 };
 
 /** The scope an API key needs for each platform route, read off its action. */

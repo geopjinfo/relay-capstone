@@ -79,8 +79,38 @@ describe('api config', () => {
       relayDemoToken: STRONG,
       sessionIdleSeconds: 1_800,
       sessionAbsoluteSeconds: 43_200,
+      loginThrottle: { windowSeconds: 900, maxAttempts: 10, maxFailures: 5, lockSeconds: 900 },
     });
     expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: short }).nodeEnv).toBe('development');
+  });
+
+  it('REQ-216: login throttle settings have bounds, and failures may not exceed attempts', () => {
+    expect(
+      loadApiConfig({
+        ...BASE,
+        RELAY_DEMO_TOKEN: 'dev',
+        RELAY_LOGIN_WINDOW_MINUTES: '30',
+        RELAY_LOGIN_MAX_ATTEMPTS: '20',
+        RELAY_LOGIN_MAX_FAILURES: '3',
+        RELAY_LOGIN_LOCK_MINUTES: '60',
+      }).auth.loginThrottle,
+    ).toEqual({ windowSeconds: 1_800, maxAttempts: 20, maxFailures: 3, lockSeconds: 3_600 });
+    expect(
+      errorFor({
+        ...BASE,
+        RELAY_DEMO_TOKEN: 'dev',
+        RELAY_LOGIN_MAX_ATTEMPTS: '4',
+        RELAY_LOGIN_MAX_FAILURES: '5',
+      }).variables,
+    ).toEqual(['RELAY_LOGIN_MAX_FAILURES']);
+    for (const name of [
+      'RELAY_LOGIN_WINDOW_MINUTES',
+      'RELAY_LOGIN_MAX_ATTEMPTS',
+      'RELAY_LOGIN_MAX_FAILURES',
+      'RELAY_LOGIN_LOCK_MINUTES',
+    ]) {
+      expect(errorFor({ ...BASE, RELAY_DEMO_TOKEN: 'dev', [name]: '0' }).variables).toContain(name);
+    }
   });
 
   it('REQ-211: session lifetimes have bounds, and the idle one may not outlast the absolute one', () => {
@@ -102,6 +132,24 @@ describe('api config', () => {
     expect(
       errorFor({ ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_SESSION_ABSOLUTE_HOURS: '721' }).variables,
     ).toEqual(['RELAY_SESSION_ABSOLUTE_HOURS']);
+  });
+
+  it('REQ-223: the secrets store needs a KEK when on, never echoes it, and is refused under graded', () => {
+    const kek = Buffer.alloc(32, 8).toString('base64');
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    const on = loadApiConfig({ ...PROD, RELAY_SECRETS: 'true', RELAY_SECRETS_KEK: kek }).secrets;
+    expect(on?.current.toString('base64')).toBe(kek);
+    expect(on?.previous).toEqual([]);
+    // Off, the KEK isn't required or read.
+    expect(loadApiConfig({ ...PROD, RELAY_SECRETS_KEK: 'not a key' }).secrets).toBeNull();
+    expect(errorFor({ ...PROD, RELAY_SECRETS: 'true' }).variables).toEqual(['RELAY_SECRETS_KEK']);
+    const bad = errorFor({ ...PROD, RELAY_SECRETS: 'true', RELAY_SECRETS_KEK: 'hunter2-hunter2' });
+    expect(bad.variables).toEqual(['RELAY_SECRETS_KEK']);
+    expect(bad.message).not.toContain('hunter2');
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_SECRETS: 'true', RELAY_SECRETS_KEK: kek })
+        .variables,
+    ).toEqual(['RELAY_SECRETS']);
   });
 
   it('REQ-211: OIDC sign-in needs its provider settings, https or a loopback http issuer, and the callback path', () => {

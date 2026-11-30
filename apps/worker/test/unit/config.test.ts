@@ -117,6 +117,7 @@ describe('worker config', () => {
       expect.objectContaining({ name: 'OTEL_ENABLED', value: c.otel.enabled }),
       expect.objectContaining({ name: 'RELAY_EXT_CATALOG', value: false }),
       expect.objectContaining({ name: 'RELAY_SSRF_GUARD', value: false }),
+      expect.objectContaining({ name: 'RELAY_SECRETS', value: false }),
     ]);
   });
 

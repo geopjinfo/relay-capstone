@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { hostname } from 'node:os';
 import { z } from 'zod';
-import { allowKey } from '@relay/clients';
+import { allowKey, loadLocalKeks, type LocalKeks } from '@relay/clients';
 import { flagOn, resolveProfile, type RelayProfile, type ResolvedFlag } from '@relay/contract';
 import type { DatabasePoolConfig } from '@relay/db';
 
@@ -72,6 +72,11 @@ export const WORKER_ENV_SCHEMA = z
         return port >= 1 && port <= 65_535;
       }, 'port must be 1 to 65535')
       .optional(),
+    // The secrets store's KEK (REQ-223, D-310), the same value the api has; read only with
+    // RELAY_SECRETS on, to open the versions a step references.
+    RELAY_SECRETS_KEK: z.string().min(1).optional(),
+    RELAY_SECRETS_KEK_FILE: z.string().min(1).optional(),
+    RELAY_SECRETS_KEK_PREVIOUS: z.string().optional(),
     // REQ-268: extra host:port pairs the SSRF guard lets through, comma-separated. The mock world
     // and the loopback forwarder are always on the list; anything else is an operator's choice.
     RELAY_SSRF_ALLOWLIST: z
@@ -155,6 +160,8 @@ export interface WorkerConfig {
   readonly loopbackTarget: { readonly host: string; readonly port: number } | null;
   /** REQ-268: whether outbound http calls go through the guard, and the host:port pairs it skips. */
   readonly ssrf: { readonly enabled: boolean; readonly allow: readonly string[] };
+  /** The KEKs, set only when RELAY_SECRETS is on (REQ-223). Never logged. */
+  readonly secrets: LocalKeks | null;
 }
 
 export class ConfigError extends Error {
@@ -172,6 +179,14 @@ export function loadWorkerConfig(env: Readonly<Record<string, string | undefined
   const parsed = WORKER_ENV_SCHEMA.safeParse(env);
   // The registry reads the raw env, so a flag's source (default or env) is known.
   const profile = resolveProfile(env, 'worker');
+  const keks =
+    parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_SECRETS')
+      ? loadLocalKeks({
+          kek: parsed.data.RELAY_SECRETS_KEK,
+          kekFile: parsed.data.RELAY_SECRETS_KEK_FILE,
+          previous: parsed.data.RELAY_SECRETS_KEK_PREVIOUS,
+        })
+      : null;
   // One message lists every problem, schema and profile alike. Messages name the variable and
   // the rule, never the value, so a token can't reach stderr.
   const issues = [
@@ -179,8 +194,9 @@ export function loadWorkerConfig(env: Readonly<Record<string, string | undefined
       ? []
       : parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }))),
     ...(profile.ok ? [] : profile.issues),
+    ...(keks !== null && !keks.ok ? keks.issues : []),
   ];
-  if (!parsed.success || !profile.ok) {
+  if (!parsed.success || !profile.ok || issues.length > 0) {
     const lines = issues.map((i) => `${i.path}: ${i.message}`);
     throw new ConfigError(
       [...new Set(issues.map((i) => i.path))],
@@ -246,6 +262,7 @@ export function loadWorkerConfig(env: Readonly<Record<string, string | undefined
         e.RELAY_SSRF_ALLOWLIST,
       ),
     },
+    secrets: keks?.ok === true ? keks.keks : null,
   });
 }
 

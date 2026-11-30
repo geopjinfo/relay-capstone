@@ -7,6 +7,7 @@ import {
   type HttpCallRecord,
   parseDefinition,
   RUN_STATUSES as ENGINE_RUN_STATUSES,
+  SECRET_NAME_PATTERN as ENGINE_SECRET_NAME_PATTERN,
   STEP_STATUSES as ENGINE_STEP_STATUSES,
   type PublishErrorCode as EnginePublishErrorCode,
   type WorkflowDefinition as EngineDefinition,
@@ -24,6 +25,7 @@ import {
   PUBLISH_ERROR_CODES,
   RUN_STATUSES,
   RunListQuery,
+  SECRET_NAME_PATTERN,
   STEP_STATUSES,
   Timestamp,
   TriggerRequest,
@@ -74,6 +76,9 @@ describe('D-090: contract schemas', () => {
     expect(httpKeysMatch).toBe(true);
     expect(new Set(PUBLISH_ERROR_CODES).size).toBe(PUBLISH_ERROR_CODES.length);
     expect(new Set(API_ERROR_CODES).size).toBe(API_ERROR_CODES.length);
+    // A name the api stores must be one a definition can reference (REQ-223); the contract keeps
+    // its own copy because it stays free of the engine at run time.
+    expect(SECRET_NAME_PATTERN.source).toBe(ENGINE_SECRET_NAME_PATTERN.source);
   });
 
   it('D-090: keeps the status sets equal to the engine state machine', () => {

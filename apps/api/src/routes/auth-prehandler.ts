@@ -4,7 +4,13 @@ import { errorBody } from '../controllers/http-result.js';
 import { ERROR_STATUS } from '../controllers/error-map.js';
 import { looksLikeApiKey, parseApiKey, type ApiKeyVerifier } from '../lib/api-key.js';
 import { secretEquals } from '../lib/secret-compare.js';
-import { hashSessionToken, sessionTokenFrom, type SessionVerifier } from '../lib/session-token.js';
+import {
+  hashSessionToken,
+  sessionCookieSent,
+  sessionTokenFrom,
+  type SessionVerifier,
+} from '../lib/session-token.js';
+import type { SecurityEventSink } from '../observability/security-events.js';
 import {
   decide,
   grantCouldAllow,
@@ -28,6 +34,8 @@ export interface PlatformAuthOptions {
   readonly sessions?: SessionVerifier | null;
   /** Roles and grants for sessions (REQ-213); required whenever `sessions` is present. */
   readonly access?: AccessResolver | null;
+  /** Production only; under graded nothing is recorded, so the v1 hook is unchanged (REQ-216). */
+  readonly events?: SecurityEventSink | null;
 }
 
 const actors = new WeakMap<FastifyRequest, Actor>();
@@ -78,6 +86,7 @@ export function createPlatformAuth(
   const { demoToken, keys } = opts;
   const sessions = opts.sessions ?? null;
   const access = opts.access ?? null;
+  const events = opts.events ?? null;
   if (sessions !== null && access === null) {
     throw new Error('sessions need an access resolver to check roles (REQ-213)');
   }
@@ -85,19 +94,33 @@ export function createPlatformAuth(
     const header = req.headers.authorization;
     // A bearer credential wins over a cookie; without one, the session cookie is tried.
     if (header === undefined && sessions !== null && access !== null) {
-      return sessionAuth(sessions, access, req, reply);
+      return sessionAuth(sessions, access, events, req, reply);
     }
-    const given = typeof header === 'string' ? BEARER.exec(header)?.[1] : undefined;
-    if (given === undefined) return unauthorized(reply);
+    // No credential at all is a plain 401, not an event: every unauthenticated probe sends that.
+    if (header === undefined) return unauthorized(reply);
+    const given = BEARER.exec(header)?.[1];
+    if (given === undefined) {
+      events?.record(req, 'bearer_rejected', { reason: 'malformed_header' });
+      return unauthorized(reply);
+    }
     if (demoToken !== null && secretEquals(given, demoToken)) {
       actors.set(req, { kind: 'demo_token' });
       return;
     }
-    if (keys === null || !looksLikeApiKey(given)) return unauthorized(reply);
+    if (keys === null || !looksLikeApiKey(given)) {
+      events?.record(req, 'bearer_rejected', { reason: 'unknown_bearer' });
+      return unauthorized(reply);
+    }
     const hash = parseApiKey(given, keys.env);
-    if (hash === null) return unauthorized(reply);
+    if (hash === null) {
+      events?.record(req, 'api_key_rejected', { reason: 'malformed_key' });
+      return unauthorized(reply);
+    }
     const key = await keys.find(hash);
-    if (key === null) return unauthorized(reply);
+    if (key === null) {
+      events?.record(req, 'api_key_rejected', { reason: 'unknown_revoked_or_expired' });
+      return unauthorized(reply);
+    }
 
     // From here the caller is a real key holder, so the answer may say what is missing.
     const scopes = key.scopes.filter(isKnownScope);
@@ -108,14 +131,25 @@ export function createPlatformAuth(
     // Stamped before the scope check: the key was presented, even if this route refuses it.
     keys.touch(key.id);
     const actor: Actor = { kind: 'api_key', keyId: key.id, workspaceId: key.workspaceId, scopes };
+    // req.log already carries api_key_id.
+    const denied = (reason: string): void => {
+      events?.record(req, 'api_key_forbidden', { reason });
+    };
     // The workspace first, as before roles, so a foreign key always hears about its workspace.
     if (key.workspaceId !== keys.servedWorkspaceId) {
+      denied('other_workspace');
       return forbidden(reply, "This API key's workspace is not served by this api yet");
     }
     const route = permissionFor(req.method, req.routeOptions.url);
-    if (route === null) return forbidden(reply, 'API keys can not call this route');
+    if (route === null) {
+      denied('no_key_route');
+      return forbidden(reply, 'API keys can not call this route');
+    }
     const verdict = decide(actor, route.action, { workspaceId: keys.servedWorkspaceId });
-    if (!verdict.allowed) return forbidden(reply, denialMessage(verdict, route));
+    if (!verdict.allowed) {
+      denied(verdict.reason);
+      return forbidden(reply, denialMessage(verdict, route));
+    }
     actors.set(req, actor);
   };
 }
@@ -145,16 +179,28 @@ function denialMessage(
 async function sessionAuth(
   sessions: SessionVerifier,
   access: AccessResolver,
+  events: SecurityEventSink | null,
   req: FastifyRequest,
   reply: FastifyReply,
 ): Promise<void> {
   const token = sessionTokenFrom(req.headers.cookie);
-  if (token === null) return unauthorized(reply);
+  if (token === null) {
+    if (sessionCookieSent(req.headers.cookie)) {
+      events?.record(req, 'session_rejected', { reason: 'malformed_cookie' });
+    }
+    return unauthorized(reply);
+  }
   const found = await sessions.find(hashSessionToken(token));
-  if (found === null) return unauthorized(reply);
+  if (found === null) {
+    // Mostly a session that ended on time; a burst of them is a guessed or stolen cookie.
+    events?.record(req, 'session_rejected', { reason: 'no_active_session' });
+    return unauthorized(reply);
+  }
   req.log = req.log.child({ user_id: found.userId, session_id: found.sessionId });
   reply.log = reply.log.child({ user_id: found.userId, session_id: found.sessionId });
   if (!csrfHeaderOk(req)) {
+    // req.log already carries user_id.
+    events?.record(req, 'csrf_rejected', { reason: 'platform_route' });
     return forbidden(reply, `A signed-in change needs the ${CSRF_HEADER}: 1 header`);
   }
   // Caches treat Authorization as private by rule but not cookies, so say it outright.

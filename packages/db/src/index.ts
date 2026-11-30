@@ -96,6 +96,12 @@ export {
   type SessionRepository,
 } from './repositories/session-repository.js';
 export {
+  createLoginThrottleRepository,
+  type LoginAdmission,
+  type LoginThrottlePolicy,
+  type LoginThrottleRepository,
+} from './repositories/login-throttle-repository.js';
+export {
   type CreateUserOutcome,
   createUserRepository,
   type LoginCandidate,
@@ -130,6 +136,21 @@ export {
   toRunPageKey,
   type TriggerType,
 } from './repositories/run-repository.js';
+export {
+  createSecretReader,
+  createSecretRepository,
+  createWorkspaceKeyRepository,
+  type PinnedSecret,
+  type SecretReader,
+  type SecretRepository,
+  type SecretRevokeOutcome,
+  type SecretStatus,
+  type SecretSummary,
+  type SecretVersion,
+  type StaleWorkspaceKey,
+  type WorkspaceKey,
+  type WorkspaceKeyRepository,
+} from './repositories/secret-repository.js';
 export {
   createStepRepository,
   type FinalStepStatus,

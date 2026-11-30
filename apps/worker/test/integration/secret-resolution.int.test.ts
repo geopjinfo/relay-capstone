@@ -1,0 +1,320 @@
+import { readFileSync } from 'node:fs';
+import { pino } from 'pino';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createLocalSecretCipher } from '@relay/clients';
+import {
+  createDb,
+  createPool,
+  createRepositories,
+  createSecretReader,
+  createSecretRepository,
+  createUnitOfWork,
+  type Repositories,
+  type UnitOfWork,
+} from '@relay/db';
+import {
+  httpRequestExecutor,
+  loadCatalog,
+  retryPolicy,
+  validateDefinition,
+  type Lease,
+  type OutboundRequest,
+  type SecretCipher,
+  type SideEffectClient,
+  type WorkflowDefinition,
+} from '@relay/engine';
+import { newRunId } from '../../../../test/harness/builders.js';
+import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
+import type { RunHandlerContext } from '../../src/runner/run-handler.js';
+import { createLeaseService, type LeaseService } from '../../src/services/lease-service.js';
+import { createSecretResolver } from '../../src/services/secret-resolver.js';
+import { createStepService } from '../../src/services/step-service.js';
+
+const catalog = loadCatalog(
+  JSON.parse(
+    readFileSync(new URL('../../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
+  ),
+);
+const log = pino({ level: 'silent' });
+const KEK = Buffer.alloc(32, 3);
+const WS = 'ws_default';
+
+let db: TestDatabase;
+let pool: { end(): Promise<void> };
+let uow: UnitOfWork<Repositories>;
+let leases: LeaseService;
+let kysely: ReturnType<typeof createDb>;
+let seq = 0;
+const sent: OutboundRequest[] = [];
+
+const client: SideEffectClient = {
+  send(req) {
+    sent.push(req);
+    return Promise.resolve({ status: 200, body: { ok: true }, replayed: false });
+  },
+};
+
+function service(cipher: SecretCipher) {
+  return createStepService({
+    uow,
+    catalog,
+    stepCeiling: 1_000,
+    retry: retryPolicy({ httpMaxRetries: 2, retryBaseMs: 2_000, retryCapMs: 30_000 }),
+    random: () => 0.5,
+    executors: { http_request: httpRequestExecutor({ client }) },
+    secrets: createSecretResolver({
+      uow: createUnitOfWork(kysely, (ex) => ({ secretReads: createSecretReader(ex) })),
+      cipher,
+    }),
+  });
+}
+
+const ctx = (): RunHandlerContext => ({
+  signal: new AbortController().signal,
+  log,
+  exclusive: (fn) => fn(),
+});
+
+/** Stores `value` as the next version of `name`, as the api's put does. */
+async function put(name: string, value: string): Promise<number> {
+  const cipher = createLocalSecretCipher(KEK);
+  const secrets = createUnitOfWork(kysely, (ex) => ({
+    secrets: createSecretRepository(ex, { workspaceId: WS }),
+  }));
+  const res = await secrets.transaction(async ({ secrets: repo }) => {
+    const stored = await repo.lockKey();
+    let dataKey: Buffer;
+    if (stored === null) {
+      const made = await cipher.newKey(WS);
+      await repo.createKey(made.wrapped);
+      dataKey = made.dataKey;
+    } else {
+      dataKey = await cipher.unwrap(WS, stored);
+    }
+    const version = await repo.nextVersion(name);
+    await repo.addVersion(
+      name,
+      version,
+      cipher.seal(dataKey, { workspaceId: WS, name, version }, value),
+    );
+    return { ok: true, version };
+  });
+  return res.version;
+}
+
+function callWith(
+  headers: Record<string, unknown>,
+  body: Record<string, unknown> = { n: 1 },
+): WorkflowDefinition {
+  seq += 1;
+  const def: WorkflowDefinition = {
+    id: `wf_secret_${String(seq)}`,
+    name: 'Secret call',
+    trigger: { type: 'manual' },
+    entry: 'call',
+    limits: { max_steps: 5 },
+    nodes: [
+      {
+        id: 'call',
+        type: 'http_request',
+        params: {
+          method: 'POST',
+          url: 'https://api.example.test/charge',
+          headers,
+          body,
+        },
+        next: null,
+      },
+    ],
+  };
+  const checked = validateDefinition(def, catalog, { secrets: true });
+  if (!checked.ok) throw new Error(JSON.stringify(checked.errors));
+  return def;
+}
+
+async function trigger(def: WorkflowDefinition, pins: Record<string, number>): Promise<string> {
+  const runId = newRunId();
+  await uow.transaction(async (r) => {
+    await r.workflows.create(def);
+    await r.workflows.publish(def.id, def);
+    const created = await r.runs.createQueued({
+      runId,
+      workflowId: def.id,
+      snapshot: def,
+      workflowVersion: 1,
+      triggerType: 'manual',
+      input: {},
+      traceId: 'a'.repeat(32),
+      traceParent: null,
+      secretPins: pins,
+    });
+    if (created.kind !== 'created') throw new Error(created.kind);
+    await r.jobs.enqueue(runId);
+    return { ok: true };
+  });
+  return runId;
+}
+
+async function claim(runId: string): Promise<Lease> {
+  const lease = await leases.claim();
+  if (lease?.runId !== runId) throw new Error('claimed the wrong run');
+  return lease;
+}
+
+async function stepOf(runId: string) {
+  const res = await db.pool.query<{
+    status: string;
+    resolved_input: { headers: Record<string, unknown>; body: Record<string, unknown> };
+    error: { code: string; message: string } | null;
+  }>('SELECT status, resolved_input, error FROM steps WHERE run_id = $1', [runId]);
+  const run = await db.pool.query<{ status: string; error: { code: string } | null }>(
+    'SELECT status, error FROM runs WHERE id = $1',
+    [runId],
+  );
+  return { step: res.rows[0], run: run.rows[0] };
+}
+
+beforeAll(async () => {
+  db = await createTestDatabase();
+  const p = createPool(
+    {
+      connectionString: db.url,
+      max: 4,
+      applicationName: 'relay-worker:test',
+      statementTimeoutMs: 5_000,
+      idleInTransactionTimeoutMs: 15_000,
+    },
+    { onIdleClientError: () => undefined },
+  );
+  pool = p;
+  kysely = createDb(p);
+  uow = createUnitOfWork(kysely, createRepositories);
+  leases = createLeaseService(
+    uow,
+    { owner: 'w1', leaseMs: 30_000, heartbeatMs: 5_000, maxReclaims: 10 },
+    { log },
+  );
+});
+beforeEach(async () => {
+  sent.length = 0;
+  await db.pool.query(
+    `UPDATE jobs SET state = 'done', lease_owner = NULL, lease_expires_at = NULL`,
+  );
+});
+afterAll(async () => {
+  await pool.end();
+  await db.drop();
+});
+
+describe('secret resolution at step time', () => {
+  it('REQ-223: the step sends the pinned version, and every stored copy keeps the reference', async () => {
+    const v1 = await put('API_TOKEN', 'Bearer first');
+    const body = await put('BODY_TOKEN', 'body-secret');
+    const runId = await trigger(
+      callWith(
+        { Authorization: { $secret: 'API_TOKEN' } },
+        { n: 1, token: { $secret: 'BODY_TOKEN' } },
+      ),
+      { API_TOKEN: v1, BODY_TOKEN: body },
+    );
+    // A put after the trigger doesn't change what the run sends.
+    await put('API_TOKEN', 'Bearer second');
+    await service(createLocalSecretCipher(KEK)).runHandler(await claim(runId), ctx());
+    expect(sent.map((r) => [r.headers['Authorization'], r.body])).toEqual([
+      ['Bearer first', { n: 1, token: 'body-secret' }],
+    ]);
+    const { step, run } = await stepOf(runId);
+    expect(run?.status).toBe('succeeded');
+    // A credential header is redacted as ever; the body keeps the reference, never the value.
+    expect(step?.resolved_input.headers['Authorization']).toBe('[Redacted]');
+    expect(step?.resolved_input.body).toEqual({ n: 1, token: { $secret: 'BODY_TOKEN' } });
+    const rows = await db.pool.query<{ t: string }>(
+      `SELECT concat(s::text, r::text) AS t FROM steps s JOIN runs r ON r.id = s.run_id WHERE r.id = $1`,
+      [runId],
+    );
+    expect(rows.rows[0]?.t).not.toContain('Bearer first');
+    expect(rows.rows[0]?.t).not.toContain('body-secret');
+  });
+
+  it('REQ-223: a revoked pinned version fails the step as secret_revoked, permanently, and nothing is sent', async () => {
+    const version = await put('REVOKED_TOKEN', 'gone');
+    const runId = await trigger(callWith({ Authorization: { $secret: 'REVOKED_TOKEN' } }), {
+      REVOKED_TOKEN: version,
+    });
+    await db.pool.query(
+      `UPDATE secrets SET status = 'revoked', revoked_at = now() WHERE name = 'REVOKED_TOKEN'`,
+    );
+    await service(createLocalSecretCipher(KEK)).runHandler(await claim(runId), ctx());
+    expect(sent).toEqual([]);
+    const { step, run } = await stepOf(runId);
+    expect(run).toMatchObject({ status: 'failed', error: { code: 'secret_revoked' } });
+    expect(step?.error?.code).toBe('secret_revoked');
+  });
+
+  it('REQ-223: a reference with no pin fails as secret_revoked', async () => {
+    await put('UNPINNED', 'v');
+    const runId = await trigger(callWith({ Authorization: { $secret: 'UNPINNED' } }), {});
+    await service(createLocalSecretCipher(KEK)).runHandler(await claim(runId), ctx());
+    expect(sent).toEqual([]);
+    expect((await stepOf(runId)).run).toMatchObject({
+      status: 'failed',
+      error: { code: 'secret_revoked' },
+    });
+  });
+
+  it('REQ-223: a KEK the worker lacks is a retryable secret_unavailable, never snapshot_mismatch', async () => {
+    const version = await put('KEYED', 'v');
+    const runId = await trigger(callWith({ Authorization: { $secret: 'KEYED' } }), {
+      KEYED: version,
+    });
+    const wrongKek = createLocalSecretCipher(Buffer.alloc(32, 9));
+    await service(wrongKek).runHandler(await claim(runId), ctx());
+    expect(sent).toEqual([]);
+    const { step, run } = await stepOf(runId);
+    expect(step).toMatchObject({ status: 'retry_wait', error: { code: 'secret_unavailable' } });
+    expect(run?.status).toBe('running');
+    // With the KEK back, the next attempt sends.
+    await db.pool.query('UPDATE jobs SET run_at = now() WHERE run_id = $1', [runId]);
+    await service(createLocalSecretCipher(KEK)).runHandler(await claim(runId), ctx());
+    expect(sent.map((r) => r.headers['Authorization'])).toEqual(['v']);
+    expect((await stepOf(runId)).run?.status).toBe('succeeded');
+  });
+
+  it('REQ-223: a worker with the store off retries a pinned step instead of sending the reference', async () => {
+    const version = await put('OFF_HERE', 'v');
+    const runId = await trigger(callWith({ Authorization: { $secret: 'OFF_HERE' } }), {
+      OFF_HERE: version,
+    });
+    const off = createStepService({
+      uow,
+      catalog,
+      stepCeiling: 1_000,
+      retry: retryPolicy({ httpMaxRetries: 2, retryBaseMs: 2_000, retryCapMs: 30_000 }),
+      random: () => 0.5,
+      executors: { http_request: httpRequestExecutor({ client }) },
+    });
+    await off.runHandler(await claim(runId), ctx());
+    expect(sent).toEqual([]);
+    expect((await stepOf(runId)).step).toMatchObject({
+      status: 'retry_wait',
+      error: { code: 'secret_unavailable' },
+    });
+  });
+
+  it('REQ-223: a ciphertext moved to another version is a permanent secret_unavailable', async () => {
+    await put('MOVED', 'one');
+    const v2 = await put('MOVED', 'two');
+    // Copy version 1's bytes over version 2: the key opens, the additional data doesn't match.
+    await db.pool.query(
+      `UPDATE secrets SET ciphertext = (SELECT ciphertext FROM secrets WHERE name = 'MOVED' AND version = 1)
+        WHERE name = 'MOVED' AND version = 2`,
+    );
+    const runId = await trigger(callWith({ Authorization: { $secret: 'MOVED' } }), { MOVED: v2 });
+    await service(createLocalSecretCipher(KEK)).runHandler(await claim(runId), ctx());
+    expect(sent).toEqual([]);
+    expect((await stepOf(runId)).run).toMatchObject({
+      status: 'failed',
+      error: { code: 'secret_unavailable' },
+    });
+  });
+});

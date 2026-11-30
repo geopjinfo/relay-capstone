@@ -72,6 +72,8 @@ function triggerApp(created: NewRun[], audited: NewAuditEvent[] = []) {
           createdAt: new Date(0),
           startedAt: null,
           finishedAt: null,
+          workspaceId: 'ws_default',
+          secretPins: {},
         };
         return Promise.resolve({ kind: 'created' as const, run: state });
       },

@@ -26,7 +26,14 @@ let h: ApiHarness;
 let seq = 0;
 
 beforeAll(async () => {
-  h = await startApi({ env: { RELAY_PROFILE: 'production', RELAY_LOCAL_LOGIN: 'true' } });
+  h = await startApi({
+    env: {
+      RELAY_PROFILE: 'production',
+      RELAY_LOCAL_LOGIN: 'true',
+      RELAY_SECRETS: 'true',
+      RELAY_SECRETS_KEK: Buffer.alloc(32, 7).toString('base64'),
+    },
+  });
   await h.seed();
 });
 afterAll(async () => {
@@ -229,5 +236,21 @@ describe('roles on platform routes (REQ-213)', () => {
     expect((await call(null, 'POST', `/workflows/${SLOW}/trigger`, { input: {} })).statusCode).toBe(
       202,
     );
+  });
+
+  it('REQ-223: managing secrets takes admin; an editor gets 403 on every secrets route', async () => {
+    const editor = await member('editor');
+    const admin = await member('admin');
+    for (const [method, url, body] of [
+      ['GET', '/secrets', undefined],
+      ['GET', '/secrets/ROLE_KEY', undefined],
+      ['PUT', '/secrets/ROLE_KEY', { value: 'v' }],
+      ['POST', '/secrets/ROLE_KEY/versions/1/revoke', undefined],
+    ] as const) {
+      const res = await call(editor, method, url, body);
+      expect(res.statusCode, `${method} ${url}`).toBe(403);
+    }
+    expect((await call(admin, 'PUT', '/secrets/ROLE_KEY', { value: 'v' })).statusCode).toBe(201);
+    expect((await call(admin, 'GET', '/secrets/ROLE_KEY')).statusCode).toBe(200);
   });
 });
