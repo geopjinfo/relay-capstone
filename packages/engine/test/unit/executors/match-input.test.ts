@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { loadCatalogs } from '../../../src/catalog/load-catalog.js';
 import { parseDefinition, type WorkflowDefinition } from '../../../src/definition/definition.js';
-import { createMatchInputExecutor } from '../../../src/executors/match-input.js';
+import {
+  createMatchInputExecutor,
+  MATCH_INPUT_CACHED_CASES,
+} from '../../../src/executors/match-input.js';
 import { planNextStep, type PlanOutcome } from '../../../src/planner/plan-next-step.js';
 import { validateDefinition } from '../../../src/validate/validate-definition.js';
 import { readPackJson } from '../../support/pack-data.js';
@@ -178,7 +181,7 @@ describe('match_input (REQ-623)', () => {
     ]);
   });
 
-  it('REQ-623: a definition lists at most 40 cases across its match_input nodes, so publish stays bounded', () => {
+  it('REQ-623: a definition lists at most 20 cases across its match_input nodes, so publish stays bounded', () => {
     const cases = (prefix: string, n: number) =>
       Array.from({ length: n }, (_, i) => ({
         route: `${prefix}${String(i)}`,
@@ -199,7 +202,9 @@ describe('match_input (REQ-623)', () => {
     });
     if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues));
     const res = validateDefinition(parsed.definition, pack, { extension });
+    // The first node uses the whole budget; each later one is refused without compiling.
     expect(res.ok ? [] : res.errors.map((e) => [e.code, e.path])).toEqual([
+      ['invalid_param_type', 'nodes.1.params.routing.cases'],
       ['invalid_param_type', 'nodes.2.params.routing.cases'],
     ]);
   });
@@ -230,13 +235,37 @@ describe('match_input (REQ-623)', () => {
   it('REQ-623: one executor reuses its compiled routing across steps', async () => {
     const outcome = plan({ text: 'hi' }, { value: '{{trigger.body}}', routing });
     if (outcome.kind !== 'step') throw new Error(outcome.kind);
-    const executor = createMatchInputExecutor();
-    const first = performance.now();
-    await executor.execute(outcome.planned, ctx);
-    const cold = performance.now() - first;
-    const again = performance.now();
-    for (let i = 0; i < 20; i++) await executor.execute(outcome.planned, ctx);
-    // Twenty warm steps cost less than the one that compiled.
-    expect(performance.now() - again).toBeLessThan(cold);
+    let compiles = 0;
+    const executor = createMatchInputExecutor({ onCompile: () => (compiles += 1) });
+    for (let i = 0; i < 21; i++) await executor.execute(outcome.planned, ctx);
+    expect(compiles).toBe(1);
+  });
+
+  it('REQ-623: the cache is bounded by compiled cases, evicting the least recently used routing', async () => {
+    let compiles = 0;
+    const executor = createMatchInputExecutor({ onCompile: () => (compiles += 1) });
+    // Each routing holds 20 cases, so the cache keeps MATCH_INPUT_CACHED_CASES / 20 of them.
+    const kept = Math.floor(MATCH_INPUT_CACHED_CASES / 20);
+    const wide = (n: number) => ({
+      cases: Array.from({ length: 20 }, (_, i) => ({
+        route: `r${String(i)}`,
+        schema: { type: 'object', required: [`f${String(n)}_${String(i)}`] },
+      })),
+      default: 'none',
+    });
+    const step = (n: number) => {
+      const outcome = plan({ text: 'hi' }, { value: '{{trigger.body}}', routing: wide(n) });
+      if (outcome.kind !== 'step') throw new Error(outcome.kind);
+      return executor.execute(outcome.planned, ctx);
+    };
+    for (let n = 0; n < kept; n++) await step(n);
+    expect(compiles).toBe(kept);
+    await step(0); // still cached, and now the most recently used
+    expect(compiles).toBe(kept);
+    await step(kept); // over budget: evicts routing 1, the least recently used
+    await step(0);
+    expect(compiles).toBe(kept + 1);
+    await step(1);
+    expect(compiles).toBe(kept + 2);
   });
 });

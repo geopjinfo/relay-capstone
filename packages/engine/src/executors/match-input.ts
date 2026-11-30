@@ -13,7 +13,7 @@ export const MATCH_INPUT_MAX_CASES = 20;
  * The most cases all of a definition's match_input nodes may list together. Each case schema is
  * compiled at publish, at up to about 20 ms each, so this bounds a publish or validate (D-363).
  */
-export const MATCH_INPUT_MAX_CASES_PER_DEFINITION = 40;
+export const MATCH_INPUT_MAX_CASES_PER_DEFINITION = 20;
 /** A route name: what a later condition compares `{{nodes.<id>.output.route}}` with. */
 const ROUTE = /^[a-z][a-z0-9_]{0,63}$/;
 
@@ -137,20 +137,39 @@ export function checkMatchInputParams(
  * whose schema the value matches names the route. Deterministic and side-effect free, so it
  * reruns safely after a crash. A value that isn't a JSON object matches no case.
  */
-export function createMatchInputExecutor(): NodeExecutor {
+/** Compiled case validators one executor keeps at most, across all routings it has seen. */
+export const MATCH_INPUT_CACHED_CASES = 256;
+
+export interface MatchInputExecutorOptions {
+  /** Called once per routing compiled; tests count cache misses with it. */
+  readonly onCompile?: () => void;
+}
+
+export function createMatchInputExecutor(options: MatchInputExecutorOptions = {}): NodeExecutor {
   // Routing comes from a frozen snapshot, so its JSON text names one compiled routing for good:
-  // a hit costs a JSON.stringify, and only a miss compiles (once per routing per worker).
-  const cache = new Map<string, Routing | null>();
-  const CACHE_ENTRIES = 256;
+  // a hit costs a JSON.stringify, and only a miss compiles. The cache is bounded by compiled
+  // validators, not routings, since one routing can hold MATCH_INPUT_MAX_CASES of them and each
+  // can retain tens of KiB of generated code; least recently used routings go first.
+  const cache = new Map<string, { readonly routing: Routing | null; readonly cases: number }>();
+  let cachedCases = 0;
   const routingFor = (raw: unknown): Routing | null => {
     const key = JSON.stringify(raw);
     const hit = cache.get(key);
-    if (hit !== undefined) return hit;
+    if (hit !== undefined) {
+      cache.delete(key);
+      cache.set(key, hit);
+      return hit.routing;
+    }
+    options.onCompile?.();
     const { routing } = readRouting(raw);
-    cache.set(key, routing);
-    if (cache.size > CACHE_ENTRIES) {
-      const oldest = cache.keys().next();
-      if (oldest.done !== true) cache.delete(oldest.value);
+    // A broken routing still takes a slot, so a step that keeps failing doesn't recompile.
+    const cases = Math.max(routing?.validators.length ?? 0, 1);
+    cache.set(key, { routing, cases });
+    cachedCases += cases;
+    for (const [oldKey, old] of cache) {
+      if (cachedCases <= MATCH_INPUT_CACHED_CASES || oldKey === key) break;
+      cache.delete(oldKey);
+      cachedCases -= old.cases;
     }
     return routing;
   };
