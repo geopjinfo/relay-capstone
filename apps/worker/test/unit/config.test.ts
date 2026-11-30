@@ -230,6 +230,16 @@ describe('worker config', () => {
       requireTls: true,
       timeoutMs: 10_000,
     });
+    // Compose passes unset variables as empty strings.
+    expect(
+      loadWorkerConfig({
+        ...BASE,
+        RELAY_EMAIL_FROM: '',
+        RELAY_SMTP_URL: '',
+        RELAY_EMAIL_TRANSPORT: 'none',
+      }).email,
+    ).toMatchObject({ from: null, smtp: { url: null } });
+    expect(errorFor({ ...smtp, RELAY_SMTP_URL: '' }).variables).toEqual(['RELAY_SMTP_URL']);
     expect(
       loadWorkerConfig({
         ...smtp,

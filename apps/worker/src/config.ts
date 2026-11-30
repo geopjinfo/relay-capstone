@@ -7,6 +7,9 @@ import type { DatabasePoolConfig } from '@relay/db';
 
 const int = (min = 1, max = Number.MAX_SAFE_INTEGER) => z.coerce.number().int().min(min).max(max);
 const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
+/** Compose passes an unset optional variable as `${X:-}`, an empty string: read it as unset. */
+const blankIsUnset = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((v) => (v === '' ? undefined : v), schema.optional());
 const url = z.url();
 
 /** The seeds hard-code http://localhost:9210 (pack/data/seed_workflows.json), so the forwarder listens there. */
@@ -78,9 +81,8 @@ export const WORKER_ENV_SCHEMA = z
     // REQ-626: how send_email steps go out. none fails every send_email step permanently.
     RELAY_EMAIL_TRANSPORT: z.enum(['none', 'resend', 'smtp']).default('none'),
     // REQ-627: smtp://[user@]host[:port] or smtps://…; the password is the node's credential.
-    RELAY_SMTP_URL: z
-      .string()
-      .refine((v) => {
+    RELAY_SMTP_URL: blankIsUnset(
+      z.string().refine((v) => {
         const u = URL.parse(v);
         return (
           u !== null &&
@@ -90,17 +92,18 @@ export const WORKER_ENV_SCHEMA = z
           (u.pathname === '' || u.pathname === '/') &&
           u.search === ''
         );
-      }, 'must be smtp://[user@]host[:port] or smtps://…, with no password')
-      .optional(),
+      }, 'must be smtp://[user@]host[:port] or smtps://…, with no password'),
+    ),
     RELAY_SMTP_REQUIRE_TLS: bool.default(true),
     RELAY_SMTP_TIMEOUT_MS: int(1_000, 120_000).default(10_000),
     // The only sender a step can use, such as `Support <support@example.com>`.
-    RELAY_EMAIL_FROM: z
-      .string()
-      .min(3)
-      .max(320)
-      .refine((v) => !/[\r\n]/.test(v) && v.includes('@'), 'must be one address on one line')
-      .optional(),
+    RELAY_EMAIL_FROM: blankIsUnset(
+      z
+        .string()
+        .min(3)
+        .max(320)
+        .refine((v) => !/[\r\n]/.test(v) && v.includes('@'), 'must be one address on one line'),
+    ),
     // The bearer key goes here, so only https, or http to a loopback test double.
     RELAY_RESEND_URL: url
       .refine((v) => {
