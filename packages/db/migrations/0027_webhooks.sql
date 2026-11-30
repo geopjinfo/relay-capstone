@@ -76,7 +76,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON webhook_deliveries TO relay_api;
 GRANT SELECT ON webhook_endpoints TO relay_worker;
 GRANT UPDATE (failing_since, disabled_at, disabled_reason, updated_at) ON webhook_endpoints
   TO relay_worker;
-GRANT SELECT ON webhook_deliveries TO relay_worker;
+-- It also deletes finished deliveries past their retention, so DELETE.
+GRANT SELECT, DELETE ON webhook_deliveries TO relay_worker;
 GRANT UPDATE (state, attempts, next_attempt_at, lease_owner, lease_expires_at, last_attempt_at,
   last_status, last_error, delivered_at) ON webhook_deliveries TO relay_worker;
 GRANT SELECT, DELETE ON webhook_deliveries TO relay_purge;

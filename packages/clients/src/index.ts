@@ -21,6 +21,7 @@ export {
   isBlockedAddress,
   type SsrfGuardOptions,
 } from './http/ssrf-guard.js';
+export { sign, signedHeaders, signingKey } from './webhooks/standard-webhooks.js';
 export {
   createLocalKeyWrapper,
   dataKeyAad,

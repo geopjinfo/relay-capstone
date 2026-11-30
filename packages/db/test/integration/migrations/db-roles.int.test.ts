@@ -115,8 +115,9 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Read only, to resolve a pinned secret version at step time (REQ-223).
     secrets: ['SELECT'],
     steps: ['INSERT', 'SELECT', 'UPDATE'],
-    // The sender reads both; its outcome and auto-disable writes are column grants (REQ-237).
-    webhook_deliveries: ['SELECT'],
+    // The sender reads both and deletes finished deliveries past retention; its outcome and
+    // auto-disable writes are column grants (REQ-237).
+    webhook_deliveries: ['DELETE', 'SELECT'],
     webhook_endpoints: ['SELECT'],
     // Its own presence row for the rolling-deploy guard (REQ-223b): written while it runs,
     // deleted on a clean stop. The api reads it only through relay_workers_lacking().
