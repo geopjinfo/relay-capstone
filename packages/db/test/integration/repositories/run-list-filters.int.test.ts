@@ -150,6 +150,8 @@ describe('run list filters', () => {
       { idPrefix: 'a'.repeat(65) },
       { createdFrom: 'nope' },
       { createdTo: '2026-11-01T10:00:00' },
+      { createdFrom: '0000-01-01T00:00:00Z' },
+      { createdFrom: '2026-11-01T10:00:00.1234567Z' },
     ] satisfies Omit<RunPageQuery, 'limit'>[])
       await expect(runs.listPage({ limit: RUN_PAGE_MAX, ...bad })).rejects.toThrow(DomainError);
   });

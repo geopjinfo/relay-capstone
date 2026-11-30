@@ -241,7 +241,8 @@ export function toRunState(row: Pick<Selectable<RunsTable>, (typeof COLUMNS)[num
 }
 
 const ID_PREFIX = /^[A-Za-z0-9_-]{1,64}$/;
-const BOUND_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
+// The contract's BoundTime: microseconds at most and no year 0, so the cast can't fail.
+const BOUND_TIME = /^(?!0000)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/;
 
 function checkRunFilter(f: RunListFilter): void {
   if (f.statuses?.length === 0)

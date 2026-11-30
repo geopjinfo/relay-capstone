@@ -194,6 +194,8 @@ describe('run list filters', () => {
     ['an error code with capitals', '?errorCode=Max'],
     ['a time without a zone', '?createdFrom=2026-11-01T10:00:00'],
     ['a date only', '?createdTo=2026-11-01'],
+    ['more than microseconds', '?createdFrom=2026-11-01T10:00:00.1234567Z'],
+    ['year 0', '?createdFrom=0000-01-01T00:00:00Z'],
     ['from not before to', '?createdFrom=2026-11-02T00:00:00Z&createdTo=2026-11-02T00:00:00Z'],
     ['a LIKE wildcard in the prefix', '?idPrefix=run%25'],
     ['an overlong prefix', `?idPrefix=${'a'.repeat(65)}`],
