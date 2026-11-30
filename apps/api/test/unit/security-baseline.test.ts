@@ -1,8 +1,12 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { pino } from 'pino';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { ErrorBody, NoBody, TriggerRequest } from '@relay/contract';
 import { buildApi, formatBytes, SECURITY_HEADERS, type RelayFastify } from '../../src/app.js';
 import { loadApiConfig, type ApiConfig } from '../../src/config.js';
+import { CONSOLE_CSP } from '../../src/console.js';
 import { DOCS_CSP } from '../../src/docs.js';
 import { SMALL_BODY_BYTES } from '../../src/routes/body-limits.js';
 import {
@@ -23,9 +27,10 @@ const PRODUCTION = { ...BASE, RELAY_PROFILE: 'production', RELAY_API_KEYS: 'fals
 
 let app: RelayFastify | undefined;
 const lines: string[] = [];
-function build(config: ApiConfig): RelayFastify {
+function build(config: ApiConfig, consoleDir?: string): RelayFastify {
   lines.length = 0;
   app = buildApi(config, {
+    ...(consoleDir === undefined ? {} : { consoleDir }),
     logger: pino({ level: 'info' }, { write: (l: string) => lines.push(l) }),
     platformRoutes: [
       (a) => {
@@ -80,6 +85,29 @@ describe('security headers', () => {
         SECURITY_HEADERS['strict-transport-security'],
       );
     }
+  });
+
+  describe('with the console build', () => {
+    let root = '';
+    beforeAll(() => {
+      root = mkdtempSync(join(tmpdir(), 'relay-headers-'));
+      mkdirSync(join(root, 'assets'), { recursive: true });
+      writeFileSync(join(root, 'index.html'), '<!doctype html><title>Relay</title>');
+      writeFileSync(join(root, 'assets', 'app-1a2b.js'), 'console.log(1)');
+    });
+    afterAll(() => {
+      rmSync(root, { recursive: true, force: true });
+    });
+
+    it('REQ-269: the console keeps its own CSP under the security headers', async () => {
+      const api = build(loadApiConfig(PRODUCTION), root);
+      for (const url of ['/console', '/console/', '/console/assets/app-1a2b.js']) {
+        const res = await api.inject({ method: 'GET', url });
+        expect(res.statusCode, url).toBe(url === '/console' ? 301 : 200);
+        expect(res.headers['content-security-policy'], url).toBe(CONSOLE_CSP);
+        expect(res.headers['x-frame-options'], url).toBe(SECURITY_HEADERS['x-frame-options']);
+      }
+    });
   });
 
   it('REQ-269: graded sends only the v1 headers', async () => {
@@ -159,6 +187,21 @@ describe('body limits', () => {
       payload: JSON.stringify({ input: { pad: 'x'.repeat(SMALL_BODY_BYTES) } }),
     });
     expect(big.statusCode).toBe(200);
+  });
+
+  it('REQ-269: graded keeps the v1 1 MiB limit and names it', async () => {
+    const api = build(loadApiConfig(BASE));
+    const res = await api.inject({
+      method: 'POST',
+      url: '/big',
+      headers: { 'content-type': 'application/json' },
+      payload: JSON.stringify({ input: { pad: 'x'.repeat(1_048_576) } }),
+    });
+    expect(res.statusCode).toBe(413);
+    expect(ErrorBody.parse(JSON.parse(res.body)).error).toEqual({
+      code: 'payload_too_large',
+      message: 'Body is over the 1 MiB limit',
+    });
   });
 
   it('REQ-269: limits print as MiB, KiB or bytes', () => {

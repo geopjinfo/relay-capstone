@@ -10,7 +10,9 @@ function isAddressOrRange(entry: string): boolean {
   if (family === 0 || rest.length > 0) return false;
   if (bits === undefined) return true;
   if (!/^\d{1,3}$/.test(bits)) return false;
-  return Number(bits) <= (family === 4 ? 32 : 128);
+  // A /0 would trust every address, which is no proxy list at all.
+  const n = Number(bits);
+  return n >= 1 && n <= (family === 4 ? 32 : 128);
 }
 
 const int = (min = 1, max = Number.MAX_SAFE_INTEGER) => z.coerce.number().int().min(min).max(max);

@@ -1836,7 +1836,7 @@ The contract fixes routes, the definition shape and the error shape, and leaves 
 | `invalid_output_schema` | 422 | REQ-003 | D-054 |
 | `invalid_template` (and `dangling_reference` for a template naming an unknown node) | 422 | REQ-140 | D-261: a template that isn't a path under `trigger.body` or `nodes.<id>.output` |
 | `invalid_request` | 400 | REQ-071 | Unknown key in a strict body, bad params or query, a NUL (D-093) |
-| `payload_too_large` | 413 | REQ-071 | Body over 1 MiB |
+| `payload_too_large` | 413 | REQ-071, REQ-269 | Body over the route's limit: 1 MiB on the pack routes, less on some production routes |
 | `unsupported_media_type` | 415 | REQ-071 | A body that isn't `application/json` |
 | `limit` over the maximum (`invalid_request`) | 400 | REQ-077 | |
 | `workflow_not_published` | 409 | REQ-002 | Trigger of a draft (D-094) |

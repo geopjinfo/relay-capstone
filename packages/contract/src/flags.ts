@@ -93,7 +93,8 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   },
   {
     name: 'RELAY_DOCS_AUTH',
-    description: '/docs needs the demo token or a session cookie, like a platform route (REQ-269)',
+    description:
+      '/docs needs the demo token, an API key or a session cookie, like a platform route (REQ-269)',
     graded: 'forced_off',
     defaults: { graded: false, production: true },
     readBy: ['api'],

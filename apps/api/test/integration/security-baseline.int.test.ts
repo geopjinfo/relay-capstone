@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ErrorBody } from '@relay/contract';
 import {
   createApiKeyRepository,
   createUnitOfWork,
@@ -15,7 +16,7 @@ import { AUTH, startApi, type ApiHarness } from '../support/api-harness.js';
 
 const PASSWORD = 'correct horse battery staple';
 
-describe('/docs behind auth (production)', () => {
+describe('security baseline (production)', () => {
   let h: ApiHarness;
   beforeAll(async () => {
     h = await startApi({ env: { RELAY_PROFILE: 'production', RELAY_LOCAL_LOGIN: 'true' } });
@@ -76,5 +77,27 @@ describe('/docs behind auth (production)', () => {
     const page = await h.app.inject({ method: 'GET', url: '/docs/', headers: { cookie } });
     expect(page.statusCode).toBe(200);
     expect(page.headers['content-type']).toMatch(/text\/html/);
+  });
+
+  it('REQ-269: the small routes refuse a body over their own limit with a 413 naming it', async () => {
+    const cases = [
+      { url: '/auth/login', bytes: 9 * 1024, limit: '8 KiB', headers: {} },
+      { url: '/auth/logout', bytes: 2 * 1024, limit: '1 KiB', headers: {} },
+      { url: '/api-keys', bytes: 9 * 1024, limit: '8 KiB', headers: AUTH },
+      { url: '/api-keys/key_nope0001/revoke', bytes: 2 * 1024, limit: '1 KiB', headers: AUTH },
+    ];
+    for (const c of cases) {
+      const res = await h.app.inject({
+        method: 'POST',
+        url: c.url,
+        headers: { ...c.headers, 'x-relay-csrf': '1', 'content-type': 'application/json' },
+        payload: JSON.stringify({ pad: 'x'.repeat(c.bytes) }),
+      });
+      expect(res.statusCode, c.url).toBe(413);
+      expect(ErrorBody.parse(JSON.parse(res.body)).error, c.url).toEqual({
+        code: 'payload_too_large',
+        message: `Body is over the ${c.limit} limit`,
+      });
+    }
   });
 });

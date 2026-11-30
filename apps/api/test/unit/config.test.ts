@@ -170,7 +170,15 @@ describe('api config', () => {
         RELAY_TRUSTED_PROXIES: ' 10.0.0.0/8,127.0.0.1 , fd00::/8',
       }).http.trustedProxies,
     ).toEqual(['10.0.0.0/8', '127.0.0.1', 'fd00::/8']);
-    for (const bad of ['proxy.local', '10.0.0.0/33', '10.0.0.1/8/1', '::1/129', '10.0.0.0/x']) {
+    for (const bad of [
+      'proxy.local',
+      '10.0.0.0/33',
+      '10.0.0.1/8/1',
+      '::1/129',
+      '10.0.0.0/x',
+      '0.0.0.0/0',
+      '::/0',
+    ]) {
       expect(
         errorFor({
           ...BASE,
