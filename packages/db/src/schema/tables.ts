@@ -371,6 +371,37 @@ export interface RateLimitBucketsTable {
   updated_at: Defaulted<Date>;
 }
 
+/** One bulk cancel or re-run (REQ-232, D-327). */
+export interface BulkActionsTable {
+  id: string;
+  workspace_id: string;
+  action: 'cancel' | 'rerun';
+  filter: Json;
+  version: 'original' | 'current' | null;
+  status: Defaulted<'queued' | 'running' | 'done' | 'stopped'>;
+  total: number;
+  actor_type: 'user' | 'api_key' | 'demo_token' | 'system';
+  actor_id: string | null;
+  channel: 'console' | 'api' | 'cli' | 'scheduler' | 'system';
+  request_id: string | null;
+  trace_id: string | null;
+  created_at: CreatedAt;
+  finished_at: Timestamp | null;
+}
+
+/** One run a bulk action matched, and what happened to it (REQ-232). */
+export interface BulkActionRunsTable {
+  bulk_action_id: string;
+  workspace_id: string;
+  run_id: string;
+  outcome: 'done' | 'skipped' | 'failed' | null;
+  code: string | null;
+  new_run_id: string | null;
+  attempts: Defaulted<number>;
+  seq: number;
+  done_at: Timestamp | null;
+}
+
 export interface Database {
   workflows: WorkflowsTable;
   runs: RunsTable;
@@ -398,4 +429,6 @@ export interface Database {
   worker_presence: WorkerPresenceTable;
   schedules: SchedulesTable;
   rate_limit_buckets: RateLimitBucketsTable;
+  bulk_actions: BulkActionsTable;
+  bulk_action_runs: BulkActionRunsTable;
 }
