@@ -54,6 +54,11 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /runs/:runId/cancel': on('runs:cancel', 'run'),
   // A re-run starts a run, so it takes the trigger action, on the run's workflow (REQ-230).
   'POST /runs/:runId/rerun': on('runs:trigger', 'run'),
+  // Bulk actions (REQ-232) take the workspace: a per-workflow grant doesn't reach a filter.
+  'POST /bulk-actions/cancel': on('runs:cancel'),
+  'POST /bulk-actions/rerun': on('runs:trigger'),
+  'GET /bulk-actions/:bulkActionId': on('runs:read'),
+  'POST /bulk-actions/:bulkActionId/stop': on('runs:cancel'),
   'GET /approvals': on('approvals:read'),
   'GET /approvals/:approvalId': on('approvals:read', 'approval'),
   'POST /approvals/:approvalId/approve': on('approvals:decide', 'approval'),

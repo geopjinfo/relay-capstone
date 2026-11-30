@@ -24,6 +24,8 @@ export interface ApiMetrics {
    * oldest one it hasn't.
    */
   changeFeedPass(consumer: string, count: number, lagSeconds: number): void;
+  /** One run a bulk action worked (REQ-232), by action and outcome (done, skipped, failed, retry). */
+  bulkItem(action: 'cancel' | 'rerun', outcome: 'done' | 'skipped' | 'failed' | 'retry'): void;
 }
 
 export interface ApiMetricSources {
@@ -91,6 +93,8 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
   // Same rule: only a production api with RELAY_SCHEDULES fires, so graded never registers it.
   let fires: Counter | undefined;
   let limited: Counter | undefined;
+  // Lazy as well: only a production api works bulk actions.
+  let bulkItems: Counter | undefined;
   // Registered at the first pass: a process with no feed consumer carries neither.
   let relayed: { events: Counter; lag: Gauge } | undefined;
 
@@ -121,6 +125,15 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
         registers,
       });
       fires.inc({ outcome });
+    },
+    bulkItem(action, outcome) {
+      bulkItems ??= new Counter({
+        name: 'relay_bulk_items_total',
+        help: 'Runs a bulk cancel or re-run worked, by action and outcome (REQ-232)',
+        labelNames: ['action', 'outcome'],
+        registers,
+      });
+      bulkItems.inc({ action, outcome });
     },
     rateLimited(scope) {
       // Lazy too, so a graded scrape shows exactly v1's series.
