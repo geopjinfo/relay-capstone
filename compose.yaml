@@ -108,6 +108,9 @@ services:
       # The image runs production, which refuses a weak token (REQ-079).
       # Unset, the api exits naming the variable; compose reads it from .env.
       RELAY_DEMO_TOKEN: ${RELAY_DEMO_TOKEN:-}
+      # Extension node types such as match_input (REQ-207, REQ-623). Graded forces it off; under
+      # production turn it on for the worker before the api, or the api's feature check exits.
+      RELAY_EXT_CATALOG: ${RELAY_EXT_CATALOG:-false}
       OTEL_ENABLED: ${OTEL_ENABLED:-false}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
       # Metrics (9465) stay unpublished; only containers on this network can scrape them.
@@ -142,6 +145,7 @@ services:
       AI_BASE_URL: http://mock-llm:9001/v1
       AI_MODEL: alpha-small
       AI_API_KEY: mock-key
+      RELAY_EXT_CATALOG: ${RELAY_EXT_CATALOG:-false}
       OTEL_ENABLED: ${OTEL_ENABLED:-false}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
       # Metrics (9464) stay unpublished; only containers on this network can scrape them.
