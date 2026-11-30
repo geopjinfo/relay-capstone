@@ -33,6 +33,33 @@ export interface TriggerTarget {
   readonly definition: WorkflowDefinition;
 }
 
+/** One frozen version (REQ-220). */
+export interface WorkflowVersionRecord {
+  readonly workflowId: string;
+  readonly version: number;
+  readonly definition: WorkflowDefinition;
+  readonly createdAt: Date;
+}
+
+/** A version without its definition, for the history list (REQ-221). */
+export interface WorkflowVersionSummary {
+  readonly version: number;
+  readonly createdAt: Date;
+}
+
+export interface VersionPageQuery {
+  /** 1 to WORKFLOW_PAGE_MAX. */
+  readonly limit: number;
+  /** Only versions below this number. */
+  readonly before?: number;
+}
+
+export interface VersionPage {
+  readonly versions: readonly WorkflowVersionSummary[];
+  /** Pass back as `before`; null on the last page. */
+  readonly nextBefore: number | null;
+}
+
 export interface UpdateOptions {
   /**
    * RELAY_LIVE_EDIT (REQ-220): change only the draft; a published workflow stays published and
@@ -69,6 +96,10 @@ export interface WorkflowRepository {
   getForUpdate(id: string): Promise<WorkflowRecord | null>;
   /** The definition a trigger would run, read with the workflow (REQ-220). */
   getTriggerTarget(id: string): Promise<TriggerTarget | null>;
+  /** A workflow's versions, newest first, keyset on the number (REQ-221). */
+  listVersions(workflowId: string, query: VersionPageQuery): Promise<VersionPage>;
+  /** One version, or null when the workflow has no such version (REQ-221). */
+  getVersion(workflowId: string, version: number): Promise<WorkflowVersionRecord | null>;
   /** Every workflow, newest first. */
   list(): Promise<readonly WorkflowRecord[]>;
   /** `list` keyset paged on (created_at desc, id asc), the same order. */
@@ -261,6 +292,47 @@ export function createWorkflowRepository(
         status: row.status,
         version: row.published_version,
         definition: parsed(id, 'workflow_versions.definition', row.version_definition),
+      };
+    },
+
+    async listVersions(workflowId, query) {
+      const { limit, before } = query;
+      if (!Number.isInteger(limit) || limit < 1 || limit > WORKFLOW_PAGE_MAX)
+        throw new DomainError(
+          'invalid_argument',
+          `limit must be 1 to ${String(WORKFLOW_PAGE_MAX)}`,
+        );
+      let q = db
+        .selectFrom('workflow_versions')
+        .select(['version', 'created_at'])
+        .where('workflow_id', '=', workflowId)
+        .where((eb) => (ws === undefined ? eb.lit(true) : eb('workspace_id', '=', ws)))
+        .orderBy('version', 'desc')
+        .limit(limit + 1);
+      if (before !== undefined) q = q.where('version', '<', before);
+      const rows = await q.execute();
+      const page = rows.slice(0, limit);
+      const last = page.at(-1);
+      return {
+        versions: page.map((r) => ({ version: r.version, createdAt: r.created_at })),
+        nextBefore: rows.length > limit && last !== undefined ? last.version : null,
+      };
+    },
+
+    async getVersion(workflowId, version) {
+      const row = await db
+        .selectFrom('workflow_versions')
+        .select(['workflow_id', 'version', 'definition', 'created_at'])
+        .where('workflow_id', '=', workflowId)
+        .where('version', '=', version)
+        .where((eb) => (ws === undefined ? eb.lit(true) : eb('workspace_id', '=', ws)))
+        .executeTakeFirst();
+      if (row === undefined) return null;
+      return {
+        workflowId: row.workflow_id,
+        version: row.version,
+        definition: parsed(workflowId, 'workflow_versions.definition', row.definition),
+        createdAt: row.created_at,
       };
     },
 
