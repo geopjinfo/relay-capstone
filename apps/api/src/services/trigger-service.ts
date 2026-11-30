@@ -11,6 +11,7 @@ import type {
   WorkflowRepository,
 } from '@relay/db';
 import { requestDigest } from '../lib/canonical-json.js';
+import type { InputChecker } from '../lib/input-check.js';
 import { secretEquals } from '../lib/secret-compare.js';
 import { verifySignature, type SignedRequest } from '../lib/standard-webhooks.js';
 import type { Logger } from '../observability/logger.js';
@@ -116,6 +117,8 @@ export function createTriggerService(deps: {
   readonly workspaceId?: string;
   /** Unix seconds, for the signature timestamp; injectable for tests. */
   readonly nowSeconds?: () => number;
+  /** RELAY_WORKFLOW_USAGE: check the body against the serving version's input_schema (REQ-622). */
+  readonly inputCheck?: InputChecker;
 }): TriggerService {
   const nowSeconds = deps.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
 
@@ -269,6 +272,20 @@ export function createTriggerService(deps: {
         }
         if (wf.status !== 'published' || wf.version === null) {
           return fail('workflow_not_published', `Workflow ${workflowId} is not published`);
+        }
+        // REQ-622: refuse a body the serving version says it can't use, before any run exists.
+        // Inside the transaction, so a claimed Idempotency-Key rolls back with the refusal.
+        const inputSchema = wf.definition.usage?.input_schema;
+        if (deps.inputCheck !== undefined && inputSchema !== undefined) {
+          const problems = deps.inputCheck.check(workflowId, wf.version, inputSchema, input);
+          const [first] = problems;
+          if (first !== undefined) {
+            return fail(
+              'input_invalid',
+              `${first.path} ${first.message} (input_schema of version ${String(wf.version)})`,
+              problems,
+            );
+          }
         }
         // The serving version, not the draft a live edit may have stored since (REQ-220).
         const pins = await pinSecrets(repos, wf.definition);

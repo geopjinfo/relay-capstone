@@ -49,26 +49,41 @@ const IdempotencyHeaders = z.looseObject({
  * Idempotency-Key off (always under graded) the schema is the v1 one, so the graded route set and
  * `openapi.json` don't change (D-284, D-317).
  */
+const INPUT_CHECK_NOTE =
+  " A workflow whose serving version has `usage.input_schema` refuses a body that doesn't match it with 422 `input_invalid`, naming each field as `trigger.body.<field>`, and starts nothing.";
+
 export function manualTriggerRoutes(
   controller: TriggerController,
-  opts: { readonly idempotencyKeys: boolean } = { idempotencyKeys: false },
+  opts: { readonly idempotencyKeys: boolean; readonly inputCheck?: boolean } = {
+    idempotencyKeys: false,
+  },
 ): RouteRegistrar {
+  const check = opts.inputCheck === true ? INPUT_CHECK_NOTE : '';
   const schema = opts.idempotencyKeys
     ? {
         tags: ['triggers'],
         description:
-          'Starts a run. Send `Idempotency-Key` to make a retry safe: a replay answers 202 with the first run id and the response header `Idempotent-Replayed: true`.',
+          'Starts a run. Send `Idempotency-Key` to make a retry safe: a replay answers 202 with the first run id and the response header `Idempotent-Replayed: true`.' +
+          check,
         params: WorkflowParams,
         headers: IdempotencyHeaders,
         body: TriggerRequest,
         response: { 202: TriggerResponse, ...errors, 422: ErrorBody },
       }
-    : {
-        tags: ['triggers'],
-        params: WorkflowParams,
-        body: TriggerRequest,
-        response: { 202: TriggerResponse, ...errors },
-      };
+    : opts.inputCheck === true
+      ? {
+          tags: ['triggers'],
+          description: `Starts a run.${check}`,
+          params: WorkflowParams,
+          body: TriggerRequest,
+          response: { 202: TriggerResponse, ...errors, 422: ErrorBody },
+        }
+      : {
+          tags: ['triggers'],
+          params: WorkflowParams,
+          body: TriggerRequest,
+          response: { 202: TriggerResponse, ...errors },
+        };
   return (app) => {
     app.post('/workflows/:workflowId/trigger', { schema }, async (req, reply) => {
       const actor = actorOf(req);
@@ -111,13 +126,15 @@ const SignedHeaders = z.looseObject({
  */
 export function webhookRoutes(
   controller: TriggerController,
-  opts: { readonly signing: boolean } = { signing: false },
+  opts: { readonly signing: boolean; readonly inputCheck?: boolean } = { signing: false },
 ): RouteRegistrar {
+  const check = opts.inputCheck === true ? INPUT_CHECK_NOTE : '';
   const schema = opts.signing
     ? {
         tags: ['triggers'],
         description:
-          'A workflow whose trigger names `signing_secret` also needs a Standard Webhooks signature (webhook-id, webhook-timestamp, webhook-signature) by one of the two newest active versions of that secret. With `dedupe`, a repeated webhook-id replays the first run with `Idempotent-Replayed: true`.',
+          'A workflow whose trigger names `signing_secret` also needs a Standard Webhooks signature (webhook-id, webhook-timestamp, webhook-signature) by one of the two newest active versions of that secret. With `dedupe`, a repeated webhook-id replays the first run with `Idempotent-Replayed: true`.' +
+          check,
         params: WorkflowParams,
         headers: SignedHeaders,
         body: WebhookBody,
@@ -129,12 +146,20 @@ export function webhookRoutes(
           503: ErrorBody,
         },
       }
-    : {
-        tags: ['triggers'],
-        params: WorkflowParams,
-        body: WebhookBody,
-        response: { 202: TriggerResponse, 403: ErrorBody, ...errors },
-      };
+    : opts.inputCheck === true
+      ? {
+          tags: ['triggers'],
+          description: `Starts a run with the body as \`trigger.body\`.${check}`,
+          params: WorkflowParams,
+          body: WebhookBody,
+          response: { 202: TriggerResponse, 403: ErrorBody, ...errors, 422: ErrorBody },
+        }
+      : {
+          tags: ['triggers'],
+          params: WorkflowParams,
+          body: WebhookBody,
+          response: { 202: TriggerResponse, 403: ErrorBody, ...errors },
+        };
   return (app) => {
     app.post('/hooks/:workflowId', { schema }, async (req, reply) =>
       sendResult(

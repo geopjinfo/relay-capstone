@@ -46,6 +46,7 @@ import { runRoutes } from './routes/run-routes.js';
 import { statsRoutes } from './routes/stats-routes.js';
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
 import { catalogRoutes, workflowDiscoveryRoutes } from './routes/catalog-routes.js';
+import { createInputChecker } from './lib/input-check.js';
 import { workflowRoutes, workflowValidateRoutes } from './routes/workflow-routes.js';
 import { createApiKeyAuth } from './services/api-key-auth-service.js';
 import { createApiKeyService } from './services/api-key-service.js';
@@ -148,6 +149,7 @@ export function wireApi(w: Wiring): ApiDeps {
   const flags = w.flags ?? gradedDefaults();
   const secretsOn = flagOn(flags.flags, 'RELAY_SECRETS');
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
+  const usageOn = flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE');
   const workflows = createWorkflowService({
     uow,
     catalog: w.catalog,
@@ -155,7 +157,7 @@ export function wireApi(w: Wiring): ApiDeps {
     secrets: secretsOn,
     webhookDedupe: idempotencyKeys,
     liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
-    workflowUsage: flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE'),
+    workflowUsage: usageOn,
   });
   // Production only, so the graded hook and logs stay exactly v1's (REQ-216).
   const securityEvents =
@@ -177,6 +179,7 @@ export function wireApi(w: Wiring): ApiDeps {
     createTriggerService({
       uow: triggerUow,
       secrets: secretsOn,
+      ...(usageOn ? { inputCheck: createInputChecker() } : {}),
       ...(w.secretCipher === undefined
         ? {}
         : { cipher: w.secretCipher, workspaceId: DEFAULT_SCOPE.workspaceId }),
@@ -344,7 +347,11 @@ export function wireApi(w: Wiring): ApiDeps {
     sessions,
     access,
     ...(securityEvents === undefined ? {} : { securityEvents }),
-    publicRoutes: [opsRoutes(ops), webhookRoutes(triggers, { signing: secretsOn }), ...loginRoutes],
+    publicRoutes: [
+      opsRoutes(ops),
+      webhookRoutes(triggers, { signing: secretsOn, inputCheck: usageOn }),
+      ...loginRoutes,
+    ],
     platformRoutes: [
       opsFlagsRoutes(ops),
       compileRoutes(
@@ -357,7 +364,7 @@ export function wireApi(w: Wiring): ApiDeps {
       // Ahead of the workflow routes, so the literal /workflows/validate reads as its own route.
       ...authoringRoutes,
       workflowRoutes(workflowController),
-      manualTriggerRoutes(triggers, { idempotencyKeys }),
+      manualTriggerRoutes(triggers, { idempotencyKeys, inputCheck: usageOn }),
       approvalRoutes(
         createApprovalController(
           createApprovalService({
