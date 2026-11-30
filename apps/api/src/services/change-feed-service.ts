@@ -1,4 +1,4 @@
-import type { RunEvent, RunEventRepository, UnitOfWork } from '@relay/db';
+import type { RunEvent, RunEventPosition, RunEventRepository, UnitOfWork } from '@relay/db';
 
 /**
  * One durable reader of the change feed (REQ-235, D-335), such as the webhook deriver
@@ -16,7 +16,7 @@ export interface ChangeFeedConsumer<R> {
 
 export interface ChangeFeedRelayOptions<R> {
   readonly uow: UnitOfWork<R>;
-  /** Outside any transaction: retention. */
+  /** Outside any transaction: retention and the lag read. */
   readonly events: RunEventRepository;
   readonly consumers: readonly ChangeFeedConsumer<R>[];
   /** Pause between passes when the feed is caught up. */
@@ -34,9 +34,11 @@ export interface ChangeFeedRelayOptions<R> {
     warn(obj: object, msg: string): void;
     error(obj: object, msg: string): void;
   };
-  /** Called after each committed batch; `lagSeconds` is the newest event's age. */
-  readonly onRelayed?: (consumer: string, count: number, lagSeconds: number) => void;
-  readonly now?: () => number;
+  /**
+   * Called after each consumer's pass, empty ones included: the events it handled, and the age
+   * of the oldest event it hasn't, so a feed held back by a long transaction reads as growing lag.
+   */
+  readonly onPass?: (consumer: string, count: number, lagSeconds: number) => void;
 }
 
 export interface ChangeFeedRelay {
@@ -63,25 +65,25 @@ const MAX_BACKOFF_MS = 30_000;
 export function createChangeFeedRelay<R extends { readonly runEvents: RunEventRepository }>(
   opts: ChangeFeedRelayOptions<R>,
 ): ChangeFeedRelay {
-  const now = opts.now ?? Date.now;
-
-  /** One transaction: lock the cursor, read a batch, hand it over, move the cursor. */
-  async function batch(consumer: ChangeFeedConsumer<R>): Promise<{ count: number; lag: number }> {
+  /**
+   * One transaction: lock the cursor, read a batch, hand it over, move the cursor. `ok: true`
+   * tells the unit of work to commit; `at` is where the cursor stands after it, or null when
+   * another process holds it.
+   */
+  async function batch(
+    consumer: ChangeFeedConsumer<R>,
+  ): Promise<{ count: number; at: RunEventPosition | null }> {
     const out = await opts.uow.transaction(async (repos) => {
       const at = await repos.runEvents.lockCursor(consumer.name);
-      if (at === null) return { ok: true, count: 0, lag: 0 };
+      if (at === null) return { ok: true, count: 0, at };
       const events = await repos.runEvents.after(at, opts.batchSize);
       const last = events.at(-1);
-      if (last === undefined) return { ok: true, count: 0, lag: 0 };
+      if (last === undefined) return { ok: true, count: 0, at };
       await consumer.handle(events, repos);
       await repos.runEvents.saveCursor(consumer.name, last.position);
-      return {
-        ok: true,
-        count: events.length,
-        lag: Math.max(0, (now() - last.createdAt.getTime()) / 1000),
-      };
+      return { ok: true, count: events.length, at: last.position };
     });
-    return { count: out.count, lag: out.lag };
+    return { count: out.count, at: out.at };
   }
 
   async function tick(maxBatches = MAX_BATCHES_PER_PASS): Promise<number> {
@@ -89,12 +91,18 @@ export function createChangeFeedRelay<R extends { readonly runEvents: RunEventRe
     let firstError: Error | undefined;
     for (const consumer of opts.consumers) {
       try {
+        let handled = 0;
+        let at: RunEventPosition | null = null;
         for (let i = 0; i < maxBatches; i++) {
-          const { count, lag } = await batch(consumer);
-          if (count === 0) break;
-          total += count;
-          opts.onRelayed?.(consumer.name, count, lag);
-          if (count < opts.batchSize) break;
+          const step = await batch(consumer);
+          at = step.at;
+          handled += step.count;
+          if (step.count < opts.batchSize) break;
+        }
+        total += handled;
+        // Only the process holding the cursor reports, so two api processes don't fight.
+        if (at !== null && opts.onPass !== undefined) {
+          opts.onPass(consumer.name, handled, await opts.events.backlogSeconds(at));
         }
       } catch (err) {
         // The batch rolled back and its cursor didn't move: it is handled again next pass.

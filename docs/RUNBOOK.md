@@ -221,15 +221,17 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS runs_status_created_id_idx ON runs (stat
 
 ## Change feed falling behind
 
-**Symptom.** `relay_change_feed_lag_seconds{consumer}` keeps growing, or `run_events` keeps growing past `RELAY_RUN_EVENTS_RETENTION_HOURS` (72).
+**Symptom.** `relay_change_feed_lag_seconds{consumer}` (the age of the oldest event the consumer hasn't handled) keeps growing, or `run_events` keeps growing past `RELAY_RUN_EVENTS_RETENTION_HOURS` (72).
 
 **Why.** Readers only see events from transactions older than the oldest one still running on the server (REQ-235, D-335), so a long transaction anywhere on the Postgres server, in any database, holds every consumer back until it ends. A consumer whose batch keeps failing (`change feed batch failed` in the api log) doesn't move its cursor, and retention keeps every event after the slowest cursor.
 
 **Fix.**
-1. Find the oldest transaction: `SELECT pid, datname, application_name, xact_start, state FROM pg_stat_activity WHERE backend_xid IS NOT NULL ORDER BY xact_start LIMIT 5;` End it if it isn't yours to wait for (`SELECT pg_terminate_backend(<pid>)`).
+1. Find the oldest transaction: `SELECT pid, datname, application_name, xact_start, state FROM pg_stat_activity WHERE backend_xid IS NOT NULL ORDER BY xact_start LIMIT 5;` End it if it isn't yours to wait for (`SELECT pg_terminate_backend(<pid>)`). A forgotten prepared transaction holds the feed too: `SELECT gid, prepared, database FROM pg_prepared_xacts;`, then `ROLLBACK PREPARED '<gid>'`.
 2. Read the cursors: `SELECT name, xact_id, event_id, updated_at FROM run_event_cursors;` A cursor whose consumer is gone for good (its feature turned off) holds retention: delete its row as the owner. It starts again at the head if the consumer comes back.
 3. A failing batch is retried every pass with backoff up to 30 s; fix what the log names. The batch is handled once it succeeds, never twice.
+4. `run event cursor … is ahead of this server's transaction ids` after a `pg_dump` restore or a move to a new cluster: transaction ids restarted lower, so every new event would sort behind the stored position. Set the cursor to the head as the owner, `UPDATE run_event_cursors SET (xact_id, event_id) = (SELECT xact_id, event_id FROM relay_run_events_head()) WHERE name = '<name>';`, accepting that events written before the restore and not yet handled are skipped.
 
+## Cancel or reset
 
 - **Cancel one run:** `POST /runs/<run_id>/cancel`. 200 if it wasn't leased, 202 if a worker holds it, 409 if it already ended.
 - **Clear the mock world between drills:** `curl -X POST localhost:9210/admin/reset`. Only between runs, never during one.

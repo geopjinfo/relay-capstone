@@ -42,12 +42,21 @@ export interface RunEventRepository {
   /**
    * In a transaction: the named consumer's stored position, locked until commit, created at
    * the head on first use. Null while another transaction holds it, so two api processes
-   * never consume the same events.
+   * never consume the same events. Throws when the cursor is ahead of the server's transaction
+   * counter (a logical restore onto a new cluster), where every new event would sort behind it.
    */
   lockCursor(name: string): Promise<RunEventPosition | null>;
   /** In the same transaction as `lockCursor`: moves the named consumer to `position`. */
   saveCursor(name: string, position: RunEventPosition): Promise<void>;
-  /** Deletes up to `limit` events older than the window that every stored cursor has passed. */
+  /**
+   * Seconds since the oldest event after `position` was written, whether or not the watermark
+   * lets a reader take it yet; 0 when there is none. A stalled feed shows as growing lag.
+   */
+  backlogSeconds(position: RunEventPosition): Promise<number>;
+  /**
+   * Deletes up to `limit` events older than the window (at least an hour) that every stored
+   * cursor has passed.
+   */
   purge(olderThanSeconds: number, limit: number): Promise<number>;
 }
 
@@ -116,17 +125,33 @@ export function createRunEventRepository(db: Kysely<Database>): RunEventReposito
     },
     head,
     async lockCursor(name) {
-      const start = await head();
-      await sql`
-        INSERT INTO run_event_cursors (name, xact_id, event_id)
-        VALUES (${name}, ${start.xactId}::xid8, ${start.eventId}::bigint)
-        ON CONFLICT (name) DO NOTHING`.execute(db);
-      const res = await sql<{ xact_id: string; event_id: string }>`
-        SELECT xact_id::text AS xact_id, event_id::text AS event_id
-          FROM run_event_cursors WHERE name = ${name}
-           FOR UPDATE SKIP LOCKED`.execute(db);
-      const row = res.rows[0];
-      return row === undefined ? null : { xactId: row.xact_id, eventId: row.event_id };
+      const locked = async () => {
+        const res = await sql<{ xact_id: string; event_id: string; ahead: boolean }>`
+          SELECT xact_id::text AS xact_id, event_id::text AS event_id,
+                 xact_id > pg_current_xact_id() AS ahead
+            FROM run_event_cursors WHERE name = ${name}
+             FOR UPDATE SKIP LOCKED`.execute(db);
+        return res.rows[0];
+      };
+      // Read first, so an idle poll doesn't write: only a missing cursor is inserted.
+      let row = await locked();
+      if (row === undefined) {
+        const start = await head();
+        await sql`
+          INSERT INTO run_event_cursors (name, xact_id, event_id)
+          VALUES (${name}, ${start.xactId}::xid8, ${start.eventId}::bigint)
+          ON CONFLICT (name) DO NOTHING`.execute(db);
+        // If another process made it first and holds it now, SKIP LOCKED returns nothing.
+        row = await locked();
+      }
+      if (row === undefined) return null;
+      if (row.ahead) {
+        throw new RepositoryError(
+          'unexpected_row',
+          `run event cursor ${name} is ahead of this server's transaction ids; reset it (RUNBOOK)`,
+        );
+      }
+      return { xactId: row.xact_id, eventId: row.event_id };
     },
     async saveCursor(name, position) {
       const p = checked(position);
@@ -137,6 +162,14 @@ export function createRunEventRepository(db: Kysely<Database>): RunEventReposito
       if (res.numAffectedRows !== 1n) {
         throw new RepositoryError('unexpected_row', `run event cursor ${name} not found`);
       }
+    },
+    async backlogSeconds(position) {
+      const p = checked(position);
+      const res = await sql<{ s: number }>`
+        SELECT relay_run_events_backlog_seconds(${p.xactId}::xid8, ${p.eventId}::bigint) AS s`.execute(
+        db,
+      );
+      return res.rows[0]?.s ?? 0;
     },
     async purge(olderThanSeconds, limit) {
       const res = await sql<{ n: number }>`

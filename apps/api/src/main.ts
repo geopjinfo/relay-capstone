@@ -169,8 +169,8 @@ const changeFeed = createChangeFeedRelay({
     batch: 5_000,
   },
   log: logger,
-  onRelayed: (consumer, count, lag) => {
-    metrics.changeFeedRelayed(consumer, count, lag);
+  onPass: (consumer, count, lag) => {
+    metrics.changeFeedPass(consumer, count, lag);
   },
 });
 // Its own listener, before the api's, so a port clash fails the start (SAD 11).

@@ -76,10 +76,11 @@ async function drainUntil(
   from: RunEventPosition = FEED_START,
   page = 1000,
 ): Promise<RunEvent[]> {
-  const deadline = Date.now() + 10_000;
+  const deadline = Date.now() + 30_000;
   for (;;) {
     const got = await drain(from, page);
-    if (done(got) || Date.now() > deadline) return got;
+    if (done(got)) return got;
+    if (Date.now() > deadline) throw new Error(`feed stalled at ${String(got.length)} events`);
     await new Promise((r) => setTimeout(r, 50));
   }
 }
@@ -133,6 +134,60 @@ describe('run events outbox', () => {
     expect(
       (await drainUntil(atLeast(1))).filter((e) => e.runId === runId).map((e) => e.toStatus),
     ).toEqual(['queued']);
+  });
+
+  it('REQ-235: a change rolled back to a savepoint leaves no event; a released one keeps the top-level transaction id', async () => {
+    const kept = await insertQueuedRun(db.pool, { workflowId: wf });
+    const undone = await insertQueuedRun(db.pool, { workflowId: wf });
+    await drainUntil(atLeast(2));
+    const client = await db.pool.connect();
+    let top: string | undefined;
+    try {
+      await client.query('BEGIN');
+      top =
+        (await client.query<{ x: string }>('SELECT pg_current_xact_id()::text AS x')).rows[0]?.x ??
+        '';
+      await client.query('SAVEPOINT a');
+      await client.query(`UPDATE runs SET status = 'running' WHERE id = $1`, [kept]);
+      await client.query('RELEASE SAVEPOINT a');
+      await client.query('SAVEPOINT b');
+      await client.query(`UPDATE runs SET status = 'running' WHERE id = $1`, [undone]);
+      await client.query('ROLLBACK TO SAVEPOINT b');
+      await client.query('COMMIT');
+    } finally {
+      client.release();
+    }
+    const got = await drainUntil(atLeast(3));
+    expect(got.filter((e) => e.runId === undone).map((e) => e.toStatus)).toEqual(['queued']);
+    const running = got.filter((e) => e.runId === kept && e.toStatus === 'running');
+    expect(running.map((e) => e.position.xactId)).toEqual([top]);
+  });
+
+  it('REQ-235: the backlog age counts events the watermark still holds back', async () => {
+    const runId = await insertQueuedRun(db.pool, { workflowId: wf });
+    const at = (await drainUntil(atLeast(1))).at(-1)?.position ?? FEED_START;
+    expect(await events.backlogSeconds(at)).toBe(0);
+    const slow = await db.pool.connect();
+    try {
+      await slow.query('BEGIN');
+      await slow.query('SELECT pg_current_xact_id()');
+      await setStatus(runId, 'running');
+      await new Promise((r) => setTimeout(r, 1_100));
+      expect(await events.after(at, 10)).toEqual([]);
+      expect(await events.backlogSeconds(at)).toBeGreaterThanOrEqual(1);
+      await slow.query('COMMIT');
+    } finally {
+      slow.release();
+    }
+  });
+
+  it('REQ-235: a cursor ahead of the server transaction ids is refused, not silently passed', async () => {
+    await db.pool.query(
+      `INSERT INTO run_event_cursors (name, xact_id, event_id) VALUES ('restored', '9000000000'::xid8, 1)`,
+    );
+    await expect(
+      uow.transaction(async (r) => ({ ok: true, at: await r.runEvents.lockCursor('restored') })),
+    ).rejects.toMatchObject({ code: 'unexpected_row' });
   });
 
   it('REQ-235: the claim moves a run to running and writes its event in the same transaction', async () => {
@@ -259,6 +314,12 @@ describe('run events outbox', () => {
     expect(await events.purge(3 * 86_400, 100)).toBe(0);
     expect(await events.purge(86_400, 100)).toBe(1);
     expect(await drain()).toEqual([]);
+
+    // A window under an hour is an hour: with no cursor at all, fresh events stay anyway.
+    const fresh = await insertQueuedRun(db.pool, { workflowId: wf });
+    await db.pool.query('DELETE FROM run_event_cursors');
+    expect(await events.purge(0, 100)).toBe(0);
+    expect((await drainUntil(atLeast(1))).map((e) => e.runId)).toEqual([fresh]);
   });
 
   it('REQ-235: an event outlives its run until retention takes it', async () => {

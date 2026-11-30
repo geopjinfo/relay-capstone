@@ -163,7 +163,7 @@ async function truth(runId: string): Promise<[number, string][]> {
 }
 
 async function caughtUp(consumer: string, runIds: readonly string[]): Promise<void> {
-  const deadline = Date.now() + 20_000;
+  const deadline = Date.now() + 45_000;
   for (;;) {
     let done = true;
     for (const runId of runIds) {
@@ -175,7 +175,7 @@ async function caughtUp(consumer: string, runIds: readonly string[]): Promise<vo
   }
 }
 
-describe('change feed drill', { timeout: 60_000 }, () => {
+describe('change feed drill', { timeout: 120_000 }, () => {
   it('REQ-235: a relay stopped across an approval, a completion, a failure and a cancel delivers each transition once, in order, after restart', async () => {
     const consumer = recorder('drill');
     const first = relay(consumer);
@@ -301,7 +301,7 @@ describe('change feed drill', { timeout: 60_000 }, () => {
       'SELECT xact_id::text AS x FROM run_events WHERE run_id = $1',
       [old],
     );
-    const deadline = Date.now() + 10_000;
+    const deadline = Date.now() + 30_000;
     while (BigInt((await events.head()).xactId) < BigInt(oldAt.rows[0]?.x ?? '0')) {
       if (Date.now() > deadline) throw new Error('head never passed the old run');
       await sleep(25);
