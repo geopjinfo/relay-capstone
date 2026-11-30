@@ -1135,7 +1135,10 @@
                                 "secret": { "type": "string", "enum": ["[Redacted]"] },
                                 "cron": { "type": "string" },
                                 "signing_secret": { "type": "string" },
-                                "dedupe": { "type": "boolean" }
+                                "dedupe": { "type": "boolean" },
+                                "timezone": { "type": "string" },
+                                "overlap": { "type": "string" },
+                                "catch_up": { "type": "string" }
                               },
                               "required": ["type"],
                               "additionalProperties": false
@@ -2537,7 +2540,10 @@
                       "secret": { "type": "string" },
                       "cron": { "type": "string" },
                       "signing_secret": { "type": "string" },
-                      "dedupe": { "type": "boolean" }
+                      "dedupe": { "type": "boolean" },
+                      "timezone": { "type": "string" },
+                      "overlap": { "type": "string" },
+                      "catch_up": { "type": "string" }
                     },
                     "required": ["type"],
                     "additionalProperties": false
@@ -2635,7 +2641,10 @@
                             "secret": { "type": "string", "enum": ["[Redacted]"] },
                             "cron": { "type": "string" },
                             "signing_secret": { "type": "string" },
-                            "dedupe": { "type": "boolean" }
+                            "dedupe": { "type": "boolean" },
+                            "timezone": { "type": "string" },
+                            "overlap": { "type": "string" },
+                            "catch_up": { "type": "string" }
                           },
                           "required": ["type"],
                           "additionalProperties": false
@@ -3521,7 +3530,10 @@
                             "secret": { "type": "string", "enum": ["[Redacted]"] },
                             "cron": { "type": "string" },
                             "signing_secret": { "type": "string" },
-                            "dedupe": { "type": "boolean" }
+                            "dedupe": { "type": "boolean" },
+                            "timezone": { "type": "string" },
+                            "overlap": { "type": "string" },
+                            "catch_up": { "type": "string" }
                           },
                           "required": ["type"],
                           "additionalProperties": false
@@ -4035,7 +4047,10 @@
                       "secret": { "type": "string" },
                       "cron": { "type": "string" },
                       "signing_secret": { "type": "string" },
-                      "dedupe": { "type": "boolean" }
+                      "dedupe": { "type": "boolean" },
+                      "timezone": { "type": "string" },
+                      "overlap": { "type": "string" },
+                      "catch_up": { "type": "string" }
                     },
                     "required": ["type"],
                     "additionalProperties": false
@@ -4141,7 +4156,10 @@
                             "secret": { "type": "string", "enum": ["[Redacted]"] },
                             "cron": { "type": "string" },
                             "signing_secret": { "type": "string" },
-                            "dedupe": { "type": "boolean" }
+                            "dedupe": { "type": "boolean" },
+                            "timezone": { "type": "string" },
+                            "overlap": { "type": "string" },
+                            "catch_up": { "type": "string" }
                           },
                           "required": ["type"],
                           "additionalProperties": false
@@ -5040,7 +5058,10 @@
                             "secret": { "type": "string", "enum": ["[Redacted]"] },
                             "cron": { "type": "string" },
                             "signing_secret": { "type": "string" },
-                            "dedupe": { "type": "boolean" }
+                            "dedupe": { "type": "boolean" },
+                            "timezone": { "type": "string" },
+                            "overlap": { "type": "string" },
+                            "catch_up": { "type": "string" }
                           },
                           "required": ["type"],
                           "additionalProperties": false
@@ -9655,7 +9676,7 @@
             "description": "Only runs in one of these statuses, comma-separated (REQ-225)"
           },
           {
-            "schema": { "type": "string", "enum": ["manual", "webhook"] },
+            "schema": { "type": "string", "enum": ["manual", "webhook", "schedule"] },
             "in": "query",
             "name": "trigger",
             "required": false,
@@ -9734,7 +9755,10 @@
                               "cancelled"
                             ]
                           },
-                          "trigger_type": { "type": "string", "enum": ["manual", "webhook"] },
+                          "trigger_type": {
+                            "type": "string",
+                            "enum": ["manual", "webhook", "schedule"]
+                          },
                           "error": {
                             "anyOf": [
                               {
@@ -10188,7 +10212,10 @@
                             "cancelled"
                           ]
                         },
-                        "trigger_type": { "type": "string", "enum": ["manual", "webhook"] },
+                        "trigger_type": {
+                          "type": "string",
+                          "enum": ["manual", "webhook", "schedule"]
+                        },
                         "input": { "type": "object", "additionalProperties": true },
                         "error": {
                           "anyOf": [
@@ -10275,7 +10302,10 @@
                                 "secret": { "type": "string", "enum": ["[Redacted]"] },
                                 "cron": { "type": "string" },
                                 "signing_secret": { "type": "string" },
-                                "dedupe": { "type": "boolean" }
+                                "dedupe": { "type": "boolean" },
+                                "timezone": { "type": "string" },
+                                "overlap": { "type": "string" },
+                                "catch_up": { "type": "string" }
                               },
                               "required": ["type"],
                               "additionalProperties": false
@@ -10596,7 +10626,10 @@
                             "cancelled"
                           ]
                         },
-                        "trigger_type": { "type": "string", "enum": ["manual", "webhook"] },
+                        "trigger_type": {
+                          "type": "string",
+                          "enum": ["manual", "webhook", "schedule"]
+                        },
                         "input": { "type": "object", "additionalProperties": true },
                         "error": {
                           "anyOf": [
@@ -10683,7 +10716,10 @@
                                 "secret": { "type": "string", "enum": ["[Redacted]"] },
                                 "cron": { "type": "string" },
                                 "signing_secret": { "type": "string" },
-                                "dedupe": { "type": "boolean" }
+                                "dedupe": { "type": "boolean" },
+                                "timezone": { "type": "string" },
+                                "overlap": { "type": "string" },
+                                "catch_up": { "type": "string" }
                               },
                               "required": ["type"],
                               "additionalProperties": false

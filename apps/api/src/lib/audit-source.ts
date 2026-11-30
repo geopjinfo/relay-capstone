@@ -50,3 +50,12 @@ export const CLI_SOURCE: AuditSource = {
   requestId: null,
   traceId: null,
 };
+
+/** The api's scheduler firing a schedule occurrence (REQ-233); no request, no person. */
+export const SCHEDULER_SOURCE: AuditSource = {
+  actorType: 'system',
+  actorId: null,
+  channel: 'scheduler',
+  requestId: null,
+  traceId: null,
+};
