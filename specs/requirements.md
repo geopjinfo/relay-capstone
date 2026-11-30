@@ -952,6 +952,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - `POST /workflows/validate` answers `lint`, a list of `{code, path, node_id, message}` findings that publish never computes: publish's answer, `valid`, `errors` and `warnings` stay what REQ-222 requires (D-382).
 - An `http_request` whose `url` holds a template but whose scheme and host are not literal, with nothing other than a template following the host, is flagged `templated_url_origin` at `nodes.N.params.url`. That covers a template in the scheme, userinfo, host or port, or one that starts right where the host ends. A literal origin with templates only in the path, query or fragment is not flagged, and neither is a url with no template.
 - Lint reads only the definition, in every profile; the seeds have no findings.
+- `relay validate` prints each finding as `lint <code> <path>: <message>`; the verdict and exit code still follow `valid`.
 
 ### REQ-220 Immutable workflow versions and live edit (v2 Must, G2, GR)
 - Every publish freezes the definition it validated as a numbered row in `workflow_versions` (migration `0015_workflow_versions.sql`), in the publish transaction. Publishing a draft equal to the latest version serves that version again and adds none, so publishing twice makes one version. Concurrent publishes of one draft make one version.

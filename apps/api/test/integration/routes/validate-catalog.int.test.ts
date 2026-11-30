@@ -109,7 +109,7 @@ describe('validate and catalog endpoints', () => {
       {
         id: 'a',
         type: 'http_request',
-        params: { method: 'GET', url: 'https://{{input.host}}/orders' },
+        params: { method: 'GET', url: 'https://{{trigger.body.host}}/orders' },
         next: null,
       },
     ]);
@@ -124,16 +124,18 @@ describe('validate and catalog endpoints', () => {
         message: got.lint[0]?.message,
       },
     ]);
+    // Publishable, and publish answers exactly what validate does without the lint.
     const published = await publishOutcome(prod, hosted);
-    expect(got.valid).toBe(published.valid);
-    expect(got.errors).toEqual(published.errors);
-    if (published.warnings !== null) expect(got.warnings).toEqual(published.warnings);
+    expect(got.valid).toBe(true);
+    expect(published.valid).toBe(true);
+    expect(got.errors).toEqual([]);
+    expect(got.warnings).toEqual(published.warnings);
     // A literal origin with a templated path has nothing to say.
     const pathOnly = base('wf_v_templated_path', [
       {
         id: 'a',
         type: 'http_request',
-        params: { method: 'GET', url: 'https://api.example.test/orders/{{input.id}}' },
+        params: { method: 'GET', url: 'https://api.example.test/orders/{{trigger.body.id}}' },
         next: null,
       },
     ]);

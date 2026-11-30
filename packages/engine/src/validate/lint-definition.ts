@@ -36,7 +36,7 @@ export function lintDefinition(def: WorkflowDefinition): readonly LintFinding[] 
       path: `nodes.${String(index)}.params.url`,
       nodeId: node.id,
       message:
-        'a template builds the scheme, userinfo, host or port of this url, or starts right where the host ends, so the value is sent unencoded and decides where the request goes; write the scheme and host literally and template only the path, query or fragment',
+        'the scheme and host of this url are not literal: a template that builds the scheme, userinfo, host or port, or starts right where the host ends, is sent unencoded and decides where the request goes; write the scheme and host literally and template only the path, query or fragment',
     });
   });
   return out;
