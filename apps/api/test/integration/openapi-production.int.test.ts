@@ -1,0 +1,96 @@
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { format, resolveConfig } from 'prettier';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { ROUTE_PERMISSIONS } from '../../src/routes/route-scopes.js';
+import { startApi, type ApiHarness } from '../support/api-harness.js';
+
+// The production profile's document (REQ-228): the graded one stays openapi.json (REQ-085), and
+// this one is what @relay/sdk generates its types from. `pnpm openapi:update` rewrites both.
+const SNAPSHOT = new URL('../../openapi.production.json', import.meta.url);
+
+/** Production with every opt-in route registered, so the client can type all of them. */
+const FULL_PRODUCTION = {
+  RELAY_PROFILE: 'production',
+  RELAY_SECRETS: 'true',
+  RELAY_SECRETS_KEK: Buffer.alloc(32, 7).toString('base64'),
+};
+
+let h: ApiHarness;
+beforeAll(async () => {
+  h = await startApi({ env: FULL_PRODUCTION });
+});
+afterAll(async () => {
+  await h.close();
+});
+
+const Operation = z.object({
+  responses: z.record(z.string(), z.object({ description: z.string() }).loose()),
+});
+const Doc = z.object({
+  paths: z.record(z.string(), z.record(z.string(), z.unknown())),
+});
+const METHODS = new Set(['get', 'post', 'put', 'patch', 'delete']);
+
+async function openApiText(): Promise<string> {
+  const doc = JSON.stringify(h.app.swagger());
+  const options = await resolveConfig(fileURLToPath(SNAPSHOT), { editorconfig: true });
+  if (options === null) throw new Error('no Prettier config found for openapi.production.json');
+  return format(doc, { ...options, parser: 'json' });
+}
+
+/** `GET /workflows/:workflowId` as the document spells it: `get /workflows/{workflowId}`. */
+const asDocRoute = (key: string): string => {
+  const [method = '', path = ''] = key.split(' ');
+  return `${method.toLowerCase()} ${path.replace(/:(\w+)/g, '{$1}')}`;
+};
+
+describe('production OpenAPI', () => {
+  it('REQ-228: the committed openapi.production.json matches the generated document', async () => {
+    const generated = await openApiText();
+    if (process.env['UPDATE_OPENAPI'] === '1') {
+      expect(process.env['CI'], 'UPDATE_OPENAPI is for a local run only').toBeUndefined();
+      writeFileSync(SNAPSHOT, generated);
+    }
+    expect(existsSync(SNAPSHOT), 'run pnpm openapi:update').toBe(true);
+    expect(generated, 'routes changed: run pnpm openapi:update and commit it').toBe(
+      readFileSync(SNAPSHOT, 'utf8'),
+    );
+  });
+
+  it('REQ-228: every $ref in the document resolves, so a generator can read it', async () => {
+    const text = await openApiText();
+    const doc = z.object({ components: z.record(z.string(), z.unknown()).optional() }).loose();
+    const parsed = doc.parse(JSON.parse(text));
+    const schemas = z.record(z.string(), z.unknown()).parse(parsed.components?.['schemas'] ?? {});
+    for (const [, name] of text.matchAll(/"\$ref":\s*"#\/components\/schemas\/([^"]+)"/g)) {
+      expect(Object.keys(schemas), `$ref ${String(name)}`).toContain(name);
+    }
+  });
+
+  it('REQ-228: every platform route is documented, and every operation declares a success', () => {
+    const doc = Doc.parse(h.app.swagger());
+    const documented = new Set(
+      Object.entries(doc.paths).flatMap(([path, item]) =>
+        Object.keys(item)
+          .filter((m) => METHODS.has(m))
+          .map((m) => `${m} ${path}`),
+      ),
+    );
+    for (const key of Object.keys(ROUTE_PERMISSIONS)) {
+      expect(documented, key).toContain(asDocRoute(key));
+    }
+    for (const [path, item] of Object.entries(doc.paths)) {
+      for (const [method, op] of Object.entries(item)) {
+        if (!METHODS.has(method)) continue;
+        const { responses } = Operation.parse(op);
+        const codes = Object.keys(responses);
+        expect(
+          codes.some((c) => c.startsWith('2') || c.startsWith('3')),
+          `${method} ${path}`,
+        ).toBe(true);
+      }
+    }
+  });
+});
