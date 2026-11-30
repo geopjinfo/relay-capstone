@@ -1,0 +1,63 @@
+import type { JSX } from 'react';
+import {
+  CircleCheck,
+  CircleDot,
+  CircleSlash,
+  CircleX,
+  Clock,
+  Hand,
+  Hourglass,
+  ICON,
+  LoaderCircle,
+  Pencil,
+  RotateCw,
+  Send,
+  type LucideIcon,
+} from './icons.js';
+
+/*
+ * The icon for each run, step and workflow status (brand C chip table). The colour comes from
+ * `.status-badge[data-status]` in global.css, whose pairs styles.test.ts checks; the icon only
+ * repeats what the text says, so it is hidden from assistive tech.
+ */
+const ICONS: Readonly<Record<string, LucideIcon>> = {
+  queued: Clock,
+  running: LoaderCircle,
+  dispatching: LoaderCircle,
+  waiting_approval: Hand,
+  waiting: Hourglass,
+  retry_wait: RotateCw,
+  succeeded: CircleCheck,
+  failed: CircleX,
+  cancelled: CircleSlash,
+  draft: Pencil,
+  published: Send,
+};
+
+const SPINS = new Set(['running', 'dispatching']);
+
+/** Status as text first, with its icon and chip colour repeating it (REQ-041, REQ-242). */
+export function StatusChip(props: { status: string }): JSX.Element {
+  const { status } = props;
+  const Icon = ICONS[status] ?? CircleDot;
+  return (
+    <span
+      className="status-badge inline-flex items-center gap-1 whitespace-nowrap"
+      data-status={status}
+    >
+      {SPINS.has(status) ? (
+        <>
+          {/* Turns in eight steps, like the brand's plotter; still under reduced motion. */}
+          <Icon
+            {...ICON}
+            className="motion-safe:animate-[spin_1.6s_steps(8)_infinite] motion-reduce:hidden"
+          />
+          <CircleDot {...ICON} className="motion-safe:hidden" />
+        </>
+      ) : (
+        <Icon {...ICON} />
+      )}
+      {status}
+    </span>
+  );
+}
