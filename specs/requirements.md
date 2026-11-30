@@ -818,3 +818,16 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The two API key calls that run before the api knows the caller's workspace, the lookup by hash and the debounced use stamp, go through two owner functions (`relay_api_key_lookup`, `relay_api_key_touch`) that only `relay_api` may execute. Every other api query on `api_keys` is held to the workspace.
 - A test fails when a table gains a `workspace_id` without RLS and the api's restrictive policy.
 - Under `RELAY_PROFILE=graded` the stack connects as the owner, which row-level security doesn't hold, so nothing changes.
+
+## v2 G2 lifecycle and security baseline
+
+### REQ-268 SSRF guard on outbound calls (v2 Must, G2, GR)
+- The v2 flag `RELAY_SSRF_GUARD` (read by the worker; refused under `graded`, on by default under `production`) sends every workflow-driven outbound call, `http_request`, `notify` and `order_action`, through one undici dispatcher that checks each new connection (D-315).
+- The guard resolves the host itself and refuses it when any address is private, loopback, link-local, CGNAT, multicast, documentation, benchmarking or otherwise reserved, in IPv4 (0/8, 10/8, 100.64/10, 127/8, 169.254/16, 172.16/12, 192.0.0/24, 192.0.2/24, 192.88.99/24, 192.168/16, 198.18/15, 198.51.100/24, 203.0.113/24, 224/4, 240/4) or IPv6 (::/96, ::1, 64:ff9b:1::/48, 100::/64, 2001::/23, 2001:db8::/32, 2002::/16, 3fff::/20, 5f00::/16, fc00::/7, fe80::/10, fec0::/10, ff00::/8, any zone id). IPv4-mapped and NAT64 (64:ff9b::/96) addresses are judged by the IPv4 inside them. An IP literal in the URL is checked as written.
+- The socket connects only to the addresses the guard checked, so a second DNS answer can't change where it lands. Redirects are never followed.
+- The allowlist is exact `host:port`, compared lowercase with the scheme's port filled in: the `MOCK_WORLD_URL` host and port, `localhost:9210` and `127.0.0.1:9210` when `WORKER_LOOPBACK_TARGET` runs the forwarder (D-175), and `RELAY_SSRF_ALLOWLIST`, comma-separated pairs the worker refuses to start without when malformed. An allowlisted pair connects without the check; the same host on another port, or the same server by another name, is checked.
+- A refused call fails the step permanently with `destination_blocked` before anything is sent: one attempt, no `http_call` record. The message names the URL's host, never a resolved address. A name that doesn't resolve stays a transient `upstream_network`.
+- `Idempotency-Key` is still sent unchanged on every side effect that passes.
+- Under the production profile, the refund example reaches the mock world through the allowlist and runs to the end, while `http://169.254.169.254/` and the mock world by `127.0.0.1:9210` fail `destination_blocked`.
+- Under `RELAY_PROFILE=graded` nothing changes: the worker uses undici's default dispatcher, as in v1.
+

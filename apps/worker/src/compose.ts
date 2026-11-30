@@ -1,7 +1,11 @@
 // The worker's object graph (CODING_STANDARDS 1.3), shared by main.ts and the test-only drill
 // entrypoints, so a drill runs the product worker and differs only in what it wraps.
 import { readFileSync } from 'node:fs';
-import { HttpSideEffectClient, OpenAiCompatibleProvider } from '@relay/clients';
+import {
+  createSsrfGuardedAgent,
+  HttpSideEffectClient,
+  OpenAiCompatibleProvider,
+} from '@relay/clients';
 import { flagOn } from '@relay/contract';
 import { createDb, createPool, createRepositories, createUnitOfWork } from '@relay/db';
 import {
@@ -75,9 +79,17 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   const catalog = catalogs.pack;
   logger.info({ extension_catalog: catalogs.extension?.nodeTypes ?? null }, 'node catalogs loaded');
   const retry = workerRetryPolicy(config);
+  // REQ-268: with the guard on, every workflow-driven call goes through one checking dispatcher.
+  // The AI provider keeps its own: its base URL is operator config, not something a workflow sets.
+  const guard = config.ssrf.enabled ? createSsrfGuardedAgent({ allow: config.ssrf.allow }) : null;
+  logger.info(
+    { ssrf_guard: guard !== null, ssrf_allow: guard === null ? null : config.ssrf.allow },
+    'outbound http',
+  );
   const http = new HttpSideEffectClient({
     timeoutMs: config.mockWorld.timeoutMs,
     maxResponseBytes: config.mockWorld.maxResponseBytes,
+    ...(guard === null ? {} : { dispatcher: guard }),
   });
   const client = opts.wrapClient ? opts.wrapClient(http) : http;
   // mock, direct and prism all speak the OpenAI chat API; only the base URL and key differ.
@@ -120,5 +132,15 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     runHandler: steps.runHandler,
     metrics,
   });
-  return { logger, metrics, shutdown: { stop: () => worker.stop(), close: () => pool.end() } };
+  return {
+    logger,
+    metrics,
+    shutdown: {
+      stop: () => worker.stop(),
+      close: async () => {
+        await pool.end();
+        await guard?.close();
+      },
+    },
+  };
 }

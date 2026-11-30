@@ -1,0 +1,222 @@
+import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
+import type { LookupAddress } from 'node:dns';
+import { UpstreamError } from '@relay/engine';
+import type { Agent } from 'undici';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { HttpSideEffectClient } from '../../src/http/side-effect-client.js';
+import {
+  allowKey,
+  createSsrfGuardedAgent,
+  isBlockedAddress,
+  type SsrfGuardOptions,
+} from '../../src/http/ssrf-guard.js';
+
+const signal = new AbortController().signal;
+let server: Server;
+let port: number;
+const seen: IncomingHttpHeaders[] = [];
+let agent: Agent | undefined;
+
+beforeAll(async () => {
+  server = createServer((req, res) => {
+    seen.push(req.headers);
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ ok: true }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('test server has no port');
+  port = address.port;
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolve) => {
+    server.close(() => {
+      resolve();
+    });
+  });
+});
+
+afterEach(async () => {
+  seen.length = 0;
+  await agent?.close();
+  agent = undefined;
+});
+
+function guarded(opts: Partial<SsrfGuardOptions> = {}): HttpSideEffectClient {
+  agent = createSsrfGuardedAgent({ allow: [], ...opts });
+  return new HttpSideEffectClient({ timeoutMs: 2_000, maxResponseBytes: 1024, dispatcher: agent });
+}
+
+async function refusal(client: HttpSideEffectClient, url: string): Promise<UpstreamError> {
+  const err: unknown = await client
+    .send({ method: 'POST', url, headers: {}, body: {}, idempotencyKey: 'run_1:2' }, signal)
+    .then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+  if (!(err instanceof UpstreamError))
+    throw new Error(`expected an UpstreamError, got ${String(err)}`);
+  return err;
+}
+
+describe('isBlockedAddress', () => {
+  it('REQ-268: private, loopback, link-local, CGNAT, multicast and reserved IPv4 ranges are blocked', () => {
+    for (const ip of [
+      '0.0.0.0',
+      '10.1.2.3',
+      '100.64.0.1',
+      '127.0.0.1',
+      '127.255.255.254',
+      '169.254.169.254',
+      '172.16.0.1',
+      '172.31.255.255',
+      '192.0.0.8',
+      '192.0.2.1',
+      '192.168.1.1',
+      '198.18.0.1',
+      '198.51.100.7',
+      '203.0.113.9',
+      '224.0.0.251',
+      '255.255.255.255',
+    ]) {
+      expect(isBlockedAddress(ip), ip).toBe(true);
+    }
+    for (const ip of ['8.8.8.8', '1.1.1.1', '172.32.0.1', '100.128.0.1', '93.184.216.34']) {
+      expect(isBlockedAddress(ip), ip).toBe(false);
+    }
+  });
+
+  it('REQ-268: IPv6 loopback, ULA, link-local and reserved ranges are blocked, and mapped IPv4 is checked as IPv4', () => {
+    for (const ip of [
+      '::',
+      '::1',
+      'fc00::1',
+      'fd12:3456::1',
+      'fe80::1',
+      'fe80::1%eth0',
+      'fec0::1',
+      'ff02::1',
+      '2001:db8::1',
+      '2002:a9fe:a9fe::1',
+      '2001::1',
+      '100::1',
+      '::ffff:127.0.0.1',
+      '::ffff:a9fe:a9fe',
+      '0:0:0:0:0:ffff:10.0.0.1',
+      '64:ff9b::a9fe:a9fe',
+      '64:ff9b:1::1',
+      '::127.0.0.1',
+      'not-an-ip',
+    ]) {
+      expect(isBlockedAddress(ip), ip).toBe(true);
+    }
+    for (const ip of [
+      '2606:4700:4700::1111',
+      '2a00:1450:4001::200e',
+      '::ffff:8.8.8.8',
+      '64:ff9b::808:808',
+    ]) {
+      expect(isBlockedAddress(ip), ip).toBe(false);
+    }
+  });
+
+  it('REQ-268: allowlist keys are lowercase host:port, with the scheme port when the URL has none', () => {
+    expect(allowKey('Mock-World', '9210', 'http:')).toBe('mock-world:9210');
+    expect(allowKey('[::1]', '', 'https:')).toBe('::1:443');
+    expect(allowKey('example.com.', '', 'http:')).toBe('example.com:80');
+  });
+});
+
+describe('createSsrfGuardedAgent', () => {
+  it('REQ-268: a loopback literal is refused before connecting, as a permanent destination_blocked', async () => {
+    const err = await refusal(guarded(), `http://127.0.0.1:${String(port)}/x`);
+    expect(err).toMatchObject({ code: 'destination_blocked', class: 'permanent' });
+    // The message names the URL's host, never a resolved address.
+    expect(err.message).toBe(
+      'destination 127.0.0.1 is blocked: it is or resolves to a private, loopback, link-local or reserved address',
+    );
+    expect(seen).toHaveLength(0);
+  });
+
+  it('REQ-268: the cloud metadata address is refused in IPv4 and IPv4-mapped IPv6 form', async () => {
+    const client = guarded();
+    for (const url of [
+      'http://169.254.169.254/latest/meta-data/',
+      'http://[::ffff:169.254.169.254]/',
+    ]) {
+      expect(await refusal(client, url), url).toMatchObject({ code: 'destination_blocked' });
+    }
+  });
+
+  it('REQ-268: a name that resolves to loopback is refused', async () => {
+    const err = await refusal(guarded(), `http://localhost:${String(port)}/x`);
+    expect(err).toMatchObject({ code: 'destination_blocked', class: 'permanent' });
+    expect(err.message).toContain('destination localhost is blocked');
+    expect(seen).toHaveLength(0);
+  });
+
+  it('REQ-268: one blocked address among a name’s answers refuses the whole name', async () => {
+    const resolve = (): Promise<readonly LookupAddress[]> =>
+      Promise.resolve([
+        { address: '127.0.0.1', family: 4 },
+        { address: '10.0.0.7', family: 4 },
+      ]);
+    const client = guarded({ resolve, blocked: (a) => a !== '127.0.0.1' });
+    const err = await refusal(client, `http://mixed.test:${String(port)}/x`);
+    expect(err).toMatchObject({ code: 'destination_blocked' });
+    expect(seen).toHaveLength(0);
+  });
+
+  it('REQ-268: the socket connects to the address the guard checked, so a second DNS answer is never used', async () => {
+    const answers = ['127.0.0.1', '10.0.0.9'];
+    let calls = 0;
+    const resolve = (): Promise<readonly LookupAddress[]> => {
+      const address = answers[Math.min(calls, answers.length - 1)] ?? '';
+      calls += 1;
+      return Promise.resolve([{ address, family: 4 }]);
+    };
+    // Only 127.0.0.1 passes here, so the test server is reachable through the real check.
+    const client = guarded({ resolve, blocked: (a) => a !== '127.0.0.1' });
+    const res = await client.send(
+      { method: 'GET', url: `http://rebind.test:${String(port)}/x`, headers: {} },
+      signal,
+    );
+    expect(res.status).toBe(200);
+    expect(calls).toBe(1);
+    expect(seen[0]?.host).toBe(`rebind.test:${String(port)}`);
+  });
+
+  it('REQ-268: an allowlisted host:port connects, and Idempotency-Key is forwarded unchanged', async () => {
+    const client = guarded({ allow: [`127.0.0.1:${String(port)}`] });
+    const res = await client.send(
+      {
+        method: 'POST',
+        url: `http://127.0.0.1:${String(port)}/orders/ord_1/refund`,
+        headers: {},
+        body: { amount: 1 },
+        idempotencyKey: 'run_7:4',
+      },
+      signal,
+    );
+    expect(res).toEqual({ status: 200, body: { ok: true }, replayed: false });
+    expect(seen[0]?.['idempotency-key']).toBe('run_7:4');
+  });
+
+  it('REQ-268: the allowlist is per port, so the same host on another port is still checked', async () => {
+    const err = await refusal(
+      guarded({ allow: [`127.0.0.1:${String(port + 1)}`] }),
+      `http://127.0.0.1:${String(port)}/x`,
+    );
+    expect(err).toMatchObject({ code: 'destination_blocked' });
+  });
+
+  it('REQ-268: a name that does not resolve stays a transient network error', async () => {
+    const resolve = (): Promise<readonly LookupAddress[]> =>
+      Promise.reject(
+        Object.assign(new Error('getaddrinfo ENOTFOUND nowhere.test'), { code: 'ENOTFOUND' }),
+      );
+    const err = await refusal(guarded({ resolve }), 'http://nowhere.test/x');
+    expect(err).toMatchObject({ code: 'upstream_network', class: 'transient' });
+  });
+});
