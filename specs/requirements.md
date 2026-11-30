@@ -943,3 +943,12 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - `RELAY_TRUSTED_PROXIES` (refused under `graded`, unset by default) lists the addresses or CIDR ranges of the reverse proxy that ends TLS. Only a request from one of them has its `X-Forwarded-For` and `X-Forwarded-Proto` believed, so the client address in logs and security events is the real client's and can't be forged by anyone else. The RUNBOOK shows TLS ending at a Caddy proxy in front of the api.
 - Under `RELAY_PROFILE=graded` nothing changes: the response headers, the 1 MiB limit and its message, a public `/docs` and the client address are all v1's.
 
+## v2 G5 scale and operations
+
+### REQ-260 Postgres rate limiter (v2 Must, G5)
+- The v2 flag `RELAY_RATE_LIMITS` (refused under `graded`, on by default under `production`) turns on fixed-window request limits kept in Postgres, so every api replica counts into the same window (D-302). No new dependency.
+- `POST /hooks/{id}` is limited first per client address (`RELAY_RATE_HOOK_IP`, default 300), then per workflow id (`RELAY_RATE_HOOK_WORKFLOW`, default 600), in each window of `RELAY_RATE_WINDOW_SECONDS` (default 60). The check runs before the body is parsed. Wrong secrets and unknown workflows count, so probing is limited too. A request refused by its address doesn't count against the workflow. The address is `req.ip`, which believes forwarded headers only from `RELAY_TRUSTED_PROXIES` (REQ-269).
+- A platform request with an API key counts against that key (`RELAY_RATE_API_KEY`, default 600), whether the route then allows it or not. The demo token and session cookies aren't limited.
+- Over a limit is 429 `rate_limited` "Too many requests. Try again later." with `Retry-After` (seconds until the window ends, at least 1) and `Cache-Control: no-store`. A refused hook starts no run. `relay_rate_limited_total{scope}` counts refusals.
+- Migration `0020_rate_limits.sql` adds the UNLOGGED table `rate_limit_buckets`, keyed by the SHA-256 of the scope and id, so a client address is never stored as sent. One upsert per check; concurrent hits are each counted once. Every 500th check on a process sweeps up to 100 buckets idle for two windows.
+- Under `RELAY_PROFILE=graded`, or with the flag off, nothing changes: no limit, no table writes, no new metric and no 429 in the document.

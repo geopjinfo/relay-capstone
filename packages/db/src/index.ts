@@ -86,6 +86,14 @@ export {
   type LoginThrottleRepository,
 } from './repositories/login-throttle-repository.js';
 export {
+  bucketKey,
+  createRateLimitRepository,
+  RATE_SCOPES,
+  type RateHit,
+  type RateLimitRepository,
+  type RateScope,
+} from './repositories/rate-limit-repository.js';
+export {
   type CreateUserOutcome,
   createUserRepository,
   type LoginCandidate,

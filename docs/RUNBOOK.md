@@ -343,6 +343,21 @@ docker compose exec -T postgres psql -U relay -c \
 
 Set `RELAY_NO_SELF_APPROVAL=true` on the api to stop the person who started a run from deciding its approvals; they get 403 and someone else must decide. Only runs started from a signed-in session record a starter, so a run started with a key, the demo token or a webhook can be decided by anyone allowed. Rows decided before migration 0013 have no `decided_via`.
 
+## Rate limits
+
+Under `RELAY_PROFILE=production`, `RELAY_RATE_LIMITS` is on by default (REQ-260). Each fixed window of `RELAY_RATE_WINDOW_SECONDS` (60) allows `RELAY_RATE_HOOK_IP` (300) hooks per client address, `RELAY_RATE_HOOK_WORKFLOW` (600) per workflow, and `RELAY_RATE_API_KEY` (600) platform requests per API key. Over a limit is 429 `rate_limited` with `Retry-After`. The demo token and console sessions aren't limited.
+
+Behind a proxy, set `RELAY_TRUSTED_PROXIES` (see below) first: without it every hook seems to come from the proxy, and they all share one address's limit.
+
+Watch `relay_rate_limited_total{scope}`. A steady `hook_workflow` count with little `hook_ip` means many senders are hitting one workflow: raise its limit if they're real, or block them at the proxy. To see the hottest buckets now:
+
+```sh
+docker compose exec -T postgres psql -U relay -c \
+  "SELECT scope, hits, window_started_at FROM rate_limit_buckets ORDER BY hits DESC LIMIT 20"
+```
+
+The ids are hashed, so a row doesn't name the address, workflow or key. To check one, hash `scope:id` the way the api does: `printf '%s' 'api_key:key_abc123' | sha256sum`, then match `encode(bucket_sha256, 'hex')`. To lift a limit early, delete that row; truncating the table forgives everyone. The table is UNLOGGED, so a Postgres crash empties it.
+
 ## TLS and the reverse proxy
 
 The api speaks plain HTTP. In production, put a reverse proxy in front of it to end TLS, and keep the api's port off the public network (REQ-269). Under `RELAY_PROFILE=production` the api sends `Strict-Transport-Security`, so once a browser has seen the site over HTTPS it refuses plain HTTP for a year. Only turn the profile on behind a working certificate.

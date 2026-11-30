@@ -1,4 +1,5 @@
 import { collectDefaultMetrics, Counter, Gauge, Histogram, Registry } from 'prom-client';
+import type { RateScope } from '@relay/db';
 import type { SecurityEvent } from './security-events.js';
 
 /** What the api reports; prom-client stays behind this (CODING_STANDARDS 11). */
@@ -13,6 +14,8 @@ export interface ApiMetrics {
   runCancelled(via: 'cancel' | 'reject'): void;
   /** One auth failure (REQ-216); the label set is the closed event list. */
   securityEvent(event: SecurityEvent): void;
+  /** One request refused by a rate limit (REQ-260), by bucket scope. */
+  rateLimited(scope: RateScope): void;
 }
 
 export interface ApiMetricSources {
@@ -77,6 +80,7 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
   // Registered at the first event, which only production records, so a graded scrape doesn't
   // even carry its HELP and TYPE lines.
   let security: Counter | undefined;
+  let limited: Counter | undefined;
 
   return {
     registry,
@@ -96,6 +100,16 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
         registers,
       });
       security.inc({ event });
+    },
+    rateLimited(scope) {
+      // Lazy too, so a graded scrape shows exactly v1's series.
+      limited ??= new Counter({
+        name: 'relay_rate_limited_total',
+        help: 'Requests refused by a rate limit, by bucket scope (REQ-260)',
+        labelNames: ['scope'],
+        registers,
+      });
+      limited.inc({ scope });
     },
   };
 }

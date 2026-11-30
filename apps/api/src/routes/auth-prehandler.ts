@@ -10,6 +10,7 @@ import {
   sessionTokenFrom,
   type SessionVerifier,
 } from '../lib/session-token.js';
+import { sendRateLimited, type RateLimiter } from '../lib/rate-limiter.js';
 import type { SecurityEventSink } from '../observability/security-events.js';
 import {
   decide,
@@ -36,6 +37,8 @@ export interface PlatformAuthOptions {
   readonly access?: AccessResolver | null;
   /** Production only; under graded nothing is recorded, so the v1 hook is unchanged (REQ-216). */
   readonly events?: SecurityEventSink | null;
+  /** Counts each API key's requests, production only (REQ-260); null is no limit. */
+  readonly rateLimiter?: RateLimiter | null;
 }
 
 const actors = new WeakMap<FastifyRequest, Actor>();
@@ -87,6 +90,7 @@ export function createPlatformAuth(
   const sessions = opts.sessions ?? null;
   const access = opts.access ?? null;
   const events = opts.events ?? null;
+  const rateLimiter = opts.rateLimiter ?? null;
   if (sessions !== null && access === null) {
     throw new Error('sessions need an access resolver to check roles (REQ-213)');
   }
@@ -130,6 +134,11 @@ export function createPlatformAuth(
     reply.log = reply.log.child({ api_key_id: key.id });
     // Stamped before the scope check: the key was presented, even if this route refuses it.
     keys.touch(key.id);
+    // Every request a key makes counts, refused ones too: the limit is on the key's traffic.
+    if (rateLimiter !== null) {
+      const rate = await rateLimiter.check('api_key', key.id);
+      if (!rate.allowed) return sendRateLimited(reply, rate.retryAfterSeconds);
+    }
     const actor: Actor = { kind: 'api_key', keyId: key.id, workspaceId: key.workspaceId, scopes };
     // req.log already carries api_key_id.
     const denied = (reason: string): void => {
