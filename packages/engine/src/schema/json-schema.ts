@@ -41,12 +41,29 @@ export function compileOutputSchema(schema: Readonly<Record<string, unknown>>): 
   return { ok: true, validate };
 }
 
+// input_schema runs on untrusted bodies in the api, so its cost must be bounded by its own size
+// times the body's (D-360). Refused: regexes (the native RegExp has no backtracking limit),
+// uniqueItems (pairwise over objects), and every reference keyword, so a schema is a finite tree
+// that can't revisit a value through a cycle or a shared definition.
+const INPUT_SCHEMA_REFUSED = [
+  'pattern',
+  'patternProperties',
+  'uniqueItems',
+  '$ref',
+  '$dynamicRef',
+  '$recursiveRef',
+  '$defs',
+  'definitions',
+  '$id',
+  '$anchor',
+  '$dynamicAnchor',
+] as const;
+
 /**
  * Compiles a workflow's `usage.input_schema` (REQ-620): the output-schema rules, plus a root
  * `type: "object"`, since `trigger.body` is always a JSON object and any other root can't match.
- * `pattern` and `patternProperties` are removed from this Ajv, so strict mode refuses them as
- * unknown keywords wherever they sit in keyword position: Ajv runs them with the native RegExp,
- * which has no backtracking limit, and this schema runs on untrusted bodies in the api (D-360).
+ * The keywords in INPUT_SCHEMA_REFUSED are removed from this Ajv, so strict mode refuses them as
+ * unknown keywords wherever they sit in keyword position.
  * `enum`, `const`, `format` and length limits cover routing needs without one.
  */
 export function compileInputSchema(schema: Readonly<Record<string, unknown>>): CompiledSchema {
@@ -56,21 +73,26 @@ export function compileInputSchema(schema: Readonly<Record<string, unknown>>): C
   // The draft 2020-12 meta-schema itself uses `pattern`, so the meta check runs on a full Ajv
   // first, and the restricted one compiles without re-checking against the meta-schema.
   const meta = createAjv();
-  if (meta.validateSchema(schema) !== true) {
-    return { ok: false, reason: `schema is invalid: ${meta.errorsText(meta.errors)}` };
+  try {
+    if (meta.validateSchema(schema) !== true) {
+      return { ok: false, reason: `schema is invalid: ${meta.errorsText(meta.errors)}` };
+    }
+  } catch (err) {
+    // An unknown $schema throws rather than failing validation.
+    return { ok: false, reason: err instanceof Error ? err.message : String(err) };
   }
   const ajv = createAjv({ validateSchema: false });
-  ajv.removeKeyword('pattern');
-  ajv.removeKeyword('patternProperties');
+  for (const keyword of INPUT_SCHEMA_REFUSED) ajv.removeKeyword(keyword);
   let validate: ValidateFunction;
   try {
     validate = ajv.compile(schema);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
-    return /pattern/.test(reason)
+    const refused = INPUT_SCHEMA_REFUSED.some((k) => reason.includes(`"${k}"`));
+    return refused
       ? {
           ok: false,
-          reason: `${reason}: regular expressions are not allowed in input_schema; use enum, const, format or length limits`,
+          reason: `${reason}: input_schema can't use ${INPUT_SCHEMA_REFUSED.join(', ')}; write the shape out with type, properties, enum, const, format and length limits`,
         }
       : { ok: false, reason };
   }
@@ -78,6 +100,37 @@ export function compileInputSchema(schema: Readonly<Record<string, unknown>>): C
     return { ok: false, reason: 'async schemas ($async) are not supported' };
   }
   return { ok: true, validate };
+}
+
+/** The largest input_schema and example input, as compact JSON (D-360). */
+export const INPUT_SCHEMA_MAX_BYTES = 8 * 1024;
+export const USAGE_EXAMPLE_MAX_BYTES = 16 * 1024;
+
+/**
+ * Compact JSON size in bytes, counted without recursion so a deeply nested value can't overflow
+ * the stack. Stops counting once past `limit` and returns `limit + 1`.
+ */
+export function jsonBytesUpTo(value: unknown, limit: number): number {
+  const enc = new TextEncoder();
+  const stack: unknown[] = [value];
+  let total = 0;
+  while (stack.length > 0 && total <= limit) {
+    const v = stack.pop();
+    if (v === null || typeof v !== 'object') {
+      total += enc.encode(JSON.stringify(v)).length;
+    } else if (Array.isArray(v)) {
+      total += 2 + Math.max(v.length - 1, 0);
+      for (const item of v) stack.push(item);
+    } else {
+      const entries = Object.entries(v);
+      total += 2 + Math.max(entries.length - 1, 0);
+      for (const [k, item] of entries) {
+        total += enc.encode(JSON.stringify(k)).length + 1;
+        stack.push(item);
+      }
+    }
+  }
+  return Math.min(total, limit + 1);
 }
 
 /**

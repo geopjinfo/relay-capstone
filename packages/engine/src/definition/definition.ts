@@ -1,5 +1,10 @@
 import { z } from 'zod';
 import { toParseIssues, type ParseIssue } from '../parse-issues.js';
+import {
+  INPUT_SCHEMA_MAX_BYTES,
+  jsonBytesUpTo,
+  USAGE_EXAMPLE_MAX_BYTES,
+} from '../schema/json-schema.js';
 
 // Shape only (CODING_STANDARDS §7). Node types, trigger types, required params and
 // references are publish validation's job, so each keeps its own error code (REQ-003).
@@ -39,12 +44,21 @@ const paramsSchema = z
 // publish's checks, each with its own code.
 const usageExampleSchema = z.strictObject({
   name: z.string().min(1).max(100),
-  input: paramsSchema,
+  input: paramsSchema.refine(
+    (v) => jsonBytesUpTo(v, USAGE_EXAMPLE_MAX_BYTES) <= USAGE_EXAMPLE_MAX_BYTES,
+    {
+      error: `an example input is at most ${String(USAGE_EXAMPLE_MAX_BYTES)} bytes of JSON`,
+    },
+  ),
 });
 
 const usageSchema = z.strictObject({
   when_to_use: z.string().min(1).max(2000),
-  input_schema: paramsSchema.optional(),
+  input_schema: paramsSchema
+    .refine((v) => jsonBytesUpTo(v, INPUT_SCHEMA_MAX_BYTES) <= INPUT_SCHEMA_MAX_BYTES, {
+      error: `input_schema is at most ${String(INPUT_SCHEMA_MAX_BYTES)} bytes of JSON`,
+    })
+    .optional(),
   examples: z.array(usageExampleSchema).max(10).optional(),
   returns: z.string().min(1).max(2000).optional(),
 });

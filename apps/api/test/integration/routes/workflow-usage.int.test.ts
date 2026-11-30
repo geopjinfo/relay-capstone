@@ -146,4 +146,21 @@ describe('workflow usage block (REQ-620)', () => {
     );
     expect(row.rows[0]?.has_usage).toBe(false);
   });
+  it('REQ-620: a deeply nested example answers 400, not a stack overflow', async () => {
+    const depth = 100_000;
+    const input = '{"a":'.repeat(depth) + '{}' + '}'.repeat(depth);
+    const body = JSON.stringify(definition('wf_usage_deep')).replace(
+      '"examples":[{"name":"question","input":{"text":"where is my parcel?"}}]',
+      `"examples":[{"name":"deep","input":${input}}]`,
+    );
+    expect(body.length).toBeGreaterThan(depth * 6);
+    const res = await prod.app.inject({
+      method: 'POST',
+      url: '/workflows',
+      headers: JSON_HEADERS,
+      payload: body,
+    });
+    expect(res.statusCode).toBe(400);
+    expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('invalid_request');
+  });
 });

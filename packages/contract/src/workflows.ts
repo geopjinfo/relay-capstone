@@ -23,10 +23,45 @@ export const Limits = z.strictObject({
   max_ai_tokens: z.int().nonnegative().optional(),
 });
 
+/** The engine's caps on `usage` (D-360); a test in apps/api keeps the numbers equal. */
+export const INPUT_SCHEMA_MAX_BYTES = 8 * 1024;
+export const USAGE_EXAMPLE_MAX_BYTES = 16 * 1024;
+/**
+ * Same as the engine's jsonBytesUpTo (the api test keeps them in step). Compact JSON size in bytes, counted without recursion so a deeply nested value can't overflow
+ * the stack. Stops counting once past `limit` and returns `limit + 1`.
+ */
+function jsonBytesUpTo(value: unknown, limit: number): number {
+  const enc = new TextEncoder();
+  const stack: unknown[] = [value];
+  let total = 0;
+  while (stack.length > 0 && total <= limit) {
+    const v = stack.pop();
+    if (v === null || typeof v !== 'object') {
+      total += enc.encode(JSON.stringify(v)).length;
+    } else if (Array.isArray(v)) {
+      total += 2 + Math.max(v.length - 1, 0);
+      for (const item of v) stack.push(item);
+    } else {
+      const entries = Object.entries(v);
+      total += 2 + Math.max(entries.length - 1, 0);
+      for (const [k, item] of entries) {
+        total += enc.encode(JSON.stringify(k)).length + 1;
+        stack.push(item);
+      }
+    }
+  }
+  return Math.min(total, limit + 1);
+}
+
 /** v2 (REQ-620): one sample `trigger.body`, checked against `input_schema` at publish. */
 export const UsageExample = z.strictObject({
   name: z.string().min(1).max(100),
-  input: JsonObject,
+  input: JsonObject.refine(
+    (v) => jsonBytesUpTo(v, USAGE_EXAMPLE_MAX_BYTES) <= USAGE_EXAMPLE_MAX_BYTES,
+    {
+      error: `an example input is at most ${String(USAGE_EXAMPLE_MAX_BYTES)} bytes of JSON`,
+    },
+  ),
 });
 
 /**
@@ -39,9 +74,14 @@ export const WorkflowUsage = z.strictObject({
     .min(1)
     .max(2000)
     .describe('One paragraph: the situation this workflow is for, and what it is not for'),
-  input_schema: JsonObject.optional().describe(
-    'JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object',
-  ),
+  input_schema: JsonObject.refine(
+    (v) => jsonBytesUpTo(v, INPUT_SCHEMA_MAX_BYTES) <= INPUT_SCHEMA_MAX_BYTES,
+    {
+      error: `input_schema is at most ${String(INPUT_SCHEMA_MAX_BYTES)} bytes of JSON`,
+    },
+  )
+    .optional()
+    .describe('JSON Schema (draft 2020-12) for `trigger.body`; its root type must be object'),
   examples: z
     .array(UsageExample)
     .max(10)

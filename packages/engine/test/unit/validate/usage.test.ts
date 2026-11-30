@@ -5,6 +5,11 @@ import {
   validateDefinition,
   type ValidateOptions,
 } from '../../../src/validate/validate-definition.js';
+import {
+  INPUT_SCHEMA_MAX_BYTES,
+  jsonBytesUpTo,
+  USAGE_EXAMPLE_MAX_BYTES,
+} from '../../../src/schema/json-schema.js';
 import { readPackJson } from '../../support/pack-data.js';
 
 const catalog = loadCatalog(readPackJson('node_catalog.json'));
@@ -179,6 +184,14 @@ describe('workflow usage block (REQ-620)', () => {
     expect(refused({ type: 'object', propertyNames: { pattern: '^x' } })).toEqual([
       { code: 'invalid_input_schema', path: 'usage.input_schema' },
     ]);
+    // uniqueItems on objects compares every pair: quadratic in an untrusted body.
+    expect(
+      refused({ type: 'object', properties: { a: { type: 'array', uniqueItems: true } } }),
+    ).toEqual([{ code: 'invalid_input_schema', path: 'usage.input_schema' }]);
+    // A $schema Ajv doesn't know is a 422, not an exception.
+    expect(refused({ $schema: 'http://json-schema.org/draft-07/schema#', type: 'object' })).toEqual(
+      [{ code: 'invalid_input_schema', path: 'usage.input_schema' }],
+    );
     // A field called "pattern", or data that holds the word, is no regex.
     expect(refused({ type: 'object', properties: { pattern: { type: 'string' } } })).toEqual([]);
     expect(refused({ type: 'object', properties: { t: { enum: [{ pattern: 'x' }] } } })).toEqual(
@@ -205,5 +218,87 @@ describe('workflow usage block (REQ-620)', () => {
     expect(res.errors[0].message).toBe(
       'example "typo" does not match input_schema: input.txt must NOT have additional properties',
     );
+  });
+  it('REQ-620: every reference keyword is refused, so a schema is a finite tree with bounded cost', () => {
+    const refused = (schema: Record<string, unknown>) =>
+      errors(withUsage({ when_to_use: 'x', input_schema: schema }));
+    const nested = (inner: Record<string, unknown>) => ({
+      type: 'object',
+      properties: { t: inner },
+    });
+    // A recursive $ref under anyOf revisits each value once per branch: exponential in depth.
+    expect(
+      refused({ type: 'object', anyOf: [{ $ref: '#' }, { $ref: '#' }], properties: {} }),
+    ).toEqual([{ code: 'invalid_input_schema', path: 'usage.input_schema' }]);
+    for (const keyword of [
+      { $ref: '#' },
+      { $dynamicRef: '#' },
+      { $recursiveRef: '#' },
+      { $defs: { a: { type: 'string' } } },
+      { definitions: { a: { type: 'string' } } },
+      { $id: 'urn:x' },
+      { $anchor: 'a' },
+      { $dynamicAnchor: 'a' },
+    ]) {
+      expect(refused(nested(keyword)), Object.keys(keyword)[0]).toEqual([
+        { code: 'invalid_input_schema', path: 'usage.input_schema' },
+      ]);
+    }
+    const res = validateDefinition(
+      withUsage({ when_to_use: 'x', input_schema: nested({ $ref: '#' }) }),
+      catalog,
+      on,
+    );
+    expect(res.ok ? '' : res.errors[0].message).toContain("input_schema can't use");
+  });
+
+  it('REQ-620: input_schema is capped at 8 KiB and each example input at 16 KiB of JSON', () => {
+    // {"s":"…"} is 8 bytes plus the string.
+    const sized = (bytes: number) => ({ s: 'x'.repeat(bytes - 8) });
+    const schemaOf = (bytes: number) => ({
+      type: 'object',
+      description: 'd'.repeat(bytes - '{"type":"object","description":""}'.length),
+    });
+    expect(parse({ when_to_use: 'x', input_schema: schemaOf(INPUT_SCHEMA_MAX_BYTES) }).ok).toBe(
+      true,
+    );
+    expect(parse({ when_to_use: 'x', input_schema: schemaOf(INPUT_SCHEMA_MAX_BYTES + 1) }).ok).toBe(
+      false,
+    );
+    const example = (bytes: number) =>
+      parse({
+        when_to_use: 'x',
+        input_schema: { type: 'object' },
+        examples: [{ name: 'big', input: sized(bytes) }],
+      }).ok;
+    expect(example(USAGE_EXAMPLE_MAX_BYTES)).toBe(true);
+    expect(example(USAGE_EXAMPLE_MAX_BYTES + 1)).toBe(false);
+  });
+
+  it('REQ-620: a deeply nested example is a parse error, not a stack overflow', () => {
+    let deep: Record<string, unknown> = {};
+    for (let i = 0; i < 200_000; i += 1) deep = { a: deep };
+    const res = parse({
+      when_to_use: 'x',
+      input_schema: { type: 'object' },
+      examples: [{ name: 'deep', input: deep }],
+    });
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.issues.map((i) => i.path)).toEqual(['usage.examples.0.input']);
+  });
+
+  it('REQ-620: the size count matches compact JSON and stops past the limit', () => {
+    const values: unknown[] = [
+      {},
+      [],
+      { a: 1, b: [true, null, 'é', -1.5e-7], 'k"\\': { x: '\n☃' } },
+      [[], [{}], 'π'],
+      { n: 1234567890123, z: 0 },
+    ];
+    for (const v of values) {
+      expect(jsonBytesUpTo(v, 1_000_000)).toBe(Buffer.byteLength(JSON.stringify(v), 'utf8'));
+    }
+    expect(jsonBytesUpTo({ s: 'x'.repeat(100) }, 10)).toBe(11);
   });
 });
