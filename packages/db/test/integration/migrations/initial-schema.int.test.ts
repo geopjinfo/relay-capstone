@@ -57,7 +57,8 @@ describe('initial migration', () => {
       '0022_run_events',
       '0023_schedules',
       '0024_run_events_workspace',
-      '0025_job_wake',
+      '0025_run_cancel_reason',
+      '0026_job_wake',
     ]);
   });
 

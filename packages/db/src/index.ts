@@ -176,6 +176,9 @@ export {
   type RunError,
   type RunListFilter,
   RUN_PAGE_MAX,
+  type LimitCancelError,
+  type OverLimit,
+  type OverLimitKey,
   type RunPage,
   type RunPageKey,
   type RunPageQuery,
@@ -243,4 +246,5 @@ export {
 } from './repositories/stats-repository.js';
 export { migrate, MIGRATIONS_DIR, type MigrateOptions } from './migrate.js';
 export type { Database } from './schema/tables.js';
+export { CANCEL_REASON_ERRORS, CANCEL_REASONS, type CancelReason } from './schema/tables.js';
 export { loadSeeds, SeedError, type SeedInput, type SeedResult } from './seed/load-seeds.js';

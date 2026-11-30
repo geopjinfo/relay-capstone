@@ -153,8 +153,8 @@ export function createWorkflowService(deps: {
     secrets: deps.secrets === true,
     webhookDedupe: deps.webhookDedupe === true,
     schedules: deps.schedules === true,
-    // The run timeout is enforced too once its sweeper lands; until then publish still warns.
-    enforcedLimits: deps.enforceLimits === true ? ['max_ai_tokens'] : [],
+    // The worker caps AI tokens and the api's limits sweeper ends runs past their timeout.
+    enforcedLimits: deps.enforceLimits === true ? ['max_ai_tokens', 'timeout_seconds'] : [],
   };
 
   /**

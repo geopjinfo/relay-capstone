@@ -31,7 +31,7 @@ import { createShutdown } from './shutdown.js';
 import { readApiVersion } from './version.js';
 import { describeRefusals, featureRefusals } from './services/feature-guard-service.js';
 import { SCHEDULER_POLL_MS, startScheduler } from './services/schedule-service.js';
-import { wireApi } from './wiring.js';
+import { wireApi, wireLimitsSweeper } from './wiring.js';
 
 // Same depth from src/ and dist/, so dev and the built image both find the pack.
 const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.url);
@@ -176,6 +176,10 @@ const changeFeed = createChangeFeedRelay({
     metrics.changeFeedPass(consumer, count, lag);
   },
 });
+// The limits sweeper (REQ-234, D-381): production with RELAY_ENFORCE_LIMITS on only, so graded
+// never runs it. It cancels through the same service as POST /runs/{id}/cancel.
+const limitsSweeper =
+  config.limits === null ? null : wireLimitsSweeper({ db, logger, metrics, limits: config.limits });
 // Its own listener, before the api's, so a port clash fails the start (SAD 11).
 const metricsServer = await startMetricsServer(metrics.registry, config.metrics, logger);
 
@@ -192,6 +196,9 @@ const shutdown = createShutdown({
     () => running.scheduler?.stop() ?? Promise.resolve(),
     // Before the pool, so a batch in flight commits or rolls back on a live connection.
     () => changeFeed.stop(),
+    async () => {
+      await limitsSweeper?.stop();
+    },
     () => db.destroy(),
     () => metricsServer.close(),
     // Bounded and never rejects: a collector that is down costs a warning, not exit 1.
@@ -216,3 +223,4 @@ if (wired.scheduler !== undefined) {
   await wired.scheduler.reconcile(logger);
   running.scheduler = startScheduler(wired.scheduler, { pollMs: SCHEDULER_POLL_MS, log: logger });
 }
+limitsSweeper?.start();
