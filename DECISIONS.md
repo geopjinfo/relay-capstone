@@ -1314,6 +1314,21 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - The hash history reads the page's own query string too, so `/console/?x=1#/nope` names `#/nope?x=1`. The console is never served with one.
   - Histories are never destroyed: `destroy()` would break React StrictMode's remount in development, and one page holds one App.
 
+## D-393 Bundle budget: one budget file, named lazy chunk groups, a checker the build test runs
+- **Date:** 2026-11-30
+- **Decision:** REQ-244.
+  - **One source.** `apps/console/bundle-budget.ts` holds the 200 KB first-load budget and the lazy groups: builder (React Flow, dagre, `src/builder/`, `src/graph/`; 200 KB of its own) and charts (uPlot, `src/charts/`). It uses only erasable TypeScript, so Vite's config imports it and `scripts/check-bundle-size.mjs` runs it in plain Node.
+  - **Named chunks.** `vite.config.ts` turns each group into a Rolldown `codeSplitting` group, so its modules land in `assets/<group>-<hash>.js`. Each group sets `includeDependenciesRecursively: false`: Rolldown's default pulls everything a group's modules import into the group's chunk, which would move React into `builder-*` and drag that chunk into the first load. A group's source rules also skip files inside packages, so a package's own `src/graph/` is not console code. Groups that match nothing leave the output as it was: today's first load is the same single chunk, 114.7 KB gzipped.
+  - **Checker.** `pnpm check:bundle` reads `index.html`'s module scripts and modulepreloads as the first load. A group chunk is a file named exactly `<group>-<8-character hash>.js`, so a module merely named after a group isn't one. It fails on a first load over budget, on any group chunk in the first load, on a group over its own budget, and on a missing build or missing file. It takes `--dist`.
+  - **Always run.** The console's build test runs the checker on the build it already makes, so `ci:local` holds the budget without a new step. A fixture build with the console's groups proves the wiring: a lazy import of `src/builder/` code gives a `builder-*` chunk outside the first load, a module both the first load and builder code import stays out of that chunk, and a static import fails the check.
+  - **Splitting.** v2 routes that need a group load their page with `lazyRouteComponent` and show `Skeleton` while it loads. The v1 pages stay eager, because graded tests read their first render (D-392); together they are well inside the budget.
+  - **motion.** Tier 3 joins the builder group with REQ-350, which brings the package; Tiers 1 and 2 count in the first load.
+- **Why:** The plan's budgets are only real if a build that breaks them fails. Naming chunks by group turns "is the builder lazy?" into a file-name check that needs no bundle analysis. Running the check inside an existing test keeps `ci:local` unchanged.
+- **Trade-off:**
+  - The group rules match module paths, so a heavy package added without a group entry is only caught by the overall 200 KB. The coding standard asks for the entry in the same PR.
+  - Without recursive dependencies, a package only the builder uses but the group doesn't name (such as React Flow's d3 and zustand dependencies) lands in an unnamed lazy chunk. It stays out of the first load but doesn't count toward the builder's own 200 KB. REQ-249 and REQ-315 add those packages' entries when they bring them.
+  - Gzip level is Node's default, a little above what `gzip -9` reports (verification report): the budget is checked conservatively.
+
 ## D-298 Tests share one Postgres, use half the cores, and ci:local prunes after itself
 - **Date:** 2026-11-30
 - **Decision:** `test/harness/postgres-global-setup.ts` starts one Postgres container for the whole Vitest run, shared by every project's global setup through a promise on `globalThis` and stopped when the last project tears down; the template is migrated once. `vitest.config.ts` sets `maxWorkers` to `RELAY_TEST_MAX_WORKERS` or `50%`. `scripts/ci-local.sh` ends by pruning stopped containers, dangling images, unused volumes, build cache older than a day and unreferenced pnpm store packages; `RELAY_CI_PRUNE=0` turns that off. Parallel lanes run one `ci:local` at a time each.
