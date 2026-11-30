@@ -92,12 +92,27 @@ describe('relay CLI', () => {
       'POST /workflows/validate': (c) =>
         Response.json(
           c.body.includes('"entry":"say"')
-            ? { valid: true, errors: [], warnings: [] }
-            : {
-                valid: false,
-                errors: [{ code: 'dangling_entry', message: 'entry names no node' }],
-                warnings: [],
-              },
+            ? { valid: true, errors: [], warnings: [], lint: [] }
+            : c.body.includes('"entry":"lint"')
+              ? {
+                  valid: true,
+                  errors: [],
+                  warnings: [],
+                  lint: [
+                    {
+                      code: 'templated_url_origin',
+                      path: 'nodes.0.params.url',
+                      node_id: 'lint',
+                      message: 'host is templated',
+                    },
+                  ],
+                }
+              : {
+                  valid: false,
+                  errors: [{ code: 'dangling_entry', message: 'entry names no node' }],
+                  warnings: [],
+                  lint: [],
+                },
         ),
     });
     const ok = await run(['validate', file(JSON.stringify(definition))], api.fetch);
@@ -112,6 +127,16 @@ describe('relay CLI', () => {
     expect([bad.code, bad.out]).toEqual([
       EXIT.failed,
       ['error dangling_entry: entry names no node', 'invalid'],
+    ]);
+
+    // REQ-573: lint is printed but leaves the verdict and exit code alone.
+    const linted = await run(
+      ['validate', file(JSON.stringify({ ...definition, entry: 'lint' }))],
+      api.fetch,
+    );
+    expect([linted.code, linted.out]).toEqual([
+      EXIT.ok,
+      ['lint templated_url_origin nodes.0.params.url: host is templated', 'valid'],
     ]);
   });
 

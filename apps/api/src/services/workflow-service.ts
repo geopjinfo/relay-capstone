@@ -9,8 +9,10 @@ import type {
 } from '@relay/db';
 import {
   nextFireAfter,
+  lintDefinition,
   validateDefinition,
   type Catalog,
+  type LintFinding,
   type PublishWarning,
   type ValidateOptions,
   type WorkflowDefinition,
@@ -31,6 +33,8 @@ export type WorkflowView = WorkflowRecord;
 export interface ValidationView {
   readonly errors: readonly ErrorDetail[];
   readonly warnings: readonly PublishWarning[];
+  /** Advice publish never runs (REQ-573, D-382), so it never changes whether the definition is valid. */
+  readonly lint: readonly LintFinding[];
 }
 
 export interface PublishedWorkflow {
@@ -319,6 +323,7 @@ export function createWorkflowService(deps: {
       return {
         errors: checked.ok ? [] : checked.errors.map((e) => ({ ...e })),
         warnings: checked.warnings,
+        lint: lintDefinition(definition),
       };
     },
 
