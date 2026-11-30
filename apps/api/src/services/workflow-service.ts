@@ -11,6 +11,7 @@ import type {
 import {
   validateDefinition,
   type Catalog,
+  type ExtensionCatalog,
   type PublishWarning,
   type WorkflowDefinition,
 } from '@relay/engine';
@@ -143,12 +144,15 @@ export function createWorkflowService(deps: {
   readonly liveEdit?: boolean;
   /** RELAY_WORKFLOW_USAGE: publish accepts a usage block (REQ-620). */
   readonly workflowUsage?: boolean;
+  /** RELAY_EXT_CATALOG: extension node types publish too (REQ-207, REQ-623). */
+  readonly extension?: ExtensionCatalog | null;
 }): WorkflowService {
   const { uow, catalog } = deps;
   const options = {
     secrets: deps.secrets === true,
     webhookDedupe: deps.webhookDedupe === true,
     workflowUsage: deps.workflowUsage === true,
+    extension: deps.extension ?? null,
   };
 
   /** A workflows cursor's key: undefined with no cursor, null for one this api didn't issue. */
@@ -205,7 +209,7 @@ export function createWorkflowService(deps: {
         return ok({
           workflows: page.workflows.map((serving) => ({
             serving,
-            facts: workflowFacts(serving.definition, catalog),
+            facts: workflowFacts(serving.definition, catalog, deps.extension ?? null),
           })),
           nextCursor:
             page.next === null

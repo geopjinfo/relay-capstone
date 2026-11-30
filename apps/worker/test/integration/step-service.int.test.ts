@@ -14,9 +14,11 @@ import {
   aiExecutor,
   approvalExecutor,
   conditionExecutor,
+  createMatchInputExecutor,
   delayExecutor,
   httpRequestExecutor,
   loadCatalog,
+  loadCatalogs,
   notifyExecutor,
   orderActionExecutor,
   retryPolicy,
@@ -43,6 +45,12 @@ const catalog = loadCatalog(
     readFileSync(new URL('../../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
   ),
 );
+const extension = loadCatalogs(
+  JSON.parse(
+    readFileSync(new URL('../../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
+  ),
+  { extension: true },
+).extension;
 const log = pino({ level: 'silent' });
 
 let db: TestDatabase;
@@ -84,10 +92,11 @@ function messageOf(req: OutboundRequest): unknown {
   return typeof body === 'object' && body !== null && 'message' in body ? body.message : undefined;
 }
 
-function service(retries = 2, overrides: ExecutorRegistry = {}) {
+function service(retries = 2, overrides: ExecutorRegistry = {}, withExtension = false) {
   return createStepService({
     uow,
     catalog,
+    ...(withExtension ? { extension } : {}),
     stepCeiling: 1_000,
     retry: retryPolicy({ httpMaxRetries: retries, retryBaseMs: 2_000, retryCapMs: 30_000 }),
     // The top of the jitter range: the full base delay.
@@ -99,6 +108,7 @@ function service(retries = 2, overrides: ExecutorRegistry = {}) {
       delay: delayExecutor,
       approval: approvalExecutor,
       order_action: orderActionExecutor({ client, mockWorldUrl: WORLD }),
+      match_input: createMatchInputExecutor(),
       ...overrides,
     },
   });
@@ -181,7 +191,7 @@ async function trigger(
   input: Record<string, unknown> = {},
 ): Promise<string> {
   // Only valid definitions reach a run, as publish guarantees (REQ-003).
-  const checked = validateDefinition(def, catalog);
+  const checked = validateDefinition(def, catalog, { extension });
   if (!checked.ok) throw new Error(`invalid test definition: ${JSON.stringify(checked.errors)}`);
   const runId = newRunId();
   await uow.transaction(async (r) => {
@@ -204,8 +214,22 @@ async function trigger(
   return runId;
 }
 
-async function claim(runId: string): Promise<Lease> {
-  const lease = await leases.claim();
+/** A worker that loaded the extension catalog, so it declares ext_nodes (REQ-623). */
+const extLeases = (): LeaseService =>
+  createLeaseService(
+    uow,
+    {
+      owner: 'w-ext',
+      leaseMs: 30_000,
+      heartbeatMs: 5_000,
+      maxReclaims: 10,
+      features: ['ext_nodes'],
+    },
+    { log },
+  );
+
+async function claim(runId: string, from: LeaseService = leases): Promise<Lease> {
+  const lease = await from.claim();
   if (lease?.runId !== runId) throw new Error('claimed the wrong run');
   return lease;
 }
@@ -1077,5 +1101,80 @@ describe('step attempts and tokens', () => {
       { status: 'succeeded', attempts: [{ call: 1 }], tokens_prompt: 5, tokens_completion: 6 },
     ]);
     expect(u.run).toMatchObject({ status: 'cancelled', ai_tokens_used: 11 });
+  });
+  it('REQ-623: match_input routes a chat message on its shape, and a condition picks the branch', async () => {
+    const def = definition([
+      {
+        id: 'shape',
+        type: 'match_input',
+        params: {
+          value: '{{trigger.body}}',
+          routing: {
+            cases: [
+              { route: 'order', schema: { type: 'object', required: ['order_id'] } },
+              { route: 'question', schema: { type: 'object', required: ['text'] } },
+            ],
+            default: 'other',
+          },
+        },
+        next: 'is_order',
+      },
+      {
+        id: 'is_order',
+        type: 'condition',
+        params: { left: '{{nodes.shape.output.route}}', op: 'equals', right: 'order' },
+        on_true: 'order',
+        on_false: 'answer',
+      },
+      say('order', 'Looking up {{trigger.body.order_id}}'),
+      say('answer', 'Route {{nodes.shape.output.route}}'),
+    ]);
+    const order = await trigger(def, { order_id: 'o_7', text: 'where?' });
+    await service(2, {}, true).runHandler(await claim(order, extLeases()), ctx());
+    const question = await trigger(def, { text: 'hi' });
+    await service(2, {}, true).runHandler(await claim(question, extLeases()), ctx());
+    const picture = await trigger(def, { image: 'x.png' });
+    await service(2, {}, true).runHandler(await claim(picture, extLeases()), ctx());
+
+    const o = await readState(order);
+    expect(o.run?.status).toBe('succeeded');
+    expect(o.steps[0]).toMatchObject({
+      node_id: 'shape',
+      idempotency_key: null,
+      output: { route: 'order', matched: true, case_index: 0 },
+    });
+    expect((await readState(question)).steps.map((r) => r.node_id)).toEqual([
+      'shape',
+      'is_order',
+      'answer',
+    ]);
+    expect(client.sent.map(messageOf)).toEqual(['Looking up o_7', 'Route question', 'Route other']);
+  });
+
+  it('REQ-623: a run with match_input needs ext_nodes, so a worker without the extension never claims it', async () => {
+    const def = definition([
+      {
+        id: 'shape',
+        type: 'match_input',
+        params: {
+          value: '{{trigger.body}}',
+          routing: { cases: [{ route: 'any', schema: { type: 'object' } }] },
+        },
+      },
+    ]);
+    const runId = await trigger(def, {});
+    const row = await db.pool.query<{ required_features: string[] }>(
+      'SELECT required_features FROM runs WHERE id = $1',
+      [runId],
+    );
+    expect(row.rows[0]?.required_features).toEqual(['ext_nodes']);
+    const lease = (features: readonly ('ext_nodes' | 'secret_refs')[]) =>
+      createLeaseService(
+        uow,
+        { owner: 'w-ext', leaseMs: 30_000, heartbeatMs: 5_000, maxReclaims: 10, features },
+        { log },
+      ).claim();
+    expect(await lease(['secret_refs'])).toBeNull();
+    expect((await lease(['ext_nodes']))?.runId).toBe(runId);
   });
 });

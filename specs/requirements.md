@@ -987,3 +987,11 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - A refused body leaves an `Idempotency-Key` unclaimed (REQ-229): the same key with a valid body then starts the run.
 - A workflow without `input_schema` takes any JSON object as before. With the flag off, or under `RELAY_PROFILE=graded`, nothing is checked, including a version published with `input_schema` while the flag was on.
 
+### REQ-623 match_input routing node (v2 Should, G2, GR)
+- With `RELAY_EXT_CATALOG` on (production profile), the extension catalog adds the node type `match_input`, which routes a run on the shape of a value instead of comparing two strings. Graded never loads it, and the pack catalog file is unchanged.
+- Params: `value` (templatable, usually `"{{trigger.body}}"`) and `routing`: `{"cases": [{"route": "<name>", "schema": <JSON Schema>}], "default": "<name>"}`, with 1 to 20 cases. Route names are lower case letters, digits and `_`, start with a letter, are at most 64 characters, and are unique, including `default`. Each case schema follows the `usage.input_schema` rules (REQ-620): an object root, the allow-listed keywords, at most 8 KiB.
+- Publish reports a bad `routing` as 422 `invalid_param_type` at `nodes.<i>.params.routing...`, and a case schema outside the rules as `invalid_input_schema` at `...cases.<j>.schema`. Without the extension catalog, `match_input` is `invalid_node_type`.
+- At run time the value is parsed as JSON (a template renders an object as JSON text). The first case whose schema the value matches gives the output `{route, matched: true, case_index}`. Otherwise, with a default, the output is `{route: <default>, matched: false, case_index: null}`. With no default, the step fails permanently with `no_route_matched`. A value that isn't a JSON object matches no case.
+- `match_input` has no side effect: no idempotency key, and a crash just runs it again with the same answer. Later nodes branch with a `condition` on `{{nodes.<id>.output.route}}`.
+- A run whose snapshot holds an extension node needs the engine feature `ext_nodes` (REQ-223b). Only a worker that loaded the extension catalog declares it, and the api refuses to start with `RELAY_EXT_CATALOG` on while a live worker lacks it.
+

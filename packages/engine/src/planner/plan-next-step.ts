@@ -1,5 +1,11 @@
-import type { Catalog, NodeSpec, NodeType } from '../catalog/catalog.js';
-import { isNodeType } from '../catalog/catalog.js';
+import type {
+  Catalog,
+  ExtensionCatalog,
+  NodeLookup,
+  NodeSpec,
+  RunnableType,
+} from '../catalog/catalog.js';
+import { nodeLookup } from '../catalog/catalog.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import { DomainError } from '../errors.js';
 import { gateAllows, type GateRow } from '../gate/gate.js';
@@ -25,6 +31,8 @@ export interface PlanInput {
   /** The run's snapshot, already validated at publish. */
   readonly definition: WorkflowDefinition;
   readonly catalog: Catalog;
+  /** RELAY_EXT_CATALOG's catalog, or null/absent: then only pack types run, as in v1 (REQ-623). */
+  readonly extension?: ExtensionCatalog | null;
   readonly stepsExecuted: number;
   /** runs.current_node_id: the node to run next, null once the run has nothing left. */
   readonly currentNodeId: string | null;
@@ -45,8 +53,8 @@ export interface PlannedStep {
   readonly runId: string;
   readonly stepSeq: number;
   readonly node: NodeDef;
-  readonly nodeType: NodeType;
-  readonly spec: NodeSpec;
+  readonly nodeType: RunnableType;
+  readonly spec: NodeSpec<RunnableType>;
   /** Params after template resolution; what the executor sends and the trace records. */
   readonly input: Readonly<Record<string, unknown>>;
   /** Only then is the key sent and a dispatching row written first. False whenever `result` is preset. */
@@ -68,7 +76,10 @@ function snapshotNode(definition: WorkflowDefinition, nodeId: string): NodeDef |
   return definition.nodes.find((n) => n.id === nodeId);
 }
 
-function isSideEffect(spec: NodeSpec, input: Readonly<Record<string, unknown>>): boolean {
+function isSideEffect(
+  spec: NodeSpec<RunnableType>,
+  input: Readonly<Record<string, unknown>>,
+): boolean {
   // A GET is a read; the catalog marks http_request as a side effect only for mutating methods.
   if (spec.type === 'http_request') return input['method'] !== 'GET';
   return spec.sideEffect;
@@ -78,8 +89,16 @@ type Built =
   | { ok: true; planned: PlannedStep }
   | { ok: false; params: Readonly<Record<string, unknown>>; message: string };
 
-function buildStep(input: PlanInput, node: NodeDef, nodeType: NodeType, stepSeq: number): Built {
-  const spec = input.catalog.node(nodeType);
+const lookupOf = (input: PlanInput): NodeLookup =>
+  nodeLookup(input.catalog, input.extension ?? null);
+
+function buildStep(
+  input: PlanInput,
+  node: NodeDef,
+  nodeType: RunnableType,
+  stepSeq: number,
+): Built {
+  const spec = lookupOf(input).node(nodeType);
   const params = node.params ?? {};
   const resolved = resolveParams(params, spec, input.scope, urlEncodersFor(nodeType));
   if (!resolved.ok) return { ok: false, params, message: resolved.error.message };
@@ -107,7 +126,7 @@ function resume(input: PlanInput, open: OpenStep): PlanOutcome {
   const node = snapshotNode(input.definition, open.nodeId);
   const label = `open step ${String(open.stepSeq)} (${open.nodeType} "${open.nodeId}")`;
   // The snapshot never changes, so these only fire on a bug; they stop a resume running the wrong node under an old key.
-  if (node === undefined || node.type !== open.nodeType || !isNodeType(node.type)) {
+  if (node === undefined || node.type !== open.nodeType || !lookupOf(input).has(node.type)) {
     return mismatch(`${label} is not in the run's snapshot`);
   }
   // Re-resolve rather than read the stored input, which is redacted; the scope hasn't moved since the row opened.
@@ -129,7 +148,7 @@ function resume(input: PlanInput, open: OpenStep): PlanOutcome {
 function refused(
   input: PlanInput,
   node: NodeDef,
-  nodeType: NodeType,
+  nodeType: RunnableType,
   stepSeq: number,
   params: Readonly<Record<string, unknown>>,
   error: StepError,
@@ -141,7 +160,7 @@ function refused(
       stepSeq,
       node,
       nodeType,
-      spec: input.catalog.node(nodeType),
+      spec: lookupOf(input).node(nodeType),
       input: params,
       isSideEffect: false,
       idempotencyKey: null,
@@ -159,8 +178,9 @@ export function planNextStep(input: PlanInput): PlanOutcome {
   if (input.openStep !== null) return resume(input, input.openStep);
   if (input.currentNodeId === null) return { kind: 'finished' };
 
+  const lookup = lookupOf(input);
   const node = snapshotNode(input.definition, input.currentNodeId);
-  if (node === undefined || !isNodeType(node.type)) {
+  if (node === undefined || !lookup.has(node.type)) {
     throw new DomainError('unreachable', `snapshot has no runnable node "${input.currentNodeId}"`);
   }
 
@@ -183,7 +203,7 @@ export function planNextStep(input: PlanInput): PlanOutcome {
   }
 
   const stepSeq = input.stepsExecuted + 1;
-  const spec = input.catalog.node(node.type);
+  const spec = lookup.node(node.type);
   const gateCheck = {
     runId: input.runId,
     stepSeq,

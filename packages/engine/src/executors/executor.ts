@@ -1,4 +1,4 @@
-import type { NodeType } from '../catalog/catalog.js';
+import type { RunnableType } from '../catalog/catalog.js';
 import type { PlannedStep } from '../planner/plan-next-step.js';
 import type { StepResult } from '../types.js';
 
@@ -10,7 +10,7 @@ export interface ExecutionContext {
 }
 
 export interface NodeExecutor {
-  readonly type: NodeType;
+  readonly type: RunnableType;
   execute(step: PlannedStep, ctx: ExecutionContext): Promise<StepResult>;
 }
 

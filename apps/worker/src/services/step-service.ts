@@ -11,19 +11,20 @@ import {
   decideRetry,
   DomainError,
   equalJitterMs,
-  isNodeType,
+  nodeLookup,
   nodeSecretRefs,
   planNextStep,
   resumeApproval,
   resumeDelay,
   type Catalog,
+  type ExtensionCatalog,
   type GateRow,
   type Lease,
   type NodeExecutor,
-  type NodeType,
   type OpenStep,
   type PlannedStep,
   type RetryPolicy,
+  type RunnableType,
   type StepError,
   type StepResult,
   type TemplateScope,
@@ -36,11 +37,13 @@ import type { RunHandler, RunHandlerContext } from '../runner/run-handler.js';
 import { redactInput } from './redact-input.js';
 import type { SecretResolver } from './secret-resolver.js';
 
-export type ExecutorRegistry = Readonly<Partial<Record<NodeType, NodeExecutor>>>;
+export type ExecutorRegistry = Readonly<Partial<Record<RunnableType, NodeExecutor>>>;
 
 export interface StepServiceDeps {
   readonly uow: UnitOfWork<Repositories>;
   readonly catalog: Catalog;
+  /** RELAY_EXT_CATALOG: extension node types such as match_input (REQ-207, REQ-623). */
+  readonly extension?: ExtensionCatalog | null;
   readonly executors: ExecutorRegistry;
   /** ENGINE_MAX_STEPS_CEILING (D-082). */
   readonly stepCeiling: number;
@@ -270,6 +273,7 @@ function cancelledRow(result: StepResult): Pick<StepWrite, 'status' | 'output' |
  */
 export function createStepService(deps: StepServiceDeps): { readonly runHandler: RunHandler } {
   const { uow, catalog, executors, stepCeiling } = deps;
+  const nodes = nodeLookup(catalog, deps.extension ?? null);
 
   function runEnded(
     ctx: RunHandlerContext,
@@ -307,10 +311,12 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
   ): Promise<{ latestGate: GateRow | null; lastSensitiveStepSeq: number | null }> {
     const nodeId = p.openStep === null ? p.currentNodeId : null;
     const node = nodeId === null ? undefined : p.run.snapshot.nodes.find((n) => n.id === nodeId);
-    if (node === undefined || !isNodeType(node.type) || !catalog.node(node.type).requiresApproval) {
+    if (node === undefined || !nodes.has(node.type) || !nodes.node(node.type).requiresApproval) {
       return { latestGate: null, lastSensitiveStepSeq: null };
     }
-    const sensitive = catalog.nodeTypes.filter((t) => catalog.node(t).requiresApproval);
+    const sensitive = [...catalog.nodeTypes, ...(deps.extension?.nodeTypes ?? [])].filter(
+      (t) => nodes.has(t) && nodes.node(t).requiresApproval,
+    );
     const before = p.stepsExecuted + 1;
     const reads = await uow.transaction(async (repos) => ({
       ok: true,
@@ -603,6 +609,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       runId: p.run.id,
       definition: p.run.snapshot,
       catalog,
+      extension: deps.extension ?? null,
       stepsExecuted: p.stepsExecuted,
       currentNodeId: p.currentNodeId,
       openStep: p.openStep,

@@ -123,11 +123,18 @@ describe('catalog overlay', () => {
     expect(on.extension?.nodeTypes).toEqual(['wait_event']);
   });
 
-  it('REQ-207: the shipped extension catalog is empty until the first extension node lands, and loads', () => {
-    expect(EXTENSION_CATALOG_FILE).toEqual({ triggers: [], nodes: [] });
+  it('REQ-207, REQ-623: the shipped extension catalog holds match_input and loads beside the pack', () => {
+    expect(EXTENSION_CATALOG_FILE.triggers).toEqual([]);
     const on = loadCatalogs(readPackJson('node_catalog.json'), { extension: true });
-    expect(on.extension?.nodeTypes).toEqual([]);
+    expect(on.extension?.nodeTypes).toEqual(['match_input']);
     expect(on.extension?.triggerTypes).toEqual([]);
+    const spec = on.extension?.node('match_input');
+    expect(spec?.sideEffect).toBe(false);
+    expect(spec?.requiresApproval).toBe(false);
+    expect(spec?.requiredParams).toEqual(['value', 'routing']);
+    expect(spec?.templatableParams).toEqual(['value']);
+    // The pack catalog is untouched: it never sees an extension type.
+    expect(on.pack.nodeTypes).not.toContain('match_input');
   });
 
   it('REQ-207: with the extension off, a broken extension file is never read', () => {

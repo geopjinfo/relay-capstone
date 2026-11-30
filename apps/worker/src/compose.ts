@@ -23,6 +23,7 @@ import {
   delayExecutor,
   httpRequestExecutor,
   loadCatalogs,
+  createMatchInputExecutor,
   notifyExecutor,
   orderActionExecutor,
   PRESENCE_INTERVAL_MS,
@@ -135,6 +136,8 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     notify: notifyExecutor({ client, mockWorldUrl: config.mockWorld.baseUrl }),
     order_action: orderActionExecutor({ client, mockWorldUrl: config.mockWorld.baseUrl }),
     condition: conditionExecutor,
+    // Planned only when the extension catalog is loaded (REQ-623), so harmless otherwise.
+    match_input: createMatchInputExecutor(),
     delay: delayExecutor,
     approval: approvalExecutor,
     ai: aiExecutor({
@@ -148,6 +151,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   const steps = createStepService({
     uow,
     catalog,
+    extension: catalogs.extension,
     executors,
     stepCeiling: config.engine.maxStepsCeiling,
     retry,
@@ -156,7 +160,10 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   });
   // What this worker declares (REQ-223b, D-313): a feature only when its code is configured, so
   // a worker with the store off never claims a run that pinned secrets.
-  const features: EngineFeature[] = secrets === null ? [] : ['secret_refs'];
+  const features: EngineFeature[] = [
+    ...(secrets === null ? [] : (['secret_refs'] as const)),
+    ...(catalogs.extension === null ? [] : (['ext_nodes'] as const)),
+  ];
   const leases = createLeaseService(uow, { ...config.lease, features }, { log: logger, metrics });
   // Production only, so a graded worker writes nothing new (the graded claim is unchanged: its
   // runs need no feature).

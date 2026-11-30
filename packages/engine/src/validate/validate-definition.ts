@@ -1,6 +1,15 @@
 import { MAX_DELAY_SECONDS } from '../executors/delay.js';
-import type { Catalog, NodeSpec, ParamSpec } from '../catalog/catalog.js';
-import { isNodeType, isTriggerType } from '../catalog/catalog.js';
+import { checkMatchInputParams } from '../executors/match-input.js';
+import {
+  nodeLookup,
+  type Catalog,
+  type ExtensionCatalog,
+  type NodeLookup,
+  type NodeSpec,
+  type ParamSpec,
+  type RunnableType,
+} from '../catalog/catalog.js';
+import { isTriggerType } from '../catalog/catalog.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import { assertNever } from '../assert-never.js';
 import { compileInputSchema, compileOutputSchema, errorFieldPath } from '../schema/json-schema.js';
@@ -186,7 +195,12 @@ function checkOutputSchema(
   }
 }
 
-function checkParams(node: NodeDef, spec: NodeSpec, base: string, issues: IssueList): void {
+function checkParams(
+  node: NodeDef,
+  spec: NodeSpec<RunnableType>,
+  base: string,
+  issues: IssueList,
+): void {
   const params = node.params ?? {};
   for (const name of Object.keys(params)) {
     if (!spec.params.has(name)) {
@@ -253,7 +267,7 @@ function stringsIn(value: unknown): string[] {
 // fail at run time fails publish instead (the pack validator rejects unknown node refs too).
 function checkTemplates(
   node: NodeDef,
-  spec: NodeSpec,
+  spec: NodeSpec<RunnableType>,
   base: string,
   nodeIds: ReadonlyMap<string, number>,
   issues: IssueList,
@@ -328,7 +342,12 @@ function checkSecretRefs(node: NodeDef, base: string, issues: IssueList): void {
   }
 }
 
-function checkEdgeShape(node: NodeDef, spec: NodeSpec, base: string, issues: IssueList): void {
+function checkEdgeShape(
+  node: NodeDef,
+  spec: NodeSpec<RunnableType>,
+  base: string,
+  issues: IssueList,
+): void {
   const branching = spec.branches.length > 0;
   if (branching) {
     if (node.next !== undefined) {
@@ -370,7 +389,7 @@ type Cover = 'none' | 'fresh' | 'spent';
 
 function checkApprovalPaths(
   def: WorkflowDefinition,
-  catalog: Catalog,
+  nodes: NodeLookup,
   byId: ReadonlyMap<string, number>,
   issues: IssueList,
 ): void {
@@ -392,7 +411,7 @@ function checkApprovalPaths(
     let cover = item.cover;
     if (node.type === 'approval') {
       cover = 'fresh';
-    } else if (isNodeType(node.type) && catalog.node(node.type).requiresApproval) {
+    } else if (nodes.has(node.type) && nodes.node(node.type).requiresApproval) {
       if (cover === 'none') {
         warnOnce(
           'approval_path_missing',
@@ -512,6 +531,11 @@ export interface ValidateOptions {
   readonly webhookDedupe?: boolean;
   /** RELAY_WORKFLOW_USAGE: a definition may carry a `usage` block (REQ-620). */
   readonly workflowUsage?: boolean;
+  /**
+   * RELAY_EXT_CATALOG: the extension catalog, whose node types (such as `match_input`, REQ-623)
+   * publish beside the pack's. Null or absent: only pack types, as under graded.
+   */
+  readonly extension?: ExtensionCatalog | null;
 }
 
 export function validateDefinition(
@@ -520,6 +544,7 @@ export function validateDefinition(
   options: ValidateOptions = {},
 ): ValidationResult {
   const issues = new IssueList();
+  const nodes = nodeLookup(catalog, options.extension ?? null);
   // Definition order: usage sits before trigger.
   checkUsage(def, options, issues);
   checkTrigger(def, catalog, issues);
@@ -545,9 +570,14 @@ export function validateDefinition(
     }
     seenIds.add(node.id);
 
-    if (isNodeType(node.type)) {
-      const spec = catalog.node(node.type);
+    if (nodes.has(node.type)) {
+      const spec = nodes.node(node.type);
       checkParams(node, spec, base, issues);
+      if (spec.type === 'match_input') {
+        for (const problem of checkMatchInputParams(node.params ?? {})) {
+          issues.error(problem.code, `${base}.params.${problem.path}`, problem.message);
+        }
+      }
       checkTemplates(node, spec, base, byId, issues);
       checkEdgeShape(node, spec, base, issues);
       if (options.secrets === true) checkSecretRefs(node, base, issues);
@@ -565,7 +595,7 @@ export function validateDefinition(
     }
   });
 
-  checkApprovalPaths(def, catalog, byId, issues);
+  checkApprovalPaths(def, nodes, byId, issues);
   checkLimits(def, issues);
 
   const warnings = Object.freeze(issues.warnings);

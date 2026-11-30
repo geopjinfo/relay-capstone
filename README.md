@@ -163,6 +163,7 @@ Exit codes: 0 success, 1 refused or the run didn't succeed, 2 usage, 3 `tail` ti
 | `POST /workflows/validate`, `GET /catalog` | Production profile only (REQ-222): publish's checks on a definition in the body, with nothing stored (`{valid, errors, warnings}`); the node catalogs publish validates against |
 | `GET /catalog/workflows` | Production profile only (REQ-621): published workflows a caller or agent can start, from their serving versions, with `usage` (when to use, input schema, examples), the trigger path, and whether a run can wait for approval, has side effects or calls a model; paged with `limit` and `cursor` |
 | `input_invalid` on triggers | Production profile (REQ-622): a manual trigger or hook whose workflow declares `usage.input_schema` answers 422 naming the first bad field as `trigger.body.<field>` and starts nothing |
+| `match_input` node | Production profile with `RELAY_EXT_CATALOG` (REQ-623): routes a run on the shape of `{{trigger.body}}` against per-route JSON Schemas; branch on `{{nodes.<id>.output.route}}` with a `condition` |
 | `GET /workflows/{id}/versions`, `GET /workflows/{id}/versions/{version}`, `GET /workflows/{id}/diff?from&to`, `POST /workflows/{id}/versions/{version}/rollback` | Production profile only (REQ-221): version history newest first, one version (secret redacted), a structural diff between two versions or the draft, and rollback, which publishes an old version as the next one |
 
 The routes from the provided [API_CONTRACT.md](pack/docs/API_CONTRACT.md) keep its paths and shapes, unversioned at the root.

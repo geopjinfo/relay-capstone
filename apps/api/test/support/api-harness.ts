@@ -11,7 +11,8 @@ import {
   loadSeeds,
   type Database,
 } from '@relay/db';
-import { loadCatalog } from '@relay/engine';
+import { flagOn } from '@relay/contract';
+import { loadCatalogs } from '@relay/engine';
 import { buildApi, type RelayFastify } from '../../src/app.js';
 import { loadApiConfig } from '../../src/config.js';
 import { catalogFilesFor } from '../../src/lib/catalog-files.js';
@@ -75,11 +76,15 @@ export async function startApi(
     approvalsPending: () => createApprovalRepository(db).countPending(),
     log: pino({ level: 'silent' }),
   });
+  // As main.ts: the extension catalog only with RELAY_EXT_CATALOG (REQ-207).
+  const extOn = flagOn(config.flags, 'RELAY_EXT_CATALOG');
+  const catalogs = loadCatalogs(catalogJson, { extension: extOn });
   const app = buildApi(config, {
     ...wireApi({
       db,
-      catalog: loadCatalog(catalogJson),
-      catalogFiles: catalogFilesFor(catalogJson, false),
+      catalog: catalogs.pack,
+      extension: catalogs.extension,
+      catalogFiles: catalogFilesFor(catalogJson, extOn),
       logger: opts.logger ?? pino({ level: 'silent' }),
       state: { draining: false },
       metrics,

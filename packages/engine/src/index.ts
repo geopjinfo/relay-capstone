@@ -7,18 +7,24 @@ export {
   EXTENSION_TYPES,
   isNodeType,
   isTriggerType,
+  EXT_NODE_TYPES,
+  isExtNodeType,
   NODE_TYPES,
+  nodeLookup,
   PARAM_TYPES,
   TRIGGER_TYPES,
   type Branch,
   type Catalog,
   type ExtensionCatalog,
   type ExtensionTypes,
+  type ExtNodeType,
   type LoadedCatalogs,
+  type NodeLookup,
   type NodeSpec,
   type NodeType,
   type ParamSpec,
   type ParamType,
+  type RunnableType,
   type TriggerSpec,
   type TriggerType,
 } from './catalog/catalog.js';
@@ -113,6 +119,11 @@ export type {
 } from './types.js';
 export { aiExecutor, aiMessages, PROMPT_VERSION, type AiExecutorDeps } from './executors/ai.js';
 export { conditionExecutor, runCondition } from './executors/condition.js';
+export {
+  checkMatchInputParams,
+  createMatchInputExecutor,
+  MATCH_INPUT_MAX_CASES,
+} from './executors/match-input.js';
 export { delayExecutor, MAX_DELAY_SECONDS, resumeDelay, runDelay } from './executors/delay.js';
 export { nextOf, type ExecutionContext, type NodeExecutor } from './executors/executor.js';
 export { httpRequestExecutor } from './executors/http-request.js';

@@ -1,4 +1,4 @@
-import type { NodeSpec } from '../catalog/catalog.js';
+import type { NodeSpec, RunnableType } from '../catalog/catalog.js';
 
 export interface TemplateScope {
   readonly trigger: { readonly body: unknown };
@@ -152,7 +152,7 @@ function resolveDeep(value: unknown, scope: TemplateScope, param: string): Resol
  */
 export function resolveParams(
   params: Readonly<Record<string, unknown>>,
-  spec: NodeSpec,
+  spec: NodeSpec<RunnableType>,
   scope: TemplateScope,
   encoders: Readonly<Partial<Record<string, ValueEncoder>>> = {},
 ): ResolveResult<Record<string, unknown>> {

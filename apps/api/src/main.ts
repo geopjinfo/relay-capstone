@@ -124,6 +124,7 @@ const app = buildApi(config, {
   ...wireApi({
     db,
     catalog,
+    extension: catalogs.extension,
     logger,
     state,
     metrics,

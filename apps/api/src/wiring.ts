@@ -24,7 +24,12 @@ import {
   type ApiKeyEnv,
   type FlagsResponse,
 } from '@relay/contract';
-import { DatabaseFailureError, type Catalog, type SecretCipher } from '@relay/engine';
+import {
+  DatabaseFailureError,
+  type Catalog,
+  type ExtensionCatalog,
+  type SecretCipher,
+} from '@relay/engine';
 import type { ApiDeps } from './app.js';
 import { createApprovalController } from './controllers/approval-controller.js';
 import { createCatalogController, type CatalogFiles } from './controllers/catalog-controller.js';
@@ -93,6 +98,8 @@ export const READY_PING_TIMEOUT_MS = 1_000;
 export interface Wiring {
   readonly db: Kysely<Database>;
   readonly catalog: Catalog;
+  /** RELAY_EXT_CATALOG's extension catalog, or null: its node types publish beside the pack's. */
+  readonly extension?: ExtensionCatalog | null;
   readonly logger: Logger;
   readonly state: DrainState;
   /** Counts the runs reject and cancel end, and auth failures; absent in tests that don't read them. */
@@ -158,6 +165,7 @@ export function wireApi(w: Wiring): ApiDeps {
     webhookDedupe: idempotencyKeys,
     liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
     workflowUsage: usageOn,
+    extension: w.extension ?? null,
   });
   // Production only, so the graded hook and logs stay exactly v1's (REQ-216).
   const securityEvents =

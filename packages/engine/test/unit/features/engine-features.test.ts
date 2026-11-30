@@ -6,6 +6,14 @@ describe('engine features (REQ-223b)', () => {
     expect(requiredFeatures({ secretPins: { API_TOKEN: 3 } })).toEqual(['secret_refs']);
     expect(requiredFeatures({ secretPins: {} })).toEqual([]);
     expect(requiredFeatures({})).toEqual([]);
+    // REQ-623: a snapshot with an extension node needs a worker that loaded the extension.
+    const nodes = (...types: string[]) => ({ nodes: types.map((type) => ({ type })) });
+    expect(requiredFeatures({ snapshot: nodes('notify', 'condition') })).toEqual([]);
+    expect(requiredFeatures({ snapshot: nodes('match_input', 'notify') })).toEqual(['ext_nodes']);
+    expect(requiredFeatures({ secretPins: { A: 1 }, snapshot: nodes('match_input') })).toEqual([
+      'ext_nodes',
+      'secret_refs',
+    ]);
   });
 
   it('REQ-223b: every feature a run can need is a known feature name', () => {
