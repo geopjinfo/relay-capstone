@@ -107,6 +107,13 @@ import { createScheduleController } from './controllers/schedule-controller.js';
 import { scheduleRoutes } from './routes/schedule-routes.js';
 import { createRerunController } from './controllers/rerun-controller.js';
 import { rerunRoutes } from './routes/rerun-routes.js';
+import { bulkActionRoutes } from './routes/bulk-action-routes.js';
+import { createBulkActionController } from './controllers/bulk-action-controller.js';
+import {
+  createBulkActionService,
+  createBulkProcessor,
+  type BulkProcessor,
+} from './services/bulk-action-service.js';
 import { createScheduleService, type ScheduleService } from './services/schedule-service.js';
 import { auditRoutes } from './routes/audit-routes.js';
 import { createAuditController } from './controllers/audit-controller.js';
@@ -130,7 +137,7 @@ export interface Wiring {
   /** Counts the runs reject and cancel end, and auth failures; absent in tests that don't read them. */
   readonly metrics?: Pick<
     ApiMetrics,
-    'runCancelled' | 'securityEvent' | 'rateLimited' | 'scheduleFire'
+    'runCancelled' | 'securityEvent' | 'rateLimited' | 'scheduleFire' | 'bulkItem'
   >;
   /** The NL compiler, bound to its model; main.ts passes it only when NL_COMPILER_ENABLED is on. */
   readonly compile?: CompileFn;
@@ -154,7 +161,14 @@ export interface Wiring {
   readonly catalogFiles?: CatalogFiles;
   /** `GET /events` tuning (REQ-235), used only with RELAY_EVENT_STREAM on; defaults when absent. */
   readonly eventStream?: Partial<EventStreamTuning>;
+  /** Bulk cancel and re-run (REQ-232), production only; the config's defaults when absent. */
+  readonly bulk?: { readonly maxRuns: number; readonly ratePerSecond: number } | null;
 }
+
+/** RELAY_BULK_MAX_RUNS and RELAY_BULK_RATE_PER_SECOND's defaults. */
+export const DEFAULT_BULK = { maxRuns: 1_000, ratePerSecond: 10 } as const;
+/** The bulk processor ticks once a second, so the per-tick cap is the per-second rate. */
+const BULK_TICK_MS = 1_000;
 
 /** How the SSE stream polls, how many it holds, and how often it pings and re-checks. */
 export interface EventStreamTuning {
@@ -231,6 +245,8 @@ export function wireLimitsSweeper(w: {
 export type WiredApi = ApiDeps & {
   /** Present with RELAY_SCHEDULES on (REQ-233). */
   readonly scheduler?: Pick<ScheduleService, 'fireNext' | 'reconcile'>;
+  /** Present under production (REQ-232); main.ts starts it after listen. */
+  readonly bulkProcessor?: BulkProcessor;
 };
 
 /**
@@ -469,6 +485,21 @@ export function wireApi(w: Wiring): WiredApi {
     );
   }
   const workflowController = createWorkflowController(workflows);
+  // Bulk cancel and re-run (REQ-232, D-327): production only. Both the request and the
+  // background processor use the trigger unit of work, which pins secrets when the store is on,
+  // so a bulk re-run checks exactly what a single one does.
+  const bulk = w.bulk ?? DEFAULT_BULK;
+  const bulkProcessor = production
+    ? createBulkProcessor({
+        uow: triggerUow,
+        cancel: createCancelService({ uow }),
+        triggers: triggerService,
+        perTick: bulk.ratePerSecond,
+        everyMs: BULK_TICK_MS,
+        log: w.logger,
+        ...(w.metrics === undefined ? {} : { metrics: w.metrics }),
+      })
+    : undefined;
   const authoringRoutes =
     production && w.catalogFiles !== undefined
       ? [
@@ -476,6 +507,11 @@ export function wireApi(w: Wiring): WiredApi {
           catalogRoutes(createCatalogController(w.catalogFiles)),
           versionRoutes(createVersionController(workflows)),
           rerunRoutes(createRerunController(triggerService)),
+          bulkActionRoutes(
+            createBulkActionController(
+              createBulkActionService({ uow: triggerUow, maxRuns: bulk.maxRuns }),
+            ),
+          ),
           auditRoutes(
             createAuditController(
               createAuditReadService({
@@ -500,6 +536,7 @@ export function wireApi(w: Wiring): WiredApi {
   return {
     logger: w.logger,
     ...(schedules === undefined ? {} : { scheduler: schedules }),
+    ...(bulkProcessor === undefined ? {} : { bulkProcessor }),
     apiKeys,
     sessions,
     access,

@@ -38,6 +38,8 @@ const TENANT_TABLES = [
   'audit_seals',
   'workflow_versions',
   'schedules',
+  'bulk_actions',
+  'bulk_action_runs',
   // The change feed outbox (REQ-235): policy only, no grant; the api reads it through functions.
   'run_events',
   // Outbound webhooks (REQ-237).
@@ -154,6 +156,17 @@ beforeAll(async () => {
     `INSERT INTO schedules (workspace_id, workflow_id, cron, next_fire_at)
      VALUES ('ws_default', $1, '*/5 * * * *', now()), ('ws_other', $2, '*/5 * * * *', now())`,
     [homeWf, otherWf],
+  );
+  // A bulk action with one item in each workspace (REQ-232), so the processor claims only its own.
+  await db.pool.query(
+    `INSERT INTO bulk_actions (id, workspace_id, action, filter, version, total, actor_type, channel)
+     VALUES ('bulk_home', 'ws_default', 'cancel', '{}', NULL, 1, 'system', 'api'),
+            ('bulk_other', 'ws_other', 'cancel', '{}', NULL, 1, 'system', 'api')`,
+  );
+  await db.pool.query(
+    `INSERT INTO bulk_action_runs (bulk_action_id, workspace_id, run_id, seq)
+     VALUES ('bulk_home', 'ws_default', $1, 0), ('bulk_other', 'ws_other', $2, 0)`,
+    [homeRun, otherRun],
   );
   // A home workflow with no runs, so it may be written and moved; the api can write workflows.
   freeWf = await insertWorkflow(db.pool, { status: 'draft' });

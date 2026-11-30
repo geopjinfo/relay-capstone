@@ -134,6 +134,21 @@ describe('api config', () => {
     ]);
   });
 
+  it('REQ-232: bulk actions are configured under production only, within their bounds', () => {
+    expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).bulk).toBeNull();
+    const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
+    expect(loadApiConfig(prod).bulk).toEqual({ maxRuns: 1_000, ratePerSecond: 10 });
+    expect(
+      loadApiConfig({ ...prod, RELAY_BULK_MAX_RUNS: '50', RELAY_BULK_RATE_PER_SECOND: '1' }).bulk,
+    ).toEqual({ maxRuns: 50, ratePerSecond: 1 });
+    expect(errorFor({ ...prod, RELAY_BULK_MAX_RUNS: '10001' }).variables).toEqual([
+      'RELAY_BULK_MAX_RUNS',
+    ]);
+    expect(errorFor({ ...prod, RELAY_BULK_RATE_PER_SECOND: '0' }).variables).toEqual([
+      'RELAY_BULK_RATE_PER_SECOND',
+    ]);
+  });
+
   it('REQ-260: rate limits exist only with RELAY_RATE_LIMITS, on by default under production', () => {
     expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).rateLimits).toBeNull();
     const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };

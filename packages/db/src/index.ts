@@ -210,6 +210,20 @@ export {
   type TriggerType,
 } from './repositories/run-repository.js';
 export {
+  createBulkActionRepository,
+  type BulkAction,
+  type BulkActionKind,
+  type BulkActionRepository,
+  type BulkActionSource,
+  type BulkActionStatus,
+  type BulkCounts,
+  type BulkItemOutcome,
+  type BulkItemResult,
+  type ClaimedBulkItem,
+  type CreateBulkOutcome,
+  type NewBulkAction,
+} from './repositories/bulk-action-repository.js';
+export {
   createSecretReader,
   createSecretRepository,
   createWorkspaceKeyRepository,

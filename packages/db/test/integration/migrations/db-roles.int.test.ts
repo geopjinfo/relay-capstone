@@ -65,6 +65,10 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Append-only (REQ-215): INSERT is a column grant (checked below); nothing changes a row.
     audit_events: ['SELECT'],
     audit_seals: ['SELECT'],
+    // Bulk cancel and re-run (REQ-232): an action and its frozen runs are created, worked and
+    // stopped; never deleted.
+    bulk_action_runs: ['INSERT', 'SELECT', 'UPDATE'],
+    bulk_actions: ['INSERT', 'SELECT', 'UPDATE'],
     jobs: ['INSERT', 'SELECT', 'UPDATE'],
     // Login attempts per account (REQ-216); the sweep deletes rows whose window is long over.
     login_throttle: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],

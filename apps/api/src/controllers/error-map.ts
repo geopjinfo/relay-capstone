@@ -36,6 +36,8 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   approval_already_decided: 409,
   run_already_terminal: 409,
   run_not_finished: 409,
+  bulk_action_active: 409,
+  bulk_count_changed: 409,
   webhook_limit_reached: 409,
   delivery_in_flight: 409,
   feature_disabled: 404,
@@ -89,12 +91,16 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Trigger: the Idempotency-Key was already used with a different body (production profile)',
   run_not_finished:
     'Re-run of a run that is still queued, running or waiting; only a finished run is re-run (production profile)',
+  bulk_action_active:
+    'Bulk cancel or re-run while another bulk action of the workspace is still queued or running (production profile)',
+  bulk_count_changed:
+    'Bulk cancel or re-run whose filter no longer matches expected_count runs; review it again (production profile)',
   approval_already_decided: 'Approve or reject of an approval that is not pending',
   feature_disabled: 'An add-on route whose flag is off (NL_COMPILER_ENABLED)',
   rate_limited:
     'Too many attempts or requests; retry after Retry-After seconds (local login lockout, and limits on /hooks and API keys; production profile)',
   range_too_large:
-    'Audit export or verify: the range holds more events than one call answers; narrow it (production profile)',
+    'Audit export or verify, or a bulk cancel or re-run: the range holds more events or runs than one call takes; narrow it (production profile)',
   compile_failed:
     'Compile: the model still broke a rule after the last repair; details lists the issues',
   compile_upstream_failed: 'Compile: the model call failed or timed out',

@@ -59,7 +59,7 @@ export interface RunRepositories {
  * A sortable form of an RFC 3339 UTC time with up to nine fraction digits, so bounds that differ
  * below a millisecond still compare (a `Date` would make them equal).
  */
-function timeOrder(t: string): string {
+export function timeOrder(t: string): string {
   const fraction = /\.(\d+)Z$/.exec(t)?.[1] ?? '';
   return `${new Date(t).toISOString().slice(0, 19)}.${fraction.padEnd(9, '0')}`;
 }

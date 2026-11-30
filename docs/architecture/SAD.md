@@ -697,6 +697,8 @@ Not built in v1: `workflow_versions` (REQ-102, Good To Have; the snapshot gives 
 
 **`runs.rerun_of` (v2, REQ-230).** The run a re-run came from: composite FK to `runs (id, workspace_id)`, so the same workspace, `ON DELETE SET NULL (rerun_of)` so purge isn't blocked, and never the run itself (CHECK). Partial index where set. See 9j.
 
+**`bulk_actions`, `bulk_action_runs` (v2, REQ-232).** A bulk cancel or re-run and the runs its filter matched when it was asked for, frozen. `bulk_actions` holds the action, the filter as sent, the version for a re-run, the status (`queued`, `running`, `done`, `stopped`), the total and the requester's audit columns; a partial unique index on `workspace_id` where the status is queued or running allows one active action per workspace. `bulk_action_runs` has one row per run with its `seq`, its `retry_after`, its `outcome` (`done`, `skipped`, `failed`, null while pending), the error `code`, the `new_run_id` of a re-run and `attempts`; a partial index on pending items serves the processor. No foreign key to `runs`, so purge never waits on an item. Row-level security and api grants only, like every api table.
+
 **`schedules` (v2, REQ-233).** One row per workflow with a schedule trigger: primary key (`workspace_id`, `workflow_id`), FK to the workflow `ON DELETE CASCADE`; `cron`, `timezone` (IANA, default `UTC`), `overlap` (`skip`, `allow`), `catch_up` (`once`, `none`), `next_fire_at` (null when the cron has no occurrence left), `paused_at`, `last_fired_at`, `retry_after` (a failed fire's hold-back). Index `(next_fire_at) WHERE paused_at IS NULL` for the claim. `runs.scheduled_for` is set exactly for `trigger_type = 'schedule'` (CHECK) and unique per workspace and workflow (partial unique index), which is the occurrence key of 9i. RLS as every tenant table; the api may select, insert, update and delete, the worker has no grant.
 
 ### Tenancy (v2, REQ-210)
@@ -733,7 +735,7 @@ erDiagram
 | `run_events` (REQ-235, migration 0022) | The change feed outbox: identity `id`, `xact_id` (the writing transaction, `xid8`), `workspace_id`, `run_id`, `workflow_id`, `seq`, `from_status`, `to_status`, `current_node_id`, `error_code`, `created_at`. Written only by the `runs_event` trigger, in the transaction that changes `runs.status`. No FK, so an event outlives its run's purge until retention. No role holds a grant; the api reads it through SECURITY DEFINER functions |
 | `runs.event_seq` | The number of the run's latest event (1 at insert), so a consumer can order one run's events however they arrive |
 | `run_event_cursors` (REQ-235) | One stored position `(xact_id, event_id)` per named feed consumer. Holds retention back until it passes an event |
-| `webhook_endpoints` (REQ-237, migration 0028) | An outbound webhook: `url`, `event_types`, an optional `workflow_id`, the signing secret sealed under the workspace data key with its `secret_version`, and `disabled_at`/`disabled_reason` (`manual` or `failing`) with `failing_since` for auto-disable |
+| `webhook_endpoints` (REQ-237, migration 0029) | An outbound webhook: `url`, `event_types`, an optional `workflow_id`, the signing secret sealed under the workspace data key with its `secret_version`, and `disabled_at`/`disabled_reason` (`manual` or `failing`) with `failing_since` for auto-disable |
 | `webhook_deliveries` (REQ-237) | One row per endpoint and run event (`UNIQUE (endpoint_id, event_id)`): the stored body, `state` (`pending`, `succeeded`, `dead`), `attempts`, `next_attempt_at`, the worker's lease, and the last status and error. Cascades with its endpoint |
 
 **Composite keys keep a run's rows in one workspace.** `runs (workflow_id, workspace_id)` references `workflows (id, workspace_id)`, and `steps`, `approvals` and `jobs` reference `runs (id, workspace_id)`. There is no `ON UPDATE CASCADE`, so a workflow that has runs can't change workspace: a cascaded move would lock `runs` before `jobs`, against the D-067 order, and strand in-flight runs. The worker still writes steps, approvals and jobs without naming a workspace, so they take the default. If a run were in another workspace, that write would fail rather than file a row under the wrong tenant. Before a second workspace is turned on, those writes must carry the run's workspace.
@@ -1157,6 +1159,30 @@ sequenceDiagram
 ### 9j. Re-run (v2, REQ-230)
 
 `POST /runs/{id}/rerun` with `confirm: true` runs one transaction: load the run in the workspace, refuse it unless it is `succeeded`, `failed` or `cancelled`, read the workflow, then insert a new `manual` run and its job exactly as a trigger does (9a), with `rerun_of` set ([D-326](../../DECISIONS.md)). With `version: original` (default) the new run gets the original's snapshot and version number and the insert only checks the workflow is published; with `current` it gets the serving version, and a publish in between is retried once (D-094). The new run has its own id, so its step keys and approvals are new; the original's rows are only read. Secrets are pinned at their current versions. Side effects can repeat under the new keys: that is what the REQ-368 preview warns about.
+
+### 9k. Bulk cancel and re-run (v2, REQ-232)
+
+`POST /bulk-actions/cancel` or `/rerun` with `confirm: true` and a run list filter answers 202 after one short transaction: insert the `bulk_actions` row (a partial unique index allows one queued or running action per workspace, so a second is `ON CONFLICT DO NOTHING` and 409 `bulk_action_active`), then `INSERT INTO bulk_action_runs SELECT` the runs the filter matches in the action's statuses, oldest first, limited to `RELAY_BULK_MAX_RUNS + 1` so too many is known without counting them all, and append the parent audit row ([D-327](../../DECISIONS.md)). The filter is the same `runFilterWhere` condition as `GET /runs`, so a preview and the action match the same runs.
+
+Every api process runs a processor that ticks once a second and works at most `RELAY_BULK_RATE_PER_SECOND` items per tick:
+
+```mermaid
+sequenceDiagram
+  participant P as bulk processor
+  participant DB as Postgres
+  loop up to the rate cap per tick
+    P->>DB: BEGIN; next pending item of a queued/running action FOR UPDATE OF item SKIP LOCKED
+    P->>DB: same transaction: cancel (9h) or re-run (9j) of that run, its audit row with bulk_action_id
+    P->>DB: UPDATE bulk_action_runs SET outcome = 'done' (new_run_id for a re-run), COMMIT
+  end
+  P->>DB: UPDATE bulk_actions SET status = 'done' WHERE no item is pending
+```
+
+- **One run per transaction.** The item lock and the run's own locks (the job row first, D-067) are held for one run only, so a bulk action never holds locks across runs and can't deadlock with a single cancel: that takes no item lock.
+- **Exactly once.** The item's outcome commits with the cancel or re-run, so a crash between them is impossible; a rolled-back item is simply pending again.
+- **Refusals.** A failed result rolls the transaction back; a second short transaction records it: `skipped` for a run that no longer applies (`run_already_terminal`, `run_not_finished`, `not_found`), `failed` with the code for a refusal, and for `workflow_changed`, a database error or a throw, a retry counted in `attempts` and held back by `retry_after` (5 s, then 10 s), `failed` after the third. A stop or another replica finishing the item in between makes that second transaction a no-op.
+- **Stop.** `POST /bulk-actions/{id}/stop` sets the action `stopped` and marks pending items `skipped` (`bulk_stopped`); it waits for an item a processor holds, which then finishes.
+- **Rate.** The cap is per process: with N api replicas the workspace sees up to N times the rate. Section 10 lists the numbers; RUNBOOK, Bulk cancel and re-run, has the operations.
 
 ## 10. Concurrency and durability
 
@@ -1938,6 +1964,8 @@ The contract fixes routes, the definition shape and the error shape, and leaves 
 | `approval_already_decided` | 409 | REQ-016 | |
 | `run_already_terminal` | 409 | REQ-043 | |
 | `run_not_finished` | 409 | REQ-230 | Re-run of a run that hasn't finished (D-326) |
+| `bulk_action_active` | 409 | REQ-232 | Bulk action while another of the workspace is queued or running (D-327) |
+| `bulk_count_changed` | 409 | REQ-232 | Bulk action whose filter no longer matches `expected_count` runs (D-327) |
 | `webhook_limit_reached` | 409 | REQ-237 | A 21st webhook endpoint in one workspace (D-339) |
 | `delivery_in_flight` | 409 | REQ-237 | Redeliver while a worker holds the delivery's lease (D-340) |
 | Rate limited (proposed name `rate_limited`) | 429 | Section 11 | Only if the `/hooks` limit is adopted |

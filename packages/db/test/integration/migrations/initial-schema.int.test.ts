@@ -59,8 +59,9 @@ describe('initial migration', () => {
       '0024_run_events_workspace',
       '0025_run_cancel_reason',
       '0026_run_rerun',
-      '0027_job_wake',
-      '0028_webhooks',
+      '0027_bulk_actions',
+      '0028_job_wake',
+      '0029_webhooks',
     ]);
   });
 
