@@ -140,13 +140,13 @@ apps/console/
   index.html, vite.config.ts
   src/
     main.tsx                     composition root: QueryClient, api client, token store, render <App>
-    app/                         app.tsx, router.ts, page-title.ts, query-client.ts
+    app/                         app.tsx, router.ts, page-title.ts, query-client.ts, global-errors.ts
     routes/                      token-page.tsx, workflows-page.tsx, workflow-detail-page.tsx,
                                  runs-page.tsx, run-detail-page.tsx, approvals-page.tsx
     hooks/                       use-workflows.ts, use-runs.ts, use-run.ts, use-pending-approvals.ts,
-                                 use-decide-approval.ts, use-cancel-run.ts
+                                 use-decide-approval.ts, use-cancel-run.ts, use-profile.ts
     api/                         api-fetch.ts, api-error.ts, token-store.ts, endpoints.ts
-    components/                  app-shell.tsx, button.tsx, status-badge.tsx, step-trace-table.tsx, step-detail.tsx,
+    components/                  app-shell.tsx, button.tsx, error-boundary.tsx, status-badge.tsx, step-trace-table.tsx, step-detail.tsx,
                                  ai-attempts.tsx, approval-row.tsx, cancel-run-button.tsx, error-banner.tsx, json-view.tsx
     styles/                      tokens.css (brand C role tokens, light and dark), global.css (Tailwind
                                  entry, @theme, base element styles), fonts.css (Plex Mono faces)

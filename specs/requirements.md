@@ -1022,7 +1022,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - For a signed-in session, the top bar shows the api's profile from `GET /ops/flags` as the environment badge, read by screen readers as "Environment: <profile>". The flags call is made once and never retried. If it fails, the badge is left out, with no banner. A token tab never calls it, so its calls are v1's.
 - Each page's title is its only `<h1>`, and the browser tab reads "<page> · Relay", for example "Run run_1 · Relay" or "Page not found · Relay".
 - The page region is at most 80 rem wide. At 375 px the document never scrolls sideways; wide tables scroll inside it.
-- Nothing in the console is sticky or fixed, so no bar can cover the focused control (WCAG 2.4.11, D-390). The shell has no axe violations, and no CSP violations in a real browser, in both themes.
+- Nothing in the console is sticky or fixed, so no bar can cover the focused control (WCAG 2.4.11, D-390). The shell has no axe violations, signed in or with a token. In a real browser it shows no CSP violation in the light or the dark theme, and the skip link is on screen when focused.
 
 ## v2 G5 scale and operations
 

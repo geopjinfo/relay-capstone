@@ -95,8 +95,9 @@ function Shell(props: { sessions: SessionStore }): JSX.Element {
   const inConsole = token !== null || session.status === 'signed_in';
 
   useEffect(() => {
-    document.title = inConsole ? titleFor(route) : 'Sign in · Relay';
-  }, [inConsole, route]);
+    const outside = session.status === 'signed_out' ? 'Sign in · Relay' : 'API token · Relay';
+    document.title = inConsole ? titleFor(route) : outside;
+  }, [inConsole, route, session.status]);
   useEffect(() => {
     if (inConsole && route.name === 'sign_in') {
       window.location.hash = hrefFor({ name: 'workflows' });

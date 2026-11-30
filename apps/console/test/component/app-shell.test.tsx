@@ -99,8 +99,14 @@ describe('app shell', () => {
     });
   });
 
-  it('REQ-241: each page title is the one level-1 heading', () => {
-    renderConsole({ hash: '#/workflows', routes: { 'GET /workflows': () => json(200, []) } });
+  it('REQ-241: each page title is the one level-1 heading', async () => {
+    renderConsole({
+      hash: '#/workflows',
+      routes: {
+        'GET /workflows': () => json(200, []),
+        'GET /approvals?status=pending': () => json(200, []),
+      },
+    });
     const main = screen.getByRole('main');
     expect(
       within(main)
@@ -108,6 +114,15 @@ describe('app shell', () => {
         .map((h) => h.textContent),
     ).toEqual(['Workflows']);
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    const pages: [hash: string, name: string][] = [
+      ['#/approvals', 'Pending approvals'],
+      ['#/nowhere', 'Page not found'],
+    ];
+    for (const [hash, name] of pages) {
+      window.location.hash = hash;
+      expect(await screen.findByRole('heading', { level: 1, name })).toBeInTheDocument();
+      expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    }
   });
 
   it('REQ-241: the skip link moves focus to the page without changing the route', async () => {
@@ -157,10 +172,63 @@ describe('app shell', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('REQ-241, REQ-084: the shell has no axe violations, signed in or with a token', async () => {
+  it('REQ-241, REQ-084: the shell has no axe violations when signed in', async () => {
     renderSignedIn({ 'GET /ops/flags': () => json(200, FLAGS) });
     await screen.findByText('production');
     expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-241, REQ-084: the shell has no axe violations with a token', async () => {
+    renderConsole({ hash: '#/workflows', routes: { 'GET /workflows': () => json(200, []) } });
+    await screen.findByRole('heading', { level: 1, name: 'Workflows' });
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-241: the next session asks for the badge again, so none carries over', async () => {
+    const user = userEvent.setup();
+    let signedIn = true;
+    const { calls } = renderSignedIn({
+      'GET /ops/flags': () => json(200, FLAGS),
+      'GET /auth/session': () =>
+        signedIn ? json(200, SESSION) : apiError(401, 'unauthorized', 'No active session'),
+      'POST /auth/logout': () => {
+        signedIn = false;
+        return new Response(null, { status: 204 });
+      },
+      'POST /auth/login': () => json(200, SESSION),
+    });
+    await screen.findByText('production');
+    await user.click(screen.getByRole('button', { name: 'Sign out Ops' }));
+    expect(await screen.findByRole('heading', { name: 'Sign in to Relay' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(document.title).toBe('Sign in · Relay');
+    });
+    await user.type(screen.getByLabelText('Email'), 'ops@example.com');
+    await user.type(screen.getByLabelText('Password'), 'correct horse battery staple');
+    await user.type(screen.getByLabelText('Authenticator code'), '123456');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText('production')).toBeInTheDocument();
+    expect(calls.filter((c) => c.path === '/ops/flags')).toHaveLength(2);
+  });
+
+  it('REQ-241: the token prompt names the tab after itself', async () => {
+    renderConsole({ token: null });
+    expect(await screen.findByLabelText('API token')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(document.title).toBe('API token · Relay');
+    });
+  });
+
+  it('REQ-241: a modified click on the skip link is left to the browser', async () => {
+    const user = userEvent.setup();
+    renderConsole({ hash: '#/workflows', routes: { 'GET /workflows': () => json(200, []) } });
+    const skip = screen.getByRole('link', { name: 'Skip to main content' });
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+    skip.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(screen.getByRole('main')).not.toHaveFocus();
+    await user.click(skip);
+    expect(screen.getByRole('main')).toHaveFocus();
   });
 
   it('REQ-241: nothing in the console source is sticky or fixed (D-390)', () => {

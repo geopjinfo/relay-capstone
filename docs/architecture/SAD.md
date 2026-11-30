@@ -310,7 +310,7 @@ flowchart LR
 | Shell (REQ-241) | `AppShell`: skip link, top bar (product, environment badge from `GET /ops/flags` for a signed-in session, who is signed in and the sign-out or forget-token button), main navigation with `aria-current`, and a `<main>` capped at 80 rem that scrolls wide tables itself. Each page's title is its one `<h1>` and names the browser tab. Nothing is sticky (D-390) |
 | Components | `Button` (five variants, REQ-240), `StatusBadge` (text + colour), `StepTraceTable`, `StepDetail` (resolved input, output, attempts, tokens, timing, error), `AiAttempts` (both attempts when a repair happened), `ApprovalRow` with approve/reject, `CancelRunButton`, `ErrorBanner`, `JsonView` (`<pre>` + `JSON.stringify`, no library) |
 | API client | One `apiFetch()` that adds the Bearer header, applies `AbortSignal.timeout`, parses `{"error": {"message", "code"}}` into an `ApiError(status, code, message, requestId)`, and clears the token on 401 |
-| Query hooks | `useWorkflows`, `useRuns(workflowId?)`, `useRun(runId)`, `usePendingApprovals`, `useDecideApproval`, `useCancelRun`, optional `useTriggerRun` for demos |
+| Query hooks | `useWorkflows`, `useRuns(workflowId?)`, `useRun(runId)`, `usePendingApprovals`, `useDecideApproval`, `useCancelRun`, `useProfile` (the shell's environment badge, REQ-241), optional `useTriggerRun` for demos |
 | Contract types | Request and response types shared with the api. Open decision, see 5.4 |
 
 ### 5.2 Screens and endpoints

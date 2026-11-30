@@ -39,6 +39,8 @@ export function AppShell(props: {
         href="#main"
         className="absolute top-2 left-2 z-10 -translate-y-16 bg-primary px-3 py-1 text-on-primary no-underline focus:translate-y-0"
         onClick={(event) => {
+          // A new-tab or modified click is left to the browser.
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
           event.preventDefault();
           main.current?.focus();
         }}
@@ -53,7 +55,7 @@ export function AppShell(props: {
       <div className="flex flex-1 flex-col md:flex-row">
         <nav
           aria-label="Main"
-          className="border-b border-border bg-surface px-2 py-2 md:w-48 md:shrink-0 md:flex-col md:items-stretch md:gap-1 md:border-r md:border-b-0"
+          className="flex flex-wrap gap-1 border-b border-border bg-surface px-2 py-2 md:w-48 md:shrink-0 md:flex-col md:items-stretch md:gap-1 md:border-r md:border-b-0"
         >
           {props.nav.map((item) => (
             <a
@@ -70,7 +72,7 @@ export function AppShell(props: {
           id="main"
           ref={main}
           tabIndex={-1}
-          className="mx-auto w-full max-w-[80rem] relative min-w-0 flex-1 overflow-x-auto px-4 py-4 md:px-6"
+          className="relative mx-auto w-full max-w-[80rem] min-w-0 flex-1 overflow-x-auto px-4 py-4 md:px-6"
         >
           {props.children}
         </main>
