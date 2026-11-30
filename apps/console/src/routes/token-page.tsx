@@ -13,7 +13,7 @@ export function TokenPage(props: {
     if (token !== '') props.onSubmit(token);
   };
   return (
-    <main>
+    <main className="mx-auto max-w-[40rem] px-4 py-8">
       <h1>Relay console</h1>
       {props.expired && <p role="alert">The api refused the token. Enter it again.</p>}
       <form onSubmit={submit}>

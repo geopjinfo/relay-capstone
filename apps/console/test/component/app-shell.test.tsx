@@ -1,0 +1,251 @@
+// @vitest-environment jsdom
+import '../support/dom.js';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { FlagsResponse, SessionView } from '@relay/contract';
+import { describe, expect, it } from 'vitest';
+import { createApiClient } from '../../src/api/api-fetch.js';
+import { createSessionStore } from '../../src/api/session-store.js';
+import { createTokenStore } from '../../src/api/token-store.js';
+import { App } from '../../src/app/app.js';
+import { createQueryClient } from '../../src/app/query-client.js';
+import { axeViolations } from '../support/axe.js';
+import { apiError, fakeFetch, json, type Responder } from '../support/fake-api.js';
+import { renderConsole } from '../support/render.js';
+
+const SESSION: SessionView = {
+  user: { id: 'usr_1', email: 'ops@example.com', display_name: 'Ops' },
+  method: 'local',
+  created_at: '2026-11-29T10:00:00.000Z',
+  expires_at: '2026-11-29T22:00:00.000Z',
+  idle_timeout_seconds: 1_800,
+};
+const FLAGS: FlagsResponse = { profile: 'production', flags: [] };
+
+/** A signed-in session, as main.tsx wires it. */
+function renderSignedIn(routes: Record<string, Responder>, hash = '#/workflows') {
+  window.location.hash = hash;
+  const tokens = createTokenStore(window.sessionStorage);
+  const sessions = createSessionStore();
+  const fake = fakeFetch({
+    'GET /auth/methods': () => json(200, { local: true, oidc: false }),
+    'GET /auth/session': () => json(200, SESSION),
+    'GET /workflows': () => json(200, []),
+    ...routes,
+  });
+  const client = createApiClient({ fetch: fake.fetch, tokens, onSessionEnded: sessions.ended });
+  render(<App services={{ client, tokens, sessions }} queryClient={createQueryClient()} />);
+  return { calls: fake.calls };
+}
+
+const nav = () => screen.getByRole('navigation', { name: 'Main' });
+const current = () =>
+  within(nav())
+    .getAllByRole('link')
+    .filter((a) => a.getAttribute('aria-current') === 'page')
+    .map((a) => a.textContent);
+
+describe('app shell', () => {
+  it('REQ-241: the main navigation lists each section and marks the current one', async () => {
+    renderConsole({ hash: '#/workflows', routes: { 'GET /workflows': () => json(200, []) } });
+    const links = within(nav()).getAllByRole('link');
+    expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Workflows', '#/workflows'],
+      ['Runs', '#/runs'],
+      ['Approvals', '#/approvals'],
+    ]);
+    expect(current()).toEqual(['Workflows']);
+    // A detail page counts as its section.
+    window.location.hash = '#/runs/run_1';
+    await waitFor(() => {
+      expect(current()).toEqual(['Runs']);
+    });
+    window.location.hash = '#/approvals';
+    await waitFor(() => {
+      expect(current()).toEqual(['Approvals']);
+    });
+    window.location.hash = '#/nowhere';
+    await waitFor(() => {
+      expect(current()).toEqual([]);
+    });
+  });
+
+  it('REQ-241: each page names the browser tab, page first', async () => {
+    renderConsole({ hash: '#/workflows', routes: { 'GET /workflows': () => json(200, []) } });
+    await waitFor(() => {
+      expect(document.title).toBe('Workflows · Relay');
+    });
+    window.location.hash = '#/runs?workflowId=wf_expense_approval';
+    await waitFor(() => {
+      expect(document.title).toBe('Runs of wf_expense_approval · Relay');
+    });
+    window.location.hash = '#/runs/run_1';
+    await waitFor(() => {
+      expect(document.title).toBe('Run run_1 · Relay');
+    });
+    window.location.hash = '#/workflows/wf_a';
+    await waitFor(() => {
+      expect(document.title).toBe('Workflow wf_a · Relay');
+    });
+    window.location.hash = '#/approvals';
+    await waitFor(() => {
+      expect(document.title).toBe('Approvals · Relay');
+    });
+    window.location.hash = '#/nowhere';
+    await waitFor(() => {
+      expect(document.title).toBe('Page not found · Relay');
+    });
+  });
+
+  it('REQ-241: each page title is the one level-1 heading', async () => {
+    renderConsole({
+      hash: '#/workflows',
+      routes: {
+        'GET /workflows': () => json(200, []),
+        'GET /approvals?status=pending': () => json(200, []),
+      },
+    });
+    const main = screen.getByRole('main');
+    expect(
+      within(main)
+        .getAllByRole('heading', { level: 1 })
+        .map((h) => h.textContent),
+    ).toEqual(['Workflows']);
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    const pages: [hash: string, name: string][] = [
+      ['#/approvals', 'Pending approvals'],
+      ['#/nowhere', 'Page not found'],
+    ];
+    for (const [hash, name] of pages) {
+      window.location.hash = hash;
+      expect(await screen.findByRole('heading', { level: 1, name })).toBeInTheDocument();
+      expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    }
+  });
+
+  it('REQ-241: the skip link moves focus to the page without changing the route', async () => {
+    const user = userEvent.setup();
+    renderConsole({ hash: '#/workflows', routes: { 'GET /workflows': () => json(200, []) } });
+    await user.tab();
+    const skip = screen.getByRole('link', { name: 'Skip to main content' });
+    expect(skip).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('main')).toHaveFocus();
+    expect(window.location.hash).toBe('#/workflows');
+  });
+
+  it('REQ-241: a token tab shows the token and asks for nothing beyond v1', async () => {
+    const { calls } = renderConsole({
+      hash: '#/workflows',
+      routes: { 'GET /workflows': () => json(200, []), 'GET /ops/flags': () => json(200, FLAGS) },
+    });
+    const banner = screen.getByRole('banner');
+    expect(within(banner).getByText('API token')).toBeInTheDocument();
+    expect(within(banner).getByRole('button', { name: 'Forget token' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['GET /workflows']);
+    });
+    expect(within(banner).queryByText(/Environment/)).not.toBeInTheDocument();
+  });
+
+  it('REQ-241: a signed-in session shows who and the environment the api runs as', async () => {
+    const { calls } = renderSignedIn({ 'GET /ops/flags': () => json(200, FLAGS) });
+    const banner = await screen.findByRole('banner');
+    expect(await within(banner).findByText('production')).toBeInTheDocument();
+    expect(banner).toHaveTextContent('Environment: production');
+    expect(banner).toHaveTextContent(/Ops\s*Sign out/);
+    expect(within(banner).getByRole('button', { name: 'Sign out Ops' })).toBeInTheDocument();
+    expect(calls.filter((c) => c.path === '/ops/flags')).toHaveLength(1);
+  });
+
+  it('REQ-241: when the flags call fails the badge is left out, with no banner and no retry', async () => {
+    const { calls } = renderSignedIn({
+      'GET /ops/flags': () => apiError(503, 'database_unavailable', 'down'),
+    });
+    expect(await screen.findByRole('button', { name: 'Sign out Ops' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(calls.filter((c) => c.path === '/ops/flags')).toHaveLength(1);
+    });
+    expect(within(screen.getByRole('banner')).queryByText(/Environment/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('REQ-241, REQ-084: the shell has no axe violations when signed in', async () => {
+    renderSignedIn({ 'GET /ops/flags': () => json(200, FLAGS) });
+    await screen.findByText('production');
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-241, REQ-084: the shell has no axe violations with a token', async () => {
+    renderConsole({ hash: '#/workflows', routes: { 'GET /workflows': () => json(200, []) } });
+    await screen.findByRole('heading', { level: 1, name: 'Workflows' });
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-241: the next session asks for the badge again, so none carries over', async () => {
+    const user = userEvent.setup();
+    let signedIn = true;
+    const { calls } = renderSignedIn({
+      'GET /ops/flags': () => json(200, FLAGS),
+      'GET /auth/session': () =>
+        signedIn ? json(200, SESSION) : apiError(401, 'unauthorized', 'No active session'),
+      'POST /auth/logout': () => {
+        signedIn = false;
+        return new Response(null, { status: 204 });
+      },
+      'POST /auth/login': () => json(200, SESSION),
+    });
+    await screen.findByText('production');
+    await user.click(screen.getByRole('button', { name: 'Sign out Ops' }));
+    expect(await screen.findByRole('heading', { name: 'Sign in to Relay' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(document.title).toBe('Sign in · Relay');
+    });
+    await user.type(screen.getByLabelText('Email'), 'ops@example.com');
+    await user.type(screen.getByLabelText('Password'), 'correct horse battery staple');
+    await user.type(screen.getByLabelText('Authenticator code'), '123456');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText('production')).toBeInTheDocument();
+    expect(calls.filter((c) => c.path === '/ops/flags')).toHaveLength(2);
+  });
+
+  it('REQ-241: the token prompt names the tab after itself', async () => {
+    renderConsole({ token: null });
+    expect(await screen.findByLabelText('API token')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(document.title).toBe('API token · Relay');
+    });
+  });
+
+  it('REQ-241: a modified click on the skip link is left to the browser', async () => {
+    const user = userEvent.setup();
+    renderConsole({ hash: '#/workflows', routes: { 'GET /workflows': () => json(200, []) } });
+    const skip = screen.getByRole('link', { name: 'Skip to main content' });
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+    skip.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(screen.getByRole('main')).not.toHaveFocus();
+    await user.click(skip);
+    expect(screen.getByRole('main')).toHaveFocus();
+  });
+
+  it('REQ-241: nothing in the console source is sticky or fixed (D-390)', () => {
+    // jsdom's import.meta.url isn't a file URL, so find the source from the working directory.
+    const src = join(process.cwd().replace(/\/apps\/console$/, ''), 'apps/console/src');
+    const sources = readdirSync(src, { recursive: true, encoding: 'utf8' })
+      .filter((f) => /\.(tsx?|css)$/.test(f))
+      .map((f) => readFileSync(join(src, f), 'utf8'));
+    expect(sources.length).toBeGreaterThan(10);
+    for (const source of sources) {
+      // Every class list, whether written in className or kept in a constant.
+      for (const [, classes] of source.matchAll(/["'`]([^"'`\n]*)["'`]/g)) {
+        expect(classes?.split(/\s+/) ?? []).not.toEqual(
+          expect.arrayContaining([expect.stringMatching(/^([a-z-]+:)*(sticky|fixed)$/)]),
+        );
+      }
+      expect(source).not.toMatch(/position:\s*(sticky|fixed)/);
+    }
+  });
+});

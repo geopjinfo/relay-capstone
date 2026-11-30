@@ -1,0 +1,82 @@
+import { useRef, type JSX, type ReactNode } from 'react';
+import type { RelayProfile } from '@relay/contract';
+
+export interface NavItem {
+  label: string;
+  href: string;
+  current: boolean;
+}
+
+/** The profile the api runs under, as a small mono label (brand C section labels). */
+export function EnvironmentBadge(props: { profile: RelayProfile }): JSX.Element {
+  return (
+    <span className="rounded-control border border-border-strong px-1.5 font-mono text-[11px] leading-4 tracking-[0.06em] text-fg-muted uppercase">
+      <span className="visually-hidden">Environment: </span>
+      {props.profile}
+    </span>
+  );
+}
+
+/**
+ * The console frame (REQ-241): a skip link, a top bar with the product, the environment and
+ * who is signed in, the main navigation, and the page in a width-capped main region.
+ *
+ * Nothing here is sticky or fixed (D-156, D-390): the bars scroll with the page, so a focused
+ * control can never sit underneath one (WCAG 2.4.11).
+ */
+export function AppShell(props: {
+  nav: readonly NavItem[];
+  /** The environment badge, when known. */
+  environment?: ReactNode;
+  user: ReactNode;
+  children: ReactNode;
+}): JSX.Element {
+  const main = useRef<HTMLElement>(null);
+  return (
+    <div className="flex min-h-screen flex-col bg-bg text-fg">
+      {/* An href of #main would be read as a console route, so the link moves focus itself. */}
+      <a
+        href="#main"
+        className="absolute top-2 left-2 z-10 -translate-y-16 bg-primary px-3 py-1 text-on-primary no-underline focus:translate-y-0"
+        onClick={(event) => {
+          // A new-tab or modified click is left to the browser.
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+          event.preventDefault();
+          main.current?.focus();
+        }}
+      >
+        Skip to main content
+      </a>
+      <header className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-surface px-4 py-2">
+        <span className="font-mono text-sm font-medium lowercase">relay</span>
+        {props.environment}
+        <div className="ml-auto flex items-center gap-3">{props.user}</div>
+      </header>
+      <div className="flex flex-1 flex-col md:flex-row">
+        <nav
+          aria-label="Main"
+          className="flex flex-wrap gap-1 border-b border-border bg-surface px-2 py-2 md:w-48 md:shrink-0 md:flex-col md:items-stretch md:gap-1 md:border-r md:border-b-0"
+        >
+          {props.nav.map((item) => (
+            <a
+              key={item.href}
+              href={item.href}
+              aria-current={item.current ? 'page' : undefined}
+              className="rounded-control border-l-2 border-transparent px-2 py-1 text-fg no-underline hover:bg-hover aria-[current=page]:border-primary aria-[current=page]:bg-subtle aria-[current=page]:font-semibold"
+            >
+              {item.label}
+            </a>
+          ))}
+        </nav>
+        <main
+          id="main"
+          ref={main}
+          tabIndex={-1}
+          className="relative mx-auto w-full max-w-[80rem] min-w-0 flex-1 overflow-x-auto px-4 py-4 md:px-6"
+        >
+          {props.children}
+        </main>
+      </div>
+    </div>
+  );
+}
