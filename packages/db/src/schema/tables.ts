@@ -46,6 +46,8 @@ export interface RunsTable {
   started_at: Timestamp | null;
   finished_at: Timestamp | null;
   workspace_id: Defaulted<string>;
+  /** The person who started a manual run (REQ-214); null for webhooks, tokens and keys. */
+  triggered_by_user_id: Defaulted<string | null>;
 }
 
 export interface StepsTable {
@@ -82,7 +84,15 @@ export interface ApprovalsTable {
   decided_at: Timestamp | null;
   created_at: CreatedAt;
   workspace_id: Defaulted<string>;
+  /** How the decision was made (REQ-214); null while pending and on v1 rows. */
+  decided_via: Defaulted<DecidedViaColumn | null>;
+  decided_by_user_id: Defaulted<string | null>;
+  /** The role the person held on the run's workflow when they decided. */
+  decided_role: Defaulted<WorkspaceRoleColumn | null>;
+  comment: Defaulted<string | null>;
 }
+
+export type DecidedViaColumn = 'demo_token' | 'api_key' | 'session';
 
 export interface JobsTable {
   run_id: string;

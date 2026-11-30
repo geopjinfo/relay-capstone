@@ -1,6 +1,12 @@
 import { sql, type ExpressionBuilder, type Kysely, type Selectable } from 'kysely';
 import { LeaseLostError, type Lease } from '@relay/engine';
-import type { ApprovalStatusColumn, ApprovalsTable, Database } from '../schema/tables.js';
+import type {
+  ApprovalStatusColumn,
+  ApprovalsTable,
+  Database,
+  DecidedViaColumn,
+  WorkspaceRoleColumn,
+} from '../schema/tables.js';
 import { leaseHeld } from './lease-guard.js';
 import { withWorkspace } from '../datasource/workspace-session.js';
 import { DEFAULT_SCOPE, type WorkspaceScope } from './tenancy.js';
@@ -19,6 +25,25 @@ export interface Approval {
   readonly decidedBy: string | null;
   readonly decidedAt: Date | null;
   readonly createdAt: Date;
+  /** How it was decided (REQ-214); null while pending and on rows decided before 0010. */
+  readonly decidedVia: DecidedVia | null;
+  readonly decidedByUserId: string | null;
+  readonly decidedRole: WorkspaceRoleColumn | null;
+  readonly comment: string | null;
+}
+
+export type DecidedVia = DecidedViaColumn;
+
+/**
+ * Who decides (REQ-214). `by` fills `decided_by`, the v1 column the engine reads; the rest says
+ * how. A plain string is a decider with no recorded identity, as v1 wrote.
+ */
+export interface Decider {
+  readonly by: string;
+  readonly via: DecidedVia;
+  readonly userId?: string;
+  readonly role?: WorkspaceRoleColumn;
+  readonly comment?: string;
 }
 
 /** An approval as the api lists it: with its run's workflow id (one join, no N+1). */
@@ -69,7 +94,7 @@ export interface ApprovalRepository {
   /** A plain read, so the decision can lock the job row before it touches approvals. */
   findRunId(id: string): Promise<string | null>;
   /** The conditional decision: one row means this call decided it (SAD 9d). */
-  decidePending(id: string, decision: Decision, decidedBy: string): Promise<DecideOutcome>;
+  decidePending(id: string, decision: Decision, decider: string | Decider): Promise<DecideOutcome>;
   /** Cancel of a `waiting_approval` run; returns how many rows it closed. */
   closePending(runId: string): Promise<number>;
   /** The most recent gate this run passed before `stepSeq`, or null (D-021). */
@@ -86,6 +111,10 @@ const COLUMNS = [
   'decided_by',
   'decided_at',
   'created_at',
+  'decided_via',
+  'decided_by_user_id',
+  'decided_role',
+  'comment',
 ] as const;
 
 function toApproval(row: Pick<Selectable<ApprovalsTable>, (typeof COLUMNS)[number]>): Approval {
@@ -99,6 +128,10 @@ function toApproval(row: Pick<Selectable<ApprovalsTable>, (typeof COLUMNS)[numbe
     decidedBy: row.decided_by,
     decidedAt: row.decided_at,
     createdAt: row.created_at,
+    decidedVia: row.decided_via,
+    decidedByUserId: row.decided_by_user_id,
+    decidedRole: row.decided_role,
+    comment: row.comment,
   };
 }
 
@@ -159,6 +192,10 @@ export function createApprovalRepository(
           'a.decided_by',
           'a.decided_at',
           'a.created_at',
+          'a.decided_via',
+          'a.decided_by_user_id',
+          'a.decided_role',
+          'a.comment',
           'r.workflow_id',
         ])
         .limit(APPROVAL_LIST_LIMIT);
@@ -202,10 +239,19 @@ export function createApprovalRepository(
       return row?.run_id ?? null;
     },
 
-    async decidePending(id, decision, decidedBy) {
+    async decidePending(id, decision, decider) {
+      const d = typeof decider === 'string' ? null : decider;
       const row = await db
         .updateTable('approvals')
-        .set({ status: decision, decided_by: decidedBy, decided_at: sql<Date>`now()` })
+        .set({
+          status: decision,
+          decided_by: typeof decider === 'string' ? decider : decider.by,
+          decided_at: sql<Date>`now()`,
+          decided_via: d?.via ?? null,
+          decided_by_user_id: d?.userId ?? null,
+          decided_role: d?.role ?? null,
+          comment: d?.comment ?? null,
+        })
         .where('id', '=', id)
         .where(inWorkspace)
         .where('status', '=', 'pending')

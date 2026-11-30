@@ -22,6 +22,8 @@ export interface TriggerService {
     workflowId: string,
     input: Readonly<Record<string, unknown>>,
     log: Logger,
+    /** The signed-in person starting it, recorded for no-self-approval (REQ-214). */
+    startedByUserId?: string,
   ): Promise<Result<QueuedRun>>;
   /** `POST /hooks/{id}`: the secret is the only credential (REQ-005, SAD 9a). */
   webhook(
@@ -93,6 +95,7 @@ export function createTriggerService(deps: {
     input: Readonly<Record<string, unknown>>,
     check: (wf: WorkflowRecord | null) => ServiceFailure | null,
     log: Logger,
+    startedByUserId: string | null,
   ): Promise<Result<QueuedRun>> =>
     within(runTrace(workflowId), (trace) =>
       deps.uow.transaction(async (repos) => {
@@ -112,6 +115,7 @@ export function createTriggerService(deps: {
           input,
           traceId: trace.traceId,
           traceParent: trace.traceParent,
+          triggeredByUserId: startedByUserId,
         });
         if (created.kind === 'not_published') {
           return fail('workflow_not_published', `Workflow ${workflowId} is not published`);
@@ -144,8 +148,9 @@ export function createTriggerService(deps: {
   };
 
   return {
-    manual: (workflowId, input, log) => trigger(workflowId, 'manual', input, () => null, log),
+    manual: (workflowId, input, log, startedByUserId) =>
+      trigger(workflowId, 'manual', input, () => null, log, startedByUserId ?? null),
     webhook: (workflowId, secret, body, log) =>
-      trigger(workflowId, 'webhook', body, (wf) => checkWebhook(wf, workflowId, secret), log),
+      trigger(workflowId, 'webhook', body, (wf) => checkWebhook(wf, workflowId, secret), log, null),
   };
 }

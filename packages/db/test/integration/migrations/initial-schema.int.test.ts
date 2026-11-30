@@ -43,6 +43,7 @@ describe('initial migration', () => {
       '0007_local_login',
       '0008_user_identities',
       '0009_roles',
+      '0010_approver_identity',
     ]);
   });
 

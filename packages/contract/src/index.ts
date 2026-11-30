@@ -84,7 +84,9 @@ export {
   ApprovalParams,
   APPROVAL_STATUSES,
   ApprovalStatus,
+  DecisionRequest,
   DecisionResponse,
+  MAX_DECISION_COMMENT,
 } from './approvals.js';
 export {
   COMPILE_DESCRIPTION_MAX,

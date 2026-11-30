@@ -46,6 +46,8 @@ export {
   type ListedApproval,
   type ApprovalStatus,
   type DecideOutcome,
+  type DecidedVia,
+  type Decider,
   type Decision,
   type GateApproval,
   type NewApproval,

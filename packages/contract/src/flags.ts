@@ -83,6 +83,14 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     defaults: { graded: false, production: false },
     readBy: ['api'],
   },
+  {
+    name: 'RELAY_NO_SELF_APPROVAL',
+    description:
+      'A signed-in person may not approve or reject a run they started themselves (REQ-214)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -94,6 +102,7 @@ export const FLAG_NAMES = [
   'RELAY_DEMO_TOKEN_DISABLED',
   'RELAY_LOCAL_LOGIN',
   'RELAY_OIDC_LOGIN',
+  'RELAY_NO_SELF_APPROVAL',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

@@ -8,6 +8,7 @@ import {
 import type { RouteRegistrar } from '../app.js';
 import type { TriggerController } from '../controllers/trigger-controller.js';
 import { sendResult } from './send-result.js';
+import { actorOf } from './auth-prehandler.js';
 
 const errors = {
   400: ErrorBody,
@@ -40,8 +41,18 @@ export function manualTriggerRoutes(controller: TriggerController): RouteRegistr
           response: { 202: TriggerResponse, ...errors },
         },
       },
-      async (req, reply) =>
-        sendResult(reply, await controller.manual(req.params.workflowId, req.body.input, req.log)),
+      async (req, reply) => {
+        const actor = actorOf(req);
+        return sendResult(
+          reply,
+          await controller.manual(
+            req.params.workflowId,
+            req.body.input,
+            req.log,
+            actor?.kind === 'session' ? actor.userId : undefined,
+          ),
+        );
+      },
     );
   };
 }

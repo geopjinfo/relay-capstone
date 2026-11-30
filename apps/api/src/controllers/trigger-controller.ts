@@ -7,7 +7,12 @@ import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js
 type Res = Promise<HttpResult<TriggerResponse | ErrorBody>>;
 
 export interface TriggerController {
-  manual(workflowId: string, input: Readonly<Record<string, unknown>>, log: Logger): Res;
+  manual(
+    workflowId: string,
+    input: Readonly<Record<string, unknown>>,
+    log: Logger,
+    startedByUserId?: string,
+  ): Res;
   webhook(
     workflowId: string,
     secret: string | undefined,
@@ -24,8 +29,8 @@ function toResponse(res: Result<QueuedRun>): HttpResult<TriggerResponse | ErrorB
 
 export function createTriggerController(service: TriggerService): TriggerController {
   return {
-    manual: async (workflowId, input, log) =>
-      toResponse(await service.manual(workflowId, input, log)),
+    manual: async (workflowId, input, log, startedByUserId) =>
+      toResponse(await service.manual(workflowId, input, log, startedByUserId)),
     webhook: async (workflowId, secret, body, log) =>
       toResponse(await service.webhook(workflowId, secret, body, log)),
   };

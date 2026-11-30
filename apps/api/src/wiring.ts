@@ -243,7 +243,15 @@ export function wireApi(w: Wiring): ApiDeps {
       workflowRoutes(createWorkflowController(workflows)),
       manualTriggerRoutes(triggers),
       approvalRoutes(
-        createApprovalController(createApprovalService({ uow, ...metricsDep(w.metrics) })),
+        createApprovalController(
+          createApprovalService({
+            uow,
+            ...metricsDep(w.metrics),
+            noSelfApproval: flagOn(flags.flags, 'RELAY_NO_SELF_APPROVAL'),
+          }),
+        ),
+        // Decision comments are v2 (REQ-214); graded keeps the v1 empty body.
+        { comments: flags.profile === 'production' },
       ),
       cancelRoutes(createCancelController(createCancelService({ uow, ...metricsDep(w.metrics) }))),
       runRoutes(createRunController(createRunService({ uow, pageKey: toRunPageKey }))),
