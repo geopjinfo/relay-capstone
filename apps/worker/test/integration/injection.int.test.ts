@@ -147,6 +147,7 @@ async function trigger(def: WorkflowDefinition, input: Record<string, unknown>):
       runId,
       workflowId: def.id,
       snapshot: def,
+      workflowVersion: 1,
       triggerType: 'webhook',
       input,
       traceId: 'b'.repeat(32),

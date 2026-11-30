@@ -47,9 +47,10 @@ describe('migrate and seed', () => {
   });
 
   it('REQ-067: running it again applies nothing and leaves an edited seed as it is', async () => {
-    await db.pool.query(`UPDATE workflows SET name = 'Edited', status = 'draft' WHERE id = $1`, [
-      SEEDS[0],
-    ]);
+    await db.pool.query(
+      `UPDATE workflows SET name = 'Edited', status = 'draft', published_version = NULL WHERE id = $1`,
+      [SEEDS[0]],
+    );
     const second = await run();
     expect(second.applied).toEqual([]);
     expect(second.inserted).toEqual([]);

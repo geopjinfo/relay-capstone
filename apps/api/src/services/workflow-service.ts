@@ -47,13 +47,20 @@ export interface WorkflowService {
     log: Logger,
     source: AuditSource,
   ): Promise<Result<WorkflowRecord>>;
-  /** Replaces the definition; a published workflow moves back to draft (D-024). */
+  /**
+   * Replaces the definition. A published workflow moves back to draft (D-024), or with live edit
+   * on keeps serving its published version while the draft changes (REQ-220).
+   */
   update(
     id: string,
     definition: WorkflowDefinition,
     log: Logger,
     source: AuditSource,
   ): Promise<Result<WorkflowRecord>>;
+  /**
+   * The one publish path: validates the stored draft and freezes it as the next version (REQ-220).
+   * Rollback (REQ-221) and audit (REQ-215) go through here too.
+   */
   publish(id: string, log: Logger, source: AuditSource): Promise<Result<PublishedWorkflow>>;
   /** Publish's checks on a definition that isn't stored; no transaction, no write (REQ-222). */
   validate(definition: WorkflowDefinition): ValidationView;
@@ -78,6 +85,8 @@ export function createWorkflowService(deps: {
   readonly catalog: Catalog;
   /** `toWorkflowPageKey` from the db package: checks a decoded cursor's parts, null if forged. */
   readonly pageKey: (createdAt: string, id: string) => PageKey | null;
+  /** RELAY_LIVE_EDIT (REQ-220); off keeps D-024. */
+  readonly liveEdit?: boolean;
 }): WorkflowService {
   const { uow, catalog } = deps;
   return {
@@ -145,7 +154,9 @@ export function createWorkflowService(deps: {
         if (stored === null) return notFound(id);
         const restored = restoreRedacted(definition, stored.definition);
         if (!restored.ok) return placeholder(restored.path, restored.reason);
-        const res = await repos.workflows.update(id, restored.definition);
+        const res = await repos.workflows.update(id, restored.definition, {
+          keepPublished: deps.liveEdit === true,
+        });
         if (res.kind === 'not_found') return notFound(id);
         await recordAudit(repos.audit, source, {
           ...target(res.workflow),
@@ -188,11 +199,20 @@ export function createWorkflowService(deps: {
           action: 'published',
           summary: {
             before: { status: wf.status },
-            after: { status: res.workflow.status },
+            after: { status: res.workflow.status, version: res.workflow.publishedVersion },
+            new_version: res.newVersion,
             warnings: checked.warnings.length,
           },
         });
-        log.info({ workflow_id: id, warnings: checked.warnings.length }, 'workflow published');
+        log.info(
+          {
+            workflow_id: id,
+            version: res.workflow.publishedVersion,
+            new_version: res.newVersion,
+            warnings: checked.warnings.length,
+          },
+          'workflow published',
+        );
         return ok({ workflow: res.workflow, warnings: checked.warnings });
       }),
   };

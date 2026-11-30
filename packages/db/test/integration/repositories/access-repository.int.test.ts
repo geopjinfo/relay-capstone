@@ -70,8 +70,7 @@ describe('access repository', () => {
     await inScope((a) => a.setRole(user, 'viewer'));
     expect(await inScope((a) => a.grant(user, 'wf_missing', 'editor'))).toBe('no_workflow');
     // Another workspace's workflow is as missing as one that doesn't exist.
-    const other = await insertWorkflow(db.pool);
-    await db.pool.query(`UPDATE workflows SET workspace_id = 'ws_other' WHERE id = $1`, [other]);
+    const other = await insertWorkflow(db.pool, { workspaceId: 'ws_other' });
     expect(await inScope((a) => a.grant(user, other, 'editor'))).toBe('no_workflow');
     // The database refuses a role a grant can't hold.
     await expect(
