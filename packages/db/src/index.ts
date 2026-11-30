@@ -161,12 +161,16 @@ export {
   type TriggerTarget,
   type UpdateOptions,
   type UpdateOutcome,
+  type VersionPage,
+  type VersionPageQuery,
   WORKFLOW_PAGE_MAX,
   type WorkflowPage,
   type WorkflowPageQuery,
   type WorkflowRecord,
   type WorkflowRepository,
   type WorkflowStatus,
+  type WorkflowVersionRecord,
+  type WorkflowVersionSummary,
 } from './repositories/workflow-repository.js';
 export { type PageKey } from './repositories/page-key.js';
 export {

@@ -72,6 +72,26 @@ export interface ApiDeps {
 /** Fastify's default, set explicitly so the 413 rule is visible here (SAD 11, REQ-071). */
 export const BODY_LIMIT_BYTES = 1_048_576;
 
+/** `1 MiB`, `8 KiB`, or bytes, for the 413 message. */
+export function formatBytes(n: number): string {
+  if (n % 1_048_576 === 0) return `${String(n / 1_048_576)} MiB`;
+  if (n % 1_024 === 0) return `${String(n / 1_024)} KiB`;
+  return `${String(n)} bytes`;
+}
+
+/**
+ * REQ-269, production only (`RELAY_SECURITY_HEADERS`). The api is meant to sit behind a proxy
+ * that ends TLS, so HSTS is safe to send; browsers ignore it over plain http. The CSP is for
+ * JSON answers; the console and /docs set their own after this.
+ */
+export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  'strict-transport-security': 'max-age=31536000; includeSubDomains',
+  'x-frame-options': 'DENY',
+  'cross-origin-opener-policy': 'same-origin',
+  'cross-origin-resource-policy': 'same-origin',
+  'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+};
+
 /**
  * How long a client may take to send its whole request (Node's requestTimeout); a slowloris
  * guard, not a handler limit. Handler time is bounded by the database guards (D-062, D-092).
@@ -126,10 +146,12 @@ function validationDetails(
 
 // Only Fastify's own body-parsing errors (FST_ERR_CTP_*) become 4xx codes. Any other thrown
 // error, whatever statusCode it carries, is a 500, so a message from our code never reaches a body.
-function clientFailure(err: FastifyError): ServiceFailure | null {
+function clientFailure(err: FastifyError, req: FastifyRequest): ServiceFailure | null {
   if (typeof err.code !== 'string' || !err.code.startsWith('FST_ERR_CTP_')) return null;
   if (err.code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
-    return { code: 'payload_too_large', message: 'Body is over the 1 MiB limit' };
+    // The route's own limit (REQ-269); the pack routes keep v1's 1 MiB and its message.
+    const limit = formatBytes(req.routeOptions.bodyLimit);
+    return { code: 'payload_too_large', message: `Body is over the ${limit} limit` };
   }
   if (err.code === 'FST_ERR_CTP_INVALID_MEDIA_TYPE') {
     return { code: 'unsupported_media_type', message: 'Body must be application/json' };
@@ -155,7 +177,7 @@ function handleError(err: FastifyError, req: FastifyRequest, reply: FastifyReply
     req.log.error({ err }, 'database unavailable');
     return send(reply, { code: 'database_unavailable', message: 'The database is unavailable' });
   }
-  const client = clientFailure(err);
+  const client = clientFailure(err, req);
   if (client !== null) return send(reply, client);
   // Logged once, here; the body never carries the message or stack (CODING_STANDARDS §6).
   req.log.error({ err }, 'unhandled error');
@@ -196,7 +218,15 @@ class RelayLogController extends LogController {
 
 /** Builds the api without listening, so tests drive it with inject() (CODING_STANDARDS §10). */
 export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
+  const securityHeaders = flagOn(config.flags, 'RELAY_SECURITY_HEADERS');
+  const setHeaders = (reply: FastifyReply): void => {
+    void reply.header('x-content-type-options', 'nosniff');
+    void reply.header('referrer-policy', 'no-referrer');
+    if (securityHeaders) void reply.headers(SECURITY_HEADERS);
+  };
   const app = fastify({
+    // Only these proxies' X-Forwarded-For and -Proto are believed (REQ-269); none by default.
+    trustProxy: config.http.trustedProxies.length > 0 ? [...config.http.trustedProxies] : false,
     loggerInstance: deps.logger,
     genReqId: requestIdFor,
     logController: new RelayLogController({ requestIdLogLabel: 'request_id' }),
@@ -211,8 +241,7 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
     frameworkErrors: (err, req, reply) => {
       // Hooks don't run for these, so the id and REQ-083 headers are set here too.
       void reply.header(REQUEST_ID_HEADER, req.id);
-      void reply.header('x-content-type-options', 'nosniff');
-      void reply.header('referrer-policy', 'no-referrer');
+      setHeaders(reply);
       if (err.code === 'FST_ERR_BAD_URL') {
         void send(reply, { code: 'invalid_request', message: 'Malformed URL' });
         return;
@@ -232,9 +261,8 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
   const spans = new WeakMap<FastifyRequest, Span>();
   app.addHook('onRequest', (req, reply, done) => {
     void reply.header(REQUEST_ID_HEADER, req.id);
-    // REQ-083: on every response, set here so errors and 404s carry them too.
-    void reply.header('x-content-type-options', 'nosniff');
-    void reply.header('referrer-policy', 'no-referrer');
+    // REQ-083 and REQ-269: on every response, set here so errors and 404s carry them too.
+    setHeaders(reply);
     const { span, context: ctx } = startRequestSpan(
       req.headers,
       req.method,
@@ -314,16 +342,6 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
     }),
   );
 
-  registerDocs(app, deps.version ?? '0.0.0');
-  if (deps.consoleDir !== undefined) registerConsole(app, deps.consoleDir, deps.logger);
-
-  // In a plugin, like the platform group, so both register after the docs plugin has loaded
-  // and its onRoute hook sees every route.
-  void app.register((open: RelayFastify, _opts, done) => {
-    for (const register of deps.publicRoutes) register(open);
-    done();
-  });
-
   const keysOn = flagOn(config.flags, 'RELAY_API_KEYS');
   if (keysOn && deps.apiKeys === undefined) {
     throw new Error('RELAY_API_KEYS is on but the api was built without an API key store');
@@ -343,6 +361,19 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
     access: sessionsOn ? (deps.access ?? null) : null,
     events: deps.securityEvents ?? null,
   });
+  // In production /docs takes the same credentials as a platform route (REQ-269).
+  registerDocs(app, deps.version ?? '0.0.0', {
+    guard: flagOn(config.flags, 'RELAY_DOCS_AUTH') ? requireToken : null,
+  });
+  if (deps.consoleDir !== undefined) registerConsole(app, deps.consoleDir, deps.logger);
+
+  // In a plugin, like the platform group, so both register after the docs plugin has loaded
+  // and its onRoute hook sees every route.
+  void app.register((open: RelayFastify, _opts, done) => {
+    for (const register of deps.publicRoutes) register(open);
+    done();
+  });
+
   void app.register((platform: RelayFastify, _opts, done) => {
     // onRequest runs before the body is read, so an unauthenticated caller costs no parsing.
     platform.addHook('onRequest', requireToken);
