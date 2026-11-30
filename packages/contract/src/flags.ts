@@ -141,6 +141,14 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     defaults: { graded: false, production: true },
     readBy: ['api'],
   },
+  {
+    name: 'RELAY_RATE_LIMITS',
+    description:
+      'Fixed-window request limits in Postgres: /hooks per client address and per workflow, platform routes per API key; over the limit is 429 rate_limited (REQ-260)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: true },
+    readBy: ['api'],
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -159,6 +167,7 @@ export const FLAG_NAMES = [
   'RELAY_NO_SELF_APPROVAL',
   'RELAY_SECURITY_HEADERS',
   'RELAY_DOCS_AUTH',
+  'RELAY_RATE_LIMITS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

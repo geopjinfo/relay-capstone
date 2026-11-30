@@ -86,7 +86,7 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   approval_already_decided: 'Approve or reject of an approval that is not pending',
   feature_disabled: 'An add-on route whose flag is off (NL_COMPILER_ENABLED)',
   rate_limited:
-    'Too many attempts; retry after Retry-After seconds (local login lockout and rate limit, production profile)',
+    'Too many attempts or requests; retry after Retry-After seconds (local login lockout, and limits on /hooks and API keys; production profile)',
   compile_failed:
     'Compile: the model still broke a rule after the last repair; details lists the issues',
   compile_upstream_failed: 'Compile: the model call failed or timed out',

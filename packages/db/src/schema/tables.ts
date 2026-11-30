@@ -325,6 +325,15 @@ export interface WorkerPresenceTable {
   seen_at: Defaulted<Timestamp>;
 }
 
+/** One rate-limit bucket's fixed window (REQ-260); the id is hashed with its scope. */
+export interface RateLimitBucketsTable {
+  bucket_sha256: Buffer;
+  scope: 'hook_ip' | 'hook_workflow' | 'api_key';
+  window_started_at: Defaulted<Date>;
+  hits: Defaulted<number>;
+  updated_at: Defaulted<Date>;
+}
+
 export interface Database {
   workflows: WorkflowsTable;
   runs: RunsTable;
@@ -350,4 +359,5 @@ export interface Database {
   workflow_versions: WorkflowVersionsTable;
   login_throttle: LoginThrottleTable;
   worker_presence: WorkerPresenceTable;
+  rate_limit_buckets: RateLimitBucketsTable;
 }
