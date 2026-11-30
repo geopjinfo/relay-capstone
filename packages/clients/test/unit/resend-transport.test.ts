@@ -89,4 +89,44 @@ describe('Resend transport (REQ-626)', () => {
     const client: SideEffectClient = { send: () => Promise.reject(busy) };
     await expect(new ResendTransport({ client }).send(message, options)).rejects.toBe(busy);
   });
+
+  it('REQ-626: a 409 for the same key still in flight is transient; any other 409 stays permanent', async () => {
+    const conflict = (name: string): SideEffectClient => ({
+      send: () =>
+        Promise.reject(
+          new UpstreamError('upstream_http', 'permanent', 'upstream answered 409', {
+            status: 409,
+            body: { name, message: 'm' },
+          }),
+        ),
+    });
+    const inFlight = await new ResendTransport({
+      client: conflict('concurrent_idempotent_requests'),
+    })
+      .send(message, options)
+      .catch((e: unknown) => e);
+    expect(inFlight).toMatchObject({ code: 'upstream_http', class: 'transient', status: 409 });
+    const changed = await new ResendTransport({ client: conflict('invalid_idempotent_request') })
+      .send(message, options)
+      .catch((e: unknown) => e);
+    expect(changed).toMatchObject({ class: 'permanent', status: 409 });
+  });
+
+  it('REQ-626: a refused key leaves an error whose body never holds the key', async () => {
+    const client: SideEffectClient = {
+      send: () =>
+        Promise.reject(
+          new UpstreamError('upstream_http', 'permanent', 'upstream answered 401', {
+            status: 401,
+            body: { name: 'missing_api_key', message: 'API key is invalid' },
+          }),
+        ),
+    };
+    const err = await new ResendTransport({ client })
+      .send(message, options)
+      .catch((e: unknown) => e);
+    expect(err).toMatchObject({ class: 'permanent', status: 401 });
+    expect(JSON.stringify(err)).not.toContain('re_test_key');
+    expect(err instanceof Error ? err.message : '').not.toContain('re_test_key');
+  });
 });

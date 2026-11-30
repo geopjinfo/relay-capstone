@@ -599,26 +599,21 @@ export function validateDefinition(
         }
       }
       // REQ-626: a credential is only ever a secret reference, so a key never sits in a
-      // definition, and with the store off there is nothing it could be.
+      // definition, and with the store off there is nothing it could be. A non-object is
+      // checkParams' to report, and a malformed `$secret` object checkSecretRefs'.
       const credential = node.params?.['credential'];
       if (
         spec.type === 'send_email' &&
-        credential !== undefined &&
-        (options.secrets !== true || !isSecretRef(credential))
+        isJsonObject(credential) &&
+        (options.secrets !== true || !(SECRET_REF_KEY in credential))
       ) {
-        if (
-          options.secrets !== true ||
-          !isJsonObject(credential) ||
-          !(SECRET_REF_KEY in credential)
-        ) {
-          issues.error(
-            'invalid_secret_ref',
-            `${base}.params.credential`,
-            options.secrets === true
-              ? `credential is a secret reference, {"${SECRET_REF_KEY}": "NAME"}`
-              : 'credential is a secret reference, which needs RELAY_SECRETS',
-          );
-        }
+        issues.error(
+          'invalid_secret_ref',
+          `${base}.params.credential`,
+          options.secrets === true
+            ? `credential is a secret reference, {"${SECRET_REF_KEY}": "NAME"}`
+            : 'credential is a secret reference, which needs RELAY_SECRETS',
+        );
       }
       checkTemplates(node, spec, base, byId, issues);
       checkEdgeShape(node, spec, base, issues);

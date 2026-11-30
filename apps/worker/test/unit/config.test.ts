@@ -199,6 +199,12 @@ describe('worker config', () => {
       from: 'Support <support@shop.test>',
       allowedDomains: ['example.com', 'shop.test'],
     });
+    expect(errorFor({ ...BASE, RELAY_RESEND_URL: 'http://resend.example' }).variables).toEqual([
+      'RELAY_RESEND_URL',
+    ]);
+    expect(
+      loadWorkerConfig({ ...BASE, RELAY_RESEND_URL: 'http://127.0.0.1:9300' }).email.resendUrl,
+    ).toBe('http://127.0.0.1:9300');
     expect(errorFor({ ...BASE, RELAY_EMAIL_TRANSPORT: 'resend' }).variables).toEqual([
       'RELAY_EMAIL_FROM',
     ]);

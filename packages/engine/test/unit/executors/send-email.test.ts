@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { loadCatalogs } from '../../../src/catalog/load-catalog.js';
 import { parseDefinition } from '../../../src/definition/definition.js';
-import { sendEmailExecutor, type SendEmailDeps } from '../../../src/executors/send-email.js';
+import {
+  SEND_EMAIL_TEXT_MAX,
+  sendEmailExecutor,
+  type SendEmailDeps,
+} from '../../../src/executors/send-email.js';
 import type {
   EmailMessage,
   EmailReceipt,
@@ -200,5 +204,46 @@ describe('send_email (REQ-626)', () => {
     expect(codes(params, { extension: null, secrets: true })).toEqual([
       ['invalid_node_type', 'nodes.0.type'],
     ]);
+  });
+
+  it('REQ-626: a bad reply_to or an oversized text fails permanently and sends nothing', async () => {
+    const transport = new FakeTransport();
+    const send = executor(transport);
+    await expect(
+      send.execute(planned({ ...params, reply_to: 'a@b.test, c@d.test' }, body), ctx),
+    ).resolves.toMatchObject({
+      kind: 'failed',
+      class: 'permanent',
+      error: { code: 'invalid_email' },
+    });
+    await expect(
+      send.execute(
+        planned(
+          { ...params, text: '{{trigger.body.long}}' },
+          { ...body, long: 'x'.repeat(SEND_EMAIL_TEXT_MAX + 1) },
+        ),
+        ctx,
+      ),
+    ).resolves.toMatchObject({
+      kind: 'failed',
+      class: 'permanent',
+      error: { code: 'invalid_email' },
+    });
+    expect(transport.sent).toEqual([]);
+  });
+
+  it('REQ-626: publish refuses a literal, templated or malformed credential, each once', () => {
+    const codes = (credential: unknown) => {
+      const res = validateDefinition(definition({ ...params, credential }), pack, {
+        extension,
+        secrets: true,
+      });
+      return res.ok ? [] : res.errors.map((e) => [e.code, e.path]);
+    };
+    const refused = [['invalid_secret_ref', 'nodes.0.params.credential']];
+    expect(codes({ $secret: 'X', extra: 1 })).toEqual(refused);
+    expect(codes({ $secret: '{{trigger.body.name}}' })).toEqual(refused);
+    expect(codes('re_literal_key')).toEqual([['invalid_param_type', 'nodes.0.params.credential']]);
+    expect(codes({ $secret: 'RESEND_KEY' })).toEqual([]);
   });
 });
