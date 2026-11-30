@@ -1,4 +1,11 @@
-import { sql, type ExpressionBuilder, type Kysely, type Selectable } from 'kysely';
+import {
+  sql,
+  type Expression,
+  type ExpressionBuilder,
+  type Kysely,
+  type Selectable,
+  type SqlBool,
+} from 'kysely';
 import { z } from 'zod';
 import {
   DomainError,
@@ -330,7 +337,7 @@ const ID_PREFIX = /^[A-Za-z0-9_-]{1,64}$/;
 // The contract's BoundTime: microseconds at most and no year 0, so the cast can't fail.
 const BOUND_TIME = /^(?!0000)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/;
 
-function checkRunFilter(f: RunListFilter): void {
+export function checkRunFilter(f: RunListFilter): void {
   if (f.statuses?.length === 0)
     throw new DomainError('invalid_argument', 'statuses must not be empty');
   if (f.idPrefix !== undefined && !ID_PREFIX.test(f.idPrefix))
@@ -338,6 +345,31 @@ function checkRunFilter(f: RunListFilter): void {
   for (const t of [f.createdFrom, f.createdTo])
     if (t !== undefined && (!BOUND_TIME.test(t) || Number.isNaN(Date.parse(t))))
       throw new DomainError('invalid_argument', 'created bound is not an RFC 3339 UTC time');
+}
+
+/**
+ * The run list filters (REQ-225) as one condition, shared by the list and by bulk actions
+ * (REQ-232) so both match exactly the same runs. Call `checkRunFilter` first. Each filter is
+ * written so its index from 0010_run_list_filters.sql can serve it.
+ */
+export function runFilterWhere(
+  eb: ExpressionBuilder<Database, 'runs'>,
+  f: RunListFilter & { readonly workflowId?: string },
+): Expression<SqlBool> {
+  const parts: Expression<SqlBool>[] = [];
+  if (f.workflowId !== undefined) parts.push(eb('workflow_id', '=', f.workflowId));
+  if (f.statuses !== undefined) parts.push(eb('status', 'in', f.statuses));
+  if (f.triggerType !== undefined) parts.push(eb('trigger_type', '=', f.triggerType));
+  if (f.errorCode !== undefined)
+    parts.push(eb('error', 'is not', null), eb(sql<string>`error->>'code'`, '=', f.errorCode));
+  if (f.createdFrom !== undefined)
+    parts.push(eb('created_at', '>=', sql<Date>`${f.createdFrom}::timestamptz`));
+  if (f.createdTo !== undefined)
+    parts.push(eb('created_at', '<', sql<Date>`${f.createdTo}::timestamptz`));
+  // `_` is a LIKE wildcard and the only one ID_PREFIX lets through.
+  if (f.idPrefix !== undefined)
+    parts.push(eb(sql<string>`id COLLATE "C"`, 'like', `${f.idPrefix.replaceAll('_', '\\_')}%`));
+  return eb.and(parts);
 }
 
 /** The snapshot's name; a snapshot without one is a bug in a writer, so the row throws. */
@@ -544,7 +576,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
     },
 
     async listPage(query) {
-      const { limit, after, workflowId } = query;
+      const { limit, after } = query;
       if (!Number.isInteger(limit) || limit < 1 || limit > RUN_PAGE_MAX)
         throw new DomainError('invalid_argument', `limit must be 1 to ${String(RUN_PAGE_MAX)}`);
       checkRunFilter(query);
@@ -571,20 +603,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
         .orderBy('id', 'desc')
         // One extra row says whether another page exists, so the last page's next is null.
         .limit(limit + 1);
-      if (workflowId !== undefined) q = q.where('workflow_id', '=', workflowId);
-      // Each filter is written so its index from 0010_run_list_filters.sql can serve it.
-      const { statuses, triggerType, errorCode, createdFrom, createdTo, idPrefix } = query;
-      if (statuses !== undefined) q = q.where('status', 'in', statuses);
-      if (triggerType !== undefined) q = q.where('trigger_type', '=', triggerType);
-      if (errorCode !== undefined)
-        q = q.where('error', 'is not', null).where(sql<string>`error->>'code'`, '=', errorCode);
-      if (createdFrom !== undefined)
-        q = q.where('created_at', '>=', sql<Date>`${createdFrom}::timestamptz`);
-      if (createdTo !== undefined)
-        q = q.where('created_at', '<', sql<Date>`${createdTo}::timestamptz`);
-      // `_` is a LIKE wildcard and the only one ID_PREFIX lets through.
-      if (idPrefix !== undefined)
-        q = q.where(sql<string>`id COLLATE "C"`, 'like', `${idPrefix.replaceAll('_', '\\_')}%`);
+      q = q.where((eb) => runFilterWhere(eb, query));
       if (after !== undefined)
         q = q.where(
           sql<boolean>`(created_at, id) < (${after.createdAt}::timestamptz, ${after.id})`,
