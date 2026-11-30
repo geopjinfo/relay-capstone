@@ -863,6 +863,13 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Under the production profile, the refund example reaches the mock world through the allowlist and runs to the end, while `http://169.254.169.254/` and the mock world by `127.0.0.1:9210` fail `destination_blocked`, with or without the forwarder.
 - Under `RELAY_PROFILE=graded` nothing changes: the worker uses undici's default dispatcher, as in v1.
 
+### REQ-222 Validate-only and catalog endpoints (v2 Must, G2)
+- Under `RELAY_PROFILE=production`, `POST /workflows/validate` takes a workflow definition in the body, checked by the same schema as create, and runs publish's validator on it over the catalog publish uses. It answers 200 `{valid, errors, warnings}`: for every seed and fixture, `errors` equal the details publish's 422 gives for the same definition and `warnings` equal publish's 200 warnings, in the same order (D-316).
+- Validate stores nothing and reads no workflow, so a definition whose id is already taken still validates; a body that isn't a definition is the 400 `invalid_request` create gives.
+- Under `RELAY_PROFILE=production`, `GET /catalog` answers 200 `{pack, extension}`: `pack` is `pack/data/node_catalog.json` exactly as the api read it, and `extension` the extension catalog file when `RELAY_EXT_CATALOG` loaded it, otherwise null.
+- Both are platform routes: they need a credential, and both take the `workflows:read` action (REQ-213): a key with `workflows:read` or a signed-in viewer or above.
+- Under `RELAY_PROFILE=graded` neither route is registered (404), so the graded route set and the committed `openapi.json` don't change.
+
 ### REQ-229 Opt-in Idempotency-Key on the manual trigger (v2 Should, G2, GR)
 - Under `RELAY_PROFILE=production`, the v2 flag `RELAY_TRIGGER_IDEMPOTENCY` (on by default there, refused under `graded`) makes `POST /workflows/{id}/trigger` honour an optional `Idempotency-Key` header of 1 to 255 visible ASCII characters (no spaces, so a repeated header is refused). A malformed key is 400 `invalid_request` (D-317).
 - A key is scoped to its workspace and workflow. The same key with the same body (compared as a SHA-256 of canonical JSON, so key order doesn't matter) within 24 hours answers 202 with the first request's `run_id` and body and the header `Idempotent-Replayed: true`, and starts no run. The same key with a different body is 422 `idempotency_key_reused`.
