@@ -811,6 +811,17 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Both tables carry `workspace_id` with the same row-level security as the other tenant tables (REQ-219); the api may only read them. The operator sets roles and grants with `user-access`, and `user-create --role` sets the first role (viewer by default), until member management lands (REQ-435).
 - Under `graded` there are no sessions, so nothing changes.
 
+### REQ-214 Approver identity (v2 Must, G1, GR)
+
+- A decision records who made it and how. Migration `0013_approver_identity.sql` adds to `approvals`: `decided_via` (`demo_token`, `api_key` or `session`), `decided_by_user_id` (the Relay user, kept null if the user is deleted), `decided_role` (the role the person held on that workflow) and `comment`. A CHECK lets only an approved or rejected row carry any of them, and a role or user id only with `session`, so the worker's pending insert can't set them.
+- `decided_by` keeps its v1 meaning and its D-020 CHECK: `demo-approver` for the demo token, the key's id for an API key, the user's id for a signed-in person. The engine still reads only `decided_by`, so the gate step's output `{decision, decided_by}` now carries the key or user id under production, and the reject message names it ("Rejected at finance_gate by usr_…").
+- A person's recorded role is the higher of their workspace role and their grant on the run's workflow (REQ-213), so an approver by grant is recorded as `approver`.
+- The approval response adds `decided_via`, and for a person `decided_by_user_id` and `decided_role`, only for an API key or a session. A demo-token decision answers the v1 shape byte for byte; under production, a comment sent with it adds `comment` and nothing else.
+- Under `RELAY_PROFILE=production`, approve and reject take an optional JSON body `{"comment": "…"}`, trimmed, 1 to 1000 characters (counted as UTF-16 units, so the database's 1000 code points always hold it), no other keys (400 `validation_error` otherwise). The comment is stored and returned. Under `graded` the routes keep v1's no-body rule.
+- A run started by hand by a signed-in person records them in `runs.triggered_by_user_id`; a key, the demo token or a webhook records none.
+- The v2 flag `RELAY_NO_SELF_APPROVAL` (off by default, refused under `graded`) refuses a decision by the person who started the run: 403 `forbidden`, "You started this run, so someone else must decide its approval". It is checked after the pending check, so a decided approval is still 409.
+- The decision keeps the lock order jobs, approvals, runs (D-067) and stays one conditional UPDATE (SAD 9d).
+
 ### REQ-218 Separate database roles (v2 Should, G1, GR)
 - Migration `0005_db_roles.sql` creates three NOLOGIN group roles, if they don't exist yet: `relay_api`, `relay_worker` and `relay_purge` (D-285). A deployment logs each process in as its own member role; migrations keep running as the owner.
 - `relay_api` reads the tables it serves and inserts and updates workflows, runs, jobs and API keys, updates steps and approvals, and deletes nothing.
