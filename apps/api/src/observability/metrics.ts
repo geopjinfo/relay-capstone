@@ -15,6 +15,8 @@ export interface ApiMetrics {
   runCancelled(via: 'cancel' | 'reject' | 'limit'): void;
   /** One auth failure (REQ-216); the label set is the closed event list. */
   securityEvent(event: SecurityEvent): void;
+  /** One schedule occurrence handled (REQ-233), by outcome: fired, skipped_overlap, missed, ... */
+  scheduleFire(outcome: string): void;
   /** One request refused by a rate limit (REQ-260), by bucket scope. */
   rateLimited(scope: RateScope): void;
   /**
@@ -86,6 +88,8 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
   // Registered at the first event, which only production records, so a graded scrape doesn't
   // even carry its HELP and TYPE lines.
   let security: Counter | undefined;
+  // Same rule: only a production api with RELAY_SCHEDULES fires, so graded never registers it.
+  let fires: Counter | undefined;
   let limited: Counter | undefined;
   // Registered at the first pass: a process with no feed consumer carries neither.
   let relayed: { events: Counter; lag: Gauge } | undefined;
@@ -108,6 +112,15 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
         registers,
       });
       security.inc({ event });
+    },
+    scheduleFire(outcome) {
+      fires ??= new Counter({
+        name: 'relay_schedule_fires_total',
+        help: 'Schedule occurrences handled, by outcome (REQ-233)',
+        labelNames: ['outcome'],
+        registers,
+      });
+      fires.inc({ outcome });
     },
     rateLimited(scope) {
       // Lazy too, so a graded scrape shows exactly v1's series.

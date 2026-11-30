@@ -129,9 +129,9 @@ export function ApprovalsPage(): JSX.Element {
   const message = outcome === null ? null : outcomeText(outcome);
   return (
     <section aria-labelledby="approvals-title">
-      <h2 id="approvals-title" ref={headingRef} tabIndex={-1}>
+      <h1 id="approvals-title" ref={headingRef} tabIndex={-1}>
         Pending approvals
-      </h2>
+      </h1>
       <p role="status">{message}</p>
       {outcome?.kind === 'failed' && <ErrorBanner error={outcome.error} />}
       {approvals.isPending && <Loading />}

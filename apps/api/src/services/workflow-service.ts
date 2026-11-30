@@ -8,6 +8,7 @@ import type {
   WorkflowVersionSummary,
 } from '@relay/db';
 import {
+  nextFireAfter,
   validateDefinition,
   type Catalog,
   type PublishWarning,
@@ -20,6 +21,7 @@ import { restoreRedacted } from '../lib/redact.js';
 import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
+import { scheduleSpec } from './schedule-spec.js';
 import { decodePageCursor, encodePageCursor } from '../lib/page-cursor.js';
 
 /** What controllers see of a stored workflow; they never import the db package. */
@@ -141,6 +143,8 @@ export function createWorkflowService(deps: {
   readonly webhookDedupe?: boolean;
   /** RELAY_LIVE_EDIT (REQ-220); off keeps D-024. */
   readonly liveEdit?: boolean;
+  /** RELAY_SCHEDULES: publish checks schedule settings and keeps the schedule row in step (REQ-233). */
+  readonly schedules?: boolean;
   /** RELAY_ENFORCE_LIMITS: publish stops warning about the limits it enforces (REQ-234). */
   readonly enforceLimits?: boolean;
 }): WorkflowService {
@@ -148,8 +152,31 @@ export function createWorkflowService(deps: {
   const options: ValidateOptions = {
     secrets: deps.secrets === true,
     webhookDedupe: deps.webhookDedupe === true,
+    schedules: deps.schedules === true,
     // The worker caps AI tokens and the api's limits sweeper ends runs past their timeout.
     enforcedLimits: deps.enforceLimits === true ? ['max_ai_tokens', 'timeout_seconds'] : [],
+  };
+
+  /**
+   * Publish keeps the schedule row in step with what now serves (REQ-233, D-325): a schedule
+   * trigger upserts it, with the next occurrence after the database's now; any other trigger
+   * removes it. A pause survives a republish.
+   */
+  const syncSchedule = async (
+    repos: Repositories,
+    id: string,
+    definition: WorkflowDefinition,
+    /** The workflow was a draft until this publish: draft-time occurrences never fire. */
+    restart: boolean,
+  ): Promise<void> => {
+    const t = definition.trigger;
+    if (t.type !== 'schedule' || t.cron === undefined) {
+      await repos.schedules.remove(id);
+      return;
+    }
+    const spec = scheduleSpec({ ...t, cron: t.cron });
+    const now = await repos.schedules.now();
+    await repos.schedules.upsert(id, spec, nextFireAfter(spec.cron, spec.timezone, now), restart);
   };
 
   /**
@@ -177,6 +204,9 @@ export function createWorkflowService(deps: {
     if (res.kind === 'not_found') return notFound(id);
     if (res.kind === 'changed') {
       return fail('workflow_changed', `Workflow ${id} changed while publishing; publish again`);
+    }
+    if (options.schedules) {
+      await syncSchedule(repos, id, wf.definition, wf.status !== 'published');
     }
     // Last, after the workflow's row lock; the summary names versions, never the definition.
     await recordAudit(repos.audit, source, {

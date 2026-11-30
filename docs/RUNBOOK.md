@@ -302,6 +302,20 @@ Some v2 features change what a run needs from the worker that runs it: today, se
 - **The api exits with `feature check needs migration 0019_engine_features`.** Migrations haven't run on this database yet: run them (the worker's migrate step), then start the api.
 - **Rolling back.** Turn the api flag off first, then the workers. Runs already queued with the feature still need a worker that declares it, so keep one until they finish.
 
+## Schedules
+
+With `RELAY_SCHEDULES` on (production profile, on by default) every api replica fires published schedule triggers (REQ-233, D-325). Scaling the api scales the scheduler; nothing else to run.
+
+- **Is it firing?** `GET /workflows/{id}/schedule` shows `next_fire_at`, `last_fired_at` and `paused`. `relay_schedule_fires_total{outcome}` counts `fired`, `duplicate`, `skipped_overlap`, `missed`, `failed` and `retry`. Overdue rows: `SELECT workflow_id, next_fire_at FROM schedules WHERE paused_at IS NULL AND next_fire_at < now() - interval '1 minute';` should be empty.
+- **`outcome="failed"` rising.** The trigger refused for good and the occurrence was dropped. The api logs `schedule fire refused` with the workflow and the code (often `secret_missing`). Fix the cause; the next occurrence fires normally. Alert on any `failed`.
+- **`outcome="retry"`.** A publish raced the fire (`workflow_changed`); that schedule waits 15 s and fires late, once. It clears by itself.
+- **`outcome="error"`.** The fire threw (the api logs `schedule fire failed` with the workflow and the error). That schedule is held back 60 s and tried again; the others keep firing. A definition that can't be read or a cron the library now refuses keeps erroring: republish or pause that workflow.
+- **After an upgrade, or turning `RELAY_SCHEDULES` on.** On start each api logs `schedules reconciled` with how many rows it added (published schedule workflows that had none) and removed (workflows that no longer serve a schedule). Nothing to do by hand.
+- **`skipped_overlap` every time.** The previous scheduled run is still live, often parked on an approval. Decide or cancel it, or publish with `"overlap": "allow"`.
+- **Pause for maintenance.** `POST /workflows/{id}/schedule/pause`; `.../resume` starts again from now, without catching up what was missed while paused. To stop all: set `RELAY_SCHEDULES=false` and restart the api; on restart with it on, each schedule fires one catch-up run (unless `catch_up: none`).
+- **After an outage.** Expect one run per schedule for its first missed occurrence, then the normal cadence. A run never repeats an occurrence: `SELECT workflow_id, scheduled_for, count(*) FROM runs WHERE scheduled_for IS NOT NULL GROUP BY 1, 2 HAVING count(*) > 1;` is empty by a unique index.
+- **DST.** A daily time in the skipped hour fires at the first instant after it; one in the repeated hour fires once. Step crons (`*/30`) follow real time through both.
+
 ## Signed webhooks
 
 A webhook trigger with `signing_secret` needs a Standard Webhooks signature as well as `X-Relay-Secret` (REQ-224, D-312).
