@@ -967,7 +967,8 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - Under `RELAY_PROFILE=production`, the v2 flag `RELAY_WORKFLOW_USAGE` (on by default there, refused under `graded`) lets a definition carry an optional `usage` block: `when_to_use` (1 to 2,000 characters, required in the block), `input_schema` (a JSON Schema for `trigger.body`), `examples` (up to 10 `{name, input}`) and `returns` (1 to 2,000 characters).
 - The block's shape is strict: an unknown key, an empty `when_to_use`, a non-object `input_schema` or `input`, or more than 10 examples is the 400 `invalid_request` create and update give.
 - Publish refuses the block with 422 `invalid_usage` at `usage` while the flag is off, so a graded definition can't carry it and a v1 definition is unchanged.
-- `input_schema` must compile as draft 2020-12 with the AI node's strict rules (an unknown keyword is refused) and have `type: "object"` at its root; otherwise 422 `invalid_input_schema` at `usage.input_schema`.
-- Each example that doesn't match `input_schema` is its own 422 `invalid_usage` at `usage.examples.N.input`, naming the field. Examples without an `input_schema` are refused at `usage.examples`.
+- `input_schema` must compile as draft 2020-12 with the AI node's strict rules (an unknown keyword is refused) and have `type: "object"` at its root, and contain no `pattern` or `patternProperties` anywhere; otherwise 422 `invalid_input_schema` at `usage.input_schema`.
+- Each example that doesn't match `input_schema` is its own 422 `invalid_usage` at `usage.examples.N.input`, naming the field (a missing, extra or misspelled key by its own name). Examples without an `input_schema` are refused at `usage.examples`.
 - `POST /workflows/validate` reports the same errors, and `GET /workflows/{id}` returns the block as stored.
+- A run's definition snapshot leaves the block out, since the worker never reads it.
 
