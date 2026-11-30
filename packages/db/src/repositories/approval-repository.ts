@@ -26,7 +26,7 @@ export interface Approval {
   readonly decidedBy: string | null;
   readonly decidedAt: Date | null;
   readonly createdAt: Date;
-  /** How it was decided (REQ-214); null while pending and on rows decided before 0012. */
+  /** How it was decided (REQ-214); null while pending and on rows decided before 0013. */
   readonly decidedVia: DecidedVia | null;
   readonly decidedByUserId: string | null;
   readonly decidedRole: WorkspaceRoleColumn | null;

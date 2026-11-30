@@ -315,7 +315,7 @@ docker compose exec -T postgres psql -U relay -c \
   "SELECT id, status, decided_via, decided_by, decided_role, decided_at, comment FROM approvals WHERE decided_by_user_id = 'usr_…' ORDER BY decided_at DESC"
 ```
 
-Set `RELAY_NO_SELF_APPROVAL=true` on the api to stop the person who started a run from deciding its approvals; they get 403 and someone else must decide. Only runs started from a signed-in session record a starter, so a run started with a key, the demo token or a webhook can be decided by anyone allowed. Rows decided before migration 0012 have no `decided_via`.
+Set `RELAY_NO_SELF_APPROVAL=true` on the api to stop the person who started a run from deciding its approvals; they get 403 and someone else must decide. Only runs started from a signed-in session record a starter, so a run started with a key, the demo token or a webhook can be decided by anyone allowed. Rows decided before migration 0013 have no `decided_via`.
 
 ## Backup and restore
 

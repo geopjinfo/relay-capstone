@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto';
 import type {
   JobRepository,
   RunRepository,
+  TriggerKeyRepository,
   TriggerType,
   UnitOfWork,
   WorkflowRecord,
   WorkflowRepository,
 } from '@relay/db';
+import { requestDigest } from '../lib/canonical-json.js';
 import { secretEquals } from '../lib/secret-compare.js';
 import type { Logger } from '../observability/logger.js';
 import { startRunTrace, type RunTrace } from '../observability/tracing.js';
@@ -14,7 +16,12 @@ import { fail, ok, type Result, type ServiceFailure } from './result.js';
 
 export interface QueuedRun {
   readonly runId: string;
+  /** An Idempotency-Key replay: the run an earlier request with this key and body started. */
+  readonly replayed?: boolean;
 }
+
+/** How long a trigger Idempotency-Key replays its run; after that the key starts a new one. */
+export const TRIGGER_KEY_WINDOW_SECONDS = 24 * 60 * 60;
 
 export interface TriggerService {
   /** `POST /workflows/{id}/trigger`, behind the Bearer check (REQ-006). */
@@ -22,6 +29,8 @@ export interface TriggerService {
     workflowId: string,
     input: Readonly<Record<string, unknown>>,
     log: Logger,
+    /** Opt-in Idempotency-Key (REQ-229); the controller passes it only with the flag on. */
+    idempotencyKey?: string,
     /** The signed-in person starting it, recorded for no-self-approval (REQ-214). */
     startedByUserId?: string,
   ): Promise<Result<QueuedRun>>;
@@ -68,6 +77,8 @@ export interface TriggerRepositories {
   readonly workflows: Pick<WorkflowRepository, 'get'>;
   readonly runs: Pick<RunRepository, 'createQueued'>;
   readonly jobs: Pick<JobRepository, 'enqueue'>;
+  /** Needed only for a manual trigger that carries an Idempotency-Key (REQ-229). */
+  readonly triggerKeys?: Pick<TriggerKeyRepository, 'claim'>;
 }
 
 /** Ends the span once the attempt settles, committed or not. */
@@ -96,6 +107,7 @@ export function createTriggerService(deps: {
     check: (wf: WorkflowRecord | null) => ServiceFailure | null,
     log: Logger,
     startedByUserId: string | null,
+    idempotencyKey?: string,
   ): Promise<Result<QueuedRun>> =>
     within(runTrace(workflowId), (trace) =>
       deps.uow.transaction(async (repos) => {
@@ -103,10 +115,34 @@ export function createTriggerService(deps: {
         const refused = check(wf);
         if (refused !== null) return { ok: false, error: refused };
         if (wf === null) return fail('not_found', `Workflow ${workflowId} not found`);
+        const id = runId();
+        // The key is claimed before the run exists, so a concurrent request with the same key
+        // waits here until this one commits or rolls back. A failure below rolls the claim back
+        // with the transaction, so the key stays free (D-317).
+        if (idempotencyKey !== undefined) {
+          if (repos.triggerKeys === undefined) throw new Error('trigger keys are not wired');
+          const digest = requestDigest(input);
+          const claim = await repos.triggerKeys.claim({
+            workflowId,
+            key: idempotencyKey,
+            requestSha256: digest,
+            runId: id,
+            windowSeconds: TRIGGER_KEY_WINDOW_SECONDS,
+          });
+          if (claim.kind === 'existing') {
+            if (!claim.requestSha256.equals(digest)) {
+              return fail(
+                'idempotency_key_reused',
+                'Idempotency-Key was already used with a different request body',
+              );
+            }
+            log.info({ workflow_id: workflowId, run_id: claim.runId }, 'trigger replayed');
+            return ok({ runId: claim.runId, replayed: true });
+          }
+        }
         if (wf.status !== 'published') {
           return fail('workflow_not_published', `Workflow ${workflowId} is not published`);
         }
-        const id = runId();
         const created = await repos.runs.createQueued({
           runId: id,
           workflowId,
@@ -148,8 +184,16 @@ export function createTriggerService(deps: {
   };
 
   return {
-    manual: (workflowId, input, log, startedByUserId) =>
-      trigger(workflowId, 'manual', input, () => null, log, startedByUserId ?? null),
+    manual: (workflowId, input, log, idempotencyKey, startedByUserId) =>
+      trigger(
+        workflowId,
+        'manual',
+        input,
+        () => null,
+        log,
+        startedByUserId ?? null,
+        idempotencyKey,
+      ),
     webhook: (workflowId, secret, body, log) =>
       trigger(workflowId, 'webhook', body, (wf) => checkWebhook(wf, workflowId, secret), log, null),
   };
