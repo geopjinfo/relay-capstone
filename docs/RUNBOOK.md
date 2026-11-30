@@ -343,6 +343,28 @@ docker compose exec -T postgres psql -U relay -c \
 
 Set `RELAY_NO_SELF_APPROVAL=true` on the api to stop the person who started a run from deciding its approvals; they get 403 and someone else must decide. Only runs started from a signed-in session record a starter, so a run started with a key, the demo token or a webhook can be decided by anyone allowed. Rows decided before migration 0013 have no `decided_via`.
 
+## TLS and the reverse proxy
+
+The api speaks plain HTTP. In production, put a reverse proxy in front of it to end TLS, and keep the api's port off the public network (REQ-269). Under `RELAY_PROFILE=production` the api sends `Strict-Transport-Security`, so once a browser has seen the site over HTTPS it refuses plain HTTP for a year. Only turn the profile on behind a working certificate.
+
+A minimal Caddyfile, which gets and renews the certificate itself:
+
+```
+relay.example.com {
+  reverse_proxy 127.0.0.1:8080
+}
+```
+
+Then tell the api which address the proxy connects from, so it believes the proxy's `X-Forwarded-For` and `X-Forwarded-Proto` and nobody else's. Which address that is depends on where the api runs:
+
+- The api runs on the host as a plain process (`node` on its built `main.js`): the proxy connects from `127.0.0.1`, so `RELAY_TRUSTED_PROXIES=127.0.0.1`.
+- The api runs in a container and Caddy on the host reaches its published port: the connection arrives from the Docker bridge gateway, not from `127.0.0.1`. Find it with `docker network inspect <network> -f '{{range .IPAM.Config}}{{.Gateway}}{{end}}'` and list that address.
+- Caddy runs as a container on the api's network: list that network's subnet (`{{.Subnet}}` in the same command), for example `RELAY_TRUSTED_PROXIES=172.18.0.0/16`.
+
+Set it, with `RELAY_PROFILE=production`, in the api's own environment. The repo's compose file passes `RELAY_PROFILE` through from `.env` (default `graded`) but not `RELAY_TRUSTED_PROXIES`, and graded refuses `RELAY_TRUSTED_PROXIES`, so a production deploy sets both for the api service in its own compose override or env file. Without the list, every log line and security event shows the proxy's address as the client. Never list a range that untrusted clients can connect from, or they can forge their address; a `/0` range is refused at start.
+
+Check it: `curl -sI https://relay.example.com/health` shows `strict-transport-security`, `x-frame-options: DENY` and `content-security-policy: default-src 'none'; frame-ancestors 'none'`. `/docs` answers 401 without a credential. Open it signed in to the console in the same browser, or fetch `/docs/json` with the demo token. Set `RELAY_DOCS_AUTH=false` to make it public again.
+
 ## Backup and restore
 
 The dump is the only backup (SAD section 7, Data governance). `pnpm db:backup [dir]` and `pnpm db:restore <file> --yes` run the steps below (REQ-205). The backup goes to `backups/` by default, which is gitignored, with the directory at mode 0700 and each dump at 0600; the script checks the dump with `pg_restore --list` before it keeps it. The restore refuses to run without `--yes`, because step 2 drops the current database. Keep copies outside the repo checkout and outside the volume.

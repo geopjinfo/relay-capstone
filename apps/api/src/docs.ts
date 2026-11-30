@@ -1,5 +1,6 @@
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { createJsonSchemaTransform } from 'fastify-type-provider-zod';
 import { API_ERROR_CODES, JsonObject } from '@relay/contract';
 import type { RelayFastify } from './app.js';
@@ -84,10 +85,15 @@ function securityFor(url: string): Record<string, string[]>[] {
 }
 
 /**
- * OpenAPI generated from the route schemas, served with Swagger UI at /docs without auth
- * (REQ-047). Registered before any route, so its onRoute hook sees every one.
+ * OpenAPI generated from the route schemas, served with Swagger UI at /docs (REQ-047): without
+ * auth under graded, behind `guard` when RELAY_DOCS_AUTH is on (REQ-269). Registered before any
+ * route, so its onRoute hook sees every one.
  */
-export function registerDocs(app: RelayFastify, version: string): void {
+export function registerDocs(
+  app: RelayFastify,
+  version: string,
+  opts: { readonly guard: ((req: FastifyRequest, reply: FastifyReply) => Promise<void>) | null },
+): void {
   void app.register(swagger, {
     openapi: {
       openapi: '3.1.0',
@@ -117,10 +123,23 @@ export function registerDocs(app: RelayFastify, version: string): void {
     routePrefix: '/docs',
     staticCSP: DOCS_CSP,
     uiHooks: {
-      onRequest: (_req, reply, done) => {
+      // swagger-ui adds these to every /docs route, its JSON and static files included.
+      onRequest: (req, reply, done) => {
         void reply.header('x-content-type-options', 'nosniff');
         void reply.header('referrer-policy', 'no-referrer');
-        done();
+        if (opts.guard === null) {
+          done();
+          return;
+        }
+        // The guard answers 401 or 403 itself; done() only when it let the request through.
+        opts.guard(req, reply).then(
+          () => {
+            if (!reply.sent) done();
+          },
+          (err: unknown) => {
+            done(err instanceof Error ? err : new Error(String(err)));
+          },
+        );
       },
     },
   });

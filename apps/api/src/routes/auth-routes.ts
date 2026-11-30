@@ -7,6 +7,7 @@ import { ERROR_STATUS } from '../controllers/error-map.js';
 import { sessionTokenFrom } from '../lib/session-token.js';
 import type { SecurityEventSink } from '../observability/security-events.js';
 import { csrfHeaderOk } from './auth-prehandler.js';
+import { EMPTY_BODY_BYTES, SMALL_BODY_BYTES } from './body-limits.js';
 import { sendResult } from './send-result.js';
 
 const always = { 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 500: ErrorBody, 503: ErrorBody };
@@ -88,6 +89,7 @@ function registerAuth(
     app.post(
       '/auth/login',
       {
+        bodyLimit: SMALL_BODY_BYTES,
         schema: {
           tags: ['auth'],
           body: LoginRequest,
@@ -118,7 +120,10 @@ function registerAuth(
   );
   app.post(
     '/auth/logout',
-    { schema: { tags: ['auth'], body: NoBody, response: { 204: NoBody, ...writes } } },
+    {
+      bodyLimit: EMPTY_BODY_BYTES,
+      schema: { tags: ['auth'], body: NoBody, response: { 204: NoBody, ...writes } },
+    },
     async (req, reply) =>
       sendResult(reply, await controller.logout(sessionTokenFrom(req.headers.cookie), req.log)),
   );

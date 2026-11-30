@@ -1,7 +1,20 @@
+import { isIP } from 'node:net';
 import { z } from 'zod';
 import { flagOn, resolveProfile, type RelayProfile, type ResolvedFlag } from '@relay/contract';
 import type { DatabasePoolConfig, LoginThrottlePolicy } from '@relay/db';
 import { loadLocalKeks, type KekConfigResult, type LocalKeks } from '@relay/clients';
+
+/** `10.0.0.5`, `10.0.0.0/8`, `::1` or `fd00::/8`. */
+function isAddressOrRange(entry: string): boolean {
+  const [addr = '', bits, ...rest] = entry.split('/');
+  const family = isIP(addr);
+  if (family === 0 || rest.length > 0) return false;
+  if (bits === undefined) return true;
+  if (!/^\d{1,3}$/.test(bits)) return false;
+  // A /0 would trust every address, which is no proxy list at all.
+  const n = Number(bits);
+  return n >= 1 && n <= (family === 4 ? 32 : 128);
+}
 
 const int = (min = 1, max = Number.MAX_SAFE_INTEGER) => z.coerce.number().int().min(min).max(max);
 const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
@@ -53,6 +66,17 @@ export const API_ENV_SCHEMA = z
     RELAY_OIDC_CLIENT_SECRET: z.string().min(1).optional(),
     RELAY_OIDC_REDIRECT_URL: z.url().optional(),
     RELAY_OIDC_TIMEOUT_MS: int(1_000, 60_000).default(10_000),
+    // The reverse proxy that ends TLS (REQ-269): IPs or CIDR ranges, comma-separated.
+    RELAY_TRUSTED_PROXIES: z
+      .string()
+      .optional()
+      .transform((v) =>
+        v === undefined || v.trim() === '' ? [] : v.split(',').map((p) => p.trim()),
+      )
+      .refine(
+        (list) => list.every(isAddressOrRange),
+        'must be IP addresses or CIDR ranges, comma-separated',
+      ),
     // The secrets store's KEK (REQ-223, D-310); required and used only with RELAY_SECRETS on.
     RELAY_SECRETS_KEK: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_FILE: z.string().min(1).optional(),
@@ -118,7 +142,13 @@ export interface ApiConfig {
   readonly flags: readonly ResolvedFlag[];
   readonly log: { readonly level: LogLevel };
   readonly database: DatabasePoolConfig;
-  readonly http: { readonly host: string; readonly port: number; readonly drainMs: number };
+  readonly http: {
+    readonly host: string;
+    readonly port: number;
+    readonly drainMs: number;
+    /** Proxies whose X-Forwarded-* headers are believed; empty trusts none (REQ-269). */
+    readonly trustedProxies: readonly string[];
+  };
   readonly metrics: { readonly host: string; readonly port: number };
   readonly auth: {
     readonly relayDemoToken: string;
@@ -185,6 +215,13 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
     !flagOn(profile.flags, 'RELAY_API_KEYS')
       ? [{ path: 'RELAY_DEMO_TOKEN_DISABLED', message: 'needs RELAY_API_KEYS=true' }]
       : []),
+    // Forwarded headers change the client address v1 logs, so graded refuses them.
+    ...(parsed.success &&
+    profile.ok &&
+    profile.profile === 'graded' &&
+    parsed.data.RELAY_TRUSTED_PROXIES.length > 0
+      ? [{ path: 'RELAY_TRUSTED_PROXIES', message: 'can not be set under RELAY_PROFILE=graded' }]
+      : []),
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_OIDC_LOGIN')
       ? oidcIssues(parsed.data)
       : []),
@@ -211,7 +248,12 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
       idleInTransactionTimeoutMs: e.DATABASE_IDLE_TX_TIMEOUT_MS,
       lockTimeoutMs: e.DATABASE_LOCK_TIMEOUT_MS,
     },
-    http: { host: e.RELAY_API_HOST, port: e.RELAY_API_PORT, drainMs: e.API_DRAIN_MS },
+    http: {
+      host: e.RELAY_API_HOST,
+      port: e.RELAY_API_PORT,
+      drainMs: e.API_DRAIN_MS,
+      trustedProxies: e.RELAY_TRUSTED_PROXIES,
+    },
     metrics: { host: e.METRICS_HOST, port: e.API_METRICS_PORT },
     auth: {
       relayDemoToken: e.RELAY_DEMO_TOKEN,

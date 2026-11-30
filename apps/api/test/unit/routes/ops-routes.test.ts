@@ -90,6 +90,8 @@ describe('ops routes', () => {
       'RELAY_SECRETS',
       'RELAY_TRIGGER_IDEMPOTENCY',
       'RELAY_NO_SELF_APPROVAL',
+      'RELAY_SECURITY_HEADERS',
+      'RELAY_DOCS_AUTH',
     ]);
   });
 
