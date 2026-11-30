@@ -8,6 +8,7 @@ import { templateReferences } from '../templates/resolve.js';
 import {
   isSecretRef,
   refAllowedAt,
+  SECRET_NAME_PATTERN,
   SECRET_REF_KEY,
   SECRET_REF_PARAMS,
   secretKeySites,
@@ -85,6 +86,49 @@ class IssueList {
 
   warn(code: PublishWarningCode, path: string, message: string): void {
     this.warnings.push(Object.freeze({ code, path, message }));
+  }
+}
+
+// REQ-224, D-312: Standard Webhooks signing names a secret, so it needs the store; dedupe keys on
+// the signed `webhook-id`, so it needs signing and the trigger key table. Under graded both flags
+// are off, so a v1 definition can't carry either.
+function checkSigning(def: WorkflowDefinition, options: ValidateOptions, issues: IssueList): void {
+  const { type, signing_secret: name, dedupe } = def.trigger;
+  if (name !== undefined) {
+    if (type !== 'webhook') {
+      issues.error(
+        'unknown_trigger_config',
+        'trigger.signing_secret',
+        'only a webhook trigger is signed',
+      );
+    } else if (options.secrets !== true) {
+      issues.error(
+        'unknown_trigger_config',
+        'trigger.signing_secret',
+        'signing_secret needs the secrets store (RELAY_SECRETS)',
+      );
+    } else if (!SECRET_NAME_PATTERN.test(name)) {
+      issues.error(
+        'invalid_secret_ref',
+        'trigger.signing_secret',
+        'signing_secret is a secret name: a letter, then letters, digits or _ (at most 64)',
+      );
+    }
+  }
+  if (dedupe !== undefined) {
+    if (name === undefined) {
+      issues.error(
+        'unknown_trigger_config',
+        'trigger.dedupe',
+        'dedupe keys on the signed webhook-id, so it needs signing_secret',
+      );
+    } else if (options.webhookDedupe !== true) {
+      issues.error(
+        'unknown_trigger_config',
+        'trigger.dedupe',
+        'dedupe needs trigger keys (RELAY_TRIGGER_IDEMPOTENCY)',
+      );
+    }
   }
 }
 
@@ -400,8 +444,10 @@ function checkLimits(def: WorkflowDefinition, issues: IssueList): void {
  * Cycles are allowed. A sensitive node with no approval on some path is a warning, not an error.
  */
 export interface ValidateOptions {
-  /** RELAY_SECRETS: `{"$secret": "NAME"}` is a reference to check (REQ-223). */
+  /** RELAY_SECRETS: `{"$secret": "NAME"}` is a reference to check (REQ-223), and a webhook may be signed (REQ-224). */
   readonly secrets?: boolean;
+  /** RELAY_TRIGGER_IDEMPOTENCY: a signed webhook may dedupe on `webhook-id` (REQ-224). */
+  readonly webhookDedupe?: boolean;
 }
 
 export function validateDefinition(
@@ -411,6 +457,7 @@ export function validateDefinition(
 ): ValidationResult {
   const issues = new IssueList();
   checkTrigger(def, catalog, issues);
+  checkSigning(def, options, issues);
 
   const byId = new Map<string, number>();
   def.nodes.forEach((node, index) => {
