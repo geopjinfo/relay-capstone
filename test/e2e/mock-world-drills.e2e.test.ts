@@ -454,6 +454,7 @@ async function trigger(
         runId,
         workflowId: def.id,
         snapshot: def,
+        workflowVersion: 1,
         triggerType,
         input,
         traceId: 'd'.repeat(32),

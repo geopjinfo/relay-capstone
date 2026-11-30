@@ -32,6 +32,7 @@ const TENANT_TABLES = [
   'workspace_memberships',
   'workflow_grants',
   'trigger_idempotency_keys',
+  'workflow_versions',
 ];
 
 let db: TestDatabase;
@@ -117,8 +118,7 @@ beforeAll(async () => {
   const homeWf = await insertWorkflow(db.pool);
   homeRun = await insertQueuedRun(db.pool, { workflowId: homeWf });
   await gate(homeRun, 'apr_home', 'ws_default');
-  otherWf = await insertWorkflow(db.pool);
-  await db.pool.query(`UPDATE workflows SET workspace_id = 'ws_other' WHERE id = $1`, [otherWf]);
+  otherWf = await insertWorkflow(db.pool, { workspaceId: 'ws_other' });
   otherRun = newRunId();
   await db.pool.query(
     `INSERT INTO runs (id, workflow_id, definition_snapshot, trigger_type, workspace_id)
