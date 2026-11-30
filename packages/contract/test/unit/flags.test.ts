@@ -87,6 +87,13 @@ describe('profile and flag registry', () => {
           graded: 'forced_off',
           description: FLAG_REGISTRY.find((f) => f.name === 'RELAY_ENFORCE_LIMITS')?.description,
         },
+        {
+          name: 'RELAY_NOTIFY_WAKE',
+          value: false,
+          source: 'default',
+          graded: 'forced_off',
+          description: FLAG_REGISTRY.find((f) => f.name === 'RELAY_NOTIFY_WAKE')?.description,
+        },
       ],
     });
     // Each process sees only the flags it reads.

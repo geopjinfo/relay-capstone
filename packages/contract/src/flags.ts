@@ -158,6 +158,14 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     defaults: { graded: false, production: false },
     readBy: ['api', 'worker'],
   },
+  {
+    name: 'RELAY_NOTIFY_WAKE',
+    description:
+      'Workers LISTEN for jobs that become claimable and claim them at once; polling stays as the fallback (REQ-236)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: true },
+    readBy: ['worker'],
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -178,6 +186,7 @@ export const FLAG_NAMES = [
   'RELAY_DOCS_AUTH',
   'RELAY_RATE_LIMITS',
   'RELAY_ENFORCE_LIMITS',
+  'RELAY_NOTIFY_WAKE',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

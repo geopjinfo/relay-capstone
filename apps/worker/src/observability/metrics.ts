@@ -19,6 +19,9 @@ export interface WorkerMetrics {
   leaseLost(): void;
   runEnded(status: 'succeeded' | 'failed' | 'cancelled'): void;
   runnerError(): void;
+  /** REQ-236: whether the LISTEN session is up, and each wake-up it delivered. */
+  wakeListening(up: boolean): void;
+  wakeNotified(): void;
 }
 
 export interface WorkerMetricSources {
@@ -140,6 +143,16 @@ export function createWorkerMetrics(sources: WorkerMetricSources): WorkerMetrics
     help: 'Unexpected run handler errors (poison-run catches)',
     registers,
   });
+  const wakeListening = new Gauge({
+    name: 'relay_worker_wake_listening',
+    help: 'Whether the job wake-up LISTEN session is connected (REQ-236); 0 means polling only',
+    registers,
+  });
+  const wakeups = new Counter({
+    name: 'relay_worker_wakeups_total',
+    help: 'Job wake-up notifications received, including one after each reconnect',
+    registers,
+  });
   // Zero-valued series from the start, so a rate() over a fresh process isn't empty.
   for (const status of ['succeeded', 'failed', 'cancelled']) runsEnded.inc({ status }, 0);
   for (const kind of ['prompt', 'completion']) tokens.inc({ kind }, 0);
@@ -181,6 +194,12 @@ export function createWorkerMetrics(sources: WorkerMetricSources): WorkerMetrics
     },
     runnerError() {
       runnerErrors.inc();
+    },
+    wakeListening(up) {
+      wakeListening.set(up ? 1 : 0);
+    },
+    wakeNotified() {
+      wakeups.inc();
     },
   };
 }

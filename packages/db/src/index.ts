@@ -1,4 +1,11 @@
 export { createDb } from './datasource/kysely.js';
+export {
+  JOB_READY_CHANNEL,
+  startListener,
+  type Listener,
+  type ListenerConfig,
+  type ListenerHooks,
+} from './datasource/listener.js';
 export { pingDatabase, type PingOutcome } from './datasource/ping.js';
 export {
   CONNECTION_TIMEOUT_MS,

@@ -409,4 +409,37 @@ describe('poll loop', () => {
     const { leases } = await failWith(new Error('bad\u0000byte'));
     expect(leases.poisoned[0]?.message).toBe('internal_error: Error: badbyte');
   });
+
+  it('REQ-236: a wake ends the idle wait, and a wake during a claim skips the next one', async () => {
+    const leases = fakeLeases([]);
+    let release: (() => void) | undefined;
+    const claim = leases.claim.bind(leases);
+    let holdNext = false;
+    leases.claim = () => {
+      if (!holdNext) return claim();
+      holdNext = false;
+      return new Promise((resolve) => {
+        release = () => {
+          leases.claims += 1;
+          resolve(null);
+        };
+      });
+    };
+    const loop = startPollLoop(
+      { pollMs: 60_000, concurrency: 1, retry },
+      { leases, logger: log, runHandler: () => Promise.resolve() },
+    );
+    await tick(20);
+    expect(leases.claims).toBe(1);
+    // Idle for a minute: the wake claims now.
+    holdNext = true;
+    loop.wake();
+    await tick(20);
+    // A claim is in flight: a wake now must not be lost to the idle that follows it.
+    loop.wake();
+    release?.();
+    await tick(20);
+    expect(leases.claims).toBe(3);
+    await loop.stop();
+  });
 });

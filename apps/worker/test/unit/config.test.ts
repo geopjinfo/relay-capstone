@@ -119,6 +119,7 @@ describe('worker config', () => {
       expect.objectContaining({ name: 'RELAY_SSRF_GUARD', value: false }),
       expect.objectContaining({ name: 'RELAY_SECRETS', value: false }),
       expect.objectContaining({ name: 'RELAY_ENFORCE_LIMITS', value: false }),
+      expect.objectContaining({ name: 'RELAY_NOTIFY_WAKE', value: false }),
     ]);
   });
 
