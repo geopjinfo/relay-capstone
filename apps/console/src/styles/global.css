@@ -211,7 +211,10 @@
     background: var(--danger-subtle);
   }
 
-  /* Status as text first; the chip colour only repeats it (REQ-041). */
+  /*
+   * Status as text first; the chip colour only repeats it (REQ-041). Queued and retry_wait use
+   * the queued colours below; StatusChip adds the icon (REQ-242).
+   */
   .status-badge {
     padding: 0 0.375rem;
     font-family: var(--font-mono);
@@ -220,17 +223,20 @@
     border-radius: 2px;
   }
 
-  .status-badge[data-status='running'] {
+  .status-badge[data-status='running'],
+  .status-badge[data-status='dispatching'] {
     color: var(--status-running-fg);
     background: var(--status-running-bg);
   }
 
-  .status-badge[data-status='waiting_approval'] {
+  .status-badge[data-status='waiting_approval'],
+  .status-badge[data-status='waiting'] {
     color: var(--status-waiting-approval-fg);
     background: var(--status-waiting-approval-bg);
   }
 
-  .status-badge[data-status='succeeded'] {
+  .status-badge[data-status='succeeded'],
+  .status-badge[data-status='published'] {
     color: var(--status-succeeded-fg);
     background: var(--status-succeeded-bg);
   }
@@ -240,7 +246,8 @@
     background: var(--status-failed-bg);
   }
 
-  .status-badge[data-status='cancelled'] {
+  .status-badge[data-status='cancelled'],
+  .status-badge[data-status='draft'] {
     color: var(--status-cancelled-fg);
     background: var(--status-cancelled-bg);
   }

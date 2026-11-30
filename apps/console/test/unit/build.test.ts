@@ -192,8 +192,8 @@ describe('console build', () => {
     // Utilities the Button variants use made it into the static stylesheet.
     for (const cls of ['bg-primary', 'text-on-primary', 'bg-danger-solid', 'rounded-control'])
       expect(sheet).toContain(`.${cls}`);
-    // mt-2 appears only in button.test.tsx; Tailwind scans src/ alone, so it must not ship.
-    expect(sheet).not.toMatch(/\.mt-2\b/);
+    // mt-7 appears only in button.test.tsx; Tailwind scans src/ alone, so it must not ship.
+    expect(sheet).not.toMatch(/\.mt-7\b/);
     const js = readdirSync(join(outDir, 'assets'))
       .filter((f) => f.endsWith('.js'))
       .map((f) => readFileSync(join(outDir, 'assets', f), 'utf8'))

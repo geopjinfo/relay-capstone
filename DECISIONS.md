@@ -1285,6 +1285,17 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - With no sticky header, long pages need a scroll back up to reach the nav. The skip link and the browser's own keys cover keyboard users.
   - Moving heading levels is a one-time change. No test queried by level.
 
+## D-391 Console primitives: Base UI under a style-free CSP provider, Lucide behind one module, adopted where graded text stays the same
+- **Date:** 2026-11-30
+- **Decision:** REQ-242.
+  - **Base UI.** `@base-ui/react` 1.9.0 supplies the tooltip (and later the menus, dialogs and popovers). `App` is wrapped in `<CSPProvider disableStyleElements>`, so Base UI never adds a `<style>` element; a test hovers a tooltip and counts style elements. Primitives are written by hand in the shadcn shape (Tailwind class lists over brand tokens), not generated, because the generator assumes the stock palette and a `cn` helper with `tailwind-merge`, a dependency outside batch D5.
+  - **Icons.** `lucide-react` 1.73.0, imported only through `components/icons.ts`, which re-exports the icons in use and the shared props (14 px, stroke 1.5, `aria-hidden`). Status icons follow REQ-304: clock, loader-circle (circle-dot when motion is reduced), hand, hourglass, rotate, circle-check, circle-x, circle-slash.
+  - **Adoption now.** `StatusChip` replaces `StatusBadge` everywhere (same text and `data-status`), and `Skeleton` is the loading state on every page through `Loading`. `IdCell`, `RelativeTime`, `Duration` and `EmptyState` are built and tested now and go into the G4b screens, where the pages are rebuilt; swapping them into v1 pages now would change text that graded tests read.
+  - **RelativeTime.** The exact time is in the title (hover) and in visually hidden text, so a screen reader hears both. `now` is a prop, so rendering stays pure and a page passes one clock to every row.
+  - **Copy.** The clipboard result goes to a visually hidden `role="status"`, cleared after two seconds; a missing clipboard counts as a refusal.
+- **Why:** Base UI is the batch-D5 headless library and is CSP-safe once its style injection is off. One icon module keeps the bundle to the icons used and gives one place to swap the set. Graded behaviour stays locked.
+- **Trade-off:** Hand-written primitives mean no `shadcn add` upgrades; they are few and small. Two dependencies join the first-load bundle (tree-shaken; REQ-244 measures the budget).
+
 ## D-298 Tests share one Postgres, use half the cores, and ci:local prunes after itself
 - **Date:** 2026-11-30
 - **Decision:** `test/harness/postgres-global-setup.ts` starts one Postgres container for the whole Vitest run, shared by every project's global setup through a promise on `globalThis` and stopped when the last project tears down; the template is migrated once. `vitest.config.ts` sets `maxWorkers` to `RELAY_TEST_MAX_WORKERS` or `50%`. `scripts/ci-local.sh` ends by pruning stopped containers, dangling images, unused volumes, build cache older than a day and unreferenced pnpm store packages; `RELAY_CI_PRUNE=0` turns that off. Parallel lanes run one `ci:local` at a time each.
