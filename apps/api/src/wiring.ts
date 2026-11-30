@@ -6,7 +6,10 @@ import {
   createAuditRepository,
   createSecretRepository,
   createRepositories,
+  createRunEventRepository,
   DEFAULT_SCOPE,
+  type Repositories,
+  type UnitOfWork,
   createUnitOfWork,
   isDatabaseFailure,
   pingDatabase,
@@ -31,7 +34,10 @@ import {
   type FlagsResponse,
 } from '@relay/contract';
 import { DatabaseFailureError, type Catalog, type SecretCipher } from '@relay/engine';
-import type { ApiDeps } from './app.js';
+import type { ApiDeps, RouteRegistrar } from './app.js';
+import { createEventController } from './controllers/event-controller.js';
+import { eventRoutes } from './routes/event-routes.js';
+import { createEventStreams } from './services/event-stream-service.js';
 import { createApprovalController } from './controllers/approval-controller.js';
 import { createCatalogController, type CatalogFiles } from './controllers/catalog-controller.js';
 import { createCancelController } from './controllers/cancel-controller.js';
@@ -91,6 +97,9 @@ import { createTriggerService } from './services/trigger-service.js';
 import { createWorkflowService } from './services/workflow-service.js';
 import { createVersionController } from './controllers/version-controller.js';
 import { versionRoutes } from './routes/version-routes.js';
+import { createScheduleController } from './controllers/schedule-controller.js';
+import { scheduleRoutes } from './routes/schedule-routes.js';
+import { createScheduleService, type ScheduleService } from './services/schedule-service.js';
 import { auditRoutes } from './routes/audit-routes.js';
 import { createAuditController } from './controllers/audit-controller.js';
 import { createAuditReadService } from './services/audit-read-service.js';
@@ -111,7 +120,10 @@ export interface Wiring {
   readonly logger: Logger;
   readonly state: DrainState;
   /** Counts the runs reject and cancel end, and auth failures; absent in tests that don't read them. */
-  readonly metrics?: Pick<ApiMetrics, 'runCancelled' | 'securityEvent' | 'rateLimited'>;
+  readonly metrics?: Pick<
+    ApiMetrics,
+    'runCancelled' | 'securityEvent' | 'rateLimited' | 'scheduleFire'
+  >;
   /** The NL compiler, bound to its model; main.ts passes it only when NL_COMPILER_ENABLED is on. */
   readonly compile?: CompileFn;
   /** What `GET /ops/flags` reports; main.ts passes the config's, tests get the graded defaults. */
@@ -132,7 +144,32 @@ export interface Wiring {
   readonly secretCipher?: SecretCipher;
   /** The catalog files as read, for `GET /catalog`; required under the production profile (REQ-222). */
   readonly catalogFiles?: CatalogFiles;
+  /** `GET /events` tuning (REQ-235), used only with RELAY_EVENT_STREAM on; defaults when absent. */
+  readonly eventStream?: Partial<EventStreamTuning>;
 }
+
+/** How the SSE stream polls, how many it holds, and how often it pings and re-checks. */
+export interface EventStreamTuning {
+  readonly pollMs: number;
+  readonly maxStreams: number;
+  readonly maxPerCaller: number;
+  readonly maxReplay: number;
+  readonly maxUnsentBytes: number;
+  readonly heartbeatMs: number;
+  readonly recheckMs: number;
+}
+
+export const DEFAULT_EVENT_STREAM: EventStreamTuning = {
+  pollMs: 1_000,
+  maxStreams: 500,
+  // A console user with a few tabs fits; one key can't take every slot.
+  maxPerCaller: 20,
+  maxReplay: 10_000,
+  maxUnsentBytes: 1_048_576,
+  heartbeatMs: 15_000,
+  // The plan's 60 s: a revoked key or ended session loses its stream within a minute.
+  recheckMs: 60_000,
+};
 
 function gradedDefaults(): FlagsResponse {
   const res = resolveProfile({}, 'api');
@@ -144,7 +181,13 @@ function gradedDefaults(): FlagsResponse {
  * Services, controllers and routes over one data source. main.ts and the in-process test
  * harness (D-018) both build the api through this, so tests run the production wiring.
  */
-export function wireApi(w: Wiring): ApiDeps {
+/** What main.ts gets: the app's dependencies, plus the scheduler it starts after listen. */
+export type WiredApi = ApiDeps & {
+  /** Present with RELAY_SCHEDULES on (REQ-233). */
+  readonly scheduler?: Pick<ScheduleService, 'fireNext' | 'reconcile'>;
+};
+
+export function wireApi(w: Wiring): WiredApi {
   // One workspace until a request can name its own (D1, D-282, D-291). Every api transaction also
   // sets relay.workspace_id, which the RLS policies hold the api's database role to (REQ-219,
   // D-287); the repositories filter by the same scope.
@@ -173,6 +216,7 @@ export function wireApi(w: Wiring): ApiDeps {
     secrets: secretsOn,
     webhookDedupe: idempotencyKeys,
     liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
+    schedules: flagOn(flags.flags, 'RELAY_SCHEDULES'),
     enforceLimits: flagOn(flags.flags, 'RELAY_ENFORCE_LIMITS'),
   });
   // Production only, so the graded hook and logs stay exactly v1's (REQ-216).
@@ -200,21 +244,29 @@ export function wireApi(w: Wiring): ApiDeps {
         hooks,
       )
     : uow;
-  const triggers = createTriggerController(
-    createTriggerService({
-      uow: triggerUow,
-      secrets: secretsOn,
-      ...(w.secretCipher === undefined
-        ? {}
-        : { cipher: w.secretCipher, workspaceId: DEFAULT_SCOPE.workspaceId }),
-      ...(rateLimiter === undefined
-        ? {}
-        : { admitWebhook: (id: string) => rateLimiter.check('hook_workflow', id) }),
-    }),
-    {
-      idempotencyKeys,
-    },
-  );
+  const triggerService = createTriggerService({
+    uow: triggerUow,
+    secrets: secretsOn,
+    ...(w.secretCipher === undefined
+      ? {}
+      : { cipher: w.secretCipher, workspaceId: DEFAULT_SCOPE.workspaceId }),
+    ...(rateLimiter === undefined
+      ? {}
+      : { admitWebhook: (id: string) => rateLimiter.check('hook_workflow', id) }),
+  });
+  const triggers = createTriggerController(triggerService, { idempotencyKeys });
+  // Schedules (REQ-233): production only, behind RELAY_SCHEDULES. Fires go through the same
+  // trigger path, in a transaction that also holds the schedule row.
+  const schedulesOn = flagOn(flags.flags, 'RELAY_SCHEDULES');
+  const schedules = schedulesOn
+    ? createScheduleService({
+        uow: triggerUow,
+        triggers: triggerService,
+        ...(w.metrics === undefined
+          ? {}
+          : { onFire: (outcome: string) => w.metrics?.scheduleFire(outcome) }),
+      })
+    : undefined;
   const ops = createOpsController(readiness, flags);
   const apiKeyEnv = w.apiKeyEnv ?? 'test';
   // Key management exists only with keys on, so the graded route set stays the v1 one.
@@ -402,10 +454,12 @@ export function wireApi(w: Wiring): ApiDeps {
               }),
             ),
           ),
+          ...(schedules === undefined ? [] : [scheduleRoutes(createScheduleController(schedules))]),
         ]
       : [];
   return {
     logger: w.logger,
+    ...(schedules === undefined ? {} : { scheduler: schedules }),
     apiKeys,
     sessions,
     access,
@@ -448,6 +502,38 @@ export function wireApi(w: Wiring): ApiDeps {
       ),
       ...keyRoutes,
       ...secretsRoutes,
+      ...eventRoutesFor(w, uow, production && flagOn(flags.flags, 'RELAY_EVENT_STREAM')),
     ],
   };
+}
+
+/** `GET /events` (REQ-235 part two), only under production with RELAY_EVENT_STREAM on. */
+function eventRoutesFor(w: Wiring, uow: UnitOfWork<Repositories>, on: boolean): RouteRegistrar[] {
+  if (!on) return [];
+  const tuning = { ...DEFAULT_EVENT_STREAM, ...w.eventStream };
+  // Every workspace, for the one tail per process; replay reads through the scoped unit of work.
+  const feed = createRunEventRepository(w.db);
+  const streams = createEventStreams({
+    after: (p, n) => feed.after(p, n),
+    head: () => feed.head(),
+    replay: async (p, n) =>
+      (
+        await uow.transaction(async (r) => ({
+          ok: true,
+          events: await r.runEvents.afterInWorkspace(p, n),
+        }))
+      ).events,
+    exists: async (p) =>
+      (
+        await uow.transaction(async (r) => ({
+          ok: true,
+          found: await r.runEvents.existsInWorkspace(p),
+        }))
+      ).found,
+    ...tuning,
+    log: w.logger,
+  });
+  return [
+    eventRoutes(createEventController(streams), { defaultWorkspaceId: DEFAULT_SCOPE.workspaceId }),
+  ];
 }

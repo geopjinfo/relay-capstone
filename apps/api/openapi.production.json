@@ -1406,7 +1406,10 @@
                                 "secret": { "type": "string", "enum": ["[Redacted]"] },
                                 "cron": { "type": "string" },
                                 "signing_secret": { "type": "string" },
-                                "dedupe": { "type": "boolean" }
+                                "dedupe": { "type": "boolean" },
+                                "timezone": { "type": "string" },
+                                "overlap": { "type": "string" },
+                                "catch_up": { "type": "string" }
                               },
                               "required": ["type"],
                               "additionalProperties": false
@@ -2344,7 +2347,10 @@
                       "secret": { "type": "string" },
                       "cron": { "type": "string" },
                       "signing_secret": { "type": "string" },
-                      "dedupe": { "type": "boolean" }
+                      "dedupe": { "type": "boolean" },
+                      "timezone": { "type": "string" },
+                      "overlap": { "type": "string" },
+                      "catch_up": { "type": "string" }
                     },
                     "required": ["type"],
                     "additionalProperties": false
@@ -4016,7 +4022,10 @@
                             "secret": { "type": "string", "enum": ["[Redacted]"] },
                             "cron": { "type": "string" },
                             "signing_secret": { "type": "string" },
-                            "dedupe": { "type": "boolean" }
+                            "dedupe": { "type": "boolean" },
+                            "timezone": { "type": "string" },
+                            "overlap": { "type": "string" },
+                            "catch_up": { "type": "string" }
                           },
                           "required": ["type"],
                           "additionalProperties": false
@@ -5221,7 +5230,10 @@
                             "secret": { "type": "string", "enum": ["[Redacted]"] },
                             "cron": { "type": "string" },
                             "signing_secret": { "type": "string" },
-                            "dedupe": { "type": "boolean" }
+                            "dedupe": { "type": "boolean" },
+                            "timezone": { "type": "string" },
+                            "overlap": { "type": "string" },
+                            "catch_up": { "type": "string" }
                           },
                           "required": ["type"],
                           "additionalProperties": false
@@ -8054,6 +8066,2068 @@
         }
       }
     },
+    "/workflows/{workflowId}/schedule": {
+      "get": {
+        "tags": ["schedules"],
+        "description": "The published schedule trigger's state: next and last fire, paused or not.",
+        "parameters": [
+          {
+            "schema": { "type": "string", "minLength": 1 },
+            "in": "path",
+            "name": "workflowId",
+            "required": true
+          }
+        ],
+        "security": [{ "bearer": [] }],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "workflow_id": { "type": "string" },
+                    "cron": { "type": "string", "description": "Five fields, read in `timezone`" },
+                    "timezone": {
+                      "type": "string",
+                      "description": "IANA zone; UTC when the trigger names none"
+                    },
+                    "overlap": { "type": "string", "enum": ["skip", "allow"] },
+                    "catch_up": { "type": "string", "enum": ["once", "none"] },
+                    "paused": { "type": "boolean" },
+                    "next_fire_at": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        { "type": "null" }
+                      ],
+                      "description": "Null once the cron has no further occurrence"
+                    },
+                    "last_fired_at": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        { "type": "null" }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "workflow_id",
+                    "cron",
+                    "timezone",
+                    "overlap",
+                    "catch_up",
+                    "paused",
+                    "next_fire_at",
+                    "last_fired_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/workflows/{workflowId}/schedule/pause": {
+      "post": {
+        "tags": ["schedules"],
+        "description": "Stops firing until resumed. A publish keeps the pause.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  { "type": "object", "properties": {}, "additionalProperties": false },
+                  { "type": "null" }
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": { "type": "string", "minLength": 1 },
+            "in": "path",
+            "name": "workflowId",
+            "required": true
+          }
+        ],
+        "security": [{ "bearer": [] }],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "workflow_id": { "type": "string" },
+                    "cron": { "type": "string", "description": "Five fields, read in `timezone`" },
+                    "timezone": {
+                      "type": "string",
+                      "description": "IANA zone; UTC when the trigger names none"
+                    },
+                    "overlap": { "type": "string", "enum": ["skip", "allow"] },
+                    "catch_up": { "type": "string", "enum": ["once", "none"] },
+                    "paused": { "type": "boolean" },
+                    "next_fire_at": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        { "type": "null" }
+                      ],
+                      "description": "Null once the cron has no further occurrence"
+                    },
+                    "last_fired_at": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        { "type": "null" }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "workflow_id",
+                    "cron",
+                    "timezone",
+                    "overlap",
+                    "catch_up",
+                    "paused",
+                    "next_fire_at",
+                    "last_fired_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/workflows/{workflowId}/schedule/resume": {
+      "post": {
+        "tags": ["schedules"],
+        "description": "Fires again from the next occurrence after now; occurrences missed while paused are not caught up.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  { "type": "object", "properties": {}, "additionalProperties": false },
+                  { "type": "null" }
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": { "type": "string", "minLength": 1 },
+            "in": "path",
+            "name": "workflowId",
+            "required": true
+          }
+        ],
+        "security": [{ "bearer": [] }],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "workflow_id": { "type": "string" },
+                    "cron": { "type": "string", "description": "Five fields, read in `timezone`" },
+                    "timezone": {
+                      "type": "string",
+                      "description": "IANA zone; UTC when the trigger names none"
+                    },
+                    "overlap": { "type": "string", "enum": ["skip", "allow"] },
+                    "catch_up": { "type": "string", "enum": ["once", "none"] },
+                    "paused": { "type": "boolean" },
+                    "next_fire_at": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        { "type": "null" }
+                      ],
+                      "description": "Null once the cron has no further occurrence"
+                    },
+                    "last_fired_at": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        { "type": "null" }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "workflow_id",
+                    "cron",
+                    "timezone",
+                    "overlap",
+                    "catch_up",
+                    "paused",
+                    "next_fire_at",
+                    "last_fired_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/workflows": {
       "get": {
         "tags": ["workflows"],
@@ -8539,7 +10613,10 @@
                       "secret": { "type": "string" },
                       "cron": { "type": "string" },
                       "signing_secret": { "type": "string" },
-                      "dedupe": { "type": "boolean" }
+                      "dedupe": { "type": "boolean" },
+                      "timezone": { "type": "string" },
+                      "overlap": { "type": "string" },
+                      "catch_up": { "type": "string" }
                     },
                     "required": ["type"],
                     "additionalProperties": false
@@ -8637,7 +10714,10 @@
                             "secret": { "type": "string", "enum": ["[Redacted]"] },
                             "cron": { "type": "string" },
                             "signing_secret": { "type": "string" },
-                            "dedupe": { "type": "boolean" }
+                            "dedupe": { "type": "boolean" },
+                            "timezone": { "type": "string" },
+                            "overlap": { "type": "string" },
+                            "catch_up": { "type": "string" }
                           },
                           "required": ["type"],
                           "additionalProperties": false
@@ -9523,7 +11603,10 @@
                             "secret": { "type": "string", "enum": ["[Redacted]"] },
                             "cron": { "type": "string" },
                             "signing_secret": { "type": "string" },
-                            "dedupe": { "type": "boolean" }
+                            "dedupe": { "type": "boolean" },
+                            "timezone": { "type": "string" },
+                            "overlap": { "type": "string" },
+                            "catch_up": { "type": "string" }
                           },
                           "required": ["type"],
                           "additionalProperties": false
@@ -10037,7 +12120,10 @@
                       "secret": { "type": "string" },
                       "cron": { "type": "string" },
                       "signing_secret": { "type": "string" },
-                      "dedupe": { "type": "boolean" }
+                      "dedupe": { "type": "boolean" },
+                      "timezone": { "type": "string" },
+                      "overlap": { "type": "string" },
+                      "catch_up": { "type": "string" }
                     },
                     "required": ["type"],
                     "additionalProperties": false
@@ -10143,7 +12229,10 @@
                             "secret": { "type": "string", "enum": ["[Redacted]"] },
                             "cron": { "type": "string" },
                             "signing_secret": { "type": "string" },
-                            "dedupe": { "type": "boolean" }
+                            "dedupe": { "type": "boolean" },
+                            "timezone": { "type": "string" },
+                            "overlap": { "type": "string" },
+                            "catch_up": { "type": "string" }
                           },
                           "required": ["type"],
                           "additionalProperties": false
@@ -11042,7 +13131,10 @@
                             "secret": { "type": "string", "enum": ["[Redacted]"] },
                             "cron": { "type": "string" },
                             "signing_secret": { "type": "string" },
-                            "dedupe": { "type": "boolean" }
+                            "dedupe": { "type": "boolean" },
+                            "timezone": { "type": "string" },
+                            "overlap": { "type": "string" },
+                            "catch_up": { "type": "string" }
                           },
                           "required": ["type"],
                           "additionalProperties": false
@@ -15762,7 +17854,7 @@
             "description": "Only runs in one of these statuses, comma-separated (REQ-225)"
           },
           {
-            "schema": { "type": "string", "enum": ["manual", "webhook"] },
+            "schema": { "type": "string", "enum": ["manual", "webhook", "schedule"] },
             "in": "query",
             "name": "trigger",
             "required": false,
@@ -15841,7 +17933,10 @@
                               "cancelled"
                             ]
                           },
-                          "trigger_type": { "type": "string", "enum": ["manual", "webhook"] },
+                          "trigger_type": {
+                            "type": "string",
+                            "enum": ["manual", "webhook", "schedule"]
+                          },
                           "error": {
                             "anyOf": [
                               {
@@ -16295,7 +18390,10 @@
                             "cancelled"
                           ]
                         },
-                        "trigger_type": { "type": "string", "enum": ["manual", "webhook"] },
+                        "trigger_type": {
+                          "type": "string",
+                          "enum": ["manual", "webhook", "schedule"]
+                        },
                         "input": { "type": "object", "additionalProperties": true },
                         "error": {
                           "anyOf": [
@@ -16382,7 +18480,10 @@
                                 "secret": { "type": "string", "enum": ["[Redacted]"] },
                                 "cron": { "type": "string" },
                                 "signing_secret": { "type": "string" },
-                                "dedupe": { "type": "boolean" }
+                                "dedupe": { "type": "boolean" },
+                                "timezone": { "type": "string" },
+                                "overlap": { "type": "string" },
+                                "catch_up": { "type": "string" }
                               },
                               "required": ["type"],
                               "additionalProperties": false
@@ -16703,7 +18804,10 @@
                             "cancelled"
                           ]
                         },
-                        "trigger_type": { "type": "string", "enum": ["manual", "webhook"] },
+                        "trigger_type": {
+                          "type": "string",
+                          "enum": ["manual", "webhook", "schedule"]
+                        },
                         "input": { "type": "object", "additionalProperties": true },
                         "error": {
                           "anyOf": [
@@ -16790,7 +18894,10 @@
                                 "secret": { "type": "string", "enum": ["[Redacted]"] },
                                 "cron": { "type": "string" },
                                 "signing_secret": { "type": "string" },
-                                "dedupe": { "type": "boolean" }
+                                "dedupe": { "type": "boolean" },
+                                "timezone": { "type": "string" },
+                                "overlap": { "type": "string" },
+                                "catch_up": { "type": "string" }
                               },
                               "required": ["type"],
                               "additionalProperties": false
@@ -23391,6 +25498,544 @@
             }
           },
           "415": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/events": {
+      "get": {
+        "tags": ["runs"],
+        "description": "Run status changes as text/event-stream. Each `event: run` carries an id; send it back as Last-Event-ID (or last_event_id) to resume with nothing missed or repeated. `event: reset` means the gap was too long, or the id is no longer known: refetch state. `event: revoked` means the credential no longer allows this; the stream then ends. Comments keep the connection alive every 15 s.",
+        "parameters": [
+          {
+            "schema": { "type": "string", "minLength": 1, "maxLength": 100 },
+            "in": "query",
+            "name": "run_id",
+            "required": false,
+            "description": "Only this run"
+          },
+          {
+            "schema": { "type": "string", "minLength": 1, "maxLength": 100 },
+            "in": "query",
+            "name": "workflow_id",
+            "required": false,
+            "description": "Only runs of this workflow"
+          },
+          {
+            "schema": { "type": "string", "pattern": "^[0-9]{1,20}-[0-9]{1,20}$" },
+            "in": "query",
+            "name": "last_event_id",
+            "required": false,
+            "description": "Resume after this event id; the Last-Event-ID header wins when both are sent"
+          }
+        ],
+        "security": [{ "bearer": [] }],
+        "responses": {
+          "200": {
+            "description": "Server-sent events. `event: run` frames carry `id` and a JSON `data` shaped like RunEventMessage.",
+            "content": {
+              "text/event-stream": {
+                "schema": { "type": "string", "description": "Frames of id, event and data lines" }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "feature_disabled",
+                            "rate_limited",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
             "description": "Default Response",
             "content": {
               "application/json": {

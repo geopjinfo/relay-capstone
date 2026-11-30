@@ -20,7 +20,8 @@ import type { Logger } from '../../src/observability/logger.js';
 import { createApiMetrics, type ApiMetrics } from '../../src/observability/metrics.js';
 import { readApiVersion } from '../../src/version.js';
 import type { CompileFn } from '../../src/services/compile-service.js';
-import { wireApi } from '../../src/wiring.js';
+import type { ScheduleService } from '../../src/services/schedule-service.js';
+import { wireApi, type EventStreamTuning } from '../../src/wiring.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 
 export const TOKEN = 'test-token-'.padEnd(43, 'x');
@@ -41,6 +42,8 @@ export interface ApiHarness {
   readonly metrics: ApiMetrics;
   /** Publishes the pack's four seeds, as the migrate step does (D-026). */
   seed(): Promise<void>;
+  /** The scheduler main.ts would start, with RELAY_SCHEDULES on (REQ-233); tests fire it by hand. */
+  readonly scheduler?: Pick<ScheduleService, 'fireNext' | 'reconcile'>;
   close(): Promise<void>;
 }
 
@@ -59,6 +62,8 @@ export async function startApi(
     readonly oidc?: OidcProvider;
     /** Another harness's database, so a second api (a restart, a rotated KEK) shares it. */
     readonly database?: TestDatabase;
+    /** `GET /events` timings, shortened by the stream tests (REQ-235). */
+    readonly eventStream?: Partial<EventStreamTuning>;
   } = {},
 ): Promise<ApiHarness> {
   const tdb = opts.database ?? (await createTestDatabase());
@@ -75,29 +80,31 @@ export async function startApi(
     approvalsPending: () => createApprovalRepository(db).countPending(),
     log: pino({ level: 'silent' }),
   });
+  const wired = wireApi({
+    db,
+    catalog: loadCatalog(catalogJson),
+    catalogFiles: catalogFilesFor(catalogJson, false),
+    logger: opts.logger ?? pino({ level: 'silent' }),
+    state: { draining: false },
+    metrics,
+    flags: { profile: config.profile, flags: [...config.flags] },
+    sessionLifetimes: {
+      idleSeconds: config.auth.sessionIdleSeconds,
+      absoluteSeconds: config.auth.sessionAbsoluteSeconds,
+    },
+    loginThrottle: config.auth.loginThrottle,
+    rateLimits: config.rateLimits,
+    ...(opts.eventStream === undefined ? {} : { eventStream: opts.eventStream }),
+    ...(opts.compile === undefined ? {} : { compile: opts.compile }),
+    ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
+    ...(config.secrets === null
+      ? {}
+      : {
+          secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+        }),
+  });
   const app = buildApi(config, {
-    ...wireApi({
-      db,
-      catalog: loadCatalog(catalogJson),
-      catalogFiles: catalogFilesFor(catalogJson, false),
-      logger: opts.logger ?? pino({ level: 'silent' }),
-      state: { draining: false },
-      metrics,
-      flags: { profile: config.profile, flags: [...config.flags] },
-      sessionLifetimes: {
-        idleSeconds: config.auth.sessionIdleSeconds,
-        absoluteSeconds: config.auth.sessionAbsoluteSeconds,
-      },
-      loginThrottle: config.auth.loginThrottle,
-      rateLimits: config.rateLimits,
-      ...(opts.compile === undefined ? {} : { compile: opts.compile }),
-      ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
-      ...(config.secrets === null
-        ? {}
-        : {
-            secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
-          }),
-    }),
+    ...wired,
     metrics,
     version: readApiVersion(),
   });
@@ -107,6 +114,7 @@ export async function startApi(
     tdb,
     db,
     metrics,
+    ...(wired.scheduler === undefined ? {} : { scheduler: wired.scheduler }),
     seed: async () => {
       await loadSeeds(createUnitOfWork(db, createRepositories), {
         catalog: catalogJson,

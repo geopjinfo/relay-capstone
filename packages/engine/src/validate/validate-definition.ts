@@ -3,6 +3,7 @@ import type { Catalog, NodeSpec, ParamSpec } from '../catalog/catalog.js';
 import { isNodeType, isTriggerType } from '../catalog/catalog.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import { assertNever } from '../assert-never.js';
+import { checkCron } from '../schedule/cron.js';
 import { compileOutputSchema } from '../schema/json-schema.js';
 import { templateReferences } from '../templates/resolve.js';
 import {
@@ -132,6 +133,57 @@ function checkSigning(def: WorkflowDefinition, options: ValidateOptions, issues:
       );
     }
   }
+}
+
+const SCHEDULE_OPTIONS: Readonly<Record<string, readonly string[]>> = {
+  overlap: ['skip', 'allow'],
+  catch_up: ['once', 'none'],
+};
+
+/**
+ * v2 schedule settings (REQ-233, D-325). With schedules on, a schedule's cron and zone are
+ * checked by the same code that computes fire times, so anything publish accepts can fire. With
+ * them off (graded), the new keys are refused and the v1 field check stands.
+ */
+function checkSchedule(def: WorkflowDefinition, options: ValidateOptions, issues: IssueList): void {
+  const { type, cron, timezone } = def.trigger;
+  const extra = { timezone, overlap: def.trigger.overlap, catch_up: def.trigger.catch_up };
+  for (const [key, value] of Object.entries(extra)) {
+    if (value === undefined) continue;
+    if (type !== 'schedule') {
+      issues.error(
+        'unknown_trigger_config',
+        `trigger.${key}`,
+        `only a schedule trigger takes ${key}`,
+      );
+    } else if (options.schedules !== true) {
+      issues.error(
+        'unknown_trigger_config',
+        `trigger.${key}`,
+        `${key} needs schedules (RELAY_SCHEDULES)`,
+      );
+    } else {
+      const allowed = SCHEDULE_OPTIONS[key];
+      if (allowed !== undefined && !allowed.includes(value)) {
+        issues.error(
+          'invalid_enum_value',
+          `trigger.${key}`,
+          `${key} must be one of ${allowed.join(', ')}`,
+        );
+      }
+    }
+  }
+  if (
+    type !== 'schedule' ||
+    options.schedules !== true ||
+    cron === undefined ||
+    cron.trim() === ''
+  ) {
+    return;
+  }
+  const problem = checkCron(cron, timezone ?? 'UTC');
+  // A zone is part of when a cron fires, so a bad one is invalid_cron too, at its own path.
+  if (problem !== null) issues.error('invalid_cron', `trigger.${problem.field}`, problem.message);
 }
 
 function checkTrigger(def: WorkflowDefinition, catalog: Catalog, issues: IssueList): void {
@@ -467,6 +519,8 @@ export interface ValidateOptions {
   readonly secrets?: boolean;
   /** RELAY_TRIGGER_IDEMPOTENCY: a signed webhook may dedupe on `webhook-id` (REQ-224). */
   readonly webhookDedupe?: boolean;
+  /** RELAY_SCHEDULES: a schedule may set timezone, overlap and catch_up, and its cron must compile (REQ-233). */
+  readonly schedules?: boolean;
   /** The limits RELAY_ENFORCE_LIMITS enforces, which publish no longer warns about (REQ-234). */
   readonly enforcedLimits?: readonly EnforcedLimit[];
 }
@@ -481,6 +535,7 @@ export function validateDefinition(
   const issues = new IssueList();
   checkTrigger(def, catalog, issues);
   checkSigning(def, options, issues);
+  checkSchedule(def, options, issues);
 
   const byId = new Map<string, number>();
   def.nodes.forEach((node, index) => {

@@ -110,6 +110,14 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api', 'worker'],
   },
   {
+    name: 'RELAY_SCHEDULES',
+    description:
+      'Published schedule triggers fire: every api replica polls due schedules with SKIP LOCKED and starts each occurrence once (REQ-233)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: true },
+    readBy: ['api'],
+  },
+  {
     name: 'RELAY_TRIGGER_IDEMPOTENCY',
     description:
       'POST /workflows/{id}/trigger honours an Idempotency-Key header: the same key and body within 24 h return the first run (REQ-229)',
@@ -159,6 +167,14 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api', 'worker'],
   },
   {
+    name: 'RELAY_EVENT_STREAM',
+    description:
+      'GET /events: run status changes as server-sent events, resumable with Last-Event-ID, closed when the caller loses access (REQ-235)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: true },
+    readBy: ['api'],
+  },
+  {
     name: 'RELAY_NOTIFY_WAKE',
     description:
       'Workers LISTEN for jobs that become claimable and claim them at once; polling stays as the fallback (REQ-236)',
@@ -180,12 +196,14 @@ export const FLAG_NAMES = [
   'RELAY_SSRF_GUARD',
   'RELAY_LIVE_EDIT',
   'RELAY_SECRETS',
+  'RELAY_SCHEDULES',
   'RELAY_TRIGGER_IDEMPOTENCY',
   'RELAY_NO_SELF_APPROVAL',
   'RELAY_SECURITY_HEADERS',
   'RELAY_DOCS_AUTH',
   'RELAY_RATE_LIMITS',
   'RELAY_ENFORCE_LIMITS',
+  'RELAY_EVENT_STREAM',
   'RELAY_NOTIFY_WAKE',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];

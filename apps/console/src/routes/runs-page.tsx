@@ -12,7 +12,7 @@ export function RunsPage(props: { workflowId: string | null }): JSX.Element {
   const { first } = history;
   return (
     <section aria-labelledby="runs-title">
-      <h2 id="runs-title">{workflowId === null ? 'Runs' : `Runs of ${workflowId}`}</h2>
+      <h1 id="runs-title">{workflowId === null ? 'Runs' : `Runs of ${workflowId}`}</h1>
       {workflowId !== null && (
         <p>
           <a href={hrefFor({ name: 'runs', workflowId: null })}>Show runs of every workflow</a>

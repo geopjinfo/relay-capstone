@@ -40,9 +40,15 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /workflows/:workflowId/versions/:version': on('workflows:read', 'workflow'),
   'GET /workflows/:workflowId/diff': on('workflows:read', 'workflow'),
   'POST /workflows/:workflowId/versions/:version/rollback': on('workflows:publish', 'workflow'),
+  'GET /workflows/:workflowId/schedule': on('workflows:read', 'workflow'),
+  // Pausing changes when runs start, so it takes the publish action, as rollback does.
+  'POST /workflows/:workflowId/schedule/pause': on('workflows:publish', 'workflow'),
+  'POST /workflows/:workflowId/schedule/resume': on('workflows:publish', 'workflow'),
   'POST /workflows/:workflowId/trigger': on('runs:trigger', 'workflow'),
   'GET /runs': on('runs:read'),
   'GET /stats': on('runs:read'),
+  // The change feed as SSE (REQ-235): the same reach as reading runs.
+  'GET /events': on('runs:read'),
   'GET /runs/:runId': on('runs:read', 'run'),
   'GET /runs/:runId/steps/:stepSeq': on('runs:read', 'run'),
   'POST /runs/:runId/cancel': on('runs:cancel', 'run'),

@@ -11,7 +11,7 @@ import type {
   UnitOfWork,
   WorkflowRepository,
 } from '@relay/db';
-import type { AuditSource } from '../lib/audit-source.js';
+import { SCHEDULER_SOURCE, type AuditSource } from '../lib/audit-source.js';
 import { requestDigest } from '../lib/canonical-json.js';
 import { RATE_LIMITED, type RateVerdict } from '../lib/rate-limiter.js';
 import { secretEquals } from '../lib/secret-compare.js';
@@ -52,6 +52,17 @@ export interface TriggerService {
     log: Logger,
     /** The Standard Webhooks headers and raw body; checked when the trigger names a signing secret (REQ-224). */
     signed?: SignedRequest,
+  ): Promise<Result<QueuedRun>>;
+  /**
+   * One schedule occurrence (REQ-233), inside the scheduler's fire transaction: the serving
+   * version, as a manual trigger would run it, with `scheduled_for` recorded. A run that already
+   * exists for the occurrence comes back with `replayed: true`.
+   */
+  scheduledIn(
+    repos: TriggerRepositories,
+    workflowId: string,
+    scheduledFor: Date,
+    log: Logger,
   ): Promise<Result<QueuedRun>>;
 }
 
@@ -229,6 +240,78 @@ export function createTriggerService(deps: {
     return ok(Object.fromEntries(names.map((n) => [n, current.get(n) ?? 0])));
   }
 
+  /**
+   * Inserts the run and its job for a target that passed its checks, in the caller's
+   * transaction: the serving version, its secret pins and features (SAD 9a). Manual triggers,
+   * hooks and the scheduler (REQ-233) all come here.
+   */
+  async function queueIn(
+    repos: TriggerRepositories,
+    wf: TriggerTarget,
+    id: string,
+    triggerType: TriggerType,
+    input: Readonly<Record<string, unknown>>,
+    trace: RunTrace,
+    log: Logger,
+    /** Who started it, for the audit row; a webhook has none and isn't an audited action. */
+    extra: { readonly source: AuditSource | null; readonly scheduledFor?: Date },
+  ): Promise<Result<QueuedRun>> {
+    if (wf.status !== 'published' || wf.version === null) {
+      return fail('workflow_not_published', `Workflow ${wf.id} is not published`);
+    }
+    // The serving version, not the draft a live edit may have stored since (REQ-220).
+    const pins = await pinSecrets(repos, wf.definition);
+    if (!pins.ok) return pins;
+    const created = await repos.runs.createQueued({
+      runId: id,
+      workflowId: wf.id,
+      snapshot: wf.definition,
+      workflowVersion: wf.version,
+      triggerType,
+      input,
+      traceId: trace.traceId,
+      traceParent: trace.traceParent,
+      ...(pins.value === null ? {} : { secretPins: pins.value }),
+      triggeredByUserId: extra.source?.actorType === 'user' ? extra.source.actorId : null,
+      ...(extra.scheduledFor === undefined ? {} : { scheduledFor: extra.scheduledFor }),
+    });
+    if (created.kind === 'not_published') {
+      return fail('workflow_not_published', `Workflow ${wf.id} is not published`);
+    }
+    if (created.kind === 'changed') {
+      return fail('workflow_changed', `Workflow ${wf.id} changed while triggering`);
+    }
+    // Only a scheduled run can collide: this occurrence already has its run (REQ-233).
+    if (created.kind === 'duplicate') return ok({ runId: created.runId, replayed: true });
+    await repos.jobs.enqueue(id);
+    // A replay or a duplicate occurrence started nothing, so only a new run is audited.
+    if (extra.source !== null) {
+      await recordAudit(repos.audit, extra.source, {
+        area: 'runs',
+        action: 'triggered',
+        targetType: 'run',
+        targetId: id,
+        summary: {
+          workflow_id: wf.id,
+          trigger_type: triggerType,
+          ...(extra.scheduledFor === undefined
+            ? {}
+            : { scheduled_for: extra.scheduledFor.toISOString() }),
+        },
+      });
+    }
+    log.info(
+      {
+        workflow_id: wf.id,
+        run_id: id,
+        trace_id: trace.traceId,
+        trigger_type: triggerType,
+      },
+      'run queued',
+    );
+    return ok({ runId: id });
+  }
+
   /** One transaction: read the workflow, check it, insert the run and its job (SAD 9a). */
   const attempt = (
     workflowId: string,
@@ -281,51 +364,7 @@ export function createTriggerService(deps: {
             return ok({ runId: claim.runId, replayed: true });
           }
         }
-        if (wf.status !== 'published' || wf.version === null) {
-          return fail('workflow_not_published', `Workflow ${workflowId} is not published`);
-        }
-        // The serving version, not the draft a live edit may have stored since (REQ-220).
-        const pins = await pinSecrets(repos, wf.definition);
-        if (!pins.ok) return pins;
-        const created = await repos.runs.createQueued({
-          runId: id,
-          workflowId,
-          snapshot: wf.definition,
-          workflowVersion: wf.version,
-          triggerType,
-          input,
-          traceId: trace.traceId,
-          traceParent: trace.traceParent,
-          ...(pins.value === null ? {} : { secretPins: pins.value }),
-          triggeredByUserId: source?.actorType === 'user' ? source.actorId : null,
-        });
-        if (created.kind === 'not_published') {
-          return fail('workflow_not_published', `Workflow ${workflowId} is not published`);
-        }
-        if (created.kind === 'changed') {
-          return fail('workflow_changed', `Workflow ${workflowId} changed while triggering`);
-        }
-        await repos.jobs.enqueue(id);
-        // A replay above started nothing, so only a new run is audited.
-        if (source !== null) {
-          await recordAudit(repos.audit, source, {
-            area: 'runs',
-            action: 'triggered',
-            targetType: 'run',
-            targetId: id,
-            summary: { workflow_id: workflowId, trigger_type: triggerType },
-          });
-        }
-        log.info(
-          {
-            workflow_id: workflowId,
-            run_id: id,
-            trace_id: trace.traceId,
-            trigger_type: triggerType,
-          },
-          'run queued',
-        );
-        return ok({ runId: id });
+        return queueIn(repos, wf, id, triggerType, input, trace, log, { source });
       }),
     );
 
@@ -340,6 +379,19 @@ export function createTriggerService(deps: {
   };
 
   return {
+    scheduledIn: (repos, workflowId, scheduledFor, log) =>
+      within(runTrace(workflowId), async (trace) => {
+        const wf = await repos.workflows.getTriggerTarget(workflowId);
+        if (wf?.definition.trigger.type !== 'schedule') {
+          return fail('workflow_not_published', `Workflow ${workflowId} has no serving schedule`);
+        }
+        // The run sees when it was due, as {{trigger.body.scheduled_for}}.
+        const input = { scheduled_for: scheduledFor.toISOString() };
+        return queueIn(repos, wf, runId(), 'schedule', input, trace, log, {
+          source: SCHEDULER_SOURCE,
+          scheduledFor,
+        });
+      }),
     manual: (workflowId, input, log, source, idempotencyKey) =>
       trigger(workflowId, 'manual', input, () => null, log, source, idempotencyKey),
     webhook: async (workflowId, secret, body, log, signed) => {

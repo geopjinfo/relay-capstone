@@ -9,6 +9,7 @@ export {
   CreatedApiKey,
   type ApiKeyEnv,
 } from './api-keys.js';
+export { EVENT_ID_PATTERN, EVENT_TYPES, EventId, EventsQuery, RunEventMessage } from './events.js';
 export {
   AuthMethods,
   CSRF_HEADER,
@@ -163,3 +164,4 @@ export {
   type ProfileResult,
 } from './flags.js';
 export { Stats, STATS_BUCKETS, STATS_MAX_WINDOW_DAYS, StatsQuery } from './stats.js';
+export { Schedule } from './schedules.js';

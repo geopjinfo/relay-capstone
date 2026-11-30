@@ -64,9 +64,9 @@
     background: var(--bg);
   }
 
+  /* The app shell sets its own padding; the sign-in and token pages set theirs. */
   body {
     margin: 0;
-    padding: 1rem;
   }
 
   /* Page titles are 600 at 20/28 with -1% tracking (brand C typography). */

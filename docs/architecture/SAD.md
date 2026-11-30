@@ -307,9 +307,10 @@ flowchart LR
 | Layer | Contents |
 |---|---|
 | Pages | `TokenPage`, `WorkflowsPage`, `WorkflowDetailPage`, `RunsPage` (filter by workflow), `RunDetailPage`, `ApprovalsPage` |
-| Components | `StatusBadge` (text + colour), `StepTraceTable`, `StepDetail` (resolved input, output, attempts, tokens, timing, error), `AiAttempts` (both attempts when a repair happened), `ApprovalRow` with approve/reject, `CancelRunButton`, `ErrorBanner`, `JsonView` (`<pre>` + `JSON.stringify`, no library) |
+| Shell (REQ-241) | `AppShell`: skip link, top bar (product, environment badge from `GET /ops/flags` for a signed-in session, who is signed in and the sign-out or forget-token button), main navigation with `aria-current`, and a `<main>` capped at 80 rem that scrolls wide tables itself. Each page's title is its one `<h1>` and names the browser tab. Nothing is sticky (D-390) |
+| Components | `Button` (five variants, REQ-240), `StatusBadge` (text + colour), `StepTraceTable`, `StepDetail` (resolved input, output, attempts, tokens, timing, error), `AiAttempts` (both attempts when a repair happened), `ApprovalRow` with approve/reject, `CancelRunButton`, `ErrorBanner`, `JsonView` (`<pre>` + `JSON.stringify`, no library) |
 | API client | One `apiFetch()` that adds the Bearer header, applies `AbortSignal.timeout`, parses `{"error": {"message", "code"}}` into an `ApiError(status, code, message, requestId)`, and clears the token on 401 |
-| Query hooks | `useWorkflows`, `useRuns(workflowId?)`, `useRun(runId)`, `usePendingApprovals`, `useDecideApproval`, `useCancelRun`, optional `useTriggerRun` for demos |
+| Query hooks | `useWorkflows`, `useRuns(workflowId?)`, `useRun(runId)`, `usePendingApprovals`, `useDecideApproval`, `useCancelRun`, `useProfile` (the shell's environment badge, REQ-241), optional `useTriggerRun` for demos |
 | Contract types | Request and response types shared with the api. Open decision, see 5.4 |
 
 ### 5.2 Screens and endpoints
@@ -692,7 +693,9 @@ erDiagram
 
 Index for the claim: `(run_at) WHERE state = 'ready'` and `(lease_expires_at) WHERE state = 'leased'`.
 
-Not built: `workflow_versions` (REQ-102, Good To Have; the snapshot gives the same guarantee for Must Have), `schedules` (schedule triggers are Good To Have). Storing full prompts and responses is a deliberate choice the pack asks us to document: we keep the resolved prompt and the raw model text in `attempts` for debugging. What that means for privacy, and how long it's kept, is in Data governance below.
+Not built in v1: `workflow_versions` (REQ-102, Good To Have; the snapshot gives the same guarantee for Must Have; v2 adds it, REQ-220) and `schedules` (schedule triggers are Good To Have; v2 adds them under `production`, REQ-233 and 9i). Storing full prompts and responses is a deliberate choice the pack asks us to document: we keep the resolved prompt and the raw model text in `attempts` for debugging. What that means for privacy, and how long it's kept, is in Data governance below.
+
+**`schedules` (v2, REQ-233).** One row per workflow with a schedule trigger: primary key (`workspace_id`, `workflow_id`), FK to the workflow `ON DELETE CASCADE`; `cron`, `timezone` (IANA, default `UTC`), `overlap` (`skip`, `allow`), `catch_up` (`once`, `none`), `next_fire_at` (null when the cron has no occurrence left), `paused_at`, `last_fired_at`, `retry_after` (a failed fire's hold-back). Index `(next_fire_at) WHERE paused_at IS NULL` for the claim. `runs.scheduled_for` is set exactly for `trigger_type = 'schedule'` (CHECK) and unique per workspace and workflow (partial unique index), which is the occurrence key of 9i. RLS as every tenant table; the api may select, insert, update and delete, the worker has no grant.
 
 ### Tenancy (v2, REQ-210)
 
@@ -739,9 +742,11 @@ Every run status change writes one `run_events` row from a `BEFORE INSERT OR UPD
 
 **Reading without skipping.** Identity values are handed out at insert, not at commit, so a reader that pages on `id` alone can pass a row whose transaction commits late. Readers page on `(xact_id, id)` and only see rows whose `xact_id` is below `pg_snapshot_xmin(pg_current_snapshot())`, the oldest transaction still running. Every row a reader could still find later then has a larger `xact_id` than any row it has taken. The cost: one long transaction anywhere on the server holds the feed back until it ends (not just transactions that touch `runs`), and lag reads as `relay_change_feed_lag_seconds`, the age of the oldest event a consumer hasn't handled, set on every pass. `created_at` is the writing transaction's start, so a long transaction's events read older than they are.
 
-**Consumers.** A consumer has a name and a stored cursor in `run_event_cursors`. The api's relay locks the cursor `FOR UPDATE SKIP LOCKED`, reads up to 500 events after it, hands them to the consumer, and saves the new position, all in one transaction. What the consumer writes commits with the move, so after a crash, a kill or a lost connection the batch is handled again from the same place, never twice. With several api processes one holds each cursor and the others skip it. A new consumer starts at the head. The webhook deriver (REQ-237) is the first consumer. The read functions return every workspace's events and are for the relay only; SSE `/events` (REQ-235 part two) gets its own function that filters on the request's `relay.workspace_id`. A cursor ahead of the server's transaction ids (a logical restore) is refused rather than silently passed (RUNBOOK).
+**Consumers.** A consumer has a name and a stored cursor in `run_event_cursors`. The api's relay locks the cursor `FOR UPDATE SKIP LOCKED`, reads up to 500 events after it, hands them to the consumer, and saves the new position, all in one transaction. What the consumer writes commits with the move, so after a crash, a kill or a lost connection the batch is handled again from the same place, never twice. With several api processes one holds each cursor and the others skip it. A new consumer starts at the head. The webhook deriver (REQ-237) is the first consumer. The read functions return every workspace's events and are for the relay only. A cursor ahead of the server's transaction ids (a logical restore) is refused rather than silently passed (RUNBOOK).
 
 **Retention.** Every minute the relay deletes, 5,000 at a time, events older than `RELAY_RUN_EVENTS_RETENTION_HOURS` (72, never under an hour) that every stored cursor has passed, walking the position index only up to the slowest cursor. It runs in both profiles, since the trigger writes in both. A cursor that stops moving keeps everything after it; drop its row to release it.
+
+**SSE `/events` (D-337).** Under production with `RELAY_EVENT_STREAM`, each api process runs one tail from the feed's head and hands events to the open streams of their workspace. A stream resuming with `Last-Event-ID` joins the tail first, then replays through `relay_run_events_workspace_after`, which reads only the workspace its transaction sets, and positions drop anything seen twice, so nothing is missed or repeated. The platform hook leaves a re-check of the request's credential and route; the stream runs it every 60 s and ends with `event: revoked` when a key is revoked, a session ends or a role no longer allows `runs:read`. A comment every 15 s keeps proxies from timing it out; a client more than 1 MiB behind is dropped; `preClose` ends every stream on shutdown.
 
 ### Data governance
 
@@ -1116,6 +1121,31 @@ sequenceDiagram
 
 The api takes the job row lock first, before touching `approvals` or `runs` (the job row lock comes first, as in 9d and [D-067](../../DECISIONS.md)), and without `SKIP LOCKED`, so if a worker is mid-claim the api waits for it and then sees `leased`. An expired lease still takes the flag path, so the next worker re-sends any `dispatching` step with the same key before the result checkpoint ends the run. Cancel never takes the lease away from a worker; the worker ends the run itself at a fence, which keeps the `202` case in REQ-043 true.
 
+### 9i. Schedule fire (v2, REQ-233)
+
+Under `production` with `RELAY_SCHEDULES`, each api replica runs a scheduler loop: every 5 s it fires due schedules until none is left or 25 have fired, then sleeps. There is no leader; the claim keeps replicas apart ([D-325](../../DECISIONS.md)).
+
+```mermaid
+sequenceDiagram
+  participant S as api scheduler (any replica)
+  participant DB as Postgres
+  S->>DB: BEGIN, SELECT s.*, now() FROM schedules s JOIN workflows w (published) WHERE paused_at IS NULL AND next_fire_at <= now() ORDER BY next_fire_at LIMIT 1 FOR UPDATE OF s SKIP LOCKED
+  alt catch_up none and more than 60 s late
+    Note over S: missed
+  else overlap skip and the previous scheduled run is live (plain read)
+    Note over S: skipped_overlap
+  else
+    S->>DB: same path as a manual trigger: serving version, secret pins, INSERT runs (scheduled_for) ON CONFLICT DO NOTHING, INSERT jobs
+  end
+  S->>DB: UPDATE schedules SET next_fire_at = first occurrence after now(), last_fired_at, COMMIT
+```
+
+- **One run per occurrence.** `runs (workspace_id, workflow_id, scheduled_for)` is unique where `scheduled_for` is set, so a second fire of the same occurrence inserts nothing, counts as `duplicate` and still advances.
+- **Catch-up.** After downtime, `once` fires one run with the first missed `scheduled_for` and moves on to the first occurrence after now; `none` drops an occurrence more than 60 s late.
+- **Refusals and errors.** `workflow_changed` rolls the transaction back and holds that row back 15 s (`retry_after`); a fire that throws does the same for 60 s, so one broken schedule never stalls the others. Anything else (a missing secret, say) drops the occurrence with a warn log.
+- **Reconcile.** At scheduler start each replica gives every published schedule trigger its row and removes rows a workflow no longer serves; the claim also checks the serving version is still a schedule.
+- **Times.** The cron is wall-clock time in the schedule's IANA zone through croner; `now()` comes from the database, never a replica clock. Section 7 has the table; RUNBOOK, Schedules, has the operations.
+
 ## 10. Concurrency and durability
 
 ### Numbers (from [.env.example](../../.env.example))
@@ -1361,6 +1391,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `RELAY_SECRETS_KEK` | 32 random bytes as base64 (44 characters) or hex (64), a secret: never logged or echoed in a config error. Not with `RELAY_SECRETS_KEK_FILE` | none | with `RELAY_SECRETS`, unless the file is set | api, worker | unset |
 | `RELAY_SECRETS_KEK_FILE` | path to a file holding the KEK in the same form, read once at startup | none | with `RELAY_SECRETS`, unless the KEK is set | api, worker | unset |
 | `RELAY_SECRETS_KEK_PREVIOUS` | comma-separated earlier KEKs in the same form, kept only during a rotation | empty | no | api, worker | unset |
+| `RELAY_SCHEDULES` | boolean, a v2 (`forced_off`) flag: published schedule triggers fire from every api replica (REQ-233, 9i) | `false` under `graded`, `true` under `production` | no | api | unset |
 | `RELAY_TRIGGER_IDEMPOTENCY` | boolean, a v2 (`forced_off`) flag: the manual trigger honours `Idempotency-Key` (REQ-229, 13.1.3) | `false` under `graded`, `true` under `production` | no | api | unset |
 | `RELAY_SESSION_IDLE_MINUTES` | int, 5 to 1440, not above the absolute lifetime | 30 | no | api | default |
 | `RELAY_SESSION_ABSOLUTE_HOURS` | int, 1 to 720 | 12 | no | api | default |
@@ -2166,7 +2197,7 @@ Each was a **candidate, needs decision**. Rows whose lean starts with **Approved
 | eslint-config-prettier | Lint/format overlap | Probably no | typescript-eslint's recommended set has no formatting rules |
 | gitleaks CLI (local) | Run the CI secret scan locally | Maybe | Hygiene check covers the common patterns; also gitleaks-action needs a license key on organization accounts, so check before the repo moves to an org |
 | Redocly or similar OpenAPI lint | API docs quality | No | Swagger UI is enough for the deliverable |
-| cron parser | Schedule triggers | No, not planned | Good To Have only; the NL compiler may emit schedule triggers that publish but don't fire |
+| croner 11.0.1 | Schedule triggers (v2, REQ-233) | **Approved** ([D-325](../../DECISIONS.md)) | Five-field crons in an IANA zone with DST handled; v1 kept schedules as publish-only |
 | Real model provider SDK | Direct provider | No | OpenAI-compatible HTTP over undici covers it (D-010) |
 | @fastify/helmet | Security headers and the `/console/` CSP (11, 13.1.7) | Maybe; needs George's approval | Hand-set headers in an `onSend` hook cover the short list with no dependency |
 | @fastify/rate-limit | Per-IP limit on `POST /hooks/{id}` (11, 13.1.7) | **Approved** as conditional: installed only if a limit is adopted | In-memory store is enough for one api process; no Redis |
@@ -2353,7 +2384,7 @@ This is the risk register. Owner is George for every row (solo project). Likelih
 | Connections run out with more workers | Low | Medium: claims and checkpoints wait on the pool, then time out | Pool budget in 13.1.5, `relay_db_pool_connections` gauge, `DATABASE_POOL_MAX` | Pool `waiting` above 0 for a minute | watching |
 | Docker stops the worker before an `ai` attempt finishes | Medium | Low: the attempt is lost and rerun; the lease waits out its TTL | Drain deadline and `stop_grace_period` (13.1.4); the crash path is safe either way | - | watching |
 | Single api process, polling console | Certain | Low: no push updates | Fine for the demo; SSE is Good To Have | - | accepted |
-| Schedule triggers not built | Certain | Low: NL-compiled schedule workflows publish but never fire | Documented; Good To Have | - | accepted |
+| Schedule triggers not built under `graded` | Certain | Low: NL-compiled schedule workflows publish but never fire there | Documented; v2 fires them under `production` (REQ-233, 9i) | - | accepted |
 | No compensation after a failed run | Certain | Low: a sent email stays sent | Gate before `order_action`, idempotent receivers (13.1.4); in README known limitations | - | accepted |
 | Jaeger v1 image is out of support | Certain | Low: tracing is optional and local, but the image gets no security fixes | Jaeger v2 image proposal (section 13) | Jaeger v2 (`jaegertracing/jaeger:2.23.0`, pinned by digest) in compose (section 13) | closed |
 | Compose ports open on every interface | Certain today | Medium: Postgres with password `relay` reachable from the local network | Bind to `127.0.0.1` (section 13) | Every published port binds to `127.0.0.1` (section 13, D-173) | closed |
