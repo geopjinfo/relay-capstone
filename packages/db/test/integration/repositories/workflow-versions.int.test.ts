@@ -83,6 +83,26 @@ describe('workflow versions', () => {
     ]);
   });
 
+  it('REQ-221: versions read back newest first in keyset pages, and one by number', async () => {
+    const v1 = definition('one');
+    await created(v1);
+    await run((r) => r.workflows.publish(v1.id, v1));
+    for (const message of ['two', 'three']) {
+      const next = definition(message, v1.id);
+      await run((r) => r.workflows.update(v1.id, next));
+      await run((r) => r.workflows.publish(v1.id, next));
+    }
+    const first = await run((r) => r.workflows.listVersions(v1.id, { limit: 2 }));
+    expect([first.versions.map((v) => v.version), first.nextBefore]).toEqual([[3, 2], 2]);
+    const rest = await run((r) => r.workflows.listVersions(v1.id, { limit: 2, before: 2 }));
+    expect([rest.versions.map((v) => v.version), rest.nextBefore]).toEqual([[1], null]);
+    const one = await run((r) => r.workflows.getVersion(v1.id, 2));
+    expect(one).toMatchObject({ workflowId: v1.id, version: 2 });
+    expect(one?.definition.nodes).toMatchObject([{ params: { message: 'two' } }]);
+    expect(await run((r) => r.workflows.getVersion(v1.id, 4))).toBeNull();
+    expect(await run((r) => r.workflows.getVersion('wf_ver_none', 1))).toBeNull();
+  });
+
   it('REQ-220: under D-024 an edit clears the serving version; an unchanged republish serves it again', async () => {
     const def = definition();
     await created(def);

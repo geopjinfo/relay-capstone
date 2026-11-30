@@ -125,6 +125,22 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     defaults: { graded: false, production: false },
     readBy: ['api'],
   },
+  {
+    name: 'RELAY_SECURITY_HEADERS',
+    description:
+      'HSTS, X-Frame-Options, COOP, CORP and a deny-all CSP on api responses, for an api served over TLS (REQ-269)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: true },
+    readBy: ['api'],
+  },
+  {
+    name: 'RELAY_DOCS_AUTH',
+    description:
+      '/docs needs the demo token, an API key or a session cookie, like a platform route (REQ-269)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: true },
+    readBy: ['api'],
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -141,6 +157,8 @@ export const FLAG_NAMES = [
   'RELAY_SECRETS',
   'RELAY_TRIGGER_IDEMPOTENCY',
   'RELAY_NO_SELF_APPROVAL',
+  'RELAY_SECURITY_HEADERS',
+  'RELAY_DOCS_AUTH',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

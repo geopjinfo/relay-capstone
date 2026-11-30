@@ -72,6 +72,18 @@ export {
   WorkflowSummary,
 } from './workflows.js';
 export {
+  DIFF_KINDS,
+  DiffChange,
+  DiffQuery,
+  VersionDetail,
+  VersionList,
+  VersionListQuery,
+  VersionParams,
+  VersionRef,
+  VersionSummary,
+  WorkflowDiff,
+} from './versions.js';
+export {
   AiCallAttempt,
   Attempt,
   CancelResponse,

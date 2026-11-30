@@ -77,6 +77,8 @@ import { createStatsService } from './services/stats-service.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
 import { createTriggerService } from './services/trigger-service.js';
 import { createWorkflowService } from './services/workflow-service.js';
+import { createVersionController } from './controllers/version-controller.js';
+import { versionRoutes } from './routes/version-routes.js';
 
 // exactOptionalPropertyTypes: pass the key only when there's a value.
 function metricsDep(metrics: Pick<ApiMetrics, 'runCancelled'> | undefined): {
@@ -335,6 +337,7 @@ export function wireApi(w: Wiring): ApiDeps {
       ? [
           workflowValidateRoutes(workflowController),
           catalogRoutes(createCatalogController(w.catalogFiles)),
+          versionRoutes(createVersionController(workflows)),
         ]
       : [];
   return {

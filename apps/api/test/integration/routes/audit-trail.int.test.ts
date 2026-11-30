@@ -231,6 +231,36 @@ describe('audit trail (production)', () => {
     }
   });
 
+  it('REQ-215: a rollback writes one rolled_back row naming the version it restored', async () => {
+    const owner = await member(h, 'owner');
+    expect((await send('POST', '/workflows', owner.headers, draft('wf_audit_rb'))).statusCode).toBe(
+      201,
+    );
+    await send('POST', '/workflows/wf_audit_rb/publish', owner.headers);
+    await send('PUT', '/workflows/wf_audit_rb', owner.headers, draft('wf_audit_rb', 'Second'));
+    await send('POST', '/workflows/wf_audit_rb/publish', owner.headers);
+    const start = await lastAuditId(h);
+    const back = await send('POST', '/workflows/wf_audit_rb/versions/1/rollback', owner.headers);
+    expect(back.statusCode).toBe(200);
+    const rows = await auditAfter(h, start);
+    expect(rows.map((r) => [r.actor_type, r.channel, r.action, r.target_id])).toEqual([
+      ['user', 'console', 'rolled_back', 'wf_audit_rb'],
+    ]);
+    expect(rows[0]?.actor_id).toBe(owner.id);
+    expect(rows[0]?.summary).toMatchObject({
+      before: { status: 'published', version: 2 },
+      after: { status: 'published', version: 3 },
+      new_version: true,
+      from_version: 1,
+    });
+    // A refused rollback (no such version) writes nothing.
+    const after = await lastAuditId(h);
+    expect(
+      (await send('POST', '/workflows/wf_audit_rb/versions/42/rollback', owner.headers)).statusCode,
+    ).toBe(404);
+    expect(await auditAfter(h, after)).toEqual([]);
+  });
+
   it('REQ-215: a refused or failed request leaves no row', async () => {
     const editor = await member(h, 'editor');
     const start = await lastAuditId(h);

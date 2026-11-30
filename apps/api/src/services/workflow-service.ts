@@ -1,5 +1,12 @@
 import type { ErrorDetail } from '@relay/contract';
-import type { PageKey, Repositories, UnitOfWork, WorkflowRecord } from '@relay/db';
+import type {
+  PageKey,
+  Repositories,
+  UnitOfWork,
+  WorkflowRecord,
+  WorkflowVersionRecord,
+  WorkflowVersionSummary,
+} from '@relay/db';
 import {
   validateDefinition,
   type Catalog,
@@ -7,6 +14,7 @@ import {
   type WorkflowDefinition,
 } from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
+import { canonicalJson } from '../lib/canonical-json.js';
 import { restoreRedacted } from '../lib/redact.js';
 import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';
@@ -31,6 +39,27 @@ export interface WorkflowPageView {
   readonly workflows: readonly WorkflowRecord[];
   /** Pass back as `cursor`; null on the last page. */
   readonly nextCursor: string | null;
+}
+
+export interface VersionListView {
+  readonly workflow: WorkflowRecord;
+  /** True when the stored draft differs from the serving version, or nothing serves. */
+  readonly draftChanged: boolean;
+  readonly versions: readonly WorkflowVersionSummary[];
+  readonly nextBefore: number | null;
+}
+
+export interface VersionView {
+  readonly version: WorkflowVersionRecord;
+  readonly serving: boolean;
+}
+
+/** A version number, or the stored draft. */
+export type VersionRef = number | 'draft';
+
+export interface DefinitionPair {
+  readonly from: WorkflowDefinition;
+  readonly to: WorkflowDefinition;
 }
 
 export interface WorkflowService {
@@ -62,6 +91,24 @@ export interface WorkflowService {
    * Rollback (REQ-221) and audit (REQ-215) go through here too.
    */
   publish(id: string, log: Logger, source: AuditSource): Promise<Result<PublishedWorkflow>>;
+  /** A workflow's versions, newest first (REQ-221). */
+  listVersions(
+    id: string,
+    page: { readonly limit: number; readonly before?: number },
+  ): Promise<Result<VersionListView>>;
+  getVersion(id: string, version: number): Promise<Result<VersionView>>;
+  /** The two definitions a diff compares, read in one transaction (REQ-221). */
+  diffPair(id: string, from: VersionRef, to: VersionRef): Promise<Result<DefinitionPair>>;
+  /**
+   * Makes an older version's definition the draft and publishes it through the same path as
+   * publish, so it serves as the next version (REQ-221). A pending draft is replaced.
+   */
+  rollback(
+    id: string,
+    version: number,
+    log: Logger,
+    source: AuditSource,
+  ): Promise<Result<PublishedWorkflow>>;
   /** Publish's checks on a definition that isn't stored; no transaction, no write (REQ-222). */
   validate(definition: WorkflowDefinition): ValidationView;
 }
@@ -71,6 +118,8 @@ const target = (wf: WorkflowRecord) =>
   ({ area: 'workflows', targetType: 'workflow', targetId: wf.id }) as const;
 
 const notFound = (id: string) => fail('not_found', `Workflow ${id} not found`);
+const noVersion = (id: string, version: number) =>
+  fail('not_found', `Workflow ${id} has no version ${String(version)}`);
 const placeholder = (path: string, reason: string) =>
   fail('invalid_request', `${path} is the redaction placeholder: ${reason}`, [
     {
@@ -94,6 +143,57 @@ export function createWorkflowService(deps: {
 }): WorkflowService {
   const { uow, catalog } = deps;
   const options = { secrets: deps.secrets === true, webhookDedupe: deps.webhookDedupe === true };
+
+  /**
+   * The one publish path (REQ-220): validates the stored draft and freezes it as the next
+   * version, inside the caller's transaction. Publish and rollback (REQ-221) both come here, and
+   * audit (REQ-215) hooks in here.
+   */
+  const publishIn = async (
+    repos: Repositories,
+    id: string,
+    log: Logger,
+    source: AuditSource,
+    /** Set for a rollback: the version whose definition this publishes again. */
+    fromVersion?: number,
+  ): Promise<Result<PublishedWorkflow>> => {
+    const wf = await repos.workflows.get(id);
+    if (wf === null) return notFound(id);
+    const checked = validateDefinition(wf.definition, catalog, options);
+    if (!checked.ok) {
+      const [first] = checked.errors;
+      const details: ErrorDetail[] = checked.errors.map((e) => ({ ...e }));
+      return fail(first.code, first.message, details);
+    }
+    const res = await repos.workflows.publish(id, wf.definition);
+    if (res.kind === 'not_found') return notFound(id);
+    if (res.kind === 'changed') {
+      return fail('workflow_changed', `Workflow ${id} changed while publishing; publish again`);
+    }
+    // Last, after the workflow's row lock; the summary names versions, never the definition.
+    await recordAudit(repos.audit, source, {
+      ...target(res.workflow),
+      action: fromVersion === undefined ? 'published' : 'rolled_back',
+      summary: {
+        before: { status: wf.status, version: wf.publishedVersion },
+        after: { status: res.workflow.status, version: res.workflow.publishedVersion },
+        new_version: res.newVersion,
+        warnings: checked.warnings.length,
+        ...(fromVersion === undefined ? {} : { from_version: fromVersion }),
+      },
+    });
+    log.info(
+      {
+        workflow_id: id,
+        version: res.workflow.publishedVersion,
+        new_version: res.newVersion,
+        warnings: checked.warnings.length,
+      },
+      'workflow published',
+    );
+    return ok({ workflow: res.workflow, warnings: checked.warnings });
+  };
+
   return {
     list: () => uow.transaction(async (repos) => ok(await repos.workflows.list())),
 
@@ -184,41 +284,62 @@ export function createWorkflowService(deps: {
       };
     },
 
-    publish: (id, log, source) =>
+    publish: (id, log, source) => uow.transaction((repos) => publishIn(repos, id, log, source)),
+
+    listVersions: (id, page) =>
       uow.transaction(async (repos) => {
         const wf = await repos.workflows.get(id);
         if (wf === null) return notFound(id);
-        const checked = validateDefinition(wf.definition, catalog, options);
-        if (!checked.ok) {
-          const [first] = checked.errors;
-          const details: ErrorDetail[] = checked.errors.map((e) => ({ ...e }));
-          return fail(first.code, first.message, details);
-        }
-        const res = await repos.workflows.publish(id, wf.definition);
-        if (res.kind === 'not_found') return notFound(id);
-        if (res.kind === 'changed') {
-          return fail('workflow_changed', `Workflow ${id} changed while publishing; publish again`);
-        }
-        await recordAudit(repos.audit, source, {
-          ...target(res.workflow),
-          action: 'published',
-          summary: {
-            before: { status: wf.status },
-            after: { status: res.workflow.status, version: res.workflow.publishedVersion },
-            new_version: res.newVersion,
-            warnings: checked.warnings.length,
-          },
+        const list = await repos.workflows.listVersions(id, page);
+        const serving =
+          wf.publishedVersion === null
+            ? null
+            : await repos.workflows.getVersion(id, wf.publishedVersion);
+        return ok({
+          workflow: wf,
+          draftChanged:
+            serving === null || canonicalJson(serving.definition) !== canonicalJson(wf.definition),
+          versions: list.versions,
+          nextBefore: list.nextBefore,
         });
-        log.info(
-          {
-            workflow_id: id,
-            version: res.workflow.publishedVersion,
-            new_version: res.newVersion,
-            warnings: checked.warnings.length,
-          },
-          'workflow published',
-        );
-        return ok({ workflow: res.workflow, warnings: checked.warnings });
+      }),
+
+    getVersion: (id, version) =>
+      uow.transaction(async (repos) => {
+        const wf = await repos.workflows.get(id);
+        if (wf === null) return notFound(id);
+        const v = await repos.workflows.getVersion(id, version);
+        if (v === null) return noVersion(id, version);
+        return ok({ version: v, serving: wf.publishedVersion === version });
+      }),
+
+    diffPair: (id, from, to) =>
+      uow.transaction(async (repos) => {
+        const wf = await repos.workflows.get(id);
+        if (wf === null) return notFound(id);
+        const read = async (ref: VersionRef): Promise<Result<WorkflowDefinition>> => {
+          if (ref === 'draft') return ok(wf.definition);
+          const v = await repos.workflows.getVersion(id, ref);
+          return v === null ? noVersion(id, ref) : ok(v.definition);
+        };
+        const a = await read(from);
+        if (!a.ok) return a;
+        const b = await read(to);
+        if (!b.ok) return b;
+        return ok({ from: a.value, to: b.value });
+      }),
+
+    rollback: (id, version, log, source) =>
+      uow.transaction(async (repos) => {
+        const v = await repos.workflows.getVersion(id, version);
+        if (v === null) {
+          return (await repos.workflows.get(id)) === null ? notFound(id) : noVersion(id, version);
+        }
+        // The draft becomes the old definition, then the one publish path checks and freezes it.
+        const res = await repos.workflows.update(id, v.definition, { keepPublished: true });
+        if (res.kind === 'not_found') return notFound(id);
+        log.info({ workflow_id: id, from_version: version }, 'workflow rollback');
+        return publishIn(repos, id, log, source, version);
       }),
   };
 }

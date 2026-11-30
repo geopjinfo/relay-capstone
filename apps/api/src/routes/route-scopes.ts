@@ -36,6 +36,10 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /workflows': on('workflows:write'),
   'PUT /workflows/:workflowId': on('workflows:write', 'workflow'),
   'POST /workflows/:workflowId/publish': on('workflows:publish', 'workflow'),
+  'GET /workflows/:workflowId/versions': on('workflows:read', 'workflow'),
+  'GET /workflows/:workflowId/versions/:version': on('workflows:read', 'workflow'),
+  'GET /workflows/:workflowId/diff': on('workflows:read', 'workflow'),
+  'POST /workflows/:workflowId/versions/:version/rollback': on('workflows:publish', 'workflow'),
   'POST /workflows/:workflowId/trigger': on('runs:trigger', 'workflow'),
   'GET /runs': on('runs:read'),
   'GET /stats': on('runs:read'),
@@ -61,14 +65,23 @@ export const ROUTE_SCOPES: Readonly<Record<string, RouteScope>> = Object.fromEnt
   Object.entries(ROUTE_PERMISSIONS).map(([route, p]) => [route, KEY_SCOPE[p.action]]),
 );
 
-/** The route's permission; HEAD is a GET without the body, so it needs the GET one. */
+/** The API map is read-only metadata, like the flags: any key, any member (REQ-269, D-301). */
+export const DOCS_PERMISSION: RoutePermission = on('flags:read');
+
+/**
+ * The route's permission: a platform route's from the table, or the docs one for /docs and its
+ * files. HEAD is a GET without the body, so it needs the GET one.
+ */
 export function permissionFor(method: string, url: string | undefined): RoutePermission | null {
   if (url === undefined) return null;
   const verb = method === 'HEAD' ? 'GET' : method;
+  // Swagger UI's own routes, checked only with RELAY_DOCS_AUTH (REQ-269). Kept out of the table,
+  // which lists the platform routes.
+  if (verb === 'GET' && (url === '/docs' || url.startsWith('/docs/'))) return DOCS_PERMISSION;
   return ROUTE_PERMISSIONS[`${verb} ${url}`] ?? null;
 }
 
-/** The scope for a request, or null for a route that isn't a platform route. */
+/** The scope for a request, or null for a route that is neither a platform route nor /docs. */
 export function scopeFor(method: string, url: string | undefined): RouteScope | null {
   const p = permissionFor(method, url);
   return p === null ? null : KEY_SCOPE[p.action];

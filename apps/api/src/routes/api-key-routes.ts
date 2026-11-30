@@ -11,6 +11,7 @@ import type { RouteRegistrar } from '../app.js';
 import type { ApiKeyController } from '../controllers/api-key-controller.js';
 import { auditSourceFor } from './audit-source.js';
 import { sendResult } from './send-result.js';
+import { EMPTY_BODY_BYTES, SMALL_BODY_BYTES } from './body-limits.js';
 
 // 403: an API key calling these gets `forbidden`; only the demo token manages keys (D-284).
 const always = { 401: ErrorBody, 403: ErrorBody, 500: ErrorBody, 503: ErrorBody };
@@ -26,6 +27,7 @@ export function apiKeyRoutes(controller: ApiKeyController): RouteRegistrar {
     app.post(
       '/api-keys',
       {
+        bodyLimit: SMALL_BODY_BYTES,
         schema: {
           tags: ['api-keys'],
           body: CreateApiKeyRequest,
@@ -48,6 +50,7 @@ export function apiKeyRoutes(controller: ApiKeyController): RouteRegistrar {
     app.post(
       '/api-keys/:keyId/revoke',
       {
+        bodyLimit: EMPTY_BODY_BYTES,
         schema: {
           tags: ['api-keys'],
           params: ApiKeyParams,
