@@ -27,7 +27,7 @@ describe('trigger input check (REQ-622)', () => {
     });
     expect(problems.map((p) => [p.code, p.path])).toEqual([
       ['input_invalid', 'trigger.body.text'],
-      ['input_invalid', 'trigger.body'],
+      ['input_invalid', 'trigger.body.extra'],
       ['input_invalid', 'trigger.body.a/b'],
       ['input_invalid', 'trigger.body.items.1.sku'],
     ]);

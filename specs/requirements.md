@@ -979,3 +979,10 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - `limit` (1 to 200, default 50) and `cursor` page it in the workflow list's order; a cursor the api didn't issue is 400 `invalid_request`.
 - It is a platform route taking `workflows:read` (REQ-213). Under `RELAY_PROFILE=graded` it isn't registered (404).
 
+### REQ-622 Trigger input check (v2 Should, G2, GR)
+- With `RELAY_WORKFLOW_USAGE` on (production profile), a manual trigger or `POST /hooks/{id}` for a workflow whose serving version has `usage.input_schema` checks the input (`input` for a manual trigger, the whole body for a hook) against it before any run exists.
+- A body that doesn't match is 422 `input_invalid`. `details` list up to 20 problems, each with `path` `trigger.body.<field>` (a missing, extra or misspelled key named itself) and Ajv's message, and no run, job or step is written.
+- On `/hooks` the secret (and signature, REQ-224) is checked first, so a caller without the secret learns nothing about the schema.
+- A refused body leaves an `Idempotency-Key` unclaimed (REQ-229): the same key with a valid body then starts the run.
+- A workflow without `input_schema` takes any JSON object as before. With the flag off, or under `RELAY_PROFILE=graded`, nothing is checked.
+

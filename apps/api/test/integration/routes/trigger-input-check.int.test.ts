@@ -22,7 +22,7 @@ const usage = {
   input_schema: {
     type: 'object',
     required: ['order_id'],
-    properties: { order_id: { type: 'string', pattern: '^ord_' }, text: { type: 'string' } },
+    properties: { order_id: { type: 'string', minLength: 5 }, text: { type: 'string' } },
     additionalProperties: false,
   },
 };
@@ -117,7 +117,7 @@ describe('trigger input check (REQ-622)', () => {
     const bad = await hook({ order_id: 42, extra: 1 });
     expect(bad.statusCode).toBe(422);
     expect(ErrorBody.parse(JSON.parse(bad.body)).error.details?.map((d) => d.path)).toEqual([
-      'trigger.body',
+      'trigger.body.extra',
       'trigger.body.order_id',
     ]);
     expect((await hook({ order_id: 'ord_1' })).statusCode).toBe(202);
