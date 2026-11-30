@@ -63,6 +63,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     api_keys: ['INSERT', 'SELECT', 'UPDATE'],
     approvals: ['SELECT', 'UPDATE'],
     jobs: ['INSERT', 'SELECT', 'UPDATE'],
+    // Login attempts per account (REQ-216); the sweep deletes rows whose window is long over.
+    login_throttle: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     org_memberships: ['SELECT'],
     organizations: ['SELECT'],
     projects: ['SELECT'],
@@ -151,13 +153,14 @@ describe('database roles', () => {
     });
   });
 
-  it("REQ-218: the worker can't read identity or keys, or delete runs; the api deletes nothing but sessions", async () => {
+  it("REQ-218: the worker can't read identity or keys, or delete runs; the api deletes nothing but sessions and login throttle rows", async () => {
     for (const table of [
       'api_keys',
       'users',
       'org_memberships',
       'pgmigrations',
       'sessions',
+      'login_throttle',
       'user_credentials',
       'user_identities',
     ]) {

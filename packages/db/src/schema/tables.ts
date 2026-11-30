@@ -176,6 +176,16 @@ export interface UserIdentitiesTable {
   created_at: CreatedAt;
 }
 
+/** Login attempts per account, by the SHA-256 of the lowercased email (REQ-216). */
+export interface LoginThrottleTable {
+  account_sha256: Buffer;
+  window_started_at: Defaulted<Date>;
+  attempts: Defaulted<number>;
+  failures: Defaulted<number>;
+  locked_until: Date | null;
+  updated_at: Defaulted<Date>;
+}
+
 export interface Database {
   workflows: WorkflowsTable;
   runs: RunsTable;
@@ -191,4 +201,5 @@ export interface Database {
   user_credentials: UserCredentialsTable;
   sessions: SessionsTable;
   user_identities: UserIdentitiesTable;
+  login_throttle: LoginThrottleTable;
 }

@@ -1,4 +1,5 @@
 import { collectDefaultMetrics, Counter, Gauge, Histogram, Registry } from 'prom-client';
+import type { SecurityEvent } from './security-events.js';
 
 /** What the api reports; prom-client stays behind this (CODING_STANDARDS 11). */
 export interface ApiMetrics {
@@ -10,6 +11,8 @@ export interface ApiMetrics {
    * owns `relay_runs_ended_total` and counts every other ending (D-275).
    */
   runCancelled(via: 'cancel' | 'reject'): void;
+  /** One auth failure (REQ-216); the label set is the closed event list. */
+  securityEvent(event: SecurityEvent): void;
 }
 
 export interface ApiMetricSources {
@@ -71,6 +74,13 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
     registers,
   });
   for (const via of ['cancel', 'reject']) cancelled.inc({ via }, 0);
+  // No zero samples: under graded nothing records these, and the series shouldn't appear.
+  const security = new Counter({
+    name: 'relay_security_events_total',
+    help: 'Auth failures by event (REQ-216)',
+    labelNames: ['event'],
+    registers,
+  });
 
   return {
     registry,
@@ -81,6 +91,9 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
     },
     runCancelled(via) {
       cancelled.inc({ via });
+    },
+    securityEvent(event) {
+      security.inc({ event });
     },
   };
 }

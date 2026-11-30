@@ -70,7 +70,7 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     description:
       'Email, password and TOTP login for the console, with session cookies on platform routes (REQ-211)',
     graded: 'forced_off',
-    // Off in both profiles until lockout and rate limits land (REQ-216); an operator opts in.
+    // Off in both profiles: an operator opts in. Attempts are throttled per account (REQ-216).
     defaults: { graded: false, production: false },
     readBy: ['api'],
   },

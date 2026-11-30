@@ -31,6 +31,7 @@ import { abortRequestSpan, endRequestSpan, startRequestSpan } from './observabil
 import { createPlatformAuth } from './routes/auth-prehandler.js';
 import type { ApiKeyVerifier } from './lib/api-key.js';
 import type { SessionVerifier } from './lib/session-token.js';
+import type { SecurityEventSink } from './observability/security-events.js';
 import type { ServiceFailure } from './services/result.js';
 
 export type RelayFastify = FastifyInstance<
@@ -60,6 +61,8 @@ export interface ApiDeps {
   readonly apiKeys?: ApiKeyVerifier;
   /** The session store; required when `RELAY_LOCAL_LOGIN` or `RELAY_OIDC_LOGIN` is on, ignored otherwise (REQ-211). */
   readonly sessions?: SessionVerifier;
+  /** Auth failures as log lines and a counter; wired under production only (REQ-216). */
+  readonly securityEvents?: SecurityEventSink;
 }
 
 /** Fastify's default, set explicitly so the 413 rule is visible here (SAD 11, REQ-071). */
@@ -331,6 +334,7 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
       : config.auth.relayDemoToken,
     keys: keysOn ? (deps.apiKeys ?? null) : null,
     sessions: sessionsOn ? (deps.sessions ?? null) : null,
+    events: deps.securityEvents ?? null,
   });
   void app.register((platform: RelayFastify, _opts, done) => {
     // onRequest runs before the body is read, so an unauthenticated caller costs no parsing.

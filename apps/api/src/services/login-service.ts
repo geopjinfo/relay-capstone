@@ -1,14 +1,49 @@
-import { randomBytes, randomUUID } from 'node:crypto';
-import type { SessionMethod, SessionRepository, UnitOfWork, UserRepository } from '@relay/db';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import type {
+  LoginThrottlePolicy,
+  LoginThrottleRepository,
+  SessionMethod,
+  SessionRepository,
+  UnitOfWork,
+  UserRepository,
+} from '@relay/db';
 import type { PasswordHasher } from '../lib/password.js';
 import { hashSessionToken, mintSessionToken } from '../lib/session-token.js';
 import { verifyTotp } from '../lib/totp.js';
-import { fail, ok, type Result } from './result.js';
+import type { SecurityEvent } from '../observability/security-events.js';
+import { fail, ok, type Result, type ServiceFailure } from './result.js';
 
 export interface LoginRepositories {
   readonly users: UserRepository;
   readonly sessions: SessionRepository;
+  readonly throttle: LoginThrottleRepository;
 }
+
+/** REQ-216's defaults: 10 attempts or 5 failures per account in 15 minutes, then 15 locked. */
+export const DEFAULT_LOGIN_THROTTLE: LoginThrottlePolicy = {
+  windowSeconds: 15 * 60,
+  maxAttempts: 10,
+  maxFailures: 5,
+  lockSeconds: 15 * 60,
+};
+
+/** What the controller logs about a refused login; never sent to the client. */
+export interface LoginSecurityNote {
+  readonly event: Extract<SecurityEvent, 'login_failed' | 'login_locked' | 'login_throttled'>;
+  readonly reason: string;
+  readonly userId?: string;
+}
+
+export type LoginOutcome =
+  | { readonly ok: true; readonly value: SignedIn; readonly accountRef: string }
+  | {
+      readonly ok: false;
+      readonly error: ServiceFailure;
+      /** Set on a 429, for Retry-After. */
+      readonly retryAfterSeconds?: number;
+      readonly accountRef: string;
+      readonly notes: readonly LoginSecurityNote[];
+    };
 
 export interface SessionLifetimes {
   readonly idleSeconds: number;
@@ -51,7 +86,7 @@ export interface LoginAttempt {
 }
 
 export interface LoginService {
-  login(attempt: LoginAttempt): Promise<Result<SignedIn>>;
+  login(attempt: LoginAttempt): Promise<LoginOutcome>;
   /** The session a token names, if it is still active. */
   current(token: string): Promise<Result<SessionDetails>>;
   /**
@@ -110,6 +145,14 @@ export async function openSession(
 // One message for every failure, so a caller can't tell a wrong email from a wrong password,
 // a wrong code, a reused code or a disabled user (REQ-211).
 const WRONG = 'Email, password or code is wrong';
+const THROTTLED = 'Too many sign-in attempts. Try again later.';
+// Stale throttle rows deleted per login; enough to keep up with any rate one api can serve.
+const SWEEP_BATCH = 50;
+
+/** The throttle's key: the SHA-256 of the email as the user lookup matches it, lowercased. */
+export function accountKey(email: string): Buffer {
+  return createHash('sha256').update(email.toLowerCase(), 'utf8').digest();
+}
 
 /**
  * Local login (REQ-211, D-288). The password check runs outside any transaction, since argon2
@@ -122,6 +165,7 @@ export function createLoginService(deps: {
   readonly uow: UnitOfWork<LoginRepositories>;
   readonly hasher: PasswordHasher;
   readonly lifetimes: SessionLifetimes;
+  readonly throttlePolicy: LoginThrottlePolicy;
   /** For tests; Date.now otherwise. */
   readonly now?: () => number;
 }): LoginService {
@@ -138,6 +182,35 @@ export function createLoginService(deps: {
 
   return {
     async login(attempt) {
+      const account = accountKey(attempt.email);
+      const accountRef = account.toString('hex').slice(0, 16);
+      const policy = deps.throttlePolicy;
+      // Counted before anything is read or verified, so a locked account costs one upsert and
+      // an unknown email is counted exactly like a real one (REQ-216).
+      const { admission } = await deps.uow.transaction(async ({ throttle }) => {
+        await throttle.sweep(Math.max(policy.windowSeconds, policy.lockSeconds), SWEEP_BATCH);
+        return { ok: true, admission: await throttle.admit(account, policy) };
+      });
+      if (!admission.allowed) {
+        return {
+          ok: false,
+          error: { code: 'rate_limited', message: THROTTLED },
+          retryAfterSeconds: admission.retryAfterSeconds,
+          accountRef,
+          notes: [{ event: 'login_throttled', reason: admission.reason }],
+        };
+      }
+      const refuse = async (reason: string, userId?: string): Promise<LoginOutcome> => {
+        const locked = await deps.uow.transaction(async ({ throttle }) => ({
+          ok: true,
+          locked: await throttle.recordFailure(account, policy),
+        }));
+        const who = userId === undefined ? {} : { userId };
+        const notes: LoginSecurityNote[] = [{ event: 'login_failed', reason, ...who }];
+        if (locked.locked) notes.push({ event: 'login_locked', reason: 'max_failures', ...who });
+        return { ok: false, error: { code: 'unauthorized', message: WRONG }, accountRef, notes };
+      };
+
       const read = await deps.uow.transaction(async ({ users }) => ({
         ok: true,
         candidate: await users.findLoginCandidate(attempt.email),
@@ -147,13 +220,17 @@ export function createLoginService(deps: {
         candidate?.passwordHash ?? (await dummyHash()),
         attempt.password,
       );
-      if (candidate === null || !passwordOk || candidate.disabledAt !== null) {
-        return fail('unauthorized', WRONG);
-      }
+      if (candidate === null) return refuse('unknown_email');
+      if (!passwordOk) return refuse('wrong_password', candidate.id);
+      if (candidate.disabledAt !== null) return refuse('user_disabled', candidate.id);
       const step = verifyTotp(candidate.totpSecret, attempt.code, now());
-      if (step === null || step <= candidate.totpLastStep) return fail('unauthorized', WRONG);
-      return deps.uow.transaction(async ({ users, sessions }) => {
-        if (!(await users.acceptTotpStep(candidate.id, step))) return fail('unauthorized', WRONG);
+      if (step === null) return refuse('wrong_code', candidate.id);
+      if (step <= candidate.totpLastStep) return refuse('reused_code', candidate.id);
+      const signed = await deps.uow.transaction(async ({ users, sessions, throttle }) => {
+        if (!(await users.acceptTotpStep(candidate.id, step))) {
+          return fail<SignedIn>('unauthorized', WRONG);
+        }
+        await throttle.recordSuccess(account);
         return ok(
           await openSession(sessions, candidate, 'local', {
             lifetimes: deps.lifetimes,
@@ -162,6 +239,9 @@ export function createLoginService(deps: {
           }),
         );
       });
+      // A code that lost a race against itself.
+      if (!signed.ok) return refuse('reused_code', candidate.id);
+      return { ok: true, value: signed.value, accountRef };
     },
 
     current: (token) =>

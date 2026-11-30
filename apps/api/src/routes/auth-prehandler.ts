@@ -3,6 +3,7 @@ import { API_KEY_SCOPES, CSRF_HEADER, type ApiKeyScope } from '@relay/contract';
 import { errorBody } from '../controllers/http-result.js';
 import { ERROR_STATUS } from '../controllers/error-map.js';
 import { looksLikeApiKey, parseApiKey, type ApiKeyVerifier } from '../lib/api-key.js';
+import type { SecurityEventSink } from '../observability/security-events.js';
 import { secretEquals } from '../lib/secret-compare.js';
 import { hashSessionToken, sessionTokenFrom, type SessionVerifier } from '../lib/session-token.js';
 import { ANY_KEY, NO_KEY, scopeFor } from './route-scopes.js';
@@ -27,6 +28,8 @@ export interface PlatformAuthOptions {
   readonly keys: ApiKeyVerifier | null;
   /** Present only when a sign-in flag is on, which the graded profile refuses (REQ-211). */
   readonly sessions?: SessionVerifier | null;
+  /** Production only; under graded nothing is recorded, so the v1 hook is unchanged (REQ-216). */
+  readonly events?: SecurityEventSink | null;
 }
 
 const actors = new WeakMap<FastifyRequest, Actor>();
@@ -75,21 +78,38 @@ export function createPlatformAuth(
 ): (req: FastifyRequest, reply: FastifyReply) => Promise<void> {
   const { demoToken, keys } = opts;
   const sessions = opts.sessions ?? null;
+  const events = opts.events ?? null;
   return async (req, reply) => {
     const header = req.headers.authorization;
     // A bearer credential wins over a cookie; without one, the session cookie is tried.
-    if (header === undefined && sessions !== null) return sessionAuth(sessions, req, reply);
-    const given = typeof header === 'string' ? BEARER.exec(header)?.[1] : undefined;
-    if (given === undefined) return unauthorized(reply);
+    if (header === undefined && sessions !== null) {
+      return sessionAuth(sessions, events, req, reply);
+    }
+    // No credential at all is a plain 401, not an event: every unauthenticated probe sends that.
+    if (header === undefined) return unauthorized(reply);
+    const given = BEARER.exec(header)?.[1];
+    if (given === undefined) {
+      events?.record(req, 'bearer_rejected', { reason: 'malformed_header' });
+      return unauthorized(reply);
+    }
     if (demoToken !== null && secretEquals(given, demoToken)) {
       actors.set(req, { kind: 'demo_token' });
       return;
     }
-    if (keys === null || !looksLikeApiKey(given)) return unauthorized(reply);
+    if (keys === null || !looksLikeApiKey(given)) {
+      events?.record(req, 'bearer_rejected', { reason: 'unknown_bearer' });
+      return unauthorized(reply);
+    }
     const hash = parseApiKey(given, keys.env);
-    if (hash === null) return unauthorized(reply);
+    if (hash === null) {
+      events?.record(req, 'api_key_rejected', { reason: 'malformed_key' });
+      return unauthorized(reply);
+    }
     const key = await keys.find(hash);
-    if (key === null) return unauthorized(reply);
+    if (key === null) {
+      events?.record(req, 'api_key_rejected', { reason: 'unknown_revoked_or_expired' });
+      return unauthorized(reply);
+    }
 
     // From here the caller is a real key holder, so the answer may say what is missing.
     const scopes = key.scopes.filter(isKnownScope);
@@ -99,14 +119,20 @@ export function createPlatformAuth(
     reply.log = reply.log.child({ api_key_id: key.id });
     // Stamped before the scope check: the key was presented, even if this route refuses it.
     keys.touch(key.id);
+    const denied = (reason: string): void => {
+      events?.record(req, 'api_key_forbidden', { reason, api_key_id: key.id });
+    };
     if (key.workspaceId !== keys.servedWorkspaceId) {
+      denied('other_workspace');
       return forbidden(reply, "This API key's workspace is not served by this api yet");
     }
     const needed = scopeFor(req.method, req.routeOptions.url);
     if (needed === null || needed === NO_KEY) {
+      denied('route_refuses_keys');
       return forbidden(reply, 'API keys can not call this route');
     }
     if (needed !== ANY_KEY && !scopes.includes(needed)) {
+      denied('missing_scope');
       return forbidden(reply, `This API key lacks the ${needed} scope`);
     }
     actors.set(req, { kind: 'api_key', keyId: key.id, workspaceId: key.workspaceId, scopes });
@@ -117,16 +143,22 @@ export function createPlatformAuth(
  * until roles land (REQ-213): a session belongs to a person the operator created. */
 async function sessionAuth(
   sessions: SessionVerifier,
+  events: SecurityEventSink | null,
   req: FastifyRequest,
   reply: FastifyReply,
 ): Promise<void> {
   const token = sessionTokenFrom(req.headers.cookie);
   if (token === null) return unauthorized(reply);
   const found = await sessions.find(hashSessionToken(token));
-  if (found === null) return unauthorized(reply);
+  if (found === null) {
+    // Mostly a session that ended on time; a burst of them is a guessed or stolen cookie.
+    events?.record(req, 'session_rejected', { reason: 'no_active_session' });
+    return unauthorized(reply);
+  }
   req.log = req.log.child({ user_id: found.userId, session_id: found.sessionId });
   reply.log = reply.log.child({ user_id: found.userId, session_id: found.sessionId });
   if (!csrfHeaderOk(req)) {
+    events?.record(req, 'csrf_rejected', { reason: 'platform_route', user_id: found.userId });
     return forbidden(reply, `A signed-in change needs the ${CSRF_HEADER}: 1 header`);
   }
   // Caches treat Authorization as private by rule but not cookies, so say it outright.

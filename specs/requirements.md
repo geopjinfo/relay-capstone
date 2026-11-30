@@ -760,7 +760,7 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 
 ### REQ-211 Console login (v2 Must, G1)
 Part one is local login (D-288), part two OIDC sign-in (D-289), part three the console's sign-in page (D-290).
-- Under `RELAY_PROFILE=production`, `RELAY_LOCAL_LOGIN=true` (off by default until REQ-216's lockout; refused under `graded`) registers `POST /auth/login`, `GET /auth/session` and `POST /auth/logout`.
+- Under `RELAY_PROFILE=production`, `RELAY_LOCAL_LOGIN=true` (off by default, an operator opts in; refused under `graded`; throttled per account by REQ-216) registers `POST /auth/login`, `GET /auth/session` and `POST /auth/logout`.
 - `POST /auth/login` takes `{email, password, code}`. Email matches ignoring case; the password is checked against an argon2id hash; the 6-digit TOTP code (RFC 6238, SHA-1, 30 s, one step either side) is required, and a code's step is accepted once, so a code can't be replayed. A wrong email, password or code, a reused code and a disabled user all get the same 401 `unauthorized` "Email, password or code is wrong", and a missing user costs the same argon2 verify.
 - A login answers 200 with the session (user, method, `created_at`, `expires_at`, `idle_timeout_seconds`) under `Cache-Control: no-store`, and sets `__Host-relay_session` with `Path=/`, `Secure`, `HttpOnly`, `SameSite=Lax` and a `Max-Age` of the absolute lifetime. The token is 32 random bytes; only its SHA-256 is stored, in `sessions`.
 - A session ends at its absolute end (`RELAY_SESSION_ABSOLUTE_HOURS`, default 12), after `RELAY_SESSION_IDLE_MINUTES` without use (default 30), when its user is disabled or deleted, or when its row is deleted. Every request reads the row, so each takes effect on the next request.
@@ -782,6 +782,17 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The session cookie is `SameSite=Lax` (REQ-211), so a cross-site POST doesn't carry it.
 - A cookie-authenticated request with a method other than GET, HEAD or OPTIONS must carry `x-relay-csrf: 1`, or it gets 403 `forbidden`. `POST /auth/login` and `POST /auth/logout` need it too, so a cross-site page can't sign a browser in or out. A bearer-authenticated request needs no header.
 - The api answers no CORS preflight, so a cross-origin page can't add the header (D-288).
+
+### REQ-216 Security events, login lockout and rate limit (v2 Must, G1)
+- Migration `0009_login_throttle.sql` adds the UNLOGGED table `login_throttle`, one row per account tried: the SHA-256 of the lowercased email (never the email), the start of its fixed window, the attempts and failures in that window, and `locked_until` (D-300). Only `relay_api` may read and write it.
+- Every `POST /auth/login` counts one attempt against its email before the password is checked, whether the email belongs to a user or not, so a lockout says nothing about which emails exist. Unknown emails lock exactly like known ones.
+- `RELAY_LOGIN_MAX_FAILURES` failed logins (default 5) inside one `RELAY_LOGIN_WINDOW_MINUTES` window (default 15) lock the account for `RELAY_LOGIN_LOCK_MINUTES` (default 15). More than `RELAY_LOGIN_MAX_ATTEMPTS` attempts (default 10) in a window are refused whatever their outcome, so racing requests can't outrun the failure count.
+- A locked or over-limit attempt gets 429 `rate_limited` "Too many sign-in attempts. Try again later." with `Retry-After` in seconds and `Cache-Control: no-store`, without an argon2 verify and without reading the user. A right password and code are refused too until the lock ends.
+- A successful login clears the account's failures. The lock and window use the database clock, so every api replica agrees.
+- Every auth failure logs one `warn` line with `security_event` and a `reason`, and counts `relay_security_events_total{event}`: `login_failed` (unknown email, wrong password, wrong or reused code, disabled user), `login_locked` when a failure locks the account, `login_throttled` for a refused attempt, `api_key_rejected` (malformed, bad checksum, unknown, revoked or expired), `api_key_forbidden` (missing scope, a route keys can't call, another workspace), `bearer_rejected` (a bearer that is neither the demo token nor a key), `session_rejected` (a cookie with no active session) and `csrf_rejected`.
+- An event line carries the request id, the client address, the user id or key id when known, and the first 16 hex characters of the email's SHA-256 so attempts on one account can be grouped. It never carries the email, a password, a code, a token or a key.
+- The 401 and 403 bodies are unchanged; the client can't tell which reason applied.
+- Under `RELAY_PROFILE=graded` nothing changes: no login route exists, no event is logged and the counter has no samples.
 
 ### REQ-212 API keys (v2 Must, G1, GR)
 - Migration `0004_api_keys.sql` adds `api_keys`: a `key_` id, its workspace, a name, a display prefix (refused unless it is `rly_<env>_` plus 8 characters), the SHA-256 of the key (32 bytes, unique), at least one scope from `workflows:read`, `workflows:write`, `runs:read`, `runs:write`, `approvals:read` and `approvals:decide`, an optional creator, an optional expiry after creation, `revoked_at` and `last_used_at`. The key itself is never stored (D-283).

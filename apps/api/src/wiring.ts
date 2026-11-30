@@ -10,6 +10,8 @@ import {
   type Database,
   createSessionRepository,
   createUserRepository,
+  createLoginThrottleRepository,
+  type LoginThrottlePolicy,
 } from '@relay/db';
 import { flagOn, resolveProfile, type ApiKeyEnv, type FlagsResponse } from '@relay/contract';
 import { DatabaseFailureError, type Catalog } from '@relay/engine';
@@ -23,6 +25,7 @@ import { createTriggerController } from './controllers/trigger-controller.js';
 import { createWorkflowController } from './controllers/workflow-controller.js';
 import type { Logger } from './observability/logger.js';
 import type { ApiMetrics } from './observability/metrics.js';
+import { createSecurityEvents } from './observability/security-events.js';
 import { approvalRoutes } from './routes/approval-routes.js';
 import { cancelRoutes } from './routes/cancel-routes.js';
 import { compileRoutes } from './routes/compile-routes.js';
@@ -42,6 +45,7 @@ import { createArgon2Hasher, type PasswordHasher } from './lib/password.js';
 import { authRoutes } from './routes/auth-routes.js';
 import {
   createLoginService,
+  DEFAULT_LOGIN_THROTTLE,
   DEFAULT_SESSION_LIFETIMES,
   type SessionLifetimes,
 } from './services/login-service.js';
@@ -69,8 +73,8 @@ export interface Wiring {
   readonly catalog: Catalog;
   readonly logger: Logger;
   readonly state: DrainState;
-  /** Counts the runs reject and cancel end; absent in tests that don't read them. */
-  readonly metrics?: Pick<ApiMetrics, 'runCancelled'>;
+  /** Counts the runs reject and cancel end, and auth failures; absent in tests that don't read them. */
+  readonly metrics?: Pick<ApiMetrics, 'runCancelled' | 'securityEvent'>;
   /** The NL compiler, bound to its model; main.ts passes it only when NL_COMPILER_ENABLED is on. */
   readonly compile?: CompileFn;
   /** What `GET /ops/flags` reports; main.ts passes the config's, tests get the graded defaults. */
@@ -79,6 +83,8 @@ export interface Wiring {
   readonly apiKeyEnv?: ApiKeyEnv;
   /** Session idle and absolute lifetimes (REQ-211); the config's defaults when absent. */
   readonly sessionLifetimes?: SessionLifetimes;
+  /** Local login's per-account lockout and rate limit (REQ-216); the config's defaults when absent. */
+  readonly loginThrottle?: LoginThrottlePolicy;
   /** argon2id by default; tests may pass a cheaper one. */
   readonly passwords?: PasswordHasher;
   /** The OIDC provider; main.ts passes it only when RELAY_OIDC_LOGIN is on (REQ-211). */
@@ -117,6 +123,10 @@ export function wireApi(w: Wiring): ApiDeps {
   const workflows = createWorkflowService({ uow, catalog: w.catalog });
   const triggers = createTriggerController(createTriggerService({ uow }));
   const flags = w.flags ?? gradedDefaults();
+  // Production only, so the graded hook and logs stay exactly v1's (REQ-216).
+  const securityEvents =
+    flags.profile === 'production' ? createSecurityEvents(w.metrics) : undefined;
+  const eventsDep = securityEvents === undefined ? {} : { events: securityEvents };
   const ops = createOpsController(readiness, flags);
   const apiKeyEnv = w.apiKeyEnv ?? 'test';
   // Key management exists only with keys on, so the graded route set stays the v1 one.
@@ -187,7 +197,11 @@ export function wireApi(w: Wiring): ApiDeps {
   });
   const loginUow = createUnitOfWork(
     w.db,
-    (ex) => ({ users: createUserRepository(ex), sessions: createSessionRepository(ex) }),
+    (ex) => ({
+      users: createUserRepository(ex),
+      sessions: createSessionRepository(ex),
+      throttle: createLoginThrottleRepository(ex),
+    }),
     hooks,
   );
   const loginRoutes =
@@ -199,10 +213,13 @@ export function wireApi(w: Wiring): ApiDeps {
                 uow: loginUow,
                 hasher: w.passwords ?? createArgon2Hasher(),
                 lifetimes,
+                throttlePolicy: w.loginThrottle ?? DEFAULT_LOGIN_THROTTLE,
               }),
               { local: localOn, oidc: oidcOn },
+              eventsDep,
             ),
             {
+              ...eventsDep,
               local: localOn,
               oidc:
                 oidcOn && w.oidc !== undefined
@@ -218,6 +235,7 @@ export function wireApi(w: Wiring): ApiDeps {
     logger: w.logger,
     apiKeys,
     sessions,
+    ...(securityEvents === undefined ? {} : { securityEvents }),
     publicRoutes: [opsRoutes(ops), webhookRoutes(triggers), ...loginRoutes],
     platformRoutes: [
       opsFlagsRoutes(ops),

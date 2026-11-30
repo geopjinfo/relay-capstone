@@ -93,6 +93,7 @@ const app = buildApi(config, {
       idleSeconds: config.auth.sessionIdleSeconds,
       absoluteSeconds: config.auth.sessionAbsoluteSeconds,
     },
+    loginThrottle: config.auth.loginThrottle,
     ...(config.oidc === null ? {} : { oidc: createOidcProvider(config.oidc) }),
     ...compilerFor(config.compilerAi, catalog),
   }),
