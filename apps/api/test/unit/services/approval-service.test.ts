@@ -24,6 +24,7 @@ function brokenRepos(calls: string[]): ApprovalRepositories {
   return {
     approvals: {
       list: () => Promise.resolve([]),
+      listPage: () => Promise.resolve({ approvals: [], next: null }),
       findRunId: () => Promise.resolve('run_1'),
       decidePending: () => Promise.resolve({ kind: 'decided', approval }),
     },
@@ -46,7 +47,10 @@ describe('approval service', () => {
     async (decision) => {
       const calls: string[] = [];
       const repos = brokenRepos(calls);
-      const svc = createApprovalService({ uow: { transaction: (fn) => fn(repos) } });
+      const svc = createApprovalService({
+        uow: { transaction: (fn) => fn(repos) },
+        pageKey: () => null,
+      });
       await expect(svc.decide('apr_1', decision, log)).rejects.toThrow(/not parked/);
       // The job lock came first (D-067).
       expect(calls[0]).toBe('lock');
