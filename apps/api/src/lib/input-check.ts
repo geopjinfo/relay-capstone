@@ -56,9 +56,9 @@ export function createInputChecker(): InputChecker {
       cache.set(key, hit);
       return hit.validate;
     }
-    // Publish ran the full check on this schema, so this skips the meta-schema and stops at the
-    // first error: a body's cost is bounded by its size, however many fields fail (D-362).
-    const res = compileInputSchema(schema, { forRequests: true });
+    // The input_schema grammar stops at the first error and checks each value against at most
+    // one subschema, so a body's cost is linear in its size, however many fields fail (D-360).
+    const res = compileInputSchema(schema);
     // Publish compiled this schema before the version could serve, so this is a broken row.
     if (!res.ok) throw new Error(`input_schema of ${key} no longer compiles: ${res.reason}`);
     const entry = { validate: res.validate, size: res.validate.toString().length };
