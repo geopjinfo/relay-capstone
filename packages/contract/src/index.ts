@@ -133,6 +133,15 @@ export {
   type StepStatus,
 } from './runs.js';
 export {
+  BULK_ACTION_STATUSES,
+  BulkAction,
+  BulkActionCreated,
+  BulkActionParams,
+  BulkCancelRequest,
+  BulkFilter,
+  BulkRerunRequest,
+} from './bulk-actions.js';
+export {
   Approval,
   ApprovalList,
   ApprovalListQuery,

@@ -93,6 +93,18 @@ export interface TriggerService {
     log: Logger,
     source: AuditSource,
   ): Promise<Result<QueuedRerun>>;
+  /**
+   * One re-run attempt inside the caller's transaction, for bulk re-run (REQ-232): the bulk
+   * processor holds its item's lock in the same transaction, so a crash can't start the re-run
+   * twice. No retry here: a `workflow_changed` comes back, and the processor tries the item again.
+   */
+  rerunIn(
+    repos: TriggerRepositories,
+    runId: string,
+    options: RerunOptions & { readonly bulkActionId?: string },
+    log: Logger,
+    source: AuditSource,
+  ): Promise<Result<QueuedRerun>>;
 }
 
 /** How many active versions of a signing secret verify at once: the new one and the old (REQ-224). */
@@ -335,6 +347,8 @@ export function createTriggerService(deps: {
       /** A re-run (REQ-230): the run it re-runs, and whether `wf.version` is pinned. */
       readonly rerunOf?: string;
       readonly pinVersion?: boolean;
+      /** The bulk re-run this run is part of (REQ-232), for the audit row. */
+      readonly bulkActionId?: string;
     },
   ): Promise<Result<QueuedRun>> {
     if (wf.status !== 'published' || wf.version === null) {
@@ -382,6 +396,7 @@ export function createTriggerService(deps: {
           ...(extra.rerunOf === undefined
             ? {}
             : { rerun_of: extra.rerunOf, workflow_version: wf.version }),
+          ...(extra.bulkActionId === undefined ? {} : { bulk_action_id: extra.bulkActionId }),
           ...(extra.scheduledFor === undefined
             ? {}
             : { scheduled_for: extra.scheduledFor.toISOString() }),
@@ -466,59 +481,63 @@ export function createTriggerService(deps: {
     return attempt(...args);
   };
 
-  /** One re-run attempt in one transaction; `changed` comes back for the caller to retry. */
+  /** One re-run attempt in the caller's transaction; `changed` comes back for it to retry. */
+  const rerunIn: TriggerService['rerunIn'] = async (repos, sourceRunId, options, log, source) => {
+    if (repos.runs.load === undefined) throw new Error('run loads are not wired');
+    const original = await repos.runs.load(sourceRunId);
+    if (original === null) return fail('not_found', `Run ${sourceRunId} not found`);
+    if (!FINISHED.has(original.status)) {
+      return fail(
+        'run_not_finished',
+        `Run ${sourceRunId} is ${original.status}; only a finished run can be re-run`,
+      );
+    }
+    const serving = await repos.workflows.getTriggerTarget(original.workflowId);
+    if (serving === null) return fail('not_found', `Workflow ${original.workflowId} not found`);
+    let target: TriggerTarget = serving;
+    if (options.version === 'original') {
+      const version = original.workflowVersion ?? null;
+      // Not a retryable conflict: the same body can never succeed for this run.
+      if (version === null) {
+        return fail(
+          'invalid_request',
+          `Run ${sourceRunId} predates workflow versions, so its version can't be re-run; send "version": "current"`,
+        );
+      }
+      // The run's snapshot is that version's definition, frozen when it started (REQ-220).
+      target = { ...serving, version, definition: original.snapshot };
+    }
+    const workflowVersion = target.version;
+    if (workflowVersion === null) {
+      return fail('workflow_not_published', `Workflow ${original.workflowId} is not published`);
+    }
+    const id = runId();
+    const res = await within(runTrace(original.workflowId), (trace) =>
+      queueIn(repos, target, id, 'manual', options.input ?? original.input, trace, log, {
+        source,
+        rerunOf: original.id,
+        pinVersion: options.version === 'original',
+        ...(options.bulkActionId === undefined ? {} : { bulkActionId: options.bulkActionId }),
+      }),
+    );
+    if (!res.ok) return res;
+    log.info(
+      { run_id: id, rerun_of: original.id, workflow_version: workflowVersion },
+      'run re-run',
+    );
+    return ok({ runId: id, rerunOf: original.id, workflowVersion });
+  };
+
   const rerunAttempt = (
     sourceRunId: string,
     options: RerunOptions,
     log: Logger,
     source: AuditSource,
   ): Promise<Result<QueuedRerun>> =>
-    deps.uow.transaction(async (repos): Promise<Result<QueuedRerun>> => {
-      if (repos.runs.load === undefined) throw new Error('run loads are not wired');
-      const original = await repos.runs.load(sourceRunId);
-      if (original === null) return fail('not_found', `Run ${sourceRunId} not found`);
-      if (!FINISHED.has(original.status)) {
-        return fail(
-          'run_not_finished',
-          `Run ${sourceRunId} is ${original.status}; only a finished run can be re-run`,
-        );
-      }
-      const serving = await repos.workflows.getTriggerTarget(original.workflowId);
-      if (serving === null) return fail('not_found', `Workflow ${original.workflowId} not found`);
-      let target: TriggerTarget = serving;
-      if (options.version === 'original') {
-        const version = original.workflowVersion ?? null;
-        // Not a retryable conflict: the same body can never succeed for this run.
-        if (version === null) {
-          return fail(
-            'invalid_request',
-            `Run ${sourceRunId} predates workflow versions, so its version can't be re-run; send "version": "current"`,
-          );
-        }
-        // The run's snapshot is that version's definition, frozen when it started (REQ-220).
-        target = { ...serving, version, definition: original.snapshot };
-      }
-      const workflowVersion = target.version;
-      if (workflowVersion === null) {
-        return fail('workflow_not_published', `Workflow ${original.workflowId} is not published`);
-      }
-      const id = runId();
-      const res = await within(runTrace(original.workflowId), (trace) =>
-        queueIn(repos, target, id, 'manual', options.input ?? original.input, trace, log, {
-          source,
-          rerunOf: original.id,
-          pinVersion: options.version === 'original',
-        }),
-      );
-      if (!res.ok) return res;
-      log.info(
-        { run_id: id, rerun_of: original.id, workflow_version: workflowVersion },
-        'run re-run',
-      );
-      return ok({ runId: id, rerunOf: original.id, workflowVersion });
-    });
+    deps.uow.transaction((repos) => rerunIn(repos, sourceRunId, options, log, source));
 
   return {
+    rerunIn,
     async rerun(sourceRunId, options, log, source) {
       const first = await rerunAttempt(sourceRunId, options, log, source);
       // As for a trigger (D-094): a publish in between moved the serving version; read again.

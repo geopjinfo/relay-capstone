@@ -140,6 +140,7 @@ const wired = wireApi({
   loginThrottle: config.auth.loginThrottle,
   rateLimits: config.rateLimits,
   maxReadyJobs: config.maxReadyJobs,
+  bulk: config.bulk,
   ...(config.oidc === null ? {} : { oidc: createOidcProvider(config.oidc) }),
   ...(config.secrets === null
     ? {}
@@ -200,6 +201,10 @@ const shutdown = createShutdown({
     async () => {
       await limitsSweeper?.stop();
     },
+    // A bulk item in flight commits or rolls back on a live connection; the rest wait for a restart.
+    async () => {
+      await wired.bulkProcessor?.stop();
+    },
     () => db.destroy(),
     () => metricsServer.close(),
     // Bounded and never rejects: a collector that is down costs a warning, not exit 1.
@@ -225,3 +230,5 @@ if (wired.scheduler !== undefined) {
   running.scheduler = startScheduler(wired.scheduler, { pollMs: SCHEDULER_POLL_MS, log: logger });
 }
 limitsSweeper?.start();
+// Bulk actions (REQ-232): every replica works them; SKIP LOCKED keeps items apart.
+wired.bulkProcessor?.start();

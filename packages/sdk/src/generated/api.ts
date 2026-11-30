@@ -87,6 +87,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -152,6 +154,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -217,6 +221,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -282,6 +288,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -401,6 +409,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -466,6 +476,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -531,6 +543,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -596,6 +610,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -661,6 +677,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -726,6 +744,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -791,6 +811,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -856,6 +878,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -973,6 +997,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -1038,6 +1064,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -1103,6 +1131,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -1168,6 +1198,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -1233,6 +1265,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -1298,6 +1332,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -1423,6 +1459,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -1488,6 +1526,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -1553,6 +1593,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -1618,6 +1660,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -1683,6 +1727,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -1748,6 +1794,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -1813,6 +1861,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -1878,6 +1928,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -2027,6 +2079,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -2092,6 +2146,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -2157,6 +2213,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -2222,6 +2280,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -2343,6 +2403,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -2408,6 +2470,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -2473,6 +2537,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -2538,6 +2604,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -2603,6 +2671,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -2735,6 +2805,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -2800,6 +2872,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -2865,6 +2939,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -2930,6 +3006,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -2995,6 +3073,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -3060,6 +3140,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -3125,6 +3207,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -3190,6 +3274,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -3320,6 +3406,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -3385,6 +3473,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -3450,6 +3540,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -3515,6 +3607,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -3580,6 +3674,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -3645,6 +3741,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -3710,6 +3808,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -3775,6 +3875,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -3954,6 +4056,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -4019,6 +4123,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -4084,6 +4190,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -4149,6 +4257,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -4214,6 +4324,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -4350,6 +4462,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -4415,6 +4529,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -4480,6 +4596,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -4545,6 +4663,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -4610,6 +4730,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -4675,6 +4797,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -4806,6 +4930,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -4871,6 +4997,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -4936,6 +5064,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5001,6 +5131,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5066,6 +5198,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5131,6 +5265,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5159,6 +5295,3257 @@ export interface paths {
     };
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/bulk-actions/{bulkActionId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description A bulk action and how far it has got. */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          bulkActionId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @enum {string} */
+              action: 'cancel' | 'rerun';
+              bulk_action_id: string;
+              counts: {
+                done: number;
+                failed: number;
+                pending: number;
+                skipped: number;
+              };
+              /** Format: date-time */
+              created_at: string;
+              filter: {
+                /** @description Only runs created at or after this time */
+                createdFrom?: string & (unknown & unknown);
+                /** @description Only runs created before this time */
+                createdTo?: string & (unknown & unknown);
+                /** @description Only runs that ended with this error.code */
+                errorCode?: string;
+                /** @description Only runs whose run_id starts with this */
+                idPrefix?: string;
+                /** @description Only runs in one of these statuses */
+                status?: (
+                  'queued' | 'running' | 'waiting_approval' | 'succeeded' | 'failed' | 'cancelled'
+                )[];
+                /**
+                 * @description Only runs started this way
+                 * @enum {string}
+                 */
+                trigger?: 'manual' | 'webhook' | 'schedule';
+                /** @description Only runs of this workflow */
+                workflowId?: string;
+              };
+              finished_at: string | null;
+              /** @enum {string} */
+              status: 'queued' | 'running' | 'done' | 'stopped';
+              total: number;
+              version: ('original' | 'current') | null;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/bulk-actions/{bulkActionId}/stop': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Stops a bulk action: runs not yet worked are skipped. A run being worked finishes. */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          bulkActionId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @enum {string} */
+              action: 'cancel' | 'rerun';
+              bulk_action_id: string;
+              counts: {
+                done: number;
+                failed: number;
+                pending: number;
+                skipped: number;
+              };
+              /** Format: date-time */
+              created_at: string;
+              filter: {
+                /** @description Only runs created at or after this time */
+                createdFrom?: string & (unknown & unknown);
+                /** @description Only runs created before this time */
+                createdTo?: string & (unknown & unknown);
+                /** @description Only runs that ended with this error.code */
+                errorCode?: string;
+                /** @description Only runs whose run_id starts with this */
+                idPrefix?: string;
+                /** @description Only runs in one of these statuses */
+                status?: (
+                  'queued' | 'running' | 'waiting_approval' | 'succeeded' | 'failed' | 'cancelled'
+                )[];
+                /**
+                 * @description Only runs started this way
+                 * @enum {string}
+                 */
+                trigger?: 'manual' | 'webhook' | 'schedule';
+                /** @description Only runs of this workflow */
+                workflowId?: string;
+              };
+              finished_at: string | null;
+              /** @enum {string} */
+              status: 'queued' | 'running' | 'done' | 'stopped';
+              total: number;
+              version: ('original' | 'current') | null;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/bulk-actions/cancel': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Cancels every live run the filter matches (the GET /runs filters), in the background, as POST /runs/{runId}/cancel would. The set is fixed when asked. */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @enum {boolean} */
+            confirm: true;
+            /** @description Refuse with 409 bulk_count_changed unless the filter matches exactly this many runs */
+            expected_count?: number;
+            filter: {
+              /** @description Only runs created at or after this time */
+              createdFrom?: string & (unknown & unknown);
+              /** @description Only runs created before this time */
+              createdTo?: string & (unknown & unknown);
+              /** @description Only runs that ended with this error.code */
+              errorCode?: string;
+              /** @description Only runs whose run_id starts with this */
+              idPrefix?: string;
+              /** @description Only runs in one of these statuses */
+              status?: (
+                'queued' | 'running' | 'waiting_approval' | 'succeeded' | 'failed' | 'cancelled'
+              )[];
+              /**
+               * @description Only runs started this way
+               * @enum {string}
+               */
+              trigger?: 'manual' | 'webhook' | 'schedule';
+              /** @description Only runs of this workflow */
+              workflowId?: string;
+            };
+          };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        202: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @enum {string} */
+              action: 'cancel' | 'rerun';
+              bulk_action_id: string;
+              /** @enum {string} */
+              status: 'queued' | 'running' | 'done' | 'stopped';
+              total: number;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/bulk-actions/rerun': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Re-runs every finished run the filter matches, in the background, each as POST /runs/{runId}/rerun would with its own input. Side effects may happen again. */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @enum {boolean} */
+            confirm: true;
+            /** @description Refuse with 409 bulk_count_changed unless the filter matches exactly this many runs */
+            expected_count?: number;
+            filter: {
+              /** @description Only runs created at or after this time */
+              createdFrom?: string & (unknown & unknown);
+              /** @description Only runs created before this time */
+              createdTo?: string & (unknown & unknown);
+              /** @description Only runs that ended with this error.code */
+              errorCode?: string;
+              /** @description Only runs whose run_id starts with this */
+              idPrefix?: string;
+              /** @description Only runs in one of these statuses */
+              status?: (
+                'queued' | 'running' | 'waiting_approval' | 'succeeded' | 'failed' | 'cancelled'
+              )[];
+              /**
+               * @description Only runs started this way
+               * @enum {string}
+               */
+              trigger?: 'manual' | 'webhook' | 'schedule';
+              /** @description Only runs of this workflow */
+              workflowId?: string;
+            };
+            /**
+             * @default original
+             * @enum {string}
+             */
+            version?: 'original' | 'current';
+          };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        202: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @enum {string} */
+              action: 'cancel' | 'rerun';
+              bulk_action_id: string;
+              /** @enum {string} */
+              status: 'queued' | 'running' | 'done' | 'stopped';
+              total: number;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
     delete?: never;
     options?: never;
     head?: never;
@@ -5239,6 +8626,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5304,6 +8693,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5369,6 +8760,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5434,6 +8827,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5542,6 +8937,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5607,6 +9004,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5672,6 +9071,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5737,6 +9138,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5802,6 +9205,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5867,6 +9272,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6027,6 +9434,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6092,6 +9501,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6157,6 +9568,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6222,6 +9635,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6287,6 +9702,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6352,6 +9769,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6417,6 +9836,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6482,6 +9903,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6547,6 +9970,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6612,6 +10037,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6723,6 +10150,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6788,6 +10217,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6853,6 +10284,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6956,6 +10389,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -7100,6 +10535,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -7165,6 +10602,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -7230,6 +10669,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -7295,6 +10736,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -7630,6 +11073,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -7695,6 +11140,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -7760,6 +11207,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -7825,6 +11274,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -7890,6 +11341,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8019,6 +11472,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8084,6 +11539,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8149,6 +11606,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8214,6 +11673,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8279,6 +11740,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8344,6 +11807,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8409,6 +11874,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8533,6 +12000,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8598,6 +12067,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8663,6 +12134,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8728,6 +12201,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8793,6 +12268,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8858,6 +12335,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8923,6 +12402,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8988,6 +12469,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -9053,6 +12536,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -9118,6 +12603,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -9183,6 +12670,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -9343,6 +12832,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -9408,6 +12899,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -9473,6 +12966,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -9538,6 +13033,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -9603,6 +13100,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -9711,6 +13210,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -9776,6 +13277,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -9841,6 +13344,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -9906,6 +13411,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10021,6 +13528,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10086,6 +13595,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10151,6 +13662,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10216,6 +13729,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10281,6 +13796,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10346,6 +13863,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10447,6 +13966,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10512,6 +14033,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10577,6 +14100,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10642,6 +14167,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10707,6 +14234,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10772,6 +14301,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10837,6 +14368,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10902,6 +14435,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11018,6 +14553,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11083,6 +14620,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11148,6 +14687,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11213,6 +14754,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11278,6 +14821,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11343,6 +14888,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11408,6 +14955,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11473,6 +15022,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11620,6 +15171,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11685,6 +15238,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11750,6 +15305,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11815,6 +15372,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11951,6 +15510,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -12016,6 +15577,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -12081,6 +15644,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -12146,6 +15711,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -12315,6 +15882,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -12380,6 +15949,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -12445,6 +16016,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -12510,6 +16083,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -12575,6 +16150,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -12640,6 +16217,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -12705,6 +16284,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -12770,6 +16351,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -12835,6 +16418,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -12984,6 +16569,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13049,6 +16636,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13114,6 +16703,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13179,6 +16770,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13244,6 +16837,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13414,6 +17009,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13479,6 +17076,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13544,6 +17143,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13609,6 +17210,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13674,6 +17277,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13739,6 +17344,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13804,6 +17411,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13869,6 +17478,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13934,6 +17545,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14054,6 +17667,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14119,6 +17734,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14184,6 +17801,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14249,6 +17868,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14314,6 +17935,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14379,6 +18002,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14536,6 +18161,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14601,6 +18228,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14666,6 +18295,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14731,6 +18362,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14796,6 +18429,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14861,6 +18496,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14926,6 +18563,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14991,6 +18630,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -15056,6 +18697,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -15171,6 +18814,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -15236,6 +18881,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -15301,6 +18948,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -15366,6 +19015,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -15431,6 +19082,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -15496,6 +19149,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -15619,6 +19274,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -15684,6 +19341,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -15749,6 +19408,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -15814,6 +19475,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -15879,6 +19542,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -15944,6 +19609,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -16009,6 +19676,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -16074,6 +19743,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -16195,6 +19866,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -16260,6 +19933,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -16325,6 +20000,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -16390,6 +20067,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -16455,6 +20134,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -16520,6 +20201,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -16585,6 +20268,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -16650,6 +20335,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -16768,6 +20455,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -16833,6 +20522,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -16898,6 +20589,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -16963,6 +20656,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17028,6 +20723,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17093,6 +20790,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17158,6 +20857,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17223,6 +20924,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17340,6 +21043,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17405,6 +21110,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17470,6 +21177,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17535,6 +21244,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17600,6 +21311,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17665,6 +21378,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17807,6 +21522,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17872,6 +21589,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17937,6 +21656,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18002,6 +21723,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18067,6 +21790,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18132,6 +21857,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18292,6 +22019,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18357,6 +22086,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18422,6 +22153,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18487,6 +22220,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18552,6 +22287,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18617,6 +22354,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18682,6 +22421,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18747,6 +22488,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18812,6 +22555,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18877,6 +22622,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19051,6 +22798,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19116,6 +22865,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19181,6 +22932,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19246,6 +22999,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19311,6 +23066,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19376,6 +23133,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19441,6 +23200,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19506,6 +23267,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19571,6 +23334,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19636,6 +23401,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19790,6 +23557,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19855,6 +23624,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19920,6 +23691,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19985,6 +23758,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -20050,6 +23825,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -20115,6 +23892,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -20180,6 +23959,8 @@ export interface paths {
                   | 'approval_already_decided'
                   | 'run_already_terminal'
                   | 'run_not_finished'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
