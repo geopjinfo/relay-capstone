@@ -149,6 +149,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     defaults: { graded: false, production: true },
     readBy: ['api'],
   },
+  {
+    name: 'RELAY_ENFORCE_LIMITS',
+    description:
+      "A definition's limits are enforced: an AI step fails with ai_token_cap once the run has spent max_ai_tokens (REQ-234)",
+    graded: 'forced_off',
+    // Off by default: it changes when runs end, and the seeds set limits.
+    defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -168,6 +177,7 @@ export const FLAG_NAMES = [
   'RELAY_SECURITY_HEADERS',
   'RELAY_DOCS_AUTH',
   'RELAY_RATE_LIMITS',
+  'RELAY_ENFORCE_LIMITS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

@@ -5,6 +5,7 @@ import { ENGINE_FEATURES, PRESENCE_FRESH_SECONDS, type EngineFeature } from '@re
 /** The api flag that makes new runs need each engine feature (REQ-223b, D-313). */
 export const FEATURE_FLAGS: Readonly<Record<EngineFeature, FlagName>> = {
   secret_refs: 'RELAY_SECRETS',
+  enforced_limits: 'RELAY_ENFORCE_LIMITS',
 };
 
 export interface FeatureRefusal {

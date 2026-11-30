@@ -7,6 +7,11 @@ export interface ExecutionContext {
   readonly attempt: number;
   /** Aborted on lease loss or shutdown; every outbound call passes it on. */
   readonly signal: AbortSignal;
+  /**
+   * Tokens the run may still spend on AI, when `limits.max_ai_tokens` is enforced
+   * (RELAY_ENFORCE_LIMITS, REQ-234); absent means no cap.
+   */
+  readonly aiTokensLeft?: number;
 }
 
 export interface NodeExecutor {

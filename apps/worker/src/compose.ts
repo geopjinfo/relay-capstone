@@ -156,10 +156,14 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     retry,
     metrics,
     ...(secrets === null ? {} : { secrets }),
+    enforceLimits: config.enforceLimits,
   });
   // What this worker declares (REQ-223b, D-313): a feature only when its code is configured, so
   // a worker with the store off never claims a run that pinned secrets.
-  const features: EngineFeature[] = secrets === null ? [] : ['secret_refs'];
+  const features: EngineFeature[] = [
+    ...(secrets === null ? [] : (['secret_refs'] as const)),
+    ...(config.enforceLimits ? (['enforced_limits'] as const) : []),
+  ];
   const leases = createLeaseService(uow, { ...config.lease, features }, { log: logger, metrics });
   // Production only, so a graded worker writes nothing new (the graded claim is unchanged: its
   // runs need no feature).

@@ -39,6 +39,8 @@ const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
   template_unresolved: 'permanent',
   approval_required: 'permanent',
   ai_output_invalid: 'permanent',
+  // REQ-234: the run's budget is spent; a retry would only spend more.
+  ai_token_cap: 'permanent',
   response_too_large: 'permanent',
   upstream_invalid_response: 'permanent',
   invalid_comparison: 'permanent',

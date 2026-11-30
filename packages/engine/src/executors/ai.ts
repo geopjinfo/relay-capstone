@@ -165,6 +165,24 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
 
       const checker: ValidateFunction = validate;
       const calls: AiCallRecord[] = [];
+      // REQ-234: a call starts only while the run has budget left, so the run total passes the
+      // cap by at most one call's usage. Nothing is spent on a budget of 0.
+      const capped = (): StepResult | null => {
+        const left = ctx.aiTokensLeft;
+        if (left === undefined) return null;
+        const used = sum(calls);
+        const spent = used.prompt + used.completion;
+        if (spent < left) return null;
+        const failed: StepResult = {
+          kind: 'failed',
+          class: 'permanent',
+          error: {
+            code: 'ai_token_cap',
+            message: 'the run has spent its max_ai_tokens budget',
+          },
+        };
+        return calls.length === 0 ? failed : { ...failed, tokens: sum(calls), attempts: calls };
+      };
       async function call(n: 1 | 2, messages: readonly ChatMessage[]): Promise<Checked> {
         const response = await deps.provider.complete(
           {
@@ -193,10 +211,14 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
         return checked;
       }
 
+      const before = capped();
+      if (before !== null) return before;
       try {
         const first = aiMessages(prompt, schema);
         let checked = await call(1, first);
         if (!checked.ok) {
+          const over = capped();
+          if (over !== null) return over;
           const previous = calls[0]?.rawText ?? '';
           checked = await call(2, [
             ...first,

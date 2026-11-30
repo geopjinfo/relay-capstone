@@ -11,6 +11,7 @@ import {
   validateDefinition,
   type Catalog,
   type PublishWarning,
+  type ValidateOptions,
   type WorkflowDefinition,
 } from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
@@ -140,9 +141,16 @@ export function createWorkflowService(deps: {
   readonly webhookDedupe?: boolean;
   /** RELAY_LIVE_EDIT (REQ-220); off keeps D-024. */
   readonly liveEdit?: boolean;
+  /** RELAY_ENFORCE_LIMITS: publish stops warning about the limits it enforces (REQ-234). */
+  readonly enforceLimits?: boolean;
 }): WorkflowService {
   const { uow, catalog } = deps;
-  const options = { secrets: deps.secrets === true, webhookDedupe: deps.webhookDedupe === true };
+  const options: ValidateOptions = {
+    secrets: deps.secrets === true,
+    webhookDedupe: deps.webhookDedupe === true,
+    // The run timeout is enforced too once its sweeper lands; until then publish still warns.
+    enforcedLimits: deps.enforceLimits === true ? ['max_ai_tokens'] : [],
+  };
 
   /**
    * The one publish path (REQ-220): validates the stored draft and freezes it as the next
