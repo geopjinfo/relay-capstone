@@ -76,12 +76,18 @@ describe('auth audit rows and the role 403 event (production, local login on)', 
 
   const authRows = () =>
     h.db.selectFrom('audit_events').selectAll().where('area', '=', 'auth').orderBy('id').execute();
+  /** Refusal rows land just after their answer (D-303), so wait for the count. */
+  const until = async (count: number) => {
+    await expect.poll(async () => (await authRows()).length).toBeGreaterThanOrEqual(count);
+    return authRows();
+  };
 
   it('REQ-215: sign-in, failures, the lock and logout each leave one auth row; no email is stored', async () => {
     const before = (await authRows()).length;
     const u = await user('owner');
     const wrong = await login({ email: u.email, password: 'wrong', code: '000000' });
     expect(wrong.statusCode).toBe(401);
+    await until(before + 1);
     const ok = await login({ email: u.email, password: PASSWORD, code: totpAt(u.secret, step()) });
     expect(ok.statusCode).toBe(200);
     const cookie = String(ok.headers['set-cookie']).split(';')[0] ?? '';
@@ -91,7 +97,7 @@ describe('auth audit rows and the role 403 event (production, local login on)', 
       headers: { cookie, 'x-relay-csrf': '1' },
     });
     expect(out.statusCode).toBe(204);
-    const rows = (await authRows()).slice(before);
+    const rows = (await until(before + 3)).slice(before);
     expect(
       rows.map((r) => [r.action, r.outcome, r.actor_type, r.actor_id, r.channel, r.target_id]),
     ).toEqual([
@@ -110,9 +116,12 @@ describe('auth audit rows and the role 403 event (production, local login on)', 
 
     // A sign-in clears the count, so five more failures lock the account, and that row says so;
     // the attempt after it is denied.
-    for (let i = 0; i < 5; i += 1) await login({ email: u.email, password: 'x', code: '000000' });
+    for (let i = 1; i <= 5; i += 1) {
+      await login({ email: u.email, password: 'x', code: '000000' });
+      await until(before + 3 + i);
+    }
     await login({ email: u.email, password: PASSWORD, code: totpAt(u.secret, step()) });
-    const tail = (await authRows()).slice(before + 3);
+    const tail = (await until(before + 9)).slice(before + 3);
     expect(tail.map((r) => r.outcome)).toEqual([
       'failure',
       'failure',
@@ -142,7 +151,7 @@ describe('auth audit rows and the role 403 event (production, local login on)', 
       headers: { 'x-relay-csrf': '1' },
     });
     expect(out.statusCode).toBe(204);
-    const rows = (await authRows()).slice(before);
+    const rows = (await until(before + 1)).slice(before);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       outcome: 'failure',

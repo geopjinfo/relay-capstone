@@ -328,6 +328,7 @@ export function wireApi(w: Wiring): ApiDeps {
                 hasher: w.passwords ?? createArgon2Hasher(),
                 lifetimes,
                 throttlePolicy: w.loginThrottle ?? DEFAULT_LOGIN_THROTTLE,
+                log: w.logger,
               }),
               { local: localOn, oidc: oidcOn },
               eventsDep,
@@ -338,7 +339,12 @@ export function wireApi(w: Wiring): ApiDeps {
               oidc:
                 oidcOn && w.oidc !== undefined
                   ? createOidcController(
-                      createOidcLoginService({ provider: w.oidc, uow: loginUow, lifetimes }),
+                      createOidcLoginService({
+                        provider: w.oidc,
+                        uow: loginUow,
+                        lifetimes,
+                        log: w.logger,
+                      }),
                     )
                   : null,
             },

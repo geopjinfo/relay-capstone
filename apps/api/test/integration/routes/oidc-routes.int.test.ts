@@ -192,6 +192,8 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
     const res = await signIn({ sub: 'acct-audit', email: u.email, email_verified: true });
     expect(res.headers.location).toBe('/console/');
     expectRefused(await callback('code=x&state=y'), 'sso_failed');
+    // The refusal's row lands just after its redirect (D-303).
+    await expect.poll(async () => (await rows()).length).toBe(before + 2);
     const got = (await rows()).slice(before);
     expect(got.map((r) => [r.action, r.outcome, r.actor_id, r.target_id])).toEqual([
       ['login', 'success', u.id, u.id],

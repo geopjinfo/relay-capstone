@@ -13,16 +13,14 @@ import { hashSessionToken, mintSessionToken } from '../lib/session-token.js';
 import { verifyTotp } from '../lib/totp.js';
 import type { SecurityEvent } from '../observability/security-events.js';
 import {
+  authSource,
   createAuthSampler,
+  createRefusalWriter,
   DEFAULT_AUTH_SAMPLER,
   NO_TRAIL,
-  recordRefusal,
   recordSignIn,
-  authSource,
-  type AuthRefusal,
   type AuthSampler,
   type AuthTrail,
-  type SampledKind,
 } from './auth-audit.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result, type ServiceFailure } from './result.js';
@@ -188,19 +186,15 @@ export function createLoginService(deps: {
   readonly now?: () => number;
   /** Caps the rows anonymous refusals write; DEFAULT_AUTH_SAMPLER otherwise. */
   readonly sampler?: AuthSampler;
+  /** Where a refusal row that couldn't be written is reported. */
+  readonly log?: { warn(obj: object, msg: string): void };
 }): LoginService {
   const now = deps.now ?? Date.now;
-  const sampler = deps.sampler ?? createAuthSampler(DEFAULT_AUTH_SAMPLER);
-  // Each refusal's row is its own short transaction (D-303): the refusal itself changes nothing
-  // there is to roll back with it.
-  const audited = async (trail: AuthTrail, refusal: AuthRefusal, kind?: SampledKind) => {
-    const taken = kind === undefined ? { write: true, skipped: 0 } : sampler.take(kind);
-    if (!taken.write) return;
-    await deps.uow.transaction(async ({ audit }) => {
-      await recordRefusal(audit, trail, refusal, taken.skipped);
-      return { ok: true };
-    });
-  };
+  const audited = createRefusalWriter({
+    uow: deps.uow,
+    sampler: deps.sampler ?? createAuthSampler(DEFAULT_AUTH_SAMPLER),
+    log: deps.log,
+  });
   // Made at creation, so even the first unknown email costs one verify and no hash.
   const dummy = deps.hasher.hash(randomBytes(32).toString('base64url'));
   dummy.catch(() => undefined);
@@ -230,7 +224,7 @@ export function createLoginService(deps: {
         return { ok: true };
       });
       if (!admission.allowed) {
-        await audited(
+        audited(
           trail,
           { outcome: 'denied', method: 'local', reason: admission.reason, accountRef },
           'login_throttled',
@@ -251,7 +245,7 @@ export function createLoginService(deps: {
         const who = userId === undefined ? {} : { userId };
         // An unknown email names no account, so a spray of them is sampled; a known account's
         // failures are already capped by its lockout.
-        await audited(
+        audited(
           trail,
           {
             outcome: 'failure',

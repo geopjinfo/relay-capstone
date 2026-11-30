@@ -1,4 +1,4 @@
-import type { AuditRepository } from '@relay/db';
+import type { AuditRepository, UnitOfWork } from '@relay/db';
 import type { AuditSource, AuthTrail } from '../lib/audit-source.js';
 import { recordAudit } from './audit.js';
 
@@ -89,6 +89,33 @@ export async function recordRefusal(
     outcome: refusal.outcome,
     summary,
   });
+}
+
+export type RefusalWriter = (trail: AuthTrail, refusal: AuthRefusal, kind?: SampledKind) => void;
+
+/**
+ * Writes refusal rows after the answer, never before it (D-303). Awaiting the insert would make
+ * a known account's 401 one durable commit slower than an unknown email's once the latter's
+ * sample is used up, which tells the two apart; and a failed insert must not turn a 401 into a
+ * 503 or lose the refusal's log line. Each row is its own short transaction.
+ */
+export function createRefusalWriter(deps: {
+  readonly uow: UnitOfWork<{ readonly audit: Pick<AuditRepository, 'append'> }>;
+  readonly sampler: AuthSampler;
+  readonly log?: { warn(obj: object, msg: string): void } | undefined;
+}): RefusalWriter {
+  return (trail, refusal, kind) => {
+    const taken = kind === undefined ? { write: true, skipped: 0 } : deps.sampler.take(kind);
+    if (!taken.write) return;
+    deps.uow
+      .transaction(async ({ audit }) => {
+        await recordRefusal(audit, trail, refusal, taken.skipped);
+        return { ok: true };
+      })
+      .catch((err: unknown) => {
+        deps.log?.warn({ err, unsampled: taken.skipped }, 'auth audit row not written');
+      });
+  };
 }
 
 /** A successful sign-in, last in the transaction that opens its session. */

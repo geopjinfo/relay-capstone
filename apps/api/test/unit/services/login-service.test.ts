@@ -17,7 +17,11 @@ import {
   type LoginRepositories,
 } from '../../../src/services/login-service.js';
 
-function setup(admission: LoginAdmission, sampler?: AuthSampler) {
+function setup(
+  admission: LoginAdmission,
+  sampler?: AuthSampler,
+  log?: { warn(obj: object, msg: string): void },
+) {
   const admitted: Buffer[] = [];
   const calls = { verify: 0, findLoginCandidate: 0, admitted };
   const throttle: LoginThrottleRepository = {
@@ -65,9 +69,13 @@ function setup(admission: LoginAdmission, sampler?: AuthSampler) {
     lifetimes: DEFAULT_SESSION_LIFETIMES,
     throttlePolicy: DEFAULT_LOGIN_THROTTLE,
     ...(sampler === undefined ? {} : { sampler }),
+    ...(log === undefined ? {} : { log }),
   });
   return { calls, service, audit };
 }
+
+/** Refusal rows are written after the answer; this lets them land. */
+const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
 const attempt = { email: 'Ops@Example.com', password: 'pw', code: '123456', userAgent: null };
 
@@ -110,6 +118,7 @@ describe('login audit rows (REQ-215, D-303)', () => {
   it('REQ-215: a throttled sign-in is a denied, anonymous auth row with only the email hash', async () => {
     const { service, audit } = setup({ allowed: false, reason: 'locked', retryAfterSeconds: 9 });
     await service.login({ ...attempt, trail });
+    await settle();
     expect(audit.events).toEqual([
       {
         actorType: 'system',
@@ -133,6 +142,7 @@ describe('login audit rows (REQ-215, D-303)', () => {
     const sampler = createAuthSampler({ perWindow: 2, windowMs: 1_000, now: () => t });
     const { service, audit } = setup({ allowed: true }, sampler);
     for (let i = 0; i < 5; i += 1) await service.login({ ...attempt, trail });
+    await settle();
     expect(audit.events).toHaveLength(2);
     expect(audit.events[0]).toMatchObject({
       outcome: 'failure',
@@ -141,8 +151,27 @@ describe('login audit rows (REQ-215, D-303)', () => {
     });
     t = 1_000;
     await service.login({ ...attempt, trail });
+    await settle();
     expect(audit.events).toHaveLength(3);
     expect(audit.events[2]?.summary).toMatchObject({ unsampled_before: 3 });
+  });
+});
+
+describe('login audit failures (D-303)', () => {
+  it('REQ-216: a refusal row that fails to write leaves the 401 and its security notes, and is logged', async () => {
+    const warned: string[] = [];
+    const { service, audit } = setup({ allowed: true }, undefined, {
+      warn: (_obj, msg) => warned.push(msg),
+    });
+    audit.append = () => Promise.reject(new Error('database gone'));
+    const res = await service.login(attempt);
+    expect(res).toMatchObject({
+      ok: false,
+      error: { code: 'unauthorized' },
+      notes: [{ event: 'login_failed', reason: 'unknown_email' }],
+    });
+    await settle();
+    expect(warned).toEqual(['auth audit row not written']);
   });
 });
 

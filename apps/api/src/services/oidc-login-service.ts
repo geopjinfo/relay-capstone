@@ -8,9 +8,9 @@ import {
 import type { OidcFlow } from '../lib/oidc-flow.js';
 import {
   createAuthSampler,
+  createRefusalWriter,
   DEFAULT_AUTH_SAMPLER,
   NO_TRAIL,
-  recordRefusal,
   recordSignIn,
   type AuthSampler,
   type AuthTrail,
@@ -28,7 +28,13 @@ export type OidcFailureReason = 'unavailable' | 'failed' | 'no_account';
 
 export type OidcOutcome =
   | { readonly ok: true; readonly signedIn: SignedIn; readonly linked: boolean }
-  | { readonly ok: false; readonly reason: OidcFailureReason; readonly detail: string };
+  | {
+      readonly ok: false;
+      readonly reason: OidcFailureReason;
+      readonly detail: string;
+      /** The Relay user the account matched, when it did: the audit row's target. */
+      readonly userId?: string;
+    };
 
 export interface OidcLoginService {
   start(): Promise<
@@ -48,10 +54,11 @@ function describe(err: Error): string {
   return err.cause instanceof Error ? `${err.message}: ${err.cause.message}` : err.message;
 }
 
-const refuse = (reason: OidcFailureReason, detail: string): OidcOutcome => ({
+const refuse = (reason: OidcFailureReason, detail: string, userId?: string): OidcOutcome => ({
   ok: false,
   reason,
   detail,
+  ...(userId === undefined ? {} : { userId }),
 });
 
 /**
@@ -71,20 +78,21 @@ export function createOidcLoginService(deps: {
   readonly lifetimes: SessionLifetimes;
   readonly now?: () => number;
   readonly sampler?: AuthSampler;
+  readonly log?: { warn(obj: object, msg: string): void };
 }): OidcLoginService {
   const now = deps.now ?? Date.now;
-  const sampler = deps.sampler ?? createAuthSampler(DEFAULT_AUTH_SAMPLER);
-  // Anyone can hit the callback, so refusals are sampled, each in its own short transaction
-  // after the refused one rolled back (D-303). A provider outage is the log's, not the audit's.
-  const audited = async (outcome: OidcOutcome, trail: AuthTrail): Promise<OidcOutcome> => {
+  const write = createRefusalWriter({
+    uow: deps.uow,
+    sampler: deps.sampler ?? createAuthSampler(DEFAULT_AUTH_SAMPLER),
+    log: deps.log,
+  });
+  // Anyone can hit the callback, so a refusal that matched no user is sampled; one that did
+  // names its target and isn't. A provider outage is the log's, not the audit's (D-303).
+  const audited = (outcome: OidcOutcome, trail: AuthTrail): OidcOutcome => {
     if (outcome.ok || outcome.reason === 'unavailable') return outcome;
-    const taken = sampler.take('oidc_refused');
-    if (!taken.write) return outcome;
-    await deps.uow.transaction(async ({ audit }) => {
-      const refusal = { outcome: 'failure', method: 'oidc', reason: outcome.reason } as const;
-      await recordRefusal(audit, trail, refusal, taken.skipped);
-      return { ok: true };
-    });
+    const refusal = { outcome: 'failure', method: 'oidc', reason: outcome.reason } as const;
+    if (outcome.userId === undefined) write(trail, refusal, 'oidc_refused');
+    else write(trail, { ...refusal, userId: outcome.userId });
     return outcome;
   };
   return {
@@ -125,24 +133,34 @@ export function createOidcLoginService(deps: {
         }
         const candidate = await users.findByEmail(account.email);
         if (candidate === null) return refuse('no_account', 'no user with that email');
-        if (candidate.disabledAt !== null) return refuse('no_account', 'user is disabled');
+        if (candidate.disabledAt !== null) {
+          return refuse('no_account', 'user is disabled', candidate.id);
+        }
         // A local user's password and TOTP must not be bypassed by whoever proves the same
         // email at the provider; an operator links such a user by hand (RUNBOOK).
         if (candidate.hasLocalLogin) {
-          return refuse('no_account', 'user has local login, so is not linked by email');
+          return refuse(
+            'no_account',
+            'user has local login, so is not linked by email',
+            candidate.id,
+          );
         }
         if (!(await users.linkIdentity(candidate.id, account.issuer, account.subject))) {
           // Another sign-in may have just made this same link; anything else is a clash.
           const holder = await users.findByIdentity(account.issuer, account.subject);
           if (holder?.id !== candidate.id) {
-            return refuse('no_account', 'user is linked to another account at this provider');
+            return refuse(
+              'no_account',
+              'user is linked to another account at this provider',
+              candidate.id,
+            );
           }
         } else {
           linked = true;
         }
         user = candidate;
       }
-      if (user.disabledAt !== null) return refuse('no_account', 'user is disabled');
+      if (user.disabledAt !== null) return refuse('no_account', 'user is disabled', user.id);
       const signedIn = await openSession(sessions, user, 'oidc', {
         lifetimes: deps.lifetimes,
         nowMs: now(),
