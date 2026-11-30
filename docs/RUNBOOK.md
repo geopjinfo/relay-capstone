@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-28 -->
+<!-- doc: vetted 2026-11-30 -->
 # Relay runbook
 
 What to check and what to do when Relay misbehaves. One entry per symptom: what you see, what to check, what to do. It doubles as the recovery notes for the demo.
@@ -289,6 +289,17 @@ Some v2 features change what a run needs from the worker that runs it: today, se
 - **Every api start checks, not only the first.** A worker started later without the feature never claims those runs, so they wait; but the next api restart or scale-out refuses until that worker has the feature or is stopped. Keep canaries and one-off workers on the same feature settings.
 - **The api exits with `feature check needs migration 0019_engine_features`.** Migrations haven't run on this database yet: run them (the worker's migrate step), then start the api.
 - **Rolling back.** Turn the api flag off first, then the workers. Runs already queued with the feature still need a worker that declares it, so keep one until they finish.
+
+## Email
+
+`send_email` steps (REQ-626, D-364) go out through the worker's transport. They need `RELAY_EXT_CATALOG` on the api and the workers.
+
+- **Set up Resend.** Verify the sender's domain in Resend. Store the api key with `PUT /secrets/{name}` (needs `RELAY_SECRETS`), and give each `send_email` node `"credential": {"$secret": "{name}"}`. On the workers set `RELAY_EMAIL_TRANSPORT=resend` and `RELAY_EMAIL_FROM=Support <support@your-domain>`, then restart them. With the SSRF guard on, `api.resend.com` is public and passes.
+- **Rotate the key.** `PUT` the new key as the next version. Runs pin the version current at their trigger, so revoke the old one only after those runs end.
+- **`email_unavailable`.** That worker has `RELAY_EMAIL_TRANSPORT=none`. Set it on every worker that has the extension catalog; the step won't retry, so re-run the run.
+- **`invalid_email` or `recipient_not_allowed`.** The rendered `to` or `reply_to` isn't one plain address, or its domain isn't in `RELAY_EMAIL_ALLOWED_DOMAINS`. Fix the input or the list and re-run.
+- **`upstream_http` 401, 403 or 422.** Resend refused the key or the sender (an unverified domain is a 403). Permanent: fix the key or the domain, then re-run. A 429, a 5xx or a 409 `concurrent_idempotent_requests` retries with the same `Idempotency-Key`, so Resend sends it once.
+- **Limit who a workflow can mail.** Set `RELAY_EMAIL_ALLOWED_DOMAINS` on the workers when every recipient should be in known domains. A workflow that emails an address from a public form needs rate limits and a bot check in front of it.
 
 ## Signed webhooks
 

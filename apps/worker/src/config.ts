@@ -101,7 +101,16 @@ export const WORKER_ENV_SCHEMA = z
       .max(320)
       .refine((v) => !/[\r\n]/.test(v) && v.includes('@'), 'must be one address on one line')
       .optional(),
-    RELAY_RESEND_URL: url.default('https://api.resend.com'),
+    // The bearer key goes here, so only https, or http to a loopback test double.
+    RELAY_RESEND_URL: url
+      .refine((v) => {
+        const u = new URL(v);
+        return (
+          u.protocol === 'https:' ||
+          ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname.toLowerCase())
+        );
+      }, 'must be https (http only on localhost, 127.0.0.1 or [::1])')
+      .default('https://api.resend.com'),
     // Recipient domains a step may send to, comma-separated; empty allows any.
     RELAY_EMAIL_ALLOWED_DOMAINS: z
       .string()

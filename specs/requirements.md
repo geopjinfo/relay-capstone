@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-29 -->
+<!-- doc: vetted 2026-11-30 -->
 # Requirements
 
 Each requirement has an id, a source, and acceptance criteria. Tests name the id they cover (`it('REQ-012: …')`). `pnpm req:coverage` lists ids with no test.
@@ -1001,6 +1001,6 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - Publish refuses a `credential` that is not a secret reference, or any credential with `RELAY_SECRETS` off, as 422 `invalid_secret_ref` at `nodes.<i>.params.credential`. `send_email` needs no literal `url`, since the worker's transport is its only destination.
 - The worker's `RELAY_EMAIL_TRANSPORT` picks the transport: `none` (default) fails every `send_email` step permanently with `email_unavailable`; `resend` posts to `RELAY_RESEND_URL/emails` with the credential as a bearer token and the step key as `Idempotency-Key`. `RELAY_EMAIL_FROM` is the sender and is required with a transport.
 - `to` and `reply_to` must each be one plain address, or the step fails permanently with `invalid_email` and nothing is sent. Line breaks in `subject` become spaces. With `RELAY_EMAIL_ALLOWED_DOMAINS` set, any other recipient domain fails permanently with `recipient_not_allowed`.
-- A 429, a 5xx or a timeout is transient and retried with the same key; any other 4xx is permanent. Every send leaves an `http_call` attempt record. The stored `resolved_input` keeps the reference, never the key.
+- A 429, a 5xx, a timeout or Resend's 409 `concurrent_idempotent_requests` is transient and retried with the same key; any other 4xx is permanent. `RELAY_RESEND_URL` must be https unless its host is loopback. Every send leaves an `http_call` attempt record. The stored `resolved_input` keeps the reference, never the key.
 
 

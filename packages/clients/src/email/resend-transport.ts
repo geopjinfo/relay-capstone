@@ -4,6 +4,7 @@ import {
   type EmailReceipt,
   type EmailSendOptions,
   type EmailTransport,
+  type OutboundResponse,
   type SideEffectClient,
 } from '@relay/engine';
 
@@ -21,7 +22,8 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
  * Resend's HTTPS api as an EmailTransport (REQ-626). The step key goes out as Resend's
  * `Idempotency-Key`, so a retry after a lost answer returns the first send for 24 hours instead
  * of sending again. 429, 5xx and timeouts are transient through the client's classing; any other
- * 4xx (a bad key, a sender domain Resend hasn't verified) is permanent.
+ * 4xx (a bad key, a sender domain Resend hasn't verified) is permanent, except a 409 for a
+ * request with the same key still in flight.
  */
 export class ResendTransport implements EmailTransport {
   readonly name = 'resend';
@@ -39,11 +41,61 @@ export class ResendTransport implements EmailTransport {
         'Resend needs an api key: give the send_email node credential: {"$secret": "NAME"}',
       );
     }
-    const response = await this.config.client.send(
+    const response = await this.send409Aware(message, options.credential, options);
+    const id = isRecord(response.body) ? response.body['id'] : undefined;
+    if (typeof id !== 'string' || id === '') {
+      throw new UpstreamError(
+        'upstream_invalid_response',
+        'permanent',
+        'Resend answered without a message id',
+        { status: response.status, replayed: response.replayed },
+      );
+    }
+    // Resend answers a repeated key from its cache with no marker, so `replayed` stays false: a
+    // retry that Resend deduplicated looks like a fresh send in the step's attempt record.
+    return { messageId: id, status: response.status, replayed: response.replayed };
+  }
+
+  /**
+   * Resend answers 409 `concurrent_idempotent_requests` while an earlier request with the same key
+   * is still running, as after a timeout and a quick retry. That send may well land, so it is
+   * transient; every other 409 (the same key with a different body) stays permanent.
+   */
+  private async send409Aware(
+    message: EmailMessage,
+    credential: string,
+    options: EmailSendOptions,
+  ): Promise<OutboundResponse> {
+    try {
+      return await this.request(message, credential, options);
+    } catch (err) {
+      if (
+        err instanceof UpstreamError &&
+        err.status === 409 &&
+        isRecord(err.body) &&
+        err.body['name'] === 'concurrent_idempotent_requests'
+      ) {
+        throw new UpstreamError(
+          'upstream_http',
+          'transient',
+          'Resend is still handling an earlier send with this key',
+          { status: 409, body: err.body, cause: err },
+        );
+      }
+      throw err;
+    }
+  }
+
+  private request(
+    message: EmailMessage,
+    credential: string,
+    options: EmailSendOptions,
+  ): Promise<OutboundResponse> {
+    return this.config.client.send(
       {
         method: 'POST',
         url: this.url,
-        headers: { authorization: `Bearer ${options.credential}` },
+        headers: { authorization: `Bearer ${credential}` },
         body: {
           from: message.from,
           to: [message.to],
@@ -55,15 +107,5 @@ export class ResendTransport implements EmailTransport {
       },
       options.signal,
     );
-    const id = isRecord(response.body) ? response.body['id'] : undefined;
-    if (typeof id !== 'string' || id === '') {
-      throw new UpstreamError(
-        'upstream_invalid_response',
-        'permanent',
-        'Resend answered without a message id',
-        { status: response.status, replayed: response.replayed },
-      );
-    }
-    return { messageId: id, status: response.status, replayed: response.replayed };
   }
 }
