@@ -1058,7 +1058,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Search params are plain text both ways: `?workflowId=123` is the string "123". A route's search params are typed by its `validateSearch`; an empty or missing value is undefined, so `#/runs?workflowId=` lists every run.
 - An address past a page (`#/approvals/x`), an unknown one, or one with bad percent-encoding shows "Page not found" naming the address.
 - The first render shows the page for the address, with no extra render in between, so the token prompt and each page's loading state appear at once.
-- Links, the back and forward buttons and an edited address all move between pages. The OIDC return from `#/sign-in` replaces its history entry with `#/workflows`. A new page opens scrolled to the top.
+- Links, the back and forward buttons and an edited address all move between pages. The OIDC return from `#/sign-in` replaces its history entry with `#/workflows`. A new page opens scrolled to the top; back and forward return to where that page was left.
 - The router adds no script, style element or call: token tabs still make exactly v1's calls, and the browser CSP check still passes.
 
 ## v2 G5 scale and operations

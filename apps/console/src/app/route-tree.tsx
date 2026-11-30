@@ -149,6 +149,9 @@ export function createConsoleRouter(history: RouterHistory = createHashHistory()
     stringifySearch,
     // No loaders: pages fetch through TanStack Query, so nothing to preload or wait on.
     defaultPreload: false,
+    // A new page opens at the top; back and forward return to where that page was left, as
+    // the browser did for v1's hash links. Positions are kept per history entry.
+    scrollRestoration: true,
   });
   // Matched now, not after the first load, so the first render already shows the page: no
   // route has a loader, so each match is complete as soon as it's matched. Graded tests read

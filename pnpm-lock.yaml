@@ -5,9 +5,9 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@tanstack/react-store': 0.11.2
-  isbot: 5.2.3
-  seroval: 1.8.1
+  '@tanstack/react-router>@tanstack/react-store': 0.11.2
+  '@tanstack/react-router>isbot': 5.2.3
+  '@tanstack/router-core>seroval': 1.8.1
 
 importers:
 
@@ -3181,7 +3181,7 @@ packages:
     resolution: {integrity: sha512-96vBb12rDvPPwdKUgWw1op3fGq8AVBFOr0IllbnM72yR5J9WWXF18cQ4g1XfDO7HCyh2dt70P3XdtyRayP8FWg==}
     engines: {node: '>=20'}
     peerDependencies:
-      seroval: 1.8.1
+      seroval: ^1.8.0
 
   seroval@1.8.1:
     resolution: {integrity: sha512-7z9x1flFYfZBz+LfDkXNfm5UIhZJ/97ASaV8Q1wctoVkeqVfv+tLPsWebeMXBNw6XprvwxDE5wC5Ylqmr+iSrA==}
