@@ -1,12 +1,25 @@
 import { randomBytes } from 'node:crypto';
 import { hostname } from 'node:os';
 import { z } from 'zod';
-import { resolveProfile, type RelayProfile, type ResolvedFlag } from '@relay/contract';
+import { allowKey } from '@relay/clients';
+import { flagOn, resolveProfile, type RelayProfile, type ResolvedFlag } from '@relay/contract';
 import type { DatabasePoolConfig } from '@relay/db';
 
 const int = (min = 1, max = Number.MAX_SAFE_INTEGER) => z.coerce.number().int().min(min).max(max);
 const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
 const url = z.url();
+
+/** The seeds hard-code http://localhost:9210 (pack/data/seed_workflows.json), so the forwarder listens there. */
+export const SEED_LOOPBACK_PORT = 9210;
+
+/** host:port with a DNS name, an IPv4 address or a bracketed IPv6 address, and a 1..65535 port. */
+function isHostPort(entry: string): boolean {
+  const m = /^(\[[0-9a-f:.]+\]|[a-z0-9.-]+):(\d{1,5})$/.exec(entry);
+  const port = Number(m?.[2]);
+  // The guard compares against the URL parser's spelling, so an entry it can't parse is refused
+  // here, as a config error naming the variable, rather than thrown later as a TypeError.
+  return m !== null && port >= 1 && port <= 65_535 && URL.canParse(`http://${entry}`);
+}
 
 // The worker's rows of the SAD section 13 env schema. Nothing else reads process.env.
 export const WORKER_ENV_SCHEMA = z
@@ -57,6 +70,21 @@ export const WORKER_ENV_SCHEMA = z
         return port >= 1 && port <= 65_535;
       }, 'port must be 1 to 65535')
       .optional(),
+    // REQ-268: extra host:port pairs the SSRF guard lets through, comma-separated. The mock world
+    // and the loopback forwarder are always on the list; anything else is an operator's choice.
+    RELAY_SSRF_ALLOWLIST: z
+      .string()
+      .default('')
+      .transform((v) =>
+        v
+          .split(',')
+          .map((s) => s.trim().toLowerCase())
+          .filter((s) => s !== ''),
+      )
+      .refine(
+        (entries) => entries.every(isHostPort),
+        'must be comma-separated host:port pairs, e.g. billing.internal:8443 or [fd00::5]:443',
+      ),
   })
   .superRefine((env, ctx) => {
     const issue = (path: string, message: string): void => {
@@ -121,6 +149,8 @@ export interface WorkerConfig {
   readonly otel: { readonly enabled: boolean; readonly endpoint: string };
   /** Set only in compose; null means no forwarder. */
   readonly loopbackTarget: { readonly host: string; readonly port: number } | null;
+  /** REQ-268: whether outbound http calls go through the guard, and the host:port pairs it skips. */
+  readonly ssrf: { readonly enabled: boolean; readonly allow: readonly string[] };
 }
 
 export class ConfigError extends Error {
@@ -203,7 +233,35 @@ export function loadWorkerConfig(env: Readonly<Record<string, string | undefined
     },
     otel: { enabled: e.OTEL_ENABLED, endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT },
     loopbackTarget: toTarget(e.WORKER_LOOPBACK_TARGET),
+    ssrf: {
+      enabled: flagOn(profile.flags, 'RELAY_SSRF_GUARD'),
+      allow: ssrfAllowlist(
+        e.MOCK_WORLD_URL,
+        e.WORKER_LOOPBACK_TARGET !== undefined,
+        e.RELAY_SSRF_ALLOWLIST,
+      ),
+    },
   });
+}
+
+/**
+ * The mock world's own host:port, the forwarder as `localhost:9210` (the seeds' spelling, D-175),
+ * then the operator's extras. Only that one spelling: `127.0.0.1:9210` is still checked, so the
+ * mock world by address is refused even in compose. Each extra goes through the URL parser, as a
+ * request URL does, so `[fd00:0::5]:443` or `010.0.0.5:80` lands on the key the guard builds.
+ * Sorted and deduplicated, so the startup log reads the same each time.
+ */
+export function ssrfAllowlist(
+  mockWorldUrl: string,
+  forwarder: boolean,
+  extra: readonly string[],
+): readonly string[] {
+  const keyOf = (u: URL): string => allowKey(u.hostname, u.port, u.protocol);
+  const entries = [keyOf(new URL(mockWorldUrl))];
+  // An entry for port 80 parses to an empty port, which allowKey fills back in.
+  for (const entry of extra) entries.push(keyOf(new URL(`http://${entry}`)));
+  if (forwarder) entries.push(`localhost:${String(SEED_LOOPBACK_PORT)}`);
+  return [...new Set(entries)].sort();
 }
 
 function toTarget(value: string | undefined): WorkerConfig['loopbackTarget'] {
