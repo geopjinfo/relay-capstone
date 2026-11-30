@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import type { Step } from '@relay/contract';
 import { formatDuration, Time } from './time.js';
-import { StatusBadge } from './status-badge.js';
+import { StatusChip } from './status-chip.js';
 
 /** One row per step in `step_seq` order; the button picks the step shown below (REQ-031). */
 export function StepTraceTable(props: {
@@ -42,7 +42,7 @@ export function StepTraceTable(props: {
             <td>{step.node_id}</td>
             <td>{step.type}</td>
             <td>
-              <StatusBadge status={step.status} />
+              <StatusChip status={step.status} />
             </td>
             <td>{step.attempt}</td>
             <td>

@@ -1052,6 +1052,17 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The page region is at most 80 rem wide. At 375 px the document never scrolls sideways; wide tables scroll inside it.
 - Nothing in the console is sticky or fixed, so no bar can cover the focused control (WCAG 2.4.11, D-390). The shell has no axe violations, signed in or with a token. In a real browser it shows no CSP violation in the light or the dark theme, and the skip link is on screen when focused.
 
+### REQ-242 Primitives on Base UI (v2 Must, G4a)
+- The console renders under Base UI's `CSPProvider` with style elements off, so no primitive adds a `<style>` tag (REQ-083).
+- `StatusChip` shows a status as its text plus an icon hidden from screen readers, coloured by its `data-status` key. Every run, step and workflow status has its icon; an unknown status still shows its text. A running or dispatching status turns only when motion is allowed and shows a still icon otherwise.
+- `IdCell` shows an id over 16 characters as its first 8 and last 6 characters around "…". Screen readers and the link's name get the whole id. Hovering or focusing it shows the whole id in a tooltip. Its copy button, named "Copy <id>", puts the whole id on the clipboard and announces "Copied", or "Couldn't copy" when the clipboard refuses or is missing, through a polite live region that isn't a `status` role; the message clears two seconds after the last click.
+- `RelativeTime` shows the largest unit that fits, past or future ("2 min. ago", "in 3 days"), keeps the exact time in `dateTime`, in its title with the UTC ISO value, and as text for screen readers. No time reads "not yet"; a value that isn't a date shows as sent.
+- `Duration` is mono with even-width digits.
+- `Skeleton` is one status announced as "Loading..." whose bars are hidden from screen readers and pulse only when motion is allowed. It replaces the old loading text everywhere.
+- `EmptyState` is a region named by its caption, with an optional line and action. `ErrorBanner` can offer "Try again" when given a retry handler.
+- Icons come from one module, `components/icons.ts` (Lucide, 14 px, stroke 1.5, hidden from screen readers).
+- The primitives together have no axe violations.
+
 ## v2 G5 scale and operations
 
 ### REQ-260 Postgres rate limiter (v2 Must, G5)
