@@ -206,6 +206,7 @@ async function triggerNotifyRun(): Promise<string> {
         runId,
         workflowId: def.id,
         snapshot: def,
+        workflowVersion: 1,
         triggerType: 'manual',
         input: {},
         traceId: 'c'.repeat(32),

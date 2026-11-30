@@ -5,9 +5,9 @@ import type {
   RunRepository,
   SecretRepository,
   TriggerKeyRepository,
+  TriggerTarget,
   TriggerType,
   UnitOfWork,
-  WorkflowRecord,
   WorkflowRepository,
 } from '@relay/db';
 import { requestDigest } from '../lib/canonical-json.js';
@@ -54,9 +54,12 @@ const noWebhook = (id: string): ServiceFailure => ({
   message: `No webhook for workflow ${id}`,
 });
 
-/** Checks a webhook request against the workflow as stored; secret first, then status (9a). */
+/**
+ * Checks a webhook request against the definition that would run: the serving version, or the
+ * draft when none serves. Secret first, then status (9a).
+ */
 function checkWebhook(
-  wf: WorkflowRecord | null,
+  wf: TriggerTarget | null,
   workflowId: string,
   secret: string | undefined,
 ): ServiceFailure | null {
@@ -76,7 +79,7 @@ function checkWebhook(
 
 /** Only what a trigger touches, so a unit test can fake it (the full set satisfies it). */
 export interface TriggerRepositories {
-  readonly workflows: Pick<WorkflowRepository, 'get'>;
+  readonly workflows: Pick<WorkflowRepository, 'getTriggerTarget'>;
   readonly runs: Pick<RunRepository, 'createQueued'>;
   readonly jobs: Pick<JobRepository, 'enqueue'>;
   /** Needed only for a manual trigger that carries an Idempotency-Key (REQ-229). */
@@ -113,7 +116,7 @@ export function createTriggerService(deps: {
    */
   async function pinSecrets(
     repos: TriggerRepositories,
-    definition: WorkflowRecord['definition'],
+    definition: TriggerTarget['definition'],
   ): Promise<Result<Readonly<Record<string, number>> | null>> {
     if (deps.secrets !== true) return ok(null);
     const names = definitionSecretNames(definition);
@@ -135,14 +138,14 @@ export function createTriggerService(deps: {
     workflowId: string,
     triggerType: TriggerType,
     input: Readonly<Record<string, unknown>>,
-    check: (wf: WorkflowRecord | null) => ServiceFailure | null,
+    check: (wf: TriggerTarget | null) => ServiceFailure | null,
     log: Logger,
     startedByUserId: string | null,
     idempotencyKey?: string,
   ): Promise<Result<QueuedRun>> =>
     within(runTrace(workflowId), (trace) =>
       deps.uow.transaction(async (repos) => {
-        const wf = await repos.workflows.get(workflowId);
+        const wf = await repos.workflows.getTriggerTarget(workflowId);
         const refused = check(wf);
         if (refused !== null) return { ok: false, error: refused };
         if (wf === null) return fail('not_found', `Workflow ${workflowId} not found`);
@@ -171,15 +174,17 @@ export function createTriggerService(deps: {
             return ok({ runId: claim.runId, replayed: true });
           }
         }
-        if (wf.status !== 'published') {
+        if (wf.status !== 'published' || wf.version === null) {
           return fail('workflow_not_published', `Workflow ${workflowId} is not published`);
         }
+        // The serving version, not the draft a live edit may have stored since (REQ-220).
         const pins = await pinSecrets(repos, wf.definition);
         if (!pins.ok) return pins;
         const created = await repos.runs.createQueued({
           runId: id,
           workflowId,
           snapshot: wf.definition,
+          workflowVersion: wf.version,
           triggerType,
           input,
           traceId: trace.traceId,

@@ -2,7 +2,7 @@ import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 
 /**
  * A secret's name (REQ-223): a letter, then letters, digits and `_`, at most 64 characters, the
- * shape an environment variable has. The `secrets_name_check` constraint in migration 0014 is
+ * shape an environment variable has. The `secrets_name_check` constraint in migration 0016 is
  * the same pattern, and the contract's copy is checked equal to this one.
  */
 export const SECRET_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;

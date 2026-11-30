@@ -2,7 +2,7 @@ import { pino } from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApi, type RouteRegistrar } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
-import type { NewRun, RunState, WorkflowRecord } from '@relay/db';
+import type { NewRun, RunState, TriggerTarget } from '@relay/db';
 import { startTracing, type Tracing } from '../../../src/observability/tracing.js';
 import {
   createTriggerService,
@@ -39,21 +39,17 @@ const definition = {
   limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
   nodes: [{ id: 'n', type: 'notify', params: {}, next: null }],
 };
-const workflow: WorkflowRecord = {
+const workflow: TriggerTarget = {
   id: 'wf_demo',
-  name: 'Demo',
-  description: null,
   status: 'published',
+  version: 1,
   definition,
-  createdAt: new Date(0),
-  updatedAt: new Date(0),
-  publishedAt: new Date(0),
 };
 
 /** The real trigger service over in-memory repositories, behind the real hooks. */
 function triggerApp(created: NewRun[]) {
   const repos: TriggerRepositories = {
-    workflows: { get: () => Promise.resolve(workflow) },
+    workflows: { getTriggerTarget: () => Promise.resolve(workflow) },
     runs: {
       createQueued: (run) => {
         created.push(run);

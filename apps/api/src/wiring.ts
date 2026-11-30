@@ -144,6 +144,7 @@ export function wireApi(w: Wiring): ApiDeps {
     catalog: w.catalog,
     pageKey: toWorkflowPageKey,
     secrets: secretsOn,
+    liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
   });
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
   // With the store on, a trigger also pins secret versions (REQ-223), through the scoped secrets

@@ -1,6 +1,6 @@
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
-import type { CreateRunOutcome, NewRun, RunState, WorkflowRecord } from '@relay/db';
+import type { CreateRunOutcome, NewRun, RunState, TriggerTarget } from '@relay/db';
 import {
   createTriggerService,
   type TriggerRepositories,
@@ -9,11 +9,10 @@ import { requestDigest } from '../../../src/lib/canonical-json.js';
 
 const log = pino({ level: 'silent' });
 
-const workflow: WorkflowRecord = {
+const workflow: TriggerTarget = {
   id: 'wf_a',
-  name: 'A',
-  description: null,
   status: 'published',
+  version: 1,
   definition: {
     id: 'wf_a',
     name: 'A',
@@ -22,9 +21,6 @@ const workflow: WorkflowRecord = {
     limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
     nodes: [{ id: 'n', type: 'notify', params: {}, next: null }],
   },
-  createdAt: new Date(0),
-  updatedAt: new Date(0),
-  publishedAt: new Date(0),
 };
 
 /** Fake repositories: createQueued answers from `outcomes` in order; commits are recorded. */
@@ -34,7 +30,7 @@ function fakeUow(outcomes: CreateRunOutcome['kind'][]) {
   let reads = 0;
   const repos: TriggerRepositories = {
     workflows: {
-      get: () => {
+      getTriggerTarget: () => {
         reads += 1;
         return Promise.resolve(workflow);
       },

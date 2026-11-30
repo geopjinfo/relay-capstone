@@ -720,6 +720,9 @@ erDiagram
 | `org_memberships` | `(user_id, org_id)` key, `role` in (`owner`, `admin`, `member`) |
 | `workspace_id` on `workflows`, `runs`, `steps`, `approvals`, `jobs` | NOT NULL, default `ws_default`. A constant default is stored in the catalog, so adding it didn't rewrite the tables |
 | `workflows.project_id` | Null, or a project in the workflow's own workspace (FK on `(project_id, workspace_id)`) |
+| `workflow_versions` (REQ-220, migration 0015) | `(workspace_id, workflow_id, version)` key, the frozen `definition`, `created_at`. Publish inserts the next number, or serves the latest again when the draft equals it; a trigger refuses any UPDATE, so a version never changes. The migration made every workflow published before it version 1 ([D-318](../../DECISIONS.md)) |
+| `workflows.published_version` | The version that serves triggers and hooks. Null exactly when the workflow is a draft (CHECK), and a deferred FK to `workflow_versions`. With `RELAY_LIVE_EDIT`, `definition` can be a newer draft than this version |
+| `runs.workflow_version` | The version a run started from (FK); null for runs from before versions. The run still executes only its own snapshot (REQ-004) |
 
 **Composite keys keep a run's rows in one workspace.** `runs (workflow_id, workspace_id)` references `workflows (id, workspace_id)`, and `steps`, `approvals` and `jobs` reference `runs (id, workspace_id)`. There is no `ON UPDATE CASCADE`, so a workflow that has runs can't change workspace: a cascaded move would lock `runs` before `jobs`, against the D-067 order, and strand in-flight runs. The worker still writes steps, approvals and jobs without naming a workspace, so they take the default. If a run were in another workspace, that write would fail rather than file a row under the wrong tenant. Before a second workspace is turned on, those writes must carry the run's workspace.
 
@@ -1327,6 +1330,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `RELAY_OIDC_TIMEOUT_MS` | int, 1000 to 60000, rounded up to whole seconds: each request to the provider | 10000 | no | api | default |
 | `RELAY_SSRF_GUARD` | boolean, a v2 (`forced_off`) flag: the worker's SSRF guard on outbound http calls (REQ-268, section 11) | `false` under `graded`, `true` under `production` | no | worker | unset |
 | `RELAY_SSRF_ALLOWLIST` | comma-separated `host:port` pairs (a DNS name, an IPv4 address or a bracketed IPv6 address; port 1 to 65535) the guard lets through as well as the mock world and the forwarder | empty | no | worker | unset |
+| `RELAY_LIVE_EDIT` | boolean, a v2 (`forced_off`) flag: editing a published workflow changes only its draft, and the published version keeps serving until the next publish (REQ-220, section 7) | `false` in both profiles | no | api | unset |
 | `RELAY_SECRETS` | boolean, a v2 (`forced_off`) flag: the secrets store (REQ-223, section 11). Needs a KEK | `false` | no | api, worker | unset |
 | `RELAY_SECRETS_KEK` | 32 random bytes as base64 (44 characters) or hex (64), a secret: never logged or echoed in a config error. Not with `RELAY_SECRETS_KEK_FILE` | none | with `RELAY_SECRETS`, unless the file is set | api, worker | unset |
 | `RELAY_SECRETS_KEK_FILE` | path to a file holding the KEK in the same form, read once at startup | none | with `RELAY_SECRETS`, unless the KEK is set | api, worker | unset |
