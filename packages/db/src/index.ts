@@ -82,6 +82,12 @@ export {
   type SealOutcome,
 } from './repositories/audit-repository.js';
 export {
+  createWorkerPresenceRepository,
+  type LackingWorker,
+  type WorkerAnnouncement,
+  type WorkerPresenceRepository,
+} from './repositories/worker-presence-repository.js';
+export {
   createTriggerKeyRepository,
   type TriggerKeyClaim,
   type TriggerKeyOutcome,

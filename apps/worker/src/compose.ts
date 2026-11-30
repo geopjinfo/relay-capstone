@@ -16,6 +16,7 @@ import {
   createUnitOfWork,
   ensureAuditPartitions,
   sealAuditEvents,
+  createWorkerPresenceRepository,
 } from '@relay/db';
 import { startAuditSealer } from './runner/audit-sealer.js';
 import {
@@ -27,6 +28,8 @@ import {
   loadCatalogs,
   notifyExecutor,
   orderActionExecutor,
+  PRESENCE_INTERVAL_MS,
+  type EngineFeature,
   type SideEffectClient,
 } from '@relay/engine';
 import type { WorkerConfig } from './config.js';
@@ -35,6 +38,7 @@ import { createWorkerMetrics, type WorkerMetrics } from './observability/metrics
 import { tracedAiProvider } from './observability/tracing.js';
 import type { ShutdownTarget } from './runner/shutdown.js';
 import { createLeaseService } from './services/lease-service.js';
+import { createPresenceService } from './services/presence-service.js';
 import { createSecretResolver, type SecretResolver } from './services/secret-resolver.js';
 import { createStepService, type ExecutorRegistry } from './services/step-service.js';
 import { startWorker, workerRetryPolicy } from './worker.js';
@@ -153,7 +157,21 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     metrics,
     ...(secrets === null ? {} : { secrets }),
   });
-  const leases = createLeaseService(uow, config.lease, { log: logger, metrics });
+  // What this worker declares (REQ-223b, D-313): a feature only when its code is configured, so
+  // a worker with the store off never claims a run that pinned secrets.
+  const features: EngineFeature[] = secrets === null ? [] : ['secret_refs'];
+  const leases = createLeaseService(uow, { ...config.lease, features }, { log: logger, metrics });
+  // Production only, so a graded worker writes nothing new (the graded claim is unchanged: its
+  // runs need no feature).
+  const presence =
+    config.profile === 'production'
+      ? createPresenceService(
+          createWorkerPresenceRepository(db),
+          { owner: config.lease.owner, features, intervalMs: PRESENCE_INTERVAL_MS },
+          logger,
+        )
+      : null;
+  void presence?.start();
   const worker = startWorker(config, {
     leases,
     logger,
@@ -171,7 +189,11 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     metrics,
     shutdown: {
       stop: async () => {
-        await Promise.all([worker.stop(), sealer.stop()]);
+        try {
+          await Promise.all([worker.stop(), sealer.stop()]);
+        } finally {
+          await presence?.stop();
+        }
       },
       close: async () => {
         await pool.end();

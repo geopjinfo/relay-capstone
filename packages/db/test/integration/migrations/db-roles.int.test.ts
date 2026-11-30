@@ -104,6 +104,9 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Read only, to resolve a pinned secret version at step time (REQ-223).
     secrets: ['SELECT'],
     steps: ['INSERT', 'SELECT', 'UPDATE'],
+    // Its own presence row for the rolling-deploy guard (REQ-223b): written while it runs,
+    // deleted on a clean stop. The api reads it only through relay_workers_lacking().
+    worker_presence: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     workflows: ['SELECT'],
     workspace_keys: ['SELECT'],
   },

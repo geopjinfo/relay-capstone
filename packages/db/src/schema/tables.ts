@@ -50,6 +50,8 @@ export interface RunsTable {
   workspace_id: Defaulted<string>;
   /** Secret name to the version this run uses (REQ-223); `{}` when it references none. */
   secret_pins: ColumnType<unknown, string | undefined, string>;
+  /** Engine features the claiming worker must declare (REQ-223b, D-313); `{}` when none. */
+  required_features: Defaulted<string[]>;
   /** The person who started a manual run (REQ-214); null for webhooks, tokens and keys. */
   triggered_by_user_id: Defaulted<string | null>;
   /** The version the run started from; null for runs from before versions (REQ-220). */
@@ -314,6 +316,15 @@ export interface LoginThrottleTable {
   updated_at: Defaulted<Date>;
 }
 
+/** One row per live worker process and what it declares (REQ-223b, D-313). */
+export interface WorkerPresenceTable {
+  owner: string;
+  worker_version: string;
+  features: Defaulted<string[]>;
+  started_at: Defaulted<Timestamp>;
+  seen_at: Defaulted<Timestamp>;
+}
+
 export interface Database {
   workflows: WorkflowsTable;
   runs: RunsTable;
@@ -338,4 +349,5 @@ export interface Database {
   audit_seals: AuditSealsTable;
   workflow_versions: WorkflowVersionsTable;
   login_throttle: LoginThrottleTable;
+  worker_presence: WorkerPresenceTable;
 }
