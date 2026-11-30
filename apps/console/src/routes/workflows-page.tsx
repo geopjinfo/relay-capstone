@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { hrefFor } from '../app/router.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
-import { StatusBadge } from '../components/status-badge.js';
+import { StatusChip } from '../components/status-chip.js';
 import { useWorkflows } from '../hooks/use-workflows.js';
 
 export function WorkflowsPage(): JSX.Element {
@@ -32,7 +32,7 @@ export function WorkflowsPage(): JSX.Element {
                 </td>
                 <td>{w.name}</td>
                 <td>
-                  <StatusBadge status={w.status} />
+                  <StatusChip status={w.status} />
                 </td>
                 <td>{w.trigger_type}</td>
                 <td>

@@ -6,7 +6,10 @@ import {
   createAuditRepository,
   createSecretRepository,
   createRepositories,
+  createRunEventRepository,
   DEFAULT_SCOPE,
+  type Repositories,
+  type UnitOfWork,
   createUnitOfWork,
   isDatabaseFailure,
   pingDatabase,
@@ -31,7 +34,10 @@ import {
   type FlagsResponse,
 } from '@relay/contract';
 import { DatabaseFailureError, type Catalog, type SecretCipher } from '@relay/engine';
-import type { ApiDeps } from './app.js';
+import type { ApiDeps, RouteRegistrar } from './app.js';
+import { createEventController } from './controllers/event-controller.js';
+import { eventRoutes } from './routes/event-routes.js';
+import { createEventStreams } from './services/event-stream-service.js';
 import { createApprovalController } from './controllers/approval-controller.js';
 import { createCatalogController, type CatalogFiles } from './controllers/catalog-controller.js';
 import { createCancelController } from './controllers/cancel-controller.js';
@@ -138,7 +144,32 @@ export interface Wiring {
   readonly secretCipher?: SecretCipher;
   /** The catalog files as read, for `GET /catalog`; required under the production profile (REQ-222). */
   readonly catalogFiles?: CatalogFiles;
+  /** `GET /events` tuning (REQ-235), used only with RELAY_EVENT_STREAM on; defaults when absent. */
+  readonly eventStream?: Partial<EventStreamTuning>;
 }
+
+/** How the SSE stream polls, how many it holds, and how often it pings and re-checks. */
+export interface EventStreamTuning {
+  readonly pollMs: number;
+  readonly maxStreams: number;
+  readonly maxPerCaller: number;
+  readonly maxReplay: number;
+  readonly maxUnsentBytes: number;
+  readonly heartbeatMs: number;
+  readonly recheckMs: number;
+}
+
+export const DEFAULT_EVENT_STREAM: EventStreamTuning = {
+  pollMs: 1_000,
+  maxStreams: 500,
+  // A console user with a few tabs fits; one key can't take every slot.
+  maxPerCaller: 20,
+  maxReplay: 10_000,
+  maxUnsentBytes: 1_048_576,
+  heartbeatMs: 15_000,
+  // The plan's 60 s: a revoked key or ended session loses its stream within a minute.
+  recheckMs: 60_000,
+};
 
 function gradedDefaults(): FlagsResponse {
   const res = resolveProfile({}, 'api');
@@ -472,6 +503,38 @@ export function wireApi(w: Wiring): WiredApi {
       ),
       ...keyRoutes,
       ...secretsRoutes,
+      ...eventRoutesFor(w, uow, production && flagOn(flags.flags, 'RELAY_EVENT_STREAM')),
     ],
   };
+}
+
+/** `GET /events` (REQ-235 part two), only under production with RELAY_EVENT_STREAM on. */
+function eventRoutesFor(w: Wiring, uow: UnitOfWork<Repositories>, on: boolean): RouteRegistrar[] {
+  if (!on) return [];
+  const tuning = { ...DEFAULT_EVENT_STREAM, ...w.eventStream };
+  // Every workspace, for the one tail per process; replay reads through the scoped unit of work.
+  const feed = createRunEventRepository(w.db);
+  const streams = createEventStreams({
+    after: (p, n) => feed.after(p, n),
+    head: () => feed.head(),
+    replay: async (p, n) =>
+      (
+        await uow.transaction(async (r) => ({
+          ok: true,
+          events: await r.runEvents.afterInWorkspace(p, n),
+        }))
+      ).events,
+    exists: async (p) =>
+      (
+        await uow.transaction(async (r) => ({
+          ok: true,
+          found: await r.runEvents.existsInWorkspace(p),
+        }))
+      ).found,
+    ...tuning,
+    log: w.logger,
+  });
+  return [
+    eventRoutes(createEventController(streams), { defaultWorkspaceId: DEFAULT_SCOPE.workspaceId }),
+  ];
 }
