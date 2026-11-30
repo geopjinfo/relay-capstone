@@ -1,5 +1,6 @@
 import type {
   ErrorBody,
+  ValidateResponse,
   Workflow,
   WorkflowDefinition,
   WorkflowPage,
@@ -19,6 +20,7 @@ export interface WorkflowController {
   create(body: WorkflowDefinition, log: Logger): Res<Workflow>;
   update(id: string, body: WorkflowDefinition, log: Logger): Res<Workflow>;
   publish(id: string, log: Logger): Res<Workflow>;
+  validate(body: WorkflowDefinition): HttpResult<ValidateResponse>;
 }
 
 export function createWorkflowController(service: WorkflowService): WorkflowController {
@@ -58,6 +60,17 @@ export function createWorkflowController(service: WorkflowService): WorkflowCont
       return res.ok
         ? { status: SUCCESS_STATUS.updateWorkflow, body: toWorkflow(res.value) }
         : toErrorResult(res.error);
+    },
+    validate(body) {
+      const { errors, warnings } = service.validate(body);
+      return {
+        status: SUCCESS_STATUS.validateWorkflow,
+        body: {
+          valid: errors.length === 0,
+          errors: [...errors],
+          warnings: warnings.map((w) => ({ ...w })),
+        },
+      };
     },
     async publish(id, log) {
       const res = await service.publish(id, log);

@@ -24,6 +24,7 @@ import {
 import { DatabaseFailureError, type Catalog } from '@relay/engine';
 import type { ApiDeps } from './app.js';
 import { createApprovalController } from './controllers/approval-controller.js';
+import { createCatalogController, type CatalogFiles } from './controllers/catalog-controller.js';
 import { createCancelController } from './controllers/cancel-controller.js';
 import { createCompileController } from './controllers/compile-controller.js';
 import { createOpsController } from './controllers/ops-controller.js';
@@ -40,7 +41,8 @@ import { opsFlagsRoutes, opsRoutes } from './routes/ops-routes.js';
 import { runRoutes } from './routes/run-routes.js';
 import { statsRoutes } from './routes/stats-routes.js';
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
-import { workflowRoutes } from './routes/workflow-routes.js';
+import { catalogRoutes } from './routes/catalog-routes.js';
+import { workflowRoutes, workflowValidateRoutes } from './routes/workflow-routes.js';
 import { createApiKeyAuth } from './services/api-key-auth-service.js';
 import { createApiKeyService } from './services/api-key-service.js';
 import { createApiKeyController } from './controllers/api-key-controller.js';
@@ -96,6 +98,8 @@ export interface Wiring {
   readonly passwords?: PasswordHasher;
   /** The OIDC provider; main.ts passes it only when RELAY_OIDC_LOGIN is on (REQ-211). */
   readonly oidc?: OidcProvider;
+  /** The catalog files as read, for `GET /catalog`; required under the production profile (REQ-222). */
+  readonly catalogFiles?: CatalogFiles;
 }
 
 function gradedDefaults(): FlagsResponse {
@@ -239,6 +243,22 @@ export function wireApi(w: Wiring): ApiDeps {
           ),
         ]
       : [];
+  // Validate and catalog are new routes, so like key management they exist only under production
+  // and the graded route set and OpenAPI stay v1's (D-316).
+  const production = flags.profile === 'production';
+  if (production && w.catalogFiles === undefined) {
+    throw new Error(
+      'the production profile serves GET /catalog, so the api needs its catalog files',
+    );
+  }
+  const workflowController = createWorkflowController(workflows);
+  const authoringRoutes =
+    production && w.catalogFiles !== undefined
+      ? [
+          workflowValidateRoutes(workflowController),
+          catalogRoutes(createCatalogController(w.catalogFiles)),
+        ]
+      : [];
   return {
     logger: w.logger,
     apiKeys,
@@ -254,7 +274,9 @@ export function wireApi(w: Wiring): ApiDeps {
             : createCompileService({ compile: w.compile, workflows }),
         ),
       ),
-      workflowRoutes(createWorkflowController(workflows)),
+      // Ahead of the workflow routes, so the literal /workflows/validate reads as its own route.
+      ...authoringRoutes,
+      workflowRoutes(workflowController),
       manualTriggerRoutes(triggers, { idempotencyKeys }),
       approvalRoutes(
         createApprovalController(

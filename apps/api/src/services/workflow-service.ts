@@ -14,6 +14,12 @@ import { decodePageCursor, encodePageCursor } from '../lib/page-cursor.js';
 /** What controllers see of a stored workflow; they never import the db package. */
 export type WorkflowView = WorkflowRecord;
 
+/** What publish would answer, from the same validator over the same catalog (REQ-222). */
+export interface ValidationView {
+  readonly errors: readonly ErrorDetail[];
+  readonly warnings: readonly PublishWarning[];
+}
+
 export interface PublishedWorkflow {
   readonly workflow: WorkflowRecord;
   readonly warnings: readonly PublishWarning[];
@@ -38,6 +44,8 @@ export interface WorkflowService {
   /** Replaces the definition; a published workflow moves back to draft (D-024). */
   update(id: string, definition: WorkflowDefinition, log: Logger): Promise<Result<WorkflowRecord>>;
   publish(id: string, log: Logger): Promise<Result<PublishedWorkflow>>;
+  /** Publish's checks on a definition that isn't stored; no transaction, no write (REQ-222). */
+  validate(definition: WorkflowDefinition): ValidationView;
 }
 
 const notFound = (id: string) => fail('not_found', `Workflow ${id} not found`);
@@ -122,6 +130,14 @@ export function createWorkflowService(deps: {
         log.info({ workflow_id: id }, 'workflow updated');
         return ok(res.workflow);
       });
+    },
+
+    validate: (definition) => {
+      const checked = validateDefinition(definition, catalog);
+      return {
+        errors: checked.ok ? [] : checked.errors.map((e) => ({ ...e })),
+        warnings: checked.warnings,
+      };
     },
 
     publish: (id, log) =>

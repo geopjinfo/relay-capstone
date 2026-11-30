@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { JsonObject, QueryInt, REDACTED, Timestamp } from './common.js';
+import { ErrorDetail } from './errors.js';
 
 // The seed shape (pack/docs/API_CONTRACT.md, fixed contract 1). Strict like the engine's parser
 // (D-050), and loose on types and refs so publish validation can give each problem its own code.
@@ -86,6 +87,27 @@ export const PublishWarning = z.strictObject({
   path: z.string(),
   message: z.string(),
 });
+
+/**
+ * `POST /workflows/validate` (REQ-222): what publish would answer for this definition, without a
+ * write. `errors` are publish's 422 details and `warnings` its 200 warnings, in the same order.
+ */
+export const ValidateResponse = z.strictObject({
+  valid: z.boolean(),
+  errors: z.array(ErrorDetail),
+  warnings: z.array(PublishWarning),
+});
+export type ValidateResponse = z.infer<typeof ValidateResponse>;
+
+/**
+ * `GET /catalog` (REQ-222): the catalogs the api validates against, as their files hold them. `pack`
+ * is `pack/data/node_catalog.json` as read; `extension` is null unless RELAY_EXT_CATALOG is on.
+ */
+export const CatalogResponse = z.strictObject({
+  pack: JsonObject,
+  extension: JsonObject.nullable(),
+});
+export type CatalogResponse = z.infer<typeof CatalogResponse>;
 
 /** `GET /workflows/{id}`, create, update and publish. `definition.trigger.secret` is redacted. */
 export const Workflow = WorkflowSummary.extend({
