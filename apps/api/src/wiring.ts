@@ -314,6 +314,7 @@ export function wireApi(w: Wiring): ApiDeps {
       users: createUserRepository(ex),
       sessions: createSessionRepository(ex),
       throttle: createLoginThrottleRepository(ex),
+      audit: createAuditRepository(ex),
     }),
     hooks,
   );

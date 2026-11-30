@@ -6,6 +6,7 @@ import { errorBody } from '../controllers/http-result.js';
 import { ERROR_STATUS } from '../controllers/error-map.js';
 import { sessionTokenFrom } from '../lib/session-token.js';
 import type { SecurityEventSink } from '../observability/security-events.js';
+import { authTrailFor } from './audit-source.js';
 import { csrfHeaderOk } from './auth-prehandler.js';
 import { EMPTY_BODY_BYTES, SMALL_BODY_BYTES } from './body-limits.js';
 import { sendResult } from './send-result.js';
@@ -64,6 +65,7 @@ function registerOidc(app: RelayFastify, controller: OidcController): void {
           req.headers.cookie,
           req.headers['user-agent'] ?? null,
           req.log,
+          authTrailFor(req),
         ),
       );
     },
@@ -103,6 +105,7 @@ function registerAuth(
             ip: req.ip,
             userAgent: req.headers['user-agent'] ?? null,
             log: req.log,
+            trail: authTrailFor(req),
           }),
         ),
     );
@@ -125,6 +128,9 @@ function registerAuth(
       schema: { tags: ['auth'], body: NoBody, response: { 204: NoBody, ...writes } },
     },
     async (req, reply) =>
-      sendResult(reply, await controller.logout(sessionTokenFrom(req.headers.cookie), req.log)),
+      sendResult(
+        reply,
+        await controller.logout(sessionTokenFrom(req.headers.cookie), req.log, authTrailFor(req)),
+      ),
   );
 }

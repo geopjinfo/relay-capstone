@@ -179,6 +179,28 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
     expect(logLines.some((l) => l.includes(u.id) && l.includes('"linked":false'))).toBe(true);
   });
 
+  it('REQ-215: an OIDC sign-in is a success auth row; a refused callback is an anonymous failure row', async () => {
+    const rows = () =>
+      h.db
+        .selectFrom('audit_events')
+        .selectAll()
+        .where('area', '=', 'auth')
+        .orderBy('id')
+        .execute();
+    const before = (await rows()).length;
+    const u = await ssoUser();
+    const res = await signIn({ sub: 'acct-audit', email: u.email, email_verified: true });
+    expect(res.headers.location).toBe('/console/');
+    expectRefused(await callback('code=x&state=y'), 'sso_failed');
+    const got = (await rows()).slice(before);
+    expect(got.map((r) => [r.action, r.outcome, r.actor_id, r.target_id])).toEqual([
+      ['login', 'success', u.id, u.id],
+      ['login', 'failure', null, null],
+    ]);
+    expect(got[0]?.summary).toMatchObject({ method: 'oidc', linked: true });
+    expect(got[1]?.summary).toEqual({ method: 'oidc', reason: 'failed' });
+  });
+
   it('REQ-211: a forged, replayed, stale or tampered callback is refused on the sign-in page', async () => {
     const u = await ssoUser();
     const account = { sub: 'acct-2', email: u.email, email_verified: true };

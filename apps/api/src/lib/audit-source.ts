@@ -11,6 +11,9 @@ export interface AuditSource {
   readonly traceId: string | null;
 }
 
+/** A request's ids, for an auth row; who acted is known only once a sign-in succeeds (D-303). */
+export type AuthTrail = Pick<AuditSource, 'requestId' | 'traceId'>;
+
 const TRACE_ID = /^[0-9a-f]{32}$/;
 
 /**

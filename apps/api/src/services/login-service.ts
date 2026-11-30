@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type {
+  AuditRepository,
   LoginThrottlePolicy,
   LoginThrottleRepository,
   SessionMethod,
@@ -11,12 +12,26 @@ import type { PasswordHasher } from '../lib/password.js';
 import { hashSessionToken, mintSessionToken } from '../lib/session-token.js';
 import { verifyTotp } from '../lib/totp.js';
 import type { SecurityEvent } from '../observability/security-events.js';
+import {
+  createAuthSampler,
+  DEFAULT_AUTH_SAMPLER,
+  NO_TRAIL,
+  recordRefusal,
+  recordSignIn,
+  authSource,
+  type AuthRefusal,
+  type AuthSampler,
+  type AuthTrail,
+  type SampledKind,
+} from './auth-audit.js';
+import { recordAudit } from './audit.js';
 import { fail, ok, type Result, type ServiceFailure } from './result.js';
 
 export interface LoginRepositories {
   readonly users: UserRepository;
   readonly sessions: SessionRepository;
   readonly throttle: LoginThrottleRepository;
+  readonly audit: Pick<AuditRepository, 'append'>;
 }
 
 /** REQ-216's defaults: 10 attempts or 5 failures per account in 15 minutes, then 15 locked. */
@@ -83,6 +98,8 @@ export interface LoginAttempt {
   readonly password: string;
   readonly code: string;
   readonly userAgent: string | null;
+  /** The request's ids for its audit row (REQ-215); none in tests that don't look. */
+  readonly trail?: AuthTrail;
 }
 
 export interface LoginService {
@@ -95,6 +112,7 @@ export interface LoginService {
    */
   logout(
     token: string,
+    trail?: AuthTrail,
   ): Promise<Result<{ readonly sessionId: string; readonly userId: string } | null>>;
 }
 
@@ -168,8 +186,21 @@ export function createLoginService(deps: {
   readonly throttlePolicy: LoginThrottlePolicy;
   /** For tests; Date.now otherwise. */
   readonly now?: () => number;
+  /** Caps the rows anonymous refusals write; DEFAULT_AUTH_SAMPLER otherwise. */
+  readonly sampler?: AuthSampler;
 }): LoginService {
   const now = deps.now ?? Date.now;
+  const sampler = deps.sampler ?? createAuthSampler(DEFAULT_AUTH_SAMPLER);
+  // Each refusal's row is its own short transaction (D-303): the refusal itself changes nothing
+  // there is to roll back with it.
+  const audited = async (trail: AuthTrail, refusal: AuthRefusal, kind?: SampledKind) => {
+    const taken = kind === undefined ? { write: true, skipped: 0 } : sampler.take(kind);
+    if (!taken.write) return;
+    await deps.uow.transaction(async ({ audit }) => {
+      await recordRefusal(audit, trail, refusal, taken.skipped);
+      return { ok: true };
+    });
+  };
   // Made at creation, so even the first unknown email costs one verify and no hash.
   const dummy = deps.hasher.hash(randomBytes(32).toString('base64url'));
   dummy.catch(() => undefined);
@@ -184,6 +215,7 @@ export function createLoginService(deps: {
     async login(attempt) {
       const account = accountKey(attempt.email);
       const accountRef = account.toString('hex').slice(0, 16);
+      const trail = attempt.trail ?? NO_TRAIL;
       const policy = deps.throttlePolicy;
       // Counted before anything is read or verified, so a locked account costs one upsert and
       // an unknown email is counted exactly like a real one (REQ-216).
@@ -198,6 +230,11 @@ export function createLoginService(deps: {
         return { ok: true };
       });
       if (!admission.allowed) {
+        await audited(
+          trail,
+          { outcome: 'denied', method: 'local', reason: admission.reason, accountRef },
+          'login_throttled',
+        );
         return {
           ok: false,
           error: { code: 'rate_limited', message: THROTTLED },
@@ -212,6 +249,20 @@ export function createLoginService(deps: {
           locked: await throttle.recordFailure(account, policy),
         }));
         const who = userId === undefined ? {} : { userId };
+        // An unknown email names no account, so a spray of them is sampled; a known account's
+        // failures are already capped by its lockout.
+        await audited(
+          trail,
+          {
+            outcome: 'failure',
+            method: 'local',
+            reason,
+            accountRef,
+            locked: locked.locked,
+            ...who,
+          },
+          userId === undefined ? 'unknown_email' : undefined,
+        );
         const notes: LoginSecurityNote[] = [{ event: 'login_failed', reason, ...who }];
         if (locked.locked) notes.push({ event: 'login_locked', reason: 'max_failures', ...who });
         return { ok: false, error: { code: 'unauthorized', message: WRONG }, accountRef, notes };
@@ -232,18 +283,21 @@ export function createLoginService(deps: {
       const step = verifyTotp(candidate.totpSecret, attempt.code, now());
       if (step === null) return refuse('wrong_code', candidate.id);
       if (step <= candidate.totpLastStep) return refuse('reused_code', candidate.id);
-      const signed = await deps.uow.transaction(async ({ users, sessions, throttle }) => {
+      const signed = await deps.uow.transaction(async ({ users, sessions, throttle, audit }) => {
         if (!(await users.acceptTotpStep(candidate.id, step))) {
           return fail<SignedIn>('unauthorized', WRONG);
         }
         await throttle.recordSuccess(account);
-        return ok(
-          await openSession(sessions, candidate, 'local', {
-            lifetimes: deps.lifetimes,
-            nowMs: now(),
-            userAgent: attempt.userAgent,
-          }),
-        );
+        const opened = await openSession(sessions, candidate, 'local', {
+          lifetimes: deps.lifetimes,
+          nowMs: now(),
+          userAgent: attempt.userAgent,
+        });
+        await recordSignIn(audit, trail, candidate.id, {
+          method: 'local',
+          session_id: opened.sessionId,
+        });
+        return ok(opened);
       });
       // A code that lost a race against itself.
       if (!signed.ok) return refuse('reused_code', candidate.id);
@@ -261,9 +315,20 @@ export function createLoginService(deps: {
         return ok(details({ id, email, displayName }, found.session));
       }),
 
-    logout: (token) =>
-      deps.uow.transaction(async ({ sessions }) =>
-        ok(await sessions.deleteByToken(hashSessionToken(token))),
-      ),
+    logout: (token, trail = NO_TRAIL) =>
+      deps.uow.transaction(async ({ sessions, audit }) => {
+        const ended = await sessions.deleteByToken(hashSessionToken(token));
+        // Logging out of nothing changed nothing, so it leaves no row.
+        if (ended !== null) {
+          await recordAudit(audit, authSource(trail, ended.userId), {
+            area: 'auth',
+            action: 'logout',
+            targetType: 'session',
+            targetId: ended.sessionId,
+            summary: {},
+          });
+        }
+        return ok(ended);
+      }),
   };
 }
