@@ -56,6 +56,14 @@ export {
   type SecretRefValue,
 } from './secrets/secret-ref.js';
 export {
+  CLAIM_PROTOCOL,
+  ENGINE_FEATURES,
+  PRESENCE_FRESH_SECONDS,
+  PRESENCE_INTERVAL_MS,
+  requiredFeatures,
+  type EngineFeature,
+} from './features/engine-features.js';
+export {
   renderTemplate,
   resolveParams,
   type ResolveResult,
