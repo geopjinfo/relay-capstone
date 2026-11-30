@@ -239,6 +239,15 @@ printf '%s\n' "$PASSWORD" | DATABASE_URL="$OWNER_DATABASE_URL" docker compose ex
 
 `-e DATABASE_URL` with no value passes the variable from the environment, so the owner's credentials stay out of the process list. From a checkout, `pnpm --filter @relay/api user:create` takes the same flags. The password needs 12 to 256 characters. The tool prints an `otpauth://` link and the base32 secret once: add it to an authenticator app straight away, since it is not shown again. To end every session of a person, run `UPDATE users SET disabled_at = now() WHERE lower(email) = lower('<email>')`, which also stops new logins, or `DELETE FROM sessions WHERE user_id = '<usr_…>'` to sign them out only. To reset a lost TOTP device, delete the user and create them again (a reset command comes with the members screen, REQ-435).
 
+## SSRF guard
+
+Under `RELAY_PROFILE=production` the worker refuses `http_request` calls (and `notify` and `order_action`, which share the client) to private, loopback, link-local and reserved addresses (REQ-268). The step fails with `destination_blocked` and no attempt is recorded, since nothing was sent; the run ends `failed`. Find them with `SELECT run_id, node_id, error->>'message' FROM steps WHERE error->>'code' = 'destination_blocked' ORDER BY started_at DESC LIMIT 20`. The message names the host from the URL, never the address it resolved to.
+
+- If the destination is an internal service a workflow is meant to call, add its exact `host:port` to `RELAY_SSRF_ALLOWLIST` on the worker (comma-separated; `[fd00::5]:443` for IPv6) and restart it. The entry matches the URL as written: `billing.internal:8443` doesn't let `10.0.0.5:8443` through.
+- If the destination was the mock world, check that the workflow uses the same host and port as `MOCK_WORLD_URL` (or `localhost:9210` with the compose forwarder); the same server by another name, `127.0.0.1:9210` included, is checked like any other host.
+- If the destination is public and still refused, the name has at least one private or reserved answer in DNS; the guard refuses the name whole. Fix the record rather than allowlisting it.
+- `RELAY_SSRF_GUARD=false` turns the guard off. Only do that on a worker whose network can't reach anything you'd mind a workflow author reaching.
+
 ## OIDC sign-in
 
 People sign in at the console, `https://<api host>/console/`. With either sign-in flag on, a tab that holds no token shows the sign-in page: "Sign in with SSO" when OIDC is on, the email, password and code form when local login is on, and "Use an API token instead" for the demo token or an API key. With both flags off, and always under graded, the console shows the token prompt, as v1 did.

@@ -66,6 +66,13 @@ describe('profile and flag registry', () => {
           description:
             'Loads the extension node catalog beside the pack catalog, never merged into it (REQ-207)',
         },
+        {
+          name: 'RELAY_SSRF_GUARD',
+          value: false,
+          source: 'default',
+          graded: 'forced_off',
+          description: FLAG_REGISTRY.find((f) => f.name === 'RELAY_SSRF_GUARD')?.description,
+        },
       ],
     });
     // Each process sees only the flags it reads.
@@ -161,5 +168,24 @@ describe('profile and flag registry', () => {
     // The worker never authenticates callers, so it doesn't read either.
     const worker = resolveProfile({ RELAY_PROFILE: 'production' }, 'worker');
     expect(worker.ok && worker.flags.map((f) => f.name)).not.toContain('RELAY_API_KEYS');
+  });
+
+  it('REQ-268: RELAY_SSRF_GUARD is a v2 flag the worker reads, on by default only under production', () => {
+    expect(FLAG_REGISTRY.find((f) => f.name === 'RELAY_SSRF_GUARD')).toMatchObject({
+      graded: 'forced_off',
+      defaults: { graded: false, production: true },
+      readBy: ['worker'],
+    });
+    expect(resolveProfile({ RELAY_SSRF_GUARD: 'true' }, 'worker')).toEqual({
+      ok: false,
+      issues: [{ path: 'RELAY_SSRF_GUARD', message: 'can not be on under RELAY_PROFILE=graded' }],
+    });
+    const prod = resolveProfile({ RELAY_PROFILE: 'production' }, 'worker');
+    expect(prod.ok && flagOn(prod.flags, 'RELAY_SSRF_GUARD')).toBe(true);
+    const off = resolveProfile(
+      { RELAY_PROFILE: 'production', RELAY_SSRF_GUARD: 'false' },
+      'worker',
+    );
+    expect(off.ok && flagOn(off.flags, 'RELAY_SSRF_GUARD')).toBe(false);
   });
 });

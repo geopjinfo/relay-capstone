@@ -120,6 +120,19 @@ describe('http_call attempt records', () => {
     expect(attempts(result)).toBeUndefined();
   });
 
+  it('REQ-268: a destination the SSRF guard blocked fails permanently with no record', async () => {
+    const client = new FakeSideEffectClient().answer(
+      new UpstreamError('destination_blocked', 'permanent', 'destination 10.0.0.5 is blocked'),
+    );
+    const result = await httpRequestExecutor({ client }).execute(post(), ctx);
+    expect(result).toMatchObject({
+      kind: 'failed',
+      class: 'permanent',
+      error: { code: 'destination_blocked' },
+    });
+    expect(attempts(result)).toBeUndefined();
+  });
+
   it('REQ-051: a step refused before sending has no http_call record', async () => {
     const client = new FakeSideEffectClient();
     const bad = plannedNode({

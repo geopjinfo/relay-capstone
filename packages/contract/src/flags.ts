@@ -83,6 +83,14 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     defaults: { graded: false, production: false },
     readBy: ['api'],
   },
+  {
+    name: 'RELAY_SSRF_GUARD',
+    description:
+      'Outbound http_request, notify and order_action calls resolve DNS once, refuse private, loopback and link-local addresses unless allowlisted, and connect only to the checked address (REQ-268)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: true },
+    readBy: ['worker'],
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -94,6 +102,7 @@ export const FLAG_NAMES = [
   'RELAY_DEMO_TOKEN_DISABLED',
   'RELAY_LOCAL_LOGIN',
   'RELAY_OIDC_LOGIN',
+  'RELAY_SSRF_GUARD',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 
