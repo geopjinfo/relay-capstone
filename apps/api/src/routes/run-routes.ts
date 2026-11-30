@@ -16,19 +16,27 @@ export function runRoutes(controller: RunController): RouteRegistrar {
           tags: ['runs'],
           description:
             'Runs, newest first, keyset paged on (created_at, id). Follow next_cursor until it ' +
-            'is null; a cursor this api did not issue is a 400. Rows carry no input or snapshot.',
+            'is null; a cursor this api did not issue is a 400. Rows carry no input or snapshot. ' +
+            'Filters combine with AND; keep them the same while following a cursor.',
           querystring: RunListQuery,
           response: { 200: RunList, 400: ErrorBody, ...always },
         },
       },
       async (req, reply) => {
-        const { workflowId, limit, cursor } = req.query;
+        const { workflowId, limit, cursor, status, trigger, errorCode, idPrefix } = req.query;
+        const { createdFrom, createdTo } = req.query;
         return sendResult(
           reply,
           await controller.list({
             limit,
             ...(workflowId === undefined ? {} : { workflowId }),
             ...(cursor === undefined ? {} : { cursor }),
+            ...(status === undefined ? {} : { statuses: status }),
+            ...(trigger === undefined ? {} : { triggerType: trigger }),
+            ...(errorCode === undefined ? {} : { errorCode }),
+            ...(createdFrom === undefined ? {} : { createdFrom: new Date(createdFrom) }),
+            ...(createdTo === undefined ? {} : { createdTo: new Date(createdTo) }),
+            ...(idPrefix === undefined ? {} : { idPrefix }),
           }),
         );
       },

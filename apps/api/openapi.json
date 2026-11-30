@@ -7987,7 +7987,7 @@
     "/runs": {
       "get": {
         "tags": ["runs"],
-        "description": "Runs, newest first, keyset paged on (created_at, id). Follow next_cursor until it is null; a cursor this api did not issue is a 400. Rows carry no input or snapshot.",
+        "description": "Runs, newest first, keyset paged on (created_at, id). Follow next_cursor until it is null; a cursor this api did not issue is a 400. Rows carry no input or snapshot. Filters combine with AND; keep them the same while following a cursor.",
         "parameters": [
           {
             "schema": { "type": "string", "minLength": 1 },
@@ -8009,6 +8009,56 @@
             "name": "cursor",
             "required": false,
             "description": "The previous page's next_cursor, passed back unchanged; opaque"
+          },
+          {
+            "schema": { "type": "string" },
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "description": "Only runs in one of these statuses, comma-separated (REQ-225)"
+          },
+          {
+            "schema": { "type": "string", "enum": ["manual", "webhook"] },
+            "in": "query",
+            "name": "trigger",
+            "required": false,
+            "description": "Only runs started this way"
+          },
+          {
+            "schema": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+            "in": "query",
+            "name": "errorCode",
+            "required": false,
+            "description": "Only runs that ended with this error.code"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            },
+            "in": "query",
+            "name": "createdFrom",
+            "required": false,
+            "description": "Only runs created at or after this time"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            },
+            "in": "query",
+            "name": "createdTo",
+            "required": false,
+            "description": "Only runs created before this time"
+          },
+          {
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+            "in": "query",
+            "name": "idPrefix",
+            "required": false,
+            "description": "Only runs whose run_id starts with this"
           }
         ],
         "security": [{ "bearer": [] }],

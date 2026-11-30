@@ -818,3 +818,13 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The two API key calls that run before the api knows the caller's workspace, the lookup by hash and the debounced use stamp, go through two owner functions (`relay_api_key_lookup`, `relay_api_key_touch`) that only `relay_api` may execute. Every other api query on `api_keys` is held to the workspace.
 - A test fails when a table gains a `workspace_id` without RLS and the api's restrictive policy.
 - Under `RELAY_PROFILE=graded` the stack connects as the owner, which row-level security doesn't hold, so nothing changes.
+
+## v2 G2 workflow lifecycle and API surface
+
+### REQ-225 List pagination and run filters (v2 Must, G2, GR)
+- `GET /runs` takes optional filters beside `workflowId`: `status` (one or more run statuses, comma-separated), `trigger` (`manual` or `webhook`), `errorCode` (the run's `error.code`), `createdFrom` (inclusive) and `createdTo` (exclusive) as RFC 3339 UTC times, and `idPrefix` (the start of `run_id`, letters, digits, `_` and `-`, matched literally). Filters combine with AND and page with the same keyset cursor (D-305).
+- An unknown status or trigger, a malformed time, `createdFrom` not before `createdTo`, or a prefix outside its character set is a 400 `invalid_request`.
+- Each filter is served by an index (migration `0009_run_list_filters.sql`: status, error code, id prefix; time range on `runs_created_id_idx`), pinned by an EXPLAIN test.
+- `GET /approvals` and `GET /workflows` take opt-in `limit` and `cursor`. With neither, the v1 response and the 200-row approvals cap are unchanged. With either, the reply is `{ approvals | workflows, next_cursor }`, keyset paged, so no approval is silently cut off past 200 (D-306).
+- With no new parameter, every list returns the v1 shape and limits (PLAN §2 pinning test: the v1 list tests and the smoke list reads).
+

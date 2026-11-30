@@ -82,6 +82,7 @@ export {
   type NewRun,
   type RunChange,
   type RunError,
+  type RunListFilter,
   RUN_PAGE_MAX,
   type RunPage,
   type RunPageKey,

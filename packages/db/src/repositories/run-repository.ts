@@ -91,7 +91,20 @@ export interface RunSummary {
   readonly finishedAt: Date | null;
 }
 
-export interface RunPageQuery {
+/** Run list filters (REQ-225); each one set narrows the page, and they combine with AND. */
+export interface RunListFilter {
+  readonly statuses?: readonly RunStatus[];
+  readonly triggerType?: TriggerType;
+  readonly errorCode?: string;
+  /** Inclusive. */
+  readonly createdFrom?: Date;
+  /** Exclusive. */
+  readonly createdTo?: Date;
+  /** Letters, digits, `_` and `-` only; matched literally, never as a LIKE pattern. */
+  readonly idPrefix?: string;
+}
+
+export interface RunPageQuery extends RunListFilter {
   readonly workflowId?: string;
   /** 1 to RUN_PAGE_MAX. */
   readonly limit: number;
@@ -225,6 +238,18 @@ export function toRunState(row: Pick<Selectable<RunsTable>, (typeof COLUMNS)[num
     startedAt: row.started_at,
     finishedAt: row.finished_at,
   };
+}
+
+const ID_PREFIX = /^[A-Za-z0-9_-]{1,64}$/;
+
+function checkRunFilter(f: RunListFilter): void {
+  if (f.statuses?.length === 0)
+    throw new DomainError('invalid_argument', 'statuses must not be empty');
+  if (f.idPrefix !== undefined && !ID_PREFIX.test(f.idPrefix))
+    throw new DomainError('invalid_argument', 'idPrefix must be 1 to 64 of A-Z a-z 0-9 _ -');
+  for (const d of [f.createdFrom, f.createdTo])
+    if (d !== undefined && Number.isNaN(d.getTime()))
+      throw new DomainError('invalid_argument', 'created bound is not a valid time');
 }
 
 /** A key the next call would refuse would strand the client on this page, so fail here. */
@@ -385,6 +410,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
       const { limit, after, workflowId } = query;
       if (!Number.isInteger(limit) || limit < 1 || limit > RUN_PAGE_MAX)
         throw new DomainError('invalid_argument', `limit must be 1 to ${String(RUN_PAGE_MAX)}`);
+      checkRunFilter(query);
       if (after !== undefined && toRunPageKey(after.createdAt, after.id) === null)
         throw new DomainError('invalid_argument', 'malformed run page key');
       let q = db
@@ -408,6 +434,16 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
         // One extra row says whether another page exists, so the last page's next is null.
         .limit(limit + 1);
       if (workflowId !== undefined) q = q.where('workflow_id', '=', workflowId);
+      // Each filter is written so its index from 0009_run_list_filters.sql can serve it.
+      const { statuses, triggerType, errorCode, createdFrom, createdTo, idPrefix } = query;
+      if (statuses !== undefined) q = q.where('status', 'in', statuses);
+      if (triggerType !== undefined) q = q.where('trigger_type', '=', triggerType);
+      if (errorCode !== undefined)
+        q = q.where('error', 'is not', null).where(sql<string>`error->>'code'`, '=', errorCode);
+      if (createdFrom !== undefined) q = q.where('created_at', '>=', createdFrom);
+      if (createdTo !== undefined) q = q.where('created_at', '<', createdTo);
+      // `_` is a LIKE wildcard and the only one ID_PREFIX lets through.
+      if (idPrefix !== undefined) q = q.where('id', 'like', `${idPrefix.replaceAll('_', '\\_')}%`);
       if (after !== undefined)
         q = q.where(
           sql<boolean>`(created_at, id) < (${after.createdAt}::timestamptz, ${after.id})`,

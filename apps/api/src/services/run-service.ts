@@ -1,5 +1,6 @@
 import type {
   ApprovalRepository,
+  RunListFilter,
   RunPageKey,
   RunRepository,
   RunState,
@@ -26,7 +27,7 @@ export interface RunListPage {
   readonly nextCursor: string | null;
 }
 
-export interface RunListRequest {
+export interface RunListRequest extends RunListFilter {
   readonly workflowId?: string;
   readonly limit: number;
   readonly cursor?: string;
@@ -72,12 +73,15 @@ export function createRunService(deps: {
         after = pair === null ? null : deps.pageKey(pair.createdAt, pair.id);
         if (after === null) return fail('invalid_request', 'cursor is not one this api issued');
       }
+      if (
+        req.createdFrom !== undefined &&
+        req.createdTo !== undefined &&
+        req.createdFrom >= req.createdTo
+      )
+        return fail('invalid_request', 'createdFrom must be before createdTo');
       // Checked before the transaction: a bad cursor costs no connection.
-      const query = {
-        limit: req.limit,
-        ...(req.workflowId === undefined ? {} : { workflowId: req.workflowId }),
-        ...(after === null ? {} : { after }),
-      };
+      const { cursor, ...filter } = req;
+      const query = { ...filter, ...(cursor === undefined || after === null ? {} : { after }) };
       return deps.uow.transaction(async (repos) => {
         const page = await repos.runs.listPage(query);
         return ok({
