@@ -161,7 +161,9 @@ export const WORKER_ENV_SCHEMA = z
     if (
       env.RELAY_SMTP_URL !== undefined &&
       !env.RELAY_SMTP_REQUIRE_TLS &&
-      /^smtp:\/\/[^@/]+@/i.test(env.RELAY_SMTP_URL)
+      // Read as the transport reads it, so the two never disagree on whether there's a user.
+      URL.parse(env.RELAY_SMTP_URL)?.protocol === 'smtp:' &&
+      URL.parse(env.RELAY_SMTP_URL)?.username !== ''
     ) {
       // AUTH over a connection that never upgraded sends the password in clear (REQ-627).
       issue(

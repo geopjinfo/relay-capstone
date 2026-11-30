@@ -34,8 +34,12 @@ import { createStepService } from '../../src/services/step-service.js';
 const run = promisify(execFile);
 // A Mailpit the environment already runs (a CI service, a remote docker host): both set, and no
 // container is started. Otherwise the test starts the pinned image with the local docker CLI.
+// Each test empties the inbox first, so never point these at a Mailpit someone else uses.
 const EXTERNAL_SMTP = process.env['RELAY_TEST_MAILPIT_SMTP'];
 const EXTERNAL_API = process.env['RELAY_TEST_MAILPIT_API'];
+if ((EXTERNAL_SMTP === undefined) !== (EXTERNAL_API === undefined)) {
+  throw new Error('set both RELAY_TEST_MAILPIT_SMTP and RELAY_TEST_MAILPIT_API, or neither');
+}
 const IMAGE =
   process.env['RELAY_TEST_MAILPIT_IMAGE'] ??
   'axllent/mailpit:v1.33.1@sha256:aef2aacc11f075ec0fb6874275ee4a421e688e11a96ebb296134d1735c7761ce';

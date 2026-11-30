@@ -255,6 +255,12 @@ describe('worker config', () => {
       RELAY_SMTP_REQUIRE_TLS: 'false',
     };
     expect(errorFor(clear).variables).toEqual(['RELAY_SMTP_REQUIRE_TLS']);
+    // Spellings the URL parser still reads as having a user are refused here too, by name.
+    for (const url of [' smtp://relay@mail.test', 'SMTP://relay@mail.test', 'smtp:\t//relay@h']) {
+      expect(errorFor({ ...clear, RELAY_SMTP_URL: url }).variables).toContain(
+        'RELAY_SMTP_REQUIRE_TLS',
+      );
+    }
     expect(
       loadWorkerConfig({ ...clear, RELAY_SMTP_URL: 'smtps://relay@mail.test' }).email.smtp.url,
     ).toBe('smtps://relay@mail.test');

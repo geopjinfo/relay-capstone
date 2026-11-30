@@ -219,6 +219,19 @@ describe('SMTP transport (REQ-627)', () => {
     expect(f.seen[0]?.closed).toBe(true);
   });
 
+  it('REQ-627: server text in any error is bounded and has no control characters', () => {
+    const banner = Object.assign(
+      new Error(`Invalid greeting: SSH-2.0\u001b${'x'.repeat(50_000)}`),
+      {
+        code: 'EPROTOCOL',
+      },
+    );
+    const refused = smtpFailure(banner);
+    expect(refused).toMatchObject({ code: 'invalid_request', class: 'permanent' });
+    expect(refused.message.length).toBeLessThan(260);
+    expect(refused.message).not.toContain('\u001b');
+  });
+
   it('REQ-627: the server reply names the refusal, without control characters', () => {
     const err = Object.assign(new Error('x'), {
       code: 'EENVELOPE',
@@ -274,5 +287,37 @@ describe('SMTP transport against a real socket (REQ-627)', () => {
     const err = await sending;
     expect(err).toMatchObject({ code: 'upstream_timeout', class: 'transient' });
     expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  it('REQ-627: a server that answers each wait just in time hits the whole-send deadline', async () => {
+    // Greets, then keeps an EHLO reply open with a continuation line every 100 ms: no single
+    // wait ever times out, so only the deadline (3 x 300 ms) ends it.
+    const s = createServer((socket) => {
+      sockets.push(socket);
+      socket.write('220 slow.test ESMTP\r\n');
+      socket.once('data', () => {
+        const tick = setInterval(() => socket.write('250-still thinking\r\n'), 100);
+        socket.on('close', () => {
+          clearInterval(tick);
+        });
+      });
+    });
+    server = s;
+    await new Promise<void>((resolve) => s.listen(0, '127.0.0.1', resolve));
+    const address = s.address();
+    if (address === null || typeof address === 'string') throw new Error('no port');
+    const started = Date.now();
+    const err = await new SmtpTransport({
+      url: `smtp://127.0.0.1:${String(address.port)}`,
+      requireTls: false,
+      timeoutMs: 300,
+    })
+      .send(message, { ...options, credential: null })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(UpstreamError);
+    expect(err).toMatchObject({ code: 'upstream_timeout', class: 'transient' });
+    expect(err instanceof Error ? err.message : '').toMatch(/deadline/);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(850);
+    expect(Date.now() - started).toBeLessThan(3_000);
   });
 });

@@ -76,15 +76,23 @@ const CERTIFICATE_FAILURE = /certificate|self[- ]signed|unable to verify|altname
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null;
 
-/** The server's reply line for a step's error, without control characters, at most 200 chars. */
+/**
+ * Server text for a step's error: no control characters, at most 200 chars. nodemailer allows a
+ * reply of up to 1 MB and appends it to its own messages, so every branch goes through this.
+ */
+function bounded(v: string): string {
+  // eslint-disable-next-line no-control-regex
+  const controls = /[\u0000-\u001f\u007f]+/g;
+  return v.replace(controls, ' ').trim().slice(0, 200);
+}
+
+/** The command and the server's reply line, for a step's error. */
 function replyText(err: unknown): string {
   if (!isRecord(err)) return '';
   const command = typeof err['command'] === 'string' ? err['command'] : '';
   const response = typeof err['response'] === 'string' ? err['response'] : '';
-  // eslint-disable-next-line no-control-regex
-  const clean = (v: string) => v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
-  const text = [clean(command), clean(response)].filter((v) => v !== '').join(': ');
-  return text === '' ? '' : ` (${text.slice(0, 200)})`;
+  const text = bounded([bounded(command), bounded(response)].filter((v) => v !== '').join(': '));
+  return text === '' ? '' : ` (${text})`;
 }
 
 /** An SMTP failure as the engine's error: 4xx and connection loss transient, 5xx permanent. */
@@ -92,7 +100,7 @@ export function smtpFailure(err: unknown): UpstreamError {
   const code = isRecord(err) && typeof err['code'] === 'string' ? err['code'] : undefined;
   const reply =
     isRecord(err) && typeof err['responseCode'] === 'number' ? err['responseCode'] : undefined;
-  const message = err instanceof Error ? err.message : String(err);
+  const message = bounded(err instanceof Error ? err.message : String(err));
   if (reply !== undefined) {
     // RFC 5321: 5yz is a permanent refusal, except 503 (bad command sequence), which a new
     // connection can clear. 4yz is transient. The server's own text says which refusal it was
@@ -106,8 +114,8 @@ export function smtpFailure(err: unknown): UpstreamError {
     );
   }
   if (code === 'EABORT') {
-    // The worker stopped the step (drain, lost lease) or the send ran past its deadline. Another
-    // attempt may follow; the Message-ID stays the same.
+    // The worker stopped the step: a drain or a lost lease, which records nothing (the run is
+    // picked up again as it was). The deadline has its own message, from send().
     return new UpstreamError('upstream_timeout', 'transient', 'SMTP send aborted', { cause: err });
   }
   if (code === 'ETIMEDOUT') {
@@ -145,8 +153,9 @@ function defaultConnect(connection: SmtpConnection): SmtpMailer {
  * SMTP as an EmailTransport (REQ-627), on nodemailer. SMTP has no idempotency key, so the step key
  * becomes the Message-ID: a crash, or a timeout or dropped connection after DATA, can leave a
  * message the server accepted but the worker never recorded. The next attempt sends it again with
- * the same Message-ID, which a receiver or a duplicate count can match, but nothing can prevent. The password is the step's credential secret; the user
- * name, host and port come from RELAY_SMTP_URL.
+ * the same Message-ID, which a receiver or a duplicate count can match, but nothing can prevent.
+ * The password is the step's credential secret; the user name, host and port come from
+ * RELAY_SMTP_URL.
  */
 export class SmtpTransport implements EmailTransport {
   readonly name = 'smtp';
@@ -220,6 +229,15 @@ export class SmtpTransport implements EmailTransport {
       const status = Number(/^\d{3}/.exec(info.response ?? '')?.[0] ?? 250);
       return { messageId: info.messageId, status, replayed: false };
     } catch (err) {
+      if (signal.reason instanceof DOMException && signal.reason.name === 'TimeoutError') {
+        // Only the deadline fired: the server kept the session alive past its whole budget.
+        throw new UpstreamError(
+          'upstream_timeout',
+          'transient',
+          `SMTP send ran past its deadline (${String(DEADLINE_TIMEOUTS)} x RELAY_SMTP_TIMEOUT_MS)`,
+          { cause: err },
+        );
+      }
       throw smtpFailure(err);
     } finally {
       mailer.close();
