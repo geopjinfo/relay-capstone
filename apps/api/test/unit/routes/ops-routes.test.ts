@@ -86,6 +86,10 @@ describe('ops routes', () => {
       'RELAY_DEMO_TOKEN_DISABLED',
       'RELAY_LOCAL_LOGIN',
       'RELAY_OIDC_LOGIN',
+      'RELAY_LIVE_EDIT',
+      'RELAY_SECRETS',
+      'RELAY_TRIGGER_IDEMPOTENCY',
+      'RELAY_NO_SELF_APPROVAL',
       'RELAY_SECURITY_HEADERS',
       'RELAY_DOCS_AUTH',
     ]);

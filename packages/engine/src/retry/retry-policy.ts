@@ -44,6 +44,10 @@ const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
   invalid_comparison: 'permanent',
   invalid_url: 'permanent',
   invalid_request: 'permanent',
+  destination_blocked: 'permanent',
+  // REQ-223: a revoked or missing pin stays so; a key outage passes on to a later attempt.
+  secret_revoked: 'permanent',
+  secret_unavailable: 'caller',
   upstream_timeout: 'caller',
   upstream_network: 'caller',
   upstream_http: 'caller',

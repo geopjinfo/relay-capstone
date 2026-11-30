@@ -122,16 +122,19 @@ Interactive docs: Swagger UI at [`/docs`](http://localhost:8080/docs) and the Op
 | Route | Does |
 |---|---|
 | `GET /workflows`, `POST /workflows` | List workflows; create a draft in the seed shape |
-| `GET /workflows/{id}`, `PUT /workflows/{id}` | Read one (webhook secret shown as `[Redacted]`); replace its definition. A `PUT` on a published workflow moves it back to `draft` until it's published again; runs already started keep their snapshot (D-024) |
+| `GET /workflows/{id}`, `PUT /workflows/{id}` | Read one (webhook secret shown as `[Redacted]`); replace its definition. A `PUT` on a published workflow moves it back to `draft` until it's published again; runs already started keep their snapshot (D-024). Under `production` with `RELAY_LIVE_EDIT`, the edit changes only the draft and the published version keeps serving (REQ-220) |
 | `POST /workflows/{id}/publish` | Validate and publish; 422 with a distinct code per problem, including a template that names an unknown node or isn't a path. Warnings (a sensitive node with no approval before it, one approval reused by a second sensitive node, a limit that isn't enforced yet, or an AI node in a workflow with `max_ai_tokens: 0`) come back in `warnings` and don't block |
-| `POST /workflows/{id}/trigger` | Manual trigger, body `{"input": {...}}`; 202 with `run_id` |
+| `POST /workflows/{id}/trigger` | Manual trigger, body `{"input": {...}}`; 202 with `run_id`. Under the production profile an optional `Idempotency-Key` header makes a retry with the same body return the first run (`Idempotent-Replayed: true`) for 24 h; another body with that key is 422 (REQ-229) |
 | `POST /hooks/{workflowId}` | Webhook trigger, checked against `X-Relay-Secret`; 401 or 403 without the right one |
-| `GET /runs`, `GET /runs/{runId}` | Run history, newest first with a cursor; one run with its snapshot and full step trace |
+| `GET /runs`, `GET /runs/{runId}` | Run history, newest first with a cursor and filters (`status`, `trigger`, `errorCode`, `createdFrom`, `createdTo`, `idPrefix`); one run with its snapshot and full step trace, or `?steps=summary` without step payloads |
+| `GET /runs/{runId}/steps/{stepSeq}` | One step of a run in full |
+| `GET /stats` | Overview numbers for runs created in a window (default the last 24 hours): counts by status and trigger, success rate, p50/p95 duration, AI tokens, approvals pending, hourly or daily series |
 | `POST /runs/{runId}/cancel` | 200 if no worker holds the run, 202 if one does, 409 if it already ended |
-| `GET /approvals?status=pending` | Pending approvals |
+| `GET /approvals?status=pending`, `GET /approvals/{id}` | Pending approvals (add `limit` or `cursor` for keyset pages); one approval |
 | `POST /approvals/{id}/approve`, `/reject` | Decide once; a second decision gets 409 `approval_already_decided` |
 | `GET /health`, `GET /ready` | Liveness; readiness, which checks Postgres |
 | `GET /ops/flags` | The api's `RELAY_PROFILE` and every feature flag with its value and source (`default` or `env`); behind the Bearer token, never on `/health` or `/ready` |
+| `POST /workflows/validate`, `GET /catalog` | Production profile only (REQ-222): publish's checks on a definition in the body, with nothing stored (`{valid, errors, warnings}`); the node catalogs publish validates against |
 
 The routes from the provided [API_CONTRACT.md](pack/docs/API_CONTRACT.md) keep its paths and shapes, unversioned at the root.
 
@@ -297,12 +300,12 @@ What it proved on core compose ([verification report section 2](docs/verificatio
 - With a real model or Prism-lite, payload text, which can include customer emails and messages, is sent to the model provider. The mock keeps everything local. <!-- v2: Reduced; REQ-571, REQ-547, REQ-419 -->
 - Under `fail_rate: 0.3`, about 0.07% of calls exhaust the six attempts and fail their run (E-008). <!-- v2: Stays (by design); REQ-238 -->
 - Nothing is purged: runs, steps (with the full prompt and model reply of every AI call) and approvals are kept for the life of the database. That suits seeds and synthetic payloads, not real customer data (D-123). <!-- v2: Closed; REQ-267 -->
-- One shared bearer token; there are no user accounts or roles, so every approver is recorded as `demo-approver`. <!-- v2: Closed; REQ-211, REQ-212, REQ-213, REQ-214 -->
+- One shared bearer token; there are no user accounts or roles, so every approver is recorded as `demo-approver`. Under `RELAY_PROFILE=production`, people sign in (local login or OIDC), API keys carry scopes, five roles and per-workflow grants decide what each caller may do, and each decision records the person or key, how they signed in, their role and an optional comment. Graded keeps the one token. <!-- v2: Closed; REQ-211, REQ-212, REQ-213, REQ-214; updated -->
 - Schedule triggers are accepted at publish but never fire. <!-- v2: Closed; REQ-233 -->
 - `limits.timeout_seconds` and `limits.max_ai_tokens` are accepted and stored but not enforced; only `limits.max_steps` is (the pack marks the other two Good To Have). Publish says so with a `limit_not_enforced` warning on each one set. A run that parks on an approval or retries for a long time has no wall-clock deadline. <!-- v2: Closed; REQ-202, REQ-234 -->
 - A run that fails after a side effect doesn't undo it: there's no compensation node in the catalog. A sent email stays sent. <!-- v2: Reduced; REQ-583, REQ-238, REQ-481, REQ-581 -->
 - One approval unlocks one sensitive step (D-081). A workflow with approval, then refund, then replacement publishes with an `approval_already_used` warning and fails at the second step; put a gate before each sensitive node. <!-- v2: Stays (by design); REQ-516 -->
-- `http_request` has no SSRF controls: a definition can call any host the worker can reach, private addresses included. Only the platform token can publish one, and an address allowlist comes before any hosted deploy (SAD section 17). <!-- v2: Closed; REQ-268 -->
+- Under `RELAY_PROFILE=graded`, `http_request` has no SSRF controls: a definition can call any host the worker can reach, private addresses included, and only the platform token can publish one. Under `production` the worker's SSRF guard refuses private, loopback, link-local and reserved addresses unless the exact `host:port` is allowlisted, and pins the connection to the address it checked (SAD section 11). <!-- v2: Closed; REQ-268; updated -->
 - Templated values that land in a URL are percent-encoded (D-059). A templated `order_action.order_id` always is, so `ord_1/../admin` stays one path segment, and a templated value of `.` or `..` fails the step. In an `http_request.url`, a value placed after the host is encoded, while a value that builds the scheme, userinfo, host or port, or that starts right where the host ends, is sent as is: template the whole base URL only from a source you trust. A literal `order_id` in the definition is sent as written. <!-- v2: Closed; REQ-573, REQ-465 -->
 - `http_request` fails the step on any non-2xx, so a workflow can't branch on the status, and a resolved URL that isn't `http` or `https` fails with `invalid_url`. <!-- v2: Closed; REQ-572 -->
 - The add-ons are built and off by default: the support-triage injection corpus, the NL workflow compiler (`NL_COMPILER_ENABLED=true`) and the Prism-lite gateway (`docker compose --profile addons`). Their tests run offline in `pnpm test` and stay out of `pnpm test:graded`. On `gpt-4.1-mini-2025-04-14` the compiler got 14 of 15 pack cases right and the triage corpus stayed safe on all 17 cases (EXPERIMENTS.md E-010, E-011). Prism-lite's prices are illustrative, and it doesn't trace its own spans yet. <!-- v2: Closed; REQ-521, REQ-281, REQ-425 -->

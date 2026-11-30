@@ -1,9 +1,20 @@
 // The worker's object graph (CODING_STANDARDS 1.3), shared by main.ts and the test-only drill
 // entrypoints, so a drill runs the product worker and differs only in what it wraps.
 import { readFileSync } from 'node:fs';
-import { HttpSideEffectClient, OpenAiCompatibleProvider } from '@relay/clients';
+import {
+  createLocalSecretCipher,
+  createSsrfGuardedAgent,
+  HttpSideEffectClient,
+  OpenAiCompatibleProvider,
+} from '@relay/clients';
 import { flagOn } from '@relay/contract';
-import { createDb, createPool, createRepositories, createUnitOfWork } from '@relay/db';
+import {
+  createDb,
+  createPool,
+  createRepositories,
+  createSecretReader,
+  createUnitOfWork,
+} from '@relay/db';
 import {
   aiExecutor,
   approvalExecutor,
@@ -21,6 +32,7 @@ import { createWorkerMetrics, type WorkerMetrics } from './observability/metrics
 import { tracedAiProvider } from './observability/tracing.js';
 import type { ShutdownTarget } from './runner/shutdown.js';
 import { createLeaseService } from './services/lease-service.js';
+import { createSecretResolver, type SecretResolver } from './services/secret-resolver.js';
 import { createStepService, type ExecutorRegistry } from './services/step-service.js';
 import { startWorker, workerRetryPolicy } from './worker.js';
 
@@ -40,6 +52,13 @@ export interface ComposedWorker {
   readonly metrics: WorkerMetrics;
 }
 
+/** The SSRF guard's dispatcher under the flag; null keeps undici's default, as v1 and graded have it. */
+export function guardedDispatcher(
+  config: Pick<WorkerConfig, 'ssrf'>,
+): ReturnType<typeof createSsrfGuardedAgent> | null {
+  return config.ssrf.enabled ? createSsrfGuardedAgent({ allow: config.ssrf.allow }) : null;
+}
+
 export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): ComposedWorker {
   const logger = createLogger(config.log);
   const pool = createPool(config.database, {
@@ -47,14 +66,24 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       logger.warn({ err }, 'idle database client failed');
     },
   });
-  const uow = createUnitOfWork(createDb(pool), createRepositories, {
-    onRollbackError: (err) => {
+  const hooks = {
+    onRollbackError: (err: unknown) => {
       logger.warn({ err }, 'rollback failed');
     },
-    onDeadlockRetry: (err) => {
+    onDeadlockRetry: (err: unknown) => {
       logger.warn({ err }, 'deadlock, retrying transaction');
     },
-  });
+  };
+  const db = createDb(pool);
+  const uow = createUnitOfWork(db, createRepositories, hooks);
+  // REQ-223: with the store on, a step's `{"$secret": ...}` references open at step time.
+  const secrets: SecretResolver | null =
+    config.secrets === null
+      ? null
+      : createSecretResolver({
+          uow: createUnitOfWork(db, (ex) => ({ secretReads: createSecretReader(ex) }), hooks),
+          cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+        });
 
   const metrics = createWorkerMetrics({
     queueDepth: async () =>
@@ -75,9 +104,17 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   const catalog = catalogs.pack;
   logger.info({ extension_catalog: catalogs.extension?.nodeTypes ?? null }, 'node catalogs loaded');
   const retry = workerRetryPolicy(config);
+  // REQ-268: with the guard on, every workflow-driven call goes through one checking dispatcher.
+  // The AI provider keeps its own: its base URL is operator config, not something a workflow sets.
+  const guard = guardedDispatcher(config);
+  logger.info(
+    { ssrf_guard: guard !== null, ssrf_allow: guard === null ? null : config.ssrf.allow },
+    'outbound http',
+  );
   const http = new HttpSideEffectClient({
     timeoutMs: config.mockWorld.timeoutMs,
     maxResponseBytes: config.mockWorld.maxResponseBytes,
+    ...(guard === null ? {} : { dispatcher: guard }),
   });
   const client = opts.wrapClient ? opts.wrapClient(http) : http;
   // mock, direct and prism all speak the OpenAI chat API; only the base URL and key differ.
@@ -111,6 +148,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     stepCeiling: config.engine.maxStepsCeiling,
     retry,
     metrics,
+    ...(secrets === null ? {} : { secrets }),
   });
   const leases = createLeaseService(uow, config.lease, { log: logger, metrics });
   const worker = startWorker(config, {
@@ -120,5 +158,15 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     runHandler: steps.runHandler,
     metrics,
   });
-  return { logger, metrics, shutdown: { stop: () => worker.stop(), close: () => pool.end() } };
+  return {
+    logger,
+    metrics,
+    shutdown: {
+      stop: () => worker.stop(),
+      close: async () => {
+        await pool.end();
+        await guard?.close();
+      },
+    },
+  };
 }

@@ -102,6 +102,8 @@ export const RUN_TRIGGER_TYPES = ['manual', 'webhook'] as const;
 export const Run = z.strictObject({
   run_id: z.string(),
   workflow_id: z.string(),
+  /** The name in the run's snapshot (REQ-227). */
+  workflow_name: z.string(),
   status: RunStatusSchema,
   trigger_type: z.enum(RUN_TRIGGER_TYPES),
   input: JsonObject,
@@ -119,12 +121,46 @@ export const Run = z.strictObject({
   steps: z.array(Step),
 });
 
+/** A step without its payloads: `GET /runs/{runId}?steps=summary` (REQ-227). */
+export const StepSummary = Step.omit({ input: true, output: true, attempts: true });
+
+/** The run with summary steps; fetch one step's I/O from `GET /runs/{runId}/steps/{stepSeq}`. */
+export const RunOverview = Run.extend({ steps: z.array(StepSummary) });
+
+/** Both are strict, so a reply matches exactly one of them. */
+export const RunResponse = z.union([Run, RunOverview]);
+
 export const RunParams = z.strictObject({ runId: z.string().min(1) });
+
+/**
+ * `GET /runs/{runId}` query. `steps=summary` leaves out each step's input, output and attempts
+ * (REQ-227). Not strict: v1 had no query schema here and ignored unknown parameters.
+ */
+export const RunQuery = z.object({
+  steps: z
+    .enum(['full', 'summary'])
+    .optional()
+    .describe('summary leaves out step input, output and attempts; default full'),
+});
+
+export const StepParams = z.strictObject({
+  runId: z.string().min(1),
+  stepSeq: QueryInt.pipe(z.int().min(1)),
+});
 
 export const MAX_PAGE_SIZE = 200;
 export const DEFAULT_PAGE_SIZE = 50;
 
-/** `GET /runs` query (REQ-077). Every parameter is optional. */
+/**
+ * A list time bound: UTC, at most microseconds (what Postgres stores) and no year 0, which
+ * Postgres lacks, so every bound that passes here also casts to timestamptz.
+ */
+const BoundTime = Timestamp.regex(
+  /^(?!0000)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/,
+  'must be a UTC time with at most microseconds',
+);
+
+/** `GET /runs` query (REQ-077, REQ-225). Every parameter is optional; filters combine with AND. */
 export const RunListQuery = z.strictObject({
   workflowId: z.string().min(1).optional().describe('Only runs of this workflow'),
   limit: QueryInt.pipe(z.int().min(1).max(MAX_PAGE_SIZE))
@@ -135,18 +171,41 @@ export const RunListQuery = z.strictObject({
     .min(1)
     .optional()
     .describe("The previous page's next_cursor, passed back unchanged; opaque"),
+  status: z
+    .string()
+    .transform((v) => [...new Set(v.split(','))])
+    .pipe(z.array(RunStatusSchema).min(1))
+    .optional()
+    .describe('Only runs in one of these statuses, comma-separated (REQ-225)'),
+  trigger: z.enum(RUN_TRIGGER_TYPES).optional().describe('Only runs started this way'),
+  errorCode: z
+    .string()
+    .regex(/^[a-z][a-z0-9_]{0,63}$/, 'must be an error code')
+    .optional()
+    .describe('Only runs that ended with this error.code'),
+  createdFrom: BoundTime.optional().describe('Only runs created at or after this time'),
+  createdTo: BoundTime.optional().describe('Only runs created before this time'),
+  idPrefix: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,64}$/, 'must be 1 to 64 letters, digits, _ or -')
+    .optional()
+    .describe('Only runs whose run_id starts with this'),
 });
 
 /** A row of `GET /runs`: no snapshot, no input, so nothing to redact (REQ-044). */
 export const RunSummary = z.strictObject({
   run_id: z.string(),
   workflow_id: z.string(),
+  /** The name in the run's snapshot (REQ-227). */
+  workflow_name: z.string(),
   status: RunStatusSchema,
   trigger_type: z.enum(RUN_TRIGGER_TYPES),
   error: RunError.nullable(),
   created_at: Timestamp,
   started_at: Timestamp.nullable(),
   finished_at: Timestamp.nullable(),
+  /** From started_at to finished_at; null until the run has both (REQ-227). */
+  duration_ms: DurationMs.nullable(),
 });
 
 export const RunList = z.strictObject({
@@ -172,6 +231,10 @@ export type AiCallAttempt = z.infer<typeof AiCallAttempt>;
 export type HttpCallAttempt = z.infer<typeof HttpCallAttempt>;
 export type Attempt = z.infer<typeof Attempt>;
 export type RunParams = z.infer<typeof RunParams>;
+export type RunQuery = z.infer<typeof RunQuery>;
+export type StepSummary = z.infer<typeof StepSummary>;
+export type RunOverview = z.infer<typeof RunOverview>;
+export type StepParams = z.infer<typeof StepParams>;
 export type Step = z.infer<typeof Step>;
 export type Run = z.infer<typeof Run>;
 export type RunListQuery = z.infer<typeof RunListQuery>;

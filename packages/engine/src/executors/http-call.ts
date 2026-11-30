@@ -14,11 +14,18 @@ export function sentRecord(response: OutboundResponse, errorCode?: StepErrorCode
 
 /**
  * A failed send as the step's result, with its record; anything not an UpstreamError rethrows.
- * A request refused before sending (invalid_request) gets no record, since nothing was sent.
+ * A request refused before sending (invalid_request, or destination_blocked by the SSRF guard)
+ * gets no record, since nothing was sent.
  */
 export function sendFailure(err: unknown): Extract<StepResult, { kind: 'failed' }> {
   const failed = upstreamFailure(err);
-  if (!(err instanceof UpstreamError) || err.code === 'invalid_request') return failed;
+  if (
+    !(err instanceof UpstreamError) ||
+    err.code === 'invalid_request' ||
+    err.code === 'destination_blocked'
+  ) {
+    return failed;
+  }
   const record: HttpCallRecord = {
     kind: 'http_call',
     // Null only when no response came back: a timeout or a lost connection.

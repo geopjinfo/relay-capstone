@@ -14,3 +14,30 @@ export {
   HttpSideEffectClient,
   type HttpSideEffectClientConfig,
 } from './http/side-effect-client.js';
+export {
+  allowKey,
+  createSsrfGuardedAgent,
+  DestinationBlockedError,
+  isBlockedAddress,
+  type SsrfGuardOptions,
+} from './http/ssrf-guard.js';
+export {
+  createLocalKeyWrapper,
+  dataKeyAad,
+  KeyUnavailableError,
+  kekId,
+  type KeyWrapper,
+  newDataKey,
+  open,
+  seal,
+  SealOpenError,
+  secretAad,
+} from './secrets/envelope.js';
+export {
+  decodeKek,
+  type KekConfigResult,
+  type KekSource,
+  loadLocalKeks,
+  type LocalKeks,
+} from './secrets/kek-config.js';
+export { createLocalSecretCipher, createSecretCipher } from './secrets/cipher.js';

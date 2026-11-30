@@ -43,9 +43,7 @@ beforeAll(async () => {
     [DEFAULT_ORG_ID],
   );
   homeWf = await insertWorkflow(db.pool);
-  otherWf = await insertWorkflow(db.pool);
-  // A workflow with no runs yet may change workspace; its run is then written there.
-  await db.pool.query(`UPDATE workflows SET workspace_id = 'ws_other' WHERE id = $1`, [otherWf]);
+  otherWf = await insertWorkflow(db.pool, { workspaceId: 'ws_other' });
   otherRun = newRunId();
   await db.pool.query(
     `INSERT INTO runs (id, workflow_id, definition_snapshot, trigger_type, workspace_id)
@@ -138,6 +136,7 @@ describe('workspace-scoped repositories', () => {
           runId: newRunId(),
           workflowId: otherWf,
           snapshot,
+          workflowVersion: 1,
           triggerType: 'manual',
           input: {},
           traceId: 'a'.repeat(32),
@@ -171,6 +170,7 @@ describe('workspace-scoped repositories', () => {
           runId,
           workflowId: homeWf,
           snapshot,
+          workflowVersion: 1,
           triggerType: 'manual',
           input: {},
           traceId: 'b'.repeat(32),
@@ -190,6 +190,8 @@ describe('workspace-scoped repositories', () => {
     const out = await scoped.transaction(async (r) => ({
       ok: true as const,
       get: await r.approvals.get(OTHER_APPROVAL),
+      getListed: await r.approvals.getListed(OTHER_APPROVAL),
+      page: (await r.approvals.listPage({ limit: 200 })).approvals.map((a) => a.id),
       listed: (await r.approvals.list('pending')).map((a) => a.id),
       pending: await r.approvals.countPending(),
       forRun: await r.approvals.listForRun(otherRun),
@@ -200,6 +202,8 @@ describe('workspace-scoped repositories', () => {
     expect(out).toEqual({
       ok: true,
       get: null,
+      getListed: null,
+      page: [],
       listed: [],
       pending: 0,
       forRun: [],
@@ -229,6 +233,7 @@ describe('workspace-scoped repositories', () => {
           runId,
           workflowId: otherWf,
           snapshot,
+          workflowVersion: 1,
           triggerType: 'manual',
           input: {},
           traceId: 'c'.repeat(32),

@@ -116,6 +116,8 @@ describe('worker config', () => {
     expect(c.flags).toEqual([
       expect.objectContaining({ name: 'OTEL_ENABLED', value: c.otel.enabled }),
       expect.objectContaining({ name: 'RELAY_EXT_CATALOG', value: false }),
+      expect.objectContaining({ name: 'RELAY_SSRF_GUARD', value: false }),
+      expect.objectContaining({ name: 'RELAY_SECRETS', value: false }),
     ]);
   });
 
@@ -128,5 +130,63 @@ describe('worker config', () => {
       value: true,
       source: 'env',
     });
+  });
+
+  it('REQ-268: the SSRF guard is off under graded, on under production, and lists the mock world and forwarder', () => {
+    expect(loadWorkerConfig(BASE).ssrf.enabled).toBe(false);
+    expect(errorFor({ ...BASE, RELAY_SSRF_GUARD: 'true' }).variables).toEqual(['RELAY_SSRF_GUARD']);
+    const prod = loadWorkerConfig({
+      ...BASE,
+      RELAY_PROFILE: 'production',
+      MOCK_WORLD_URL: 'http://Mock-World:9210',
+      WORKER_LOOPBACK_TARGET: 'mock-world:9210',
+      RELAY_SSRF_ALLOWLIST: ' Billing.internal:8443 ,[fd00::5]:443,',
+    });
+    expect(prod.ssrf).toEqual({
+      enabled: true,
+      // The forwarder only as the seeds spell it: 127.0.0.1:9210 is still checked.
+      allow: ['billing.internal:8443', 'fd00::5:443', 'localhost:9210', 'mock-world:9210'],
+    });
+    // Without the forwarder, loopback stays blocked; the mock world's default port is filled in.
+    const bare = loadWorkerConfig({
+      ...BASE,
+      RELAY_PROFILE: 'production',
+      MOCK_WORLD_URL: 'https://world.example',
+    });
+    expect(bare.ssrf.allow).toEqual(['world.example:443']);
+    const off = loadWorkerConfig({
+      ...BASE,
+      RELAY_PROFILE: 'production',
+      RELAY_SSRF_GUARD: 'false',
+    });
+    expect(off.ssrf.enabled).toBe(false);
+  });
+
+  it('REQ-268: a RELAY_SSRF_ALLOWLIST entry that is not host:port stops the worker', () => {
+    for (const bad of [
+      'billing.internal',
+      '1.2.3.4.5:80',
+      '999.1.1.1:80',
+      '[1.2.3.4]:80',
+      '[:]:80',
+      'http://x:80',
+      'x:0',
+      'x:70000',
+      '10.0.0.0/8:80',
+      'a b:80',
+    ]) {
+      expect(errorFor({ ...BASE, RELAY_SSRF_ALLOWLIST: bad }).variables, bad).toEqual([
+        'RELAY_SSRF_ALLOWLIST',
+      ]);
+    }
+  });
+
+  it('REQ-268: an allowlist IP entry is stored the way a request URL spells it, so it can match', () => {
+    const c = loadWorkerConfig({
+      ...BASE,
+      RELAY_PROFILE: 'production',
+      RELAY_SSRF_ALLOWLIST: '010.0.0.5:80,[FD00:0:0::5]:8443',
+    });
+    expect(c.ssrf.allow).toEqual(['8.0.0.5:80', 'fd00::5:8443', 'localhost:9210']);
   });
 });

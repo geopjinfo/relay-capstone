@@ -398,4 +398,29 @@ describe('step repository', () => {
       }),
     ).rejects.toBeInstanceOf(RepositoryError);
   });
+
+  it('REQ-227: summary reads leave the payload columns out, and one step reads in full', async () => {
+    const lease = await claimedRun();
+    await checkpoint(
+      lease,
+      notify(lease, 1, {
+        resolvedInput: { to: '#t' },
+        output: { sent: true },
+        attempts: [{ kind: 'http_call', status: 200, replayed: false }],
+      }),
+    );
+    const out = await uow.transaction(async (r) => ({
+      ok: true,
+      summary: await r.steps.listSummariesForRun(lease.runId),
+      full: await r.steps.listForRun(lease.runId),
+      one: await r.steps.getForRun(lease.runId, 1),
+      none: await r.steps.getForRun(lease.runId, 2),
+    }));
+    expect(out.full[0]).toMatchObject({ resolvedInput: { to: '#t' }, output: { sent: true } });
+    expect(out.summary).toEqual([
+      { ...out.full[0], resolvedInput: null, output: null, attempts: null },
+    ]);
+    expect(out.one).toEqual(out.full[0]);
+    expect(out.none).toBeNull();
+  });
 });

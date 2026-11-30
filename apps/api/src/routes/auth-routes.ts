@@ -5,12 +5,14 @@ import type { OidcController } from '../controllers/oidc-controller.js';
 import { errorBody } from '../controllers/http-result.js';
 import { ERROR_STATUS } from '../controllers/error-map.js';
 import { sessionTokenFrom } from '../lib/session-token.js';
+import type { SecurityEventSink } from '../observability/security-events.js';
 import { csrfHeaderOk } from './auth-prehandler.js';
 import { EMPTY_BODY_BYTES, SMALL_BODY_BYTES } from './body-limits.js';
 import { sendResult } from './send-result.js';
 
 const always = { 400: ErrorBody, 401: ErrorBody, 403: ErrorBody, 500: ErrorBody, 503: ErrorBody };
 const writes = { ...always, 413: ErrorBody, 415: ErrorBody };
+const login = { ...writes, 429: ErrorBody };
 
 // The provider's callback query: code, state and iss, all short. Anything longer is refused
 // before it reaches openid-client.
@@ -27,12 +29,16 @@ const MAX_CALLBACK_QUERY = 4_096;
  */
 export function authRoutes(
   controller: AuthController,
-  opts: { readonly local: boolean; readonly oidc: OidcController | null },
+  opts: {
+    readonly local: boolean;
+    readonly oidc: OidcController | null;
+    readonly events?: SecurityEventSink;
+  },
 ): RouteRegistrar {
   // Its own plugin scope, so the CSRF hook covers these routes and not /hooks or /health.
   return (root) => {
     void root.register((app: RelayFastify, _opts, done) => {
-      registerAuth(app, controller, opts.local);
+      registerAuth(app, controller, opts.local, opts.events);
       if (opts.oidc !== null) registerOidc(app, opts.oidc);
       done();
     });
@@ -64,9 +70,15 @@ function registerOidc(app: RelayFastify, controller: OidcController): void {
   );
 }
 
-function registerAuth(app: RelayFastify, controller: AuthController, local: boolean): void {
+function registerAuth(
+  app: RelayFastify,
+  controller: AuthController,
+  local: boolean,
+  events: SecurityEventSink | undefined,
+): void {
   app.addHook('onRequest', async (req, reply) => {
     if (csrfHeaderOk(req)) return;
+    events?.record(req, 'csrf_rejected', { reason: 'auth_route' });
     await reply
       .code(ERROR_STATUS.forbidden)
       .send(
@@ -81,13 +93,17 @@ function registerAuth(app: RelayFastify, controller: AuthController, local: bool
         schema: {
           tags: ['auth'],
           body: LoginRequest,
-          response: { 200: SessionView, ...writes },
+          response: { 200: SessionView, ...login },
         },
       },
       async (req, reply) =>
         sendResult(
           reply,
-          await controller.login(req.body, req.headers['user-agent'] ?? null, req.log),
+          await controller.login(req.body, {
+            ip: req.ip,
+            userAgent: req.headers['user-agent'] ?? null,
+            log: req.log,
+          }),
         ),
     );
   }

@@ -43,9 +43,15 @@ export {
   type Approval,
   type ApprovalRepository,
   APPROVAL_LIST_LIMIT,
+  APPROVAL_PAGE_MAX,
+  type ApprovalPage,
+  type ApprovalPageQuery,
+  toApprovalPageKey,
   type ListedApproval,
   type ApprovalStatus,
   type DecideOutcome,
+  type DecidedVia,
+  type Decider,
   type Decision,
   type GateApproval,
   type NewApproval,
@@ -60,6 +66,12 @@ export {
 } from './repositories/job-repository.js';
 export { createRepositories, type Repositories } from './repositories/repositories.js';
 export {
+  createTriggerKeyRepository,
+  type TriggerKeyClaim,
+  type TriggerKeyOutcome,
+  type TriggerKeyRepository,
+} from './repositories/trigger-key-repository.js';
+export {
   type ActiveSession,
   createSessionRepository,
   type NewSession,
@@ -67,6 +79,12 @@ export {
   type SessionRecord,
   type SessionRepository,
 } from './repositories/session-repository.js';
+export {
+  createLoginThrottleRepository,
+  type LoginAdmission,
+  type LoginThrottlePolicy,
+  type LoginThrottleRepository,
+} from './repositories/login-throttle-repository.js';
 export {
   type CreateUserOutcome,
   createUserRepository,
@@ -90,6 +108,7 @@ export {
   type NewRun,
   type RunChange,
   type RunError,
+  type RunListFilter,
   RUN_PAGE_MAX,
   type RunPage,
   type RunPageKey,
@@ -101,6 +120,21 @@ export {
   toRunPageKey,
   type TriggerType,
 } from './repositories/run-repository.js';
+export {
+  createSecretReader,
+  createSecretRepository,
+  createWorkspaceKeyRepository,
+  type PinnedSecret,
+  type SecretReader,
+  type SecretRepository,
+  type SecretRevokeOutcome,
+  type SecretStatus,
+  type SecretSummary,
+  type SecretVersion,
+  type StaleWorkspaceKey,
+  type WorkspaceKey,
+  type WorkspaceKeyRepository,
+} from './repositories/secret-repository.js';
 export {
   createStepRepository,
   type FinalStepStatus,
@@ -117,11 +151,26 @@ export {
   createWorkflowRepository,
   type CreateOutcome,
   type PublishOutcome,
+  toWorkflowPageKey,
+  type TriggerTarget,
+  type UpdateOptions,
   type UpdateOutcome,
+  WORKFLOW_PAGE_MAX,
+  type WorkflowPage,
+  type WorkflowPageQuery,
   type WorkflowRecord,
   type WorkflowRepository,
   type WorkflowStatus,
 } from './repositories/workflow-repository.js';
+export { type PageKey } from './repositories/page-key.js';
+export {
+  createStatsRepository,
+  RUN_STATUS_COLUMNS,
+  type RunStats,
+  type StatsBucket,
+  type StatsQuery,
+  type StatsRepository,
+} from './repositories/stats-repository.js';
 export { migrate, MIGRATIONS_DIR, type MigrateOptions } from './migrate.js';
 export type { Database } from './schema/tables.js';
 export { loadSeeds, SeedError, type SeedInput, type SeedResult } from './seed/load-seeds.js';

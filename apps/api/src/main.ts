@@ -7,9 +7,11 @@ import { loadCatalogs, type Catalog } from '@relay/engine';
 import { compile } from '@relay/nl-compiler';
 import { buildApi } from './app.js';
 import { apiKeyEnvFor } from './lib/api-key.js';
+import { catalogFilesFor } from './lib/catalog-files.js';
 import { CONSOLE_DIST } from './console.js';
 import { ConfigError, loadApiConfigFromProcess, type ApiConfig } from './config.js';
 import { createOidcProvider } from './lib/oidc-client.js';
+import { createLocalSecretCipher } from '@relay/clients';
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
@@ -63,7 +65,8 @@ const config = configOrExit();
 const logger = createLogger(config.log);
 const tracing = startTracing({ ...config.otel, serviceName: 'relay-api' });
 // The pack catalog always; the extension one beside it only with RELAY_EXT_CATALOG (REQ-207).
-const catalogs = loadCatalogs(JSON.parse(readFileSync(CATALOG_URL, 'utf8')), {
+const packCatalog: unknown = JSON.parse(readFileSync(CATALOG_URL, 'utf8'));
+const catalogs = loadCatalogs(packCatalog, {
   extension: flagOn(config.flags, 'RELAY_EXT_CATALOG'),
 });
 const catalog = catalogs.pack;
@@ -93,7 +96,12 @@ const app = buildApi(config, {
       idleSeconds: config.auth.sessionIdleSeconds,
       absoluteSeconds: config.auth.sessionAbsoluteSeconds,
     },
+    loginThrottle: config.auth.loginThrottle,
     ...(config.oidc === null ? {} : { oidc: createOidcProvider(config.oidc) }),
+    ...(config.secrets === null
+      ? {}
+      : { secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous) }),
+    catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null),
     ...compilerFor(config.compilerAi, catalog),
   }),
   metrics,

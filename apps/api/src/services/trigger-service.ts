@@ -1,12 +1,16 @@
 import { randomUUID } from 'node:crypto';
+import { definitionSecretNames } from '@relay/engine';
 import type {
   JobRepository,
   RunRepository,
+  SecretRepository,
+  TriggerKeyRepository,
+  TriggerTarget,
   TriggerType,
   UnitOfWork,
-  WorkflowRecord,
   WorkflowRepository,
 } from '@relay/db';
+import { requestDigest } from '../lib/canonical-json.js';
 import { secretEquals } from '../lib/secret-compare.js';
 import type { Logger } from '../observability/logger.js';
 import { startRunTrace, type RunTrace } from '../observability/tracing.js';
@@ -14,7 +18,12 @@ import { fail, ok, type Result, type ServiceFailure } from './result.js';
 
 export interface QueuedRun {
   readonly runId: string;
+  /** An Idempotency-Key replay: the run an earlier request with this key and body started. */
+  readonly replayed?: boolean;
 }
+
+/** How long a trigger Idempotency-Key replays its run; after that the key starts a new one. */
+export const TRIGGER_KEY_WINDOW_SECONDS = 24 * 60 * 60;
 
 export interface TriggerService {
   /** `POST /workflows/{id}/trigger`, behind the Bearer check (REQ-006). */
@@ -22,6 +31,10 @@ export interface TriggerService {
     workflowId: string,
     input: Readonly<Record<string, unknown>>,
     log: Logger,
+    /** Opt-in Idempotency-Key (REQ-229); the controller passes it only with the flag on. */
+    idempotencyKey?: string,
+    /** The signed-in person starting it, recorded for no-self-approval (REQ-214). */
+    startedByUserId?: string,
   ): Promise<Result<QueuedRun>>;
   /** `POST /hooks/{id}`: the secret is the only credential (REQ-005, SAD 9a). */
   webhook(
@@ -41,9 +54,12 @@ const noWebhook = (id: string): ServiceFailure => ({
   message: `No webhook for workflow ${id}`,
 });
 
-/** Checks a webhook request against the workflow as stored; secret first, then status (9a). */
+/**
+ * Checks a webhook request against the definition that would run: the serving version, or the
+ * draft when none serves. Secret first, then status (9a).
+ */
 function checkWebhook(
-  wf: WorkflowRecord | null,
+  wf: TriggerTarget | null,
   workflowId: string,
   secret: string | undefined,
 ): ServiceFailure | null {
@@ -63,9 +79,13 @@ function checkWebhook(
 
 /** Only what a trigger touches, so a unit test can fake it (the full set satisfies it). */
 export interface TriggerRepositories {
-  readonly workflows: Pick<WorkflowRepository, 'get'>;
+  readonly workflows: Pick<WorkflowRepository, 'getTriggerTarget'>;
   readonly runs: Pick<RunRepository, 'createQueued'>;
   readonly jobs: Pick<JobRepository, 'enqueue'>;
+  /** Needed only for a manual trigger that carries an Idempotency-Key (REQ-229). */
+  readonly triggerKeys?: Pick<TriggerKeyRepository, 'claim'>;
+  /** Needed only with the secrets store on (REQ-223), to pin the versions a run uses. */
+  readonly secrets?: Pick<SecretRepository, 'currentVersions'>;
 }
 
 /** Ends the span once the attempt settles, committed or not. */
@@ -82,36 +102,95 @@ export function createTriggerService(deps: {
   readonly runId?: () => string;
   /** Opens the run's run.trigger span; with tracing off, a random trace id and no traceparent. */
   readonly runTrace?: (workflowId: string) => RunTrace;
+  /** RELAY_SECRETS: pin each referenced secret's current version on the run (REQ-223). */
+  readonly secrets?: boolean;
 }): TriggerService {
   const runId = deps.runId ?? newRunId;
   const runTrace = deps.runTrace ?? startRunTrace;
+
+  /**
+   * The current version of each secret the definition references, read in the trigger's own
+   * transaction, so the run keeps using it whatever is put or revoked later (REQ-223, D-311).
+   * A name with no active version refuses the trigger: the run could only fail at that step.
+   * Null when the store is off or nothing is referenced.
+   */
+  async function pinSecrets(
+    repos: TriggerRepositories,
+    definition: TriggerTarget['definition'],
+  ): Promise<Result<Readonly<Record<string, number>> | null>> {
+    if (deps.secrets !== true) return ok(null);
+    const names = definitionSecretNames(definition);
+    if (names.length === 0) return ok(null);
+    if (repos.secrets === undefined) throw new Error('the secrets repository is not wired');
+    const current = await repos.secrets.currentVersions(names);
+    const missing = names.filter((n) => !current.has(n));
+    if (missing.length > 0) {
+      return fail(
+        'secret_missing',
+        `the workflow references ${missing.join(', ')}, which ${missing.length === 1 ? 'has' : 'have'} no active version`,
+      );
+    }
+    return ok(Object.fromEntries(names.map((n) => [n, current.get(n) ?? 0])));
+  }
 
   /** One transaction: read the workflow, check it, insert the run and its job (SAD 9a). */
   const attempt = (
     workflowId: string,
     triggerType: TriggerType,
     input: Readonly<Record<string, unknown>>,
-    check: (wf: WorkflowRecord | null) => ServiceFailure | null,
+    check: (wf: TriggerTarget | null) => ServiceFailure | null,
     log: Logger,
+    startedByUserId: string | null,
+    idempotencyKey?: string,
   ): Promise<Result<QueuedRun>> =>
     within(runTrace(workflowId), (trace) =>
       deps.uow.transaction(async (repos) => {
-        const wf = await repos.workflows.get(workflowId);
+        const wf = await repos.workflows.getTriggerTarget(workflowId);
         const refused = check(wf);
         if (refused !== null) return { ok: false, error: refused };
         if (wf === null) return fail('not_found', `Workflow ${workflowId} not found`);
-        if (wf.status !== 'published') {
+        const id = runId();
+        // The key is claimed before the run exists, so a concurrent request with the same key
+        // waits here until this one commits or rolls back. A failure below rolls the claim back
+        // with the transaction, so the key stays free (D-317).
+        if (idempotencyKey !== undefined) {
+          if (repos.triggerKeys === undefined) throw new Error('trigger keys are not wired');
+          const digest = requestDigest(input);
+          const claim = await repos.triggerKeys.claim({
+            workflowId,
+            key: idempotencyKey,
+            requestSha256: digest,
+            runId: id,
+            windowSeconds: TRIGGER_KEY_WINDOW_SECONDS,
+          });
+          if (claim.kind === 'existing') {
+            if (!claim.requestSha256.equals(digest)) {
+              return fail(
+                'idempotency_key_reused',
+                'Idempotency-Key was already used with a different request body',
+              );
+            }
+            log.info({ workflow_id: workflowId, run_id: claim.runId }, 'trigger replayed');
+            return ok({ runId: claim.runId, replayed: true });
+          }
+        }
+        if (wf.status !== 'published' || wf.version === null) {
           return fail('workflow_not_published', `Workflow ${workflowId} is not published`);
         }
-        const id = runId();
+        // The serving version, not the draft a live edit may have stored since (REQ-220).
+        const pins = await pinSecrets(repos, wf.definition);
+        if (!pins.ok) return pins;
         const created = await repos.runs.createQueued({
           runId: id,
           workflowId,
           snapshot: wf.definition,
+          workflowVersion: wf.version,
           triggerType,
           input,
           traceId: trace.traceId,
           traceParent: trace.traceParent,
+          ...(pins.value === null ? {} : { secretPins: pins.value }),
+          triggeredByUserId: startedByUserId,
         });
         if (created.kind === 'not_published') {
           return fail('workflow_not_published', `Workflow ${workflowId} is not published`);
@@ -144,8 +223,17 @@ export function createTriggerService(deps: {
   };
 
   return {
-    manual: (workflowId, input, log) => trigger(workflowId, 'manual', input, () => null, log),
+    manual: (workflowId, input, log, idempotencyKey, startedByUserId) =>
+      trigger(
+        workflowId,
+        'manual',
+        input,
+        () => null,
+        log,
+        startedByUserId ?? null,
+        idempotencyKey,
+      ),
     webhook: (workflowId, secret, body, log) =>
-      trigger(workflowId, 'webhook', body, (wf) => checkWebhook(wf, workflowId, secret), log),
+      trigger(workflowId, 'webhook', body, (wf) => checkWebhook(wf, workflowId, secret), log, null),
   };
 }

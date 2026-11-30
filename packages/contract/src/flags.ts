@@ -70,7 +70,7 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     description:
       'Email, password and TOTP login for the console, with session cookies on platform routes (REQ-211)',
     graded: 'forced_off',
-    // Off in both profiles until lockout and rate limits land (REQ-216); an operator opts in.
+    // Off in both profiles: an operator opts in. Attempts are throttled per account (REQ-216).
     defaults: { graded: false, production: false },
     readBy: ['api'],
   },
@@ -80,6 +80,48 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
       'Console sign-in through an OpenID Connect provider, with session cookies on platform routes (REQ-211)',
     graded: 'forced_off',
     // Off until an operator configures a provider; it needs RELAY_OIDC_ISSUER and the client.
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+  },
+  {
+    name: 'RELAY_SSRF_GUARD',
+    description:
+      'Outbound http_request, notify and order_action calls resolve DNS once, refuse private, loopback and link-local addresses unless allowlisted, and connect only to the checked address (REQ-268)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: true },
+    readBy: ['worker'],
+  },
+  {
+    name: 'RELAY_LIVE_EDIT',
+    description:
+      'Editing a published workflow changes only its draft; the published version keeps serving triggers and hooks until the next publish (REQ-220)',
+    graded: 'forced_off',
+    // Off until an operator opts in: an edit that keeps serving is a change in what PUT means.
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+  },
+  {
+    name: 'RELAY_SECRETS',
+    description:
+      'The secrets store: per-workspace values sealed under a data key wrapped by RELAY_SECRETS_KEK, managed at /secrets (REQ-223)',
+    graded: 'forced_off',
+    // Off until an operator provides a KEK. The worker reads it to resolve references at step time.
+    defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
+  },
+  {
+    name: 'RELAY_TRIGGER_IDEMPOTENCY',
+    description:
+      'POST /workflows/{id}/trigger honours an Idempotency-Key header: the same key and body within 24 h return the first run (REQ-229)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: true },
+    readBy: ['api'],
+  },
+  {
+    name: 'RELAY_NO_SELF_APPROVAL',
+    description:
+      'A signed-in person may not approve or reject a run they started themselves (REQ-214)',
+    graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['api'],
   },
@@ -110,6 +152,11 @@ export const FLAG_NAMES = [
   'RELAY_DEMO_TOKEN_DISABLED',
   'RELAY_LOCAL_LOGIN',
   'RELAY_OIDC_LOGIN',
+  'RELAY_SSRF_GUARD',
+  'RELAY_LIVE_EDIT',
+  'RELAY_SECRETS',
+  'RELAY_TRIGGER_IDEMPOTENCY',
+  'RELAY_NO_SELF_APPROVAL',
   'RELAY_SECURITY_HEADERS',
   'RELAY_DOCS_AUTH',
 ] as const;

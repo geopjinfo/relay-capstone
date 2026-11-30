@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import type { Run, RunList, Step } from '@relay/contract';
+import type { Run, RunList, RunOverview, Step, StepSummary } from '@relay/contract';
 import { redactDefinition, redactHeadersIn } from '../lib/redact.js';
-import type { RunListPage, RunTrace } from '../services/run-service.js';
+import type { RunListPage, RunTrace, StepView } from '../services/run-service.js';
 
 const iso = (d: Date): string => d.toISOString();
 const isoOrNull = (d: Date | null): string | null => (d === null ? null : iso(d));
@@ -79,11 +79,45 @@ function toStepError(raw: unknown): Step['error'] {
   };
 }
 
-export function toRun(t: RunTrace): Run {
-  const { run, steps, approvalBySeq } = t;
+/** A trace step without its payloads (REQ-227). */
+function toStepSummary(s: StepView, approvalId: string | null): StepSummary {
+  return {
+    step_seq: s.stepSeq,
+    node_id: s.nodeId,
+    type: s.nodeType,
+    status: s.status,
+    attempt: s.attempt,
+    error: toStepError(s.error),
+    tokens:
+      s.tokensPrompt === null || s.tokensCompletion === null
+        ? null
+        : { prompt: s.tokensPrompt, completion: s.tokensCompletion },
+    idempotency_key: s.idempotencyKey,
+    approval_id: approvalId,
+    next_attempt_at: isoOrNull(s.nextAttemptAt),
+    resume_at: isoOrNull(s.resumeAt),
+    started_at: iso(s.startedAt),
+    finished_at: isoOrNull(s.finishedAt),
+    duration_ms: s.durationMs,
+  };
+}
+
+export function toStep(s: StepView, approvalId: string | null): Step {
+  return {
+    ...toStepSummary(s, approvalId),
+    // The worker stores it redacted already; redacting again keeps an old or hand-written row safe.
+    input: redactHeadersIn(s.resolvedInput),
+    output: s.output,
+    attempts: (storedAttempts.parse(s.attempts ?? null) ?? []).map(toAttempt),
+  };
+}
+
+function runHeader(t: RunTrace): Omit<Run, 'steps'> {
+  const { run } = t;
   return {
     run_id: run.id,
     workflow_id: run.workflowId,
+    workflow_name: run.snapshot.name,
     status: run.status,
     trigger_type: run.triggerType,
     input: { ...run.input },
@@ -106,29 +140,21 @@ export function toRun(t: RunTrace): Run {
     duration_ms: durationMs(run.startedAt, run.finishedAt),
     // The snapshot, secret redacted (REQ-004, REQ-045).
     definition: redactDefinition(run.snapshot),
-    steps: steps.map((s) => ({
-      step_seq: s.stepSeq,
-      node_id: s.nodeId,
-      type: s.nodeType,
-      status: s.status,
-      attempt: s.attempt,
-      // The worker stores it redacted already; redacting again keeps an old or hand-written row safe.
-      input: redactHeadersIn(s.resolvedInput),
-      output: s.output,
-      error: toStepError(s.error),
-      attempts: (storedAttempts.parse(s.attempts ?? null) ?? []).map(toAttempt),
-      tokens:
-        s.tokensPrompt === null || s.tokensCompletion === null
-          ? null
-          : { prompt: s.tokensPrompt, completion: s.tokensCompletion },
-      idempotency_key: s.idempotencyKey,
-      approval_id: approvalBySeq.get(s.stepSeq) ?? null,
-      next_attempt_at: isoOrNull(s.nextAttemptAt),
-      resume_at: isoOrNull(s.resumeAt),
-      started_at: iso(s.startedAt),
-      finished_at: isoOrNull(s.finishedAt),
-      duration_ms: s.durationMs,
-    })),
+  };
+}
+
+export function toRun(t: RunTrace): Run {
+  return {
+    ...runHeader(t),
+    steps: t.steps.map((s) => toStep(s, t.approvalBySeq.get(s.stepSeq) ?? null)),
+  };
+}
+
+/** `?steps=summary`: the same run, its steps without input, output and attempts (REQ-227). */
+export function toRunOverview(t: RunTrace): RunOverview {
+  return {
+    ...runHeader(t),
+    steps: t.steps.map((s) => toStepSummary(s, t.approvalBySeq.get(s.stepSeq) ?? null)),
   };
 }
 
@@ -139,6 +165,7 @@ function toRunSummary(r: RunSummaryRow): RunList['runs'][number] {
   return {
     run_id: r.id,
     workflow_id: r.workflowId,
+    workflow_name: r.workflowName,
     status: r.status,
     trigger_type: r.triggerType,
     error:
@@ -152,6 +179,7 @@ function toRunSummary(r: RunSummaryRow): RunList['runs'][number] {
     created_at: iso(r.createdAt),
     started_at: isoOrNull(r.startedAt),
     finished_at: isoOrNull(r.finishedAt),
+    duration_ms: durationMs(r.startedAt, r.finishedAt),
   };
 }
 

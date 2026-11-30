@@ -760,7 +760,7 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 
 ### REQ-211 Console login (v2 Must, G1)
 Part one is local login (D-288), part two OIDC sign-in (D-289), part three the console's sign-in page (D-290).
-- Under `RELAY_PROFILE=production`, `RELAY_LOCAL_LOGIN=true` (off by default until REQ-216's lockout; refused under `graded`) registers `POST /auth/login`, `GET /auth/session` and `POST /auth/logout`.
+- Under `RELAY_PROFILE=production`, `RELAY_LOCAL_LOGIN=true` (off by default, an operator opts in; refused under `graded`; throttled per account by REQ-216) registers `POST /auth/login`, `GET /auth/session` and `POST /auth/logout`.
 - `POST /auth/login` takes `{email, password, code}`. Email matches ignoring case; the password is checked against an argon2id hash; the 6-digit TOTP code (RFC 6238, SHA-1, 30 s, one step either side) is required, and a code's step is accepted once, so a code can't be replayed. A wrong email, password or code, a reused code and a disabled user all get the same 401 `unauthorized` "Email, password or code is wrong", and a missing user costs the same argon2 verify.
 - A login answers 200 with the session (user, method, `created_at`, `expires_at`, `idle_timeout_seconds`) under `Cache-Control: no-store`, and sets `__Host-relay_session` with `Path=/`, `Secure`, `HttpOnly`, `SameSite=Lax` and a `Max-Age` of the absolute lifetime. The token is 32 random bytes; only its SHA-256 is stored, in `sessions`.
 - A session ends at its absolute end (`RELAY_SESSION_ABSOLUTE_HOURS`, default 12), after `RELAY_SESSION_IDLE_MINUTES` without use (default 30), when its user is disabled or deleted, or when its row is deleted. Every request reads the row, so each takes effect on the next request.
@@ -782,6 +782,17 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The session cookie is `SameSite=Lax` (REQ-211), so a cross-site POST doesn't carry it.
 - A cookie-authenticated request with a method other than GET, HEAD or OPTIONS must carry `x-relay-csrf: 1`, or it gets 403 `forbidden`. `POST /auth/login` and `POST /auth/logout` need it too, so a cross-site page can't sign a browser in or out. A bearer-authenticated request needs no header.
 - The api answers no CORS preflight, so a cross-origin page can't add the header (D-288).
+
+### REQ-216 Security events, login lockout and rate limit (v2 Must, G1)
+- Migration `0018_login_throttle.sql` adds the UNLOGGED table `login_throttle`, one row per account tried: the SHA-256 of the lowercased email (never the email), the start of its fixed window, the attempts and failures in that window, and `locked_until` (D-300). Only `relay_api` may read and write it.
+- Every `POST /auth/login` counts one attempt against its email before the password is checked, whether the email belongs to a user or not, so a lockout says nothing about which emails exist. Unknown emails lock exactly like known ones.
+- `RELAY_LOGIN_MAX_FAILURES` failed logins (default 5) inside one `RELAY_LOGIN_WINDOW_MINUTES` window (default 15) lock the account for `RELAY_LOGIN_LOCK_MINUTES` (default 15). More than `RELAY_LOGIN_MAX_ATTEMPTS` attempts (default 10) in a window are refused whatever their outcome, so racing requests can't outrun the failure count.
+- A locked or over-limit attempt gets 429 `rate_limited` "Too many sign-in attempts. Try again later." with `Retry-After` in seconds and `Cache-Control: no-store`, without an argon2 verify and without reading the user. A right password and code are refused too until the lock ends.
+- A successful login clears the account's failures. The lock and window use the database clock, so every api replica agrees.
+- Every auth failure logs one `warn` line with `security_event` and a `reason`, and counts `relay_security_events_total{event}`: `login_failed` (unknown email, wrong password, wrong or reused code, disabled user), `login_locked` when a failure locks the account, `login_throttled` for a refused attempt, `api_key_rejected` (malformed, bad checksum, unknown, revoked or expired), `api_key_forbidden` (missing scope, a route keys can't call, another workspace), `bearer_rejected` (a bearer that is neither the demo token nor a key), `session_rejected` (a cookie with no active session) and `csrf_rejected`.
+- An event line carries the request id, the client address, the user id or key id when known, and the first 16 hex characters of the email's SHA-256 so attempts on one account can be grouped. It never carries the email, a password, a code, a token or a key.
+- The 401 and 403 bodies are unchanged; the client can't tell which reason applied.
+- Under `RELAY_PROFILE=graded` nothing changes: no login route exists, no event is logged and the counter has no samples.
 
 ### REQ-212 API keys (v2 Must, G1, GR)
 - Migration `0004_api_keys.sql` adds `api_keys`: a `key_` id, its workspace, a name, a display prefix (refused unless it is `rly_<env>_` plus 8 characters), the SHA-256 of the key (32 bytes, unique), at least one scope from `workflows:read`, `workflows:write`, `runs:read`, `runs:write`, `approvals:read` and `approvals:decide`, an optional creator, an optional expiry after creation, `revoked_at` and `last_used_at`. The key itself is never stored (D-283).
@@ -811,6 +822,17 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Both tables carry `workspace_id` with the same row-level security as the other tenant tables (REQ-219); the api may only read them. The operator sets roles and grants with `user-access`, and `user-create --role` sets the first role (viewer by default), until member management lands (REQ-435).
 - Under `graded` there are no sessions, so nothing changes.
 
+### REQ-214 Approver identity (v2 Must, G1, GR)
+
+- A decision records who made it and how. Migration `0013_approver_identity.sql` adds to `approvals`: `decided_via` (`demo_token`, `api_key` or `session`), `decided_by_user_id` (the Relay user, kept null if the user is deleted), `decided_role` (the role the person held on that workflow) and `comment`. A CHECK lets only an approved or rejected row carry any of them, and a role or user id only with `session`, so the worker's pending insert can't set them.
+- `decided_by` keeps its v1 meaning and its D-020 CHECK: `demo-approver` for the demo token, the key's id for an API key, the user's id for a signed-in person. The engine still reads only `decided_by`, so the gate step's output `{decision, decided_by}` now carries the key or user id under production, and the reject message names it ("Rejected at finance_gate by usr_…").
+- A person's recorded role is the higher of their workspace role and their grant on the run's workflow (REQ-213), so an approver by grant is recorded as `approver`.
+- The approval response adds `decided_via`, and for a person `decided_by_user_id` and `decided_role`, only for an API key or a session. A demo-token decision answers the v1 shape byte for byte; under production, a comment sent with it adds `comment` and nothing else.
+- Under `RELAY_PROFILE=production`, approve and reject take an optional JSON body `{"comment": "…"}`, trimmed, 1 to 1000 characters (counted as UTF-16 units, so the database's 1000 code points always hold it), no other keys (400 `validation_error` otherwise). The comment is stored and returned. Under `graded` the routes keep v1's no-body rule.
+- A run started by hand by a signed-in person records them in `runs.triggered_by_user_id`; a key, the demo token or a webhook records none.
+- The v2 flag `RELAY_NO_SELF_APPROVAL` (off by default, refused under `graded`) refuses a decision by the person who started the run: 403 `forbidden`, "You started this run, so someone else must decide its approval". It is checked after the pending check, so a decided approval is still 409.
+- The decision keeps the lock order jobs, approvals, runs (D-067) and stays one conditional UPDATE (SAD 9d).
+
 ### REQ-218 Separate database roles (v2 Should, G1, GR)
 - Migration `0005_db_roles.sql` creates three NOLOGIN group roles, if they don't exist yet: `relay_api`, `relay_worker` and `relay_purge` (D-285). A deployment logs each process in as its own member role; migrations keep running as the owner.
 - `relay_api` reads the tables it serves and inserts and updates workflows, runs, jobs and API keys, updates steps and approvals, and deletes nothing.
@@ -829,7 +851,76 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The two API key calls that run before the api knows the caller's workspace, the lookup by hash and the debounced use stamp, go through two owner functions (`relay_api_key_lookup`, `relay_api_key_touch`) that only `relay_api` may execute. Every other api query on `api_keys` is held to the workspace.
 - A test fails when a table gains a `workspace_id` without RLS and the api's restrictive policy.
 - Under `RELAY_PROFILE=graded` the stack connects as the owner, which row-level security doesn't hold, so nothing changes.
-## v2 G2 workflow lifecycle and security baseline
+
+## v2 G2 workflow lifecycle and API surface
+
+### REQ-225 List pagination and run filters (v2 Must, G2, GR)
+- `GET /runs` takes optional filters beside `workflowId`: `status` (one or more run statuses, comma-separated), `trigger` (`manual` or `webhook`), `errorCode` (the run's `error.code`), `createdFrom` (inclusive) and `createdTo` (exclusive) as RFC 3339 UTC times, and `idPrefix` (the start of `run_id`, letters, digits, `_` and `-`, matched literally). Filters combine with AND and page with the same keyset cursor (D-305).
+- An unknown status or trigger, a malformed time, `createdFrom` not before `createdTo`, or a prefix outside its character set is a 400 `invalid_request`.
+- Each filter is served by an index (migration `0010_run_list_filters.sql`: status, error code, id prefix; time range on `runs_created_id_idx`), pinned by an EXPLAIN test.
+- `GET /approvals` and `GET /workflows` take opt-in `limit` and `cursor`. With neither, the v1 response and the 200-row approvals cap are unchanged. With either, the reply is `{ approvals | workflows, next_cursor }`, keyset paged, so no approval is silently cut off past 200 (D-306).
+- With no new parameter, every list returns the v1 shape and limits (PLAN §2 pinning test: the v1 list tests and the smoke list reads).
+
+### REQ-227 Contract additions for run and approval detail (v2 Must, G2)
+- Run list rows carry `workflow_name` and `duration_ms` (started to finished, null until both exist); run detail carries `workflow_name`. The name is the one in the run's snapshot, so a renamed workflow doesn't rename past runs (D-307).
+- `GET /runs/{runId}?steps=summary` returns the run with each step's `input`, `output` and `attempts` left out, read without those columns; with no parameter the trace is unchanged. `GET /runs/{runId}/steps/{stepSeq}` returns one step in full, the same object the trace holds. An unknown step is 404, a step number under 1 or not a number is 400.
+- `GET /approvals/{approvalId}` returns one approval as the list shows it, 404 when unknown; it needs `approvals:read` like the list.
+- Every field and route is additive, read from columns that exist today: no worker or checkpoint writes change.
+- Per-attempt start and end times aren't stored (one step row spans every attempt), so they aren't exposed; the step's `attempt`, `started_at`, `finished_at`, `duration_ms` and `next_attempt_at` are the timing it has (D-308).
+
+### REQ-226 Overview stats (v2 Should, G2)
+- `GET /stats` returns, for runs created in `[from, to)`: the total, counts by status and by trigger, the success rate (succeeded over ended, null when none ended), p50 and p95 duration of runs that started and finished (null when none), AI tokens used, approvals pending now, and a series of counts by status per `hour` or `day` bucket (buckets with no run are left out) (D-309).
+- `from` and `to` are optional RFC 3339 UTC times (default: the 24 hours before now); `from` not before `to`, a window over 31 days, an unknown bucket or an unknown parameter is a 400 `invalid_request`.
+- The queries run in a read-only transaction (`SET LOCAL transaction_read_only = on` before the first one), scoped to the caller's workspace, with no row locks. The route needs `runs:read`.
+
+## v2 G2 lifecycle and security baseline
+
+### REQ-223 Secrets store (v2 Must, G2, GR)
+- The v2 flag `RELAY_SECRETS` (off by default, refused under `graded`) turns on the store. With it on, the api needs a key-encryption key (KEK): `RELAY_SECRETS_KEK` (32 random bytes as base64 or hex) or `RELAY_SECRETS_KEK_FILE` holding it, not both. A missing or malformed KEK is a config error that names the variable and never echoes the value.
+- Each workspace has one 32-byte data key, made on its first secret, stored only wrapped by the KEK with AES-256-GCM, beside the KEK's id (the first 16 hex digits of a labelled SHA-256 of the key). Values are sealed under the data key with AES-256-GCM and a fresh 12-byte nonce, with the workspace, name and version as additional data, so a ciphertext copied to another row doesn't open.
+- `PUT /secrets/{name}` stores a value (1 to 16384 characters) as the next version and answers 201 with the version, never the value. `GET /secrets` lists names with the current version (the newest active one), the version count and the last write. `GET /secrets/{name}` lists every version, newest first, 404 when there is none. `POST /secrets/{name}/versions/{version}/revoke` revokes once; again is a 200 no-op, an unknown version 404. Names are a letter, then letters, digits or `_`, at most 64 characters.
+- Values are write-only: no answer and no log line carries one. The routes need `secrets:manage`, which only admins and owners hold; no API key can call them. They are registered only with the flag on.
+- Two writers in one workspace get distinct versions: each write locks the workspace key row first.
+- KEK rotation: the new KEK goes in `RELAY_SECRETS_KEK` and the old one in `RELAY_SECRETS_KEK_PREVIOUS`; every key still opens, a workspace's next write rewraps its key, and `secrets-rewrap` rewraps the rest, reporting any key no configured KEK opens. Data keys don't change, so no value is re-encrypted. A key whose KEK isn't configured answers 503 `secrets_unavailable`.
+- Versions are never deleted by the api; removing unreferenced versions comes with retention (REQ-267).
+- References (D-311): with the flag on, a definition writes `{"$secret": "NAME"}` (exactly that one key) as an `http_request` header value or anywhere in its body. A header reference is the whole header value, so a token that needs `Bearer ` is stored with it. Publish refuses a malformed reference, or one anywhere else (a URL, another node type, a nested header), with 422 `invalid_secret_ref` naming the path. It also refuses a node holding a reference whose `url` lets a template reach the scheme or host (anything other than a literal `http(s)://host` followed by `/`, `?`, `#` or the end), so a caller can never choose where a secret goes; the worker checks the origin again before sending. Credential headers are redacted on read exactly as before, references included.
+- A trigger pins the current (newest active) version of each referenced name on the run, in the transaction that inserts it, so a later put or revoke doesn't change what the run sends. A name with no active version refuses the trigger with 422 `secret_missing`. A re-run is a new run and pins again.
+- The worker (which reads the flag and the same KEK) puts the values into the step's input just before the call, at the sites the definition wrote, never into an object a template rendered from trigger data. Stored copies (`resolved_input`, the trace) keep the reference. A pinned version revoked or gone, or no pin, fails the step permanently with `secret_revoked` and sends nothing. A KEK or key service the worker can't reach is a transient `secret_unavailable` that retries with backoff, never `snapshot_mismatch`; bytes that don't authenticate are a permanent `secret_unavailable`. A worker with the flag off retries a step whose run has pins (`secret_unavailable`, transient) rather than sending references as literals.
+- Under `RELAY_PROFILE=graded`, or with the flag off, nothing changes: no routes, no tables read, and an object with a `$secret` key is v1 data, sent as written.
+
+### REQ-268 SSRF guard on outbound calls (v2 Must, G2, GR)
+- The v2 flag `RELAY_SSRF_GUARD` (read by the worker; refused under `graded`, on by default under `production`) sends every workflow-driven outbound call, `http_request`, `notify` and `order_action`, through one undici dispatcher that checks each new connection (D-315).
+- The guard resolves the host itself and refuses it when any address is private, loopback, link-local, CGNAT, multicast, documentation, benchmarking or otherwise reserved, in IPv4 (0/8, 10/8, 100.64/10, 127/8, 169.254/16, 172.16/12, 192.0.0/24, 192.0.2/24, 192.88.99/24, 192.168/16, 198.18/15, 198.51.100/24, 203.0.113/24, 224/4, 240/4) or IPv6 (::/96, ::1, 64:ff9b:1::/48, 100::/64, 2001::/23, 2001:db8::/32, 2002::/16, 3fff::/20, 5f00::/16, fc00::/7, fe80::/10, fec0::/10, ff00::/8, any zone id). IPv4-mapped and NAT64 (64:ff9b::/96) addresses are judged by the IPv4 inside them. An IP literal in the URL is checked as written.
+- The socket connects only to the addresses the guard checked, so a second DNS answer can't change where it lands. Redirects are never followed.
+- The allowlist is exact `host:port`, compared lowercase with the scheme's port filled in and a trailing dot kept: the `MOCK_WORLD_URL` host and port, `localhost:9210` (the seeds' spelling) when `WORKER_LOOPBACK_TARGET` runs the forwarder (D-175), and `RELAY_SSRF_ALLOWLIST`, comma-separated pairs, each stored as the URL parser spells it; a malformed one stops the worker. An allowlisted pair connects without the check; the same host on another port, or the same server by another name (`127.0.0.1:9210`, `localhost.:9210`), is checked.
+- A refused call fails the step permanently with `destination_blocked` before anything is sent: one attempt, no `http_call` record. The message names the URL's host, never a resolved address. A name that doesn't resolve stays a transient `upstream_network`.
+- `Idempotency-Key` is still sent unchanged on every side effect that passes.
+- Under the production profile, the refund example reaches the mock world through the allowlist and runs to the end, while `http://169.254.169.254/` and the mock world by `127.0.0.1:9210` fail `destination_blocked`, with or without the forwarder.
+- Under `RELAY_PROFILE=graded` nothing changes: the worker uses undici's default dispatcher, as in v1.
+
+### REQ-222 Validate-only and catalog endpoints (v2 Must, G2)
+- Under `RELAY_PROFILE=production`, `POST /workflows/validate` takes a workflow definition in the body, checked by the same schema as create, and runs publish's validator on it over the catalog publish uses. It answers 200 `{valid, errors, warnings}`: for every seed and fixture, `errors` equal the details publish's 422 gives for the same definition and `warnings` equal publish's 200 warnings, in the same order (D-316).
+- Validate stores nothing and reads no workflow, so a definition whose id is already taken still validates; a body that isn't a definition is the 400 `invalid_request` create gives.
+- Under `RELAY_PROFILE=production`, `GET /catalog` answers 200 `{pack, extension}`: `pack` is `pack/data/node_catalog.json` exactly as the api read it, and `extension` the extension catalog file when `RELAY_EXT_CATALOG` loaded it, otherwise null.
+- Both are platform routes: they need a credential, and both take the `workflows:read` action (REQ-213): a key with `workflows:read` or a signed-in viewer or above.
+- Under `RELAY_PROFILE=graded` neither route is registered (404), so the graded route set and the committed `openapi.json` don't change.
+
+### REQ-220 Immutable workflow versions and live edit (v2 Must, G2, GR)
+- Every publish freezes the definition it validated as a numbered row in `workflow_versions` (migration `0015_workflow_versions.sql`), in the publish transaction. Publishing a draft equal to the latest version serves that version again and adds none, so publishing twice makes one version. Concurrent publishes of one draft make one version.
+- No role may change a version: the database refuses any UPDATE on `workflow_versions`, and the api's role has only SELECT and INSERT on it.
+- `workflows.published_version` names the version that serves triggers and hooks; it is null exactly when the workflow is a draft. Every workflow published before the migration became version 1, and seeds publish as version 1.
+- Manual triggers and hooks run the serving version: the run's snapshot is that version's definition, `runs.workflow_version` records it, and the run is created only while it still serves (a publish in between is `workflow_changed`, retried once, D-094). A hook checks its secret against the serving version.
+- Under `RELAY_PROFILE=production`, the v2 flag `RELAY_LIVE_EDIT` (off by default, refused under `graded`) makes `PUT /workflows/{id}` on a published workflow change only its draft: the workflow stays `published`, the published version keeps serving hooks and triggers, and the next successful publish makes the draft the next version. A draft that fails validation never serves.
+- Without the flag, in either profile, D-024 holds: `PUT` on a published workflow moves it to `draft`, its hooks answer 409 `workflow_not_published`, and the next publish serves the edit. Response bodies and the committed `openapi.json` don't change.
+
+### REQ-229 Opt-in Idempotency-Key on the manual trigger (v2 Should, G2, GR)
+- Under `RELAY_PROFILE=production`, the v2 flag `RELAY_TRIGGER_IDEMPOTENCY` (on by default there, refused under `graded`) makes `POST /workflows/{id}/trigger` honour an optional `Idempotency-Key` header of 1 to 255 visible ASCII characters (no spaces, so a repeated header is refused). A malformed key is 400 `invalid_request` (D-317).
+- A key is scoped to its workspace and workflow. The same key with the same body (compared as a SHA-256 of canonical JSON, so key order doesn't matter) within 24 hours answers 202 with the first request's `run_id` and body and the header `Idempotent-Replayed: true`, and starts no run. The same key with a different body is 422 `idempotency_key_reused`.
+- Concurrent requests with one key start exactly one run: the key is claimed in the trigger's transaction before the run row, and a second claim waits for the first to commit or roll back.
+- A trigger that is refused (a draft workflow, say) leaves the key unclaimed, so a later request with it can start the run.
+- A key older than 24 hours starts a new run, which the key replays from then on.
+- Migration `0012_trigger_idempotency.sql` stores the key, the body's digest and the run; the run reference cascades, so purge deleting a run removes its key. The api may read, insert and update keys and delete none; the worker can't read them; row-level security holds the api to its workspace.
+- `POST /hooks/{id}` never reads the header (REQ-005), and under `graded` the manual trigger ignores it, so two requests are two runs, as in v1.
 
 ### REQ-269 Body limits, TLS at a proxy, security headers, `/docs` behind auth (v2 Must, G2)
 - Every route that takes a body has an explicit limit. The pack routes keep v1's 1 MiB in both profiles. The production-only routes are smaller: `POST /auth/login` and `POST /api-keys` 8 KiB, `POST /auth/logout` and `POST /api-keys/{keyId}/revoke` 1 KiB. A body over its route's limit gets 413 `payload_too_large` naming that limit, before it is parsed (D-301).
@@ -837,3 +928,4 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The v2 flag `RELAY_DOCS_AUTH` (refused under `graded`, on by default under `production`) puts `/docs` and everything under it behind the platform credential check: the demo token, any API key, or a session cookie for a browser, with any role. Without one it answers the v1 401. The API map is read-only metadata, so it takes the same permission as `GET /ops/flags`.
 - `RELAY_TRUSTED_PROXIES` (refused under `graded`, unset by default) lists the addresses or CIDR ranges of the reverse proxy that ends TLS. Only a request from one of them has its `X-Forwarded-For` and `X-Forwarded-Proto` believed, so the client address in logs and security events is the real client's and can't be forged by anyone else. The RUNBOOK shows TLS ending at a Caddy proxy in front of the api.
 - Under `RELAY_PROFILE=graded` nothing changes: the response headers, the 1 MiB limit and its message, a public `/docs` and the client address are all v1's.
+

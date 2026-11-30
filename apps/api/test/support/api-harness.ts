@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { createLocalSecretCipher } from '@relay/clients';
 import type { Kysely } from 'kysely';
 import { pino } from 'pino';
 import {
@@ -13,6 +14,7 @@ import {
 import { loadCatalog } from '@relay/engine';
 import { buildApi, type RelayFastify } from '../../src/app.js';
 import { loadApiConfig } from '../../src/config.js';
+import { catalogFilesFor } from '../../src/lib/catalog-files.js';
 import { createOidcProvider, type OidcProvider } from '../../src/lib/oidc-client.js';
 import type { Logger } from '../../src/observability/logger.js';
 import { createApiMetrics, type ApiMetrics } from '../../src/observability/metrics.js';
@@ -55,9 +57,11 @@ export async function startApi(
     readonly env?: Readonly<Record<string, string>>;
     /** The OIDC provider, built from the config like main.ts unless a test passes one. */
     readonly oidc?: OidcProvider;
+    /** Another harness's database, so a second api (a restart, a rotated KEK) shares it. */
+    readonly database?: TestDatabase;
   } = {},
 ): Promise<ApiHarness> {
-  const tdb = await createTestDatabase();
+  const tdb = opts.database ?? (await createTestDatabase());
   const config = loadApiConfig({
     NODE_ENV: 'test',
     DATABASE_URL: tdb.url,
@@ -75,6 +79,7 @@ export async function startApi(
     ...wireApi({
       db,
       catalog: loadCatalog(catalogJson),
+      catalogFiles: catalogFilesFor(catalogJson, false),
       logger: opts.logger ?? pino({ level: 'silent' }),
       state: { draining: false },
       metrics,
@@ -83,8 +88,14 @@ export async function startApi(
         idleSeconds: config.auth.sessionIdleSeconds,
         absoluteSeconds: config.auth.sessionAbsoluteSeconds,
       },
+      loginThrottle: config.auth.loginThrottle,
       ...(opts.compile === undefined ? {} : { compile: opts.compile }),
       ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
+      ...(config.secrets === null
+        ? {}
+        : {
+            secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+          }),
     }),
     metrics,
     version: readApiVersion(),
@@ -104,7 +115,8 @@ export async function startApi(
     close: async () => {
       await app.close();
       await db.destroy();
-      await tdb.drop();
+      // A borrowed database is dropped by the harness that made it.
+      if (opts.database === undefined) await tdb.drop();
     },
   };
 }

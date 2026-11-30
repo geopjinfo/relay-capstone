@@ -29,6 +29,8 @@ const on = (action: Action, target: RouteTarget = 'workspace'): RoutePermission 
 export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /ops/flags': on('flags:read'),
   'POST /workflows/compile': on('workflows:write'),
+  'POST /workflows/validate': on('workflows:read'),
+  'GET /catalog': on('workflows:read'),
   'GET /workflows': on('workflows:read'),
   'GET /workflows/:workflowId': on('workflows:read', 'workflow'),
   'POST /workflows': on('workflows:write'),
@@ -36,15 +38,22 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /workflows/:workflowId/publish': on('workflows:publish', 'workflow'),
   'POST /workflows/:workflowId/trigger': on('runs:trigger', 'workflow'),
   'GET /runs': on('runs:read'),
+  'GET /stats': on('runs:read'),
   'GET /runs/:runId': on('runs:read', 'run'),
+  'GET /runs/:runId/steps/:stepSeq': on('runs:read', 'run'),
   'POST /runs/:runId/cancel': on('runs:cancel', 'run'),
   'GET /approvals': on('approvals:read'),
+  'GET /approvals/:approvalId': on('approvals:read', 'approval'),
   'POST /approvals/:approvalId/approve': on('approvals:decide', 'approval'),
   'POST /approvals/:approvalId/reject': on('approvals:decide', 'approval'),
   'POST /api-keys': on('keys:manage'),
   'GET /api-keys': on('keys:manage'),
   'GET /api-keys/:keyId': on('keys:manage'),
   'POST /api-keys/:keyId/revoke': on('keys:manage'),
+  'PUT /secrets/:name': on('secrets:manage'),
+  'GET /secrets': on('secrets:manage'),
+  'GET /secrets/:name': on('secrets:manage'),
+  'POST /secrets/:name/versions/:version/revoke': on('secrets:manage'),
 };
 
 /** The scope an API key needs for each platform route, read off its action. */

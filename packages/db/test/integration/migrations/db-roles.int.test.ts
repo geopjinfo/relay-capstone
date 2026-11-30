@@ -63,13 +63,20 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     api_keys: ['INSERT', 'SELECT', 'UPDATE'],
     approvals: ['SELECT', 'UPDATE'],
     jobs: ['INSERT', 'SELECT', 'UPDATE'],
+    // Login attempts per account (REQ-216); the sweep deletes rows whose window is long over.
+    login_throttle: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     org_memberships: ['SELECT'],
     organizations: ['SELECT'],
     projects: ['SELECT'],
     runs: ['INSERT', 'SELECT', 'UPDATE'],
-    // Logout and revoke delete the row (REQ-211); the api's only delete.
+    // Secrets are written and revoked, never deleted or rewritten (REQ-223): UPDATE only on
+    // status and revoked_at, a column grant (checked below).
+    secrets: ['INSERT', 'SELECT'],
+    // Logout and revoke delete the row (REQ-211); with login_throttle, the api's only deletes.
     sessions: ['DELETE', 'INSERT', 'SELECT'],
     steps: ['SELECT', 'UPDATE'],
+    // A key is claimed, and re-pointed once its replay window has passed; never deleted (REQ-229).
+    trigger_idempotency_keys: ['INSERT', 'SELECT', 'UPDATE'],
     // UPDATE only on totp_last_step and updated_at, a column grant (checked below).
     user_credentials: ['SELECT'],
     // The first OIDC sign-in links the account (REQ-211); a link is never changed or removed.
@@ -77,7 +84,10 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     users: ['SELECT'],
     // Roles are read on every signed-in request (REQ-213); only the owner changes them.
     workflow_grants: ['SELECT'],
+    // A version is inserted at publish and read at trigger; never changed or removed (REQ-220).
+    workflow_versions: ['INSERT', 'SELECT'],
     workflows: ['INSERT', 'SELECT', 'UPDATE'],
+    workspace_keys: ['INSERT', 'SELECT', 'UPDATE'],
     workspace_memberships: ['SELECT'],
     workspaces: ['SELECT'],
   },
@@ -85,8 +95,11 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     approvals: ['INSERT', 'SELECT'],
     jobs: ['SELECT', 'UPDATE'],
     runs: ['SELECT', 'UPDATE'],
+    // Read only, to resolve a pinned secret version at step time (REQ-223).
+    secrets: ['SELECT'],
     steps: ['INSERT', 'SELECT', 'UPDATE'],
     workflows: ['SELECT'],
+    workspace_keys: ['SELECT'],
   },
   relay_purge: {
     approvals: ['DELETE', 'SELECT'],
@@ -115,9 +128,11 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('sessions', 'user_credentials') ORDER BY 1, 2`,
+         AND table_name IN ('secrets', 'sessions', 'user_credentials') ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
+      { table_name: 'secrets', column_name: 'revoked_at', privilege_type: 'UPDATE' },
+      { table_name: 'secrets', column_name: 'status', privilege_type: 'UPDATE' },
       { table_name: 'sessions', column_name: 'last_seen_at', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'totp_last_step', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'updated_at', privilege_type: 'UPDATE' },
@@ -154,13 +169,14 @@ describe('database roles', () => {
     });
   });
 
-  it("REQ-218: the worker can't read identity or keys, or delete runs; the api deletes nothing but sessions", async () => {
+  it("REQ-218: the worker can't read identity or keys, or delete runs; the api deletes nothing but sessions and login throttle rows", async () => {
     for (const table of [
       'api_keys',
       'users',
       'org_memberships',
       'pgmigrations',
       'sessions',
+      'login_throttle',
       'user_credentials',
       'user_identities',
     ]) {
@@ -176,10 +192,13 @@ describe('database roles', () => {
       'jobs',
       'api_keys',
       'user_identities',
+      'secrets',
+      'workspace_keys',
     ]) {
       await denied('relay_api', `DELETE FROM ${table}`);
     }
     await denied('relay_api', `UPDATE user_identities SET subject = 'other'`);
+    await denied('relay_api', `UPDATE secrets SET ciphertext = '\\x00'`);
     await denied('relay_api', 'TRUNCATE runs CASCADE');
     // Gates are the worker's to open; the api only decides them.
     await denied('relay_api', INSERT_APPROVAL, ['apr_a1', runId, 'pending', null, null]);
@@ -206,6 +225,27 @@ describe('database roles', () => {
     });
     await denied('relay_purge', `UPDATE runs SET status = 'failed' WHERE id = $1`, [runId]);
     await denied('relay_purge', 'SELECT 1 FROM workflows LIMIT 1');
+  });
+
+  it('REQ-229: purge deleting a run takes its trigger key with it; the worker never sees keys', async () => {
+    const wf = await insertWorkflow(db.pool);
+    const runId = await insertQueuedRun(db.pool, { workflowId: wf });
+    await db.pool.query(
+      `INSERT INTO trigger_idempotency_keys (workspace_id, workflow_id, idempotency_key, request_sha256, run_id)
+       VALUES ('ws_default', $1, 'k-purge', decode(repeat('ab', 32), 'hex'), $2)`,
+      [wf, runId],
+    );
+    await denied('relay_worker', 'SELECT 1 FROM trigger_idempotency_keys LIMIT 1');
+    await denied('relay_api', 'DELETE FROM trigger_idempotency_keys');
+    await as('relay_purge', async (c) => {
+      await c.query('DELETE FROM runs WHERE id = $1', [runId]);
+      // The cascade runs as the table owner, so purge needs no grant on the key table.
+      await c.query('RESET ROLE');
+      const left = await c.query(
+        `SELECT 1 FROM trigger_idempotency_keys WHERE idempotency_key = 'k-purge'`,
+      );
+      expect(left.rowCount).toBe(0);
+    });
   });
 
   it('REQ-218: the owner, which the graded stack connects as, is not held by the new policy', async () => {

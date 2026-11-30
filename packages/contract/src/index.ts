@@ -18,6 +18,19 @@ export {
   SessionView,
   type SignInError,
 } from './auth.js';
+export {
+  PutSecretRequest,
+  Secret,
+  SECRET_NAME_PATTERN,
+  SECRET_STATUSES,
+  SECRET_VALUE_MAX,
+  SecretList,
+  SecretName,
+  SecretParams,
+  SecretSummary,
+  SecretVersion,
+  SecretVersionParams,
+} from './secrets.js';
 export { GRANT_ROLES, GrantRole, WORKSPACE_ROLES, WorkspaceRole } from './roles.js';
 export {
   CREDENTIAL_HEADER,
@@ -37,6 +50,7 @@ export {
   type PublishErrorCode,
 } from './errors.js';
 export {
+  CatalogResponse,
   Limits,
   NodeDefinition,
   PublishWarning,
@@ -44,10 +58,14 @@ export {
   TriggerDefinition,
   TriggerRequest,
   TriggerResponse,
+  ValidateResponse,
   WebhookBody,
   Workflow,
   WorkflowDefinition,
   WorkflowList,
+  WorkflowListQuery,
+  WorkflowListResponse,
+  WorkflowPage,
   WorkflowParams,
   WORKFLOW_STATUSES,
   WorkflowStatus,
@@ -64,13 +82,18 @@ export {
   RunError,
   RunList,
   RunListQuery,
+  RunOverview,
   RunParams,
+  RunQuery,
+  RunResponse,
   RUN_STATUSES,
   RUN_TRIGGER_TYPES,
   RunStatusSchema,
   RunSummary,
   Step,
   StepError,
+  StepParams,
+  StepSummary,
   STEP_STATUSES,
   StepStatusSchema,
   TokenUsage,
@@ -81,10 +104,14 @@ export {
   Approval,
   ApprovalList,
   ApprovalListQuery,
+  ApprovalListResponse,
+  ApprovalPage,
   ApprovalParams,
   APPROVAL_STATUSES,
   ApprovalStatus,
+  DecisionRequest,
   DecisionResponse,
+  MAX_DECISION_COMMENT,
 } from './approvals.js';
 export {
   COMPILE_DESCRIPTION_MAX,
@@ -106,3 +133,4 @@ export {
   type GradedPolicy,
   type ProfileResult,
 } from './flags.js';
+export { Stats, STATS_BUCKETS, STATS_MAX_WINDOW_DAYS, StatsQuery } from './stats.js';

@@ -2,11 +2,13 @@ import { readFileSync } from 'node:fs';
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
 import { API_KEY_SCOPES, ErrorBody } from '@relay/contract';
+import { createLocalSecretCipher } from '@relay/clients';
 import { createDb, createPool } from '@relay/db';
 import { loadCatalog } from '@relay/engine';
 import { buildApi, type RelayFastify } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { mintApiKey } from '../../../src/lib/api-key.js';
+import { catalogFilesFor } from '../../../src/lib/catalog-files.js';
 import {
   NO_KEY,
   ROUTE_PERMISSIONS,
@@ -50,7 +52,11 @@ async function platformRoutesFor(env: Record<string, string>): Promise<{
     logger: pino({ level: 'silent' }),
     state: { draining: false },
     compile: () => Promise.reject(new Error('unused')),
+    catalogFiles: catalogFilesFor({}, false),
     flags: { profile: config.profile, flags: [...config.flags] },
+    ...(config.secrets === null
+      ? {}
+      : { secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous) }),
   });
   const seen: string[] = [];
   // A hook in the platform group, ahead of the real routes, records each route as it is added.
@@ -78,7 +84,12 @@ async function platformRoutesFor(env: Record<string, string>): Promise<{
 
 describe('route scopes', () => {
   it('REQ-212, REQ-213: the permission table lists exactly the platform routes the production api registers', async () => {
-    const api = await platformRoutesFor({ RELAY_PROFILE: 'production' });
+    // Every v2 flag that adds routes is on, so the table must cover them all.
+    const api = await platformRoutesFor({
+      RELAY_PROFILE: 'production',
+      RELAY_SECRETS: 'true',
+      RELAY_SECRETS_KEK: Buffer.alloc(32, 1).toString('base64'),
+    });
     await api.close();
     expect(api.routes).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
     expect(Object.keys(ROUTE_SCOPES).sort()).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
@@ -88,6 +99,8 @@ describe('route scopes', () => {
     expect(ROUTE_SCOPES).toEqual({
       'GET /ops/flags': 'any_key',
       'POST /workflows/compile': 'workflows:write',
+      'POST /workflows/validate': 'workflows:read',
+      'GET /catalog': 'workflows:read',
       'GET /workflows': 'workflows:read',
       'GET /workflows/:workflowId': 'workflows:read',
       'POST /workflows': 'workflows:write',
@@ -95,15 +108,22 @@ describe('route scopes', () => {
       'POST /workflows/:workflowId/publish': 'workflows:write',
       'POST /workflows/:workflowId/trigger': 'runs:write',
       'GET /runs': 'runs:read',
+      'GET /stats': 'runs:read',
       'GET /runs/:runId': 'runs:read',
+      'GET /runs/:runId/steps/:stepSeq': 'runs:read',
       'POST /runs/:runId/cancel': 'runs:write',
       'GET /approvals': 'approvals:read',
+      'GET /approvals/:approvalId': 'approvals:read',
       'POST /approvals/:approvalId/approve': 'approvals:decide',
       'POST /approvals/:approvalId/reject': 'approvals:decide',
       'POST /api-keys': 'no_key',
       'GET /api-keys': 'no_key',
       'GET /api-keys/:keyId': 'no_key',
       'POST /api-keys/:keyId/revoke': 'no_key',
+      'PUT /secrets/:name': 'no_key',
+      'GET /secrets': 'no_key',
+      'GET /secrets/:name': 'no_key',
+      'POST /secrets/:name/versions/:version/revoke': 'no_key',
     });
   });
 
@@ -143,18 +163,24 @@ describe('route scopes', () => {
     expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('database_unavailable');
   });
 
-  it('REQ-212: no key can call any of the four key management routes', () => {
+  it('REQ-212, REQ-223: no key can call a key management or secrets route', () => {
     expect(
       Object.entries(ROUTE_SCOPES)
         .filter(([, scope]) => scope === NO_KEY)
         .map(([route]) => route)
         .sort(),
-    ).toEqual([
-      'GET /api-keys',
-      'GET /api-keys/:keyId',
-      'POST /api-keys',
-      'POST /api-keys/:keyId/revoke',
-    ]);
+    ).toEqual(
+      [
+        'GET /api-keys',
+        'GET /api-keys/:keyId',
+        'POST /api-keys',
+        'POST /api-keys/:keyId/revoke',
+        'GET /secrets',
+        'GET /secrets/:name',
+        'POST /secrets/:name/versions/:version/revoke',
+        'PUT /secrets/:name',
+      ].sort(),
+    );
   });
 
   it('REQ-212: HEAD needs the GET scope and an unknown route has none', () => {

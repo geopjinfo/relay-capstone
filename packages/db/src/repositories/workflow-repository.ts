@@ -1,8 +1,9 @@
 import { sql, type ExpressionBuilder, type Kysely, type Selectable } from 'kysely';
-import { parseDefinition, type WorkflowDefinition } from '@relay/engine';
+import { DomainError, parseDefinition, type WorkflowDefinition } from '@relay/engine';
 import { RepositoryError } from '../errors.js';
 import type { Database, WorkflowsTable } from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
+import { createdKey, emitKey, toPageKey, type PageKey } from './page-key.js';
 
 export type WorkflowStatus = 'draft' | 'published';
 
@@ -16,6 +17,28 @@ export interface WorkflowRecord {
   readonly createdAt: Date;
   readonly updatedAt: Date;
   readonly publishedAt: Date | null;
+  /**
+   * The version that serves triggers (REQ-220); null exactly when `status` is draft. Under
+   * RELAY_LIVE_EDIT `definition` can be a newer draft than this version.
+   */
+  readonly publishedVersion: number | null;
+}
+
+/** What a trigger runs: the serving version, or the draft when nothing serves (REQ-220). */
+export interface TriggerTarget {
+  readonly id: string;
+  readonly status: WorkflowStatus;
+  /** Null when no version serves; `definition` is then the draft, for the webhook check only. */
+  readonly version: number | null;
+  readonly definition: WorkflowDefinition;
+}
+
+export interface UpdateOptions {
+  /**
+   * RELAY_LIVE_EDIT (REQ-220): change only the draft; a published workflow stays published and
+   * its version keeps serving. Off, the edit takes it back to draft (D-024).
+   */
+  readonly keepPublished: boolean;
 }
 
 export type CreateOutcome =
@@ -23,7 +46,12 @@ export type CreateOutcome =
 export type UpdateOutcome =
   { readonly kind: 'updated'; readonly workflow: WorkflowRecord } | { readonly kind: 'not_found' };
 export type PublishOutcome =
-  | { readonly kind: 'published'; readonly workflow: WorkflowRecord }
+  | {
+      readonly kind: 'published';
+      readonly workflow: WorkflowRecord;
+      /** False when the definition equals the latest version, which serves again unchanged. */
+      readonly newVersion: boolean;
+    }
   | { readonly kind: 'not_found' }
   /** The definition changed after the caller validated it. */
   | { readonly kind: 'changed' };
@@ -31,20 +59,52 @@ export type PublishOutcome =
 export interface WorkflowRepository {
   /** A new draft; its id is the definition's id. */
   create(definition: WorkflowDefinition): Promise<CreateOutcome>;
-  /** Seeds only: inserts as published unless the id exists, so an API edit survives (D-026). */
+  /**
+   * Seeds only: inserts as published, with the definition as version 1, unless the id exists, so
+   * an API edit survives (D-026).
+   */
   insertPublishedIfAbsent(definition: WorkflowDefinition): Promise<boolean>;
   get(id: string): Promise<WorkflowRecord | null>;
   /** `get` with the row locked FOR UPDATE: an api edit that reads stored values before it writes. */
   getForUpdate(id: string): Promise<WorkflowRecord | null>;
+  /** The definition a trigger would run, read with the workflow (REQ-220). */
+  getTriggerTarget(id: string): Promise<TriggerTarget | null>;
   /** Every workflow, newest first. */
   list(): Promise<readonly WorkflowRecord[]>;
-  /** Replaces the definition; a published workflow moves back to draft (D-024). */
-  update(id: string, definition: WorkflowDefinition): Promise<UpdateOutcome>;
+  /** `list` keyset paged on (created_at desc, id asc), the same order. */
+  listPage(query: WorkflowPageQuery): Promise<WorkflowPage>;
+  /** Replaces the definition; a published workflow moves back to draft (D-024) unless kept. */
+  update(id: string, definition: WorkflowDefinition, opts?: UpdateOptions): Promise<UpdateOutcome>;
   /**
    * Publishes `id` only if its stored definition still equals `validated`, the one the caller
-   * just validated, so a concurrent edit can't publish unchecked.
+   * just validated, so a concurrent edit can't publish unchecked. Freezes it as the next version,
+   * or serves the latest version again when the definition equals it, so publishing twice makes
+   * one version (REQ-220). Locks the workflow row first (FOR NO KEY UPDATE), so concurrent
+   * publishes number in turn while triggers keep inserting runs.
    */
   publish(id: string, validated: WorkflowDefinition): Promise<PublishOutcome>;
+}
+
+/** The most rows one workflows page holds (REQ-225). */
+export const WORKFLOW_PAGE_MAX = 200;
+
+// Definitions don't bound the id; past this a cursor would outgrow a query string.
+const WORKFLOW_KEY_ID = /^[\s\S]{1,512}$/;
+
+/** A decoded workflows cursor's parts, or null when they aren't a key this list emits. */
+export const toWorkflowPageKey = (createdAt: string, id: string): PageKey | null =>
+  toPageKey(createdAt, id, WORKFLOW_KEY_ID);
+
+export interface WorkflowPageQuery {
+  /** 1 to WORKFLOW_PAGE_MAX. */
+  readonly limit: number;
+  readonly after?: PageKey;
+}
+
+export interface WorkflowPage {
+  readonly workflows: readonly WorkflowRecord[];
+  /** Null on the last page. */
+  readonly next: PageKey | null;
 }
 
 const COLUMNS = [
@@ -56,6 +116,7 @@ const COLUMNS = [
   'created_at',
   'updated_at',
   'published_at',
+  'published_version',
 ] as const;
 
 function toWorkflow(
@@ -74,7 +135,14 @@ function toWorkflow(
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     publishedAt: row.published_at,
+    publishedVersion: row.published_version,
   };
+}
+
+function parsed(id: string, column: string, raw: unknown): WorkflowDefinition {
+  const res = parseDefinition(raw);
+  if (!res.ok) throw new RepositoryError('unexpected_row', `${column} of ${id} does not parse`);
+  return res.definition;
 }
 
 const json = (definition: WorkflowDefinition): string => JSON.stringify(definition);
@@ -110,7 +178,7 @@ export function createWorkflowRepository(
     },
 
     async insertPublishedIfAbsent(definition) {
-      const res = await db
+      const row = await db
         .insertInto('workflows')
         .values({
           id: definition.id,
@@ -119,11 +187,24 @@ export function createWorkflowRepository(
           status: 'published',
           definition: json(definition),
           published_at: sql<Date>`now()`,
+          published_version: 1,
           workspace_id: ws,
         })
         .onConflict((oc) => oc.column('id').doNothing())
+        .returning('workspace_id')
         .executeTakeFirst();
-      return Number(res.numInsertedOrUpdatedRows ?? 0) === 1;
+      if (row === undefined) return false;
+      // The version reference is deferred, so this row lands before commit checks it.
+      await db
+        .insertInto('workflow_versions')
+        .values({
+          workspace_id: row.workspace_id,
+          workflow_id: definition.id,
+          version: 1,
+          definition: json(definition),
+        })
+        .execute();
+      return true;
     },
 
     async get(id) {
@@ -147,6 +228,42 @@ export function createWorkflowRepository(
       return row === undefined ? null : toWorkflow(row);
     },
 
+    async getTriggerTarget(id) {
+      const row = await db
+        .selectFrom('workflows as w')
+        .leftJoin('workflow_versions as v', (join) =>
+          join
+            .onRef('v.workspace_id', '=', 'w.workspace_id')
+            .onRef('v.workflow_id', '=', 'w.id')
+            .onRef('v.version', '=', 'w.published_version'),
+        )
+        .select([
+          'w.id',
+          'w.status',
+          'w.definition',
+          'w.published_version',
+          'v.definition as version_definition',
+        ])
+        .where('w.id', '=', id)
+        .where((eb) => (ws === undefined ? eb.lit(true) : eb('w.workspace_id', '=', ws)))
+        .executeTakeFirst();
+      if (row === undefined) return null;
+      if (row.published_version === null) {
+        return {
+          id: row.id,
+          status: row.status,
+          version: null,
+          definition: parsed(id, 'workflows.definition', row.definition),
+        };
+      }
+      return {
+        id: row.id,
+        status: row.status,
+        version: row.published_version,
+        definition: parsed(id, 'workflow_versions.definition', row.version_definition),
+      };
+    },
+
     async list() {
       const rows = await db
         .selectFrom('workflows')
@@ -158,21 +275,65 @@ export function createWorkflowRepository(
       return rows.map(toWorkflow);
     },
 
-    async update(id, definition) {
+    async listPage(query) {
+      const { limit, after } = query;
+      if (!Number.isInteger(limit) || limit < 1 || limit > WORKFLOW_PAGE_MAX)
+        throw new DomainError(
+          'invalid_argument',
+          `limit must be 1 to ${String(WORKFLOW_PAGE_MAX)}`,
+        );
+      if (after !== undefined && toWorkflowPageKey(after.createdAt, after.id) === null)
+        throw new DomainError('invalid_argument', 'malformed workflow page key');
+      let q = db
+        .selectFrom('workflows')
+        .select([...COLUMNS, createdKey('created_at').as('created_key')])
+        .where(inWorkspace)
+        .orderBy('created_at', 'desc')
+        .orderBy('id')
+        .limit(limit + 1);
+      if (after !== undefined) {
+        const at = sql<Date>`${after.createdAt}::timestamptz`;
+        // Mixed directions, so no row comparison: older, or the same instant and a later id.
+        // The redundant `<=` gives the index scan a range bound instead of a filter.
+        q = q
+          .where('created_at', '<=', at)
+          .where((eb) =>
+            eb.or([
+              eb('created_at', '<', at),
+              eb.and([eb('created_at', '=', at), eb('id', '>', after.id)]),
+            ]),
+          );
+      }
+      const rows = await q.execute();
+      const page = rows.slice(0, limit);
+      const last = page.at(-1);
+      return {
+        workflows: page.map(toWorkflow),
+        next:
+          rows.length > limit && last !== undefined
+            ? emitKey(last.created_key, last.id, WORKFLOW_KEY_ID, 'workflows')
+            : null,
+      };
+    },
+
+    async update(id, definition, opts = { keepPublished: false }) {
       // Same invariant as create: a row stores only the definition with its own id.
       if (definition.id !== id) {
         throw new RepositoryError('unexpected_row', `definition ${definition.id} given for ${id}`);
       }
+      const draft = {
+        name: definition.name,
+        description: definition.description ?? null,
+        definition: json(definition),
+        updated_at: sql<Date>`now()`,
+      };
       const row = await db
         .updateTable('workflows')
-        .set({
-          name: definition.name,
-          description: definition.description ?? null,
-          status: 'draft',
-          definition: json(definition),
-          published_at: null,
-          updated_at: sql<Date>`now()`,
-        })
+        .set(
+          opts.keepPublished
+            ? draft
+            : { ...draft, status: 'draft', published_at: null, published_version: null },
+        )
         .where('id', '=', id)
         .where(inWorkspace)
         .returning(COLUMNS)
@@ -183,27 +344,53 @@ export function createWorkflowRepository(
     },
 
     async publish(id, validated) {
+      const body = json(validated);
+      const locked = await db
+        .selectFrom('workflows')
+        .select(['workspace_id', sql<boolean>`definition = ${body}::jsonb`.as('same')])
+        .where('id', '=', id)
+        .where(inWorkspace)
+        // Serializes publishes without blocking the key-share locks that run inserts take.
+        .forNoKeyUpdate()
+        .executeTakeFirst();
+      if (locked === undefined) return { kind: 'not_found' };
+      if (!locked.same) return { kind: 'changed' };
+      const latest = await db
+        .selectFrom('workflow_versions')
+        .select(['version', sql<boolean>`definition = ${body}::jsonb`.as('same')])
+        .where('workspace_id', '=', locked.workspace_id)
+        .where('workflow_id', '=', id)
+        .orderBy('version', 'desc')
+        .limit(1)
+        .executeTakeFirst();
+      const reuse = latest?.same === true ? latest.version : null;
+      const newVersion = reuse === null;
+      const version = reuse ?? (latest?.version ?? 0) + 1;
+      if (newVersion) {
+        await db
+          .insertInto('workflow_versions')
+          .values({
+            workspace_id: locked.workspace_id,
+            workflow_id: id,
+            version,
+            definition: body,
+          })
+          .execute();
+      }
       const row = await db
         .updateTable('workflows')
         .set({
           status: 'published',
+          published_version: version,
           // Publishing an already published workflow keeps the time it first froze.
           published_at: sql<Date>`coalesce(published_at, now())`,
           updated_at: sql<Date>`now()`,
         })
         .where('id', '=', id)
         .where(inWorkspace)
-        .where('definition', '=', sql`${json(validated)}::jsonb`)
         .returning(COLUMNS)
-        .executeTakeFirst();
-      if (row !== undefined) return { kind: 'published', workflow: toWorkflow(row) };
-      const exists = await db
-        .selectFrom('workflows')
-        .select('id')
-        .where('id', '=', id)
-        .where(inWorkspace)
-        .executeTakeFirst();
-      return exists === undefined ? { kind: 'not_found' } : { kind: 'changed' };
+        .executeTakeFirstOrThrow();
+      return { kind: 'published', workflow: toWorkflow(row), newVersion };
     },
   };
 }

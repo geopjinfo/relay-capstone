@@ -1,5 +1,5 @@
 import type { ErrorDetail } from '@relay/contract';
-import type { Repositories, UnitOfWork, WorkflowRecord } from '@relay/db';
+import type { PageKey, Repositories, UnitOfWork, WorkflowRecord } from '@relay/db';
 import {
   validateDefinition,
   type Catalog,
@@ -9,23 +9,50 @@ import {
 import { restoreRedacted } from '../lib/redact.js';
 import type { Logger } from '../observability/logger.js';
 import { fail, ok, type Result } from './result.js';
+import { decodePageCursor, encodePageCursor } from '../lib/page-cursor.js';
 
 /** What controllers see of a stored workflow; they never import the db package. */
 export type WorkflowView = WorkflowRecord;
+
+/** What publish would answer, from the same validator over the same catalog (REQ-222). */
+export interface ValidationView {
+  readonly errors: readonly ErrorDetail[];
+  readonly warnings: readonly PublishWarning[];
+}
 
 export interface PublishedWorkflow {
   readonly workflow: WorkflowRecord;
   readonly warnings: readonly PublishWarning[];
 }
 
+export interface WorkflowPageView {
+  readonly workflows: readonly WorkflowRecord[];
+  /** Pass back as `cursor`; null on the last page. */
+  readonly nextCursor: string | null;
+}
+
 export interface WorkflowService {
   list(): Promise<Result<readonly WorkflowRecord[]>>;
+  /** The keyset-paged list, newest first (REQ-225). */
+  listPage(req: {
+    readonly limit: number;
+    readonly cursor?: string;
+  }): Promise<Result<WorkflowPageView>>;
   get(id: string): Promise<Result<WorkflowRecord>>;
   /** A draft holding the definition as sent; validation waits for publish (D-093). */
   create(definition: WorkflowDefinition, log: Logger): Promise<Result<WorkflowRecord>>;
-  /** Replaces the definition; a published workflow moves back to draft (D-024). */
+  /**
+   * Replaces the definition. A published workflow moves back to draft (D-024), or with live edit
+   * on keeps serving its published version while the draft changes (REQ-220).
+   */
   update(id: string, definition: WorkflowDefinition, log: Logger): Promise<Result<WorkflowRecord>>;
+  /**
+   * The one publish path: validates the stored draft and freezes it as the next version (REQ-220).
+   * Rollback (REQ-221) and audit (REQ-215) go through here too.
+   */
   publish(id: string, log: Logger): Promise<Result<PublishedWorkflow>>;
+  /** Publish's checks on a definition that isn't stored; no transaction, no write (REQ-222). */
+  validate(definition: WorkflowDefinition): ValidationView;
 }
 
 const notFound = (id: string) => fail('not_found', `Workflow ${id} not found`);
@@ -41,10 +68,37 @@ const placeholder = (path: string, reason: string) =>
 export function createWorkflowService(deps: {
   readonly uow: UnitOfWork<Repositories>;
   readonly catalog: Catalog;
+  /** `toWorkflowPageKey` from the db package: checks a decoded cursor's parts, null if forged. */
+  readonly pageKey: (createdAt: string, id: string) => PageKey | null;
+  /** RELAY_SECRETS: publish checks `{"$secret": ...}` references (REQ-223). */
+  readonly secrets?: boolean;
+  /** RELAY_LIVE_EDIT (REQ-220); off keeps D-024. */
+  readonly liveEdit?: boolean;
 }): WorkflowService {
   const { uow, catalog } = deps;
+  const options = { secrets: deps.secrets === true };
   return {
     list: () => uow.transaction(async (repos) => ok(await repos.workflows.list())),
+
+    async listPage(req) {
+      let after: PageKey | null = null;
+      if (req.cursor !== undefined) {
+        const parts = decodePageCursor('workflows', 2, req.cursor);
+        after = parts === null ? null : deps.pageKey(parts[0] ?? '', parts[1] ?? '');
+        if (after === null) return fail('invalid_request', 'cursor is not one this api issued');
+      }
+      const query = { limit: req.limit, ...(after === null ? {} : { after }) };
+      return uow.transaction(async (repos) => {
+        const page = await repos.workflows.listPage(query);
+        return ok({
+          workflows: page.workflows,
+          nextCursor:
+            page.next === null
+              ? null
+              : encodePageCursor('workflows', [page.next.createdAt, page.next.id]),
+        });
+      });
+    },
 
     get: (id) =>
       uow.transaction(async (repos) => {
@@ -83,18 +137,28 @@ export function createWorkflowService(deps: {
         if (stored === null) return notFound(id);
         const restored = restoreRedacted(definition, stored.definition);
         if (!restored.ok) return placeholder(restored.path, restored.reason);
-        const res = await repos.workflows.update(id, restored.definition);
+        const res = await repos.workflows.update(id, restored.definition, {
+          keepPublished: deps.liveEdit === true,
+        });
         if (res.kind === 'not_found') return notFound(id);
         log.info({ workflow_id: id }, 'workflow updated');
         return ok(res.workflow);
       });
     },
 
+    validate: (definition) => {
+      const checked = validateDefinition(definition, catalog, options);
+      return {
+        errors: checked.ok ? [] : checked.errors.map((e) => ({ ...e })),
+        warnings: checked.warnings,
+      };
+    },
+
     publish: (id, log) =>
       uow.transaction(async (repos) => {
         const wf = await repos.workflows.get(id);
         if (wf === null) return notFound(id);
-        const checked = validateDefinition(wf.definition, catalog);
+        const checked = validateDefinition(wf.definition, catalog, options);
         if (!checked.ok) {
           const [first] = checked.errors;
           const details: ErrorDetail[] = checked.errors.map((e) => ({ ...e }));
@@ -105,7 +169,15 @@ export function createWorkflowService(deps: {
         if (res.kind === 'changed') {
           return fail('workflow_changed', `Workflow ${id} changed while publishing; publish again`);
         }
-        log.info({ workflow_id: id, warnings: checked.warnings.length }, 'workflow published');
+        log.info(
+          {
+            workflow_id: id,
+            version: res.workflow.publishedVersion,
+            new_version: res.newVersion,
+            warnings: checked.warnings.length,
+          },
+          'workflow published',
+        );
         return ok({ workflow: res.workflow, warnings: checked.warnings });
       }),
   };

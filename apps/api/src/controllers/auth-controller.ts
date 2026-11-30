@@ -1,15 +1,19 @@
 import type { AuthMethods, ErrorBody, LoginRequest, SessionView } from '@relay/contract';
 import { clearedSessionCookie, sessionCookie } from '../lib/session-token.js';
 import type { Logger } from '../observability/logger.js';
+import type { SecurityEventSink } from '../observability/security-events.js';
 import type { LoginService, SessionDetails } from '../services/login-service.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
+/** The request as the controller needs it: where it came from, and its logger. */
+export interface AuthRequest {
+  readonly ip: string;
+  readonly userAgent: string | null;
+  readonly log: Logger;
+}
+
 export interface AuthController {
-  login(
-    body: LoginRequest,
-    userAgent: string | null,
-    log: Logger,
-  ): Promise<HttpResult<SessionView | ErrorBody>>;
+  login(body: LoginRequest, req: AuthRequest): Promise<HttpResult<SessionView | ErrorBody>>;
   session(token: string | null): Promise<HttpResult<SessionView | ErrorBody>>;
   logout(token: string | null, log: Logger): Promise<HttpResult<null | ErrorBody>>;
   methods(): HttpResult<AuthMethods>;
@@ -31,16 +35,35 @@ const NO_STORE = { 'cache-control': 'no-store' };
 export function createAuthController(
   service: LoginService,
   methods: AuthMethods,
-  now: () => number = Date.now,
+  opts: {
+    /** Absent under graded, which has no login route anyway. */
+    readonly events?: SecurityEventSink;
+    readonly now?: () => number;
+  } = {},
 ): AuthController {
+  const now = opts.now ?? Date.now;
   return {
     methods: () => ({ status: SUCCESS_STATUS.authMethods, body: methods, headers: NO_STORE }),
-    async login(body, userAgent, log) {
-      const res = await service.login({ ...body, userAgent });
-      if (!res.ok) return toErrorResult(res.error);
+    async login(body, req) {
+      const res = await service.login({ ...body, userAgent: req.userAgent });
+      if (!res.ok) {
+        for (const note of res.notes) {
+          opts.events?.record(req, note.event, {
+            reason: note.reason,
+            account_ref: res.accountRef,
+            ...(note.userId === undefined ? {} : { user_id: note.userId }),
+          });
+        }
+        const failed = toErrorResult(res.error);
+        if (res.retryAfterSeconds === undefined) return failed;
+        return {
+          ...failed,
+          headers: { ...NO_STORE, 'retry-after': String(res.retryAfterSeconds) },
+        };
+      }
       const { session, sessionId, token } = res.value;
       // Ids only: never the email, the token or anything typed in.
-      log.info({ user_id: session.user.id, session_id: sessionId }, 'signed in');
+      req.log.info({ user_id: session.user.id, session_id: sessionId }, 'signed in');
       return {
         status: SUCCESS_STATUS.login,
         body: toWire(session),
