@@ -1,5 +1,6 @@
 import type { ErrorBody, TriggerResponse } from '@relay/contract';
 import type { Logger } from '../observability/logger.js';
+import type { SignedRequest } from '../lib/standard-webhooks.js';
 import type { QueuedRun, TriggerService } from '../services/trigger-service.js';
 import type { Result } from '../services/result.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
@@ -20,6 +21,7 @@ export interface TriggerController {
     secret: string | undefined,
     body: Readonly<Record<string, unknown>>,
     log: Logger,
+    signed?: SignedRequest,
   ): Res;
 }
 
@@ -63,7 +65,7 @@ export function createTriggerController(
         await service.manual(workflowId, input, log, idempotencyKey, startedByUserId),
       );
     },
-    webhook: async (workflowId, secret, body, log) =>
-      toResponse(await service.webhook(workflowId, secret, body, log)),
+    webhook: async (workflowId, secret, body, log, signed) =>
+      toResponse(await service.webhook(workflowId, secret, body, log, signed)),
   };
 }

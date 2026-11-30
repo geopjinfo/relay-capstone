@@ -13,6 +13,10 @@ const triggerSchema = z.strictObject({
   type: z.string(),
   secret: z.string().optional(),
   cron: z.string().optional(),
+  // v2 (REQ-224, D-312): the secrets-store name whose two newest active versions sign webhooks
+  // (Standard Webhooks), and whether a repeated `webhook-id` replays the first run.
+  signing_secret: z.string().optional(),
+  dedupe: z.boolean().optional(),
 });
 
 const limitsSchema = z.strictObject({

@@ -146,4 +146,47 @@ describe('secret references', () => {
     // Without a reference a templated URL is as v1 allowed it.
     expect(issues(call({ url: '{{trigger.body.callback}}' }))).toEqual([]);
   });
+
+  it('REQ-224: a webhook may name a signing secret with the store on, and dedupe only with signing and trigger keys', () => {
+    const hook = (trigger: Record<string, unknown>) => {
+      const r = parseDefinition({
+        id: 'wf_hook',
+        name: 'Hook',
+        trigger: { type: 'webhook', secret: 's', ...trigger },
+        entry: 'n',
+        limits: { max_steps: 5 },
+        nodes: [
+          {
+            id: 'n',
+            type: 'notify',
+            params: { channel: 'chat', to: '#x', message: 'm' },
+            next: null,
+          },
+        ],
+      });
+      if (!r.ok) throw new Error(JSON.stringify(r.issues));
+      return r.definition;
+    };
+    const codes = (
+      def: WorkflowDefinition,
+      opts: { secrets?: boolean; webhookDedupe?: boolean },
+    ) => {
+      const res = validateDefinition(def, catalog, opts);
+      return res.ok ? [] : res.errors.map((e) => [e.code, e.path]);
+    };
+    const on = { secrets: true, webhookDedupe: true };
+    expect(codes(hook({ signing_secret: 'HOOK', dedupe: true }), on)).toEqual([]);
+    expect(codes(hook({ signing_secret: 'HOOK' }), {})).toEqual([
+      ['unknown_trigger_config', 'trigger.signing_secret'],
+    ]);
+    expect(codes(hook({ signing_secret: 'HOOK', dedupe: true }), { secrets: true })).toEqual([
+      ['unknown_trigger_config', 'trigger.dedupe'],
+    ]);
+    expect(codes(hook({ dedupe: false }), on)).toEqual([
+      ['unknown_trigger_config', 'trigger.dedupe'],
+    ]);
+    expect(codes(hook({ signing_secret: '9bad' }), on)).toEqual([
+      ['invalid_secret_ref', 'trigger.signing_secret'],
+    ]);
+  });
 });

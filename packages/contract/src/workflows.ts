@@ -11,6 +11,10 @@ export const TriggerDefinition = z.strictObject({
   type: z.string(),
   secret: z.string().optional(),
   cron: z.string().optional(),
+  /** v2 (REQ-224): a secrets-store name; webhooks must carry a Standard Webhooks signature. */
+  signing_secret: z.string().optional(),
+  /** v2 (REQ-224): with signing on, a repeated `webhook-id` replays the first run. */
+  dedupe: z.boolean().optional(),
 });
 
 export const Limits = z.strictObject({
