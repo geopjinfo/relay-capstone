@@ -44,6 +44,11 @@ export interface NewRun {
   readonly workflowId: string;
   /** The published definition the caller checked (webhook secret, status). */
   readonly snapshot: WorkflowDefinition;
+  /**
+   * The published version `snapshot` is (REQ-220): the insert happens only while that version
+   * still serves, and the run records it. Versions never change, so the number is the check.
+   */
+  readonly workflowVersion: number;
   readonly triggerType: TriggerType;
   readonly input: Readonly<Record<string, unknown>>;
   readonly traceId: string;
@@ -56,7 +61,7 @@ export type CreateRunOutcome =
   | { readonly kind: 'created'; readonly run: RunState }
   /** The workflow is missing or a draft. */
   | { readonly kind: 'not_published' }
-  /** Still published, but its definition changed since the caller read it; read again. */
+  /** Still published, but another version serves since the caller read it; read again. */
   | { readonly kind: 'changed' };
 
 export type CancelRequestOutcome = 'requested' | 'terminal' | 'not_found';
@@ -306,6 +311,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
           'trace_parent',
           'workspace_id',
           'triggered_by_user_id',
+          'workflow_version',
         ])
         .expression((eb) =>
           eb
@@ -322,11 +328,12 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
               sql<string | null>`${run.traceParent}`.as('trace_parent'),
               'workspace_id',
               sql<string | null>`${run.triggeredByUserId ?? null}`.as('triggered_by_user_id'),
+              'published_version as workflow_version',
             ])
             .where('id', '=', run.workflowId)
             .where(workflowInWorkspace)
             .where('status', '=', 'published')
-            .where('definition', '=', sql`${snapshot}::jsonb`),
+            .where('published_version', '=', run.workflowVersion),
         )
         .returning(COLUMNS)
         .executeTakeFirst();

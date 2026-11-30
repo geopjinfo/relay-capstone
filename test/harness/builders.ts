@@ -18,13 +18,26 @@ export function newRunId(): string {
 
 export async function insertWorkflow(
   db: pg.Pool,
-  overrides: { id?: string; status?: 'draft' | 'published' } = {},
+  overrides: { id?: string; status?: 'draft' | 'published'; workspaceId?: string } = {},
 ): Promise<string> {
   const id = overrides.id ?? `wf_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+  // A published workflow serves its definition as version 1 (REQ-220).
   await db.query(
-    `INSERT INTO workflows (id, name, status, definition, published_at)
-     VALUES ($1, $2, $3, $4, CASE WHEN $3 = 'published' THEN now() END)`,
-    [id, 'Test workflow', overrides.status ?? 'published', { ...MINIMAL_DEFINITION, id }],
+    `WITH w AS (
+       INSERT INTO workflows (id, name, status, definition, published_at, published_version,
+                              workspace_id)
+       VALUES ($1, $2, $3, $4, CASE WHEN $3 = 'published' THEN now() END,
+               CASE WHEN $3 = 'published' THEN 1 END, $5)
+       RETURNING id, workspace_id, definition, status)
+     INSERT INTO workflow_versions (workspace_id, workflow_id, version, definition)
+     SELECT workspace_id, id, 1, definition FROM w WHERE status = 'published'`,
+    [
+      id,
+      'Test workflow',
+      overrides.status ?? 'published',
+      { ...MINIMAL_DEFINITION, id },
+      overrides.workspaceId ?? 'ws_default',
+    ],
   );
   return id;
 }

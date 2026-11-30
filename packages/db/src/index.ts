@@ -137,6 +137,8 @@ export {
   type CreateOutcome,
   type PublishOutcome,
   toWorkflowPageKey,
+  type TriggerTarget,
+  type UpdateOptions,
   type UpdateOutcome,
   WORKFLOW_PAGE_MAX,
   type WorkflowPage,

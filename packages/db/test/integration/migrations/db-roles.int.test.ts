@@ -81,6 +81,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     users: ['SELECT'],
     // Roles are read on every signed-in request (REQ-213); only the owner changes them.
     workflow_grants: ['SELECT'],
+    // A version is inserted at publish and read at trigger; never changed or removed (REQ-220).
+    workflow_versions: ['INSERT', 'SELECT'],
     workflows: ['INSERT', 'SELECT', 'UPDATE'],
     workspace_memberships: ['SELECT'],
     workspaces: ['SELECT'],

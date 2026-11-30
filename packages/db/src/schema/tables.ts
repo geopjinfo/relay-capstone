@@ -25,6 +25,8 @@ export interface WorkflowsTable {
   published_at: Timestamp | null;
   workspace_id: Defaulted<string>;
   project_id: string | null;
+  /** The version that serves triggers; null exactly when the workflow is a draft (REQ-220). */
+  published_version: number | null;
 }
 
 export interface RunsTable {
@@ -48,6 +50,8 @@ export interface RunsTable {
   workspace_id: Defaulted<string>;
   /** The person who started a manual run (REQ-214); null for webhooks, tokens and keys. */
   triggered_by_user_id: Defaulted<string | null>;
+  /** The version the run started from; null for runs from before versions (REQ-220). */
+  workflow_version: number | null;
 }
 
 export interface StepsTable {
@@ -218,6 +222,15 @@ export interface TriggerIdempotencyKeysTable {
   created_at: ColumnType<Date, Date | string | undefined, Date | string>;
 }
 
+/** A published definition, frozen: the database refuses any UPDATE (REQ-220). */
+export interface WorkflowVersionsTable {
+  workspace_id: string;
+  workflow_id: string;
+  version: number;
+  definition: Json;
+  created_at: CreatedAt;
+}
+
 /** Login attempts per account, by the SHA-256 of the lowercased email (REQ-216). */
 export interface LoginThrottleTable {
   account_sha256: Buffer;
@@ -246,5 +259,6 @@ export interface Database {
   workspace_memberships: WorkspaceMembershipsTable;
   workflow_grants: WorkflowGrantsTable;
   trigger_idempotency_keys: TriggerIdempotencyKeysTable;
+  workflow_versions: WorkflowVersionsTable;
   login_throttle: LoginThrottleTable;
 }
