@@ -16,6 +16,9 @@ BEGIN
 END;
 $$;
 
+-- Only the trigger calls it.
+REVOKE ALL ON FUNCTION relay_jobs_wake() FROM PUBLIC;
+
 CREATE TRIGGER jobs_wake
   AFTER INSERT OR UPDATE OF state, run_at ON jobs
   FOR EACH ROW

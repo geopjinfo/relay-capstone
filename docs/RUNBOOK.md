@@ -237,7 +237,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS runs_status_created_id_idx ON runs (stat
 
 ## Job wake-up
 
-**You see.** `relay_worker_wake_listening` at 0 on a worker, `job wake-up session lost; polling until it is back` in its log, or schedule-to-start p95 back near `WORKER_POLL_MS` with `RELAY_NOTIFY_WAKE` on.
+**You see.** With `RELAY_NOTIFY_WAKE` on: `relay_worker_wake_listening` at 0 on a worker, `job wake-up session lost; polling until it is back` in its log, or schedule-to-start p95 back near `WORKER_POLL_MS`. The gauge also reads 0 when the flag is off, so check the `worker profile and flags` line first.
 
 **Why.** Each worker keeps one LISTEN session for `relay_job_ready` (REQ-236, D-338). While it is down the worker still claims on its poll, so runs are only slower to start, never lost. It reconnects with backoff up to 30 s.
 

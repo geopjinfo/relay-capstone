@@ -1,3 +1,4 @@
+import { createServer, connect as tcpConnect, type Socket } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { JOB_READY_CHANNEL, startListener, type Listener } from '@relay/db';
 import { insertQueuedRun, insertWorkflow } from '../../../../../test/harness/builders.js';
@@ -158,6 +159,162 @@ describe('job wake-up listener', () => {
     });
     expect(listener.listening()).toBe(false);
     await listener.stop();
+  });
+
+  it('REQ-236: stop() during a connect that hangs waits at most the connect timeout, and nothing retries after', async () => {
+    // Accepts and then says nothing, like a firewall that drops replies.
+    const held: Socket[] = [];
+    const silent = createServer((sock) => held.push(sock));
+    await new Promise<void>((r) => silent.listen(0, '127.0.0.1', r));
+    const address = silent.address();
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    let downs = 0;
+    const listener = startListener(
+      {
+        connectionString: `postgres://relay:relay@127.0.0.1:${String(port)}/relay`,
+        applicationName: 'x',
+        connectionTimeoutMs: 500,
+        minBackoffMs: 10,
+        maxBackoffMs: 20,
+      },
+      JOB_READY_CHANNEL,
+      {
+        onNotify: () => undefined,
+        onUp: () => undefined,
+        onDown: () => {
+          downs += 1;
+        },
+      },
+    );
+    await vi.waitFor(() => {
+      expect(held).toHaveLength(1);
+    });
+    const started = Date.now();
+    await listener.stop();
+    expect(Date.now() - started).toBeLessThan(1_500);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(downs).toBe(0);
+    expect(held).toHaveLength(1);
+    for (const sock of held) sock.destroy();
+    await new Promise<void>((r) =>
+      silent.close(() => {
+        r();
+      }),
+    );
+  });
+
+  it('REQ-236: a URL naming a missing CA file is retried, never thrown', async () => {
+    const bad = new URL(tdb.url);
+    bad.searchParams.set('sslrootcert', '/nonexistent/ca.pem');
+    let downs = 0;
+    const listener = startListener(
+      {
+        connectionString: bad.toString(),
+        applicationName: 'x',
+        minBackoffMs: 10,
+        maxBackoffMs: 20,
+      },
+      JOB_READY_CHANNEL,
+      {
+        onNotify: () => undefined,
+        onUp: () => undefined,
+        onDown: () => {
+          downs += 1;
+        },
+      },
+    );
+    await vi.waitFor(() => {
+      expect(downs).toBeGreaterThanOrEqual(2);
+    });
+    await listener.stop();
+  });
+
+  it('REQ-236: the ping notices a link that went silent and the session comes back', async () => {
+    // A TCP relay to Postgres that can be frozen: sockets stay open, nothing passes.
+    const pg = new URL(tdb.url);
+    let frozen = false;
+    const pairs: Socket[][] = [];
+    const relay = createServer((client) => {
+      const server = tcpConnect(Number(pg.port), pg.hostname);
+      pairs.push([client, server]);
+      client.on('data', (b) => {
+        if (!frozen) server.write(b);
+      });
+      server.on('data', (b) => {
+        if (!frozen) client.write(b);
+      });
+      const close = (): void => {
+        client.destroy();
+        server.destroy();
+      };
+      client.on('error', close);
+      server.on('error', close);
+      client.on('close', close);
+      server.on('close', close);
+    });
+    await new Promise<void>((r) => relay.listen(0, '127.0.0.1', r));
+    const address = relay.address();
+    const via = new URL(tdb.url);
+    via.hostname = '127.0.0.1';
+    via.port = String(typeof address === 'object' && address !== null ? address.port : 0);
+    let ups = 0;
+    let downs = 0;
+    const listener = startListener(
+      {
+        connectionString: via.toString(),
+        applicationName: 'relay-test-listen-c',
+        connectionTimeoutMs: 300,
+        checkMs: 100,
+        minBackoffMs: 20,
+        maxBackoffMs: 40,
+      },
+      JOB_READY_CHANNEL,
+      {
+        onNotify: () => undefined,
+        onUp: () => {
+          ups += 1;
+        },
+        onDown: () => {
+          downs += 1;
+        },
+      },
+    );
+    try {
+      await vi.waitFor(() => {
+        expect(ups).toBe(1);
+      });
+      frozen = true;
+      await vi.waitFor(
+        () => {
+          expect(downs).toBeGreaterThanOrEqual(1);
+          expect(listener.listening()).toBe(false);
+        },
+        { timeout: 5_000 },
+      );
+      for (const [c, srv] of pairs) {
+        c?.destroy();
+        srv?.destroy();
+      }
+      frozen = false;
+      await vi.waitFor(
+        () => {
+          expect(ups).toBe(2);
+          expect(listener.listening()).toBe(true);
+        },
+        { timeout: 5_000 },
+      );
+    } finally {
+      await listener.stop();
+      for (const [c, srv] of pairs) {
+        c?.destroy();
+        srv?.destroy();
+      }
+      await new Promise<void>((r) =>
+        relay.close(() => {
+          r();
+        }),
+      );
+    }
   });
 });
 

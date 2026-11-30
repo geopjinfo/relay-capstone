@@ -224,6 +224,7 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
           settings.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS,
         );
         logger.error({ err, backoff_ms: backoff }, 'claim failed');
+        woken = false;
         await idle(backoff);
         continue;
       }
@@ -242,6 +243,8 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
   return {
     active: () => held.size,
     wake: () => {
+      // A failing claim keeps its backoff: new jobs don't make the database answer sooner.
+      if (claimErrors > 0) return;
       woken = true;
       wake.abort();
     },

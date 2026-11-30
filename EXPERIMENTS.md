@@ -130,7 +130,7 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 ## E-012 Schedule-to-start with and without NOTIFY wake-up
 - **Question:** how much does `RELAY_NOTIFY_WAKE` cut the wait between a job becoming claimable and a worker claiming it, before it is turned on by default (REQ-236, D-338)?
 - **Setup:** branch `feature/notify-wake` at `7888e83`, Postgres 16 in testcontainers (Docker 29.9.3), one worker, `WORKER_CONCURRENCY=1`, a 4-core cloud VM with 15 GB RAM. Each mode writes 60 queued runs one at a time, 237 ms apart (not a multiple of the poll), and records the wait the claim measures on the database clock (`now() - run_at`, the value behind `relay_step_schedule_to_start_seconds`). The run handler only finishes the job.
-- **Command:** the `measure()` helper in `apps/worker/test/integration/notify-wake.int.test.ts`, called with `n: 60, gapMs: 237` for each mode below.
+- **Command:** `RELAY_E012=1 pnpm vitest run apps/worker/test/integration/notify-wake.int.test.ts`, which prints the table below (the `E-012 measurement` block; skipped without the variable).
 - **Result:**
 
   | Mode | p50 ms | p95 ms | max ms | mean ms |

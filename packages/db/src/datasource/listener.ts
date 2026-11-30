@@ -51,9 +51,13 @@ export function startListener(
 ): Listener {
   const o = { ...DEFAULTS, ...config };
   let stopped = false;
+  // Read through a call: stop() can flip it while connect() awaits.
+  const isStopped = (): boolean => stopped;
   let attempt = 0;
   let retryTimer: NodeJS.Timeout | undefined;
   let current: { client: pg.Client; fail: (err: unknown) => void } | null = null;
+  // The attempt in flight, so stop() can end its client and wait for it.
+  let pending: { client: pg.Client | null; done: Promise<void> } | null = null;
 
   function retry(err: unknown): void {
     const ceiling = Math.min(o.maxBackoffMs, o.minBackoffMs * 2 ** attempt);
@@ -63,23 +67,41 @@ export function startListener(
     hooks.onDown(err, delay);
     retryTimer = setTimeout(() => {
       retryTimer = undefined;
-      void connect();
+      begin();
     }, delay);
   }
 
-  async function connect(): Promise<void> {
-    if (stopped) return;
-    const client = new pg.Client({
-      connectionString: o.connectionString,
-      application_name: o.applicationName,
-      connectionTimeoutMillis: o.connectionTimeoutMs,
-      keepAlive: true,
-      query_timeout: o.connectionTimeoutMs,
+  function begin(): void {
+    const attemptOf: { client: pg.Client | null; done: Promise<void> } = {
+      client: null,
+      done: Promise.resolve(),
+    };
+    attemptOf.done = connect(attemptOf).finally(() => {
+      if (pending === attemptOf) pending = null;
     });
+    pending = attemptOf;
+  }
+
+  async function connect(attemptOf: { client: pg.Client | null }): Promise<void> {
+    if (stopped) return;
+    let client: pg.Client;
+    try {
+      // The constructor can throw too: it reads sslrootcert and friends from disk.
+      client = new pg.Client({
+        connectionString: o.connectionString,
+        application_name: o.applicationName,
+        connectionTimeoutMillis: o.connectionTimeoutMs,
+        keepAlive: true,
+        query_timeout: o.connectionTimeoutMs,
+      });
+    } catch (err) {
+      if (!isStopped()) retry(err);
+      return;
+    }
+    attemptOf.client = client;
     let failed = false;
     // Read through calls: both change while connect() awaits.
     const isFailed = (): boolean => failed;
-    const isStopped = (): boolean => stopped;
     const fail = (err: unknown): void => {
       if (failed) return;
       failed = true;
@@ -122,7 +144,7 @@ export function startListener(
     });
   }, o.checkMs);
   check.unref();
-  void connect();
+  begin();
 
   return {
     listening: () => current !== null,
@@ -133,6 +155,13 @@ export function startListener(
       const c = current;
       current = null;
       if (c !== null) await c.client.end().catch(() => undefined);
+      // An attempt still connecting: ask its client to end, and wait until the attempt has
+      // given up, which the connection timeout bounds even when the server never answers.
+      const p = pending;
+      if (p !== null) {
+        p.client?.end().catch(() => undefined);
+        await p.done;
+      }
     },
   };
 }
