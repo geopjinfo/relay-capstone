@@ -2,6 +2,7 @@ import type { Kysely } from 'kysely';
 import {
   createAccessRepository,
   createApiKeyRepository,
+  createAuditReadRepository,
   createAuditRepository,
   createSecretRepository,
   createRepositories,
@@ -10,6 +11,7 @@ import {
   isDatabaseFailure,
   pingDatabase,
   toApprovalPageKey,
+  toAuditPageKey,
   toRunPageKey,
   toWorkflowPageKey,
   type Database,
@@ -20,6 +22,8 @@ import {
   type LoginThrottlePolicy,
 } from '@relay/db';
 import {
+  AUDIT_EXPORT_MAX,
+  AUDIT_VERIFY_MAX,
   flagOn,
   resolveProfile,
   STATS_MAX_WINDOW_DAYS,
@@ -86,6 +90,9 @@ import { createTriggerService } from './services/trigger-service.js';
 import { createWorkflowService } from './services/workflow-service.js';
 import { createVersionController } from './controllers/version-controller.js';
 import { versionRoutes } from './routes/version-routes.js';
+import { auditRoutes } from './routes/audit-routes.js';
+import { createAuditController } from './controllers/audit-controller.js';
+import { createAuditReadService } from './services/audit-read-service.js';
 
 // exactOptionalPropertyTypes: pass the key only when there's a value.
 function metricsDep(metrics: Pick<ApiMetrics, 'runCancelled'> | undefined): {
@@ -359,6 +366,24 @@ export function wireApi(w: Wiring): ApiDeps {
           workflowValidateRoutes(workflowController),
           catalogRoutes(createCatalogController(w.catalogFiles)),
           versionRoutes(createVersionController(workflows)),
+          auditRoutes(
+            createAuditController(
+              createAuditReadService({
+                uow: createUnitOfWork(
+                  w.db,
+                  (ex) => ({
+                    auditRead: createAuditReadRepository(ex, DEFAULT_SCOPE),
+                    audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                  }),
+                  hooks,
+                ),
+                workspaceId: DEFAULT_SCOPE.workspaceId,
+                pageKey: toAuditPageKey,
+                exportMax: AUDIT_EXPORT_MAX,
+                verifyMax: AUDIT_VERIFY_MAX,
+              }),
+            ),
+          ),
         ]
       : [];
   return {
