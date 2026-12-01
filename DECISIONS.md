@@ -1713,6 +1713,18 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Snapshot:** the trigger leaves `usage` out of the run's definition snapshot. The worker never reads it, and a worker built before this change parses snapshots strictly, so a run carrying it would fail on that worker during a rolling deploy.
 - **Trade-off:** the graded `openapi.json` gains the optional `usage` property on the definition body and two error codes, additively, as REQ-224's trigger fields did; graded publish refuses the block, so behaviour doesn't change. Each `/workflows/validate` call may compile one more schema, bounded by the 1 MiB body. The block isn't localised, and `when_to_use` is free text, so a caller (a person or an agent) still has to read it.
 
+## D-571 Brand C ramps live in the token test, not in the stylesheet
+- **Date:** 2026-12-01
+- **Decision:** REQ-301. The brand's eleven-step ramps are a fixture in `styles.test.ts`, which checks that every role and chip token sits on its ramp; `tokens.css` keeps role tokens only. The status chip, dot and chart tokens get Tailwind colour utilities, and a test keeps the utility list and the token list identical.
+- **Why:** ADR-0002 says screens use role tokens, never raw ramp steps, so shipping about 130 unused ramp variables would only invite raw use. The ramp check still stops a token drifting to an off-brand colour. Utilities for the status tokens mean the builder and run screens draw chips and dots without adding CSS to `global.css`.
+- **Trade-off:** a later need for a raw ramp step (for example REQ-510's step-category hues) adds a named role token and a contrast row, not a ramp variable.
+
+## D-572 Fonts: preload only Latin Plex Sans; one label utility that follows the view
+- **Date:** 2026-12-01
+- **Decision:** REQ-302. A small Vite plugin (`preloadSansFont` in `vite.config.ts`) adds one `<link rel="preload" as="font" crossorigin>` for the hashed Latin Plex Sans woff2 at build time. Labels use a Tailwind `@utility label-caps`, which is UPPERCASE 11/16 mono in the Developer view and switches to sentence-case sans under `:root[data-view='simple']`, the attribute REQ-359 will set. Tables get `font-variant-numeric: tabular-nums` in the base layer.
+- **Why:** every page renders Sans text first, so preloading it removes a late swap; Mono shows up mostly in tables and details, and preloading it too would compete with the script for the first round trip. The plugin runs after Vite hashes the file, so the href can't go stale. One utility keyed off `data-view` lets the Simple view drop mono labels without touching each screen, and a test stops new screens hand-rolling the class list.
+- **Trade-off:** the Simple view isn't built yet, so until REQ-359 sets the attribute every label renders the Developer way, which is the brand default.
+
 ## D-610 TrustDesk and Prism upstream packs: not vendored, own datasets in the same shape
 - **Date:** 2026-12-01
 - **Decision:** D-AO1's licence check. `airtribe-projects/trustdesk-capstone` (commit `01adf207`) and `airtribe-projects/prism-capstone` (commit `0b02e044`) have no LICENSE file and no licence text in any file, so nothing grants a right to redistribute them, under Apache-2.0 or anything else. Per D-AO1's fallback, neither is vendored. TrustDesk ships its own dataset in `apps/trustdesk/data` with the brief's layout, field names, id scheme and tool names (REQ-540); the Prism showcase writes compatible data files the same way (REQ-521). Reports say which dataset they ran. `TRUSTDESK_DATA_DIR` lets a person who has the brief's pack run the service and evals against it locally, without the repo shipping it.
