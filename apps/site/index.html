@@ -172,6 +172,47 @@
         </ol>
       </section>
 
+      <section class="audiences" aria-labelledby="audiences-title">
+        <h2 id="audiences-title">
+          Made for the people who run the work and the people who build it
+        </h2>
+        <div class="audience-grid">
+          <div class="audience" id="for-ops">
+            <h3>For ops teams</h3>
+            <ul>
+              <li>
+                The Simple view shows plain words, like "Waiting for approval" and "Retrying in 30
+                s", with ids and JSON tucked under Technical details.
+              </li>
+              <li>
+                Approve or reject from one inbox, and every decision is recorded with who made it.
+              </li>
+              <li>
+                When a run fails, the page says what happened, what is safe and what to do next.
+              </li>
+            </ul>
+          </div>
+          <div class="audience" id="for-developers">
+            <h3>For developers</h3>
+            <ul>
+              <li>
+                A REST API with an OpenAPI document, and a typed TypeScript client for the
+                production profile.
+              </li>
+              <li>A CLI to validate, publish and trigger workflows and tail their runs.</li>
+              <li>
+                Webhook triggers with a shared secret, or, under the production profile, signed with
+                HMAC-SHA256 to the Standard Webhooks format.
+              </li>
+              <li>OpenTelemetry traces and Prometheus metrics for every run and step.</li>
+              <li>
+                Postgres is the only thing it needs: the queue, the locks and every run live there.
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
       <section class="trust" aria-labelledby="trust-title">
         <h2 id="trust-title">Trust and security</h2>
         <ul class="trust-list">

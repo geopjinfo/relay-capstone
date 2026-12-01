@@ -1880,3 +1880,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-397. The landing page's six trust lines each end in one link to the repository doc that describes the mechanism: SAD section 11 for the audit log, roles, secrets and SSRF guard, the README's Setup and Architecture sections for self-hosting and Postgres. A closing note says sign-in, roles, audit, secrets and the guard are production-profile features and links the threat model. `trust.test.ts` resolves each link to a file in the repo and checks the heading anchor exists, using GitHub's slug rule.
 - **Why:** a security claim on a landing page is only worth the evidence behind it, and a renamed heading would otherwise break the proof silently. Saying which features need the production profile keeps the page true for someone who runs the graded stack.
 - **Trade-off:** four lines share the SAD's section 11 anchor, since its paragraphs have no anchors of their own.
+
+## D-588 The ops column carries no developer terms, and a test keeps it that way
+- **Date:** 2026-12-01
+- **Decision:** REQ-396. The landing page's "For ops teams" and "For developers" columns are plain lists side by side from 48 rem. A test fails if the ops column mentions the API, CLI, HMAC, OpenTelemetry or idempotency, and requires the developer column to name each of its five facts.
+- **Why:** ADR-0003's Simple-view rule (developer terms only in the developer layer) applies to the page that introduces the product too. Pinning the vocabulary per column stops the two from blurring as copy is edited.
+- **Trade-off:** the ops column can't borrow a developer term even where it would be clearer; it links to nothing technical.
