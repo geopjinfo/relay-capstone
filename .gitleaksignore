@@ -4,5 +4,6 @@ e8d50bd1bfd7da7967072cd6570cf236b828095b:pack/data/seed_workflows.json:generic-a
 f5ba9c0e6c4cfebcffa264b764f4a665bd127f96:apps/console/test/component/workflows.test.tsx:generic-api-key:128
 66c95c505c2b49e55346b292b8799436a6a712a8:apps/api/test/integration/routes/trigger-routes.int.test.ts:generic-api-key:111
 d0c1d93f06933bceeadc6c5e593adf882d7471bf:packages/engine/test/unit/executors/ai-prompt-secrets.test.ts:generic-api-key:38
+255364c9b338e4f8958cf3acc8ceea0c8c2d5266:apps/api/test/integration/routes/auth-routes.int.test.ts:generic-api-key:337
 # A Prism-lite test key, written out in a test before the test built it instead (REQ-280).
 4ac7a850e2b1aea36e35d381f04079ce8707c55e:apps/prism-lite/test/unit/gateway-service.test.ts:generic-api-key:375

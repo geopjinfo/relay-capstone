@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { createLocalSecretCipher } from '@relay/clients';
+import { createLocalKekSealer, createLocalSecretCipher } from '@relay/clients';
 import type { Kysely } from 'kysely';
 import { pino } from 'pino';
 import {
@@ -134,6 +134,7 @@ export async function startApi(
       ? {}
       : {
           secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+          totpSealer: createLocalKekSealer(config.secrets.current, config.secrets.previous),
         }),
   });
   const app = buildApi(config, {
