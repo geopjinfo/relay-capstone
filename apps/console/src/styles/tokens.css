@@ -63,6 +63,22 @@
   --elevation-popover: 0 0 0 1px var(--border), 0 8px 24px rgb(10 11 14 / 0.12);
   --scrim: rgb(10 11 14 / 0.4);
 
+  /*
+   * Motion (REQ-347, ADR-0005): mechanical and exact. 80 ms press, 120 ms hover and tooltip,
+   * 160 ms popover and dialog, 240 ms only for state the user watches. Exits run at 0.75 of
+   * their entrance. One easing, no overshoot; progress moves in steps like a plotter pen.
+   * Theme-free, so only here. src/motion/tokens.ts mirrors these for scripts.
+   */
+  --dur-instant: 80ms;
+  --dur-fast: 120ms;
+  --dur-base: 160ms;
+  --dur-watch: 240ms;
+  --dur-exit-factor: 0.75;
+  --ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-progress: steps(8, end);
+  --loop-max-count: 3;
+  --loop-max-time: 5s;
+
   color-scheme: light;
 }
 

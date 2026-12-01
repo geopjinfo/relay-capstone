@@ -271,6 +271,19 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 | REQ-304 | Icon system | v2 Must | Console | v2 G7a, D-574, ADR-0003 | SAD 5.6 Design tokens | apps/console components/icons.ts, components/node-type-icon.tsx, components/status-chip.tsx, components/run-waterfall.tsx | component | apps/console/test/component/icons.test.tsx | none | done |
 | REQ-307 | Voice and copy system | v2 Must | Console | v2 G7a, D-575, ADR-0003 | SAD 5.6 Design tokens | apps/console copy/copy.ts, components/status-chip.tsx, components/error-banner.tsx | unit | apps/console/test/unit/copy.test.ts | none | done |
 | REQ-308 | Error catalogue | v2 Must | Console | v2 G7a, D-576, ADR-0003 | SAD 5.6 Design tokens | apps/console copy/errors.ts, components/run-callouts.tsx | unit, component | apps/console/test/unit/errors.test.ts, apps/console/test/component/run-error.test.tsx | none | done |
+| REQ-347 | Motion tokens and rules | v2 Must | Console | v2 G7e, D-577, ADR-0005 | SAD 5.6 Design tokens | apps/console styles/tokens.css, styles/global.css, motion/tokens.ts, components/button.tsx | unit | apps/console/test/unit/motion-tokens.test.ts | none | done |
+| REQ-350 | Motion primitives on `motion` | v2 Must | Console | v2 G7e, D-578, ADR-0005 | SAD 5.6 Design tokens | apps/console motion/animate.ts, motion/use-motion.ts, motion/reduced.ts, motion/tokens.ts | unit, component | apps/console/test/unit/motion/animate.test.ts, apps/console/test/component/use-motion.test.tsx | none | done |
+| REQ-349 | Motion CSP and import guard | v2 Must | Console | v2 G7e, D-579, ADR-0005 | SAD 5.6 Design tokens | eslint.config.js, apps/console test/fixtures/motion-smoke | lint, browser | test/unit/tooling/lint-motion.test.ts, test/browser/motion-csp.browser.test.ts | none | done |
+| REQ-390 | Site app and hosting | v2 Must | Site | v2 G7h, D-580 | SAD 5.6 Design tokens | apps/site, compose.yaml (profile site) | unit | apps/site/test/unit/site.test.ts | none | done |
+| REQ-391 | Landing hero | v2 Must | Site | v2 G7h, D-585, ADR-0005 | SAD 5.6 Design tokens | apps/site/index.html, apps/site/src/site.css | unit, browser | apps/site/test/unit/hero.test.ts, test/browser/site-hero.browser.test.ts | none | done |
+| REQ-393 | Proof points | v2 Must | Site | v2 G7h, D-581, ADR-0003 | SAD 5.6 Design tokens | apps/site/index.html, apps/site/src/site.css | unit | apps/site/test/unit/proof.test.ts | none | done |
+| REQ-396 | Landing two audiences | v2 Should | Site | v2 G7h, D-588 | SAD 5.6 Design tokens | apps/site/index.html, apps/site/src/site.css | unit | apps/site/test/unit/audiences.test.ts | none | done |
+| REQ-397 | Landing trust and security | v2 Should | Site | v2 G7h, D-587 | SAD 11 Security | apps/site/index.html | unit | apps/site/test/unit/trust.test.ts | none | done |
+| REQ-399 | Landing motion | v2 Must | Site | v2 G7h, D-586, ADR-0005 | SAD 5.6 Design tokens | apps/site/src/site.css | browser | test/browser/site-motion.browser.test.ts | none | done |
+| REQ-400 | Performance and SEO | v2 Must | Site | v2 G7h, D-583 | SAD 5.6 Design tokens | apps/site/plugins/seo.ts, apps/site/plugins/png.ts, apps/site/Dockerfile | unit, browser | apps/site/test/unit/seo.test.ts, test/browser/site-perf.browser.test.ts | none | done |
+| REQ-401 | Landing page accessibility | v2 Must | Site | v2 G7h, D-584 | SAD 5.6 Design tokens | apps/site/index.html, apps/site/src/site.css | browser | test/browser/site-a11y.browser.test.ts | none | done |
+| REQ-402 | FAQ and footer | v2 Should | Site | v2 G7h, D-582 | SAD 5.6 Design tokens | apps/site/index.html | unit | apps/site/test/unit/faq.test.ts | none | done |
+| REQ-310 | Builder ADR | v2 Must | Builder | v2 G7b, D-530, ADR-0004 | CODING_STANDARDS 12 | docs/adr/0004-no-code-builder.md | review | none | ADR-0004 (each later builder REQ cites it) | manual |
 
 ## 4. Reverse map: what gets graded or checked, and which REQs it proves
 

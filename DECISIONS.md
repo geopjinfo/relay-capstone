@@ -1836,3 +1836,87 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-308. `copy/errors.ts` maps the engine's `StepErrorCode` union plus `approval_rejected` and `cancelled` to an entry with title, safe, next and one action (`step`, `workflow` or `none`). The v2 run page's error callout renders it as the lead and moves `code: message` into a `<details>` "Technical details". The v1 run page keeps its graded `code: message` line.
 - **Why:** these codes are what a person meets when a run ends badly, and each needs a different "what is safe" (a timeout may have reached the service; a blocked destination never did). The test reads the engine's union from source, so the catalogue can't fall behind a new code. Api errors (`ApiErrorCode`) already arrive with a contract message written for the caller, and `ErrorBanner` shows it with the request id; giving them catalogue entries too would duplicate the api's own text.
 - **Trade-off:** "safe" lines that rely on the step key are worded for services that honour it, which a reader may not know for their target; the per-target badge (REQ-480) will make that visible.
+
+## D-577 Motion: brand C's four durations as tokens, one ADR for tokens, rules and library
+- **Date:** 2026-12-01
+- **Decision:** REQ-347, [ADR-0005](docs/adr/0005-motion-system.md). Motion tokens sit in the light `:root` block only (theme-free) with a TS mirror in `src/motion/tokens.ts`; `--ease-instrument` now reads `--ease`, and the button's `duration-[80ms]` became `duration-(--dur-instant)`. ADR-0005 also records the library tiers (REQ-350) and guards (REQ-349), so the three REQs share one record.
+- **Why:** the plan's brand C values (80/120/160/240 ms, no overshoot, steps) replace the motion study's Carbon ladder, which predates the brand. One token source means a duration change is one edit, and the test keeps script and CSS from drifting.
+- **Trade-off:** the running chip's 1.6 s stepped spin stays the one indefinite loop; it is progress, not decoration, and it already stops under reduced motion.
+
+## D-578 Motion primitives: `motion` 14.14.0, tiers 1 and 2 behind two small wrappers
+- **Date:** 2026-12-01
+- **Decision:** REQ-350, [ADR-0005](docs/adr/0005-motion-system.md). `motion` 14.14.0 (MIT, approved by George on 2026-11-28 as D-M) is pinned exactly in `apps/console`. `src/motion/animate.ts` (tier 1, `motion/mini`) and `src/motion/use-motion.ts` (tier 2, `motion/react-mini`) take `{ speed, exit?, repeat? }` and a `Frames` type limited to opacity, transform, stroke-dashoffset and background-color; repeats are capped at 2 (3 cycles in all). `prefersReducedMotion()` reads `data-motion` ("reduced" or "full") before the system query.
+- **Why:** the wrappers are where the brand timing and the reduced-motion rule live, so a screen can't pass 300 ms or animate `height`. Returning an already finished handle under reduced motion lets callers await `finished` the same way either way.
+- **Trade-off:** nothing on the first load imports the wrappers yet, so their 7 KB budget is checked when the first screen adopts them (toasts, REQ-353).
+
+## D-579 Motion guard: lint for the tiers, and a CSP smoke page built from a fixture
+- **Date:** 2026-12-01
+- **Decision:** REQ-349. `eslint.config.js` adds three bans to the console row (`ANIMATION_LIBS`, `MOTION_HYBRID` as an exact-match regex, `MOTION_REACT`) and lifts `MOTION_REACT` for `src/{builder,graph}/**`; `POP_LAYOUT` joins the console's restricted syntax. `test/browser/motion-csp.browser.test.ts` builds `apps/console/test/fixtures/motion-smoke` with Vite, serves it with `CONSOLE_CSP` from a bare Node server, and runs it in Chromium.
+- **Why:** the fixture exercises every tier now, before any screen uses them, so a `motion` upgrade that starts injecting styles fails here first; a bare server keeps the test free of the database and the api. The regex is needed because a gitignore-style `motion` pattern also matches `motion/mini`. Checked by switching the fixture to `popLayout`: the test fails with `style-src-elem inline`.
+- **Trade-off:** the smoke runs in `pnpm test:browser` (inside `ci:local`), not in `ci.yml`, like the console CSP test (D-281).
+
+## D-580 Landing page: plain CSS on the console's tokens, served by a pinned Caddy
+- **Date:** 2026-12-01
+- **Decision:** REQ-390. `apps/site` is a Vite app with one `index.html` and one stylesheet that `@import`s the console's `tokens.css` and `fonts.css`; no Tailwind, no React, no script yet. `apps/site/Dockerfile` builds it on the pinned Node image and serves `dist/` from `caddy:2.11.9-alpine`, pinned by digest, as `nobody`, with Caddy's state in `/tmp` so the root filesystem stays read-only. Compose adds a `site` service under `--profile site` on `127.0.0.1:8085`. The image copies `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md` into `/relay/`, as the other images do (REQ-485).
+- **Why:** a static page needs no runtime, and importing the console's token files keeps one source for the brand instead of a copy that drifts. Caddy serves files and headers from a ten-line config, with no admin API (`admin off`) and no automatic TLS, since TLS ends at the proxy in front as it does for the api. The site uses the strict CSP (`object-src 'none'` added) because it faces the public. 8085, not 8090, because Prism-lite already publishes 8090.
+- **Trade-off:** one more base image to keep pinned. The page sends no script, so the demo (REQ-392) adds the first one later, inside the 30 KB cap. Wiring the site into the deploy target belongs to the deploy work; this REQ covers the image and the compose profile.
+
+- **Trade-off:** one more base image to keep pinned. The page sends no script, so the demo (REQ-391) adds the first one later, inside the 30 KB cap. Wiring the site into the deploy target belongs to the deploy work; this REQ covers the image and the compose profile.
+
+## D-581 Proof points use drawn stand-ins until the screenshots exist
+- **Date:** 2026-12-01
+- **Decision:** REQ-393. Each of the five promise parts on the landing page shows its console screen as a small HTML and CSS drawing (`.specimen`, `role="img"` with a text description), after the screens ADR-0003 names, and the section says they are drawings. Some lines on them ("Resumed after restart at step 3", "Chose `escalate` from 3 allowed options") are the brand's target wording, not strings the console shows yet. The site's tests run the console's `claimProblems` over every sentence and label on the page.
+- **Why:** REQ-398 captures real screenshots from the seeded console, but it depends on screens other lanes are still building. Stand-ins keep the page whole and honest now, cost no image bytes, and the claims check keeps the landing copy inside what the engine does.
+- **Trade-off:** the drawings can drift from the console until REQ-398 swaps them for captures; the tests keep them from showing a feature the product lacks, such as a trace download.
+
+- **Trade-off:** the stand-ins are drawn, so they can drift from the console until REQ-398 swaps them for captures; the tests pin the strings they share.
+
+## D-582 FAQ answers are tested against the engine's claims, and security links to the repo's security page
+- **Date:** 2026-12-01
+- **Decision:** REQ-402. The four FAQ answers are static HTML, each opening with the plain answer; tests pin those openings and the phrases that carry a claim ("at most once", "one more try", "your own Postgres"). Questions are asked as "you", so the REQ-307 rule against the product saying "I" holds for the whole page. The footer's security link goes to the repository's Security page.
+- **Why:** an FAQ is where landing copy most often overclaims, so the wording that makes a promise is pinned to the same terms as the error catalogue (D-576). The Security page always exists; a direct link to a private advisory form 404s while private vulnerability reporting is off.
+- **Trade-off:** reporters land on the Security page, not straight on a form, until private reporting is turned on for the repository.
+
+## D-583 Landing SEO assets are generated by a Vite plugin, and the Open Graph card is drawn in Node
+- **Date:** 2026-12-01
+- **Decision:** REQ-400. `apps/site/plugins/seo.ts` is a build-only Vite plugin that adds the canonical link, Open Graph and Twitter tags and the hero font preload, and emits `robots.txt`, `sitemap.xml` and `og.png`. The card is drawn on an RGB buffer (ink ground, dotted grid, the stepped Trace line, a block-letter wordmark) and encoded by `plugins/png.ts` with `node:zlib`. Absolute URLs come from `RELAY_SITE_URL`, a Docker build argument that defaults to the compose address.
+- **Why:** a rasteriser (sharp, resvg, a headless browser at build) would be a new dependency or a browser inside the image build, for one 5 KB picture. Drawing it in about 60 lines keeps the build to Node alone and gives the same bytes every time, which the test checks. Measured on 2026-12-01 in headless Chromium on the throttled mobile profile: LCP 564 ms, CLS 0, against the 1.5 s and 0 targets.
+- **Trade-off:** the card's wordmark is a block-letter drawing, not Plex Mono. If the card needs set type later, render it once with Playwright and commit the PNG with a test that it matches the source.
+
+## D-584 Landing page accessibility runs axe in Chromium, in both themes, from the console's pin
+- **Date:** 2026-12-01
+- **Decision:** REQ-401. `test/browser/site-a11y.browser.test.ts` serves the built page with its CSP (`test/browser/support/site-server.ts`, shared with the performance test), loads `axe-core` from the console package's pinned copy through `createRequire`, and runs it through Playwright's evaluation in light and dark at 1280 px and 375 px, with reduced motion so scroll reveals leave nothing faded. Keyboard checks cover the skip link and the focus ring on every link.
+- **Why:** contrast is the rule a static page most often breaks, and jsdom can't measure it; a real browser can. Reusing the console's pin adds no dependency. Playwright's evaluation isn't subject to the page's CSP, so the test runs axe without loosening the policy it serves.
+- **Trade-off:** axe catches about half of WCAG issues; the keyboard pass on the demo (REQ-392) is still done by hand before recording.
+
+- **Trade-off:** axe catches about half of WCAG issues; the keyboard pass on the demo (REQ-391) is still done by hand before recording.
+
+## D-585 The hero's Trace mark animates in CSS, once, and See it run points at the proof points for now
+- **Date:** 2026-12-01
+- **Decision:** REQ-391. The mark is an inline SVG path with `pathLength="1"`, plotted by a CSS `stroke-dashoffset` animation on `--ease-progress` over four `--dur-watch` (960 ms), run once with `both` fill, then the end node fades in over `--dur-fast`. `prefers-reduced-motion: reduce` turns both off. "See it run" links to the proof points heading until the demo (REQ-392) exists.
+- **Why:** a one-shot plot is the brand's motion in its plainest form, and CSS keeps the page at zero script (REQ-400); ADR-0005 keeps `motion/mini` for the demo. Linking See it run to the proof points keeps the button honest today: it shows the run timeline and the rest of the proof.
+- **Trade-off:** the mark is the stepped line from the Open Graph card, not the final logo; REQ-305 replaces the path when the logo is drawn.
+
+## D-586 Landing reveals are scroll-driven CSS behind @supports and reduced motion
+- **Date:** 2026-12-01
+- **Decision:** REQ-399. `.proof-item` and `.faq-item` run a `settle` keyframe (opacity 0 to 1, `translateY(8px)` to none) on `animation-timeline: view()` over `entry 0%` to `entry 60%`, inside `@supports (animation-timeline: view())` and `@media (prefers-reduced-motion: no-preference)`. A browser test checks the scroll link, the reduced-motion page, single iterations and zero scripts.
+- **Why:** a scroll timeline ties the motion to the reader's own scrolling, so it never runs unasked and never loops (ADR-0005 rules 1 and 7), and it needs no script or observer. Wrapping it in `@supports` and the motion query means the fallback is the page as written, not hidden content waiting for an animation.
+- **Trade-off:** Firefox and older Safari show the static page until they ship scroll timelines.
+
+## D-587 Trust lines link to the SAD and README, and a test checks every anchor
+- **Date:** 2026-12-01
+- **Decision:** REQ-397. The landing page's six trust lines each end in one link to the repository doc that describes the mechanism: SAD section 11 for the audit log, roles, secrets and SSRF guard, the README's Setup and Architecture sections for self-hosting and Postgres. A closing note says sign-in, roles, audit, secrets and the guard are production-profile features and links the threat model. `trust.test.ts` resolves each link to a file in the repo and checks the heading anchor exists, using GitHub's slug rule.
+- **Why:** a security claim on a landing page is only worth the evidence behind it, and a renamed heading would otherwise break the proof silently. Saying which features need the production profile keeps the page true for someone who runs the graded stack.
+- **Trade-off:** four lines share the SAD's section 11 anchor, since its paragraphs have no anchors of their own.
+
+## D-588 The ops column carries no developer terms, and a test keeps it that way
+- **Date:** 2026-12-01
+- **Decision:** REQ-396. The landing page's "For ops teams" and "For developers" columns are plain lists side by side from 48 rem. A test fails if the ops column mentions the API, CLI, HMAC, OpenTelemetry or idempotency, and requires the developer column to name each of its five facts.
+- **Why:** ADR-0003's Simple-view rule (developer terms only in the developer layer) applies to the page that introduces the product too. Pinning the vocabulary per column stops the two from blurring as copy is edited.
+- **Trade-off:** the ops column can't borrow a developer term even where it would be clearer; it links to nothing technical.
+
+## D-530 No-code builder architecture
+- **Date:** 2026-12-01
+- **Decision:** REQ-310, [ADR-0004](docs/adr/0004-no-code-builder.md). Visual, form-first authoring over the unchanged pack definition; builder metadata in `workflow_ui`, `workflow_builder_drafts` and `workflow_samples`, keyed by node id and never in a snapshot; the server is the only validator; testing through an in-process simulator with fake ports; builder routes production only, the simulator in every profile (D-S); CSSOM geometry writes allowed only under `apps/console/src/builder/`, style markup banned everywhere.
+- **Why:** the strict definition schema and graded behaviour rule out storing editor state in the definition, Ajv can't run under the console's CSP, and a simulator reuses the engine without writing run rows or making calls.
+- **Trade-off:** editor state sits in two tables beside the definition, so renames and commits must be single transactions; validation needs the api; the graded `openapi.json` gains the simulator route when REQ-333 lands.
