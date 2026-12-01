@@ -93,6 +93,7 @@ describe('ops routes', () => {
       'RELAY_NO_SELF_APPROVAL',
       'RELAY_SECURITY_HEADERS',
       'RELAY_DOCS_AUTH',
+      'RELAY_WORKFLOW_USAGE',
       'RELAY_RATE_LIMITS',
       'RELAY_ENFORCE_LIMITS',
       'RELAY_EVENT_STREAM',
