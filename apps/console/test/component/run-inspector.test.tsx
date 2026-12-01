@@ -382,6 +382,30 @@ describe('run detail v2', () => {
     expect(note).toHaveTextContent('failed attempt 2 and retries');
   });
 
+  it('REQ-307: the v2 timeline names step states in plain words', async () => {
+    renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: {
+        'GET /runs/run_1': () =>
+          json(200, {
+            ...failed,
+            status: 'running',
+            error: null,
+            finished_at: null,
+            duration_ms: null,
+            steps: [
+              stepOf({ step_seq: 1, node_id: 'lookup', status: 'dispatching', finished_at: null }),
+              stepOf({ step_seq: 2, node_id: 'fulfil', status: 'retry_wait', finished_at: null }),
+            ],
+          }),
+      },
+    });
+    const rows = within(await screen.findByRole('table')).getAllByRole('row');
+    expect(rows[1]).toHaveTextContent('Sending');
+    expect(rows[2]).toHaveTextContent('Retrying');
+    expect(rows[1]).not.toHaveTextContent('dispatching');
+  });
+
   it('REQ-245: two attempts of a step compare as a JSON diff', async () => {
     const user = userEvent.setup();
     renderSignedIn({
