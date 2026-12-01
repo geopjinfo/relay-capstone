@@ -5,6 +5,8 @@ const PRODUCT = 'Relay';
 /** The browser tab title for a route (REQ-241, WCAG 2.4.2): the page first, then the product. */
 export function titleFor(route: Route): string {
   switch (route.name) {
+    case 'overview':
+      return `Overview · ${PRODUCT}`;
     case 'sign_in':
     case 'workflows':
       return `Workflows · ${PRODUCT}`;
@@ -26,10 +28,12 @@ export function titleFor(route: Route): string {
 }
 
 /** Which main-nav section a route belongs to, so its link shows as current. */
-export type NavSection = 'workflows' | 'runs' | 'approvals' | 'audit';
+export type NavSection = 'overview' | 'workflows' | 'runs' | 'approvals' | 'audit';
 
 export function sectionOf(route: Route): NavSection | null {
   switch (route.name) {
+    case 'overview':
+      return 'overview';
     case 'sign_in':
     case 'workflows':
     case 'workflow':

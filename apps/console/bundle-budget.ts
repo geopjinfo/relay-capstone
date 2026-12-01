@@ -25,7 +25,8 @@ export interface LazyGroup {
 /**
  * Code that only some routes need, kept out of the first load. Builder: the canvas (React Flow
  * and dagre), the builder code and the read-only graph view built from it (REQ-249, REQ-315).
- * Charts: uPlot and the overview charts (REQ-248). motion's Tier 3 joins the builder group with
+ * Charts: the overview's runs chart (REQ-248), drawn in SVG without a library (D-412); uPlot's path
+ * stays listed in case a later chart brings it. motion's Tier 3 joins the builder group with
  * REQ-350, which brings the package.
  */
 export const LAZY_GROUPS: readonly LazyGroup[] = [
