@@ -1427,10 +1427,13 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `UPSTREAM_MAX_RESPONSE_BYTES` | int, positive | 1048576 | no | worker; api with the compiler | default |
 | `AI_PROVIDER` | enum `mock`, `direct`, `prism` | `mock` | no | worker; api with the compiler | `mock` |
 | `AI_BASE_URL` | url | `http://localhost:9001/v1` | no | worker; api with the compiler | `http://mock-llm:9001/v1`; `http://prism-lite:8090/v1` with `prism` |
-| `AI_MODEL` | string, min 1. With `direct`, must not end in `-latest` (REQ-079) | none | yes, where `AI_*` is read | worker; api with the compiler | `alpha-small` ([D-017](../../DECISIONS.md)) |
+| `AI_MODEL` | string, min 1. With `direct`, must not end in `-latest` (REQ-079), and must not be `openrouter/auto`, a `~` alias or a `:free`, `:nitro` or `:floor` variant (REQ-288) | none | yes, where `AI_*` is read | worker; api with the compiler | `alpha-small` ([D-017](../../DECISIONS.md)) |
 | `AI_API_KEY` | string, min 1. Secret, redacted as `aiApiKey` | none | yes, where `AI_*` is read | worker; api with the compiler | `mock-key` (D-017) |
 | `AI_TIMEOUT_MS` | int, positive | 15000 | no | worker; api with the compiler | default |
 | `AI_MAX_TOKENS` | int, positive | 1024 | no | worker; api with the compiler | default |
+| `AI_PROVIDER_ROUTING` | JSON object with only OpenRouter's `only`, `order`, `ignore`, `allow_fallbacks`, `require_parameters`, `data_collection` (`allow`, `deny`), `zdr`; only with `direct` and an `openrouter.ai` base URL; blank is unset (REQ-288) | unset | no | worker | unset |
+| `AI_REASONING_EFFORT` | enum `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; only with `direct`; blank is unset (REQ-288, D-590) | unset | no | worker | unset |
+| `AI_SEED` | int, 0 to 2147483647; only with `direct`; blank is unset (REQ-288) | unset | no | worker | unset |
 | `WORKER_ID` | string, min 1. Becomes `lease_owner` and `application_name` | `hostname:pid:random` (section 7) | no | worker | unset, so the default applies |
 | `WORKER_METRICS_PORT` | int, 0 to 65535 (0 picks a free port, for tests) | 9464 ([D-121](../../DECISIONS.md)) | no | worker | 9464, not published |
 | `WORKER_LEASE_MS` | int, positive | 20000 ([D-025](../../DECISIONS.md), section 10) | no | worker | default |

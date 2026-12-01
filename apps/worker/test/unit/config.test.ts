@@ -120,11 +120,39 @@ describe('worker config', () => {
     expect(errorFor({ ...direct, AI_REASONING_EFFORT: 'turbo' }).variables).toEqual([
       'AI_REASONING_EFFORT',
     ]);
-    // Prism-lite answers 400 to these fields and the mock ignores them.
+    // A misspelt key is named, never a value.
     expect(
-      errorFor({ ...BASE, AI_PROVIDER: 'prism', AI_REASONING_EFFORT: 'none', AI_SEED: '1' })
-        .variables,
-    ).toEqual(['AI_REASONING_EFFORT', 'AI_SEED']);
+      errorFor({ ...direct, AI_PROVIDER_ROUTING: '{"allow_fallback":false}' }).message,
+    ).toContain('unknown allow_fallback');
+    // Prism-lite answers 400 to these fields and the mock ignores them.
+    const routingJson = '{"only":["openai"]}';
+    for (const provider of ['prism', 'mock'])
+      expect(
+        errorFor({
+          ...BASE,
+          AI_PROVIDER: provider,
+          AI_PROVIDER_ROUTING: routingJson,
+          AI_REASONING_EFFORT: 'none',
+          AI_SEED: '1',
+        }).variables,
+        provider,
+      ).toEqual(['AI_PROVIDER_ROUTING', 'AI_REASONING_EFFORT', 'AI_SEED']);
+    // `provider` is OpenRouter's field: OpenAI itself would 400 every call.
+    expect(
+      errorFor({
+        ...direct,
+        AI_BASE_URL: 'https://api.openai.com/v1',
+        AI_PROVIDER_ROUTING: routingJson,
+      }).variables,
+    ).toEqual(['AI_PROVIDER_ROUTING']);
+    // A blank line in .env means unset, under any provider.
+    const blank = { AI_PROVIDER_ROUTING: ' ', AI_REASONING_EFFORT: '', AI_SEED: '' };
+    expect(loadWorkerConfig({ ...BASE, ...blank }).ai).toMatchObject({
+      routing: null,
+      reasoningEffort: null,
+      seed: null,
+    });
+    expect(loadWorkerConfig({ ...direct, ...blank }).ai.seed).toBeNull();
   });
 
   it('REQ-288: with AI_PROVIDER=direct, OpenRouter auto-routing and floating variants are refused', () => {

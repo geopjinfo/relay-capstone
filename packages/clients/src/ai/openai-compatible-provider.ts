@@ -153,6 +153,12 @@ function providerMessage(body: unknown): string {
   return parsed.success ? `: ${parsed.data.error.message.slice(0, 200)}` : '';
 }
 
+/** A plain decimal, never exponent notation (5e-7), so the cost ledger can parse it as one. */
+function decimal(n: number): string {
+  const fixed = n.toFixed(12);
+  return fixed.includes('.') ? fixed.replace(/0+$/, '').replace(/\.$/, '') : fixed;
+}
+
 function gatewayMeta(headers: Readonly<Record<string, string>>): Record<string, string> {
   return Object.fromEntries(Object.entries(headers).filter(([k]) => k.startsWith('x-prism-')));
 }
@@ -246,7 +252,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
         ? { upstream_provider: extras.data.provider }
         : {}),
       ...(extras.success && extras.data.usage?.cost !== undefined
-        ? { usage_cost_usd: String(extras.data.usage.cost) }
+        ? { usage_cost_usd: decimal(extras.data.usage.cost) }
         : {}),
     };
     return {

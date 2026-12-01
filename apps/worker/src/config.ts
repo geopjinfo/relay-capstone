@@ -29,7 +29,6 @@ function isHostPort(entry: string): boolean {
   return m !== null && port >= 1 && port <= 65_535 && URL.canParse(`http://${entry}`);
 }
 
-// The worker's rows of the SAD section 13 env schema. Nothing else reads process.env.
 // OpenRouter's provider routing fields Relay lets an operator set (REQ-288).
 const PROVIDER_ROUTING = z.strictObject({
   only: z.array(z.string().min(1)).min(1).optional(),
@@ -41,6 +40,23 @@ const PROVIDER_ROUTING = z.strictObject({
   zdr: z.boolean().optional(),
 });
 export type ProviderRouting = z.infer<typeof PROVIDER_ROUTING>;
+
+export const REASONING_EFFORTS = [
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+] as const;
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+
+// A blank optional variable means unset, as an uncommented `AI_SEED=` line in .env intends.
+const blankIsUnset = (v: unknown): unknown =>
+  typeof v === 'string' && v.trim() === '' ? undefined : v;
+
+// The worker's rows of the SAD section 13 env schema. Nothing else reads process.env.
 
 export const WORKER_ENV_SCHEMA = z
   .object({
@@ -99,19 +115,25 @@ export const WORKER_ENV_SCHEMA = z
         if (!parsed.success) {
           ctx.addIssue({
             code: 'custom',
+            // Key names aren't secret, so an unknown one is named; values never are.
             message: `must be OpenRouter's provider object (${parsed.error.issues
-              .map((i) => i.path.join('.') || i.code)
-              .join(', ')})`,
+              .map((i) =>
+                i.code === 'unrecognized_keys'
+                  ? `unknown ${i.keys.join(', ')}`
+                  : i.path.join('.') || i.code,
+              )
+              .join('; ')})`,
           });
           return z.NEVER;
         }
         return parsed.data;
       }),
     // REQ-288, D-590: `none` keeps a reasoning model a plain completion.
-    AI_REASONING_EFFORT: z
-      .enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
-      .optional(),
-    AI_SEED: z.coerce.number().int().min(0).max(2_147_483_647).optional(),
+    AI_REASONING_EFFORT: z.preprocess(blankIsUnset, z.enum(REASONING_EFFORTS).optional()),
+    AI_SEED: z.preprocess(
+      blankIsUnset,
+      z.coerce.number().int().min(0).max(2_147_483_647).optional(),
+    ),
     OTEL_ENABLED: bool.default(false),
     OTEL_EXPORTER_OTLP_ENDPOINT: url.default('http://localhost:4318'),
     // OTLP export: headers, timeout, sampler and resource attributes (REQ-274, D-330).
@@ -176,6 +198,12 @@ export const WORKER_ENV_SCHEMA = z
       ] as const) {
         if (set) issue(key, 'needs AI_PROVIDER=direct');
       }
+    } else if (
+      env.AI_PROVIDER_ROUTING !== null &&
+      new URL(env.AI_BASE_URL).hostname !== 'openrouter.ai'
+    ) {
+      // `provider` is OpenRouter's own field; OpenAI and others answer 400 to it on every call.
+      issue('AI_PROVIDER_ROUTING', 'needs an openrouter.ai AI_BASE_URL');
     }
   });
 
@@ -229,7 +257,7 @@ export interface WorkerConfig {
     readonly maxResponseBytes: number;
     /** AI_PROVIDER_ROUTING, AI_REASONING_EFFORT, AI_SEED (REQ-288): null when unset. */
     readonly routing: ProviderRouting | null;
-    readonly reasoningEffort: string | null;
+    readonly reasoningEffort: ReasoningEffort | null;
     readonly seed: number | null;
     /** RELAY_AI_STRUCTURED_OUTPUT: send output_schema as response_format (REQ-428). */
     readonly structuredOutput: boolean;

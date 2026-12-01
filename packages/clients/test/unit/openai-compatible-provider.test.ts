@@ -378,10 +378,10 @@ describe('OpenAiCompatibleProvider on OpenRouter (REQ-288)', () => {
   it('REQ-288: an error body on HTTP 200 is upstream_http classed by its code, not an invalid reply', async () => {
     const { pool, ai } = provider();
     const cases = [
-      { code: 502, cls: 'transient' },
-      { code: 429, cls: 'transient' },
-      { code: 400, cls: 'permanent' },
-      { code: 'server_error', cls: 'transient' },
+      { code: 502, cls: 'transient', status: 502 },
+      { code: 429, cls: 'transient', status: 429 },
+      { code: 400, cls: 'permanent', status: 400 },
+      { code: 'server_error', cls: 'transient', status: undefined },
     ] as const;
     for (const c of cases) {
       pool
@@ -391,10 +391,8 @@ describe('OpenAiCompatibleProvider on OpenRouter (REQ-288)', () => {
     for (const c of cases) {
       const err: unknown = await ai.complete(request, signal).catch((e: unknown) => e);
       expect(String(err)).toContain('Provider returned error');
-      expect(err).toMatchObject({
-        code: 'upstream_http',
-        class: c.cls,
-      });
+      expect(err).toMatchObject({ code: 'upstream_http', class: c.cls });
+      expect(err).toHaveProperty('status', c.status);
     }
   });
 
@@ -411,5 +409,28 @@ describe('OpenAiCompatibleProvider on OpenRouter (REQ-288)', () => {
     );
     const reply = await ai.complete(request, signal);
     expect(reply.meta).toEqual({ upstream_provider: 'OpenAI', usage_cost_usd: '0.0000425' });
+  });
+
+  it('REQ-288: a valid completion that also carries an error key is still a reply', async () => {
+    const { pool, ai } = provider();
+    pool
+      .intercept({ path: '/v1/chat/completions', method: 'POST' })
+      .reply(200, { ...completion, error: { code: 502, message: 'stale' } }, json);
+    expect((await ai.complete(request, signal)).text).toBe('{"ok":true}');
+  });
+
+  it('REQ-288: odd provider or cost values are left out of meta, and a tiny cost stays a plain decimal', async () => {
+    const { pool, ai } = provider();
+    const bodies = [
+      { ...completion, provider: 42, usage: { ...completion.usage, cost: -1 } },
+      { ...completion, provider: '', usage: { ...completion.usage, cost: '0.1' } },
+      { ...completion, usage: { ...completion.usage, cost: 5e-7 } },
+    ];
+    for (const body of bodies) {
+      pool.intercept({ path: '/v1/chat/completions', method: 'POST' }).reply(200, body, json);
+    }
+    expect((await ai.complete(request, signal)).meta).toBeUndefined();
+    expect((await ai.complete(request, signal)).meta).toBeUndefined();
+    expect((await ai.complete(request, signal)).meta).toEqual({ usage_cost_usd: '0.0000005' });
   });
 });
