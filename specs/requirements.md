@@ -1289,6 +1289,41 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Run statuses use the brand C icons: queued `clock`, running `loader-circle` (a still `circle-dot` under reduced motion), waiting for approval `hand`, succeeded `circle-check`, failed `circle-x`, cancelled `circle-slash`.
 - Every node type in the catalog has its own icon (`http_request` globe, `condition` git-branch, `delay` timer, `notify` bell, `ai` bot, `approval` user-check, `order_action` package-check; an unknown type gets a neutral box). A node type shows as its icon and its name, never as a colour bar or a coloured tile, and the run waterfall shows it that way.
 
+### REQ-307 Voice and copy system (v2 Must, G7a)
+- One file, `apps/console/src/copy/copy.ts`, holds the status labels, button verbs, glossary and the claims check, written to ADR-0003's voice rules.
+- Run statuses read Queued, Running, Waiting for approval, Succeeded, Failed and Cancelled. Steps have their own map: `dispatching` Sending, `retry_wait` Retrying (Retrying in N s once the wait is known), `waiting` Waiting. An unknown status shows as the api sent it. The v2 screens show these labels; the v1 token pages keep the api values the graded tests read.
+- Button verbs name their outcome ("Approve and continue", "Reject and stop run"), never OK, Submit or Yes.
+- The glossary gives each plain term one sentence and, where there is one, the developer term.
+- A test reads every string a person sees or hears in the console source (JSX text and readable attributes) and the catalogue, and fails on forbidden claims (exactly-once, never fails, 100% reliable, zero downtime, the AI is always right, hype words), on "Oops" and friends, on "!", on the product saying "I" or "we", and on "Something went wrong".
+
+### REQ-308 Error catalogue (v2 Must, G7a)
+- `apps/console/src/copy/errors.ts` has one entry for every code a run or step can end with: every `StepErrorCode` the engine declares, the limit cancels `run_timeout` and `queue_ttl_expired`, plus `approval_rejected` and `cancelled`, which the api writes. A test reads the engine's union and the db's `CANCEL_REASONS`, so a new code fails until it has an entry.
+- Each entry says what happened, what is safe, what to do and names one action: open the failed step, open the workflow, or none. A step action with no failed step falls back to the workflow. The sentences pass the REQ-307 voice check, and a title never repeats the raw code. An unknown code gets a plain fallback that points at the failed step.
+- On the v2 run page a run's error appears once, as the lead callout: the entry's title as a heading, then what is safe, what to do and the one action, with the code and the engine's message under "Technical details".
+- No error, verb or action anywhere offers to retry a step. A failed run is re-run as a new run (REQ-230).
+- Claims of "sent once" appear only as "a service that honours the key acted on it at most once" (ADR-0003). A send that may have landed (a dropped connection, an oversized or malformed answer, a cancel or reclaim mid-send) says so.
+
+## v2 G7e motion system
+
+### REQ-347 Motion tokens and rules (v2 Must, G7e)
+- `tokens.css` defines theme-free motion tokens: `--dur-instant` 80 ms, `--dur-fast` 120 ms, `--dur-base` 160 ms, `--dur-watch` 240 ms (watched state only), `--dur-exit-factor` 0.75, `--ease` `cubic-bezier(0.4, 0, 0.2, 1)` with no overshoot, `--ease-progress` `steps(8, end)`, and a loop cap of 3 cycles or 5 s. The dark theme never redefines them.
+- `apps/console/src/motion/tokens.ts` mirrors them for script, a test keeps the two equal, and `exitDuration()` gives three quarters of an entrance.
+- Tailwind's `ease-instrument` reads `--ease`, and no component writes a raw duration or delay (`duration-[80ms]`); they name a token (`duration-(--dur-instant)`).
+- ADR-0005 records rules R1 to R9: purposeful motion, feedback within `--dur-base`, compositor-friendly properties only, nothing moves on poll, meaning never by motion alone, one reduced-motion path, loops that stop, no flashing over 3 per second, and a single change flash.
+
+### REQ-350 Motion primitives on `motion` (v2 Must, G7e)
+- `motion` 14.14.0 is pinned exactly in the console.
+- Tier 1: `src/motion/animate.ts` wraps `animate` from `motion/mini`. Callers name a speed (instant, fast, base, watch), never a duration; it converts the token to seconds, uses the brand easing, runs exits at 0.75, caps repeats so a loop stops within 3 cycles, and accepts only opacity, transform, stroke-dashoffset and background-color.
+- Tier 2: `src/motion/use-motion.ts` wraps `useAnimate` from `motion/react-mini` with the same timing, for toasts, chip morphs, collapse and popover enter and exit.
+- Under reduced motion both return an already finished handle and start nothing. `prefersReducedMotion()` follows `<html data-motion>` first ("reduced" cuts motion, "full" keeps it) and the system setting otherwise.
+- Tier 3 (`motion/react` with `LazyMotion`) is for the builder and graph chunk only (guarded by REQ-349). CSS stays the first choice for hover and simple enter.
+
+### REQ-349 Motion CSP and import guard (v2 Must, G7e)
+- Lint refuses `lottie-web`, `@rive-app/*`, `@lottiefiles/*`, `gsap` and `@number-flow/*` anywhere in the console, and the full `motion` and `framer-motion` entries too.
+- Lint refuses `motion/react`, `motion/react-m` and `motion/react-client` outside `src/builder/` and `src/graph/`, the lazy builder chunk. `motion/mini` and `motion/react-mini` are allowed anywhere.
+- Lint refuses `AnimatePresence` with `mode="popLayout"` (in JSX or as a props object), which injects a `<style>` the CSP blocks.
+- A browser test builds a page that runs `motion/mini` `animate`, `useAnimate` from `motion/react-mini`, an `m.div` exit under `LazyMotion strict` and `AnimatePresence`, a `style.setProperty`, an SVG SMIL animation and a React `<ViewTransition>`, serves it with the console's CSP, and expects every step to run with zero `securitypolicyviolation` events, no `<style>` element and no page errors. Switching the fixture to `popLayout` fails it.
+
 ## v2 G11 proof, honesty and reach
 
 ### REQ-485 Licence: Apache-2.0, NOTICE, third-party notices, DCO (v2 Must, G11)
