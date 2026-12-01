@@ -13,6 +13,8 @@ export interface MigrateAndSeedOptions {
   /** The folder holding node_catalog.json and seed_workflows.json. */
   readonly packDataDir: URL;
   readonly log: (message: string) => void;
+  /** False skips the pack's demo workflows (production without RELAY_SEED_DEMO, REQ-276). */
+  readonly seed?: boolean;
 }
 
 export interface MigrateAndSeedResult {
@@ -32,6 +34,10 @@ export async function migrateAndSeed(
   options: MigrateAndSeedOptions,
 ): Promise<MigrateAndSeedResult> {
   const applied = await migrate({ databaseUrl: options.databaseUrl, log: options.log });
+  if (options.seed === false) {
+    options.log('demo seeds skipped (production without RELAY_SEED_DEMO=true)');
+    return { applied, inserted: [], existing: [] };
+  }
   const pool = createPool(
     {
       connectionString: options.databaseUrl,

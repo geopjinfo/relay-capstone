@@ -19,7 +19,7 @@ import { context, type Span } from '@opentelemetry/api';
 import { flagOn, type ErrorDetail } from '@relay/contract';
 import { DatabaseFailureError } from '@relay/engine';
 import type { ApiConfig } from './config.js';
-import { registerConsole } from './console.js';
+import { CONSOLE_CSP, CONSOLE_CSP_STRICT, registerConsole } from './console.js';
 import { registerDocs } from './docs.js';
 import { errorBody } from './controllers/http-result.js';
 import { ERROR_STATUS } from './controllers/error-map.js';
@@ -92,7 +92,10 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'x-frame-options': 'DENY',
   'cross-origin-opener-policy': 'same-origin',
   'cross-origin-resource-policy': 'same-origin',
-  'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+  'content-security-policy': "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+  // Platform answers carry workspace data whatever the credential: never kept by a browser or
+  // proxy cache. The console and /docs static files set their own (REQ-276, ASVS 14.3.2).
+  'cache-control': 'no-store',
 };
 
 /**
@@ -368,8 +371,16 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
   // In production /docs takes the same credentials as a platform route (REQ-269).
   registerDocs(app, deps.version ?? '0.0.0', {
     guard: flagOn(config.flags, 'RELAY_DOCS_AUTH') ? requireToken : null,
+    strictCsp: securityHeaders,
   });
-  if (deps.consoleDir !== undefined) registerConsole(app, deps.consoleDir, deps.logger);
+  if (deps.consoleDir !== undefined) {
+    registerConsole(
+      app,
+      deps.consoleDir,
+      deps.logger,
+      securityHeaders ? CONSOLE_CSP_STRICT : CONSOLE_CSP,
+    );
+  }
 
   // In a plugin, like the platform group, so both register after the docs plugin has loaded
   // and its onRoute hook sees every route.

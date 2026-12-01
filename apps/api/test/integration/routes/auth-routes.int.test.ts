@@ -254,6 +254,37 @@ describe('local login (production profile, RELAY_LOCAL_LOGIN on)', () => {
     expect(Number(n.n)).toBe(1);
   });
 
+  it('REQ-276: signing in again ends the session the browser already held', async () => {
+    const u = await user();
+    const first = await login({
+      email: u.email,
+      password: PASSWORD,
+      code: totpAt(u.secret, step()),
+    });
+    const old = cookieOf(first.headers['set-cookie']);
+    // Someone else signs in in the same browser, which still sends the old cookie.
+    const v = await user();
+    const second = await login(
+      { email: v.email, password: PASSWORD, code: totpAt(v.secret, step()) },
+      { ...JSON_CSRF, cookie: old },
+    );
+    expect(second.statusCode).toBe(200);
+    const fresh = cookieOf(second.headers['set-cookie']);
+    expect(fresh).not.toBe(old);
+    const before = await h.app.inject({ method: 'GET', url: '/runs', headers: { cookie: old } });
+    expect(before.statusCode).toBe(401);
+    const now = await h.app.inject({ method: 'GET', url: '/runs', headers: { cookie: fresh } });
+    expect(now.statusCode).toBe(200);
+    expect(logLines.some((l) => l.includes('previous session ended on sign-in'))).toBe(true);
+    // A cookie for no session is no obstacle.
+    const w = await user();
+    const stale = await login(
+      { email: w.email, password: PASSWORD, code: totpAt(w.secret, step()) },
+      { ...JSON_CSRF, cookie: old },
+    );
+    expect(stale.statusCode).toBe(200);
+  });
+
   it('REQ-211: logout deletes the session and clears the cookie; the cookie stops working at once', async () => {
     const u = await user();
     const res = await login({ email: u.email, password: PASSWORD, code: totpAt(u.secret, step()) });
