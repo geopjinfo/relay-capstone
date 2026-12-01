@@ -146,9 +146,14 @@ export const CLAIMS_CHECK: readonly { pattern: RegExp; why: string }[] = [
   { pattern: /\b(invincible|magic(al)?|seamless(ly)?)\b/i, why: 'hype' },
   { pattern: /\b(oops|uh-oh|whoops)\b/i, why: 'tone: say what happened instead' },
   { pattern: /!/, why: 'no exclamation marks' },
-  { pattern: /\b(we|we're|we've|our|us)\b/i, why: 'the product talks to "you", never as "we"' },
+  // "us" only as a word on its own, so "us-east-1" passes.
+  {
+    pattern: /\b(we|we're|we've|our)\b|(?<![\w-])us(?![\w-])/i,
+    why: 'the product talks to "you", never as "we"',
+  },
   { pattern: /\b(I|I'm|I've)\b/, why: 'the product never says "I"' },
-  { pattern: /^(ok|submit|yes|no)$/i, why: 'buttons are verbs that name the outcome' },
+  // Yes and No stay legal as table values; a button is checked by its verb shape (VERBS).
+  { pattern: /^(ok|submit)$/i, why: 'buttons are verbs that name the outcome' },
   { pattern: /something went wrong/i, why: 'say what happened' },
 ];
 

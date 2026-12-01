@@ -195,7 +195,8 @@ function RunErrorHero(props: {
         Show step {failed.step_seq} ({failed.node_id})
       </a>
     );
-  } else if (entry.action === 'workflow') {
+  } else if (entry.action !== 'none') {
+    // A run-level code with no failed step (a reclaim cap, an unknown code) still gets a way in.
     action = <a href={`#/workflows/${encodeURIComponent(props.run.workflow_id)}`}>Open workflow</a>;
   }
   return (

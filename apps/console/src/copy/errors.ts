@@ -15,8 +15,13 @@ export interface ErrorEntry {
   readonly action: ErrorAction;
 }
 
+// Only steps that change something carry a step key (side effects, D-004); a read has none.
 const KEY_SAFE =
-  'Each send carried its step key, so a service that honours the key acted on it once.';
+  'A step that changes something sends its step key on every try, so a service that honours the key acted on it at most once.';
+// Sent and possibly acted on, but the answer was thrown away.
+const SENT_SAFE = `The request was sent, so the service may have acted, but its answer was not used. ${KEY_SAFE}`;
+// The cancel path closes an open send by re-sending it with the key it already stored.
+const IN_FLIGHT = 'A step that was mid-send is finished once more with its stored step key.';
 
 export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
   max_steps_exceeded: {
@@ -27,7 +32,7 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
   },
   max_reclaims_exceeded: {
     title: 'The run was picked up after a worker stopped too many times, so Relay stopped it.',
-    safe: `Steps already sent were not sent twice where the service honours the step key. ${KEY_SAFE}`,
+    safe: `A reclaimed step is sent again with the same step key. ${KEY_SAFE}`,
     next: 'Check the worker logs for what keeps stopping it, then re-run.',
     action: 'step',
   },
@@ -63,7 +68,7 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
   },
   response_too_large: {
     title: "The service's answer was larger than Relay accepts.",
-    safe: 'The answer was not stored or used.',
+    safe: SENT_SAFE,
     next: 'Ask the service for less data, or point the step at a smaller endpoint.',
     action: 'step',
   },
@@ -75,7 +80,7 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
   },
   upstream_network: {
     title: "Relay couldn't reach the service, after every retry.",
-    safe: 'Nothing reached the service from the failed attempts.',
+    safe: `A dropped connection can happen after the request arrived. ${KEY_SAFE}`,
     next: 'Check the address and that the service is up, then re-run.',
     action: 'step',
   },
@@ -87,7 +92,7 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
   },
   upstream_invalid_response: {
     title: "The service's answer wasn't in the shape the step expects.",
-    safe: 'The answer was not used.',
+    safe: SENT_SAFE,
     next: "Compare the service's answer in the step with what the step expects.",
     action: 'step',
   },
@@ -135,8 +140,20 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
   },
   cancelled: {
     title: 'The run was cancelled.',
-    safe: 'Steps after the cancel did not run. The cancel is recorded with who made it.',
+    safe: `Steps after the cancel did not run. ${IN_FLIGHT} The cancel is recorded with who made it.`,
     next: 'Nothing to fix. Start a new run if the work is still needed.',
+    action: 'none',
+  },
+  run_timeout: {
+    title: 'The run went past its time limit, so Relay cancelled it.',
+    safe: `Steps that finished are recorded and no new step started. ${IN_FLIGHT}`,
+    next: 'Find the slow step in the timeline, or raise the timeout in the workflow.',
+    action: 'workflow',
+  },
+  queue_ttl_expired: {
+    title: 'The run waited in the queue longer than it may, so Relay cancelled it.',
+    safe: 'No further step ran.',
+    next: 'Check that workers are running and keeping up, then start a new run.',
     action: 'none',
   },
 };
