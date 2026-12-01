@@ -168,6 +168,8 @@ export interface WorkerConfig {
     readonly timeoutMs: number;
     readonly maxTokens: number;
     readonly maxResponseBytes: number;
+    /** RELAY_AI_STRUCTURED_OUTPUT: send output_schema as response_format (REQ-428). */
+    readonly structuredOutput: boolean;
   };
   readonly otel: {
     readonly enabled: boolean;
@@ -222,6 +224,14 @@ export function loadWorkerConfig(env: Readonly<Record<string, string | undefined
     ...(profile.ok ? [] : profile.issues),
     ...(keks !== null && !keks.ok ? keks.issues : []),
     ...(parsed.success ? otlpIssues(parsed.data) : []),
+    // Prism-lite refuses fields it doesn't hold budget for and the mock ignores them, so only the
+    // direct provider may send response_format (REQ-428).
+    ...(parsed.success &&
+    profile.ok &&
+    flagOn(profile.flags, 'RELAY_AI_STRUCTURED_OUTPUT') &&
+    parsed.data.AI_PROVIDER !== 'direct'
+      ? [{ path: 'RELAY_AI_STRUCTURED_OUTPUT', message: 'needs AI_PROVIDER=direct' }]
+      : []),
   ];
   if (!parsed.success || !profile.ok || issues.length > 0) {
     const lines = issues.map((i) => `${i.path}: ${i.message}`);
@@ -285,6 +295,7 @@ export function loadWorkerConfig(env: Readonly<Record<string, string | undefined
       timeoutMs: e.AI_TIMEOUT_MS,
       maxTokens: e.AI_MAX_TOKENS,
       maxResponseBytes: e.UPSTREAM_MAX_RESPONSE_BYTES,
+      structuredOutput: flagOn(profile.flags, 'RELAY_AI_STRUCTURED_OUTPUT'),
     },
     otel: {
       enabled: e.OTEL_ENABLED,

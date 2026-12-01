@@ -373,7 +373,7 @@ Semantic tables with header cells for traces and lists, real `<button>`s, labell
 
 Checks: an automated axe pass in the component tests (`vitest-axe` or `axe-core`, needs George's OK, section 15), plus the manual keyboard pass in [docs/DEMO.md](../DEMO.md). Without the package, the manual pass and a contrast check by hand are the whole check.
 
-**Design tokens (REQ-240, [ADR-0002](../adr/0002-console-styling-tailwind.md)).** Brand direction C "Instrument" ([ADR-0003](../adr/0003-brand-direction-instrument.md) records the choice, the promise and the claims Relay may make): ink primary, one ultraviolet accent, graphite neutrals, 2 px radius, hairline borders. `apps/console/src/styles/tokens.css` holds the role tokens (`--bg`, `--surface`, `--fg`, `--primary`, `--link`, `--focus`, the success, warning, danger and info triples, and the six run-status chip colours) for light and dark. Dark follows the system unless `data-theme` on `<html>` says otherwise, ready for the per-user setting (REQ-252). `styles.test.ts` asserts every pair in the brand's contrast and chip tables in both themes, at the brand's computed ratio, and every button variant's text on its ground and hover. IBM Plex Sans Variable and IBM Plex Mono 400 and 500 are self-hosted woff2 files.
+**Design tokens (REQ-240, [ADR-0002](../adr/0002-console-styling-tailwind.md)).** Brand direction C "Instrument" ([ADR-0003](../adr/0003-brand-direction-instrument.md) records the choice, the promise and the claims Relay may make): ink primary, one ultraviolet accent, graphite neutrals, 2 px radius, hairline borders. `apps/console/src/styles/tokens.css` holds the role tokens (`--bg`, `--surface`, `--fg`, `--primary`, `--link`, `--focus`, the success, warning, danger and info triples, and the six run-status chip colours) for light and dark. Dark follows the system unless `data-theme` on `<html>` says otherwise, ready for the per-user setting (REQ-252). `styles.test.ts` asserts every pair in the brand's contrast and chip tables in both themes, at the brand's computed ratio, and every button variant's text on its ground and hover. IBM Plex Sans Variable and IBM Plex Mono 400 and 500 are self-hosted woff2 files. Motion tokens and rules (80 to 240 ms, one easing with no overshoot, stepped progress, loops that stop) are in [ADR-0005](../adr/0005-motion-system.md).
 
 ### 5.7 Observability
 
@@ -521,7 +521,8 @@ export interface NodeExecutor<P = unknown> {
 export interface AiProvider {
   complete(req: AiRequest, signal: AbortSignal): Promise<AiResponse>;
 }
-export interface AiRequest { model: string; messages: ChatMessage[]; temperature: number; maxTokens: number; deadlineMs: number }
+export interface AiRequest { model: string; messages: ChatMessage[]; temperature: number; maxTokens: number; deadlineMs: number; outputSchema?: Record<string, unknown> }
+// outputSchema: the ai node's output_schema (REQ-428); sent as response_format only when the provider's config allows.
 // maxTokens comes from AI_MAX_TOKENS. PROMPT_VERSION is recorded by engine/ai in each attempt, not sent.
 export interface AiResponse {
   text: string;
@@ -565,6 +566,8 @@ export interface ApprovalRepository {
 `AiProvider` has two implementations (D-010): `FakeAiProvider`, in-process for unit, integration, e2e and adversarial tests (injected by the test harness, section 13), with modes `canned`, `malformed`, `injection_echo` and `slow` (D-084), exported only at `@relay/engine/testing`; and `OpenAiCompatibleProvider` in `packages/clients`, one undici client whose base URL, model and key come from config. `AI_PROVIDER` picks the config: `mock` points at the mock LLM on 9001, `direct` at a real pinned model at temperature 0, `prism` at Prism-lite on 8090. There's no test-only `AI_PROVIDER` value: the fake is never selectable from production config.
 
 `OpenAiCompatibleProvider` maps every failure to a class with the `retry` rule: timeouts, connection errors, 5xx, 408 and 429 are transient; any other 4xx (bad key, unknown model, a Prism budget or allowlist rejection) is permanent. On every call it sends the time left on its own `AbortSignal.timeout(AI_TIMEOUT_MS)` as a deadline header (`x-prism-timeout-ms`, remaining minus 250 ms, D-086), which the mock LLM and a direct provider ignore and Prism-lite uses to bound its own attempts. It returns the provider's `finish_reason`. Only Relay retries a model call; a gateway behind it makes one pass and doesn't retry ([addons.md section 3](addons.md#3-prism-lite-gateway-req-120)).
+
+**Structured output (v2, REQ-428, [D-591](../../DECISIONS.md)).** The `ai` node passes its `output_schema` on every call. Under `production` with the worker's `RELAY_AI_STRUCTURED_OUTPUT` on (off by default, refused under `graded`, and only with `AI_PROVIDER=direct`), the provider sends it as `response_format` `json_schema`, named `relay_output`, with `strict` decided fail-closed: true only for an object root using the keywords strict mode documents, with every object closed and fully required (the triage seed's `maxLength` keeps it non-strict). Otherwise the request body is v1's, byte for byte, and a test pins its hash. Ajv still checks every reply and the one-repair rule is unchanged, so structured output lowers the repair rate without becoming the control.
 
 **Consumption bounds on outbound calls (REQ-075, REQ-076, REQ-078).** Beyond the timeout:
 

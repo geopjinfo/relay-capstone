@@ -51,6 +51,14 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api', 'worker'],
   },
   {
+    name: 'RELAY_AI_STRUCTURED_OUTPUT',
+    description:
+      'The direct AI provider sends an ai node output_schema as response_format json_schema (REQ-428)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['worker'],
+  },
+  {
     name: 'RELAY_API_KEYS',
     description:
       'Platform routes also accept workspace API keys (rly_live_… / rly_test_…) with scopes (REQ-212)',
@@ -223,6 +231,7 @@ export const FLAG_NAMES = [
   'NL_COMPILER_ENABLED',
   'OTEL_ENABLED',
   'RELAY_EXT_CATALOG',
+  'RELAY_AI_STRUCTURED_OUTPUT',
   'RELAY_API_KEYS',
   'RELAY_DEMO_TOKEN_DISABLED',
   'RELAY_LOCAL_LOGIN',
