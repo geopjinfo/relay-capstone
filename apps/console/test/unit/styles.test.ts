@@ -225,6 +225,15 @@ const BRAND_C: Record<Theme, Record<string, string>> = {
 /* Text on a solid status fill: not in the brand's role table, chosen in D-297 to reproduce its ratios. */
 const ON_SOLID: Record<Theme, string> = { light: '#ffffff', dark: '#0a0b0e' };
 
+/*
+ * The overview chart's two series (REQ-248, D-412): not in the brand's tables, chosen with a
+ * colour-vision check so failed and other runs stay apart under each deficiency in both themes.
+ */
+const CHART: Record<Theme, Record<string, string>> = {
+  light: { '--chart-other': '#017a9b', '--chart-failed': '#c52b30' },
+  dark: { '--chart-other': '#3aa5cb', '--chart-failed': '#e8746f' },
+};
+
 describe('console design tokens (brand C, REQ-240)', () => {
   it('REQ-240: the dark theme is the same whether the system or the page chooses it', () => {
     expect(DARK_SYSTEM.size).toBeGreaterThan(40);
@@ -232,10 +241,25 @@ describe('console design tokens (brand C, REQ-240)', () => {
   });
 
   it.each(['light', 'dark'] as const)('REQ-240: every %s token is the brand C value', (theme) => {
-    const { '--on-solid': onSolid, ...rest } = Object.fromEntries(THEMES[theme]);
+    const {
+      '--on-solid': onSolid,
+      '--chart-other': chartOther,
+      '--chart-failed': chartFailed,
+      ...rest
+    } = Object.fromEntries(THEMES[theme]);
     expect(rest).toEqual(BRAND_C[theme]);
     expect(onSolid).toBe(ON_SOLID[theme]);
+    expect({ '--chart-other': chartOther, '--chart-failed': chartFailed }).toEqual(CHART[theme]);
   });
+
+  it.each(['light', 'dark'] as const)(
+    'REQ-248: each %s chart series reaches 3:1 against the surface (WCAG 1.4.11)',
+    (theme) => {
+      for (const name of Object.keys(CHART[theme])) {
+        expect(pairRatio(theme, name, '--surface'), name).toBeGreaterThanOrEqual(3);
+      }
+    },
+  );
 
   it('REQ-240: light and dark define the same tokens', () => {
     expect([...DARK_SYSTEM.keys()].sort()).toEqual([...LIGHT.keys()].sort());
