@@ -7,6 +7,7 @@ import {
   createRepositories,
   createRunEventRepository,
   createUnitOfWork,
+  createWebhookDeriveRepository,
   createWorkerPresenceRepository,
   pendingApprovalCount,
   weakDatabaseCredential,
@@ -28,6 +29,7 @@ import { startTracing, traceDbQuery } from './observability/tracing.js';
 import type { CompileFn } from './services/compile-service.js';
 import type { DrainState } from './services/readiness-service.js';
 import { createChangeFeedRelay } from './services/change-feed-service.js';
+import { createWebhookDeriver } from './services/webhook-deriver.js';
 import { createShutdown } from './shutdown.js';
 import { readApiVersion } from './version.js';
 import { describeRefusals, featureRefusals } from './services/feature-guard-service.js';
@@ -186,17 +188,21 @@ const app = buildApi(config, {
   version: readApiVersion(),
   consoleDir: fileURLToPath(CONSOLE_DIST),
 });
-// The change feed relay (REQ-235, D-335). It has no consumer yet, so it only runs retention;
-// the webhook deriver (REQ-237) is the first. Retention runs in both profiles, since the
-// trigger writes run_events in both.
-const changeFeed = createChangeFeedRelay({
-  uow: createUnitOfWork(db, createRepositories, {
+// The change feed relay (REQ-235, D-335). Its one consumer is the webhook deriver (REQ-237,
+// D-339), with RELAY_WEBHOOKS on; without it the relay only runs retention. Retention runs in
+// both profiles, since the trigger writes run_events in both.
+const feedRepositories = (ex: Parameters<typeof createRepositories>[0]) => ({
+  ...createRepositories(ex),
+  webhookDerive: createWebhookDeriveRepository(ex),
+});
+const changeFeed = createChangeFeedRelay<ReturnType<typeof feedRepositories>>({
+  uow: createUnitOfWork(db, feedRepositories, {
     onRollbackError: (err) => {
       logger.warn({ err }, 'change feed rollback failed');
     },
   }),
   events: createRunEventRepository(db),
-  consumers: [],
+  consumers: flagOn(config.flags, 'RELAY_WEBHOOKS') ? [createWebhookDeriver()] : [],
   pollMs: config.changeFeed.pollMs,
   batchSize: 500,
   retention: {
