@@ -1243,3 +1243,12 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Provisioned: a compose `observability` profile, off by default, runs Prometheus (35 days of metrics, scraping the api and every worker replica once the api is healthy), Alertmanager on 127.0.0.1:9093 (one instance), Grafana on 127.0.0.1:3000 with the datasources and a "Relay overview" dashboard provisioned read-only, Loki, and Grafana Alloy. Every image is pinned by digest, no port is published beyond loopback, and every service drops its capabilities. Grafana refuses to start without an admin password.
 - Log shipping and retention: Alloy reads this compose project's containers through the Docker socket and pushes their stdout to Loki, labelled by compose service and, for Relay's lines, `service` and `level`, with `run_id` and `trace_id` left in the line. Loki deletes lines after 7 days. Docker's json-file cap (30 MB a service) stays for every service.
 - Graded is unchanged: the profile isn't started by the gate, the core services and their env don't change, and no code changed.
+
+## v2 G7a brand and design system
+
+### REQ-300 Brand ADR: direction C "Instrument", name "Relay" permanent (v2 Must, G7a)
+- ADR-0003 records direction C "Instrument" as the one brand for the console, builder, landing page and docs, and that the name stays "Relay" with no rename or qualifier.
+- It states the promise "Every run finishes, and you can show how.", maps each part to the product fact that backs it, and names the personality (Steady, Accountable, Plain-spoken, Exact).
+- It lists the claims Relay may make (effectively once, picks up where it stopped, won't send the same step twice only where the target honours the key, every approval is recorded, the AI only picks from options you set) and the ones it may not (exactly-once, never fails, 100% reliable, zero downtime, the AI is always right).
+- It names the Simple-view mitigations for a technical-looking brand: no mono labels, ids, JSON, codes or dotted grid in the Simple view, plain status words, a friendlier illustration set and teaching empty states.
+- It supersedes the brand study's recommendation of direction A and section 5 of the motion study.
