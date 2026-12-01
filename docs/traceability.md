@@ -296,6 +296,8 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 | REQ-402 | FAQ and footer | v2 Should | Site | v2 G7h, D-582 | SAD 5.6 Design tokens | apps/site/index.html | unit | apps/site/test/unit/faq.test.ts | none | done |
 | REQ-310 | Builder ADR | v2 Must | Builder | v2 G7b, D-530, ADR-0004 | CODING_STANDARDS 12 | docs/adr/0004-no-code-builder.md | review | none | ADR-0004 (each later builder REQ cites it) | manual |
 
+| REQ-621 | Workflow discovery | v2 Should | API | v2 G2, D-361 | README API documentation | packages/db repositories/workflow-repository; packages/contract workflows; apps/api lib/workflow-facts, routes/catalog-routes, routes/route-scopes, controllers/workflow-controller, services/workflow-service, wiring | unit, int | apps/api/test/integration/routes/workflow-discovery.int.test.ts, apps/api/test/unit/lib/workflow-facts.test.ts | gate:graded | done |
+
 ## 4. Reverse map: what gets graded or checked, and which REQs it proves
 
 ### Pack verification
