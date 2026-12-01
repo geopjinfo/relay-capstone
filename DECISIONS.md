@@ -1365,6 +1365,17 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** The audit api already filters, verifies and exports (REQ-215b), so the page is filters, a table and a panel over it, with every view linkable. Keeping it to sessions leaves the graded console untouched.
 - **Trade-off:** No prefix or free-text target search. The chain check covers the window, not the filtered events. A token tab, the only way to use the console without a sign-in, can't see the audit log. A filter change remounts the page, as on the runs list (D-394), so focus returns to the page's start.
 
+## D-398 Live updates stay polling: adaptive intervals, a page-wide pause and one throttled announcer
+- **Date:** 2026-12-01
+- **Decision:** REQ-253a.
+  - **Who gets it.** `LiveProvider` and `AnnouncerProvider` are mounted by the shell only for a signed-in session. Every polling hook reads `useLive()`, which is null in a token tab, and `pollInterval(base, live, state, idle)` then returns `base` unchanged without asking whether the list is idle, so v1's graded polling holds exactly.
+  - **Adaptive.** Paused returns false for the interval and for focus refetches. A query whose last read failed polls at four times its base, capped at 30 s (never below the base). A runs list whose first page holds only finished runs polls every 10 s. Hidden tabs already don't poll (`refetchIntervalInBackground` false); a run still stops polling once it ends, as in v1.
+  - **Pause.** One toggle for the page, not per query: WCAG 2.2.2 asks for a way to stop moving content, and one control is the one a reader finds. It is kept in memory, so a reload is live again. Resume refetches the active queries at once.
+  - **Freshness.** The indicator reads the query cache: the newest `dataUpdatedAt` of queries with observers, and whether one of them last failed on the network, a timeout or a 5xx (a 403 or 404 is the page's business). It ticks once a second through `useSyncExternalStore`, outside any live region.
+  - **Announcer.** One polite, atomic region replaces per-page regions in v2 pages. `announce(key, text)` says the first message for a key at once and holds later ones until 5 s have passed, saying only the newest, so a fast run can't queue a backlog of stale statuses. `useAnnounceChange` announces only changes after the first known value, since the page already shows that one.
+- **Why:** The console has no push channel yet (REQ-253b brings SSE), and polling with these rules keeps load proportionate to what changes while the reader stays in control of motion and noise.
+- **Trade-off:** The pause covers every poll on the page, so a reader can't pause one list and watch another. "Updated" reflects the freshest query on screen, not each one. A 10 s idle list shows a new run up to 10 s late.
+
 ## D-397 Run detail v2: one poll feeds the page, the step in the URL, SVG bars, a zoom window past 200 steps
 - **Date:** 2026-12-01
 - **Decision:** REQ-245.

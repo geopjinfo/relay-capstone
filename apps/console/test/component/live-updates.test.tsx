@@ -1,0 +1,165 @@
+// @vitest-environment jsdom
+import '../support/dom.js';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { RunList } from '@relay/contract';
+import { useState, type JSX } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ANNOUNCE_GAP_MS, AnnouncerProvider, useAnnounce } from '../../src/app/announcer.js';
+import { json } from '../support/fake-api.js';
+import { runOf, summaryOf } from '../support/fixtures.js';
+import { renderConsole, renderSignedIn } from '../support/render.js';
+
+/** The shell's one polite region; copy buttons have their own, so pick it by shape. */
+const announcer = (): HTMLElement => {
+  const region = document.querySelector<HTMLElement>('p[aria-live="polite"][aria-atomic="true"]');
+  if (region === null) throw new Error('no announcer');
+  return region;
+};
+const liveButton = () => screen.getByRole('button', { name: /^Live updates$/ });
+const runCalls = (calls: { path: string }[]) => calls.filter((c) => c.path === '/runs/run_1');
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('live updates', () => {
+  it('REQ-253a: a signed-in tab shows Live with a fresh stamp, and pausing stops the poll until resumed', async () => {
+    let n = 0;
+    const { calls } = renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: {
+        'GET /runs/run_1': () => {
+          n += 1;
+          return json(200, runOf('wf_expense_approval', { status: 'running' }));
+        },
+      },
+    });
+    await screen.findByRole('heading', { level: 1, name: /Run/ });
+    await waitFor(() => {
+      expect(screen.getByText('Updated just now')).toBeInTheDocument();
+    });
+    expect(liveButton()).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(liveButton());
+    expect(liveButton()).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText('Paused')).toBeInTheDocument();
+    const paused = runCalls(calls).length;
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2600));
+    });
+    expect(runCalls(calls)).toHaveLength(paused);
+
+    // Resuming reads what is on screen at once rather than at the next tick.
+    fireEvent.click(liveButton());
+    expect(liveButton()).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => {
+      expect(runCalls(calls).length).toBeGreaterThan(paused);
+    });
+    expect(n).toBe(runCalls(calls).length);
+  });
+
+  it('REQ-253a: a token tab has no live indicator and no shared announcer', async () => {
+    renderConsole({
+      hash: '#/runs/run_1',
+      routes: { 'GET /runs/run_1': () => json(200, runOf('wf_expense_approval')) },
+    });
+    await screen.findByText('Run status: running');
+    expect(screen.queryByRole('button', { name: /Live/ })).not.toBeInTheDocument();
+    expect(document.querySelector('p[aria-atomic="true"]')).toBeNull();
+  });
+
+  it('REQ-253a: run detail says a status change once through the announcer, not the first load', async () => {
+    let status: 'running' | 'succeeded' = 'running';
+    const { queryClient } = renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: { 'GET /runs/run_1': () => json(200, runOf('wf_expense_approval', { status })) },
+    });
+    await screen.findByRole('heading', { level: 1, name: /Run/ });
+    await screen.findByText('No steps yet.');
+    expect(announcer()).toBeEmptyDOMElement();
+    status = 'succeeded';
+    await act(async () => {
+      await queryClient.refetchQueries({ type: 'active' });
+    });
+    await waitFor(() => {
+      expect(announcer()).toHaveTextContent('Run status: succeeded');
+    });
+    expect(screen.queryByText('Run status: running')).not.toBeInTheDocument();
+  });
+
+  it('REQ-253a: the runs list says how many runs are new or changed after a poll', async () => {
+    const a = runOf('wf_expense_approval', { run_id: 'run_a', status: 'running' });
+    const b = runOf('wf_runaway', { run_id: 'run_b', status: 'queued' });
+    let runs = [a];
+    const page = (): RunList => ({ runs: runs.map(summaryOf), next_cursor: null });
+    const { queryClient } = renderSignedIn({
+      hash: '#/runs',
+      routes: { 'GET /runs': () => json(200, page()) },
+    });
+    await screen.findByRole('table');
+    runs = [b, { ...a, status: 'succeeded' }];
+    await act(async () => {
+      await queryClient.refetchQueries({ type: 'active' });
+    });
+    await waitFor(() => {
+      expect(announcer()).toHaveTextContent('1 new run. 1 run changed status.');
+    });
+  });
+});
+
+function Speaker(): JSX.Element {
+  const announce = useAnnounce();
+  const [n, setN] = useState(0);
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        setN(n + 1);
+        announce('run:1', `message ${String(n + 1)}`);
+      }}
+    >
+      Say
+    </button>
+  );
+}
+
+describe('announcer', () => {
+  it('REQ-253a: says at most one message per key in 5 s, and then only the newest', () => {
+    vi.useFakeTimers();
+    render(
+      <AnnouncerProvider>
+        <Speaker />
+      </AnnouncerProvider>,
+    );
+    const say = screen.getByRole('button', { name: 'Say' });
+    fireEvent.click(say);
+    expect(announcer()).toHaveTextContent('message 1');
+    fireEvent.click(say);
+    fireEvent.click(say);
+    expect(announcer()).toHaveTextContent('message 1');
+    act(() => {
+      vi.advanceTimersByTime(ANNOUNCE_GAP_MS);
+    });
+    expect(announcer()).toHaveTextContent('message 3');
+    expect(announcer()).not.toHaveTextContent('message 2');
+  });
+
+  it('REQ-253a: outside a signed-in shell announcing does nothing', () => {
+    function Lone(): JSX.Element {
+      const announce = useAnnounce();
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            announce('k', 'hello');
+          }}
+        >
+          Say
+        </button>
+      );
+    }
+    render(<Lone />);
+    fireEvent.click(screen.getByRole('button', { name: 'Say' }));
+    expect(document.querySelector('[aria-live]')).toBeNull();
+  });
+});
