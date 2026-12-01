@@ -29,6 +29,8 @@ describe('sandbox service (REQ-333)', () => {
       concurrency: 1,
     });
     const first = service.simulate({ definition }, log);
+    // Let the first reach its own turn of the event loop, as a separate request would.
+    await new Promise<void>((resolve) => setImmediate(resolve));
     const second = await service.simulate({ definition }, log);
     expect(second).toMatchObject({
       ok: false,
@@ -50,6 +52,17 @@ describe('sandbox service (REQ-333)', () => {
     expect(await service.simulate({ definition }, log)).toEqual({
       ok: false,
       error: { code: 'dangling_reference', message: 'no node ghost', details: errors },
+    });
+  });
+
+  it('REQ-333: a stop_after that names no node is 400 rather than silently running to the end', async () => {
+    const service = createSandboxService({
+      catalog,
+      workflows: { validate: () => ({ errors: [], warnings: [], lint: [] }) },
+    });
+    expect(await service.simulate({ definition, stop_after: 'ghost' }, log)).toMatchObject({
+      ok: false,
+      error: { code: 'invalid_request' },
     });
   });
 });

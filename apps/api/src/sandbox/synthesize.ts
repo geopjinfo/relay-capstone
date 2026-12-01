@@ -16,13 +16,26 @@ function firstType(schema: Record<string, unknown>): string | undefined {
  * property is filled, and only those, so `additionalProperties: false` never bites. A schema this
  * can't satisfy still gets an answer; the engine's Ajv check then fails it, as a real model would.
  */
-export function synthesize(schema: unknown, depth = 0): unknown {
-  if (!isRecord(schema) || depth > 32) return {};
+export function synthesize(schema: unknown): unknown {
+  return build(schema, 0, { left: MAX_VALUES });
+}
+
+/**
+ * Caps on the answer's size: nested `minItems` multiply, and an output_schema comes from the
+ * caller, so without them one request could build a value large enough to stall the process.
+ * A schema that needs more than this gets a smaller answer, which the AI step's Ajv check fails.
+ */
+const MAX_VALUES = 10_000;
+const MAX_STRING = 10_000;
+
+function build(schema: unknown, depth: number, budget: { left: number }): unknown {
+  budget.left -= 1;
+  if (!isRecord(schema) || depth > 32 || budget.left < 0) return {};
   if (Array.isArray(schema['enum']) && schema['enum'].length > 0) return schema['enum'][0];
   if ('const' in schema) return schema['const'];
   for (const key of ['oneOf', 'anyOf', 'allOf'] as const) {
     const options = schema[key];
-    if (Array.isArray(options) && options.length > 0) return synthesize(options[0], depth + 1);
+    if (Array.isArray(options) && options.length > 0) return build(options[0], depth + 1, budget);
   }
   switch (firstType(schema) ?? (isRecord(schema['properties']) ? 'object' : '')) {
     case 'object': {
@@ -30,19 +43,20 @@ export function synthesize(schema: unknown, depth = 0): unknown {
       const required = Array.isArray(schema['required'])
         ? schema['required'].filter((k): k is string => typeof k === 'string')
         : [];
-      return Object.fromEntries(required.map((k) => [k, synthesize(props[k], depth + 1)]));
+      return Object.fromEntries(required.map((k) => [k, build(props[k], depth + 1, budget)]));
     }
     case 'array': {
       const min = num(schema['minItems']) ?? 0;
-      return Array.from({ length: Math.min(min, 100) }, () =>
-        synthesize(schema['items'], depth + 1),
+      return Array.from({ length: Math.max(0, Math.min(min, 100, budget.left)) }, () =>
+        build(schema['items'], depth + 1, budget),
       );
     }
     case 'string': {
       const min = num(schema['minLength']) ?? 0;
       const max = num(schema['maxLength']) ?? Infinity;
       const text = 'example';
-      return text.length >= min ? text.slice(0, max) : text.padEnd(min, 'x');
+      if (text.length >= min) return text.slice(0, max);
+      return min > MAX_STRING ? text : text.padEnd(min, 'x');
     }
     case 'integer':
     case 'number': {

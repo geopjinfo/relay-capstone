@@ -192,4 +192,81 @@ describe('simulate (REQ-333)', () => {
     expect(call?.input).toMatchObject({ headers: { Authorization: { $secret: 'API_TOKEN' } } });
     expect(endOf(events).status).toBe('succeeded');
   });
+
+  it('REQ-333: the time budget stops a simulation on the wall clock', async () => {
+    let t = 0;
+    const events = await simulate(
+      catalog,
+      {
+        definition: seed('wf_runaway'),
+        triggerBody: {},
+        http: { check_order: { status: 200, body: { status: 'processing' } } },
+      },
+      { ...DEFAULT_BUDGET, maxMs: 50 },
+      () => (t += 20),
+    );
+    expect(endOf(events).status).toBe('budget_exceeded');
+  });
+
+  it('REQ-333: the byte budget counts UTF-8 bytes, so wide characters stop it sooner', async () => {
+    const maxBytes = 16 * 1_024;
+    const events = await simulate(
+      catalog,
+      {
+        definition: seed('wf_runaway'),
+        triggerBody: {},
+        http: {
+          check_order: { status: 200, body: { status: 'processing', note: '😀'.repeat(2_000) } },
+        },
+      },
+      { ...DEFAULT_BUDGET, maxBytes },
+    );
+    const body = events.map((e) => `${JSON.stringify(e)}\n`).join('');
+    expect(Buffer.byteLength(body, 'utf8')).toBeLessThanOrEqual(maxBytes);
+    expect(endOf(events).status).toBe('budget_exceeded');
+  });
+
+  it('REQ-333: pins on delay and approval are ignored, so the wait and the gate still happen', async () => {
+    const triage = await run(seed('wf_support_triage'), { pins: { refund_gate: { x: 1 } } });
+    expect(triage.some((e) => e.type === 'approval')).toBe(true);
+    const slow = await run(seed('wf_slow_fulfillment'), { pins: { pack_delay: { x: 1 } } });
+    const delay = steps(slow).filter((s) => s.node_id === 'pack_delay');
+    expect(delay.map((s) => s.status)).toEqual(['waiting', 'succeeded']);
+    expect(delay.some((s) => s.pinned === true)).toBe(false);
+  });
+
+  it.each([408, 429])('REQ-333: a %i is transient, so it retries', async (status) => {
+    const events = await run(seed('wf_runaway'), { http: { check_order: { status } } });
+    expect(steps(events).filter((s) => s.status === 'retry')).toHaveLength(5);
+  });
+
+  it('REQ-333: an http fixture only answers an http_request step', async () => {
+    const events = await run(seed('wf_support_triage'), {
+      http: { notify_customer: { status: 500 } },
+    });
+    expect(endOf(events).status).toBe('succeeded');
+  });
+
+  it('REQ-333: a node id like toString never reads a fixture map prototype', async () => {
+    const definition: WorkflowDefinition = {
+      id: 'wf_sim_proto',
+      name: 'proto',
+      trigger: { type: 'manual' },
+      entry: 'toString',
+      limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
+      nodes: [
+        { id: 'toString', type: 'approval', params: { message: 'ok?' }, next: 'constructor' },
+        {
+          id: 'constructor',
+          type: 'notify',
+          params: { channel: 'chat', to: '#x', message: 'hi' },
+          next: null,
+        },
+      ],
+    };
+    const events = await run(definition, { pins: {}, approvals: {} });
+    expect(events.find((e) => e.type === 'approval')).toMatchObject({ decision: 'approve' });
+    expect(steps(events).some((s) => s.pinned === true)).toBe(false);
+    expect(endOf(events).status).toBe('succeeded');
+  });
 });

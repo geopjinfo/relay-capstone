@@ -86,4 +86,13 @@ describe('synthesize (REQ-333)', () => {
     }
     expect(() => synthesize(deep)).not.toThrow();
   });
+
+  it('REQ-333: nested minItems and a huge minLength stay small instead of stalling the api', () => {
+    let nested: Record<string, unknown> = { type: 'integer' };
+    for (let i = 0; i < 5; i += 1) nested = { type: 'array', minItems: 100, items: nested };
+    const started = Date.now();
+    expect(JSON.stringify(synthesize(nested)).length).toBeLessThan(200_000);
+    expect(synthesize({ type: 'string', minLength: 2_147_483_647 })).toBe('example');
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
 });

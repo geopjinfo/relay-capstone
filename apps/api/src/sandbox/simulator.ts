@@ -181,7 +181,9 @@ function executorFor(
   sent: OutboundRequest[],
   counter: { n: number },
 ): NodeExecutor {
-  const client = recordingClient(sent, input.http?.[step.node.id], counter);
+  // An http fixture answers only an http_request step, as the request documents.
+  const fixture = type === 'http_request' ? own(input.http, step.node.id) : undefined;
+  const client = recordingClient(sent, fixture, counter);
   switch (type) {
     case 'http_request':
       return httpRequestExecutor({ client });
@@ -197,7 +199,7 @@ function executorFor(
       return approvalExecutor;
     case 'ai':
       return aiExecutor({
-        provider: simulatedModel(step.input['output_schema'], input.ai?.[step.node.id]),
+        provider: simulatedModel(step.input['output_schema'], own(input.ai, step.node.id)),
         model: 'simulated',
         maxTokens: 1_024,
         timeoutMs: 5_000,
@@ -216,6 +218,13 @@ function withSecretMarks(planned: PlannedStep): PlannedStep {
   const marks = new Map(sites.map((s) => [s.name, secretMark(s.name)]));
   return { ...planned, input: materializeSecrets(planned.input, sites, marks) };
 }
+
+/** A fixture map's own entry; a node id like `toString` must not read the prototype. */
+function own<T>(map: Readonly<Record<string, T>> | undefined, id: string): T | undefined {
+  return map !== undefined && Object.hasOwn(map, id) ? map[id] : undefined;
+}
+
+const utf8Bytes = (event: SimulationEvent) => Buffer.byteLength(JSON.stringify(event), 'utf8') + 1;
 
 const BRANCHING: ReadonlySet<string> = new Set(['condition', 'approval', 'delay']);
 
@@ -244,7 +253,7 @@ export async function simulate(
 
   // Leaves room for the end event, so a budget stop always says why.
   const push = (event: SimulationEvent): boolean => {
-    const size = JSON.stringify(event).length + 1;
+    const size = utf8Bytes(event);
     if (
       events.length + 2 > budget.maxEvents ||
       bytes + size > budget.maxBytes - 512 ||
@@ -260,7 +269,19 @@ export async function simulate(
     status: EndStatus,
     extra: { node_id?: string; error?: { code: string; message: string } } = {},
   ): SimulationEvent[] => {
-    events.push({ type: 'end', status, ...extra, steps_executed: stepsExecuted, at_ms: clock });
+    // Kept short so the end line fits the room push leaves for it; an error can echo a template.
+    const error =
+      extra.error === undefined
+        ? undefined
+        : { code: extra.error.code, message: extra.error.message.slice(0, 300) };
+    events.push({
+      type: 'end',
+      status,
+      ...(extra.node_id === undefined ? {} : { node_id: extra.node_id }),
+      ...(error === undefined ? {} : { error }),
+      steps_executed: stepsExecuted,
+      at_ms: clock,
+    });
     return events;
   };
   const overBudget = () =>
@@ -271,144 +292,158 @@ export async function simulate(
       },
     });
 
-  for (;;) {
-    const outcome = planNextStep({
-      runId: RUN_ID,
-      definition: input.definition,
-      catalog,
-      stepsExecuted,
-      currentNodeId,
-      openStep: null,
-      scope: { trigger: { body: input.triggerBody }, nodes: { ...outputs } },
-      latestGate,
-      stepCeiling: SIMULATED_STEP_CEILING,
-      lastSensitiveStepSeq: lastSensitive,
-    });
-    if (outcome.kind === 'finished') return end('succeeded');
-    if (outcome.kind === 'cap_exceeded') {
-      return end('failed', { node_id: outcome.nodeId, error: outcome.error });
-    }
-    if (outcome.kind !== 'step') {
-      // No open row exists here, so the planner can't resume or find a mismatch.
-      return end('failed', { error: { code: 'internal_error', message: outcome.kind } });
-    }
-    const planned = outcome.planned;
-    const node = planned.node;
-    stepsExecuted = planned.stepSeq;
-    if (planned.spec.requiresApproval && planned.result === undefined) {
-      lastSensitive = planned.stepSeq;
-    }
-
-    let result: StepResult;
-    let attempt = 1;
-    let sent: OutboundRequest[];
-    let extra: { readonly ai_calls?: readonly unknown[]; readonly pinned?: boolean };
+  try {
     for (;;) {
-      sent = [];
-      const pin = input.pins?.[node.id];
-      const pinned = pin !== undefined && planned.result === undefined && !BRANCHING.has(node.type);
-      if (planned.result !== undefined) result = planned.result;
-      else if (pinned) result = { kind: 'succeeded', output: pin, next: nextOf(planned) };
-      else if (isNodeType(node.type)) {
-        result = await executorFor(node.type, planned, input, sent, counter).execute(
-          withSecretMarks(planned),
-          {
-            attempt,
-            signal: AbortSignal.timeout(budget.maxMs),
-          },
-        );
-      } else {
-        return end('failed', { error: { code: 'internal_error', message: node.type } });
+      // The fakes resolve at once, so without this a simulation would hold the event loop for its
+      // whole run: other requests would wait, and the concurrency limit could never see two.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      if (now() - started > budget.maxMs) return overBudget();
+      const outcome = planNextStep({
+        runId: RUN_ID,
+        definition: input.definition,
+        catalog,
+        stepsExecuted,
+        currentNodeId,
+        openStep: null,
+        scope: { trigger: { body: input.triggerBody }, nodes: { ...outputs } },
+        latestGate,
+        stepCeiling: SIMULATED_STEP_CEILING,
+        lastSensitiveStepSeq: lastSensitive,
+      });
+      if (outcome.kind === 'finished') return end('succeeded');
+      if (outcome.kind === 'cap_exceeded') {
+        return end('failed', { node_id: outcome.nodeId, error: outcome.error });
       }
-      const attempts =
-        result.kind === 'succeeded' || result.kind === 'failed' ? result.attempts : undefined;
-      const aiCalls = attempts?.filter((a) => a.kind === 'ai_call') ?? [];
-      extra = {
-        ...(aiCalls.length > 0 ? { ai_calls: aiCalls } : {}),
-        ...(pinned ? { pinned: true } : {}),
-      };
-      if (result.kind !== 'failed') break;
-      const decision = decideRetry(result, attempt, SIMULATED_RETRY);
-      const error = { code: result.error.code, message: result.error.message };
-      const failedEvent: SimulationEvent = {
+      if (outcome.kind !== 'step') {
+        // No open row exists here, so the planner can't resume or find a mismatch.
+        return end('failed', { error: { code: 'internal_error', message: outcome.kind } });
+      }
+      const planned = outcome.planned;
+      const node = planned.node;
+      stepsExecuted = planned.stepSeq;
+      if (planned.spec.requiresApproval && planned.result === undefined) {
+        lastSensitive = planned.stepSeq;
+      }
+
+      let result: StepResult;
+      let attempt = 1;
+      let sent: OutboundRequest[];
+      let extra: { readonly ai_calls?: readonly unknown[]; readonly pinned?: boolean };
+      for (;;) {
+        sent = [];
+        const pin = own(input.pins, node.id);
+        const pinned =
+          pin !== undefined && planned.result === undefined && !BRANCHING.has(node.type);
+        if (planned.result !== undefined) result = planned.result;
+        else if (pinned) result = { kind: 'succeeded', output: pin, next: nextOf(planned) };
+        else if (isNodeType(node.type)) {
+          result = await executorFor(node.type, planned, input, sent, counter).execute(
+            withSecretMarks(planned),
+            {
+              attempt,
+              signal: AbortSignal.timeout(budget.maxMs),
+            },
+          );
+        } else {
+          return end('failed', { error: { code: 'internal_error', message: node.type } });
+        }
+        const attempts =
+          result.kind === 'succeeded' || result.kind === 'failed' ? result.attempts : undefined;
+        const aiCalls = attempts?.filter((a) => a.kind === 'ai_call') ?? [];
+        extra = {
+          ...(aiCalls.length > 0 ? { ai_calls: aiCalls } : {}),
+          ...(pinned ? { pinned: true } : {}),
+        };
+        if (result.kind !== 'failed') break;
+        const decision = decideRetry(result, attempt, SIMULATED_RETRY);
+        const error = { code: result.error.code, message: result.error.message };
+        const failedEvent: SimulationEvent = {
+          type: 'step',
+          seq: planned.stepSeq,
+          node_id: node.id,
+          node_type: node.type,
+          attempt,
+          status: decision.kind === 'give_up' ? 'failed' : 'retry',
+          input: planned.input,
+          error,
+          sent,
+          ...extra,
+          at_ms: clock,
+        };
+        if (!push(failedEvent)) return overBudget();
+        if (decision.kind === 'give_up') return end('failed', { node_id: node.id, error });
+        clock += decision.baseDelayMs;
+        attempt = decision.nextAttempt;
+      }
+
+      if (result.kind === 'wait_until') {
+        const waiting: SimulationEvent = {
+          type: 'step',
+          seq: planned.stepSeq,
+          node_id: node.id,
+          node_type: node.type,
+          attempt,
+          status: 'waiting',
+          input: planned.input,
+          sent,
+          at_ms: clock,
+        };
+        if (!push(waiting)) return overBudget();
+        clock += result.delayMs;
+        result = resumeDelay(planned);
+      } else if (result.kind === 'wait_approval') {
+        const decision = own(input.approvals, node.id) ?? 'approve';
+        const asked: SimulationEvent = {
+          type: 'approval',
+          node_id: node.id,
+          message: result.message,
+          decision,
+          at_ms: clock,
+        };
+        if (!push(asked)) return overBudget();
+        if (decision === 'reject') {
+          return end('cancelled', {
+            node_id: node.id,
+            error: { code: 'approval_rejected', message: `Approval "${node.id}" was rejected` },
+          });
+        }
+        latestGate = {
+          approvalId: `sim_gate_${String(planned.stepSeq)}`,
+          runId: RUN_ID,
+          nodeId: node.id,
+          stepSeq: planned.stepSeq,
+          status: 'approved',
+        };
+        result = resumeApproval(planned, latestGate, { decidedBy: 'simulation' });
+      }
+      if (result.kind !== 'succeeded') {
+        return end('failed', { error: { code: 'internal_error', message: result.kind } });
+      }
+      const done: SimulationEvent = {
         type: 'step',
         seq: planned.stepSeq,
         node_id: node.id,
         node_type: node.type,
         attempt,
-        status: decision.kind === 'give_up' ? 'failed' : 'retry',
+        status: 'succeeded',
         input: planned.input,
-        error,
+        output: result.output,
+        next: result.next,
         sent,
         ...extra,
         at_ms: clock,
       };
-      if (!push(failedEvent)) return overBudget();
-      if (decision.kind === 'give_up') return end('failed', { node_id: node.id, error });
-      clock += decision.baseDelayMs;
-      attempt = decision.nextAttempt;
+      if (!push(done)) return overBudget();
+      outputs[node.id] = { output: result.output };
+      currentNodeId = result.next;
+      if (input.stopAfter === node.id) return end('stopped', { node_id: node.id });
     }
-
-    if (result.kind === 'wait_until') {
-      const waiting: SimulationEvent = {
-        type: 'step',
-        seq: planned.stepSeq,
-        node_id: node.id,
-        node_type: node.type,
-        attempt,
-        status: 'waiting',
-        input: planned.input,
-        sent,
-        at_ms: clock,
-      };
-      if (!push(waiting)) return overBudget();
-      clock += result.delayMs;
-      result = resumeDelay(planned);
-    } else if (result.kind === 'wait_approval') {
-      const decision = input.approvals?.[node.id] ?? 'approve';
-      const asked: SimulationEvent = {
-        type: 'approval',
-        node_id: node.id,
-        message: result.message,
-        decision,
-        at_ms: clock,
-      };
-      if (!push(asked)) return overBudget();
-      if (decision === 'reject') {
-        return end('cancelled', {
-          node_id: node.id,
-          error: { code: 'approval_rejected', message: `Approval "${node.id}" was rejected` },
-        });
-      }
-      latestGate = {
-        approvalId: `sim_gate_${String(planned.stepSeq)}`,
-        runId: RUN_ID,
-        nodeId: node.id,
-        stepSeq: planned.stepSeq,
-        status: 'approved',
-      };
-      result = resumeApproval(planned, latestGate, { decidedBy: 'simulation' });
-    }
-    if (result.kind !== 'succeeded') {
-      return end('failed', { error: { code: 'internal_error', message: result.kind } });
-    }
-    const done: SimulationEvent = {
-      type: 'step',
-      seq: planned.stepSeq,
-      node_id: node.id,
-      node_type: node.type,
-      attempt,
-      status: 'succeeded',
-      input: planned.input,
-      output: result.output,
-      next: result.next,
-      sent,
-      ...extra,
-      at_ms: clock,
-    };
-    if (!push(done)) return overBudget();
-    outputs[node.id] = { output: result.output };
-    currentNodeId = result.next;
-    if (input.stopAfter === node.id) return end('stopped', { node_id: node.id });
+  } catch (err) {
+    // A thrown error still ends the answer with its end line, naming only the error's kind; the
+    // message could echo the caller's definition at any length.
+    const kind = err instanceof Error ? err.name : 'unknown';
+    return end('failed', {
+      error: { code: 'internal_error', message: `The simulation stopped on an unexpected ${kind}` },
+    });
   }
 }

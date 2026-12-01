@@ -33,6 +33,16 @@ export function createSandboxService(deps: {
       const { errors } = deps.workflows.validate(req.definition);
       const [first] = errors;
       if (first !== undefined) return fail(first.code, first.message, errors);
+      const stop = req.stop_after;
+      if (stop !== undefined && !req.definition.nodes.some((n) => n.id === stop)) {
+        return fail('invalid_request', `stop_after names no node: ${stop.slice(0, 200)}`, [
+          {
+            code: 'invalid_request',
+            path: 'stop_after',
+            message: 'names no node of the definition',
+          },
+        ]);
+      }
       if (running >= limit) {
         return {
           ok: false,
