@@ -80,6 +80,8 @@ function specOf(type: string) {
   return catalog.node(type);
 }
 
+// invalid_output_schema is left out on purpose: JSON Schema can't say "this compiles under strict
+// Ajv", so the REQ leaves that one check to validate and publish.
 const PARAM_CODES = new Set(['missing_required_param', 'invalid_param_type', 'invalid_enum_value']);
 
 /** Whether publish's param check accepts `value` as `param` on an otherwise valid node. */
@@ -275,3 +277,29 @@ function minimalParams(type: string): Record<string, unknown> {
   }
   return out;
 }
+
+describe('catalog derivation edge cases', () => {
+  it('REQ-311: an extension output it cannot read gives no schema instead of failing start-up', () => {
+    const extension = {
+      triggers: [{ type: 'delay', config: { seconds: { type: 'number', required: false } } }],
+      nodes: [
+        {
+          type: 'odd_output',
+          side_effect: false,
+          requires_approval: false,
+          params: {},
+          output: { status: { type: 'number' } },
+          description: 42,
+        },
+      ],
+    };
+    const both = deriveCatalog(pack, extension, CATALOG_UI);
+    expect(both.nodes.at(-1)).toMatchObject({ output_schema: null, description: null });
+    // The 30-day cap is delay.seconds only, never a trigger that happens to share the name.
+    const trig = both.triggers.at(-1);
+    expect(JsonObject.parse(trig?.config_schema['properties'])['seconds']).toEqual({
+      type: 'number',
+      minimum: 0,
+    });
+  });
+});

@@ -11,7 +11,7 @@ const paramFile = z.object({
   required: z.boolean(),
   templatable: z.boolean().optional(),
   enum: z.array(z.string()).optional(),
-  description: z.string().optional(),
+  description: z.unknown().optional(),
 });
 type ParamFile = z.infer<typeof paramFile>;
 
@@ -19,19 +19,20 @@ const catalogFile = z.object({
   triggers: z.array(
     z.object({
       type: z.string(),
-      description: z.string().optional(),
+      description: z.unknown().optional(),
       config: z.record(z.string(), paramFile),
     }),
   ),
   nodes: z.array(
     z.object({
       type: z.string(),
-      description: z.string().optional(),
+      description: z.unknown().optional(),
       side_effect: z.boolean(),
       requires_approval: z.boolean(),
       params: z.record(z.string(), paramFile),
       branches: z.array(z.enum(['on_true', 'on_false'])).optional(),
-      output: z.union([z.record(z.string(), z.string()), z.string()]).optional(),
+      // Prose to the engine, so anything it holds loads; a shape this can't read gives no schema.
+      output: z.unknown().optional(),
     }),
   ),
 });
@@ -39,6 +40,10 @@ type NodeFile = z.infer<typeof catalogFile>['nodes'][number];
 
 type Source = CatalogNode['source'];
 type Schema = Record<string, unknown>;
+interface Owner {
+  readonly kind: 'node' | 'trigger';
+  readonly type: string;
+}
 
 const JSON_TYPES: ReadonlySet<string> = new Set([
   'string',
@@ -55,27 +60,29 @@ const JSON_TYPES: ReadonlySet<string> = new Set([
  * the engine): a required string must hold a non-space character, numbers are finite and not
  * negative, `delay.seconds` is capped, and an enum takes only its values.
  */
-function paramSchema(nodeType: string, p: ParamFile): Schema {
+function paramSchema(owner: Owner, name: string, p: ParamFile): Schema {
   const s: Schema = { type: p.type };
-  if (p.description !== undefined) s['description'] = p.description;
+  if (typeof p.description === 'string') s['description'] = p.description;
   if (p.enum !== undefined) s['enum'] = [...p.enum];
   else if (p.type === 'string' && p.required) s['pattern'] = '\\S';
   if (p.type === 'number') {
     s['minimum'] = 0;
-    if (nodeType === 'delay') s['maximum'] = MAX_DELAY_SECONDS;
+    if (owner.kind === 'node' && owner.type === 'delay' && name === 'seconds') {
+      s['maximum'] = MAX_DELAY_SECONDS;
+    }
   }
   return s;
 }
 
 function objectSchema(
-  owner: string,
+  owner: Owner,
   params: Readonly<Record<string, ParamFile>>,
   closed: boolean,
 ): Schema {
   const entries = Object.entries(params);
   return {
     type: 'object',
-    properties: Object.fromEntries(entries.map(([name, p]) => [name, paramSchema(owner, p)])),
+    properties: Object.fromEntries(entries.map(([name, p]) => [name, paramSchema(owner, name, p)])),
     required: entries.filter(([, p]) => p.required).map(([name]) => name),
     // Publish refuses an unknown param, but trigger keys beyond the catalog's come with v2 flags.
     ...(closed ? { additionalProperties: false } : {}),
@@ -89,18 +96,22 @@ function fieldSchema(descriptor: string): Schema {
   return types.length === 1 ? { type: types[0] } : { type: types };
 }
 
+const outputFields = z.record(z.string(), z.string());
+
 function outputOf(n: NodeFile): Pick<CatalogNode, 'output_schema' | 'output_schema_param'> {
-  if (n.output === undefined) return { output_schema: null, output_schema_param: null };
   if (typeof n.output === 'string') {
     // Prose like "defined by output_schema": the node's own param is the schema.
     const param = Object.hasOwn(n.params, 'output_schema') ? 'output_schema' : null;
     return { output_schema: null, output_schema_param: param };
   }
-  const fields = Object.entries(n.output);
+  const fields = outputFields.safeParse(n.output);
+  if (!fields.success) return { output_schema: null, output_schema_param: null };
   return {
     output_schema: {
       type: 'object',
-      properties: Object.fromEntries(fields.map(([k, d]) => [k, fieldSchema(d)])),
+      properties: Object.fromEntries(
+        Object.entries(fields.data).map(([k, d]) => [k, fieldSchema(d)]),
+      ),
     },
     output_schema_param: null,
   };
@@ -110,11 +121,11 @@ function nodesOf(raw: unknown, source: Source, ui: CatalogUi): CatalogNode[] {
   return catalogFile.parse(raw).nodes.map((n) => ({
     type: n.type,
     source,
-    description: n.description ?? null,
+    description: typeof n.description === 'string' ? n.description : null,
     side_effect: n.side_effect,
     requires_approval: n.requires_approval,
     branches: [...(n.branches ?? [])],
-    params_schema: objectSchema(n.type, n.params, true),
+    params_schema: objectSchema({ kind: 'node', type: n.type }, n.params, true),
     templatable: Object.entries(n.params)
       .filter(([, p]) => p.templatable === true)
       .map(([name]) => name),
@@ -127,8 +138,8 @@ function triggersOf(raw: unknown, source: Source, ui: CatalogUi): CatalogTrigger
   return catalogFile.parse(raw).triggers.map((t) => ({
     type: t.type,
     source,
-    description: t.description ?? null,
-    config_schema: objectSchema(t.type, t.config, false),
+    description: typeof t.description === 'string' ? t.description : null,
+    config_schema: objectSchema({ kind: 'trigger', type: t.type }, t.config, false),
     ui: ui.triggers[t.type] ?? null,
   }));
 }
