@@ -91,6 +91,17 @@ export interface JobRepository {
   makeDueNow(runId: string): Promise<boolean>;
 }
 
+/**
+ * The claim's run check, as a scalar subquery the planner keeps per row (a SubPlan) instead of
+ * a join it may reorder. A join let it guess that most due jobs belong to terminal runs and pick
+ * a sequential scan of `runs`, or sort every due job, at a few hundred due jobs (D-401). Per row
+ * this is one `runs_pkey` lookup, and the probe stops at the first job that passes.
+ */
+const claimableRun = (features: readonly string[]) => sql<boolean>`(
+  SELECT r.status NOT IN ('succeeded', 'failed', 'cancelled')
+         AND r.required_features <@ ${features}::text[]
+    FROM runs r WHERE r.id = j.run_id)`;
+
 export function createJobRepository(
   db: Kysely<Database>,
   /** The api's workspace, for `dueReadyUpTo`; the worker passes none and drains every queue. */
@@ -142,6 +153,12 @@ export function createJobRepository(
     async claimNext(owner, leaseMs, features = []) {
       // Only due jobs of runs that aren't terminal; an expired lease is claimable, so recovery
       // is the normal claim. FOR UPDATE OF j locks the job row only (SAD 9b).
+      //
+      // Two ordered probes, each an index scan on its own partial index that stops at the first
+      // row it can lock (REQ-263, D-401): first an expired lease, oldest expiry first, so a
+      // crashed run never waits behind a backlog; then, only if there is none, the oldest due
+      // ready job. One OR over both indexes had to visit and sort every due job (E-004, E-012).
+      const feats = [...features];
       const claimed = await sql<{
         run_id: string;
         lease_version: string;
@@ -149,18 +166,29 @@ export function createJobRepository(
         last_error: string | null;
         waited_ms: number;
       }>`
-        WITH next AS (
-          SELECT j.run_id, (j.state = 'leased') AS reclaimed,
-                 greatest(0, extract(epoch FROM now() - CASE WHEN j.state = 'leased'
-                   THEN j.lease_expires_at ELSE j.run_at END) * 1000)::float8 AS waited_ms
-            FROM jobs j JOIN runs r ON r.id = j.run_id
-           WHERE j.run_at <= now()
-             AND r.status NOT IN ('succeeded', 'failed', 'cancelled')
-             AND (j.state = 'ready' OR (j.state = 'leased' AND j.lease_expires_at < now()))
-             AND r.required_features <@ ${[...features]}::text[]
+        WITH expired AS (
+          SELECT j.run_id, true AS reclaimed,
+                 greatest(0, extract(epoch FROM now() - j.lease_expires_at) * 1000)::float8
+                   AS waited_ms
+            FROM jobs j
+           WHERE j.state = 'leased' AND j.lease_expires_at < now()
+             AND j.run_at <= now()
+             AND ${claimableRun(feats)}
+           ORDER BY j.lease_expires_at
+           LIMIT 1
+             FOR UPDATE OF j SKIP LOCKED
+        ), ready AS (
+          SELECT j.run_id, false AS reclaimed,
+                 greatest(0, extract(epoch FROM now() - j.run_at) * 1000)::float8 AS waited_ms
+            FROM jobs j
+           WHERE NOT EXISTS (SELECT 1 FROM expired)
+             AND j.state = 'ready' AND j.run_at <= now()
+             AND ${claimableRun(feats)}
            ORDER BY j.run_at
            LIMIT 1
              FOR UPDATE OF j SKIP LOCKED
+        ), next AS (
+          SELECT * FROM expired UNION ALL SELECT * FROM ready
         )
         UPDATE jobs j
            SET state = 'leased',
