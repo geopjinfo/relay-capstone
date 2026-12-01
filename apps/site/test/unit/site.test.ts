@@ -42,8 +42,9 @@ describe('site app (REQ-390)', () => {
 
   it('REQ-390: everything the page loads is a same-origin file, never data: or another host', () => {
     // Links to the docs may leave the site; resources (stylesheets, images, fonts) never do.
+    // A canonical link names the page's own address; it fetches nothing.
     for (const m of html.matchAll(
-      /<(?:link|img|script|source|iframe)\b[^>]*\s(?:src|href)="([^"]+)"/g,
+      /<(?:link|img|script|source|iframe)\b(?![^>]*rel="canonical")[^>]*\s(?:src|href)="([^"]+)"/g,
     )) {
       expect(m[1]).toMatch(/^\/assets\//);
     }
