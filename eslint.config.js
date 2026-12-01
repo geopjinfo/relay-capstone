@@ -44,9 +44,43 @@ const BASE = [
   ban(['**/packages/**', '**/apps/**'], 'Import another workspace by its @relay name.'),
   ban(['**/examples/**', '**/test/**'], 'src never imports examples or tests.'),
   ban(
-    ['@relay/api', '@relay/worker', '@relay/console', '@relay/mcp-server', '@relay/prism-lite'],
+    [
+      '@relay/api',
+      '@relay/worker',
+      '@relay/console',
+      '@relay/mcp-server',
+      '@relay/prism-lite',
+      '@relay/trustdesk',
+    ],
     'Apps are not libraries.',
   ),
+];
+// ADR-0005: libraries refused for CSP or bundle cost, and the motion tiers kept to their places.
+const ANIMATION_LIBS = ban(
+  ['lottie-web', '@rive-app/*', '@lottiefiles/*', 'gsap', 'gsap/*', '@number-flow/*'],
+  'Banned by ADR-0005 (CSP or bundle cost); animate through src/motion.',
+);
+// A regex, because a gitignore-style 'motion' would also match motion/mini.
+const MOTION_HYBRID = {
+  regex: '^(motion|framer-motion(/.*)?)$',
+  message:
+    'Use motion/mini or motion/react-mini (ADR-0005 tiers); the full motion entry is about 27 KB.',
+};
+const MOTION_REACT = ban(
+  ['motion/react', 'motion/react-m', 'motion/react-client'],
+  'motion/react is tier 3, for the builder and graph chunk only (ADR-0005).',
+);
+// Any 'popLayout' string in console source, however it reaches `mode`: JSX, props, templates
+// or a variable. No other console string is spelled that way.
+const POP_LAYOUT = [
+  {
+    selector: "Literal[value='popLayout']",
+    message: 'AnimatePresence mode="popLayout" injects a <style> the CSP blocks (ADR-0005).',
+  },
+  {
+    selector: "TemplateElement[value.raw='popLayout']",
+    message: 'AnimatePresence mode="popLayout" injects a <style> the CSP blocks (ADR-0005).',
+  },
 ];
 const NO_NL = ban(
   ['@relay/nl-compiler'],
@@ -141,6 +175,15 @@ const ROWS = {
     ],
     layered: true,
   },
+  'apps/trustdesk': {
+    bans: [
+      ban(
+        ['@relay/engine', '@relay/db', '@relay/clients'],
+        'TrustDesk talks to Relay over HTTP only (addons.md §5).',
+      ),
+    ],
+    layered: true,
+  },
   'apps/console': {
     bans: [
       ban(['@relay/contract'], 'The console imports contract types only.', true),
@@ -149,6 +192,9 @@ const ROWS = {
         'The console talks to the api over HTTP.',
       ),
       ban(NODE_BUILTINS, 'The console runs in the browser.'),
+      ANIMATION_LIBS,
+      MOTION_HYBRID,
+      MOTION_REACT,
     ],
     layered: false,
   },
@@ -211,7 +257,9 @@ function boundaryBlocks() {
     // The console may lazy-load routes; its import ban covers the bundler's static graph.
     {
       files: ['apps/console/src/**/*.{ts,tsx}'],
-      rules: { 'no-restricted-syntax': ['error', SQL_RAW, ...PROCESS_ENV, ...INNER_HTML] },
+      rules: {
+        'no-restricted-syntax': ['error', SQL_RAW, ...PROCESS_ENV, ...INNER_HTML, ...POP_LAYOUT],
+      },
     },
   ];
   for (const [dir, row] of Object.entries(ROWS)) {
@@ -227,6 +275,15 @@ function boundaryBlocks() {
       });
     }
   }
+  // Tier 3 of the motion library lives in the lazy builder and graph chunk (ADR-0005).
+  blocks.push({
+    files: ['apps/console/src/{builder,graph}/**/*.{ts,tsx}'],
+    rules: imports([
+      ...BASE,
+      NO_NL,
+      ...ROWS['apps/console'].bans.filter((b) => b !== MOTION_REACT),
+    ]),
+  });
   // The composition root sees every layer, and only the api's compile files and main.ts see
   // the compiler (CODING_STANDARDS §4).
   for (const [dir, row] of Object.entries(ROWS)) {
