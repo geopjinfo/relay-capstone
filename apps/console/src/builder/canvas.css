@@ -1,0 +1,118 @@
+/*
+ * The builder canvas (REQ-249, REQ-315). Unlayered on purpose: React Flow's base.css is
+ * unlayered, and an unlayered rule beats any layered one, so overrides of its rules (edge
+ * strokes, the attribution link) only hold here. Where these meet a card's utilities (its
+ * background, border width), they win on purpose.
+ */
+.graph-canvas .react-flow {
+  --xy-edge-stroke: var(--border-strong);
+  --xy-edge-stroke-width: 1.5;
+  --xy-handle-background-color: var(--border-strong);
+  --xy-attribution-background-color: var(--surface);
+  --xy-minimap-background-color: var(--surface);
+  --xy-minimap-mask-background-color: var(--hover);
+  --xy-minimap-node-background-color: var(--border-strong);
+  --xy-background-pattern-dots-color: var(--border-strong);
+}
+
+.graph-canvas .react-flow__minimap {
+  border: 1px solid var(--border);
+}
+
+.graph-pill {
+  border-color: var(--border-strong);
+  background: var(--subtle);
+  color: var(--fg-muted);
+}
+
+/* The library's link back to its site; its default grey fails contrast on our surface. */
+.graph-canvas .react-flow__attribution a {
+  color: var(--fg-muted);
+}
+
+.graph-canvas .react-flow__handle {
+  opacity: 0;
+}
+
+/* base.css leaves edge labels unstyled: SVG's default black fill would hide the text. */
+.graph-canvas .react-flow__edge-textbg {
+  fill: var(--bg);
+}
+.graph-canvas .react-flow__edge-text {
+  fill: var(--fg);
+  font-size: 12px;
+}
+
+/* A halo in the canvas colour keeps a loop's label legible where another link crosses it. */
+.graph-canvas .graph-loop-label {
+  fill: var(--fg);
+  font-size: 12px;
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
+.graph-edge-back .react-flow__edge-path {
+  stroke-dasharray: 6 4;
+}
+
+.graph-edge-taken .react-flow__edge-path {
+  stroke: var(--fg);
+  stroke-width: 2.5;
+  /* Taken reads solid, even round a loop. */
+  stroke-dasharray: none;
+}
+
+.graph-card {
+  border-color: var(--border);
+}
+
+.graph-card[data-kind='trigger'] {
+  background: var(--subtle);
+}
+
+.graph-card[data-kind='missing'] {
+  border-style: dashed;
+  color: var(--fg-muted);
+}
+
+/* Status paints the card's left edge; the chip inside says it in words. */
+.graph-card[data-status] {
+  border-left-width: 4px;
+}
+.graph-card[data-status='not_reached'] {
+  border-left-color: var(--border);
+  color: var(--fg-muted);
+}
+.graph-card[data-status='queued'] {
+  border-left-color: var(--status-queued-dot);
+}
+.graph-card[data-status='dispatching'],
+.graph-card[data-status='running'] {
+  border-left-color: var(--status-running-dot);
+}
+.graph-card[data-status='waiting'],
+.graph-card[data-status='retry_wait'],
+.graph-card[data-status='waiting_approval'] {
+  border-left-color: var(--status-waiting-approval-dot);
+}
+.graph-card[data-status='succeeded'] {
+  border-left-color: var(--status-succeeded-dot);
+}
+.graph-card[data-status='failed'] {
+  border-left-color: var(--status-failed-dot);
+}
+.graph-card[data-status='cancelled'] {
+  border-left-color: var(--status-cancelled-dot);
+}
+
+.graph-card[data-current='true'] {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.react-flow__node:focus-visible > .graph-card {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

@@ -5,6 +5,7 @@ import { useSignedIn } from '../app/use-signed-in.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { JsonView } from '../components/json-view.js';
 import { Loading } from '../components/loading.js';
+import { SectionBoundary } from '../components/section-boundary.js';
 import { StatusChip } from '../components/status-chip.js';
 import { useWorkflow } from '../hooks/use-workflows.js';
 
@@ -18,6 +19,12 @@ const AuditHistory = lazy(async () => {
 const WorkflowOperations = lazy(async () => {
   const m = await import('../components/workflow-operations.js');
   return { default: m.WorkflowOperations };
+});
+
+// The graph view (REQ-249) is the builder canvas, so it loads with the lazy builder chunk.
+const WorkflowGraph = lazy(async () => {
+  const m = await import('../graph/graph-view.js');
+  return { default: m.WorkflowGraph };
 });
 
 // Every edge the node carries, whatever its type, so a draft's misplaced edge still shows.
@@ -120,10 +127,25 @@ export function WorkflowDetailPage(props: { workflowId: string }): JSX.Element {
       {workflow.data !== undefined && <Detail workflow={masked(workflow.data)} />}
       {/* v2, for a signed-in session only: a token tab keeps v1's page and calls (REQ-257). */}
       {signedIn && workflow.data !== undefined && (
-        <Suspense fallback={<Loading />}>
-          <WorkflowOperations workflow={masked(workflow.data)} />
-          <AuditHistory targetType="workflow" targetId={workflow.data.id} />
-        </Suspense>
+        <>
+          <section aria-labelledby="workflow-graph-title" className="grid gap-2">
+            <h2 id="workflow-graph-title">Graph</h2>
+            <p className="m-0 text-sm">
+              <a href={hrefFor({ name: 'builder', workflowId: workflow.data.id })}>
+                Open in builder
+              </a>
+            </p>
+            <SectionBoundary fallback="The graph couldn't be drawn. The nodes table above lists every node.">
+              <Suspense fallback={<Loading />}>
+                <WorkflowGraph definition={masked(workflow.data).definition} />
+              </Suspense>
+            </SectionBoundary>
+          </section>
+          <Suspense fallback={<Loading />}>
+            <WorkflowOperations workflow={masked(workflow.data)} />
+            <AuditHistory targetType="workflow" targetId={workflow.data.id} />
+          </Suspense>
+        </>
       )}
     </section>
   );

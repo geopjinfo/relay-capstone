@@ -5,6 +5,13 @@ export {
   type QueryDescription,
   type QueryObserver,
 } from './datasource/kysely.js';
+export {
+  JOB_READY_CHANNEL,
+  startListener,
+  type Listener,
+  type ListenerConfig,
+  type ListenerHooks,
+} from './datasource/listener.js';
 export { pingDatabase, type PingOutcome } from './datasource/ping.js';
 export { weakDatabaseCredential } from './datasource/weak-credential.js';
 export {
@@ -83,6 +90,26 @@ export {
   type ScheduleSpec,
   type ServingSchedule,
 } from './repositories/schedule-repository.js';
+export {
+  createWebhookDeriveRepository,
+  createWebhookRepository,
+  type DerivedDelivery,
+  type NewWebhookEndpoint,
+  DELIVERY_INSERT_CHUNK,
+  type WebhookDeliveryRecord,
+  type WebhookDeliveryState,
+  type WebhookDeriveRepository,
+  type WebhookEndpointPatch,
+  type WebhookEndpointRecord,
+  type WebhookRepository,
+} from './repositories/webhook-repository.js';
+export {
+  type ClaimedDelivery,
+  createWebhookSendRepository,
+  type FailedAttempt,
+  type FailureOutcome,
+  type WebhookSendRepository,
+} from './repositories/webhook-send-repository.js';
 export {
   auditSealHash,
   createAuditRepository,
