@@ -1317,6 +1317,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The page reads the console's `tokens.css` and `fonts.css`, so the brand is one set of values; a test checks every console colour token reaches the built CSS.
 - Everything the page loads is a same-origin file under `/assets/`: no CDN, no font service, no `data:` URL, no third-party request.
 - `apps/site/Dockerfile` builds it and serves it with Caddy from pinned images (version and digest). The Caddyfile sends the console's strict CSP (`CONSOLE_CSP_STRICT`), `nosniff`, `Referrer-Policy: no-referrer`, a closed `Permissions-Policy` and COOP, drops the `Server` header, sends the same headers on error answers, sets no cookie, has no admin endpoint, and caches hashed assets for a year.
+- The site image carries `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md` in `/relay/`, like the api and worker images (REQ-485).
 - `docker compose --profile site up` runs it on `127.0.0.1:8085` under the same read-only, no-capability settings as the other images; core `docker compose up` doesn't start it.
 
 ### REQ-393 Proof points (v2 Must, G7h)
@@ -1340,6 +1341,15 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The page, its stylesheet and every font face together weigh under 400 KB, and it ships no script; the demo (REQ-392) may add up to 30 KB gzip, loaded deferred.
 - The hero's Plex Sans face is preloaded, so the headline doesn't wait on the stylesheet to ask for it.
 - The build writes a title (at most 70 characters), a description (at most 200), a canonical link, Open Graph and Twitter card tags with absolute URLs, a 1200x630 `og.png` drawn at compile time with no image tool, `robots.txt` and `sitemap.xml`. The origin comes from `RELAY_SITE_URL`, which must be a bare http(s) origin (no path, query, fragment or credentials); it defaults to the compose address.
+
+## v2 G11 proof, honesty and reach
+
+### REQ-485 Licence: Apache-2.0, NOTICE, third-party notices, DCO (v2 Must, G11)
+- `LICENSE` is the Apache License 2.0 text, unchanged, and the root and CLI `package.json` declare `"license": "Apache-2.0"` (D-413, superseding D-262).
+- `NOTICE` names the copyright holder and states that `pack/` is third-party Airtribe course material, copied unchanged from a repository with no licence, and is not covered by the Apache License.
+- `pnpm notices` writes `THIRD_PARTY_NOTICES.md` from the installed production dependencies: one entry per name and licence, sorted, with its versions, source and each installed version's licence and `NOTICE` files (an Apache-2.0 package shows its `NOTICE` and only what its licence file adds to `LICENSE`). Relay's own packages are left out, and per-platform binaries are checked but not listed. A licence Apache-2.0 can't ship beside, alone or in an SPDX expression, stops it by name, and `pnpm test` fails while the file is stale.
+- `CONTRIBUTING.md` asks for a DCO 1.1 sign-off on every commit and sets the header policy: no per-file headers; a copied file keeps its own and is listed in `NOTICE`.
+- The README shows the licence, `relay --version` prints the version, licence and where the licence files are without calling the api, and the api, worker and TrustDesk images carry `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md`. The landing-page footer comes with `apps/site`.
 
 ## v2 integration and input routing
 
