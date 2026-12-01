@@ -4,7 +4,14 @@ import { buildApi, type RouteRegistrar } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import type { NewAuditEvent, NewRun, RunState, TriggerTarget } from '@relay/db';
 import { auditSourceFor } from '../../../src/routes/audit-source.js';
-import { startTracing, type Tracing } from '../../../src/observability/tracing.js';
+import { context, SpanStatusCode } from '@opentelemetry/api';
+import {
+  endRequestSpan,
+  startRequestSpan,
+  startTracing,
+  traceDbQuery,
+  type Tracing,
+} from '../../../src/observability/tracing.js';
 import {
   createTriggerService,
   type TriggerRepositories,
@@ -161,5 +168,43 @@ describe('api tracing', () => {
     );
     expect(request?.parentSpanContext).toBeUndefined();
     expect(request?.links.map((l) => l.context.traceId)).toEqual([callerTrace]);
+  });
+});
+
+describe('api database spans (REQ-274)', () => {
+  it('REQ-274: a statement in a request is a client span under the request span, with no SQL text', async () => {
+    const req = startRequestSpan({}, 'GET', '/runs/:runId');
+    await context.with(req.context, () =>
+      traceDbQuery({ operation: 'SELECT', table: 'runs' }, () => Promise.resolve([])),
+    );
+    endRequestSpan(req.span, 200);
+    const db = collected.spans.find((s) => s.name === 'SELECT runs');
+    expect(db?.parentSpanContext?.spanId).toBe(req.span.spanContext().spanId);
+    expect(db?.attributes).toEqual({
+      'db.system.name': 'postgresql',
+      'db.operation.name': 'SELECT',
+      'db.collection.name': 'runs',
+    });
+  });
+
+  it('REQ-274: a background statement with no active span opens none; a failure keeps the SQLSTATE only', async () => {
+    const before = collected.spans.length;
+    await traceDbQuery({ operation: 'DELETE', table: 'runs' }, () => Promise.resolve(0));
+    expect(collected.spans.length).toBe(before);
+
+    const req = startRequestSpan({}, 'POST', '/hooks/:workflowId');
+    const pgError = Object.assign(new Error('value maya@example.com violates check'), {
+      code: '23514',
+    });
+    await expect(
+      context.with(req.context, () =>
+        traceDbQuery({ operation: 'INSERT', table: 'runs' }, () => Promise.reject(pgError)),
+      ),
+    ).rejects.toBe(pgError);
+    endRequestSpan(req.span, 500);
+    const db = collected.spans.find((s) => s.name === 'INSERT runs');
+    expect(db?.status).toEqual({ code: SpanStatusCode.ERROR });
+    expect(db?.attributes['error.type']).toBe('23514');
+    expect(JSON.stringify([db?.attributes, db?.events])).not.toContain('example.com');
   });
 });

@@ -20,7 +20,7 @@ import {
 import { newRunId } from '../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import { createLogger } from '../../src/observability/logger.js';
-import { startTracing, type Tracing } from '../../src/observability/tracing.js';
+import { startTracing, traceDbQuery, type Tracing } from '../../src/observability/tracing.js';
 import { createLeaseService, type LeaseService } from '../../src/services/lease-service.js';
 import { createStepService } from '../../src/services/step-service.js';
 import { spanCollector } from '../support/span-collector.js';
@@ -61,7 +61,7 @@ beforeAll(async () => {
     { onIdleClientError: () => undefined },
   );
   pool = p;
-  uow = createUnitOfWork(createDb(p), createRepositories);
+  uow = createUnitOfWork(createDb(p, { observe: traceDbQuery }), createRepositories);
   leases = createLeaseService(
     uow,
     { owner: 'w-trace', leaseMs: 30_000, heartbeatMs: 5_000, maxReclaims: 10 },
@@ -75,7 +75,7 @@ afterAll(async () => {
 });
 
 describe('worker tracing', () => {
-  it('REQ-061: each claim is a root span linked to the trigger, with one span per attempt', async () => {
+  it('REQ-061, REQ-274: each claim is a root span linked to the trigger, with one span per attempt and its statements under it', async () => {
     const lines: Record<string, unknown>[] = [];
     const logger = createLogger(
       { level: 'info', workerId: 'w-trace' },
@@ -184,6 +184,19 @@ describe('worker tracing', () => {
       trace_id: RUN_TRACE_ID,
       otel_trace_id: claims[1]?.spanContext().traceId,
     });
+    // REQ-274: the claim's statements are client spans inside the claim's trace, never roots:
+    // the poll that found the job ran with no active span, so it made none.
+    const claimTraces = new Set(claims.map((c) => c.spanContext().traceId));
+    const statements = collected.spans.filter(
+      (s) => s.attributes['db.system.name'] === 'postgresql',
+    );
+    expect(statements.length).toBeGreaterThan(0);
+    for (const s of statements) {
+      expect(s.parentSpanContext).toBeDefined();
+      expect(claimTraces.has(s.spanContext().traceId)).toBe(true);
+    }
+    expect(statements.map((s) => s.name)).toContain('COMMIT');
+    expect(statements.some((s) => s.attributes['db.collection.name'] === 'steps')).toBe(true);
     expect(JSON.stringify(collected.spans.map((s) => s.attributes))).not.toContain('example.com');
   });
 });

@@ -13,6 +13,8 @@ import {
 import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { NodeSDK, type NodeSDKConfiguration } from '@opentelemetry/sdk-node';
+import type { OtlpExport } from '@relay/clients';
+import type { QueryObserver } from '@relay/db';
 
 const TRACER = 'relay-api';
 
@@ -31,6 +33,8 @@ export interface TracingOptions {
   readonly enabled: boolean;
   readonly endpoint: string;
   readonly serviceName: string;
+  /** OTLP headers and timeout (REQ-274); left out, none and the exporter's default. */
+  readonly export?: Pick<OtlpExport, 'headers' | 'timeoutMs'>;
   /** How long shutdown waits for the last export; default 2 s. */
   readonly flushTimeoutMs?: number;
   /** Tests collect spans in memory instead of exporting over OTLP. */
@@ -48,7 +52,17 @@ export function startTracing(options: TracingOptions): Tracing {
     metricReaders: [],
     logRecordProcessors: [],
     ...(options.spanProcessor === undefined
-      ? { traceExporter: new OTLPTraceExporter({ url: `${options.endpoint}/v1/traces` }) }
+      ? {
+          traceExporter: new OTLPTraceExporter({
+            url: `${options.endpoint}/v1/traces`,
+            ...(options.export === undefined
+              ? {}
+              : {
+                  headers: { ...options.export.headers },
+                  timeoutMillis: options.export.timeoutMs,
+                }),
+          }),
+        }
       : { spanProcessors: [options.spanProcessor] }),
     // Request spans come from our own hooks (startRequestSpan), so http stays off and a
     // request never gets two server spans.
@@ -187,3 +201,38 @@ export function startRunTrace(workflowId: string): RunTrace {
     },
   };
 }
+
+/**
+ * A database client span per statement (REQ-274, D-331), named `<operation> <table>`, with the
+ * semconv `db.*` attributes and never the SQL text or a parameter. Only under an active span:
+ * the worker's idle polls and the api's background jobs would otherwise make a root trace per
+ * query. A failure records the SQLSTATE, not the message, which can quote a value.
+ */
+export const traceDbQuery: QueryObserver = async (query, run) => {
+  if (trace.getActiveSpan() === undefined) return run();
+  const span = trace
+    .getTracer(TRACER)
+    .startSpan(query.table === null ? query.operation : `${query.operation} ${query.table}`, {
+      kind: SpanKind.CLIENT,
+      attributes: {
+        'db.system.name': 'postgresql',
+        'db.operation.name': query.operation,
+        ...(query.table === null ? {} : { 'db.collection.name': query.table }),
+      },
+    });
+  try {
+    return await context.with(trace.setSpan(context.active(), span), run);
+  } catch (err) {
+    const code = typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
+    span.setStatus({ code: SpanStatusCode.ERROR });
+    const sqlState = typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code) ? code : undefined;
+    if (sqlState !== undefined) span.setAttribute('db.response.status_code', sqlState);
+    span.setAttribute(
+      'error.type',
+      sqlState ?? (err instanceof Error ? err.constructor.name : typeof err),
+    );
+    throw err;
+  } finally {
+    span.end();
+  }
+};

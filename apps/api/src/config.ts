@@ -3,7 +3,15 @@ import { z } from 'zod';
 import { flagOn, resolveProfile, type RelayProfile, type ResolvedFlag } from '@relay/contract';
 import type { DatabasePoolConfig, LoginThrottlePolicy } from '@relay/db';
 import type { RateLimitPolicy } from './lib/rate-limiter.js';
-import { loadLocalKeks, type KekConfigResult, type LocalKeks } from '@relay/clients';
+import {
+  loadLocalKeks,
+  type KekConfigResult,
+  type LocalKeks,
+  OTLP_ENV_SHAPE,
+  otlpExportConfig,
+  otlpIssues,
+  type OtlpExport,
+} from '@relay/clients';
 
 /** `10.0.0.5`, `10.0.0.0/8`, `::1` or `fd00::/8`. */
 function isAddressOrRange(entry: string): boolean {
@@ -114,6 +122,8 @@ export const API_ENV_SCHEMA = z
       .optional(),
     OTEL_ENABLED: bool.default(false),
     OTEL_EXPORTER_OTLP_ENDPOINT: z.url().default('http://localhost:4318'),
+    // OTLP export: headers, timeout, sampler and resource attributes (REQ-274, D-330).
+    ...OTLP_ENV_SHAPE,
   })
   .superRefine((env, ctx) => {
     if (env.API_METRICS_PORT === env.RELAY_API_PORT) {
@@ -234,7 +244,12 @@ export interface ApiConfig {
   } | null;
   /** Bulk cancel and re-run (REQ-232); null under graded, which has no bulk routes. */
   readonly bulk: { readonly maxRuns: number; readonly ratePerSecond: number } | null;
-  readonly otel: { readonly enabled: boolean; readonly endpoint: string };
+  readonly otel: {
+    readonly enabled: boolean;
+    readonly endpoint: string;
+    /** Holds the exporter's auth headers: never log it. */
+    readonly export: OtlpExport;
+  };
 }
 
 export class ConfigError extends Error {
@@ -284,6 +299,7 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
       ? oidcIssues(parsed.data)
       : []),
     ...(keks !== null && !keks.ok ? keks.issues : []),
+    ...(parsed.success ? otlpIssues(parsed.data) : []),
   ];
   if (!parsed.success || !profile.ok || issues.length > 0) {
     const lines = issues.map((i) => `${i.path}: ${i.message}`);
@@ -381,7 +397,11 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
       profile.profile === 'production'
         ? { maxRuns: e.RELAY_BULK_MAX_RUNS, ratePerSecond: e.RELAY_BULK_RATE_PER_SECOND }
         : null,
-    otel: { enabled: e.OTEL_ENABLED, endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT },
+    otel: {
+      enabled: e.OTEL_ENABLED,
+      endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT,
+      export: otlpExportConfig(e),
+    },
   });
 }
 

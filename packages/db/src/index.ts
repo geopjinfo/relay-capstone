@@ -1,4 +1,10 @@
-export { createDb } from './datasource/kysely.js';
+export {
+  createDb,
+  describeQuery,
+  type CreateDbOptions,
+  type QueryDescription,
+  type QueryObserver,
+} from './datasource/kysely.js';
 export { pingDatabase, type PingOutcome } from './datasource/ping.js';
 export {
   CONNECTION_TIMEOUT_MS,
