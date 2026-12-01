@@ -197,6 +197,20 @@ describe('console build', () => {
     expect(sheet).toMatch(/font-family:\s*["']?IBM Plex Sans Variable/);
   });
 
+  it('REQ-302: only the Latin Plex Sans file is preloaded, as a same-origin font', () => {
+    const html = readFileSync(join(outDir, 'index.html'), 'utf8');
+    const preloads = [...html.matchAll(/<link\b[^>]*rel="preload"[^>]*>/g)].map((m) => m[0]);
+    expect(preloads).toHaveLength(1);
+    const [link = ''] = preloads;
+    expect(link).toMatch(/href="\/console\/assets\/ibm-plex-sans-latin-wght-normal-[^"]+\.woff2"/);
+    expect(link).toMatch(/\sas="font"/);
+    expect(link).toMatch(/\stype="font\/woff2"/);
+    // Fonts load in CORS mode; without crossorigin the browser fetches the file twice.
+    expect(link).toMatch(/\scrossorigin(\s|>|=)/);
+    const file = /href="\/console\/assets\/([^"]+)"/.exec(link)?.[1] ?? '';
+    expect(existsSync(join(outDir, 'assets', file))).toBe(true);
+  });
+
   it('REQ-240: Tailwind compiles at build time; the bundle carries no Tailwind runtime', () => {
     const sheet = readdirSync(join(outDir, 'assets'))
       .filter((f) => f.endsWith('.css'))

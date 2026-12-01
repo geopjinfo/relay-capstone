@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { compile } from 'tailwindcss';
@@ -461,6 +461,127 @@ describe('console styles', () => {
     expect(globalCss).not.toMatch(/position:\s*(sticky|fixed)/);
     for (const classes of Object.values(BUTTON_VARIANTS)) {
       expect(classes).not.toMatch(/\b(sticky|fixed)\b/);
+    }
+  });
+});
+
+describe('brand C tokens (REQ-301)', () => {
+  /*
+   * Brand C's eleven-step ramps (brand.md section 4, "Ramps"), 50 to 950. Every role and chip
+   * token is a step on one of them, so a token can only change by picking another step.
+   */
+  // prettier-ignore
+  const RAMPS: Record<string, string[]> = {
+    neutral: ['#f9fafc', '#f3f4f6', '#e5e6e9', '#d2d4d7', '#a0a2a5', '#6d6f72', '#525457', '#3e4043', '#252729', '#16171a', '#0a0b0e'],
+    brand: ['#faf9fe', '#f4f1ff', '#e8e2ff', '#d7ccfe', '#b9a1fe', '#976ef1', '#7a4ecf', '#6337af', '#4b2788', '#31195c', '#1d0b3a'],
+    success: ['#f1fef5', '#e3fbea', '#c8f3d5', '#a4e6bb', '#69ca8f', '#1ea662', '#05844b', '#036a3b', '#00502b', '#00351b', '#001f0d'],
+    warning: ['#fff9f4', '#fff1e4', '#fee0c4', '#ffc894', '#ed9f4b', '#c67707', '#9d5d03', '#7e4a03', '#603702', '#412301', '#261301'],
+    danger: ['#fff8f8', '#fef0ee', '#ffddda', '#fec4be', '#fe8e86', '#e9504d', '#c52b30', '#a50c1c', '#800312', '#570309', '#360003'],
+    info: ['#f5fbfe', '#e6f7fe', '#c5eeff', '#9ce0fb', '#58c1e7', '#089ac3', '#017a9b', '#05617c', '#004a5f', '#01313f', '#011c25'],
+    'status-queued': ['#f9fafc', '#f2f3f6', '#e3e6ec', '#d0d4dc', '#acb3be', '#858d99', '#686f7b', '#525863', '#3d434b', '#282c31', '#16181d'],
+    'status-waiting-approval': ['#fef9f1', '#fff2dd', '#fce3ba', '#f4ce90', '#dda949', '#b68103', '#906606', '#735102', '#583d01', '#3b2700', '#231600'],
+    'status-cancelled': ['#fafafa', '#f3f3f4', '#e5e6e8', '#d3d4d7', '#b1b3b6', '#8a8c90', '#6d6f72', '#56585b', '#414245', '#2a2b2d', '#18181a'],
+  };
+  // running, succeeded and failed reuse the info, success and danger ramps in brand C.
+  const RAMP_OF: [prefix: RegExp, ramps: string[]][] = [
+    [/^--status-queued-/, ['status-queued']],
+    [/^--status-running-/, ['info']],
+    [/^--status-waiting-approval-/, ['status-waiting-approval']],
+    [/^--status-succeeded-/, ['success']],
+    [/^--status-failed-/, ['danger']],
+    [/^--status-cancelled-/, ['status-cancelled']],
+    [/^--success-/, ['success']],
+    [/^--warning-/, ['warning']],
+    [/^--danger-/, ['danger']],
+    [/^--info-/, ['info']],
+    [/^--(accent|link|secondary|focus)$/, ['brand']],
+    [/^--/, ['neutral']],
+  ];
+  // White is the light canvas, and the chart series are D-412's colour-vision picks.
+  const OFF_RAMP = new Set(['#ffffff']);
+  const CHART_TOKENS = new Set(['--chart-other', '--chart-failed']);
+
+  it.each(['light', 'dark'] as const)(
+    'REQ-301: every %s token is a step on its brand C ramp',
+    (theme) => {
+      for (const [name, value] of THEMES[theme]) {
+        if (CHART_TOKENS.has(name) || OFF_RAMP.has(value)) continue;
+        const ramps = RAMP_OF.find(([prefix]) => prefix.test(name))?.[1] ?? [];
+        const steps = ramps.flatMap((r) => RAMPS[r] ?? []);
+        expect(steps, `${theme} ${name} ${value}`).toContain(value);
+      }
+    },
+  );
+
+  it('REQ-301: every token has a Tailwind colour utility, and every utility a token', () => {
+    const themed = new Map(
+      [...globalCss.matchAll(/--color-([a-z-]+):\s*var\((--[a-z-]+)\)/g)].map((m) => [
+        m[1] ?? '',
+        m[2] ?? '',
+      ]),
+    );
+    for (const [utility, name] of themed) expect(`--${utility}`).toBe(name);
+    expect([...themed.values()].sort()).toEqual([...LIGHT.keys()].sort());
+  });
+});
+
+describe('brand C typography (REQ-302)', () => {
+  async function compiled(classes: string[]): Promise<string> {
+    const entry = join(consoleDir, 'src/styles/global.css');
+    const require = createRequire(join(consoleDir, 'package.json'));
+    const compiler = await compile(readFileSync(entry, 'utf8'), {
+      base: dirname(entry),
+      loadStylesheet: (id: string, base: string) => {
+        const path =
+          id === 'tailwindcss' ? require.resolve('tailwindcss/index.css') : join(base, id);
+        return Promise.resolve({ path, base: dirname(path), content: readFileSync(path, 'utf8') });
+      },
+    });
+    return compiler.build(classes);
+  }
+
+  it('REQ-302: numbers in tables use tabular figures, so columns line up', () => {
+    const table = baseRules().find((r) => r.selector.split(',').some((s) => s.trim() === 'table'));
+    expect(table?.body).toMatch(/font-variant-numeric:\s*tabular-nums/);
+  });
+
+  it('REQ-302: label-caps is an UPPERCASE 11/16 mono label in the Developer view', async () => {
+    const css = await compiled(['label-caps']);
+    const rule = /\.label-caps\s*\{([\s\S]*?)\n\s*\}/.exec(css)?.[1] ?? '';
+    expect(rule).toMatch(/font-family:\s*var\(--font-mono\)/);
+    expect(rule).toMatch(/font-size:\s*11px/);
+    expect(rule).toMatch(/line-height:\s*16px/);
+    expect(rule).toMatch(/letter-spacing:\s*0\.06em/);
+    expect(rule).toMatch(/text-transform:\s*uppercase/);
+  });
+
+  it('REQ-302: label-caps turns into a sentence-case sans label in the Simple view', async () => {
+    const css = await compiled(['label-caps']);
+    // Tailwind leaves the rule nested here; the Vite build flattens it to the same selector.
+    const simple = /:root\[data-view=["']?simple["']?\]\s+(?:&|\.label-caps)\s*\{([^}]*)\}/.exec(
+      css,
+    );
+    expect(simple).not.toBeNull();
+    const body = simple?.[1] ?? '';
+    expect(body).toMatch(/font-family:\s*var\(--font-sans\)/);
+    expect(body).toMatch(/text-transform:\s*none/);
+    expect(body).toMatch(/letter-spacing:\s*0/);
+  });
+
+  it('REQ-302: no component spells out an uppercase mono label instead of label-caps', () => {
+    const files = ['components', 'routes'].flatMap((dir) =>
+      readdirSync(join(consoleDir, 'src', dir))
+        .filter((f) => f.endsWith('.tsx') || f.endsWith('.ts'))
+        .map((f) => join(consoleDir, 'src', dir, f)),
+    );
+    expect(files.length).toBeGreaterThan(10);
+    for (const file of files) {
+      const source = readFileSync(file, 'utf8');
+      for (const m of source.matchAll(/(['"`])([^'"`]*)\1/g)) {
+        const classes = (m[2] ?? '').split(/\s+/);
+        const handRolled = classes.includes('uppercase') && classes.includes('font-mono');
+        expect(handRolled, `${file}: ${m[2] ?? ''}`).toBe(false);
+      }
     }
   });
 });
