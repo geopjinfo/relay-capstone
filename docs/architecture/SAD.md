@@ -744,6 +744,8 @@ erDiagram
 | `run_events` (REQ-235, migration 0022) | The change feed outbox: identity `id`, `xact_id` (the writing transaction, `xid8`), `workspace_id`, `run_id`, `workflow_id`, `seq`, `from_status`, `to_status`, `current_node_id`, `error_code`, `created_at`. Written only by the `runs_event` trigger, in the transaction that changes `runs.status`. No FK, so an event outlives its run's purge until retention. No role holds a grant; the api reads it through SECURITY DEFINER functions |
 | `runs.event_seq` | The number of the run's latest event (1 at insert), so a consumer can order one run's events however they arrive |
 | `run_event_cursors` (REQ-235) | One stored position `(xact_id, event_id)` per named feed consumer. Holds retention back until it passes an event |
+| `webhook_endpoints` (REQ-237, migration 0031) | An outbound webhook: `url`, `event_types`, an optional `workflow_id`, the signing secret sealed under the workspace data key with its `secret_version`, and `disabled_at`/`disabled_reason` (`manual` or `failing`) with `failing_since` for auto-disable |
+| `webhook_deliveries` (REQ-237) | One row per endpoint and run event (`UNIQUE (endpoint_id, event_id)`): the stored body, `state` (`pending`, `succeeded`, `dead`), `attempts`, `next_attempt_at`, the worker's lease, and the last status and error. Cascades with its endpoint |
 
 **Composite keys keep a run's rows in one workspace.** `runs (workflow_id, workspace_id)` references `workflows (id, workspace_id)`, and `steps`, `approvals` and `jobs` reference `runs (id, workspace_id)`. There is no `ON UPDATE CASCADE`, so a workflow that has runs can't change workspace: a cascaded move would lock `runs` before `jobs`, against the D-067 order, and strand in-flight runs. The worker still writes steps, approvals and jobs without naming a workspace, so they take the default. If a run were in another workspace, that write would fail rather than file a row under the wrong tenant. Before a second workspace is turned on, those writes must carry the run's workspace.
 
@@ -760,6 +762,10 @@ Every run status change writes one `run_events` row from a `BEFORE INSERT OR UPD
 **Retention.** Every minute the relay deletes, 5,000 at a time, events older than `RELAY_RUN_EVENTS_RETENTION_HOURS` (72, never under an hour) that every stored cursor has passed, walking the position index only up to the slowest cursor. It runs in both profiles, since the trigger writes in both. A cursor that stops moving keeps everything after it; drop its row to release it.
 
 **SSE `/events` (D-337).** Under production with `RELAY_EVENT_STREAM`, each api process runs one tail from the feed's head and hands events to the open streams of their workspace. A stream resuming with `Last-Event-ID` joins the tail first, then replays through `relay_run_events_workspace_after`, which reads only the workspace its transaction sets, and positions drop anything seen twice, so nothing is missed or repeated. The platform hook leaves a re-check of the request's credential and route; the stream runs it every 60 s and ends with `event: revoked` when a key is revoked, a session ends or a role no longer allows `runs:read`. A comment every 15 s keeps proxies from timing it out; a client more than 1 MiB behind is dropped; `preClose` ends every stream on shutdown.
+
+**Outbound webhooks (REQ-237, D-339).** With `RELAY_WEBHOOKS`, the relay's first consumer, `webhooks`, reads each batch's workspaces' enabled endpoints and inserts one `webhook_deliveries` row per endpoint whose event types, workflow and creation time match the event, with the full body (`{type, timestamp, data}`) and `ON CONFLICT (endpoint_id, event_id) DO NOTHING`, all in the cursor transaction. So a delivery is derived exactly once whatever restarts or replicas do, and nothing does HTTP while the cursor is locked. A workspace holds at most 20 endpoints and inserts go 1,000 rows at a time, so a batch can't outgrow one statement. Endpoints are read at derive time, so while the relay lags a later disable or type change applies to the events it hasn't reached yet.
+
+**Sending (D-340).** Each worker runs a sender beside its run loop: every second (back to back while batches come back full) it leases up to 10 due, pending deliveries of enabled endpoints with SKIP LOCKED for 60 s, opens their signing secrets once per workspace in memory, and POSTs them in parallel with `webhook-id` (the delivery id), `webhook-timestamp` and `webhook-signature` (`v1,` HMAC-SHA256 of `id.timestamp.body`), through the SSRF guard, a 10 s timeout and no redirects. A 2xx is `succeeded`; anything else is retried after 5 s, 5 min, 30 min, 2 h, 5 h, 10 h, 14 h, 20 h and 24 h (each ±10%), about 3.1 days, and the tenth failure is `dead`. Each outcome is written fenced on the lease owner. The first failure since the last success sets the endpoint's `failing_since`; a failure more than 5 days after it disables the endpoint as `failing`. A workspace key that can't be opened releases the lease for a minute with no attempt counted. Disabling an endpoint parks its pending deliveries at `next_attempt_at = 'infinity'`; enabling makes them due now. The workers refuse webhooks with the SSRF guard off. Finished deliveries are deleted 30 days after they were derived. The signing secret is sealed with the secrets store's cipher under the workspace data key, so the KEK rotation and rewrap in the RUNBOOK cover it too.
 
 ### Data governance
 
@@ -1352,6 +1358,8 @@ One gap we don't control, in the provided mock world: it checks its key cache be
 | `relay_ai_schema_failures_total` | counter | `attempt` (`1` first reply, `2` repair) | Model replies that failed `output_schema`, so a provider drifting off the schema shows before runs fail |
 | `relay_idempotent_replays_total` | counter | `node_type` | Side-effect sends the receiver answered from its idempotency cache: the exactly-once recovery doing its job |
 | `relay_lease_lost_total` | counter | | Runs a worker stopped because another claim owned the lease while it ran them, counted once per claim |
+| `relay_webhook_deliveries_total` | counter | `outcome` (`succeeded`, `retrying`, `dead`, `released`) | Outbound webhook attempts (REQ-237). `released`: nothing was sent because the workspace key couldn't be opened |
+| `relay_webhook_endpoints_disabled_total` | counter | | Endpoints the sender disabled after every attempt failed for 5 days (REQ-237) |
 | `relay_runs_cancelled_by_api_total` | counter | `via` (`cancel`, `reject`) | api only: runs the api itself ended `cancelled` (an unleased cancel, or a reject). Every other ending is the worker's |
 | `relay_approvals_pending` | gauge | | api only: approvals waiting for a decision, read at scrape time; `NaN` when the database can't answer |
 
@@ -1431,7 +1439,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `AI_API_KEY` | string, min 1. Secret, redacted as `aiApiKey` | none | yes, where `AI_*` is read | worker; api with the compiler | `mock-key` (D-017) |
 | `AI_TIMEOUT_MS` | int, positive | 15000 | no | worker; api with the compiler | default |
 | `AI_MAX_TOKENS` | int, positive | 1024 | no | worker; api with the compiler | default |
-| `WORKER_ID` | string, min 1. Becomes `lease_owner` and `application_name` | `hostname:pid:random` (section 7) | no | worker | unset, so the default applies |
+| `WORKER_ID` | string, min 1. Becomes `lease_owner` and `application_name`; must differ per process, since the lease fence tells workers apart by it (D-414) | `hostname:pid:random` (section 7) | no | worker | unset, so the default applies |
 | `WORKER_METRICS_PORT` | int, 0 to 65535 (0 picks a free port, for tests) | 9464 ([D-121](../../DECISIONS.md)) | no | worker | 9464, not published |
 | `WORKER_LEASE_MS` | int, positive | 20000 ([D-025](../../DECISIONS.md), section 10) | no | worker | default |
 | `WORKER_HEARTBEAT_MS` | int, below `WORKER_LEASE_MS / 2` | 5000 ([D-025](../../DECISIONS.md)) | no | worker | default |
@@ -1896,6 +1904,8 @@ Edge cases:
 
 Who uses which: the image `HEALTHCHECK` stays on `/health`, so a database blip never marks the process dead. Compose overrides the api's healthcheck with `/ready`, so `docker compose up --wait`, the pack-verification job and the demo script start only once the api can serve. Compose doesn't restart an unhealthy container, so the override can't cause a restart loop.
 
+**Probes, drain and migrate on any orchestrator (REQ-270).** The pieces a Kubernetes or Nomad deployment maps onto already exist: liveness is `/health` (api) and the worker's metrics-listener `/health`, which a probe from outside the container reaches only with `METRICS_HOST` off loopback (compose sets `0.0.0.0`); readiness is the api's `/ready`, which also turns 503 while draining; SIGTERM drains both processes (13.1.4); and the one-shot `migrate` step is the pre-start job. The worker serves no traffic, so it needs no readiness probe. Every third-party image in compose and every Dockerfile base is pinned by tag and digest, and tests hold that. Postgres failover requires synchronous replication and a `DATABASE_URL` that follows the primary; PgBouncer works in transaction mode with `migrate` bypassing it. The lease fence checks the owner as well as the version, so a claim lost in a failover can't let two worker processes hold one run; the cases it can't catch are why asynchronous failover is unsupported (RUNBOOK "Postgres failover and PgBouncer", D-414).
+
 **Shutdown order.** Worker: the drain in 13.1.4. Api: `fastify.close()`, then the pool, then the OTel SDK.
 
 **Config validation at boot** is in section 13: a container with a bad or missing variable exits at once naming it, so `docker compose logs` shows the cause (REQ-070).
@@ -2018,6 +2028,8 @@ The contract fixes routes, the definition shape and the error shape, and leaves 
 | `run_not_finished` | 409 | REQ-230 | Re-run of a run that hasn't finished (D-326) |
 | `bulk_action_active` | 409 | REQ-232 | Bulk action while another of the workspace is queued or running (D-327) |
 | `bulk_count_changed` | 409 | REQ-232 | Bulk action whose filter no longer matches `expected_count` runs (D-327) |
+| `webhook_limit_reached` | 409 | REQ-237 | A 21st webhook endpoint in one workspace (D-339) |
+| `delivery_in_flight` | 409 | REQ-237 | Redeliver while a worker holds the delivery's lease (D-340) |
 | Rate limited (proposed name `rate_limited`) | 429 | Section 11 | Only if the `/hooks` limit is adopted |
 | `database_unavailable` | 503 | REQ-069 | Postgres down or paused (client timeout), or the pool exhausted |
 | `secrets_unavailable` | 503 | REQ-223 | The workspace key can't be unwrapped or wrapped: KEK not configured or key service down (D-310) |

@@ -1048,6 +1048,17 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Measured before it is on by default (EXPERIMENTS E-012): with a 500 ms poll, schedule-to-start p95 drops from about 500 ms to under 10 ms.
 - Under `RELAY_PROFILE=graded` the worker only polls, as in v1.
 
+### REQ-237 Outbound webhooks (v2 Should, G3, GR)
+- With the v2 flag `RELAY_WEBHOOKS` (refused under `graded`, off by default under `production`, and refused unless `RELAY_SECRETS` is on), an admin manages endpoints at `/webhooks`: create, list, get, update (url, description, event types, workflow filter, enabled), rotate the signing secret, delete, list an endpoint's deliveries (by state, at most 100) and redeliver one. No API key can call these routes. Under `graded` none is registered (D-339).
+- An endpoint's URL is http or https with a host, carries no user name or password, and is at most 2,048 characters. Its event types are `run.<status>` for any run status, at least one. A `workflow_id` limits it to that workflow's runs.
+- Each endpoint has a signing secret in the Standard Webhooks form (`whsec_` and base64 of 32 random bytes). It is returned once, on create and on rotation, and never again. It is stored sealed under the workspace data key the secrets store uses (REQ-223), with the endpoint and secret version in the AAD, so a database dump alone can't sign a delivery. No answer after create or rotation, no log line and no audit row carries it.
+- Create, update, rotation, delete and redeliver each write an audit row. A URL is recorded by its origin only, since its path or query can carry the receiver's token.
+- The api's change feed relay (REQ-235) derives the deliveries: for each run event, one row per enabled endpoint of the event's workspace whose event types and workflow match, in the transaction that moves the relay's cursor. So each (endpoint, event) pair is derived exactly once across restarts and api replicas, a disabled endpoint gets nothing, and an endpoint gets nothing that happened before it was created. The body is `{type, timestamp, data}`, with the run event, its workspace and its feed position.
+- A workspace holds at most 20 endpoints; the 21st is 409 `webhook_limit_reached`. A `workflow_id` that isn't a workflow of the workspace is 404. Redeliver of a delivery a worker is sending right now is 409 `delivery_in_flight`.
+- Workers send due deliveries with the Standard Webhooks headers (`webhook-id`, the delivery id; `webhook-timestamp`; `webhook-signature`, `v1,` and the base64 HMAC-SHA256 of `id.timestamp.body`), through the SSRF guard (REQ-268), with a 10 s timeout and no redirects. A 2xx succeeds. Anything else is retried after 5 s, 5 min, 30 min, 2 h, 5 h, 10 h, 14 h, 20 h and 24 h (about 3.1 days), and the tenth failure marks the delivery `dead`. Two workers never send one delivery at once, and a worker whose lease lapsed can't overwrite another's outcome (D-340).
+- The workers refuse `RELAY_WEBHOOKS` with `RELAY_SSRF_GUARD` off. An endpoint whose every attempt has failed for 5 days is disabled as `failing` and gets no more sends; its pending deliveries wait, with no due time, until it is enabled again, which clears that. Disabling by hand records `manual`. If the workspace key can't be opened, nothing is sent and no attempt is counted.
+- Finished deliveries are deleted 30 days after they were derived. `relay_webhook_deliveries_total{outcome}` and `relay_webhook_endpoints_disabled_total` count attempts and auto-disables.
+
 ### REQ-269 Body limits, TLS at a proxy, security headers, `/docs` behind auth (v2 Must, G2)
 - Every route that takes a body has an explicit limit. The pack routes keep v1's 1 MiB in both profiles. The production-only routes are smaller: `POST /auth/login` and `POST /api-keys` 8 KiB, `POST /auth/logout` and `POST /api-keys/{keyId}/revoke` 1 KiB. A body over its route's limit gets 413 `payload_too_large` naming that limit, before it is parsed (D-301).
 - The v2 flag `RELAY_SECURITY_HEADERS` (refused under `graded`, on by default under `production`) adds to every response, errors and 404s included: `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` on everything but the console and `/docs`, which keep their own policies (REQ-083).
@@ -1265,6 +1276,12 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Log shipping and retention: Alloy reads this compose project's containers through the Docker socket and pushes their stdout to Loki, labelled by compose service and, for Relay's lines, `service` and `level`, with `run_id` and `trace_id` left in the line. Loki deletes lines after 7 days. Docker's json-file cap (30 MB a service) stays for every service.
 - Graded is unchanged: the profile isn't started by the gate, the core services and their env don't change, and no code changed.
 
+### REQ-270 Deployment: probes, drain, migrate job, pinned images, failover and PgBouncer (v2 Should, G5)
+- Part one (D-414). Liveness (`/health` on the api and the worker's metrics listener), readiness (the api's `/ready`, 503 while draining), the SIGTERM drain and the one-shot `migrate` step are the probes and pre-start job an orchestrator maps onto; every third-party image and Dockerfile base is pinned by tag and digest.
+- Every leased job update (fence, heartbeat, release, releaseAfterError, finish, park) matches the lease owner as well as its version, so a worker process whose claim a failover lost can't write once another process claims the run at the same version: its next leased write fails with a lost lease and leaves the row unchanged.
+- The RUNBOOK covers Postgres failover (synchronous replication required and asynchronous failover unsupported, what each lost commit means, a `DATABASE_URL` that follows the primary, fencing the old primary, what a switch looks like) and PgBouncer (transaction mode, `migrate` bypassing it, timeouts on login roles).
+- Part two, after George's decision card: a Helm chart as the second deploy target, and KEDA scaling on queue depth if chosen.
+
 ## v2 G7a brand and design system
 
 ### REQ-300 Brand ADR: direction C "Instrument", name "Relay" permanent (v2 Must, G7a)
@@ -1339,6 +1356,13 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - A navigation that starts while a transition is still running skips the older one without a page error; any other view-transition failure still surfaces.
 - Under reduced motion (the system setting, or `data-motion="reduced"` on `<html>`) every view-transition animation is dropped, so the page swaps at once; `data-motion="full"` keeps them.
 - Everything runs under the console CSP: the link's name is set through the CSSOM, never a `style` attribute.
+
+### REQ-353 Toasts (v2 Must, G7e)
+- `components/toaster.tsx` gives the console one toast stack (`ToastProvider` in the app root, `useToast()` to show one) on Base UI's toast primitives, at most three at a time in the bottom-right corner. When more arrive the oldest are hidden; their timers keep running, so a hidden plain toast may expire unseen, and an error, which never expires, shows again once a newer toast leaves.
+- A toast has a title, an optional description and at most one action from the verbs catalogue: Undo, View run or Roll back. Running the action closes the toast.
+- A plain toast leaves after 5 s, one with an action after 8 s, and an error stays until it is dismissed. The timer pauses while the pointer is over the stack or focus is inside it.
+- The stack is a labelled region reachable with F6; each toast is announced through a polite live region, and an error through an alert. The Dismiss button is always exposed, and the stack has no axe violations.
+- Enter and exit are CSS transitions on `translate` and `opacity` with the motion tokens (exit at `--dur-exit-factor` of `--dur-base`); under reduced motion (the system setting, or `data-motion` on `<html>`, through the shared `motion-cut` variant) nothing moves and the fade is `--dur-fast`.
 
 ## v2 G7h landing page
 
@@ -1469,3 +1493,12 @@ Part one, TrustDesk's side (D-616):
 - It records that testing uses an in-process simulator with fake ports and no engine source changes, unflagged in every profile (D-S), while the other builder routes are production only.
 - It records the CSP plan: CSSOM geometry writes from the `style` prop allowed only under `apps/console/src/builder/`; `style=""` markup, `setAttribute('style')`, `cssText`, custom-property writes, created `<style>` elements, `eval` and blob workers banned; and the build and browser checks that hold it.
 - CODING_STANDARDS section 12 and the decision log point to it (D-530).
+
+### REQ-315 Canvas (v2 Must, G7b)
+- `#/workflows/:id/builder` is the builder, for a signed-in session only, linked as "Open in builder" from the workflow page's graph. A token tab gets a line saying it needs a signed-in session, and no call. It loads in the lazy builder chunk. The tab title is "Builder: <id> · Relay".
+- It reads `GET /workflows/{id}` and draws the current definition on the canvas REQ-249 built, in edit mode: cards can be dragged or moved with the keyboard (Enter or Space selects, the arrow keys move), Tidy puts every card back where the layout wants it and fits the view, and a minimap of the whole workflow sits bottom left, clear of the toolbar. Positions are held on the page until the `workflow_ui` sidecar (REQ-313) keeps them. Changing the definition is REQ-316.
+- The layout is dagre top to bottom, then each condition's Yes branch is put left of its No branch, by mirroring the two branches, when they share no card and no other card sits in their span. Cards never overlap.
+- An End pill marks where every path ends: after a step with no `next`, and on a condition's empty branch, labelled Yes or No. Pills aren't tab stops and can't be moved.
+- A loop's dashed edge says where it stops: "Loop: the run stops at N steps", N the workflow's `max_steps`, with the branch name first when a branch loops ("No: loop, …"). The graph view shows the same pills and loop labels.
+- The dotted grid is drawn in Developer view only (REQ-359 adds the toggle); the canvas takes it as a prop.
+- In edit mode, a card's screen-reader help says how to select and move it. Collapse comes in part two.
