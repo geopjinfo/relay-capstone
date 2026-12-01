@@ -29,6 +29,7 @@
 
       <section class="proof" aria-labelledby="proof-title">
         <h2 id="proof-title">What each part of that promise means</h2>
+        <p class="note-muted">The screens below are drawings of the console, not screenshots.</p>
         <ol class="proof-list">
           <li class="proof-item" id="proof-finishes">
             <h3>Every run finishes</h3>
@@ -67,15 +68,16 @@
               <div
                 class="specimen"
                 role="img"
-                aria-label="Step inspector: step key run_8f2c:3, sent once to a service that honours the key"
+                aria-label="Step inspector: step key run_8f2c:3, sent on both attempts"
               >
                 <span class="row"
                   ><span class="label">Step key</span> <span class="mono">run_8f2c:3</span></span
                 >
-                <span class="row"
-                  ><span class="label">Attempts</span> <span class="mono">2</span></span
+                <span class="row"><span class="label">Attempt 1</span> no answer, timed out</span>
+                <span class="row"><span class="label">Attempt 2</span> 200, same step key</span>
+                <span class="note"
+                  >The service honours the key, so it acted on it at most once</span
                 >
-                <span class="note">Sent once: the service honours the step key</span>
               </div>
               <figcaption>The step inspector</figcaption>
             </figure>
@@ -129,21 +131,25 @@
           <li class="proof-item" id="proof-show">
             <h3>You can show how</h3>
             <p>
-              Every run keeps its full trace: each step's input, output, attempts and timing. Share
-              the run link or download the trace for an audit.
+              Each run's page shows every step's input, output, attempts and timing for as long as
+              the run is kept. Share the run link with anyone who can open the console.
             </p>
             <figure>
               <div
                 class="specimen"
                 role="img"
-                aria-label="Run actions: copy run link and download trace as JSON"
+                aria-label="Run page: run run_8f2c with its steps, attempts and timing, and a Copy button for the run id"
               >
                 <span class="row"
-                  ><span class="btn">Copy run link</span>
-                  <span class="btn">Download trace (JSON)</span></span
+                  ><span class="label">Run</span> <span class="mono">run_8f2c</span>
+                  <span class="btn">Copy</span></span
+                >
+                <span class="row"
+                  ><span class="mono">3</span> fulfil · attempt 2 ·
+                  <span class="mono">1.2 s</span></span
                 >
               </div>
-              <figcaption>The trace export</figcaption>
+              <figcaption>The run page</figcaption>
             </figure>
           </li>
         </ol>
@@ -180,9 +186,10 @@
         <div class="faq-item" id="faq-self-host">
           <h3>How do you host it yourself?</h3>
           <p>
-            Clone the repository and run <code>docker compose up</code>. That starts Postgres, the
-            api, the worker and the console, with a mock AI provider, so nothing leaves your
-            machine. The README covers the settings for production.
+            Clone the repository, put a strong <code>RELAY_DEMO_TOKEN</code> in
+            <code>.env</code> and run <code>docker compose up</code>. That starts Postgres, the api,
+            the worker and the console with a mock AI provider, so nothing leaves your machine. The
+            README's Setup section has each command.
           </p>
         </div>
       </section>
