@@ -1239,6 +1239,13 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Outbound calls: every HTTP call made inside a span, `http_request` and `notify` through the SSRF guard and the model call alike, carries the W3C `traceparent` of its client span (the undici instrumentation, D-122). The run-level `X-Relay-Trace-Id` header to the gateway is REQ-425's.
 - Tracing stays off by default, and off it changes nothing: no wrapper around the database, no header, no span. Graded behaviour is unchanged.
 
+### REQ-428 Carry the output schema through the AI port (v2 Must, G6, GR)
+- `AiRequest` has an optional `outputSchema`. The `ai` node sets it to its `output_schema` on the first call and on the repair call.
+- With `RELAY_AI_STRUCTURED_OUTPUT` on, the OpenAI-compatible provider sends it as `response_format: {type: "json_schema", json_schema: {name: "relay_output", schema, strict}}`. `strict` is decided fail-closed: true only for an object root (not `anyOf`) that uses only the keywords strict mode documents, where every node has a type and every object sets `additionalProperties: false` and requires all its properties. Any other schema, the triage seed's included (its `maxLength`), goes out unchanged with `strict: false` (D-591).
+- With the flag off, or on a request with no schema (the NL compiler), the request body is byte for byte v1's. A test records the hash of the triage seed's body from the v1 provider and pins it.
+- `RELAY_AI_STRUCTURED_OUTPUT` is a v2 flag read by the worker: refused under `graded`, off by default under `production`, and refused at startup unless `AI_PROVIDER=direct`, because Prism-lite answers 400 to fields it doesn't budget for and the mock LLM ignores them.
+- Validation doesn't change: Ajv still checks every reply and the one-repair rule still applies, so a provider that ignores `response_format` behaves as before.
+
 ### REQ-273 SLOs, alerts, dashboards, log shipping and retention (v2 Must, G5)
 - Three SLOs over 30 days: availability (the api's metrics endpoint answers 99.5% of scrapes), request errors (99.5% of api requests answer without a 5xx) and schedule-to-start (95% of claims within 2 s of the job being due). Their SLIs are Prometheus recording rules over 5 minutes, 30 minutes, 1 hour, 6 hours, 3 days and 30 days, built only from metrics the api and worker define (REQ-209); the health and readiness probes aren't requests, and an idle queue counts as 0 bad, never 100% (D-332).
 - Each SLO has multi-window burn-rate alerts: a page at 14.4x the budget over 1 hour (and 5 minutes), a page at 6x over 6 hours (and 30 minutes), and a ticket at 1x over 3 days (and 6 hours), held 2 minutes, 15 minutes and 1 hour. The cause alerts SAD section 12 designed are deployed beside them, with `RelayApiDown`, `RelayNoWorkers` and `RelayDatabasePoolWaiting`; every alert carries `severity` and names its RUNBOOK section. Prometheus sends them to Alertmanager, which groups them by alert and SLO, routes `page` and `ticket` to their own receivers, inhibits a ticket while its SLO pages and the api's SLO burns while `RelayApiDown` fires; the receivers have no integration until an operator adds one, with its secret in a mounted file. The availability alerts need most of their long window scraped, so a cold start doesn't page. promtool unit tests prove that every burn alert and cause alert fires and stays quiet as designed (`pnpm obs:check`).
@@ -1276,6 +1283,20 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Lucide (`lucide-react`) is the console's only icon set, drawn at stroke 1.5 and hidden from assistive tech, because each icon repeats a visible word. Icons are imported from `components/icons.ts` and nowhere else, and no other icon package is a dependency.
 - Run statuses use the brand C icons: queued `clock`, running `loader-circle` (a still `circle-dot` under reduced motion), waiting for approval `hand`, succeeded `circle-check`, failed `circle-x`, cancelled `circle-slash`.
 - Every node type in the catalog has its own icon (`http_request` globe, `condition` git-branch, `delay` timer, `notify` bell, `ai` bot, `approval` user-check, `order_action` package-check; an unknown type gets a neutral box). A node type shows as its icon and its name, never as a colour bar or a coloured tile, and the run waterfall shows it that way.
+
+### REQ-307 Voice and copy system (v2 Must, G7a)
+- One file, `apps/console/src/copy/copy.ts`, holds the status labels, button verbs, glossary and the claims check, written to ADR-0003's voice rules.
+- Run statuses read Queued, Running, Waiting for approval, Succeeded, Failed and Cancelled. Steps have their own map: `dispatching` Sending, `retry_wait` Retrying (Retrying in N s once the wait is known), `waiting` Waiting. An unknown status shows as the api sent it. The v2 screens show these labels; the v1 token pages keep the api values the graded tests read.
+- Button verbs name their outcome ("Approve and continue", "Reject and stop run"), never OK, Submit or Yes.
+- The glossary gives each plain term one sentence and, where there is one, the developer term.
+- A test reads every string a person sees or hears in the console source (JSX text and readable attributes) and the catalogue, and fails on forbidden claims (exactly-once, never fails, 100% reliable, zero downtime, the AI is always right, hype words), on "Oops" and friends, on "!", on the product saying "I" or "we", and on "Something went wrong".
+
+### REQ-308 Error catalogue (v2 Must, G7a)
+- `apps/console/src/copy/errors.ts` has one entry for every code a run or step can end with: every `StepErrorCode` the engine declares, the limit cancels `run_timeout` and `queue_ttl_expired`, plus `approval_rejected` and `cancelled`, which the api writes. A test reads the engine's union and the db's `CANCEL_REASONS`, so a new code fails until it has an entry.
+- Each entry says what happened, what is safe, what to do and names one action: open the failed step, open the workflow, or none. A step action with no failed step falls back to the workflow. The sentences pass the REQ-307 voice check, and a title never repeats the raw code. An unknown code gets a plain fallback that points at the failed step.
+- On the v2 run page a run's error appears once, as the lead callout: the entry's title as a heading, then what is safe, what to do and the one action, with the code and the engine's message under "Technical details".
+- No error, verb or action anywhere offers to retry a step. A failed run is re-run as a new run (REQ-230).
+- Claims of "sent once" appear only as "a service that honours the key acted on it at most once" (ADR-0003). A send that may have landed (a dropped connection, an oversized or malformed answer, a cancel or reclaim mid-send) says so.
 
 ## v2 G11 proof, honesty and reach
 
