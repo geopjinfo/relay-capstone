@@ -72,6 +72,72 @@ describe('run now on a workflow page (signed in)', () => {
     expect(sent?.headers.get('idempotency-key')).toMatch(/^[0-9a-f-]{36}$/);
   });
 
+  it('REQ-251: a send that failed is sent again with the same key; changed input gets a new one', async () => {
+    const user = userEvent.setup();
+    let n = 0;
+    const { calls } = renderSignedIn({
+      hash: `#/workflows/${WF}`,
+      routes: workflowRoutes(workflowFor(WF), {
+        [`POST /workflows/${WF}/trigger`]: () => {
+          n += 1;
+          return n === 1
+            ? apiError(409, 'conflict', 'try again')
+            : json(202, { run_id: `run_${String(n)}`, status: 'queued' });
+        },
+      }),
+    });
+    const start = async () => {
+      await user.click(await screen.findByRole('button', { name: 'Run now' }));
+      await user.click(
+        within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Start run' }),
+      );
+    };
+    await start();
+    await screen.findByText(/try again/);
+    await start();
+    await screen.findByRole('link', { name: 'Open run run_2' });
+    // A new confirm after a success, with other input, is a new intent.
+    await user.click(screen.getByRole('button', { name: 'Run now' }));
+    const box = within(await screen.findByRole('alertdialog')).getByRole('textbox');
+    await user.clear(box);
+    await user.type(box, '{{"x": 1}');
+    await user.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Start run' }),
+    );
+    await screen.findByRole('link', { name: 'Open run run_3' });
+    const keys = posts(calls).map((c) => c.headers.get('idempotency-key'));
+    expect(keys).toHaveLength(3);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[1]);
+  });
+
+  it('REQ-251: Escape closes the Run now confirm, sends nothing and returns focus', async () => {
+    const user = userEvent.setup();
+    const { calls } = renderSignedIn({
+      hash: `#/workflows/${WF}`,
+      routes: workflowRoutes(workflowFor(WF)),
+    });
+    const button = await screen.findByRole('button', { name: 'Run now' });
+    await user.click(button);
+    await screen.findByRole('alertdialog');
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    expect(button).toHaveFocus();
+    expect(posts(calls)).toEqual([]);
+  });
+
+  it('REQ-251: a token tab workflow page has no Run now', async () => {
+    const { calls } = renderConsole({
+      hash: `#/workflows/${WF}`,
+      routes: { [`GET /workflows/${WF}`]: () => json(200, workflowFor(WF)) },
+    });
+    await screen.findByRole('heading', { level: 2, name: 'Nodes' });
+    expect(screen.queryByRole('button', { name: 'Run now' })).toBeNull();
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([`GET /workflows/${WF}`]);
+  });
+
   it('REQ-251: a draft can not run, and says to publish first', async () => {
     renderSignedIn({
       hash: `#/workflows/${WF}`,
@@ -203,6 +269,87 @@ describe('run actions on run detail (signed in)', () => {
       within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Re-run' }),
     );
     expect(await screen.findByText(/your role cannot re-run/)).toBeVisible();
+    await waitFor(() => {
+      expect(button).toHaveFocus();
+    });
+  });
+
+  it('REQ-251: after a refusal the confirm reopens with the edits as sent', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: '#/runs/run_done',
+      routes: {
+        'GET /runs/run_done': () => json(200, finished),
+        'POST /runs/run_done/rerun': () => apiError(422, 'invalid_request', 'bad input'),
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Re-run' }));
+    let dialog = await screen.findByRole('alertdialog');
+    await user.click(within(dialog).getByRole('radio', { name: 'The version that serves now' }));
+    await user.click(within(dialog).getByRole('radio', { name: 'Edit the input' }));
+    const box = within(dialog).getByRole('textbox');
+    await user.clear(box);
+    await user.type(box, '{{"order_id": "A-9"}');
+    await user.click(within(dialog).getByRole('button', { name: 'Re-run' }));
+    await screen.findByText(/bad input/);
+    await user.click(screen.getByRole('button', { name: 'Re-run' }));
+    dialog = await screen.findByRole('alertdialog');
+    expect(
+      within(dialog).getByRole('radio', { name: 'The version that serves now' }),
+    ).toBeChecked();
+    expect(within(dialog).getByRole('textbox')).toHaveValue('{"order_id": "A-9"}');
+  });
+
+  it('REQ-251: a started re-run moves focus to its announcement and keeps it there', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: '#/runs/run_done',
+      routes: {
+        'GET /runs/run_done': () => json(200, finished),
+        'POST /runs/run_done/rerun': () =>
+          json(202, {
+            run_id: 'run_c',
+            status: 'queued',
+            rerun_of: 'run_done',
+            workflow_version: 1,
+          }),
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Re-run' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Re-run' }),
+    );
+    const link = await screen.findByRole('link', { name: 'Open run run_c' });
+    await waitFor(() => {
+      expect(link.closest('p')).toHaveFocus();
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(link.closest('p')).toHaveFocus();
+  });
+
+  it('REQ-251: a cancel that ends the run stays announced beside Re-run', async () => {
+    const user = userEvent.setup();
+    let cancelled = false;
+    renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: {
+        'GET /runs/run_1': () =>
+          json(
+            200,
+            cancelled
+              ? { ...runOf(WF), status: 'cancelled', finished_at: '2026-11-30T10:00:05.000Z' }
+              : runOf(WF),
+          ),
+        'POST /runs/run_1/cancel': () => {
+          cancelled = true;
+          return json(200, { run_id: 'run_1', status: 'cancelled' });
+        },
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Cancel run' }));
+    expect(await screen.findByText('The run was cancelled.')).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Re-run' })).toBeVisible();
+    expect(screen.getByText('The run was cancelled.')).toBeVisible();
   });
 
   it('REQ-251: a run still going offers Cancel run and no Re-run', async () => {

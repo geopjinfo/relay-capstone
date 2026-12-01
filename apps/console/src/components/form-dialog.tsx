@@ -4,8 +4,9 @@ import { buttonClass } from './button.js';
 
 /**
  * A modal form that starts something (REQ-251): a title, what will happen, the fields, and a
- * submit button. Nothing is sent until it's pressed; closing returns focus to the button that
- * opened it, and the page moves focus on once the request answers.
+ * submit button. Nothing is sent until it's pressed. Cancel or Escape returns focus to the button
+ * that opened it; after a submit (`returnFocus` false) the page places focus itself once the
+ * request answers, so the closing dialog can't take it back.
  */
 export function FormDialog(props: {
   open: boolean;
@@ -14,6 +15,7 @@ export function FormDialog(props: {
   submit: string;
   onCancel: () => void;
   onSubmit: () => void;
+  returnFocus: boolean;
   children: ReactNode;
 }): JSX.Element {
   const { open, onCancel, onSubmit } = props;
@@ -30,7 +32,10 @@ export function FormDialog(props: {
     >
       <AlertDialog.Portal>
         <AlertDialog.Backdrop className="fixed inset-0 bg-black/40" />
-        <AlertDialog.Popup className="fixed top-1/2 left-1/2 grid max-h-[calc(100vh-2rem)] w-[32rem] max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 gap-3 overflow-y-auto rounded-control border border-border-strong bg-surface p-4 text-fg">
+        <AlertDialog.Popup
+          finalFocus={props.returnFocus}
+          className="fixed top-1/2 left-1/2 grid max-h-[calc(100vh-2rem)] w-[32rem] max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 gap-3 overflow-y-auto rounded-control border border-border-strong bg-surface p-4 text-fg"
+        >
           {open && (
             <form onSubmit={submit} className="grid gap-3" noValidate>
               <AlertDialog.Title className="m-0 text-base">{props.title}</AlertDialog.Title>

@@ -9,9 +9,12 @@ export interface TriggerVariables {
   idempotencyKey: string;
 }
 
-/** Either action adds a run, so the run lists and the 24-hour numbers read again. */
-async function refreshRuns(queryClient: ReturnType<typeof useQueryClient>): Promise<void> {
-  await Promise.all([
+/**
+ * Either action adds a run, so the run lists and the 24-hour numbers read again. Not awaited:
+ * the new run is announced at once, not after every list on the page has refetched.
+ */
+function refreshRuns(queryClient: ReturnType<typeof useQueryClient>): void {
+  void Promise.all([
     queryClient.invalidateQueries({ queryKey: queryKeys.runs() }),
     queryClient.invalidateQueries({ queryKey: queryKeys.allWorkflowStats() }),
   ]);
@@ -26,7 +29,9 @@ export function useTriggerRun(
   return useMutation({
     mutationFn: (v: TriggerVariables) =>
       triggerWorkflow(client, workflowId, v.input, v.idempotencyKey),
-    onSuccess: () => refreshRuns(queryClient),
+    onSuccess: () => {
+      refreshRuns(queryClient);
+    },
   });
 }
 
@@ -38,6 +43,8 @@ export function useRerun(
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (request: Omit<RerunRequest, 'confirm'>) => rerunRun(client, runId, request),
-    onSuccess: () => refreshRuns(queryClient),
+    onSuccess: () => {
+      refreshRuns(queryClient);
+    },
   });
 }

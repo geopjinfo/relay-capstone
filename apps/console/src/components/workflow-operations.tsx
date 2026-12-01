@@ -16,7 +16,7 @@ import { ErrorBanner } from './error-banner.js';
 import { Loading } from './loading.js';
 import { RelativeTime } from './relative-time.js';
 import { Skeleton } from './skeleton.js';
-import { TriggerRun } from './run-actions.js';
+import { TriggerRun } from './trigger-run.js';
 import { Time } from './time.js';
 
 const TERM = 'text-fg-muted';
