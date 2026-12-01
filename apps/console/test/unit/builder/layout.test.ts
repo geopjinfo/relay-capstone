@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { buildGraph, TRIGGER_ID } from '../../../src/builder/graph-model.js';
-import { CARD, layoutGraph, sizeOf } from '../../../src/builder/layout.js';
+import { buildGraph, type Graph, TRIGGER_ID } from '../../../src/builder/graph-model.js';
+import { CARD, layoutGraph, sizeOf, withLanes } from '../../../src/builder/layout.js';
+import type { WorkflowDefinition } from '@relay/contract';
 import { workflowFor } from '../../support/fixtures.js';
 
 describe('builder layout', () => {
@@ -31,6 +32,16 @@ describe('builder layout', () => {
     const right = Math.max(...graph.nodes.map((n) => n.position.x + CARD.width));
     expect(back?.data?.laneX).toBeGreaterThan(right);
     expect(graph.edges.filter((e) => e.data?.laneX !== undefined)).toEqual([back]);
+  });
+
+  it('REQ-315: a loop lane moves right of a card dragged past it', () => {
+    const graph = layoutGraph(buildGraph(workflowFor('wf_runaway').definition));
+    const dragged = graph.nodes.map((n) =>
+      n.id === 'hold' ? { ...n, position: { ...n.position, x: n.position.x + 500 } } : n,
+    );
+    const hold = dragged.find((n) => n.id === 'hold');
+    const lane = withLanes(dragged, graph.edges).find((e) => e.data?.back === true)?.data?.laneX;
+    expect(lane).toBeGreaterThan((hold?.position.x ?? NaN) + CARD.width);
   });
 
   it("REQ-315: a condition's Yes branch sits left of its No branch", () => {
@@ -68,14 +79,72 @@ describe('builder layout', () => {
     }
   });
 
-  it("REQ-315: branches that meet again keep dagre's order rather than risk an overlap", () => {
-    const base = workflowFor('wf_support_triage').definition;
-    // Both branches end at notify_support: nothing is only on one side, so nothing moves.
-    const merged = {
-      ...base,
-      nodes: base.nodes.map((n) => (n.id === 'refund_gate' ? { ...n, next: 'notify_support' } : n)),
-    };
-    const graph = layoutGraph(buildGraph(merged));
-    expect(graph.nodes.every((n) => Number.isFinite(n.position.x))).toBe(true);
+  it("REQ-315: branches that meet again keep dagre's order", () => {
+    // y1 -> y2 -> m on Yes, n1 -> m on No: the branches share m, so neither side moves.
+    const def = definitionOf([
+      ['c', 'condition', 'y1', 'n1'],
+      ['y1', 'notify', 'y2'],
+      ['y2', 'notify', 'm'],
+      ['n1', 'notify', 'm'],
+      ['m', 'notify', null],
+    ]);
+    const graph = buildGraph(def);
+    expect(layoutGraph(graph).nodes.map((n) => n.position)).toEqual(
+      layoutGraph(withoutBranches(graph)).nodes.map((n) => n.position),
+    );
+  });
+
+  it('REQ-315: mirroring a condition never undoes a nested condition dagre already had Yes-left', () => {
+    // n1's mirror would flip n3 and n4; n3 can't be flipped back, as n2's End pill then sits in
+    // its span, so n1 keeps dagre's order.
+    const def = definitionOf([
+      ['n0', 'notify', 'n1'],
+      ['n1', 'condition', 'n2', 'n3'],
+      ['n2', 'notify', null],
+      ['n3', 'condition', null, 'n4'],
+      ['n4', 'condition', null, 'n5'],
+      ['n5', 'notify', null],
+    ]);
+    const graph = buildGraph(def);
+    const plain = layoutGraph(withoutBranches(graph));
+    const laid = layoutGraph(graph);
+    for (const cond of ['n1', 'n3', 'n4'])
+      if (yesIsLeft(graph, plain, cond)) expect(yesIsLeft(graph, laid, cond)).toBe(true);
+    expect(yesIsLeft(graph, plain, 'n3')).toBe(true);
   });
 });
+
+type Row = readonly [id: string, kind: 'condition' | 'notify', a: string | null, b?: string | null];
+
+/** A workflow built from rows, reusing the triage seed's condition and notify nodes as shapes. */
+function definitionOf(rows: readonly Row[]): WorkflowDefinition {
+  const base = workflowFor('wf_support_triage').definition;
+  const cond = base.nodes.find((n) => n.id === 'route');
+  const note = base.nodes.find((n) => n.id === 'notify_support');
+  if (cond === undefined || note === undefined) throw new Error('triage seed changed');
+  const nodes = rows.map(([id, kind, a, b = null]) =>
+    kind === 'condition' ? { ...cond, id, on_true: a, on_false: b } : { ...note, id, next: a },
+  );
+  return { ...base, entry: rows[0]?.[0] ?? '', nodes };
+}
+
+/** The same graph with no branch marks, so layout leaves dagre's order alone. */
+function withoutBranches(graph: Graph): Graph {
+  return {
+    nodes: graph.nodes,
+    edges: graph.edges.map((e) => ({
+      ...e,
+      data: { back: e.data?.back ?? false, taken: e.data?.taken ?? false },
+    })),
+  };
+}
+
+/** Whether cond's Yes target sits left of its No target in `laid`; `graph` marks the branches. */
+function yesIsLeft(graph: Graph, laid: Graph, cond: string): boolean {
+  const centre = (branch: 'Yes' | 'No') => {
+    const target = graph.edges.find((e) => e.source === cond && e.data?.branch === branch)?.target;
+    const node = laid.nodes.find((n) => n.id === target);
+    return (node?.position.x ?? NaN) + (node?.width ?? 0) / 2;
+  };
+  return centre('Yes') < centre('No');
+}

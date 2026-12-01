@@ -49,10 +49,64 @@ const centre = (ids: ReadonlySet<string>, boxes: ReadonlyMap<string, Box>): numb
   return sum / ids.size;
 };
 
+interface Fork {
+  readonly id: string;
+  readonly onlyYes: ReadonlySet<string>;
+  readonly onlyNo: ReadonlySet<string>;
+}
+
+const yesIsLeft = (f: Fork, boxes: ReadonlyMap<string, Box>): boolean =>
+  centre(f.onlyYes, boxes) <= centre(f.onlyNo, boxes);
+
+/** Mirrors a fork's two branches inside the span they share; false when another card sits there. */
+function mirror(f: Fork, boxes: Map<string, Box>): boolean {
+  const moving = [...f.onlyYes, ...f.onlyNo].flatMap((n) => {
+    const box = boxes.get(n);
+    return box === undefined ? [] : [box];
+  });
+  const left = Math.min(...moving.map((m) => m.x));
+  const right = Math.max(...moving.map((m) => m.x + m.width));
+  const top = Math.min(...moving.map((m) => m.y));
+  const bottom = Math.max(...moving.map((m) => m.y + m.height));
+  const blocked = [...boxes].some(
+    ([n, box]) =>
+      !f.onlyYes.has(n) &&
+      !f.onlyNo.has(n) &&
+      box.x < right &&
+      box.x + box.width > left &&
+      box.y < bottom &&
+      box.y + box.height > top,
+  );
+  if (blocked) return false;
+  for (const box of moving) box.x = left + right - (box.x + box.width);
+  return true;
+}
+
+const copy = (boxes: ReadonlyMap<string, Box>): Map<string, Box> =>
+  new Map([...boxes].map(([id, b]) => [id, { ...b }]));
+
+/**
+ * Tries each fork top-down. A mirror also flips every fork nested inside it, so each one is
+ * tried on a copy with the nested forks re-settled, and kept only if no fork that already had
+ * Yes on the left loses it. So dagre's Yes-left order is never undone.
+ */
+function settle(forks: readonly Fork[], all: readonly Fork[], boxes: Map<string, Box>): void {
+  for (const fork of forks) {
+    if (yesIsLeft(fork, boxes)) continue;
+    const trial = copy(boxes);
+    if (!mirror(fork, trial)) continue;
+    const inside = (f: Fork) => f !== fork && (fork.onlyYes.has(f.id) || fork.onlyNo.has(f.id));
+    settle(forks.filter(inside), all, trial);
+    const kept = all.every((f) => !yesIsLeft(f, boxes) || yesIsLeft(f, trial));
+    if (kept) for (const [id, b] of trial) boxes.set(id, b);
+  }
+}
+
 /**
  * Puts each condition's Yes branch left of its No branch (REQ-315), top-down, by mirroring the
- * two branches inside the span they share. Only when the branches share no card and no other
- * card sits in that span; otherwise dagre's order stands, since a swap could overlap cards.
+ * two branches inside the span they take up. Only when the branches reach no card in common and
+ * no other card sits in that span; otherwise dagre's order stands, since a swap could overlap
+ * cards or tangle the links where the branches meet.
  */
 function yesLeft(edges: readonly GraphEdge[], boxes: Map<string, Box>): void {
   const out = new Map<string, string[]>();
@@ -70,38 +124,16 @@ function yesLeft(edges: readonly GraphEdge[], boxes: Map<string, Box>): void {
       branch === 'Yes' ? { ...pair, yes: e.target } : { ...pair, no: e.target },
     );
   }
-  const order = [...branches.keys()].sort(
-    (a, b) => (boxes.get(a)?.y ?? 0) - (boxes.get(b)?.y ?? 0),
-  );
-  for (const id of order) {
-    const { yes, no } = branches.get(id) ?? {};
+  const forks: Fork[] = [];
+  for (const [id, { yes, no }] of branches) {
     if (yes === undefined || no === undefined) continue;
-    const a = reachable(yes, out);
-    const b = reachable(no, out);
-    const onlyYes = new Set([...a].filter((n) => !b.has(n)));
-    const onlyNo = new Set([...b].filter((n) => !a.has(n)));
-    if (onlyYes.size === 0 || onlyNo.size === 0) continue;
-    if (centre(onlyYes, boxes) <= centre(onlyNo, boxes)) continue;
-    const moving = [...onlyYes, ...onlyNo].flatMap((n) => {
-      const box = boxes.get(n);
-      return box === undefined ? [] : [box];
-    });
-    const left = Math.min(...moving.map((m) => m.x));
-    const right = Math.max(...moving.map((m) => m.x + m.width));
-    const top = Math.min(...moving.map((m) => m.y));
-    const bottom = Math.max(...moving.map((m) => m.y + m.height));
-    const blocked = [...boxes].some(
-      ([n, box]) =>
-        !onlyYes.has(n) &&
-        !onlyNo.has(n) &&
-        box.x < right &&
-        box.x + box.width > left &&
-        box.y < bottom &&
-        box.y + box.height > top,
-    );
-    if (blocked) continue;
-    for (const box of moving) box.x = left + right - (box.x + box.width);
+    const onlyYes = reachable(yes, out);
+    const onlyNo = reachable(no, out);
+    if ([...onlyYes].some((n) => onlyNo.has(n))) continue;
+    forks.push({ id, onlyYes, onlyNo });
   }
+  forks.sort((a, b) => (boxes.get(a.id)?.y ?? 0) - (boxes.get(b.id)?.y ?? 0));
+  settle(forks, forks, boxes);
 }
 
 /**
@@ -129,13 +161,19 @@ export function layoutGraph(graph: Graph): Graph {
     const box = boxes.get(node.id) ?? { x: 0, y: 0, ...sizeOf(node.data.kind) };
     return { ...node, width: box.width, height: box.height, position: { x: box.x, y: box.y } };
   });
-  // Loops return up a lane right of every card, one lane each, so they never run behind one.
+  return { nodes, edges: withLanes(nodes, graph.edges) };
+}
+
+/**
+ * Gives each loop its own return lane right of every card, so none runs behind one. The canvas
+ * calls it again as cards are dragged, so a lane stays clear of a card moved past it.
+ */
+export function withLanes(nodes: readonly StepNode[], edges: readonly GraphEdge[]): GraphEdge[] {
   const right = Math.max(...nodes.map((n) => n.position.x + (n.width ?? CARD.width)));
   let lane = 0;
-  const edges = graph.edges.map((edge) => {
+  return edges.map((edge) => {
     if (edge.data?.back !== true) return edge;
     lane += 1;
     return { ...edge, data: { ...edge.data, laneX: right + 16 + lane * 16 } };
   });
-  return { nodes, edges };
 }

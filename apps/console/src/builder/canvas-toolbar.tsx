@@ -7,7 +7,7 @@ const SMALL = 'px-2! py-0.5! text-xs';
 /**
  * Zoom in, out and fit, and Tidy when the canvas can be edited, as named buttons in a toolbar.
  * React Flow's own Controls panel carries an aria-label on a div with no role, which axe
- * rejects. Zoom keys and minimap panning are REQ-515.
+ * rejects. Zoom keys are REQ-515.
  */
 export function CanvasToolbar(props: { onTidy?: () => void }): JSX.Element {
   const flow = useReactFlow();

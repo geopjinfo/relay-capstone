@@ -14,7 +14,7 @@ import './canvas.css';
 import { BackEdge } from './back-edge.js';
 import { CanvasToolbar } from './canvas-toolbar.js';
 import { TRIGGER_ID, type Graph, type StepNode } from './graph-model.js';
-import { layoutGraph } from './layout.js';
+import { layoutGraph, withLanes } from './layout.js';
 import { StepCard, StepHrefContext } from './step-card.js';
 
 const NODE_TYPES: NodeTypes = { step: StepCard };
@@ -63,8 +63,12 @@ export interface CanvasProps {
   readonly heightClass?: string;
 }
 
-function placed(graph: Graph, stepHref: CanvasProps['stepHref'], editing: boolean): StepNode[] {
-  return layoutGraph(graph).nodes.map((n) => {
+function placed(
+  laid: readonly StepNode[],
+  stepHref: CanvasProps['stepHref'],
+  editing: boolean,
+): StepNode[] {
+  return laid.map((n) => {
     const linked = stepHref !== undefined && n.data.visit != null;
     return {
       ...n,
@@ -78,6 +82,8 @@ function placed(graph: Graph, stepHref: CanvasProps['stepHref'], editing: boolea
       // React Flow drops the group role with focus; the card still needs its name read.
       ariaRole: 'group' as const,
       ariaLabel: ariaLabelOf(n),
+      // React Flow describes every node with the move help; a pill can't be moved.
+      ...(n.data.kind === 'end' ? { domAttributes: { 'aria-describedby': undefined } } : {}),
     };
   });
 }
@@ -90,12 +96,14 @@ function placed(graph: Graph, stepHref: CanvasProps['stepHref'], editing: boolea
 export function Canvas(props: CanvasProps): JSX.Element {
   const { graph, label, stepHref, mode = 'view', developer = false } = props;
   const editing = mode === 'edit';
-  const edges = useMemo(() => layoutGraph(graph).edges, [graph]);
-  const initial = useMemo(() => placed(graph, stepHref, editing), [graph, stepHref, editing]);
+  const laid = useMemo(() => layoutGraph(graph), [graph]);
+  const initial = useMemo(() => placed(laid.nodes, stepHref, editing), [laid, stepHref, editing]);
   // Reset to the layout when the graph changes; React's documented way to derive state.
   const [state, setState] = useState({ from: initial, nodes: initial });
   const nodes = state.from === initial ? state.nodes : initial;
   if (state.from !== initial) setState({ from: initial, nodes: initial });
+
+  const edges = useMemo(() => withLanes(nodes, laid.edges), [nodes, laid]);
 
   const onNodesChange = (changes: NodeChange<StepNode>[]): void => {
     setState((s) => ({ from: s.from, nodes: applyNodeChanges(changes, s.nodes) }));

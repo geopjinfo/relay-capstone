@@ -75,9 +75,67 @@ describe('builder canvas', () => {
     const pill = element(container, '.react-flow__node:has(.graph-pill)');
     expect(pill).not.toHaveAttribute('tabindex');
     expect(pill.className).not.toContain('draggable');
+    expect(pill).not.toHaveAttribute('aria-describedby');
     const help = document.getElementById(card.getAttribute('aria-describedby') ?? '');
     expect(help).toHaveTextContent('then the arrow keys to move it');
     expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('REQ-315: Tidy also fits the whole workflow back in view', async () => {
+    const { container } = render(
+      <Canvas graph={buildGraph(workflowFor(WF).definition)} label="g" mode="edit" />,
+    );
+    await screen.findByText('classify');
+    const viewport = element(container, '.react-flow__viewport');
+    const user = userEvent.setup();
+    await waitFor(() => {
+      expect(element(container, '[data-id="classify"]').style.transform).not.toBe('');
+    });
+    await user.click(screen.getByRole('button', { name: 'Zoom in' }));
+    const zoomed = viewport.style.transform;
+    await user.click(screen.getByRole('button', { name: 'Tidy' }));
+    await waitFor(() => {
+      expect(viewport.style.transform).not.toBe(zoomed);
+    });
+    // Where Tidy left the view is where Fit puts it.
+    const tidied = viewport.style.transform;
+    await user.click(screen.getByRole('button', { name: 'Fit' }));
+    expect(viewport.style.transform).toBe(tidied);
+  });
+
+  it('REQ-315: a card can be dragged with the mouse', async () => {
+    const { container } = render(
+      <Canvas graph={buildGraph(workflowFor(WF).definition)} label="g" mode="edit" />,
+    );
+    await screen.findByText('classify');
+    const card = element(container, '[data-id="classify"]');
+    await waitFor(() => {
+      expect(card.style.transform).not.toBe('');
+    });
+    const home = card.style.transform;
+    // d3-drag takes the window off the event's view, which jsdom's constructor won't accept,
+    // and listens there for the move and the release.
+    const mouse = (target: EventTarget, type: string, clientX: number, clientY: number) => {
+      const event = new MouseEvent(type, { bubbles: true, button: 0, clientX, clientY });
+      Object.defineProperty(event, 'view', { value: window });
+      target.dispatchEvent(event);
+    };
+    mouse(card, 'mousedown', 100, 100);
+    mouse(window, 'mousemove', 160, 130);
+    mouse(window, 'mousemove', 220, 160);
+    mouse(window, 'mouseup', 220, 160);
+    await waitFor(() => {
+      expect(element(container, '[data-id="classify"]').style.transform).not.toBe(home);
+    });
+  });
+
+  it('REQ-315: the minimap sits bottom left, away from the toolbar at top right', async () => {
+    const { container } = render(
+      <Canvas graph={buildGraph(workflowFor(WF).definition)} label="g" mode="edit" />,
+    );
+    await screen.findByText('classify');
+    expect(element(container, '.react-flow__minimap')).toHaveClass('bottom', 'left');
+    expect(screen.getByRole('toolbar', { name: 'Canvas' })).toHaveClass('top', 'right');
   });
 
   it('REQ-315: the dotted grid is drawn in Developer view only', async () => {

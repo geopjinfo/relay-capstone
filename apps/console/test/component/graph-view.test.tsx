@@ -162,4 +162,20 @@ describe('graph view', () => {
     const back = container.querySelector('.graph-edge-back');
     expect(back?.textContent).toContain('No');
   });
+
+  it('REQ-315: the graph view shows the End pills and says where a loop stops', async () => {
+    const triage = render(
+      <WorkflowGraph definition={workflowFor('wf_support_triage').definition} />,
+    );
+    expect(await within(triage.container).findAllByText('End')).toHaveLength(2);
+    triage.unmount();
+    const runaway = workflowFor('wf_runaway').definition;
+    const { container } = render(<WorkflowGraph definition={runaway} />);
+    await waitFor(() => {
+      expect(container.querySelector('.graph-loop-label')).not.toBeNull();
+    });
+    expect(container.querySelector('.graph-loop-label')).toHaveTextContent(
+      `Loop: the run stops at ${String(runaway.limits.max_steps)} steps`,
+    );
+  });
 });

@@ -43,6 +43,16 @@
   font-size: 12px;
 }
 
+/* A halo in the canvas colour keeps a loop's label legible where another link crosses it. */
+.graph-canvas .graph-loop-label {
+  fill: var(--fg);
+  font-size: 12px;
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
 .graph-edge-back .react-flow__edge-path {
   stroke-dasharray: 6 4;
 }
