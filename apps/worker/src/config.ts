@@ -38,6 +38,10 @@ export const WORKER_ENV_SCHEMA = z
     RELAY_PROFILE: z.string().optional(),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
     DATABASE_URL: url.refine((v) => /^postgres(ql)?:\/\//.test(v), 'must be a postgres: URL'),
+    // REQ-236: LISTEN needs a session, so behind a transaction-mode pooler point this at Postgres.
+    DATABASE_LISTEN_URL: url
+      .refine((v) => /^postgres(ql)?:\/\//.test(v), 'must be a postgres: URL')
+      .optional(),
     DATABASE_POOL_MAX: int(1, 50).default(10),
     DATABASE_STATEMENT_TIMEOUT_MS: int().default(5_000),
     DATABASE_IDLE_TX_TIMEOUT_MS: int().default(15_000),
@@ -182,6 +186,11 @@ export interface WorkerConfig {
   readonly secrets: LocalKeks | null;
   /** RELAY_ENFORCE_LIMITS: AI steps get the run's remaining max_ai_tokens (REQ-234). */
   readonly enforceLimits: boolean;
+  /** RELAY_NOTIFY_WAKE on: the LISTEN session's connection (REQ-236); null polls only. */
+  readonly notifyWake: {
+    readonly connectionString: string;
+    readonly applicationName: string;
+  } | null;
 }
 
 export class ConfigError extends Error {
@@ -247,6 +256,12 @@ export function loadWorkerConfig(
     profile: profile.profile,
     flags: profile.flags,
     enforceLimits: flagOn(profile.flags, 'RELAY_ENFORCE_LIMITS'),
+    notifyWake: flagOn(profile.flags, 'RELAY_NOTIFY_WAKE')
+      ? {
+          connectionString: e.DATABASE_LISTEN_URL ?? e.DATABASE_URL,
+          applicationName: `relay-worker-listen:${workerId}`,
+        }
+      : null,
     workerId,
     log: { level: e.LOG_LEVEL, workerId },
     database: {
