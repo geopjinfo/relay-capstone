@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest';
+import { BACK_OUT, buildGraph, type Graph } from '../../../src/builder/graph-model.js';
+import { branchKey, collapse } from '../../../src/builder/collapse.js';
+import { definitionOf } from '../../support/definitions.js';
+import { workflowFor } from '../../support/fixtures.js';
+
+const ids = (graph: Graph): string[] => graph.nodes.map((n) => n.id);
+const node = (graph: Graph, id: string) => graph.nodes.find((n) => n.id === id);
+const chipOf = (graph: Graph) => graph.nodes.find((n) => n.data.kind === 'collapsed');
+
+describe('builder collapse', () => {
+  it('REQ-315: a condition card says which branches can collapse, and by how many steps', () => {
+    const graph = collapse(buildGraph(workflowFor('wf_support_triage').definition), new Set());
+    expect(node(graph, 'route')?.data.foldable).toEqual({ Yes: 3, No: 1 });
+    expect(node(graph, 'classify')?.data.foldable).toBeUndefined();
+  });
+
+  it('REQ-315: a collapsed branch folds into one chip naming its step count', () => {
+    const full = buildGraph(workflowFor('wf_support_triage').definition);
+    const graph = collapse(full, new Set([branchKey('route', 'Yes')]));
+    for (const gone of ['refund_gate', 'issue_refund', 'notify_customer'])
+      expect(ids(graph)).not.toContain(gone);
+    expect(ids(graph)).toContain('notify_support');
+    const chip = chipOf(graph);
+    expect(chip?.data).toMatchObject({ label: '3 steps', branch: 'Yes', of: 'route', hidden: 3 });
+    const into = graph.edges.filter((e) => e.target === chip?.id);
+    expect(into).toHaveLength(1);
+    expect(into[0]).toMatchObject({ source: 'route', label: 'Yes', data: { branch: 'Yes' } });
+    // Every edge joins two cards still drawn.
+    for (const e of graph.edges) {
+      expect(ids(graph)).toContain(e.source);
+      expect(ids(graph)).toContain(e.target);
+    }
+    // Only the open branch can still collapse.
+    expect(node(graph, 'route')?.data.foldable).toEqual({ No: 1 });
+  });
+
+  it('REQ-315: a card the other branch also reaches stays drawn, linked from the chip', () => {
+    const def = definitionOf([
+      ['c', 'condition', 'y1', 'n1'],
+      ['y1', 'notify', 'y2'],
+      ['y2', 'notify', 'm'],
+      ['n1', 'notify', 'm'],
+      ['m', 'notify', null],
+    ]);
+    const graph = collapse(buildGraph(def), new Set([branchKey('c', 'Yes')]));
+    expect(ids(graph)).toEqual(expect.arrayContaining(['c', 'n1', 'm']));
+    expect(ids(graph)).not.toContain('y1');
+    const chip = chipOf(graph);
+    expect(chip?.data.label).toBe('2 steps');
+    const out = graph.edges.filter((e) => e.source === chip?.id);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ target: 'm', data: { back: false } });
+  });
+
+  it('REQ-315: a loop out of a collapsed branch still returns, dashed, from the chip', () => {
+    const graph = collapse(
+      buildGraph(workflowFor('wf_runaway').definition),
+      new Set([branchKey('is_shipped', 'No')]),
+    );
+    expect(ids(graph)).not.toContain('hold');
+    const chip = chipOf(graph);
+    expect(chip?.data.label).toBe('1 step');
+    const loop = graph.edges.find((e) => e.source === chip?.id);
+    expect(loop).toMatchObject({
+      target: 'check_order',
+      type: 'back',
+      sourceHandle: BACK_OUT,
+      data: { back: true },
+    });
+  });
+
+  it('REQ-315: a branch folded inside another counts toward the outer chip', () => {
+    const def = definitionOf([
+      ['c', 'condition', 'c2', 'd'],
+      ['c2', 'condition', 'a', 'b'],
+      ['a', 'notify', null],
+      ['b', 'notify', null],
+      ['d', 'notify', null],
+    ]);
+    const full = buildGraph(def);
+    const inner = collapse(full, new Set([branchKey('c2', 'Yes')]));
+    expect(chipOf(inner)?.data.label).toBe('1 step');
+    const both = collapse(full, new Set([branchKey('c2', 'Yes'), branchKey('c', 'Yes')]));
+    const chips = both.nodes.filter((n) => n.data.kind === 'collapsed');
+    expect(chips.map((n) => n.data.label)).toEqual(['3 steps']);
+    expect(new Set(ids(both)).size).toBe(both.nodes.length);
+  });
+
+  it('REQ-315: an empty branch, only an End pill, has nothing to collapse', () => {
+    const def = definitionOf([
+      ['c', 'condition', null, 'n'],
+      ['n', 'notify', null],
+    ]);
+    const graph = collapse(buildGraph(def), new Set([branchKey('c', 'Yes')]));
+    expect(chipOf(graph)).toBeUndefined();
+    expect(node(graph, 'c')?.data.foldable).toEqual({ No: 1 });
+  });
+});

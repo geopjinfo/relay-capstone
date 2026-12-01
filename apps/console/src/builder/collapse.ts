@@ -1,0 +1,136 @@
+import { MarkerType } from '@xyflow/react';
+import {
+  BACK_IN,
+  BACK_OUT,
+  TRIGGER_ID,
+  type Graph,
+  type GraphEdge,
+  type StepNode,
+} from './graph-model.js';
+
+export type Branch = 'Yes' | 'No';
+
+/** A condition's branch, as the collapsed set holds it. Node ids are author text, hence the NUL. */
+export const branchKey = (condition: string, branch: Branch): string =>
+  `${condition}\u0000${branch}`;
+
+function reach(from: string, edges: readonly GraphEdge[], skip: GraphEdge): Set<string> {
+  const out = new Map<string, string[]>();
+  for (const e of edges)
+    if (e !== skip) out.set(e.source, [...(out.get(e.source) ?? []), e.target]);
+  const seen = new Set<string>();
+  const stack = [from];
+  for (let id = stack.pop(); id !== undefined; id = stack.pop()) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    stack.push(...(out.get(id) ?? []));
+  }
+  return seen;
+}
+
+/**
+ * The cards a branch owns: reached through its edge and not otherwise from the trigger. So a
+ * card the other branch also reaches, or a loop's target above the condition, stays drawn.
+ */
+function owned(graph: Graph, edge: GraphEdge): Set<string> {
+  const elsewhere = reach(TRIGGER_ID, graph.edges, edge);
+  return new Set([...reach(edge.target, graph.edges, edge)].filter((id) => !elsewhere.has(id)));
+}
+
+/** Steps a set of cards stands for: each card, plus what a chip among them already hides. */
+function stepsIn(graph: Graph, ids: ReadonlySet<string>): number {
+  let steps = 0;
+  for (const node of graph.nodes) {
+    if (!ids.has(node.id)) continue;
+    if (node.data.kind === 'collapsed') steps += node.data.hidden ?? 0;
+    else if (node.data.kind !== 'end') steps += 1;
+  }
+  return steps;
+}
+
+const branchEdge = (graph: Graph, condition: string, branch: Branch): GraphEdge | undefined =>
+  graph.edges.find((e) => e.source === condition && e.data?.branch === branch && !e.data.back);
+
+function fold(graph: Graph, condition: string, branch: Branch): Graph {
+  const edge = branchEdge(graph, condition, branch);
+  if (edge === undefined) return graph;
+  const hidden = owned(graph, edge);
+  const steps = stepsIn(graph, hidden);
+  if (steps === 0) return graph;
+  const chip = `\u0000collapsed:${condition}:${branch}`;
+  const summary: StepNode = {
+    id: chip,
+    type: 'step',
+    position: { x: 0, y: 0 },
+    data: {
+      kind: 'collapsed',
+      label: steps === 1 ? '1 step' : `${String(steps)} steps`,
+      type: null,
+      goesTo: 'hidden steps',
+      current: false,
+      after: graph.nodes.find((n) => n.id === condition)?.data.label ?? condition,
+      of: condition,
+      branch,
+      hidden: steps,
+    },
+  };
+  // Links out of the branch leave from its chip, once per target, a forward link over a loop.
+  const out = new Map<string, GraphEdge>();
+  for (const e of graph.edges) {
+    if (!hidden.has(e.source) || hidden.has(e.target)) continue;
+    const seen = out.get(e.target);
+    if (seen !== undefined && seen.data?.back !== true) continue;
+    const back = e.data?.back === true;
+    out.set(e.target, {
+      ...e,
+      id: `${chip}\u0000${e.target}`,
+      source: chip,
+      ...(back ? { sourceHandle: BACK_OUT, targetHandle: BACK_IN } : {}),
+      ariaLabel: `${branch} branch of ${summary.data.after ?? ''}, hidden, to ${e.target}${back ? ', loops back' : ''}`,
+      data: { back, taken: false },
+    });
+  }
+  return {
+    nodes: [...graph.nodes.filter((n) => !hidden.has(n.id)), summary],
+    edges: [
+      ...graph.edges.filter((e) => !hidden.has(e.source) && !hidden.has(e.target) && e !== edge),
+      {
+        ...edge,
+        target: chip,
+        markerEnd: { type: MarkerType.ArrowClosed },
+        ariaLabel: `${summary.data.after ?? ''} to its collapsed ${branch} branch`,
+      },
+      ...out.values(),
+    ],
+  };
+}
+
+/**
+ * The builder's graph with each collapsed branch folded into one chip (REQ-315), and each
+ * condition card told which of its open branches can fold and how many steps each holds.
+ * A branch whose condition sits inside another folded branch stays as it is.
+ */
+export function collapse(graph: Graph, collapsed: ReadonlySet<string>): Graph {
+  let shown = graph;
+  for (const node of graph.nodes) {
+    if (node.data.type !== 'condition') continue;
+    for (const branch of ['Yes', 'No'] as const) {
+      if (!collapsed.has(branchKey(node.id, branch))) continue;
+      if (shown.nodes.some((n) => n.id === node.id)) shown = fold(shown, node.id, branch);
+    }
+  }
+  return {
+    edges: shown.edges,
+    nodes: shown.nodes.map((node) => {
+      if (node.data.type !== 'condition') return node;
+      const sizes: { Yes?: number; No?: number } = {};
+      for (const branch of ['Yes', 'No'] as const) {
+        const edge = branchEdge(shown, node.id, branch);
+        if (edge === undefined || edge.target.startsWith('\u0000collapsed:')) continue;
+        const steps = stepsIn(shown, owned(shown, edge));
+        if (steps > 0) sizes[branch] = steps;
+      }
+      return { ...node, data: { ...node.data, foldable: sizes } };
+    }),
+  };
+}

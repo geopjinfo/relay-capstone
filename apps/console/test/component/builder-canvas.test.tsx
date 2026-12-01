@@ -138,6 +138,28 @@ describe('builder canvas', () => {
     expect(screen.getByRole('toolbar', { name: 'Canvas' })).toHaveClass('top', 'right');
   });
 
+  it('REQ-315: a branch collapses into a step-count chip and expands again', async () => {
+    const { container } = render(
+      <Canvas graph={buildGraph(workflowFor(WF).definition)} label="g" mode="edit" />,
+    );
+    await screen.findByText('refund_gate');
+    const user = userEvent.setup();
+    await user.click(
+      screen.getByRole('button', { name: 'Collapse the Yes branch of route, 3 steps' }),
+    );
+    expect(await screen.findByText('3 steps')).toBeInTheDocument();
+    expect(screen.queryByText('refund_gate')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Collapse the Yes branch/ })).toBeNull();
+    const chip = element(container, '.react-flow__node:has(.graph-chip)');
+    expect(chip).toHaveAttribute('aria-label', 'Yes branch of route, collapsed: 3 steps');
+    expect(chip).not.toHaveAttribute('tabindex');
+    expect(chip).not.toHaveAttribute('aria-describedby');
+    expect(await axeViolations(container)).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Expand the Yes branch of route' }));
+    expect(await screen.findByText('refund_gate')).toBeInTheDocument();
+    expect(screen.queryByText('3 steps')).toBeNull();
+  });
+
   it('REQ-315: the dotted grid is drawn in Developer view only', async () => {
     const graph = buildGraph(workflowFor(WF).definition);
     const { container, unmount } = render(<Canvas graph={graph} label="g" mode="edit" />);
@@ -155,6 +177,7 @@ describe('builder canvas', () => {
     );
     await screen.findByText('classify');
     expect(screen.queryByRole('button', { name: 'Tidy' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Collapse/ })).toBeNull();
     expect(container.querySelector('.react-flow__minimap')).toBeNull();
     expect(container.querySelector('.react-flow__node.draggable')).toBeNull();
   });

@@ -1485,4 +1485,5 @@ Part one, TrustDesk's side (D-616):
 - An End pill marks where every path ends: after a step with no `next`, and on a condition's empty branch, labelled Yes or No. Pills aren't tab stops and can't be moved.
 - A loop's dashed edge says where it stops: "Loop: the run stops at N steps", N the workflow's `max_steps`, with the branch name first when a branch loops ("No: loop, …"). The graph view shows the same pills and loop labels.
 - The dotted grid is drawn in Developer view only (REQ-359 adds the toggle); the canvas takes it as a prop.
-- In edit mode, a card's screen-reader help says how to select and move it. Collapse comes in part two.
+- In edit mode, a card's screen-reader help says how to select and move it.
+- In edit mode a condition card offers "Collapse Yes" and "Collapse No" for each branch that holds at least one step. A collapsed branch folds into one chip naming how many steps it hides ("3 steps"), with an Expand button. The branch hides only the cards every path to them runs through it: a card the other branch also reaches, or a loop's target above the condition, stays drawn and is linked from the chip (a loop still dashed). A branch folded inside another counts toward the outer chip. Collapse is page state until the sidecar (REQ-313) keeps it, and the canvas lays itself out again on each collapse. The read-only graph view never collapses.

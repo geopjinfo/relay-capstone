@@ -6,8 +6,11 @@ export const CARD = { width: 224, height: 88 } as const;
 /** An End pill's size. */
 export const PILL = { width: 72, height: 28 } as const;
 
+/** A collapsed branch's chip: its step count and an Expand button. */
+export const CHIP = { width: 168, height: 40 } as const;
+
 export function sizeOf(kind: StepCardData['kind']): { width: number; height: number } {
-  return kind === 'end' ? PILL : CARD;
+  return kind === 'end' ? PILL : kind === 'collapsed' ? CHIP : CARD;
 }
 
 // graphlib types node labels as any; check the one thing layout relies on.
