@@ -28,6 +28,11 @@ a {
   outline-offset: 2px;
 }
 
+/* main takes focus only from the skip link; it is a landmark, not a control. */
+main:focus {
+  outline: none;
+}
+
 .skip {
   position: absolute;
   left: -100vw;

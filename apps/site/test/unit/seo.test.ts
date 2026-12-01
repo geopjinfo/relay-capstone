@@ -92,6 +92,9 @@ describe('performance and SEO (REQ-400)', () => {
       'ftp://x.org',
       'https://x.org/site',
       'https://x.org/?a=1',
+      'https://x.org/#top',
+      'https://x.org#',
+      'https://user:pass@x.org',
     ]) {
       expect(() => siteUrl({ RELAY_SITE_URL: bad }), bad).toThrow(/RELAY_SITE_URL/);
     }

@@ -1,7 +1,7 @@
 import { defineConfig, type UserConfig } from 'vite';
 import { seo, siteUrl } from './plugins/seo.js';
 
-// A static page: HTML and one stylesheet, no framework (REQ-390, D-L). Caddy serves dist/ at /.
+// A static page: HTML and one stylesheet, no framework (REQ-390, D-580). Caddy serves dist/ at /.
 export const siteConfig: UserConfig = {
   base: '/',
   // Absolute URLs for previews and search come from RELAY_SITE_URL at build time (REQ-400).
