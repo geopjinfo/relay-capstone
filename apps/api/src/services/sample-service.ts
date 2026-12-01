@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import type { Repositories, SampleRow, SampleSummary, UnitOfWork } from '@relay/db';
 import type { AuditSource } from '../lib/audit-source.js';
+
+export type { SampleRow as SampleView, SampleSummary as SampleSummaryView } from '@relay/db';
 import { fail, ok, type Result } from './result.js';
 
 /** Live samples and pins per workflow. Counted without a lock, so a race may pass it by one. */

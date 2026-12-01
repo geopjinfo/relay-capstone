@@ -7,9 +7,12 @@ import type {
   SampleSummary,
   SampleUpdateRequest,
 } from '@relay/contract';
-import type { SampleRow, SampleSummary as SampleSummaryRow } from '@relay/db';
 import type { AuditSource } from '../lib/audit-source.js';
-import type { SampleService } from '../services/sample-service.js';
+import type {
+  SampleService,
+  SampleSummaryView as SampleSummaryRow,
+  SampleView as SampleRow,
+} from '../services/sample-service.js';
 import type { Result } from '../services/result.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
@@ -50,7 +53,11 @@ const toSample = (r: SampleRow): Sample => ({
   data: isObject(r.data) ? r.data : {},
 });
 
-const answer = <T, B>(status: number, res: Result<T>, map: (v: T) => B): HttpResult<B | ErrorBody> =>
+const answer = <T, B>(
+  status: number,
+  res: Result<T>,
+  map: (v: T) => B,
+): HttpResult<B | ErrorBody> =>
   res.ok ? { status, body: map(res.value) } : toErrorResult(res.error);
 
 export function createSampleController(service: SampleService): SampleController {

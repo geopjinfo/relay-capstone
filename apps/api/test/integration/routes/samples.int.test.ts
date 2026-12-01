@@ -212,16 +212,19 @@ describe('builder samples and pins', () => {
       expect(res.statusCode).toBe(400);
       expect(errorCode(res.body)).toBe('invalid_request');
     }
-    const tooBig = await addSample(prod, 'wf_s_bad', { name: 'x', data: { big: 'x'.repeat(340_000) } });
+    const tooBig = await addSample(prod, 'wf_s_bad', {
+      name: 'x',
+      data: { big: 'x'.repeat(340_000) },
+    });
     expect(tooBig.statusCode).toBe(413);
   });
 
   it('REQ-334: unknown workflows are 404, and the graded profile has no sample routes', async () => {
     expect((await call(prod, 'GET', '/workflows/wf_s_none/samples')).statusCode).toBe(404);
     expect((await addSample(prod, 'wf_s_none', { name: 'x', data: {} })).statusCode).toBe(404);
-    expect((await call(prod, 'PUT', '/workflows/wf_s_none/pins/say', { data: {} })).statusCode).toBe(
-      404,
-    );
+    expect(
+      (await call(prod, 'PUT', '/workflows/wf_s_none/pins/say', { data: {} })).statusCode,
+    ).toBe(404);
     await create(graded, 'wf_s_graded');
     expect((await call(graded, 'GET', '/workflows/wf_s_graded/samples')).statusCode).toBe(404);
     expect(
