@@ -53,6 +53,13 @@ export interface ApiHarness {
   close(): Promise<void>;
 }
 
+/** `url`'s login, acting as relay_purge for the whole connection (REQ-218). */
+function asPurgeRole(url: string): string {
+  const u = new URL(url);
+  u.searchParams.set('options', '-c role=relay_purge');
+  return u.toString();
+}
+
 function oidcDep(oidc: OidcProvider | undefined): { oidc?: OidcProvider } {
   return oidc === undefined ? {} : { oidc };
 }
@@ -70,6 +77,8 @@ export async function startApi(
     readonly database?: TestDatabase;
     /** `GET /events` timings, shortened by the stream tests (REQ-235). */
     readonly eventStream?: Partial<EventStreamTuning>;
+    /** false leaves DATABASE_PURGE_URL unset; by default the test login acts as relay_purge. */
+    readonly purgeLogin?: boolean;
   } = {},
 ): Promise<ApiHarness> {
   const tdb = opts.database ?? (await createTestDatabase());
@@ -77,6 +86,8 @@ export async function startApi(
     NODE_ENV: 'test',
     DATABASE_URL: tdb.url,
     RELAY_DEMO_TOKEN: TOKEN,
+    // The test login owns the database, so it may act as relay_purge, as a purge login would.
+    ...(opts.purgeLogin === false ? {} : { DATABASE_PURGE_URL: asPurgeRole(tdb.url) }),
     ...opts.env,
   });
   const pool = createPool(config.database, { onIdleClientError: () => undefined });
@@ -101,6 +112,7 @@ export async function startApi(
     loginThrottle: config.auth.loginThrottle,
     rateLimits: config.rateLimits,
     bulk: config.bulk,
+    retentionPurge: (config.retention?.purgeDatabase ?? null) !== null,
     ...(opts.eventStream === undefined ? {} : { eventStream: opts.eventStream }),
     ...(opts.compile === undefined ? {} : { compile: opts.compile }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
@@ -117,10 +129,11 @@ export async function startApi(
   });
   await app.ready();
   // As main.ts does: its own pool, acting as relay_purge (REQ-218).
+  const purgeDatabase = config.retention?.purgeDatabase ?? null;
   const purgePool =
-    config.retention === null
+    purgeDatabase === null
       ? null
-      : createPool(config.retention.purgeDatabase, { onIdleClientError: () => undefined });
+      : createPool(purgeDatabase, { onIdleClientError: () => undefined });
   const retentionJob =
     config.retention === null || purgePool === null
       ? undefined

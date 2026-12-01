@@ -140,6 +140,7 @@ const wired = wireApi({
   loginThrottle: config.auth.loginThrottle,
   rateLimits: config.rateLimits,
   bulk: config.bulk,
+  retentionPurge: config.retention?.purgeDatabase != null,
   ...(config.oidc === null ? {} : { oidc: createOidcProvider(config.oidc) }),
   ...(config.secrets === null
     ? {}
@@ -183,10 +184,18 @@ const limitsSweeper =
   config.limits === null ? null : wireLimitsSweeper({ db, logger, metrics, limits: config.limits });
 // Run retention (REQ-267, D-328): production with RELAY_RETENTION on only. It deletes through its
 // own small pool as the purge role (REQ-218); the api's pool never holds that privilege.
+const purgeDatabase = config.retention?.purgeDatabase ?? null;
+if (config.retention !== null && purgeDatabase === null) {
+  // Not fatal: retention is on by default under production, and with no retention set nothing
+  // needs purging. PUT /settings/retention refuses a number until a purge login is set.
+  logger.error(
+    'run retention is on but DATABASE_PURGE_URL is not set: nothing will be purged (RUNBOOK, Run retention)',
+  );
+}
 const purgePool =
-  config.retention === null
+  purgeDatabase === null
     ? null
-    : createPool(config.retention.purgeDatabase, {
+    : createPool(purgeDatabase, {
         onIdleClientError: (err) => {
           logger.warn({ err }, 'idle purge client lost');
         },

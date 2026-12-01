@@ -1,6 +1,6 @@
 import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { RetentionSettings, TriggerResponse } from '@relay/contract';
+import { ErrorBody, RetentionSettings, TriggerResponse } from '@relay/contract';
 import { createApiKeyRepository, DEFAULT_SCOPE } from '@relay/db';
 import { mintApiKey } from '../../../src/lib/api-key.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
@@ -11,11 +11,13 @@ const WF = 'wf_retention';
 let prod: ApiHarness;
 let graded: ApiHarness;
 let off: ApiHarness;
+let noLogin: ApiHarness;
 beforeAll(async () => {
-  [prod, graded, off] = await Promise.all([
+  [prod, graded, off, noLogin] = await Promise.all([
     startApi({ env: { RELAY_PROFILE: 'production', RELAY_PURGE_BATCH: '2' } }),
     startApi(),
     startApi({ env: { RELAY_PROFILE: 'production', RELAY_RETENTION: 'false' } }),
+    startApi({ env: { RELAY_PROFILE: 'production' }, purgeLogin: false }),
   ]);
   const def = {
     id: WF,
@@ -46,7 +48,7 @@ beforeAll(async () => {
   }
 });
 afterAll(async () => {
-  await Promise.all([prod.close(), graded.close(), off.close()]);
+  await Promise.all([prod.close(), graded.close(), off.close(), noLogin.close()]);
 });
 
 const get = (h: ApiHarness, headers: Record<string, string> = AUTH) =>
@@ -189,5 +191,14 @@ describe('run retention (REQ-267)', () => {
       expect((await put(h, { run_retention_days: 30 })).statusCode).toBe(404);
       expect(h.retentionJob).toBeUndefined();
     }
+  });
+
+  it('REQ-267: without a purge login no job runs, and a retention can be cleared but not set', async () => {
+    expect(noLogin.retentionJob).toBeUndefined();
+    const refused = await put(noLogin, { run_retention_days: 30 });
+    expect(refused.statusCode).toBe(409);
+    expect(ErrorBody.parse(JSON.parse(refused.body)).error.code).toBe('retention_unavailable');
+    expect(JSON.parse((await get(noLogin)).body)).toEqual({ run_retention_days: null });
+    expect((await put(noLogin, { run_retention_days: null })).statusCode).toBe(200);
   });
 });

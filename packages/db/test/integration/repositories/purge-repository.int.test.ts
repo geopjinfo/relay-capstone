@@ -173,6 +173,49 @@ describe('purge repository (REQ-267)', () => {
     expect(await exists(id)).toBe(true);
   });
 
+  it('REQ-267: the lock function returns only finished runs of the workspace, re-checks re-runs, and locks a run with no job', async () => {
+    await clear();
+    const wf = await insertWorkflow(db.pool);
+    const done = await run(wf, 'failed', 40);
+    const live = await run(wf, 'running', 0);
+    const nojob = await run(wf, 'succeeded', 40);
+    await db.pool.query('DELETE FROM jobs WHERE run_id = $1', [nojob]);
+    // A re-run that committed after the scan, before the lock (D-328).
+    const parent = await run(wf, 'failed', 40);
+    const child = await run(wf, 'queued', 0);
+    await db.pool.query('UPDATE runs SET rerun_of = $2 WHERE id = $1', [child, parent]);
+    const lock = async (ws: string, ids: string[]): Promise<string[]> => {
+      const c = await purgePool.connect();
+      try {
+        await c.query('BEGIN');
+        const r = await c.query<{ id: string }>('SELECT relay_purge_lock($1, $2) AS id', [ws, ids]);
+        await c.query('ROLLBACK');
+        return r.rows.map((x) => x.id).sort();
+      } finally {
+        c.release();
+      }
+    };
+    expect(await lock('ws_default', [done, live, nojob, parent])).toEqual([done, nojob].sort());
+    expect(await lock('ws_purge_other', [done, nojob])).toEqual([]);
+  });
+
+  it('REQ-267: skips a run a re-run in flight holds, so the re-run never loses its original', async () => {
+    await clear();
+    const wf = await insertWorkflow(db.pool);
+    const id = await run(wf, 'failed', 40);
+    const other = await db.pool.connect();
+    try {
+      await other.query('BEGIN');
+      // What rerunIn takes before it inserts the new run (REQ-230).
+      await other.query('SELECT 1 FROM runs WHERE id = $1 FOR KEY SHARE', [id]);
+      expect(await batch(30, 10)).toEqual({ purged: 0, held: 1, full: false });
+      await other.query('ROLLBACK');
+    } finally {
+      other.release();
+    }
+    expect(await batch(30, 10)).toEqual({ purged: 1, held: 0, full: false });
+  });
+
   it('REQ-267: refuses a retention or batch that is not a positive integer', async () => {
     await expect(batch(0, 10)).rejects.toThrow(/olderThanDays/);
     await expect(batch(30, 0)).rejects.toThrow(/limit/);

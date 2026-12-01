@@ -137,7 +137,7 @@ describe('database roles', () => {
     const res = await db.pool.query<{ role: string; fn: string; ok: boolean }>(
       `SELECT r AS role, f AS fn, has_function_privilege(r, f, 'EXECUTE') AS ok
        FROM unnest($1::text[]) r,
-            unnest(ARRAY['relay_purge_lock(text[])', 'relay_runs_with_pending_events(text[])']) f
+            unnest(ARRAY['relay_purge_lock(text, text[])', 'relay_runs_with_pending_events(text, text[])']) f
        ORDER BY 1, 2`,
       [[...ROLES]],
     );

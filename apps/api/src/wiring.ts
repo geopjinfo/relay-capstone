@@ -166,6 +166,8 @@ export interface Wiring {
   readonly eventStream?: Partial<EventStreamTuning>;
   /** Bulk cancel and re-run (REQ-232), production only; the config's defaults when absent. */
   readonly bulk?: { readonly maxRuns: number; readonly ratePerSecond: number } | null;
+  /** Whether the retention job has its purge login (REQ-267); a retention can be set only then. */
+  readonly retentionPurge?: boolean;
 }
 
 /** RELAY_BULK_MAX_RUNS and RELAY_BULK_RATE_PER_SECOND's defaults. */
@@ -570,7 +572,11 @@ export function wireApi(w: Wiring): WiredApi {
             ? [
                 retentionRoutes(
                   createRetentionController(
-                    createRetentionService({ uow, workspaceId: DEFAULT_SCOPE.workspaceId }),
+                    createRetentionService({
+                      uow,
+                      workspaceId: DEFAULT_SCOPE.workspaceId,
+                      purgeConfigured: w.retentionPurge ?? false,
+                    }),
                   ),
                 ),
               ]

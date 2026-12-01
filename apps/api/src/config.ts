@@ -220,25 +220,16 @@ export interface ApiConfig {
     readonly batch: number;
     readonly everyMs: number;
     /**
-     * The purge job's pool: DATABASE_PURGE_URL, else DATABASE_URL switched to the relay_purge role,
-     * so the job never deletes with more than that role holds (REQ-218).
+     * The purge job's pool, through DATABASE_PURGE_URL, a login in the relay_purge role (REQ-218).
+     * Null without it: no job runs and a retention can't be set, only cleared (D-328). There is no
+     * fallback to DATABASE_URL, since letting the api's login act as relay_purge would hand every
+     * api session the purge role's deletes.
      */
-    readonly purgeDatabase: DatabasePoolConfig;
+    readonly purgeDatabase: DatabasePoolConfig | null;
   } | null;
   /** Bulk cancel and re-run (REQ-232); null under graded, which has no bulk routes. */
   readonly bulk: { readonly maxRuns: number; readonly ratePerSecond: number } | null;
   readonly otel: { readonly enabled: boolean; readonly endpoint: string };
-}
-
-/**
- * DATABASE_URL's login, acting as relay_purge for the whole connection. A login that isn't a
- * member of the role fails to connect, so the retention pass logs the refusal and deletes nothing.
- */
-export function asPurgeRole(databaseUrl: string): string {
-  const url = new URL(databaseUrl);
-  const prior = url.searchParams.get('options');
-  url.searchParams.set('options', `${prior === null ? '' : `${prior} `}-c role=relay_purge`);
-  return url.toString();
 }
 
 export class ConfigError extends Error {
@@ -366,15 +357,18 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
       ? {
           batch: e.RELAY_PURGE_BATCH,
           everyMs: e.RELAY_PURGE_EVERY_SECONDS * 1_000,
-          purgeDatabase: {
-            connectionString: e.DATABASE_PURGE_URL ?? asPurgeRole(e.DATABASE_URL),
-            // The job runs one batch at a time.
-            max: 2,
-            applicationName: 'relay-purge',
-            statementTimeoutMs: e.DATABASE_STATEMENT_TIMEOUT_MS,
-            idleInTransactionTimeoutMs: e.DATABASE_IDLE_TX_TIMEOUT_MS,
-            lockTimeoutMs: e.DATABASE_LOCK_TIMEOUT_MS,
-          },
+          purgeDatabase:
+            e.DATABASE_PURGE_URL === undefined
+              ? null
+              : {
+                  connectionString: e.DATABASE_PURGE_URL,
+                  // The job runs one batch at a time.
+                  max: 2,
+                  applicationName: 'relay-purge',
+                  statementTimeoutMs: e.DATABASE_STATEMENT_TIMEOUT_MS,
+                  idleInTransactionTimeoutMs: e.DATABASE_IDLE_TX_TIMEOUT_MS,
+                  lockTimeoutMs: e.DATABASE_LOCK_TIMEOUT_MS,
+                },
         }
       : null,
     bulk:

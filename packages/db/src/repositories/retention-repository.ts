@@ -27,16 +27,18 @@ export function createRetentionRepository(
   return {
     runRetentionDays: () => read(false),
     async setRunRetentionDays(days) {
-      // Locked, so two admins changing it at once each see the value the other left.
-      const before = await read(true);
+      // The row first (null, as no row means), then locked: two admins changing it at once each
+      // see the value the other left, the first change included.
       await db
         .insertInto('workspace_retention')
-        .values({ workspace_id: ws, run_retention_days: days })
-        .onConflict((oc) =>
-          oc
-            .column('workspace_id')
-            .doUpdateSet({ run_retention_days: days, updated_at: sql<Date>`now()` }),
-        )
+        .values({ workspace_id: ws, run_retention_days: null })
+        .onConflict((oc) => oc.column('workspace_id').doNothing())
+        .execute();
+      const before = await read(true);
+      await db
+        .updateTable('workspace_retention')
+        .set({ run_retention_days: days, updated_at: sql<Date>`now()` })
+        .where('workspace_id', '=', ws)
         .execute();
       return before;
     },

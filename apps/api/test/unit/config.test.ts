@@ -1,12 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import {
-  API_ENV_SCHEMA,
-  asPurgeRole,
-  ConfigError,
-  loadApiConfig,
-  MIN_TOKEN_LENGTH,
-} from '../../src/config.js';
+import { API_ENV_SCHEMA, ConfigError, loadApiConfig, MIN_TOKEN_LENGTH } from '../../src/config.js';
 
 const STRONG = 'k'.repeat(MIN_TOKEN_LENGTH);
 const BASE = { DATABASE_URL: 'postgres://relay:relay@localhost:5432/relay' };
@@ -155,24 +149,25 @@ describe('api config', () => {
     ]);
   });
 
-  it('REQ-267: the retention job is configured only with RELAY_RETENTION, on by default under production', () => {
+  it('REQ-267: the retention job is configured only with RELAY_RETENTION, and deletes only through DATABASE_PURGE_URL', () => {
     expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).retention).toBeNull();
     expect(
       errorFor({ ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_RETENTION: 'true' }).variables,
     ).toEqual(['RELAY_RETENTION']);
     const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
-    const on = loadApiConfig(prod).retention;
-    expect(on).toMatchObject({ batch: 500, everyMs: 3_600_000 });
-    // With no purge URL, the api's login acts as relay_purge, never with its own grants.
-    expect(on?.purgeDatabase).toMatchObject({
-      connectionString: `${BASE.DATABASE_URL}?options=-c+role%3Drelay_purge`,
-      max: 2,
-      applicationName: 'relay-purge',
+    // No fallback to DATABASE_URL: the api's own login never deletes runs (REQ-218).
+    expect(loadApiConfig(prod).retention).toEqual({
+      batch: 500,
+      everyMs: 3_600_000,
+      purgeDatabase: null,
     });
     const own = 'postgres://purge:p@db:5432/relay';
     expect(
       loadApiConfig({ ...prod, DATABASE_PURGE_URL: own, RELAY_PURGE_BATCH: '50' }).retention,
-    ).toMatchObject({ batch: 50, purgeDatabase: { connectionString: own } });
+    ).toMatchObject({
+      batch: 50,
+      purgeDatabase: { connectionString: own, max: 2, applicationName: 'relay-purge' },
+    });
     expect(loadApiConfig({ ...prod, RELAY_RETENTION: 'false' }).retention).toBeNull();
     expect(errorFor({ ...prod, RELAY_PURGE_EVERY_SECONDS: '59' }).variables).toEqual([
       'RELAY_PURGE_EVERY_SECONDS',
@@ -180,12 +175,6 @@ describe('api config', () => {
     expect(errorFor({ ...prod, DATABASE_PURGE_URL: 'mysql://x/y' }).variables).toEqual([
       'DATABASE_PURGE_URL',
     ]);
-  });
-
-  it('REQ-267: keeps any options already on the database URL when switching to the purge role', () => {
-    expect(asPurgeRole('postgres://a@h/d?options=-c%20search_path%3Dx')).toBe(
-      'postgres://a@h/d?options=-c+search_path%3Dx+-c+role%3Drelay_purge',
-    );
   });
 
   it('REQ-260: rate limits exist only with RELAY_RATE_LIMITS, on by default under production', () => {

@@ -30,45 +30,78 @@ CREATE POLICY workspace_retention_api_workspace ON workspace_retention AS RESTRI
 CREATE INDEX IF NOT EXISTS runs_finished_idx ON runs (workspace_id, finished_at, id)
   WHERE finished_at IS NOT NULL;
 
--- Of the given runs, those with a change feed event that a consumer hasn't passed yet (REQ-235):
--- purging one would leave a webhook or stream to describe a run that is gone. With no consumer
--- nothing is pending. Owner-run, so the purge role needs no grant on the outbox or its cursors.
-CREATE FUNCTION relay_runs_with_pending_events(p_run_ids text[])
-RETURNS SETOF text LANGUAGE sql STABLE SECURITY DEFINER
-SET search_path = public, pg_temp AS $$
-  SELECT DISTINCT e.run_id
-  FROM run_events e,
-       (SELECT xact_id, event_id FROM run_event_cursors ORDER BY xact_id, event_id LIMIT 1) c
-  WHERE e.run_id = ANY (p_run_ids)
-    AND (e.xact_id, e.id) > (c.xact_id, c.event_id)
-$$;
-REVOKE ALL ON FUNCTION relay_runs_with_pending_events(text[]) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION relay_runs_with_pending_events(text[]) TO relay_purge;
-
--- Row locks need UPDATE, which the purge role must not hold (REQ-218). This takes them for it,
--- in the caller's transaction, in the D-067 order: the job rows first, then the runs, both with
--- SKIP LOCKED so a run a worker, a cancel or a bulk action holds is left for a later pass, and
--- the terminal status checked again under the run's lock. Returns the runs it locked, which the
--- caller may now delete. A run with no job row (none is expected) is locked on its own row.
-CREATE FUNCTION relay_purge_lock(p_run_ids text[])
-RETURNS SETOF text LANGUAGE plpgsql SECURITY DEFINER
-SET search_path = public, pg_temp AS $$
-DECLARE
-  jobbed text[];
-  locked_jobs text[];
+-- Both functions are owner-run (SECURITY DEFINER) with the house search_path, so the purge role
+-- needs no grant on the outbox or its cursors, and no UPDATE for its row locks (REQ-218).
+DO $$
 BEGIN
-  SELECT coalesce(array_agg(run_id), '{}') INTO jobbed FROM jobs WHERE run_id = ANY (p_run_ids);
-  SELECT coalesce(array_agg(run_id), '{}') INTO locked_jobs FROM (
-    SELECT run_id FROM jobs WHERE run_id = ANY (jobbed) ORDER BY run_id FOR UPDATE SKIP LOCKED
-  ) j;
-  RETURN QUERY
-    SELECT r.id FROM runs r
-    WHERE r.id = ANY (p_run_ids)
-      AND (r.id = ANY (locked_jobs) OR NOT (r.id = ANY (jobbed)))
-      AND r.status IN ('succeeded', 'failed', 'cancelled')
-    ORDER BY r.id
-    FOR UPDATE SKIP LOCKED;
+  -- Of the given runs of the workspace, those with a change feed event that a consumer hasn't
+  -- passed yet (REQ-235): purging one would leave a webhook or stream to describe a run that is
+  -- gone. With no consumer nothing is pending.
+  EXECUTE format($f$
+    CREATE FUNCTION relay_runs_with_pending_events(p_workspace_id text, p_run_ids text[])
+      RETURNS SETOF text
+      LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
+    AS $body$
+      SELECT DISTINCT e.run_id
+        FROM run_events e,
+             (SELECT xact_id, event_id FROM run_event_cursors
+               ORDER BY xact_id, event_id LIMIT 1) c
+       WHERE e.workspace_id = p_workspace_id
+         AND e.run_id = ANY (p_run_ids)
+         AND (e.xact_id, e.id) > (c.xact_id, c.event_id)
+    $body$
+  $f$, current_schema());
+
+  -- Row locks need UPDATE, which the purge role must not hold (REQ-218). This takes them for it,
+  -- in the caller's transaction, in the D-067 order, for the workspace's finished runs only: the
+  -- job rows first, then the runs, both SKIP LOCKED so a run a worker, a cancel or a bulk action
+  -- holds is left for a later pass, with the terminal status checked again under the run's lock.
+  -- Then, in a fresh statement that sees every commit so far, it drops a run that has gained a
+  -- live re-run (a re-run holds its original FOR KEY SHARE until it commits, so one still in
+  -- flight was already skipped). Returns the runs the caller may now delete. A run with no job
+  -- row (none is expected) is locked on its own row.
+  EXECUTE format($f$
+    CREATE FUNCTION relay_purge_lock(p_workspace_id text, p_run_ids text[])
+      RETURNS SETOF text
+      LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
+    AS $body$
+    DECLARE
+      jobbed text[];
+      locked_jobs text[];
+      locked_runs text[];
+    BEGIN
+      SELECT coalesce(array_agg(j.run_id), '{}') INTO jobbed
+        FROM jobs j JOIN runs r ON r.id = j.run_id
+       WHERE j.run_id = ANY (p_run_ids) AND r.workspace_id = p_workspace_id;
+      SELECT coalesce(array_agg(run_id), '{}') INTO locked_jobs FROM (
+        SELECT j.run_id FROM jobs j JOIN runs r ON r.id = j.run_id
+         WHERE j.run_id = ANY (jobbed)
+           AND r.status IN ('succeeded', 'failed', 'cancelled')
+         ORDER BY j.run_id
+           FOR UPDATE OF j SKIP LOCKED
+      ) l;
+      SELECT coalesce(array_agg(id), '{}') INTO locked_runs FROM (
+        SELECT r.id FROM runs r
+         WHERE r.id = ANY (p_run_ids)
+           AND r.workspace_id = p_workspace_id
+           AND (r.id = ANY (locked_jobs) OR NOT (r.id = ANY (jobbed)))
+           AND r.status IN ('succeeded', 'failed', 'cancelled')
+         ORDER BY r.id
+           FOR UPDATE SKIP LOCKED
+      ) l;
+      RETURN QUERY
+        SELECT r.id FROM unnest(locked_runs) AS r (id)
+         WHERE NOT EXISTS (
+           SELECT 1 FROM runs c
+            WHERE c.rerun_of = r.id
+              AND c.status NOT IN ('succeeded', 'failed', 'cancelled'))
+         ORDER BY r.id;
+    END
+    $body$
+  $f$, current_schema());
 END
 $$;
-REVOKE ALL ON FUNCTION relay_purge_lock(text[]) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION relay_purge_lock(text[]) TO relay_purge;
+REVOKE ALL ON FUNCTION relay_runs_with_pending_events(text, text[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION relay_runs_with_pending_events(text, text[]) TO relay_purge;
+REVOKE ALL ON FUNCTION relay_purge_lock(text, text[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION relay_purge_lock(text, text[]) TO relay_purge;

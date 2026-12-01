@@ -73,7 +73,7 @@ export function createPurgeRepository(
       const ids = candidates.map((c) => c.id);
       const pending = await sql<{
         run_id: string;
-      }>`SELECT relay_runs_with_pending_events(${ids}::text[]) AS run_id`.execute(db);
+      }>`SELECT relay_runs_with_pending_events(${ws}, ${ids}::text[]) AS run_id`.execute(db);
       const blocked = new Set(pending.rows.map((r) => r.run_id));
       const open = candidates.filter((c) => !blocked.has(c.id));
       // Job rows first, then runs, SKIP LOCKED, terminal status re-checked (D-067): a run a
@@ -85,7 +85,7 @@ export function createPurgeRepository(
           : (
               await sql<{
                 id: string;
-              }>`SELECT relay_purge_lock(${openIds}::text[]) AS id`.execute(db)
+              }>`SELECT relay_purge_lock(${ws}, ${openIds}::text[]) AS id`.execute(db)
             ).rows;
       const doomed = runs.map((r) => r.id);
       const res =

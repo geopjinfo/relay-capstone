@@ -8,7 +8,7 @@ import type {
 import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';
-import { ok, type Result } from './result.js';
+import { fail, ok, type Result } from './result.js';
 
 /** The retention job's own audit source: no person and no request asked for the purge. */
 export const RETENTION_SOURCE: AuditSource = {
@@ -41,6 +41,8 @@ export interface RetentionService {
 export function createRetentionService(deps: {
   readonly uow: UnitOfWork<RetentionRepos>;
   readonly workspaceId: string;
+  /** Whether the api has a purge login; without one a retention would never be applied. */
+  readonly purgeConfigured: boolean;
 }): RetentionService {
   return {
     async get() {
@@ -51,6 +53,14 @@ export function createRetentionService(deps: {
       return ok({ runRetentionDays: res.days });
     },
     async set(days, log, source) {
+      // Null is always accepted: it only stops purging. A number would be stored and then never
+      // applied, and an admin would think old runs were going (D-328).
+      if (days !== null && !deps.purgeConfigured) {
+        return fail(
+          'retention_unavailable',
+          'This api has no purge login (DATABASE_PURGE_URL), so no run would be purged; ask the operator to set one',
+        );
+      }
       const res = await deps.uow.transaction(async ({ retention, audit }) => {
         const before = await retention.setRunRetentionDays(days);
         // Unchanged is still recorded: an admin confirmed the setting, and the row says so.
