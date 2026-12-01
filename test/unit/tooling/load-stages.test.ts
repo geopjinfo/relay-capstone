@@ -95,4 +95,43 @@ describe('saturation stage report (REQ-275)', () => {
     expect(r.stages[0]?.kept_up).toBe(true);
     expect(r.sustained_rps).toBe(5);
   });
+  it('REQ-275: sustained is the last rate before the first stage that fell behind, even if a later one recovers', () => {
+    const stages = [
+      stage(5, 0, 10_000, 10, 'f'),
+      stage(10, 10_000, 20_000, 10, 'g'),
+      stage(2, 20_000, 30_000, 10, 'h'),
+    ];
+    const traces = [
+      ...runs('f', 10, 0, 100, () => 1_000),
+      ...runs('g', 10, 10_000, 5_000, () => 16_000),
+      ...runs('h', 10, 20_000, 100, () => 21_000),
+    ];
+    const r = stageReport(stages, traces);
+    expect(r.stages.map((s) => s.kept_up)).toEqual([true, false, true]);
+    expect(r.sustained_rps).toBe(5);
+  });
+
+  it('REQ-275: a p95 of exactly 2 s still keeps up; a stage that admitted nothing does not', () => {
+    const r = stageReport(
+      [stage(4, 0, 10_000, 10, 'i'), stage(8, 10_000, 20_000, 0, 'j', 80)],
+      runs('i', 10, 0, 2_000, () => 3_000),
+    );
+    expect(r.stages[0]?.kept_up).toBe(true);
+    expect(r.stages[1]).toMatchObject({ kept_up: false, admitted_rps: 0 });
+    expect(r.stages[1]?.schedule_to_start_ms.p95).toBeNull();
+  });
+
+  it('REQ-275: a run that never started or never settled makes its stage fall behind', () => {
+    const traces = runs('k', 9, 0, 100, () => 1_000);
+    // k-9 was admitted but is missing from the settled traces; k-8 never started.
+    const r = stageReport(
+      [stage(5, 0, 10_000, 10, 'k')],
+      [
+        ...traces.slice(0, 8),
+        { run_id: 'k-8', created_at: iso(0), started_at: null, finished_at: null },
+      ],
+    );
+    expect(r.stages[0]).toMatchObject({ unsettled: 2, kept_up: false });
+    expect(r.sustained_rps).toBeNull();
+  });
 });

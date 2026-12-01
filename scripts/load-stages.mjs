@@ -30,21 +30,26 @@ export function parseStages(text) {
 // A stage kept up while its own runs' schedule-to-start p95 met SAD section 2's 2 s target. A
 // growing backlog shows there within a stage, and runs in flight at a window edge don't count.
 const KEPT_UP_START_P95_MS = 2_000;
-const ACCEPTED = new Set([200, 201, 202]);
+export const ACCEPTED = new Set([200, 201, 202]);
+/** A trigger response's run id, under either field name the api has used. */
+export const runIdOf = (r) => r.json?.run_id ?? r.json?.id;
 const round1 = (n) => Math.round(n * 10) / 10;
 
 /**
  * One row per stage, from what each stage sent (`{rate, from, to, responses}`, times in ms) and
  * every run's trace once settled. A stage's completions are the runs that finished inside its
  * window, whichever stage admitted them, so a backlog carried over still counts as throughput.
- * `kept_up` is false once the stage's schedule-to-start p95 passes 2 s: the backlog is growing.
+ * `kept_up` is false once the stage's schedule-to-start p95 passes 2 s (the backlog is growing),
+ * when it admitted nothing, or when any run it admitted never started or never settled, since a
+ * p95 over only the runs that finished would hide exactly the ones that waited longest.
  */
 export function stageReport(stages, traces) {
   const at = (iso) => new Date(iso).getTime();
   const byId = new Map(traces.map((t) => [t.run_id, t]));
   const rows = stages.map((st) => {
     const accepted = st.responses.filter((r) => ACCEPTED.has(r.status));
-    const own = accepted.map((r) => byId.get(r.json?.run_id)).filter(Boolean);
+    const own = accepted.map((r) => byId.get(runIdOf(r))).filter(Boolean);
+    const unsettled = accepted.length - own.filter((t) => t.started_at && t.finished_at).length;
     const windowSec = (st.to - st.from) / 1000;
     const finished = traces.filter(
       (t) => t.finished_at && at(t.finished_at) >= st.from && at(t.finished_at) < st.to,
@@ -57,7 +62,8 @@ export function stageReport(stages, traces) {
       responses_by_status: countBy(st.responses, (r) => String(r.status)),
       admitted_rps: round1(accepted.length / windowSec),
       completed_rps: round1(finished / windowSec),
-      kept_up: starts.p95 !== null && starts.p95 <= KEPT_UP_START_P95_MS,
+      unsettled,
+      kept_up: unsettled === 0 && starts.p95 !== null && starts.p95 <= KEPT_UP_START_P95_MS,
       trigger_latency_ms: latency(accepted.map((r) => r.ms)),
       schedule_to_start_ms: starts,
     };

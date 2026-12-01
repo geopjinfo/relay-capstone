@@ -69,7 +69,7 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 - If `waiting` is 0 and every worker is busy, then add workers or raise `WORKER_CONCURRENCY`, and check the connection budget first (SAD 13.1.5).
 - If `waiting` is above 0, then the pool or the database is the limit, not the worker count. See "Database connections exhausted".
 - If the backlog is a flood of webhook runs from one caller, then under production the `/hooks` rate limits ("Rate limits") and queue admission ("Queue admission") bound it; cancel the unwanted runs. Under graded neither is on.
-- To size workers for a target rate: slots (workers × `WORKER_CONCURRENCY`) = runs a second × (upstream latency + about 30 ms) × upstream calls per run (E-013). Above that rate the backlog grows without end.
+- To size workers for a target rate: slots (workers × `WORKER_CONCURRENCY`) = runs a second × (upstream calls per run × upstream latency + about 30 ms) (E-013, measured at one call per run). Above that rate the backlog grows without end. The rule holds up to the box's own ceiling, about 140 to 150 runs a second on 4 vCPU in E-013; past that, add hosts, not slots.
 
 ## Mock world down
 
@@ -487,7 +487,7 @@ The ids are hashed, so a row doesn't name the address, workflow or key. To check
 
 Under `RELAY_PROFILE=production`, `RELAY_QUEUE_ADMISSION` is on by default (REQ-261, D-400). While `RELAY_MAX_READY_JOBS` (10,000) or more jobs are `ready` and due, a manual trigger, webhook or re-run gets 503 `queue_full` with `Retry-After: 30` and starts nothing. Idempotency-Key and webhook-id replays still answer, and schedules still fire.
 
-Watch `relay_queue_full_total{trigger_type}`. Any count means workers are behind: check the worker count and the worker's `relay_queue_depth{state="ready"}` (or the query below), then add workers or find what slows them, such as a slow upstream. Lower the cap if schedule-to-start latency at that depth is already too high for you; raise it only if workers drain bursts quickly. The cap bounds the wait: a run admitted at the cap waits about `RELAY_MAX_READY_JOBS` ÷ the rate workers complete runs, so pick the cap as the longest wait you accept times that rate. In E-013, a cap of 300 against 13.4 runs a second held schedule-to-start p95 at 22.7 s under twice the load the workers could take, where without a cap it kept growing.
+Watch `relay_queue_full_total{trigger_type}`. Any count means workers are behind: check the worker count and the worker's `relay_queue_depth{state="ready"}` (or the query below), then add workers or find what slows them, such as a slow upstream. Lower the cap if schedule-to-start latency at that depth is already too high for you; raise it only if workers drain bursts quickly. The cap bounds the wait: a run admitted at the cap waits about `RELAY_MAX_READY_JOBS` ÷ the rate workers complete runs, so pick the cap as the longest wait you accept times that rate. In E-013, a cap of 300 against 13.4 runs a second held schedule-to-start p95 at 22.7 s with triggers at twice the sustained rate (24 against 12 runs a second), where without a cap it kept growing.
 
 ```sh
 docker compose exec -T postgres psql -U relay -c \

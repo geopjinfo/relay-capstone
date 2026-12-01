@@ -6,7 +6,7 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { countBy, latency, parseStages, stageReport } from './load-stages.mjs';
+import { ACCEPTED, countBy, latency, parseStages, runIdOf, stageReport } from './load-stages.mjs';
 
 // pnpm 9 passes a `--` separator through, so a leading one is dropped.
 const argv = process.argv.slice(2);
@@ -31,7 +31,6 @@ const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
 const REQUEST_TIMEOUT_MS = 10_000;
 // Trace reads while settling; bounded so the poll doesn't become load of its own.
 const SETTLE_CONCURRENCY = 8;
-const ACCEPTED = new Set([200, 201, 202]);
 const TRACE_WORKFLOW = 'wf_load_trace_50';
 const DUP_CHECK = fileURLToPath(new URL('../pack/scripts/duplication_check.py', import.meta.url));
 
@@ -268,9 +267,11 @@ function stageRates() {
 /**
  * Scenario 5 (REQ-275): every upstream call is delayed by --latency-ms, and triggers step up
  * through --stages, each held for --stage-seconds with no pause between them. Each stage reports
- * what was offered, what was admitted, and how many runs finished inside its own window: once
- * completions fall behind admissions the stack is saturated and the backlog grows, which shows
- * in schedule-to-start and, under production, as 503 queue_full.
+ * what was offered, what was admitted, and how many runs finished inside its own window. A stage
+ * keeps up while its own runs' schedule-to-start p95 stays within 2 s; past that the backlog
+ * grows, which under production also shows as 503 queue_full. Stage windows are compared with
+ * the database's finish times, so the generator and Postgres must share a clock (one host, or
+ * NTP).
  */
 async function saturationScenario() {
   const rates = stageRates();
@@ -284,10 +285,11 @@ async function saturationScenario() {
     for (const rate of rates) {
       const from = Date.now();
       const responses = await triggerAtRate('wf_expense_approval', rate, stageSec);
-      stages.push({ rate, from, to: Date.now(), responses });
+      // The window is the stage's own, not stretched by the slowest response in it.
+      stages.push({ rate, from, to: from + stageSec * 1000, responses });
     }
     const runIds = stages.flatMap((st) =>
-      st.responses.filter((r) => ACCEPTED.has(r.status)).map((r) => r.json?.run_id),
+      st.responses.filter((r) => ACCEPTED.has(r.status)).map(runIdOf),
     );
     const { traces, unfinished } = await settle(runIds.filter(Boolean));
     return {

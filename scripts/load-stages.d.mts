@@ -6,7 +6,7 @@ export interface Latency {
 }
 export interface StageResponse {
   readonly status: number | string;
-  readonly json?: { readonly run_id?: string } | undefined;
+  readonly json?: { readonly run_id?: string; readonly id?: string } | undefined;
   readonly ms: number;
 }
 export interface Stage {
@@ -26,10 +26,13 @@ export interface StageRow {
   readonly responses_by_status: Record<string, number>;
   readonly admitted_rps: number;
   readonly completed_rps: number;
+  readonly unsettled: number;
   readonly kept_up: boolean;
   readonly trigger_latency_ms: Latency;
   readonly schedule_to_start_ms: Latency;
 }
+export declare const ACCEPTED: ReadonlySet<number>;
+export declare function runIdOf(r: StageResponse): string | undefined;
 export declare function pct(sorted: readonly number[], p: number): number | null;
 export declare function latency(samples: readonly number[]): Latency;
 export declare function countBy<T>(
