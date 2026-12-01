@@ -1,8 +1,9 @@
 # WAL archiving for point-in-time recovery (REQ-272, RUNBOOK "Point-in-time recovery"). Use it with
 # the base file: docker compose -f compose.yaml -f compose.pitr.yaml up -d
 # Postgres copies each finished WAL segment to the walarchive volume, at least once a minute
-# (archive_timeout), and scripts/db-pitr.sh encrypts them off the host from there. The graded
-# stack never loads this file.
+# (archive_timeout; the worker's presence row writes every 15 s, so in practice every minute), and
+# `pnpm db:pitr wal` ships them off the host, encrypted, and removes them here. The graded stack
+# never loads this file.
 services:
   postgres:
     entrypoint:
@@ -17,7 +18,9 @@ services:
       - -c
       - archive_mode=on
       - -c
-      - archive_command=test ! -f /wal/%f && cp %p /wal/%f.tmp && mv /wal/%f.tmp /wal/%f
+      # Already there with the same bytes (a crash between the rename and Postgres noting it)
+      # counts as done; otherwise copy, flush, rename, flush the directory.
+      - archive_command=if [ -f /wal/%f ]; then cmp -s %p /wal/%f; else cp %p /wal/%f.tmp && sync /wal/%f.tmp && mv /wal/%f.tmp /wal/%f && sync /wal; fi
       - -c
       - archive_timeout=60
     volumes: ["walarchive:/wal"]
