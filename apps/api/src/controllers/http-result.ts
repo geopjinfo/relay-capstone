@@ -34,6 +34,8 @@ export const SUCCESS_STATUS = {
   bulkStop: 200,
   getRetention: 200,
   putRetention: 200,
+  eraseRun: 200,
+  eraseSubject: 200,
   getRun: 200,
   listRuns: 200,
   getStats: 200,

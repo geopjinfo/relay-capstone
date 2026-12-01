@@ -28,6 +28,8 @@ export function routeOf(
       return { name: 'run', runId: params['runId'] ?? '' };
     case '/approvals':
       return { name: 'approvals' };
+    case '/settings/audit':
+      return { name: 'audit' };
     case '/sign-in':
       return { name: 'sign_in', error: text(search['error']) ?? null };
     case null:

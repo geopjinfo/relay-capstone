@@ -1,11 +1,18 @@
-import type { JSX } from 'react';
+import { lazy, Suspense, type JSX } from 'react';
 import type { NodeDefinition, Workflow } from '@relay/contract';
 import { hrefFor } from '../app/router.js';
+import { useSignedIn } from '../app/use-signed-in.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { JsonView } from '../components/json-view.js';
 import { Loading } from '../components/loading.js';
 import { StatusChip } from '../components/status-chip.js';
 import { useWorkflow } from '../hooks/use-workflows.js';
+
+// v2 only, so a lazy chunk: token tabs never load the audit table (REQ-244 budget).
+const AuditHistory = lazy(async () => {
+  const m = await import('../components/audit-history.js');
+  return { default: m.AuditHistory };
+});
 
 // Every edge the node carries, whatever its type, so a draft's misplaced edge still shows.
 function edges(node: NodeDefinition): string {
@@ -94,12 +101,19 @@ function masked(workflow: Workflow): Workflow {
 /** Read-only on purpose: workflows are created and published through the API (REQ-029). */
 export function WorkflowDetailPage(props: { workflowId: string }): JSX.Element {
   const workflow = useWorkflow(props.workflowId);
+  const signedIn = useSignedIn();
   return (
     <section aria-labelledby="workflow-title">
       {workflow.data === undefined && <h1 id="workflow-title">Workflow {props.workflowId}</h1>}
       {workflow.isPending && <Loading />}
       {workflow.isError && <ErrorBanner error={workflow.error} />}
       {workflow.data !== undefined && <Detail workflow={masked(workflow.data)} />}
+      {/* v2, for a signed-in session only: a token tab keeps v1's page and calls (REQ-257). */}
+      {signedIn && workflow.data !== undefined && (
+        <Suspense fallback={<Loading />}>
+          <AuditHistory targetType="workflow" targetId={workflow.data.id} />
+        </Suspense>
+      )}
     </section>
   );
 }

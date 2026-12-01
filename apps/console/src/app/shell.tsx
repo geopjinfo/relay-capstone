@@ -175,6 +175,10 @@ export function Shell(): JSX.Element {
       current: section === 'runs',
     },
     { label: 'Approvals', href: hrefFor({ name: 'approvals' }), current: section === 'approvals' },
+    // v2 pages only for a signed-in session, so a token tab's nav stays v1's (REQ-257).
+    ...(token === null && session.status === 'signed_in'
+      ? [{ label: 'Audit log', href: hrefFor({ name: 'audit' }), current: section === 'audit' }]
+      : []),
   ];
 
   return (

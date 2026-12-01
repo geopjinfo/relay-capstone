@@ -1,6 +1,13 @@
 import { sql } from 'kysely';
+import { pino } from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ErrorBody, RetentionSettings, TriggerResponse } from '@relay/contract';
+import {
+  EraseRunResponse,
+  ErrorBody,
+  RetentionSettings,
+  SubjectErasureResponse,
+  TriggerResponse,
+} from '@relay/contract';
 import { createApiKeyRepository, DEFAULT_SCOPE } from '@relay/db';
 import { mintApiKey } from '../../../src/lib/api-key.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
@@ -12,9 +19,14 @@ let prod: ApiHarness;
 let graded: ApiHarness;
 let off: ApiHarness;
 let noLogin: ApiHarness;
+/** Every line the production api logs, to check what an erasure leaves in them. */
+const logLines: string[] = [];
 beforeAll(async () => {
   [prod, graded, off, noLogin] = await Promise.all([
-    startApi({ env: { RELAY_PROFILE: 'production', RELAY_PURGE_BATCH: '2' } }),
+    startApi({
+      env: { RELAY_PROFILE: 'production', RELAY_PURGE_BATCH: '2' },
+      logger: pino({ level: 'debug' }, { write: (line: string) => void logLines.push(line) }),
+    }),
     startApi(),
     startApi({ env: { RELAY_PROFILE: 'production', RELAY_RETENTION: 'false' } }),
     startApi({ env: { RELAY_PROFILE: 'production' }, purgeLogin: false }),
@@ -200,5 +212,134 @@ describe('run retention (REQ-267)', () => {
     expect(ErrorBody.parse(JSON.parse(refused.body)).error.code).toBe('retention_unavailable');
     expect(JSON.parse((await get(noLogin)).body)).toEqual({ run_retention_days: null });
     expect((await put(noLogin, { run_retention_days: null })).statusCode).toBe(200);
+  });
+
+  const post = (h: ApiHarness, url: string, body: unknown, headers = JSON_HEADERS) =>
+    h.app.inject({ method: 'POST', url, headers, payload: JSON.stringify(body) });
+
+  it('REQ-267: erases one finished run now, whatever the retention, and audits it', async () => {
+    const id = await runOf(0);
+    const res = await post(prod, `/runs/${id}/erase`, { confirm: true });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(EraseRunResponse.parse(JSON.parse(res.body))).toEqual({ run_id: id, erased: true });
+    expect(await exists(id)).toBe(false);
+    expect(await dataAudit('run_erased')).toContainEqual({
+      actor_type: 'demo_token',
+      target_id: id,
+      summary: { workflow_id: WF },
+    });
+    expect((await post(prod, `/runs/${id}/erase`, { confirm: true })).statusCode).toBe(404);
+  });
+
+  it('REQ-267: refuses to erase a live run, waits out a held one, and needs confirm', async () => {
+    const live = await runOf();
+    const refused = await post(prod, `/runs/${live}/erase`, { confirm: true });
+    expect(refused.statusCode).toBe(409);
+    expect(ErrorBody.parse(JSON.parse(refused.body)).error.code).toBe('run_not_finished');
+    expect((await post(prod, `/runs/${live}/erase`, {})).statusCode).toBe(400);
+
+    const held = await runOf(0);
+    const lock = await prod.tdb.pool.connect();
+    try {
+      await lock.query('BEGIN');
+      await lock.query('SELECT 1 FROM jobs WHERE run_id = $1 FOR UPDATE', [held]);
+      const busy = await post(prod, `/runs/${held}/erase`, { confirm: true });
+      expect(busy.statusCode).toBe(503);
+      expect(busy.headers['retry-after']).toBe('5');
+      expect(ErrorBody.parse(JSON.parse(busy.body)).error.code).toBe('database_busy');
+      await lock.query('ROLLBACK');
+    } finally {
+      lock.release();
+    }
+    expect((await post(prod, `/runs/${held}/erase`, { confirm: true })).statusCode).toBe(200);
+
+    // A finished run whose re-run is still going stays: the re-run links back to it.
+    const parent = await runOf(0);
+    const child = await runOf();
+    await sql`UPDATE runs SET rerun_of = ${parent} WHERE id = ${child}`.execute(prod.db);
+    const kept = await post(prod, `/runs/${parent}/erase`, { confirm: true });
+    expect(kept.statusCode).toBe(503);
+    expect(await exists(parent)).toBe(true);
+  });
+
+  it('REQ-267: erases the finished runs that mention a subject, counts live ones, and never stores the subject', async () => {
+    const subject = 'erase.me@example.com';
+    const mine = [await runOf(1), await runOf(2)];
+    for (const id of mine) {
+      await sql`UPDATE runs SET input = ${JSON.stringify({ email: 'Erase.Me@Example.com' })}::jsonb
+                WHERE id = ${id}`.execute(prod.db);
+    }
+    const live = await runOf();
+    await sql`UPDATE runs SET input = ${JSON.stringify({ email: subject })}::jsonb
+              WHERE id = ${live}`.execute(prod.db);
+    const other = await runOf(1);
+    const res = await post(prod, '/data/erasure', { subject, confirm: true });
+    expect(res.statusCode, res.body).toBe(200);
+    // The batch is 2 here, so a full one says more may remain; the next call finds none.
+    expect(SubjectErasureResponse.parse(JSON.parse(res.body))).toEqual({
+      erased: 2,
+      held: 0,
+      live: 1,
+      more: true,
+    });
+    const again = await post(prod, '/data/erasure', { subject, confirm: true });
+    expect(JSON.parse(again.body)).toEqual({ erased: 0, held: 0, live: 1, more: false });
+    for (const id of mine) expect(await exists(id)).toBe(false);
+    expect(await exists(live)).toBe(true);
+    expect(await exists(other)).toBe(true);
+    const rows = await dataAudit('subject_erased');
+    expect(rows.slice(-2)).toEqual([
+      {
+        actor_type: 'demo_token',
+        target_id: DEFAULT_SCOPE.workspaceId,
+        summary: { erased: 2, held: 0, live: 1, more: true },
+      },
+      {
+        actor_type: 'demo_token',
+        target_id: DEFAULT_SCOPE.workspaceId,
+        summary: { erased: 0, held: 0, live: 1, more: false },
+      },
+    ]);
+    const trail = await sql<{ n: number }>`SELECT count(*)::int AS n FROM audit_events
+      WHERE summary::text ILIKE '%erase.me%'`.execute(prod.db);
+    expect(trail.rows[0]?.n).toBe(0);
+    expect(logLines.length).toBeGreaterThan(0);
+    expect(logLines.filter((l) => l.toLowerCase().includes('erase.me'))).toEqual([]);
+    for (const body of [
+      { subject, confirm: false },
+      { subject: 'ab', confirm: true },
+      { subject: 'a"b@example.com', confirm: true },
+      { subject, confirm: true, extra: 1 },
+    ]) {
+      expect((await post(prod, '/data/erasure', body)).statusCode, JSON.stringify(body)).toBe(400);
+    }
+  });
+
+  it('REQ-267: erasure needs the purge login, an admin and the production routes', async () => {
+    const id = await runOf(0);
+    for (const [url, body] of [
+      [`/runs/${id}/erase`, { confirm: true }],
+      ['/data/erasure', { subject: 'someone@example.com', confirm: true }],
+    ] as const) {
+      const no = await post(noLogin, url, body);
+      expect(no.statusCode).toBe(409);
+      expect(ErrorBody.parse(JSON.parse(no.body)).error.code).toBe('retention_unavailable');
+      for (const h of [graded, off]) expect((await post(h, url, body)).statusCode).toBe(404);
+    }
+    const k = mintApiKey('test');
+    await createApiKeyRepository(prod.db, DEFAULT_SCOPE).create({
+      id: 'key_erasure',
+      name: 'erasure',
+      prefix: k.prefix,
+      secretSha256: k.secretSha256,
+      scopes: ['runs:read', 'runs:write'],
+      createdByUserId: null,
+      expiresAt: null,
+    });
+    const headers = { authorization: `Bearer ${k.key}`, 'content-type': 'application/json' };
+    expect((await post(prod, `/runs/${id}/erase`, { confirm: true }, headers)).statusCode).toBe(
+      403,
+    );
+    expect(await exists(id)).toBe(true);
   });
 });
