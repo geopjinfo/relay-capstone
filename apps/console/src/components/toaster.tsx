@@ -71,7 +71,8 @@ const ROOT =
   'data-[starting-style]:translate-y-2 data-[starting-style]:opacity-0 ' +
   'data-[ending-style]:opacity-0 data-[ending-style]:duration-[calc(var(--dur-base)*var(--dur-exit-factor))] ' +
   'data-[type=error]:border-danger-solid ' +
-  // Past the limit Base UI keeps a toast mounted but inert; it leaves the layout until its turn.
+  // Past the limit Base UI keeps a toast mounted but inert, its timer still running; it leaves
+  // the layout until a newer one goes, so a plain one may expire unseen, an error never does.
   'data-[limited]:hidden ' +
   'motion-cut:translate-y-0 motion-cut:duration-(--dur-fast) motion-cut:data-[starting-style]:translate-y-0';
 

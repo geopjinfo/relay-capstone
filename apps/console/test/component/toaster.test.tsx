@@ -84,7 +84,7 @@ describe('toasts (REQ-353)', () => {
     });
   });
 
-  it('REQ-353: at most three show, in the bottom-right corner; older ones wait hidden', async () => {
+  it('REQ-353: at most three show, in the bottom-right corner; older ones are hidden', async () => {
     function Many(): JSX.Element {
       const toast = useToast();
       return (
