@@ -136,6 +136,39 @@ const placeholder = (path: string, reason: string) =>
     },
   ]);
 
+/**
+ * PUT /workflows/{id}'s write inside the caller's transaction, so a builder draft commit
+ * (REQ-314) goes through the same D-024 rule, secret restore and audit. Locks the workflow row.
+ */
+export async function updateDefinitionIn(
+  repos: Pick<Repositories, 'workflows' | 'audit'>,
+  id: string,
+  definition: WorkflowDefinition,
+  opts: { readonly liveEdit: boolean; readonly log: Logger; readonly source: AuditSource },
+): Promise<Result<WorkflowRecord>> {
+  // A definition read back from a GET keeps its stored secrets where it says [Redacted].
+  // Locked, so a concurrent rotation can't land between this read and the write and then
+  // be overwritten with the old secret this request kept.
+  const stored = await repos.workflows.getForUpdate(id);
+  if (stored === null) return notFound(id);
+  const restored = restoreRedacted(definition, stored.definition);
+  if (!restored.ok) return placeholder(restored.path, restored.reason);
+  const res = await repos.workflows.update(id, restored.definition, {
+    keepPublished: opts.liveEdit,
+  });
+  if (res.kind === 'not_found') return notFound(id);
+  await recordAudit(repos.audit, opts.source, {
+    ...target(res.workflow),
+    action: 'updated',
+    summary: {
+      before: { name: stored.name, status: stored.status },
+      after: { name: res.workflow.name, status: res.workflow.status },
+    },
+  });
+  opts.log.info({ workflow_id: id }, 'workflow updated');
+  return ok(res.workflow);
+}
+
 export function createWorkflowService(deps: {
   readonly uow: UnitOfWork<Repositories>;
   readonly catalog: Catalog;
@@ -299,29 +332,13 @@ export function createWorkflowService(deps: {
           { code: 'invalid_request', path: 'body.id', message: 'must equal the path id' },
         ]);
       }
-      return uow.transaction(async (repos) => {
-        // A definition read back from a GET keeps its stored secrets where it says [Redacted].
-        // Locked, so a concurrent rotation can't land between this read and the write and then
-        // be overwritten with the old secret this request kept.
-        const stored = await repos.workflows.getForUpdate(id);
-        if (stored === null) return notFound(id);
-        const restored = restoreRedacted(definition, stored.definition);
-        if (!restored.ok) return placeholder(restored.path, restored.reason);
-        const res = await repos.workflows.update(id, restored.definition, {
-          keepPublished: deps.liveEdit === true,
-        });
-        if (res.kind === 'not_found') return notFound(id);
-        await recordAudit(repos.audit, source, {
-          ...target(res.workflow),
-          action: 'updated',
-          summary: {
-            before: { name: stored.name, status: stored.status },
-            after: { name: res.workflow.name, status: res.workflow.status },
-          },
-        });
-        log.info({ workflow_id: id }, 'workflow updated');
-        return ok(res.workflow);
-      });
+      return uow.transaction((repos) =>
+        updateDefinitionIn(repos, id, definition, {
+          liveEdit: deps.liveEdit === true,
+          log,
+          source,
+        }),
+      );
     },
 
     validate: (definition) => {

@@ -14,6 +14,10 @@ import { createTriggerKeyRepository, type TriggerKeyRepository } from './trigger
 import type { WorkspaceScope } from './tenancy.js';
 import { createWorkflowRepository, type WorkflowRepository } from './workflow-repository.js';
 import { createWorkflowUiRepository, type WorkflowUiRepository } from './workflow-ui-repository.js';
+import {
+  createBuilderDraftRepository,
+  type BuilderDraftRepository,
+} from './builder-draft-repository.js';
 
 /** The repositories one transaction can use; each is built on that transaction. */
 export interface Repositories {
@@ -37,6 +41,7 @@ export interface Repositories {
   readonly workflows: WorkflowRepository;
   /** The api's builder metadata (REQ-313); the worker never calls it. */
   readonly workflowUi: WorkflowUiRepository;
+  readonly builderDrafts: BuilderDraftRepository;
 }
 
 /**
@@ -61,5 +66,6 @@ export function createRepositories(
     triggerKeys: createTriggerKeyRepository(executor, scope),
     workflows: createWorkflowRepository(executor, scope),
     workflowUi: createWorkflowUiRepository(executor, scope),
+    builderDrafts: createBuilderDraftRepository(executor, scope),
   };
 }
