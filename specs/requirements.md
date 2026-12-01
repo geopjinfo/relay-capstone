@@ -364,7 +364,7 @@ REQ-101's criteria cover the endpoint, catalog-only output, approval before `ord
 ### REQ-121 OpenAI-compatible gateway endpoint (A, D-010, addons.md §3)
 - `POST /v1/chat/completions` accepts and returns the OpenAI-compatible non-streaming shape.
 - Relay uses it by config only (`AI_PROVIDER=prism`, `AI_BASE_URL`, `AI_MODEL=fast` or `smart`, `AI_API_KEY`). No Relay code changes.
-- Responses carry `x-prism-provider`, `x-prism-fallback`, `x-prism-cost-usd` and `x-prism-cache: miss` (no cache, so always a miss; the Prism contract allows `hit` or `miss`), and Relay copies them into the step's `attempts`.
+- Responses carry `x-prism-provider`, `x-prism-fallback`, `x-prism-cost-usd` and `x-prism-cache` (`miss` unless REQ-280's cache answered the call, then `hit`), and Relay copies them into the step's `attempts`.
 
 ### REQ-122 Virtual keys (A, addons.md §3)
 - Keys are stored hashed, each with a model allowlist. Disabled keys are rejected.
@@ -1305,6 +1305,15 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - It lists the claims Relay may make (effectively once, picks up where it stopped, won't send the same step twice only where the target honours the key, every approval is recorded, the AI only picks from options you set) and the ones it may not (exactly-once, never fails, 100% reliable, zero downtime, the AI is always right).
 - It names the Simple-view mitigations for a technical-looking brand: no mono labels, ids, JSON, codes or dotted grid in the Simple view, plain status words, a friendlier illustration set and teaching empty states.
 - It supersedes the brand study's recommendation of direction A and section 5 of the motion study.
+
+### REQ-280 Prism-lite exact-match cache, gateway side (v2 Should, G6)
+- `PRISM_CACHE_TTL_SECONDS` (0 to 2592000, default 0) turns the cache on; 0 keeps every call a miss, as before.
+- A call takes part only when it sends `x-prism-cache: allow` and its body has `temperature: 0`. Any other call is never read from or written to the cache.
+- The key is SHA-256 over the virtual key id, the alias, `max_tokens` and the request body with object keys sorted. An entry is only served to the key that stored it, and only before it expires on the database clock.
+- A hit answers 200 with the stored body and `x-prism-cache: hit`, `x-prism-cost-usd: 0.000000`, the stored provider and `x-prism-fallback: false`. It makes no upstream call, takes no budget hold and no rate slot, and writes a request log row with `cache_hit` true, cost 0 and the stored tokens.
+- A successful miss stores the answer for the TTL. A store that fails is logged and the paid answer still goes back.
+- Expired entries are deleted in batches with `FOR UPDATE SKIP LOCKED` on the sweeper's interval.
+- Relay's side (which workflows opt in, and never a repair call) is part two of REQ-280.
 
 ### REQ-301 Brand C tokens (v2 Must, G7a)
 - `tokens.css` holds brand C's role tokens and the six run-status chip colours (fg, bg, dot) for light and dark, at the brand's exact values (REQ-240 checks the values, the contrast pairs and the chip pairs in both themes).

@@ -5,6 +5,7 @@ import { createUpstreamClient } from './clients/upstream-client.js';
 import { ConfigError, loadPrismConfig, type PrismConfig } from './config.js';
 import { createChatController } from './controllers/chat-controller.js';
 import { createLogger } from './logger.js';
+import { createCacheRepository } from './repositories/cache-repository.js';
 import { createKeyRepository } from './repositories/key-repository.js';
 import { createMeterRepository } from './repositories/meter-repository.js';
 import { createRequestRepository } from './repositories/request-repository.js';
@@ -32,11 +33,13 @@ pool.on('error', (err) => {
   logger.warn({ err }, 'idle database client lost');
 });
 const meter = createMeterRepository(pool);
+const cache = createCacheRepository(pool);
 const gateway = createGatewayService(config.gateway, {
   keys: createKeyRepository(pool),
   meter,
   upstream: createUpstreamClient(config.upstream),
   requests: createRequestRepository(pool),
+  cache,
   log: logger,
   newId: randomUUID,
   now: () => performance.now(),
@@ -46,6 +49,15 @@ const sweeper = startSweeper({
   sweep: (limit) => meter.sweep(limit),
   everyMs: config.sweepMs,
   batch: SWEEP_BATCH,
+  log: logger,
+});
+
+// Expired cache entries go on the same cadence; with the cache off there are none to find.
+const cachePurge = startSweeper({
+  sweep: (limit) => cache.purge(limit),
+  everyMs: config.sweepMs,
+  batch: SWEEP_BATCH,
+  label: { done: 'purged expired cache entries', failed: 'cache purge failed' },
   log: logger,
 });
 
@@ -66,6 +78,7 @@ async function shutdown(signal: string): Promise<void> {
     // In-flight calls settle their holds before the pool closes; any left are swept later.
     await app.close();
     await sweeper.stop();
+    await cachePurge.stop();
     await pool.end();
   } catch (err) {
     logger.error({ err }, 'shutdown failed');
