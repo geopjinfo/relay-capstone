@@ -326,6 +326,7 @@ code {
 @supports (animation-timeline: view()) {
   @media (prefers-reduced-motion: no-preference) {
     .proof-item,
+    .trust-list li,
     .faq-item {
       animation: settle linear both;
       animation-timeline: view();
@@ -343,4 +344,40 @@ code {
     opacity: 1;
     transform: none;
   }
+}
+
+.trust {
+  padding: 2rem 0;
+}
+
+.trust h2 {
+  margin: 0 0 1rem;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.trust-list {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 44rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.trust-list li {
+  padding-left: 1rem;
+  border-left: 2px solid var(--accent);
+}
+
+.trust-list a {
+  margin-left: 0.25rem;
+  white-space: nowrap;
+}
+
+.note-muted {
+  max-width: 44rem;
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--fg-muted);
 }

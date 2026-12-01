@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Landing page trust and security section (REQ-397, D-587): audit log, roles, secrets, SSRF guard, self-hosting and Postgres, each linked to the doc that proves it, with the production-profile features named.
 - Landing page motion (REQ-399, D-586): proof points and answers settle in with the scroll via CSS scroll timelines; static under reduced motion or without support; nothing loops and no script.
 - Landing page hero (REQ-391, D-585): the promise, who it is for, See it run and Read the docs, and the Trace mark plotting itself once in eight steps (drawn at once under reduced motion).
 - Landing page accessibility checks (REQ-401, D-584): axe in Chromium finds no WCAG 2.2 AA issue in light or dark at desktop and phone widths; keyboard tests for the skip link and focus ring.

@@ -1808,3 +1808,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-399. `.proof-item` and `.faq-item` run a `settle` keyframe (opacity 0 to 1, `translateY(8px)` to none) on `animation-timeline: view()` over `entry 0%` to `entry 60%`, inside `@supports (animation-timeline: view())` and `@media (prefers-reduced-motion: no-preference)`. A browser test checks the scroll link, the reduced-motion page, single iterations and zero scripts.
 - **Why:** a scroll timeline ties the motion to the reader's own scrolling, so it never runs unasked and never loops (ADR-0005 rules 1 and 7), and it needs no script or observer. Wrapping it in `@supports` and the motion query means the fallback is the page as written, not hidden content waiting for an animation.
 - **Trade-off:** Firefox and older Safari show the static page until they ship scroll timelines.
+
+## D-587 Trust lines link to the SAD and README, and a test checks every anchor
+- **Date:** 2026-12-01
+- **Decision:** REQ-397. The landing page's six trust lines each end in one link to the repository doc that describes the mechanism: SAD section 11 for the audit log, roles, secrets and SSRF guard, the README's Setup and Architecture sections for self-hosting and Postgres. A closing note says sign-in, roles, audit, secrets and the guard are production-profile features and links the threat model. `trust.test.ts` resolves each link to a file in the repo and checks the heading anchor exists, using GitHub's slug rule.
+- **Why:** a security claim on a landing page is only worth the evidence behind it, and a renamed heading would otherwise break the proof silently. Saying which features need the production profile keeps the page true for someone who runs the graded stack.
+- **Trade-off:** four lines share the SAD's section 11 anchor, since its paragraphs have no anchors of their own.
