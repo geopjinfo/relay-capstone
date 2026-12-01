@@ -44,6 +44,27 @@
   --color-info-solid: var(--info-solid);
   --color-info-text: var(--info-text);
   --color-info-subtle: var(--info-subtle);
+  /* Run-status chips and dots (REQ-301), e.g. `bg-status-failed-bg text-status-failed-fg`. */
+  --color-status-queued-fg: var(--status-queued-fg);
+  --color-status-queued-bg: var(--status-queued-bg);
+  --color-status-queued-dot: var(--status-queued-dot);
+  --color-status-running-fg: var(--status-running-fg);
+  --color-status-running-bg: var(--status-running-bg);
+  --color-status-running-dot: var(--status-running-dot);
+  --color-status-waiting-approval-fg: var(--status-waiting-approval-fg);
+  --color-status-waiting-approval-bg: var(--status-waiting-approval-bg);
+  --color-status-waiting-approval-dot: var(--status-waiting-approval-dot);
+  --color-status-succeeded-fg: var(--status-succeeded-fg);
+  --color-status-succeeded-bg: var(--status-succeeded-bg);
+  --color-status-succeeded-dot: var(--status-succeeded-dot);
+  --color-status-failed-fg: var(--status-failed-fg);
+  --color-status-failed-bg: var(--status-failed-bg);
+  --color-status-failed-dot: var(--status-failed-dot);
+  --color-status-cancelled-fg: var(--status-cancelled-fg);
+  --color-status-cancelled-bg: var(--status-cancelled-bg);
+  --color-status-cancelled-dot: var(--status-cancelled-dot);
+  --color-chart-other: var(--chart-other);
+  --color-chart-failed: var(--chart-failed);
 
   --font-sans: 'IBM Plex Sans Variable', system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;

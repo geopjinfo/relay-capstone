@@ -1235,3 +1235,8 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - It lists the claims Relay may make (effectively once, picks up where it stopped, won't send the same step twice only where the target honours the key, every approval is recorded, the AI only picks from options you set) and the ones it may not (exactly-once, never fails, 100% reliable, zero downtime, the AI is always right).
 - It names the Simple-view mitigations for a technical-looking brand: no mono labels, ids, JSON, codes or dotted grid in the Simple view, plain status words, a friendlier illustration set and teaching empty states.
 - It supersedes the brand study's recommendation of direction A and section 5 of the motion study.
+
+### REQ-301 Brand C tokens (v2 Must, G7a)
+- `tokens.css` holds brand C's role tokens and the six run-status chip colours (fg, bg, dot) for light and dark, at the brand's exact values (REQ-240 checks the values, the contrast pairs and the chip pairs in both themes).
+- Every role and chip token, in both themes, is a step on the brand C ramp it belongs to (neutral, brand, success, warning, danger, info and the queued, waiting-approval and cancelled status ramps; running, succeeded and failed reuse info, success and danger). White and the two chart series (D-412) are the only values off the ramps.
+- Every token has a Tailwind colour utility of the same name and every colour utility names a token, so screens style status chips, dots and chart marks with utilities (`bg-status-failed-bg`, `text-status-failed-fg`, `bg-status-failed-dot`) instead of new CSS.

@@ -1673,3 +1673,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-300, [ADR-0003](docs/adr/0003-brand-direction-instrument.md). George chose direction C and kept the name on 2026-11-28; the ADR records the promise, personality, allowed and forbidden claims and the Simple-view mitigations, and supersedes the brand study's A recommendation and the motion study's section 5 themes.
 - **Why:** the copy check (REQ-307), the landing page (G7h) and the Simple view (REQ-359) each need one written source for what Relay may claim and how it looks; the research files stay out of the repo.
 - **Trade-off:** C is the least approachable direction for non-technical users, so every screen now carries a Simple-view check.
+
+## D-571 Brand C ramps live in the token test, not in the stylesheet
+- **Date:** 2026-12-01
+- **Decision:** REQ-301. The brand's eleven-step ramps are a fixture in `styles.test.ts`, which checks that every role and chip token sits on its ramp; `tokens.css` keeps role tokens only. The status chip, dot and chart tokens get Tailwind colour utilities, and a test keeps the utility list and the token list identical.
+- **Why:** ADR-0002 says screens use role tokens, never raw ramp steps, so shipping about 130 unused ramp variables would only invite raw use. The ramp check still stops a token drifting to an off-brand colour. Utilities for the status tokens mean the builder and run screens draw chips and dots without adding CSS to `global.css`.
+- **Trade-off:** a later need for a raw ramp step (for example REQ-510's step-category hues) adds a named role token and a contrast row, not a ramp variable.
