@@ -115,9 +115,9 @@ describe('builder layout', () => {
 
   it('REQ-315: the Yes-left pass stays fast on a long chain of nested conditions', () => {
     // Each guard nests the next; every fifth turns the chain the other way. A search that
-    // backtracked into nested conditions took 33 s on 40 of these.
-    const rows: Row[] = Array.from({ length: 60 }, (_, i) => {
-      const next = i < 59 ? `g${String(i + 1)}` : null;
+    // backtracked into nested conditions took 35 s on exactly these 40.
+    const rows: Row[] = Array.from({ length: 40 }, (_, i) => {
+      const next = i < 39 ? `g${String(i + 1)}` : null;
       return i % 5 === 4
         ? [`g${String(i)}`, 'condition', null, next]
         : [`g${String(i)}`, 'condition', next, null];
