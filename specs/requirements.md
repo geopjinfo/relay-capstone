@@ -1310,6 +1310,15 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Lint refuses `AnimatePresence` with `mode="popLayout"` (in JSX or as a props object), which injects a `<style>` the CSP blocks.
 - A browser test builds a page that runs `motion/mini` `animate`, `useAnimate` from `motion/react-mini`, an `m.div` exit under `LazyMotion strict` and `AnimatePresence`, a `style.setProperty`, an SVG SMIL animation and a React `<ViewTransition>`, serves it with the console's CSP, and expects every step to run with zero `securitypolicyviolation` events, no `<style>` element and no page errors. Switching the fixture to `popLayout` fails it.
 
+## v2 G7h landing page
+
+### REQ-390 Site app and hosting (v2 Must, G7h)
+- `apps/site` builds the landing page with Vite into static HTML, one stylesheet and the self-hosted Plex fonts. It ships no script until the demo (REQ-391) needs one, and no inline `<style>`, `style=` or event handler, so the strict CSP holds.
+- The page reads the console's `tokens.css` and `fonts.css`, so the brand is one set of values; a test checks every console colour token reaches the built CSS.
+- Everything the page loads is a same-origin file under `/assets/`: no CDN, no font service, no `data:` URL, no third-party request.
+- `apps/site/Dockerfile` builds it and serves it with Caddy from pinned images (version and digest). The Caddyfile sends the console's strict CSP (`CONSOLE_CSP_STRICT`), `nosniff`, `Referrer-Policy: no-referrer`, a closed `Permissions-Policy` and COOP, drops the `Server` header, sets no cookie, has no admin endpoint, and caches hashed assets for a year.
+- `docker compose --profile site up` runs it on `127.0.0.1:8085` under the same read-only, no-capability settings as the other images; core `docker compose up` doesn't start it.
+
 ## v2 integration and input routing
 
 How callers find, feed and integrate with workflows: a usage contract on each workflow, deterministic input routing, integration examples and real email delivery (D-360).

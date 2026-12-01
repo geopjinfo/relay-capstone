@@ -32,6 +32,9 @@
       "path": "./apps/cli"
     },
     {
+      "path": "./apps/site"
+    },
+    {
       "path": "./packages/engine/test"
     },
     {

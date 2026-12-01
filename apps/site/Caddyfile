@@ -1,0 +1,22 @@
+# The landing page, static (REQ-390). The console's strict CSP (REQ-083, REQ-276), no cookies,
+# nothing from another origin. Plain HTTP on 8080; TLS ends at the proxy in front, as for the api.
+{
+	auto_https off
+	admin off
+	persist_config off
+}
+
+:8080 {
+	root * /srv
+	file_server
+	header {
+		Content-Security-Policy "default-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), interest-cohort=()"
+		Cross-Origin-Opener-Policy same-origin
+		-Server
+	}
+	@hashed path /assets/*
+	header @hashed Cache-Control "public, max-age=31536000, immutable"
+}
