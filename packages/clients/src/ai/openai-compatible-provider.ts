@@ -27,6 +27,12 @@ export interface OpenAiCompatibleConfig {
    * Off, the body is exactly v1's, which the graded profile depends on.
    */
   readonly structuredOutput?: boolean;
+  /** AI_PROVIDER_ROUTING (REQ-288): OpenRouter's `provider` object, sent only when set. */
+  readonly routing?: Readonly<Record<string, unknown>>;
+  /** AI_REASONING_EFFORT (REQ-288, D-590): sent as `reasoning_effort` only when set. */
+  readonly reasoningEffort?: string;
+  /** AI_SEED (REQ-288): sent as `seed` only when set; best effort upstream. */
+  readonly seed?: number;
 }
 
 type JsonSchema = Readonly<Record<string, unknown>>;
@@ -129,6 +135,20 @@ const completionSchema = z.object({
 
 const errorBodySchema = z.object({ error: z.object({ message: z.string() }) });
 
+// OpenRouter can answer 200 with only an error in the body when the upstream failed (REQ-288).
+const errorOn200Schema = z.object({
+  error: z.object({ code: z.union([z.number(), z.string()]).optional(), message: z.string() }),
+});
+
+// Read beside the completion, never required: only OpenRouter sends them.
+const extrasSchema = z.object({
+  provider: z.string().min(1).max(100).optional().catch(undefined),
+  usage: z
+    .object({ cost: z.number().nonnegative().optional().catch(undefined) })
+    .optional()
+    .catch(undefined),
+});
+
 function providerMessage(body: unknown): string {
   const parsed = errorBodySchema.safeParse(body);
   return parsed.success ? `: ${parsed.data.error.message.slice(0, 200)}` : '';
@@ -165,6 +185,11 @@ export class OpenAiCompatibleProvider implements AiProvider {
           messages: req.messages,
           temperature: req.temperature,
           max_tokens: req.maxTokens,
+          ...(this.config.routing === undefined ? {} : { provider: this.config.routing }),
+          ...(this.config.reasoningEffort === undefined
+            ? {}
+            : { reasoning_effort: this.config.reasoningEffort }),
+          ...(this.config.seed === undefined ? {} : { seed: this.config.seed }),
           ...(this.config.structuredOutput === true && req.outputSchema !== undefined
             ? { response_format: responseFormat(req.outputSchema) }
             : {}),
@@ -193,6 +218,18 @@ export class OpenAiCompatibleProvider implements AiProvider {
         { status: res.status },
       );
     }
+    const failed = errorOn200Schema.safeParse(res.body);
+    if (failed.success && !completionSchema.safeParse(res.body).success) {
+      const { code, message } = failed.data.error;
+      throw new UpstreamError(
+        // The upstream behind the router answered with this status, so it is reported as one.
+        'upstream_http',
+        // A numeric code is an HTTP status; anything else is an upstream hiccup worth a retry.
+        typeof code === 'number' ? classifyHttpStatus(code) : 'transient',
+        `model provider answered 200 with an error (${String(code ?? 'no code')}): ${message.slice(0, 200)}`,
+        typeof code === 'number' ? { status: code } : {},
+      );
+    }
     const parsed = completionSchema.safeParse(res.body);
     const choice = parsed.success ? parsed.data.choices[0] : undefined;
     if (!parsed.success || choice === undefined) {
@@ -203,7 +240,16 @@ export class OpenAiCompatibleProvider implements AiProvider {
         { status: res.status },
       );
     }
-    const meta = gatewayMeta(res.headers);
+    const extras = extrasSchema.safeParse(res.body);
+    const meta: Record<string, string> = {
+      ...gatewayMeta(res.headers),
+      ...(extras.success && extras.data.provider !== undefined
+        ? { upstream_provider: extras.data.provider }
+        : {}),
+      ...(extras.success && extras.data.usage?.cost !== undefined
+        ? { usage_cost_usd: String(extras.data.usage.cost) }
+        : {}),
+    };
     return {
       text: choice.message.content ?? '',
       usage: {

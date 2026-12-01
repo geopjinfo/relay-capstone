@@ -82,6 +82,69 @@ describe('worker config', () => {
     ).toBe('model-2026-01-01');
   });
 
+  it('REQ-288: OpenRouter routing, reasoning effort and seed parse, and only with AI_PROVIDER=direct', () => {
+    const direct = {
+      ...BASE,
+      AI_PROVIDER: 'direct',
+      AI_BASE_URL: 'https://openrouter.ai/api/v1',
+      AI_MODEL: 'openai/gpt-6-luna',
+    };
+    expect(loadWorkerConfig(direct).ai).toMatchObject({
+      routing: null,
+      reasoningEffort: null,
+      seed: null,
+    });
+    const on = loadWorkerConfig({
+      ...direct,
+      AI_PROVIDER_ROUTING:
+        '{"only":["openai"],"allow_fallbacks":false,"require_parameters":true,"data_collection":"deny","zdr":true}',
+      AI_REASONING_EFFORT: 'none',
+      AI_SEED: '7',
+    });
+    expect(on.ai).toMatchObject({
+      routing: {
+        only: ['openai'],
+        allow_fallbacks: false,
+        require_parameters: true,
+        data_collection: 'deny',
+        zdr: true,
+      },
+      reasoningEffort: 'none',
+      seed: 7,
+    });
+    // A typo or a value outside OpenRouter's shape fails at start, naming the variable.
+    for (const bad of ['not json', '[]', '{"allow_fallback":false}', '{"data_collection":"maybe"}'])
+      expect(errorFor({ ...direct, AI_PROVIDER_ROUTING: bad }).variables, bad).toEqual([
+        'AI_PROVIDER_ROUTING',
+      ]);
+    expect(errorFor({ ...direct, AI_REASONING_EFFORT: 'turbo' }).variables).toEqual([
+      'AI_REASONING_EFFORT',
+    ]);
+    // Prism-lite answers 400 to these fields and the mock ignores them.
+    expect(
+      errorFor({ ...BASE, AI_PROVIDER: 'prism', AI_REASONING_EFFORT: 'none', AI_SEED: '1' })
+        .variables,
+    ).toEqual(['AI_REASONING_EFFORT', 'AI_SEED']);
+  });
+
+  it('REQ-288: with AI_PROVIDER=direct, OpenRouter auto-routing and floating variants are refused', () => {
+    for (const model of [
+      'openrouter/auto',
+      '~openai/gpt-mini-latest',
+      'openai/gpt-6-luna:free',
+      'openai/gpt-6-luna:nitro',
+      'openai/gpt-6-luna:floor',
+    ])
+      expect(
+        errorFor({ ...BASE, AI_PROVIDER: 'direct', AI_MODEL: model }).variables,
+        model,
+      ).toEqual(['AI_MODEL']);
+    // The mock and Prism-lite aliases are not checked.
+    expect(loadWorkerConfig({ ...BASE, AI_MODEL: 'openrouter/auto' }).ai.model).toBe(
+      'openrouter/auto',
+    );
+  });
+
   it('REQ-070: every worker variable has a line in .env.example', () => {
     const example = readFileSync(new URL('../../../../.env.example', import.meta.url), 'utf8');
     const keys = new Set([...example.matchAll(/^#? ?([A-Z][A-Z0-9_]*)=/gm)].map((m) => m[1]));

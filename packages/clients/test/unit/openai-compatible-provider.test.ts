@@ -8,6 +8,7 @@ import {
   DEADLINE_HEADER,
   OpenAiCompatibleProvider,
   strictCompatible,
+  type OpenAiCompatibleConfig,
 } from '../../src/ai/openai-compatible-provider.js';
 
 const signal = new AbortController().signal;
@@ -32,7 +33,7 @@ const completion = {
 };
 let agent: MockAgent | undefined;
 
-function provider(baseUrl = 'http://llm.test/v1/', structuredOutput?: boolean) {
+function provider(baseUrl = 'http://llm.test/v1/', extra: Partial<OpenAiCompatibleConfig> = {}) {
   agent = new MockAgent();
   agent.disableNetConnect();
   return {
@@ -42,7 +43,7 @@ function provider(baseUrl = 'http://llm.test/v1/', structuredOutput?: boolean) {
       apiKey: 'test-key-placeholder',
       maxResponseBytes: 64 * 1024,
       dispatcher: agent,
-      ...(structuredOutput === undefined ? {} : { structuredOutput }),
+      ...extra,
     }),
   };
 }
@@ -238,7 +239,7 @@ describe('OpenAiCompatibleProvider structured output (REQ-428)', () => {
     expect(createHash('sha256').update(raw).digest('hex')).toBe(
       '0dab13f952bfde58633da597caecd436edf68bb9e0250015fc50b0097f8e6a3f',
     );
-    const off = provider(undefined, false);
+    const off = provider(undefined, { structuredOutput: false });
     expect(await wireBody(off.ai, off.pool, triage)).toBe(raw);
   });
 
@@ -254,7 +255,7 @@ describe('OpenAiCompatibleProvider structured output (REQ-428)', () => {
       required: ['category', 'priority', 'summary'],
       additionalProperties: false,
     };
-    const { pool, ai } = provider(undefined, true);
+    const { pool, ai } = provider(undefined, { structuredOutput: true });
     const body = bodyOf(await wireBody(ai, pool, { ...triage, outputSchema: strictable }));
     expect(body).toEqual({
       model: 'mock-llm',
@@ -277,7 +278,7 @@ describe('OpenAiCompatibleProvider structured output (REQ-428)', () => {
       required: ['tags'],
       additionalProperties: false,
     };
-    const { pool, ai } = provider(undefined, true);
+    const { pool, ai } = provider(undefined, { structuredOutput: true });
     const body = bodyOf(await wireBody(ai, pool, { ...triage, outputSchema: loose }));
     expect(body['response_format']).toEqual({
       type: 'json_schema',
@@ -286,7 +287,7 @@ describe('OpenAiCompatibleProvider structured output (REQ-428)', () => {
   });
 
   it('REQ-428: a request without a schema keeps the plain body even with structured output on', async () => {
-    const { pool, ai } = provider(undefined, true);
+    const { pool, ai } = provider(undefined, { structuredOutput: true });
     const plain: AiRequest = {
       model: triage.model,
       messages: triage.messages,
@@ -336,5 +337,77 @@ describe('OpenAiCompatibleProvider structured output (REQ-428)', () => {
       { ...closed({ a: { $ref: '#/$defs/x' } }), $defs: { x: { type: 'object' } } },
     ])
       expect(strictCompatible(bad), JSON.stringify(bad)).toBe(false);
+  });
+});
+
+describe('OpenAiCompatibleProvider on OpenRouter (REQ-288)', () => {
+  const routing = {
+    only: ['openai'],
+    allow_fallbacks: false,
+    require_parameters: true,
+    data_collection: 'deny',
+  } as const;
+
+  it('REQ-288: routing, reasoning effort and seed go in the body only when configured', async () => {
+    const { pool, ai } = provider(undefined, {
+      routing,
+      reasoningEffort: 'none',
+      seed: 7,
+    });
+    const body = bodyOf(await wireBody(ai, pool, request));
+    expect(body).toEqual({
+      model: 'alpha-small',
+      messages: request.messages,
+      temperature: 0,
+      max_tokens: 1024,
+      provider: routing,
+      reasoning_effort: 'none',
+      seed: 7,
+    });
+    const plain = provider();
+    expect(Object.keys(bodyOf(await wireBody(plain.ai, plain.pool, request)))).toEqual([
+      'model',
+      'messages',
+      'temperature',
+      'max_tokens',
+    ]);
+  });
+
+  it('REQ-288: an error body on HTTP 200 is upstream_http classed by its code, not an invalid reply', async () => {
+    const { pool, ai } = provider();
+    const cases = [
+      { code: 502, cls: 'transient' },
+      { code: 429, cls: 'transient' },
+      { code: 400, cls: 'permanent' },
+      { code: 'server_error', cls: 'transient' },
+    ] as const;
+    for (const c of cases) {
+      pool
+        .intercept({ path: '/v1/chat/completions', method: 'POST' })
+        .reply(200, { error: { code: c.code, message: 'Provider returned error' } }, json);
+    }
+    for (const c of cases) {
+      const err: unknown = await ai.complete(request, signal).catch((e: unknown) => e);
+      expect(String(err)).toContain('Provider returned error');
+      expect(err).toMatchObject({
+        code: 'upstream_http',
+        class: c.cls,
+      });
+    }
+  });
+
+  it('REQ-288: the upstream provider and usage.cost are copied to the call meta', async () => {
+    const { pool, ai } = provider();
+    pool.intercept({ path: '/v1/chat/completions', method: 'POST' }).reply(
+      200,
+      {
+        ...completion,
+        provider: 'OpenAI',
+        usage: { ...completion.usage, cost: 0.000_042_5 },
+      },
+      json,
+    );
+    const reply = await ai.complete(request, signal);
+    expect(reply.meta).toEqual({ upstream_provider: 'OpenAI', usage_cost_usd: '0.0000425' });
   });
 });
