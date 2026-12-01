@@ -145,6 +145,11 @@ describe('worker config', () => {
         AI_PROVIDER_ROUTING: routingJson,
       }).variables,
     ).toEqual(['AI_PROVIDER_ROUTING']);
+    // A base URL without a scheme is reported against AI_BASE_URL, not thrown.
+    expect(
+      errorFor({ ...direct, AI_BASE_URL: 'openrouter.ai/api/v1', AI_PROVIDER_ROUTING: routingJson })
+        .variables,
+    ).toEqual(['AI_BASE_URL']);
     // A blank line in .env means unset, under any provider.
     const blank = { AI_PROVIDER_ROUTING: ' ', AI_REASONING_EFFORT: '', AI_SEED: '' };
     expect(loadWorkerConfig({ ...BASE, ...blank }).ai).toMatchObject({

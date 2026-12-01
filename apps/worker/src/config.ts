@@ -200,6 +200,8 @@ export const WORKER_ENV_SCHEMA = z
       }
     } else if (
       env.AI_PROVIDER_ROUTING !== null &&
+      // A bad URL is already reported against AI_BASE_URL; parsing it here would throw.
+      URL.canParse(env.AI_BASE_URL) &&
       new URL(env.AI_BASE_URL).hostname !== 'openrouter.ai'
     ) {
       // `provider` is OpenRouter's own field; OpenAI and others answer 400 to it on every call.
