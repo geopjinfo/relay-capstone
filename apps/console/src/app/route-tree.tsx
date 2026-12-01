@@ -39,6 +39,22 @@ const ApprovalsInbox = lazy(async () => {
   return { default: module.ApprovalsInbox };
 });
 
+const WorkflowsExplorer = lazy(async () => {
+  const module = await import('../routes/workflows-explorer.js');
+  return { default: module.WorkflowsExplorer };
+});
+
+/** A token tab keeps v1's list; a signed-in session gets the v2 one (REQ-250). */
+function WorkflowsRoute(): JSX.Element {
+  const signedIn = useSignedIn();
+  if (!signedIn) return <WorkflowsPage />;
+  return (
+    <Suspense fallback={<Loading />}>
+      <WorkflowsExplorer />
+    </Suspense>
+  );
+}
+
 const RunsExplorer = lazy(async () => {
   const module = await import('../routes/runs-explorer.js');
   return { default: module.RunsExplorer };
@@ -72,13 +88,13 @@ const rootRoute = createRootRoute({
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  component: WorkflowsPage,
+  component: WorkflowsRoute,
 });
 
 const workflowsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'workflows',
-  component: WorkflowsPage,
+  component: WorkflowsRoute,
 });
 
 const workflowRoute = createRoute({
@@ -242,7 +258,7 @@ const signInRoute = createRoute({
     return { error: text(search['error']) };
   },
   // Signed in already, so the shell moves on to the default page.
-  component: WorkflowsPage,
+  component: WorkflowsRoute,
 });
 
 export const routeTree = rootRoute.addChildren([

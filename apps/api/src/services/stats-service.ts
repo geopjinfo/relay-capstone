@@ -1,4 +1,10 @@
-import type { RunStats, StatsBucket, StatsRepository, UnitOfWork } from '@relay/db';
+import type {
+  RunStats,
+  StatsBucket,
+  StatsRepository,
+  UnitOfWork,
+  WorkflowRunStats,
+} from '@relay/db';
 import { fail, ok, type Result } from './result.js';
 
 const DAY_MS = 86_400_000;
@@ -31,8 +37,22 @@ export interface StatsView {
   readonly stats: RunStats;
 }
 
+export interface WorkflowStatsRequest {
+  readonly from?: string;
+  readonly to?: string;
+  readonly workflowId?: string;
+}
+
+export interface WorkflowStatsView {
+  readonly from: string;
+  readonly to: string;
+  readonly workflows: readonly WorkflowRunStats[];
+}
+
 export interface StatsService {
   get(req: StatsRequest): Promise<Result<StatsView>>;
+  /** Per workflow, over the same capped window (REQ-250). */
+  byWorkflow(req: WorkflowStatsRequest): Promise<Result<WorkflowStatsView>>;
 }
 
 export function createStatsService(deps: {
@@ -41,23 +61,47 @@ export function createStatsService(deps: {
   readonly now?: () => Date;
 }): StatsService {
   const now = deps.now ?? (() => new Date());
+  /** The window as sent or defaulted, or why it's refused. */
+  const windowOf = (req: {
+    readonly from?: string;
+    readonly to?: string;
+  }): Result<{ from: string; to: string }> => {
+    const to = req.to ?? now().toISOString();
+    const from = req.from ?? dayBefore(to);
+    // Compared in microseconds, the precision the bounds carry.
+    const span = micros(to) - micros(from);
+    if (span <= 0n) return fail('invalid_request', 'from must be before to');
+    if (span > BigInt(deps.maxWindowDays) * DAY_US)
+      return fail('invalid_request', `the window is at most ${String(deps.maxWindowDays)} days`);
+    return ok({ from, to });
+  };
   return {
     get(req) {
-      const to = req.to ?? now().toISOString();
-      const from = req.from ?? dayBefore(to);
-      // Compared in microseconds, the precision the bounds carry.
-      const span = micros(to) - micros(from);
-      if (span <= 0n) return Promise.resolve(fail('invalid_request', 'from must be before to'));
-      if (span > BigInt(deps.maxWindowDays) * DAY_US)
-        return Promise.resolve(
-          fail('invalid_request', `the window is at most ${String(deps.maxWindowDays)} days`),
-        );
+      const w = windowOf(req);
+      if (!w.ok) return Promise.resolve({ ok: false, error: w.error });
+      const { from, to } = w.value;
       return deps.uow.transaction(async (repos) =>
         ok({
           from,
           to,
           bucket: req.bucket,
           stats: await repos.stats.runStats({ from, to, bucket: req.bucket }),
+        }),
+      );
+    },
+    byWorkflow(req) {
+      const w = windowOf(req);
+      if (!w.ok) return Promise.resolve({ ok: false, error: w.error });
+      const { from, to } = w.value;
+      return deps.uow.transaction(async (repos) =>
+        ok({
+          from,
+          to,
+          workflows: await repos.stats.workflowStats({
+            from,
+            to,
+            ...(req.workflowId === undefined ? {} : { workflowId: req.workflowId }),
+          }),
         }),
       );
     },
