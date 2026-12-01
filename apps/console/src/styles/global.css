@@ -77,7 +77,7 @@
   --shadow-popover: var(--elevation-popover);
 
   /* Mechanical, no overshoot: 80 ms press, 120 ms popover, 160 ms dialog. */
-  --ease-instrument: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-instrument: var(--ease);
 }
 
 @layer base {
