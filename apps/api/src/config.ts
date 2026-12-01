@@ -108,6 +108,9 @@ export const API_ENV_SCHEMA = z
     // Queue admission (REQ-261, D-400); read only with RELAY_QUEUE_ADMISSION on. A trigger is
     // refused with 503 queue_full while this many due jobs already wait for a worker.
     RELAY_MAX_READY_JOBS: int(1, 1_000_000).default(10_000),
+    // Priority (REQ-265, D-404); read only with RELAY_PRIORITY on. A `priority: "high"` run's job
+    // sorts as if it had been due this much longer, so it goes ahead of up to this much backlog.
+    RELAY_PRIORITY_OFFSET_SECONDS: int(1, 86_400).default(60),
     // Bulk cancel and re-run (REQ-232, D-327), production profile: how many runs one request may
     // match, and how many runs one api process works per second across every bulk action.
     RELAY_BULK_MAX_RUNS: int(1, 10_000).default(1_000),
@@ -230,6 +233,8 @@ export interface ApiConfig {
   readonly limits: { readonly queueTtlSeconds: number; readonly sweepMs: number } | null;
   /** Queue admission (REQ-261); null unless RELAY_QUEUE_ADMISSION is on, so always under graded. */
   readonly maxReadyJobs: number | null;
+  /** Priority credit for a high-priority run, in ms (REQ-265); null unless RELAY_PRIORITY is on. */
+  readonly priorityOffsetMs: number | null;
   /** Run retention (REQ-267); null unless RELAY_RETENTION is on. */
   readonly retention: {
     readonly batch: number;
@@ -375,6 +380,9 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
         }
       : null,
     maxReadyJobs: flagOn(profile.flags, 'RELAY_QUEUE_ADMISSION') ? e.RELAY_MAX_READY_JOBS : null,
+    priorityOffsetMs: flagOn(profile.flags, 'RELAY_PRIORITY')
+      ? e.RELAY_PRIORITY_OFFSET_SECONDS * 1_000
+      : null,
     retention: flagOn(profile.flags, 'RELAY_RETENTION')
       ? {
           batch: e.RELAY_PURGE_BATCH,

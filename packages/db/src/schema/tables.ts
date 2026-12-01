@@ -133,6 +133,8 @@ export interface JobsTable {
   claims: Defaulted<number>;
   last_error: string | null;
   updated_at: Defaulted<Date>;
+  /** Priority credit in ms (REQ-265): run_at is this much earlier than when the job is due. */
+  priority_ms: Defaulted<number>;
   workspace_id: Defaulted<string>;
 }
 
