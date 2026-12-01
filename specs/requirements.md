@@ -1478,3 +1478,12 @@ Part one, TrustDesk's side (D-616):
 - It records that testing uses an in-process simulator with fake ports and no engine source changes, unflagged in every profile (D-S), while the other builder routes are production only.
 - It records the CSP plan: CSSOM geometry writes from the `style` prop allowed only under `apps/console/src/builder/`; `style=""` markup, `setAttribute('style')`, `cssText`, custom-property writes, created `<style>` elements, `eval` and blob workers banned; and the build and browser checks that hold it.
 - CODING_STANDARDS section 12 and the decision log point to it (D-530).
+
+### REQ-315 Canvas (v2 Must, G7b)
+- `#/workflows/:id/builder` is the builder, for a signed-in session only, linked as "Open in builder" from the workflow page's graph. A token tab gets a line saying it needs a signed-in session, and no call. It loads in the lazy builder chunk. The tab title is "Builder: <id> · Relay".
+- It reads `GET /workflows/{id}` and draws the current definition on the canvas REQ-249 built, in edit mode: cards can be dragged or moved with the keyboard (Enter or Space selects, the arrow keys move), Tidy puts every card back where the layout wants it and fits the view, and a minimap of the whole workflow sits bottom left, clear of the toolbar. Positions are held on the page until the `workflow_ui` sidecar (REQ-313) keeps them. Changing the definition is REQ-316.
+- The layout is dagre top to bottom, then each condition's Yes branch is put left of its No branch, by mirroring the two branches, when they share no card and no other card sits in their span. Cards never overlap.
+- An End pill marks where every path ends: after a step with no `next`, and on a condition's empty branch, labelled Yes or No. Pills aren't tab stops and can't be moved.
+- A loop's dashed edge says where it stops: "Loop: the run stops at N steps", N the workflow's `max_steps`, with the branch name first when a branch loops ("No: loop, …"). The graph view shows the same pills and loop labels.
+- The dotted grid is drawn in Developer view only (REQ-359 adds the toggle); the canvas takes it as a prop.
+- In edit mode, a card's screen-reader help says how to select and move it. Collapse comes in part two.
