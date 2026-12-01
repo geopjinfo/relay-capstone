@@ -1180,14 +1180,24 @@
                     "description": "A list of ids, or a string holding that list as JSON",
                     "maxItems": 50,
                     "type": "array",
-                    "items": { "type": "string", "minLength": 1, "maxLength": 100 }
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[^\\0]*$"
+                    }
                   },
                   "retrieved": {
                     "readOnly": true,
                     "description": "A list of ids, or a string holding that list as JSON",
                     "maxItems": 100,
                     "type": "array",
-                    "items": { "type": "string", "minLength": 1, "maxLength": 100 }
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[^\\0]*$"
+                    }
                   }
                 },
                 "required": ["draft", "citations", "retrieved"]
@@ -1339,13 +1349,23 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "text": { "type": "string", "minLength": 1, "maxLength": 20000 },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20000,
+                    "pattern": "^[^\\0]*$"
+                  },
                   "citations": {
                     "readOnly": true,
                     "description": "A list of ids, or a string holding that list as JSON",
                     "maxItems": 50,
                     "type": "array",
-                    "items": { "type": "string", "minLength": 1, "maxLength": 100 }
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[^\\0]*$"
+                    }
                   }
                 },
                 "required": ["text", "citations"]
@@ -1635,29 +1655,6 @@
               }
             }
           },
-          "409": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "properties": {
-                        "code": { "type": "string" },
-                        "message": { "type": "string" }
-                      },
-                      "required": ["code", "message"],
-                      "additionalProperties": false
-                    }
-                  },
-                  "required": ["error"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
           "503": {
             "description": "Default Response",
             "content": {
@@ -1698,7 +1695,12 @@
                     "type": "string",
                     "enum": ["low_confidence", "model_escalated", "check_failed"]
                   },
-                  "note": { "type": "string", "minLength": 1, "maxLength": 2000 }
+                  "note": {
+                    "anyOf": [
+                      { "type": "string", "maxLength": 20000, "pattern": "^[^\\0]*$" },
+                      { "type": "null" }
+                    ]
+                  }
                 },
                 "required": ["reason"]
               }

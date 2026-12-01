@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
-const Id = z.string().min(1).max(100);
+// Postgres text refuses U+0000; refuse it here so it's a 400, not a failed insert.
+export const NO_NUL = new RegExp('^[^\\0]*$');
+
+const Id = z.string().min(1).max(100).regex(NO_NUL);
 
 // A Relay template renders a list as its JSON text (D-055), so a workflow can only pass one on
 // as a string (D-616). Text that isn't JSON stays a string and fails the array check.

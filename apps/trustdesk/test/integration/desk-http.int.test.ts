@@ -113,6 +113,15 @@ describe('reply drafts', () => {
     expect(res.json<Draft>().citations).toEqual(DRAFT.citations);
   });
 
+  it('REQ-544: the draft store holds JSON-text citations to the same limits as a list', async () => {
+    const key = { 'idempotency-key': newKey() };
+    for (const citations of ['not json', '[1]', JSON.stringify(Array(51).fill('KB-A-001'))])
+      expect(
+        (await post('/tickets/tkt_9002/drafts', { text: DRAFT.text, citations }, key)).statusCode,
+        citations,
+      ).toBe(400);
+  });
+
   it('REQ-544: the same key with a different draft is a 409 and changes nothing', async () => {
     const key = newKey();
     await post('/tickets/tkt_9001/drafts', DRAFT, { 'idempotency-key': key });
@@ -207,6 +216,46 @@ describe('escalations', () => {
     expect(
       (await post('/tickets/tkt_9005/escalations', { reason: 'model_escalated' })).statusCode,
     ).toBe(400);
+  });
+
+  it('REQ-544: an empty or null note is no note, so a templated note never fails the step', async () => {
+    for (const note of ['', null]) {
+      const res = await post(
+        '/tickets/tkt_9005/escalations',
+        { reason: 'check_failed', note },
+        { 'idempotency-key': newKey() },
+      );
+      expect(res.statusCode, String(note)).toBe(200);
+      expect(res.json()).toMatchObject({ note: null });
+    }
+  });
+
+  it('REQ-544: racing escalations on one key write one row; a different ticket or note is a 409', async () => {
+    const key = newKey();
+    const before = await count('escalations');
+    const body = { reason: 'model_escalated', note: 'legal threat' };
+    const [a, b] = await Promise.all([
+      post('/tickets/tkt_9003/escalations', body, { 'idempotency-key': key }),
+      post('/tickets/tkt_9003/escalations', body, { 'idempotency-key': key }),
+    ]);
+    expect([a.statusCode, b.statusCode]).toEqual([200, 200]);
+    expect(a.json()).toEqual(b.json());
+    for (const [url, other] of [
+      ['/tickets/tkt_9002/escalations', body],
+      ['/tickets/tkt_9003/escalations', { ...body, note: 'other' }],
+    ] as const)
+      expect((await post(url, other, { 'idempotency-key': key })).statusCode, url).toBe(409);
+    expect(await count('escalations')).toBe(before + 1);
+  });
+
+  it('REQ-544: U+0000, which Postgres text refuses, is a 400 and not a 500', async () => {
+    const key = { 'idempotency-key': newKey() };
+    for (const [url, body] of [
+      ['/tickets/tkt_9001/drafts', { text: 'a\u0000b', citations: [] }],
+      ['/tickets/tkt_9001/drafts', { text: 'ab', citations: ['KB-A\u0000'] }],
+      ['/tickets/tkt_9001/escalations', { reason: 'check_failed', note: 'a\u0000' }],
+    ] as const)
+      expect((await post(url, body, key)).statusCode, url).toBe(400);
   });
 
   it('REQ-544: every desk route takes a bearer token', async () => {

@@ -3,8 +3,8 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { DeskController } from '../controllers/desk-controller.js';
 import { ESCALATION_REASONS } from '../domain/desk.js';
-import { writeErrors } from './errors.js';
-import { idList } from './id-list.js';
+import { errors, writeErrors } from './errors.js';
+import { idList, NO_NUL } from './id-list.js';
 import { protectedRoutes } from './protected.js';
 import { TicketId } from './ticket-routes.js';
 
@@ -45,7 +45,10 @@ export function deskRoutes(app: FastifyInstance, controller: DeskController): vo
             ...auth,
             params: OnTicket,
             headers: KeyHeader,
-            body: z.object({ text: z.string().min(1).max(20_000), citations: idList(50) }),
+            body: z.object({
+              text: z.string().min(1).max(20_000).regex(NO_NUL),
+              citations: idList(50),
+            }),
             response: { 200: Draft, ...writeErrors },
           },
         },
@@ -65,7 +68,7 @@ export function deskRoutes(app: FastifyInstance, controller: DeskController): vo
             summary: 'Send an approved draft; sending a sent draft changes nothing',
             ...auth,
             params: z.object({ draftId: DraftId }),
-            response: { 200: Draft, ...writeErrors },
+            response: { 200: Draft, ...errors },
           },
         },
         async (req, reply) => {
@@ -83,7 +86,8 @@ export function deskRoutes(app: FastifyInstance, controller: DeskController): vo
             headers: KeyHeader,
             body: z.object({
               reason: z.enum(ESCALATION_REASONS),
-              note: z.string().min(1).max(2_000).optional(),
+              // A templated note can render empty; an escalation is the fallback, so that's no note.
+              note: z.string().max(20_000).regex(NO_NUL).nullable().optional(),
             }),
             response: { 200: Escalation, ...writeErrors },
           },
@@ -92,7 +96,7 @@ export function deskRoutes(app: FastifyInstance, controller: DeskController): vo
           const r = await controller.escalate(req.headers['idempotency-key'], {
             ticket_id: req.params.ticketId,
             reason: req.body.reason,
-            note: req.body.note ?? null,
+            note: req.body.note === undefined || req.body.note === '' ? null : req.body.note,
           });
           return reply.code(r.status).send(r.body);
         },
