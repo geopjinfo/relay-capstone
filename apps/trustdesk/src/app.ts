@@ -50,8 +50,9 @@ export function buildApp(deps: AppDeps) {
         title: 'TrustDesk API',
         version: deps.version,
         description:
-          'Support desk for the Relay TrustDesk showcase. Every route but /health takes ' +
-          '`Authorization: Bearer <token>`, checked with Relay. Every error is ' +
+          'Support desk for the Relay TrustDesk showcase. Every route but /health and ' +
+          '/openapi.json takes `Authorization: Bearer <token>`, checked with Relay. ' +
+          'Every error is ' +
           '`{"error": {"code", "message"}}`.',
       },
       components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } },

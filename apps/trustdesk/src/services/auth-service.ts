@@ -44,8 +44,9 @@ export function createAuthService(relay: RelayAuth, options: AuthOptions): AuthS
       if (verdict === 'unavailable')
         throw new TrustdeskError('auth_unavailable', 'could not check the token with Relay');
       if (options.cacheMs <= 0) return;
-      // Oldest first, so the map stays bounded under many distinct tokens.
-      if (allowedUntil.size >= options.maxEntries) {
+      // Oldest first, so the map stays bounded under many distinct tokens. Every waiter on a
+      // shared check lands here; only the first adds the key, so only it may evict.
+      if (!allowedUntil.has(key) && allowedUntil.size >= options.maxEntries) {
         const oldest = allowedUntil.keys().next();
         if (oldest.done !== true) allowedUntil.delete(oldest.value);
       }

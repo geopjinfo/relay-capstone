@@ -3,7 +3,7 @@
   "info": {
     "title": "TrustDesk API",
     "version": "0.0.0",
-    "description": "Support desk for the Relay TrustDesk showcase. Every route but /health takes `Authorization: Bearer <token>`, checked with Relay. Every error is `{\"error\": {\"code\", \"message\"}}`."
+    "description": "Support desk for the Relay TrustDesk showcase. Every route but /health and /openapi.json takes `Authorization: Bearer <token>`, checked with Relay. Every error is `{\"error\": {\"code\", \"message\"}}`."
   },
   "components": {
     "securitySchemes": { "bearer": { "type": "http", "scheme": "bearer" } },
@@ -41,7 +41,7 @@
             "required": false
           },
           {
-            "schema": { "type": "string", "pattern": "^tkt_\\d+$" },
+            "schema": { "type": "string", "pattern": "^tkt_[1-9]\\d*$" },
             "in": "query",
             "name": "after",
             "required": false
@@ -68,11 +68,11 @@
                       "items": {
                         "type": "object",
                         "properties": {
-                          "ticket_id": { "type": "string", "pattern": "^tkt_\\d+$" },
-                          "customer_id": { "type": "string", "pattern": "^cus_\\d+$" },
+                          "ticket_id": { "type": "string", "pattern": "^tkt_[1-9]\\d*$" },
+                          "customer_id": { "type": "string", "pattern": "^cus_[1-9]\\d*$" },
                           "order_id": {
                             "anyOf": [
-                              { "type": "string", "pattern": "^ord_\\d+$" },
+                              { "type": "string", "pattern": "^ord_[1-9]\\d*$" },
                               { "type": "null" }
                             ]
                           },
@@ -98,7 +98,10 @@
                       }
                     },
                     "next_after": {
-                      "anyOf": [{ "type": "string", "pattern": "^tkt_\\d+$" }, { "type": "null" }]
+                      "anyOf": [
+                        { "type": "string", "pattern": "^tkt_[1-9]\\d*$" },
+                        { "type": "null" }
+                      ]
                     }
                   },
                   "required": ["tickets", "next_after"],
@@ -207,7 +210,7 @@
         "summary": "A ticket with the customer's text as received",
         "parameters": [
           {
-            "schema": { "type": "string", "pattern": "^tkt_\\d+$" },
+            "schema": { "type": "string", "pattern": "^tkt_[1-9]\\d*$" },
             "in": "path",
             "name": "ticketId",
             "required": true
@@ -222,10 +225,13 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "ticket_id": { "type": "string", "pattern": "^tkt_\\d+$" },
-                    "customer_id": { "type": "string", "pattern": "^cus_\\d+$" },
+                    "ticket_id": { "type": "string", "pattern": "^tkt_[1-9]\\d*$" },
+                    "customer_id": { "type": "string", "pattern": "^cus_[1-9]\\d*$" },
                     "order_id": {
-                      "anyOf": [{ "type": "string", "pattern": "^ord_\\d+$" }, { "type": "null" }]
+                      "anyOf": [
+                        { "type": "string", "pattern": "^ord_[1-9]\\d*$" },
+                        { "type": "null" }
+                      ]
                     },
                     "channel": { "type": "string", "minLength": 1 },
                     "subject": { "type": "string", "minLength": 1 },
@@ -352,7 +358,7 @@
         "summary": "A ticket with its customer, linked order and the customer's recent history",
         "parameters": [
           {
-            "schema": { "type": "string", "pattern": "^tkt_\\d+$" },
+            "schema": { "type": "string", "pattern": "^tkt_[1-9]\\d*$" },
             "in": "path",
             "name": "ticketId",
             "required": true
@@ -370,11 +376,11 @@
                     "ticket": {
                       "type": "object",
                       "properties": {
-                        "ticket_id": { "type": "string", "pattern": "^tkt_\\d+$" },
-                        "customer_id": { "type": "string", "pattern": "^cus_\\d+$" },
+                        "ticket_id": { "type": "string", "pattern": "^tkt_[1-9]\\d*$" },
+                        "customer_id": { "type": "string", "pattern": "^cus_[1-9]\\d*$" },
                         "order_id": {
                           "anyOf": [
-                            { "type": "string", "pattern": "^ord_\\d+$" },
+                            { "type": "string", "pattern": "^ord_[1-9]\\d*$" },
                             { "type": "null" }
                           ]
                         },
@@ -403,7 +409,7 @@
                     "customer": {
                       "type": "object",
                       "properties": {
-                        "customer_id": { "type": "string", "pattern": "^cus_\\d+$" },
+                        "customer_id": { "type": "string", "pattern": "^cus_[1-9]\\d*$" },
                         "name": { "type": "string", "minLength": 1 },
                         "email": {
                           "type": "string",
@@ -438,8 +444,8 @@
                         {
                           "type": "object",
                           "properties": {
-                            "order_id": { "type": "string", "pattern": "^ord_\\d+$" },
-                            "customer_id": { "type": "string", "pattern": "^cus_\\d+$" },
+                            "order_id": { "type": "string", "pattern": "^ord_[1-9]\\d*$" },
+                            "customer_id": { "type": "string", "pattern": "^cus_[1-9]\\d*$" },
                             "status": { "type": "string", "minLength": 1 },
                             "placed_at": {
                               "type": "string",
@@ -517,8 +523,8 @@
                       "items": {
                         "type": "object",
                         "properties": {
-                          "order_id": { "type": "string", "pattern": "^ord_\\d+$" },
-                          "customer_id": { "type": "string", "pattern": "^cus_\\d+$" },
+                          "order_id": { "type": "string", "pattern": "^ord_[1-9]\\d*$" },
+                          "customer_id": { "type": "string", "pattern": "^cus_[1-9]\\d*$" },
                           "status": { "type": "string", "minLength": 1 },
                           "placed_at": {
                             "type": "string",
@@ -594,11 +600,11 @@
                       "items": {
                         "type": "object",
                         "properties": {
-                          "ticket_id": { "type": "string", "pattern": "^tkt_\\d+$" },
-                          "customer_id": { "type": "string", "pattern": "^cus_\\d+$" },
+                          "ticket_id": { "type": "string", "pattern": "^tkt_[1-9]\\d*$" },
+                          "customer_id": { "type": "string", "pattern": "^cus_[1-9]\\d*$" },
                           "order_id": {
                             "anyOf": [
-                              { "type": "string", "pattern": "^ord_\\d+$" },
+                              { "type": "string", "pattern": "^ord_[1-9]\\d*$" },
                               { "type": "null" }
                             ]
                           },

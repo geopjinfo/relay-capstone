@@ -143,6 +143,8 @@ describe('ticket routes', () => {
 
   it('REQ-541: checks the token before the request, so a bad path without one is a 401', async () => {
     expect((await get('/tickets/DROP%20TABLE', null)).statusCode).toBe(401);
+    expect((await get('/tickets?limit=0', null)).statusCode).toBe(401);
+    expect((await get('/tickets/tkt_09001')).statusCode).toBe(400);
     const bad = await get('/tickets/DROP%20TABLE');
     expect(bad.statusCode).toBe(400);
     expect(bad.json()).toMatchObject({ error: { code: 'invalid_request' } });

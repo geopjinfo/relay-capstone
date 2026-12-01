@@ -79,6 +79,18 @@ describe('auth service', () => {
     expect(r.calls).toEqual(['a', 'b', 'c', 'a']);
   });
 
+  it('REQ-541: parallel requests for one new token drop only one cached token', async () => {
+    const r = relay('allowed');
+    const auth = createAuthService(r.port, { cacheMs: 30_000, maxEntries: 2, now: () => 0 });
+    await auth.require('Bearer a');
+    await auth.require('Bearer b');
+    await Promise.all(Array.from({ length: 5 }, () => auth.require('Bearer c')));
+    r.calls.length = 0;
+    await auth.require('Bearer b');
+    await auth.require('Bearer c');
+    expect(r.calls).toEqual([]);
+  });
+
   it("REQ-541: takes the scheme in any case, like Relay's own check", async () => {
     const r = relay('allowed');
     const auth = createAuthService(r.port, { cacheMs: 0, maxEntries: 10, now: () => 0 });
