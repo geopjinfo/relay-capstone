@@ -99,6 +99,8 @@ async function validate(client: RelayClient, io: CliIo, file: string): Promise<E
   }
   for (const e of res.data.errors) io.out(`error ${e.code}: ${e.message}`);
   for (const w of res.data.warnings) io.out(`warning ${w.code}: ${w.message}`);
+  // Advice only (REQ-573): it never changes the verdict or the exit code.
+  for (const l of res.data.lint) io.out(`lint ${l.code} ${l.path}: ${l.message}`);
   io.out(res.data.valid ? 'valid' : 'invalid');
   return res.data.valid ? EXIT.ok : EXIT.failed;
 }

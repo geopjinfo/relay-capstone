@@ -49,6 +49,8 @@ export interface RequestOptions {
   signal?: AbortSignal;
   /** Sends no bearer token, so the call is the cookie's alone and its 401 can't clear one. */
   cookieOnly?: boolean;
+  /** Sent as `Idempotency-Key`, so a retried trigger starts one run (REQ-251, D-317). */
+  idempotencyKey?: string;
 }
 
 /** The answer and its status; cancel tells 200 from 202 by it (REQ-035). */
@@ -105,6 +107,7 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
       const token = options.cookieOnly === true ? null : deps.tokens.get();
       if (token !== null) headers.authorization = `Bearer ${token}`;
       if (options.body !== undefined) headers['content-type'] = 'application/json';
+      if (options.idempotencyKey !== undefined) headers['idempotency-key'] = options.idempotencyKey;
 
       const timeout = AbortSignal.timeout(timeoutMs);
       const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;

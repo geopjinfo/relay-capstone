@@ -97,6 +97,9 @@ describe('ops routes', () => {
       'RELAY_RATE_LIMITS',
       'RELAY_ENFORCE_LIMITS',
       'RELAY_EVENT_STREAM',
+      'RELAY_QUEUE_ADMISSION',
+      'RELAY_PRIORITY',
+      'RELAY_RETENTION',
     ]);
   });
 

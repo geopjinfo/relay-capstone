@@ -1,0 +1,286 @@
+import { useState, type JSX, type SyntheticEvent } from 'react';
+import type { RunSummary } from '@relay/contract';
+import {
+  ID_PREFIX,
+  isFiltered,
+  rangeStart,
+  RUN_STATUS_FILTERS,
+  RUN_TRIGGER_FILTERS,
+  TIME_RANGES,
+  toRunSort,
+  toTimeRange,
+  type RunFilter,
+} from '../app/run-filter.js';
+import { hrefFor } from '../app/router.js';
+import { Button } from '../components/button.js';
+import { Duration } from '../components/duration.js';
+import { EmptyState } from '../components/empty-state.js';
+import { ErrorBanner } from '../components/error-banner.js';
+import { FacetGroup } from '../components/facet-group.js';
+import { IdCell } from '../components/id-cell.js';
+import { Loading } from '../components/loading.js';
+import { SavedViews } from '../components/saved-views.js';
+import { StatusChip } from '../components/status-chip.js';
+import { Time } from '../components/time.js';
+import { useRunCounts, useRunHistory } from '../hooks/use-runs.js';
+import { useSavedViews } from '../hooks/use-saved-views.js';
+
+const LABEL = 'grid gap-1 font-mono text-[11px] tracking-[0.06em] text-fg-muted uppercase';
+const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
+// Under 768 px each row is a card: cells stack, each led by its column name.
+const CELL =
+  'max-md:flex max-md:gap-2 max-md:border-0 max-md:py-0.5 max-md:before:w-24 ' +
+  'max-md:before:shrink-0 max-md:before:text-fg-muted max-md:before:content-[attr(data-label)]';
+
+function byDuration(rows: RunSummary[]): RunSummary[] {
+  return [...rows].sort((a, b) => (b.duration_ms ?? -1) - (a.duration_ms ?? -1));
+}
+
+/**
+ * The v2 runs list for a signed-in session (REQ-246): status and trigger facets with counts
+ * for the time range, an id search, a created-time range, sort, saved views and load more,
+ * every filter in the URL. Remounted for each filter set, so the window's start and the
+ * frozen pages belong to one query.
+ */
+export function RunsExplorer(props: {
+  filter: RunFilter;
+  /** The filters as a URL query (`?…`), empty when none. */
+  query: string;
+  onChange: (filter: RunFilter) => void;
+}): JSX.Element {
+  const { filter, onChange } = props;
+  const [from] = useState(() =>
+    filter.range === null ? null : rangeStart(filter.range, Date.now()),
+  );
+  const history = useRunHistory({
+    workflowId: filter.workflowId,
+    status: filter.status,
+    trigger: filter.trigger,
+    createdFrom: from,
+    idPrefix: filter.idPrefix,
+  });
+  // GET /stats counts every workflow, so a one-workflow list shows none rather than wrong ones.
+  const counts = useRunCounts(filter.workflowId === null ? from : null);
+  const views = useSavedViews('relay.views.runs');
+  const [q, setQ] = useState(filter.idPrefix ?? '');
+  const qInvalid = q !== '' && !ID_PREFIX.test(q);
+
+  const { first } = history;
+  const rows = filter.sort === 'longest' ? byDuration(history.rows) : history.rows;
+  const byStatus = counts.data?.runs.by_status;
+  const byTrigger: Partial<Record<string, number>> | undefined = counts.data?.runs.by_trigger;
+
+  const search = (e: SyntheticEvent<HTMLFormElement>): void => {
+    e.preventDefault();
+    if (qInvalid) return;
+    onChange({ ...filter, idPrefix: q === '' ? null : q });
+  };
+  const clear = (): void => {
+    onChange({ ...filter, status: [], trigger: null, range: null, idPrefix: null });
+  };
+
+  return (
+    <section aria-labelledby="runs-title">
+      <h1 id="runs-title">
+        {filter.workflowId === null ? 'Runs' : `Runs of ${filter.workflowId}`}
+      </h1>
+      {filter.workflowId !== null && (
+        <p>
+          <a href={hrefFor({ name: 'runs', workflowId: null })}>Show runs of every workflow</a>
+        </p>
+      )}
+      <div className="grid gap-6 md:grid-cols-[13rem_minmax(0,1fr)]">
+        <aside aria-label="Filters" className="grid content-start gap-5">
+          <FacetGroup
+            legend="Status"
+            options={RUN_STATUS_FILTERS.map((s) => ({
+              value: s,
+              label: s,
+              count: byStatus?.[s],
+            }))}
+            selected={filter.status}
+            onChange={(status) => {
+              onChange({ ...filter, status });
+            }}
+          />
+          <FacetGroup
+            legend="Trigger"
+            single
+            anyLabel="Any"
+            options={RUN_TRIGGER_FILTERS.map((t) => ({
+              value: t,
+              label: t,
+              count: byTrigger?.[t],
+            }))}
+            selected={filter.trigger === null ? [] : [filter.trigger]}
+            onChange={([trigger]) => {
+              onChange({ ...filter, trigger: trigger ?? null });
+            }}
+          />
+          <p className="m-0 text-sm text-fg-muted">
+            {filter.range === null
+              ? 'Pick a time range to see counts.'
+              : filter.workflowId !== null
+                ? 'Counts cover every workflow, so they are left out here.'
+                : counts.isError
+                  ? 'Counts are unavailable right now.'
+                  : `Counts: every run created in the ${TIME_RANGES[filter.range].label.toLowerCase()}. Scheduled runs have no count yet.`}
+          </p>
+          <SavedViews
+            views={views.views}
+            current={isFiltered(filter) ? props.query : ''}
+            hrefOf={(query) => `#/runs${query}`}
+            onSave={views.save}
+            onRemove={views.remove}
+          />
+        </aside>
+        <div className="grid min-w-0 content-start gap-3">
+          <form
+            role="search"
+            aria-label="Find runs"
+            onSubmit={search}
+            className="flex flex-wrap items-end gap-3"
+          >
+            <label className={LABEL}>
+              Run ID starts with
+              <input
+                className={CONTROL}
+                value={q}
+                maxLength={64}
+                spellCheck={false}
+                aria-invalid={qInvalid}
+                aria-describedby={qInvalid ? 'run-q-error' : undefined}
+                onChange={(e) => {
+                  setQ(e.currentTarget.value);
+                }}
+              />
+            </label>
+            <label className={LABEL}>
+              Created
+              <select
+                className={CONTROL}
+                value={filter.range ?? ''}
+                onChange={(e) => {
+                  onChange({ ...filter, range: toTimeRange(e.currentTarget.value) });
+                }}
+              >
+                <option value="">Any time</option>
+                {Object.entries(TIME_RANGES).map(([key, r]) => (
+                  <option key={key} value={key}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className={LABEL}>
+              Sort
+              <select
+                className={CONTROL}
+                value={filter.sort}
+                onChange={(e) => {
+                  onChange({ ...filter, sort: toRunSort(e.currentTarget.value) });
+                }}
+              >
+                <option value="newest">Newest first</option>
+                <option value="longest">Longest first (loaded runs)</option>
+              </select>
+            </label>
+            <Button type="submit" variant="secondary">
+              Search
+            </Button>
+            {isFiltered(filter) && (
+              <Button variant="link" onClick={clear}>
+                Clear filters
+              </Button>
+            )}
+          </form>
+          {qInvalid && (
+            <p id="run-q-error" className="m-0 text-sm text-danger-text">
+              Use letters, digits, _ or - only.
+            </p>
+          )}
+          {first.isPending && <Loading />}
+          {first.isError && <ErrorBanner error={first.error} />}
+          {first.isSuccess && rows.length === 0 && !isFiltered(filter) && <p>No runs yet.</p>}
+          {first.isSuccess && rows.length === 0 && isFiltered(filter) && (
+            <EmptyState
+              title="No matching runs"
+              action={
+                <Button variant="secondary" onClick={clear}>
+                  Clear filters
+                </Button>
+              }
+            >
+              No run matches these filters.
+            </EmptyState>
+          )}
+          {rows.length > 0 && (
+            <table className="max-md:block">
+              <caption className="visually-hidden">
+                {filter.sort === 'longest'
+                  ? `Runs, longest first among the ${String(rows.length)} loaded`
+                  : 'Runs, newest first'}
+              </caption>
+              <thead className="max-md:sr-only">
+                <tr>
+                  <th scope="col">Run</th>
+                  <th scope="col">Workflow</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Trigger</th>
+                  <th scope="col">Created</th>
+                  <th scope="col">Duration</th>
+                </tr>
+              </thead>
+              <tbody className="max-md:grid max-md:gap-2">
+                {rows.map((run) => (
+                  <tr
+                    key={run.run_id}
+                    className="max-md:block max-md:rounded-control max-md:border max-md:border-border max-md:p-2"
+                  >
+                    <td data-label="Run" className={CELL}>
+                      <IdCell id={run.run_id} href={hrefFor({ name: 'run', runId: run.run_id })} />
+                    </td>
+                    <td data-label="Workflow" className={CELL}>
+                      <span className="grid">
+                        <span>{run.workflow_name}</span>
+                        <span className="font-mono text-xs text-fg-muted">{run.workflow_id}</span>
+                      </span>
+                    </td>
+                    <td data-label="Status" className={CELL}>
+                      <span className="grid justify-items-start gap-0.5">
+                        <StatusChip status={run.status} />
+                        {run.error !== null && (
+                          <span className="font-mono text-xs text-fg-muted">{run.error.code}</span>
+                        )}
+                      </span>
+                    </td>
+                    <td data-label="Trigger" className={CELL}>
+                      {run.trigger_type}
+                    </td>
+                    <td data-label="Created" className={CELL}>
+                      <Time value={run.created_at} />
+                    </td>
+                    <td data-label="Duration" className={CELL}>
+                      <Duration ms={run.duration_ms} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {history.loadMoreError !== null && <ErrorBanner error={history.loadMoreError} />}
+          {history.hasMore && (
+            <Button
+              variant="secondary"
+              className="justify-self-start"
+              onClick={history.loadMore}
+              disabled={history.loadingMore}
+            >
+              {history.loadingMore ? 'Loading more...' : 'Load more'}
+            </Button>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

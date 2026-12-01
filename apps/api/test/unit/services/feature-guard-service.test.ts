@@ -96,4 +96,21 @@ describe('feature guard for limits (REQ-234)', () => {
     await featureRefusals(secretsOn, p);
     expect(p.asked.map(([f]) => f)).toEqual(['secret_refs']);
   });
+
+  it('REQ-265: RELAY_PRIORITY on while a live worker lacks priority_credit is refused', async () => {
+    const p = presence([{ owner: 'worker-old', workerVersion: 'claim-features/1' }]);
+    const priorityOn: ResolvedFlag[] = [
+      {
+        name: 'RELAY_PRIORITY',
+        value: true,
+        source: 'env',
+        graded: 'forced_off',
+        description: 'priority',
+      },
+    ];
+    const refusals = await featureRefusals(priorityOn, p);
+    expect(p.asked).toEqual([['priority_credit', PRESENCE_FRESH_SECONDS]]);
+    expect(refusals).toMatchObject([{ feature: 'priority_credit', flag: 'RELAY_PRIORITY' }]);
+    expect(describeRefusals(refusals)).toContain('worker-old (claim-features/1)');
+  });
 });

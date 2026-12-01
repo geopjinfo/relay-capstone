@@ -370,6 +370,24 @@ describe('validateDefinition', () => {
     ]);
   });
 
+  it('REQ-265: priority needs RELAY_PRIORITY, works on any trigger, and is high or normal', () => {
+    const issues = (trigger: Record<string, unknown>, options: ValidateOptions) => {
+      const result = validateDefinition(definition({ trigger }), catalog, options);
+      return result.ok ? [] : result.errors.map((e) => [e.code, e.path]);
+    };
+    const on = { priority: true };
+    expect(issues({ type: 'manual', priority: 'high' }, on)).toEqual([]);
+    expect(issues({ type: 'manual', priority: 'normal' }, on)).toEqual([]);
+    expect(issues({ type: 'webhook', secret: 'whsec_1', priority: 'high' }, on)).toEqual([]);
+    expect(issues({ type: 'manual', priority: 'low' }, on)).toEqual([
+      ['invalid_enum_value', 'trigger.priority'],
+    ]);
+    // Off (and so under graded), a v1 definition can't carry it.
+    expect(issues({ type: 'manual', priority: 'high' }, {})).toEqual([
+      ['unknown_trigger_config', 'trigger.priority'],
+    ]);
+  });
+
   it('REQ-003: reports every problem, with the first one first', () => {
     const result = validateDefinition(
       definition({
