@@ -70,6 +70,12 @@ const MOTION_REACT = ban(
   ['motion/react', 'motion/react-m', 'motion/react-client'],
   'motion/react is tier 3, for the builder and graph chunk only (ADR-0005).',
 );
+// Tiers 1 and 2 only through src/motion, whose wrappers allow rule 3 properties and token
+// timings only, so no call site can animate layout or pass a raw duration (REQ-356).
+const MOTION_DIRECT = ban(
+  ['motion/mini', 'motion/react-mini'],
+  'Animate through src/motion (ADR-0005): its wrappers keep to rule 3 properties and the tokens.',
+);
 // Any 'popLayout' string in console source, however it reaches `mode`: JSX, props, templates
 // or a variable. No other console string is spelled that way.
 const POP_LAYOUT = [
@@ -195,6 +201,7 @@ const ROWS = {
       ANIMATION_LIBS,
       MOTION_HYBRID,
       MOTION_REACT,
+      MOTION_DIRECT,
     ],
     layered: false,
   },
@@ -275,6 +282,15 @@ function boundaryBlocks() {
       });
     }
   }
+  // src/motion is where tiers 1 and 2 are wrapped (REQ-356).
+  blocks.push({
+    files: ['apps/console/src/motion/**/*.{ts,tsx}'],
+    rules: imports([
+      ...BASE,
+      NO_NL,
+      ...ROWS['apps/console'].bans.filter((b) => b !== MOTION_DIRECT),
+    ]),
+  });
   // Tier 3 of the motion library lives in the lazy builder and graph chunk (ADR-0005).
   blocks.push({
     files: ['apps/console/src/{builder,graph}/**/*.{ts,tsx}'],

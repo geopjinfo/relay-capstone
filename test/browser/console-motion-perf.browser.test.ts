@@ -1,0 +1,155 @@
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { chromium, type Browser, type Page } from 'playwright';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createTestDatabase, type TestDatabase } from '../harness/test-db.js';
+import {
+  startStack,
+  STACK_STOP_MS,
+  STACK_TOKEN,
+  type InProcessStack,
+} from '../e2e/support/in-process-stack.js';
+
+// Motion performance in Chromium (REQ-356): the runs list at 500 rows scrolls and hovers with
+// no animation frame over 50 ms, and a hidden tab pauses running animations.
+const CONSOLE_DIST = fileURLToPath(new URL('../../apps/console/dist/', import.meta.url));
+const NO_MOCK_WORLD = 'http://127.0.0.1:9';
+const TIMEOUT_MS = 240_000;
+const ROWS = 500;
+
+declare global {
+  interface Window {
+    __frames?: number[];
+  }
+}
+
+let db: TestDatabase | undefined;
+let stack: InProcessStack | undefined;
+let browser: Browser | undefined;
+
+function base(): string {
+  if (stack === undefined) throw new Error('stack not started');
+  return stack.url;
+}
+
+async function openRuns(): Promise<Page> {
+  if (browser === undefined) throw new Error('browser not started');
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await page.goto(`${base()}/console/`);
+  await page.getByLabel('API token').fill(STACK_TOKEN);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.goto(`${base()}/console/#/runs`);
+  await page.locator('tbody tr').first().waitFor({ timeout: 15_000 });
+  return page;
+}
+
+beforeAll(async () => {
+  if (!existsSync(`${CONSOLE_DIST}index.html`)) {
+    throw new Error(`no console build in ${CONSOLE_DIST}: run pnpm build first`);
+  }
+  db = await createTestDatabase();
+  stack = await startStack({
+    databaseUrl: db.url,
+    mockWorldUrl: NO_MOCK_WORLD,
+    consoleDir: CONSOLE_DIST,
+  });
+  // 500 expense runs, 25 at a time; each parks at its approval, which is all the list needs.
+  for (let i = 0; i < ROWS; i += 25) {
+    await Promise.all(
+      Array.from({ length: 25 }, async (_, j) => {
+        const res = await fetch(`${base()}/hooks/wf_expense_approval`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-relay-secret': 'whsec_expense_774' },
+          body: JSON.stringify({
+            employee_email: `perf${String(i + j)}@example.com`,
+            amount_usd: 250,
+            description: 'Conference ticket',
+          }),
+        });
+        expect(res.status).toBe(202);
+      }),
+    );
+  }
+  browser = await chromium.launch();
+}, TIMEOUT_MS);
+
+afterAll(async () => {
+  await browser?.close();
+  await stack?.stop();
+  await db?.drop();
+}, STACK_STOP_MS + 5_000);
+
+describe('motion performance (REQ-356)', () => {
+  it(
+    'REQ-356: at 500 rows the runs list scrolls and hovers with no animation frame over 50 ms',
+    async () => {
+      const page = await openRuns();
+      const more = page.getByRole('button', { name: 'Load more' });
+      const rows = page.locator('tbody tr');
+      while ((await rows.count()) < ROWS) {
+        const before = await rows.count();
+        await more.click();
+        await expect.poll(() => rows.count(), { timeout: 15_000 }).toBeGreaterThan(before);
+      }
+      expect(await page.locator('tbody tr').count()).toBeGreaterThanOrEqual(ROWS);
+      // Rendering 500 rows is React's work, not motion's: measure from here on.
+      await page.waitForTimeout(500);
+      // Without long-animation-frame support the check below would pass on nothing.
+      expect(
+        await page.evaluate(() =>
+          PerformanceObserver.supportedEntryTypes.includes('long-animation-frame'),
+        ),
+      ).toBe(true);
+      await page.evaluate(() => {
+        window.__frames = [];
+        new PerformanceObserver((list) => {
+          for (const entry of list.getEntries()) window.__frames?.push(entry.duration);
+        }).observe({ type: 'long-animation-frame' });
+      });
+      const links = page.locator('tbody tr a');
+      const count = await links.count();
+      for (let i = 0; i < count; i += 10) {
+        await links.nth(i).hover();
+        await page.mouse.wheel(0, 240);
+      }
+      await page.waitForTimeout(500);
+      const frames = await page.evaluate(() => window.__frames ?? []);
+      expect(Math.max(0, ...frames)).toBeLessThanOrEqual(50);
+      await page.close();
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'REQ-356: a hidden tab pauses running animations and a visible one resumes them',
+    async () => {
+      const page = await openRuns();
+      const states = await page.evaluate(async () => {
+        const animation = document.body.animate([{ opacity: 1 }, { opacity: 0.99 }], {
+          duration: 1000,
+          iterations: 3,
+        });
+        let hidden = false;
+        Object.defineProperty(document, 'visibilityState', {
+          configurable: true,
+          get: () => (hidden ? 'hidden' : 'visible'),
+        });
+        const flip = (value: boolean): void => {
+          hidden = value;
+          document.dispatchEvent(new Event('visibilitychange'));
+        };
+        await new Promise((r) => requestAnimationFrame(r));
+        const before = animation.playState;
+        flip(true);
+        const whileHidden = animation.playState;
+        flip(false);
+        const after = animation.playState;
+        animation.cancel();
+        return [before, whileHidden, after];
+      });
+      expect(states).toEqual(['running', 'paused', 'running']);
+      await page.close();
+    },
+    TIMEOUT_MS,
+  );
+});
