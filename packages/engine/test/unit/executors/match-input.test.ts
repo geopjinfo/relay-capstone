@@ -267,5 +267,6 @@ describe('match_input (REQ-623)', () => {
     expect(compiles).toBe(kept + 1);
     await step(1);
     expect(compiles).toBe(kept + 2);
-  });
+    // About 300 Ajv compiles: well under a second alone, past the 5 s default under coverage on a busy runner.
+  }, 30_000);
 });
