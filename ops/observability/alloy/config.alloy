@@ -1,0 +1,51 @@
+// Ships the compose services' stdout to Loki (REQ-273, D-333). Relay's lines are already
+// redacted JSON (REQ-021); this adds three labels, the compose service (so postgres and the mocks
+// are labelled too), and from Relay's own lines the service and level, so a query is
+// `{service="relay-worker", level="error"} | json | run_id="run_..."`. High-cardinality ids
+// (run_id, trace_id) stay in the line, never labels.
+
+discovery.docker "compose" {
+  host = "unix:///var/run/docker.sock"
+  // Only this compose project's containers.
+  filter {
+    name   = "label"
+    values = ["com.docker.compose.project=" + sys.env("COMPOSE_PROJECT_NAME")]
+  }
+}
+
+discovery.relabel "compose" {
+  targets = discovery.docker.compose.targets
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "compose_service"
+  }
+}
+
+loki.source.docker "compose" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.relabel.compose.output
+  forward_to    = [loki.process.relay.receiver]
+  relabel_rules = discovery.relabel.compose.rules
+}
+
+loki.process "relay" {
+  // pino writes `service` and a numeric `level` (10 trace to 60 fatal); any other level, such as
+  // a text one from another program, is `unknown`.
+  stage.json {
+    expressions = { service = "service", level = "level" }
+  }
+  stage.template {
+    source   = "level"
+    template = `{{ if eq .Value "60" }}fatal{{ else if eq .Value "50" }}error{{ else if eq .Value "40" }}warn{{ else if eq .Value "30" }}info{{ else if eq .Value "20" }}debug{{ else if eq .Value "10" }}trace{{ else if .Value }}unknown{{ end }}`
+  }
+  stage.labels {
+    values = { service = "", level = "" }
+  }
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
