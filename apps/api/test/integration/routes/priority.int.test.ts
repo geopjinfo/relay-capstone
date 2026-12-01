@@ -58,13 +58,18 @@ async function publish(h: ApiHarness, id: string, trigger: Record<string, unknow
   return send(h, `/workflows/${id}/publish`);
 }
 
-async function creditOf(h: ApiHarness, workflowId: string): Promise<number> {
+/** The job's credit and what the run needs from its worker. */
+async function creditOf(
+  h: ApiHarness,
+  workflowId: string,
+): Promise<{ credit: number; needs: string[] }> {
   const res = await send(h, `/workflows/${workflowId}/trigger`, { input: {} });
   expect(res.statusCode, res.body).toBe(202);
   const runId = TriggerResponse.parse(JSON.parse(res.body)).run_id;
-  const row = await sql<{ priority_ms: number }>`
-    SELECT priority_ms FROM jobs WHERE run_id = ${runId}`.execute(h.db);
-  return row.rows[0]?.priority_ms ?? -1;
+  const row = await sql<{ priority_ms: number; required_features: string[] }>`
+    SELECT j.priority_ms, r.required_features
+      FROM jobs j JOIN runs r ON r.id = j.run_id WHERE j.run_id = ${runId}`.execute(h.db);
+  return { credit: row.rows[0]?.priority_ms ?? -1, needs: row.rows[0]?.required_features ?? [] };
 }
 
 describe('trigger priority (REQ-265)', () => {
@@ -72,9 +77,10 @@ describe('trigger priority (REQ-265)', () => {
     expect((await publish(on, 'wf_p_high', { priority: 'high' })).statusCode).toBe(200);
     expect((await publish(on, 'wf_p_normal', { priority: 'normal' })).statusCode).toBe(200);
     expect((await publish(on, 'wf_p_none', {})).statusCode).toBe(200);
-    expect(await creditOf(on, 'wf_p_high')).toBe(30_000);
-    expect(await creditOf(on, 'wf_p_normal')).toBe(0);
-    expect(await creditOf(on, 'wf_p_none')).toBe(0);
+    // Only a credit-aware worker may claim a credited run, whenever an older one joins.
+    expect(await creditOf(on, 'wf_p_high')).toEqual({ credit: 30_000, needs: ['priority_credit'] });
+    expect(await creditOf(on, 'wf_p_normal')).toEqual({ credit: 0, needs: [] });
+    expect(await creditOf(on, 'wf_p_none')).toEqual({ credit: 0, needs: [] });
   });
 
   it('REQ-265: an unknown priority is refused at its path', async () => {

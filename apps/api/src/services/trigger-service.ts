@@ -364,6 +364,7 @@ export function createTriggerService(deps: {
     if (!pins.ok) return pins;
     const full = await queueFull(repos, wf.id, triggerType, log);
     if (full !== null) return { ok: false, error: full };
+    const high = deps.priorityOffsetMs !== undefined && wf.definition.trigger.priority === 'high';
     const created = await repos.runs.createQueued({
       runId: id,
       workflowId: wf.id,
@@ -374,6 +375,7 @@ export function createTriggerService(deps: {
       traceId: trace.traceId,
       traceParent: trace.traceParent,
       ...(pins.value === null ? {} : { secretPins: pins.value }),
+      ...(high ? { priorityCredit: true } : {}),
       triggeredByUserId: extra.source?.actorType === 'user' ? extra.source.actorId : null,
       ...(extra.scheduledFor === undefined ? {} : { scheduledFor: extra.scheduledFor }),
       ...(extra.rerunOf === undefined ? {} : { rerunOf: extra.rerunOf }),
@@ -387,7 +389,6 @@ export function createTriggerService(deps: {
     }
     // Only a scheduled run can collide: this occurrence already has its run (REQ-233).
     if (created.kind === 'duplicate') return ok({ runId: created.runId, replayed: true });
-    const high = deps.priorityOffsetMs !== undefined && wf.definition.trigger.priority === 'high';
     await repos.jobs.enqueue(id, high ? deps.priorityOffsetMs : 0);
     // A replay or a duplicate occurrence started nothing, so only a new run is audited.
     if (extra.source !== null) {

@@ -92,6 +92,8 @@ export interface NewRun {
   readonly traceParent: string | null;
   /** The secret versions this run uses (REQ-223); omitted means none. */
   readonly secretPins?: Readonly<Record<string, number>>;
+  /** Its job will carry priority credit (REQ-265), so only a credit-aware worker may claim it. */
+  readonly priorityCredit?: boolean;
   /** A signed-in person's manual trigger (REQ-214). */
   readonly triggeredByUserId?: string | null;
   /** The schedule occurrence a `schedule` run fires for (REQ-233); required for that type only. */

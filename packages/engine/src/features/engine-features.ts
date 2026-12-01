@@ -8,8 +8,9 @@
  * rename or remove one: queued runs and live workers still carry it. `enforced_limits` is never
  * required by a run; it exists only for the api's start guard (REQ-234): with
  * RELAY_ENFORCE_LIMITS on, every live worker must enforce, or a run could overspend its budget.
- * `priority_credit` is guard-only too (REQ-265, D-404): with RELAY_PRIORITY on, a worker whose
- * claim ignores `jobs.priority_ms` would take a high run's delay or retry early.
+ * `priority_credit` (REQ-265, D-404) is needed by a run whose job carries priority credit, and
+ * guards the api's start with RELAY_PRIORITY on: a worker whose claim ignores `jobs.priority_ms`
+ * would take a high run's delay or retry early.
  */
 export const ENGINE_FEATURES = ['secret_refs', 'enforced_limits', 'priority_credit'] as const;
 
@@ -31,8 +32,10 @@ export type EngineFeature = (typeof ENGINE_FEATURES)[number];
 /** What a run needs, from what the trigger pinned. Sorted, so equal needs compare equal. */
 export function requiredFeatures(run: {
   readonly secretPins?: Readonly<Record<string, number>>;
+  readonly priorityCredit?: boolean;
 }): EngineFeature[] {
   const needs: EngineFeature[] = [];
+  if (run.priorityCredit === true) needs.push('priority_credit');
   if (run.secretPins !== undefined && Object.keys(run.secretPins).length > 0) {
     needs.push('secret_refs');
   }
