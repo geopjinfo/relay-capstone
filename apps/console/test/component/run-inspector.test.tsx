@@ -406,8 +406,20 @@ describe('run detail v2', () => {
             finished_at: null,
             duration_ms: null,
             steps: [
-              stepOf({ step_seq: 1, node_id: 'lookup', status: 'dispatching', finished_at: null }),
-              stepOf({ step_seq: 2, node_id: 'fulfil', status: 'retry_wait', finished_at: null }),
+              stepOf({
+                step_seq: 1,
+                node_id: 'lookup',
+                type: 'http_request',
+                status: 'dispatching',
+                finished_at: null,
+              }),
+              stepOf({
+                step_seq: 2,
+                node_id: 'fulfil',
+                type: 'order_action',
+                status: 'retry_wait',
+                finished_at: null,
+              }),
             ],
           }),
       },
