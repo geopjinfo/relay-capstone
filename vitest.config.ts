@@ -8,6 +8,7 @@ import { defineConfig, type TestProjectInlineConfiguration } from 'vitest/config
 export const ADDON_TESTS = [
   'packages/nl-compiler/**',
   'apps/prism-lite/**',
+  'apps/trustdesk/**',
   'apps/mcp-server/**',
   'examples/**',
   'apps/api/test/**/compile-*',
