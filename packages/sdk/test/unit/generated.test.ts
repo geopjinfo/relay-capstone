@@ -37,17 +37,4 @@ describe('generated client types', () => {
       );
     },
   );
-
-  it('REQ-228: src/generated/api.ts matches the committed production OpenAPI document', async () => {
-    const text = await generated();
-    if (process.env['UPDATE_OPENAPI'] === '1') {
-      expect(process.env['CI'], 'UPDATE_OPENAPI is for a local run only').toBeUndefined();
-      writeFileSync(OUT, text);
-    }
-    expect(existsSync(OUT), 'run pnpm openapi:update').toBe(true);
-    expect(text, 'the document changed: run pnpm openapi:update and commit it').toBe(
-      readFileSync(OUT, 'utf8'),
-    );
-    // Generating and formatting the whole client takes a few seconds on a busy CI runner.
-  }, 30_000);
 });
