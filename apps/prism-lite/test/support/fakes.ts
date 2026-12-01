@@ -2,6 +2,8 @@ import type { VirtualKey } from '../../src/domain/keys.js';
 import { hashKey } from '../../src/domain/keys.js';
 import type {
   Admission,
+  CachedReply,
+  ResponseCache,
   KeyStore,
   Meter,
   RequestLog,
@@ -117,6 +119,31 @@ export function memoryLog(): RequestLog & { readonly rows: RequestRow[] } {
     rows,
     write(row) {
       rows.push(row);
+      return Promise.resolve();
+    },
+  };
+}
+
+export interface FakeCache extends ResponseCache {
+  readonly entries: Map<string, CachedReply>;
+  readonly puts: { keyHash: string; ttlMs: number }[];
+}
+
+/** An in-memory cache; `fail` makes every put reject, to prove a lost write never fails a reply. */
+export function fakeCache(fail = false): FakeCache {
+  const entries = new Map<string, CachedReply>();
+  const puts: FakeCache['puts'] = [];
+  return {
+    entries,
+    puts,
+    get(keyHash, keyId) {
+      const hit = entries.get(keyHash);
+      return Promise.resolve(hit?.keyId === keyId ? hit : undefined);
+    },
+    put(entry, ttlMs) {
+      puts.push({ keyHash: entry.keyHash, ttlMs });
+      if (fail) return Promise.reject(new Error('connection lost'));
+      entries.set(entry.keyHash, entry);
       return Promise.resolve();
     },
   };

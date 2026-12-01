@@ -74,6 +74,7 @@ export function createChatController(gateway: GatewayService) {
         idempotencyKey: input.header('idempotency-key')?.slice(0, 200),
         traceId: input.header('x-relay-trace-id')?.slice(0, 64),
         otelTraceId: otelTraceId(input.header('traceparent')),
+        cacheAllowed: input.header('x-prism-cache')?.trim().toLowerCase() === 'allow',
       });
     },
   };

@@ -1,14 +1,17 @@
+import { createHash } from 'node:crypto';
 import { chainFor, type Target } from '../domain/aliases.js';
 import { PrismError, type PrismErrorCode } from '../domain/errors.js';
 import { hashKey, type VirtualKey } from '../domain/keys.js';
 import { costMicros, estimatePromptTokens, formatUsd, holdMicros } from '../domain/prices.js';
 import type {
+  CachedReply,
   ChatBody,
   GatewayLog,
   KeyStore,
   Meter,
   RequestLog,
   RequestRow,
+  ResponseCache,
   Upstream,
   UpstreamFailure,
 } from './ports.js';
@@ -25,6 +28,8 @@ export interface ChatRequest {
   readonly idempotencyKey: string | undefined;
   readonly traceId: string | undefined;
   readonly otelTraceId: string | undefined;
+  /** The caller's `x-prism-cache: allow`: this call may be answered from the cache (REQ-280). */
+  readonly cacheAllowed?: boolean;
 }
 
 export interface ChatReply {
@@ -40,6 +45,8 @@ export interface GatewayConfig {
   readonly defaultMaxTokens: number;
   /** How long a hold outlives the call's own deadline before the sweeper may expire it. */
   readonly holdGraceMs: number;
+  /** PRISM_CACHE_TTL_SECONDS in ms; 0 (the default) turns the exact-match cache off (REQ-280). */
+  readonly cacheTtlMs?: number;
 }
 
 export interface GatewayDeps {
@@ -47,6 +54,7 @@ export interface GatewayDeps {
   readonly meter: Meter;
   readonly upstream: Upstream;
   readonly requests: RequestLog;
+  readonly cache?: ResponseCache;
   readonly log: GatewayLog;
   readonly newId: () => string;
   readonly now: () => number;
@@ -60,6 +68,23 @@ const FAILURE_CODE: Record<UpstreamFailure, PrismErrorCode> = {
   timeout: 'upstream_timeout',
   rejected: 'upstream_rejected',
 };
+
+/** JSON with object keys sorted at every depth, so equal bodies hash equal. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (typeof value === 'object' && value !== null) {
+    const entries = Object.entries(value)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
+  }
+  // An undefined array item serialises as null, as JSON.stringify would write it.
+  return value === undefined ? 'null' : JSON.stringify(value);
+}
+
+function cacheKey(keyId: string, alias: string, maxTokens: number, body: ChatBody): string {
+  return createHash('sha256').update(canonical({ keyId, alias, maxTokens, body })).digest('hex');
+}
 
 function errorReply(err: PrismError): ChatReply {
   return {
@@ -98,6 +123,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         idempotencyKey: req.idempotencyKey ?? null,
         traceId: req.traceId ?? null,
         otelTraceId: req.otelTraceId ?? null,
+        cacheHit: false,
       };
       let reply: ChatReply;
       try {
@@ -133,6 +159,15 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     }
   }
 
+  /** Like the log row, a lost cache write never turns a paid answer into an error. */
+  async function store(entry: CachedReply, ttlMs: number): Promise<void> {
+    try {
+      await deps.cache?.put(entry, ttlMs);
+    } catch (err) {
+      deps.log.warn({ err, cache_key: entry.keyHash.slice(0, 12) }, 'cache write failed');
+    }
+  }
+
   async function run(
     req: ChatRequest,
     row: MutableRow,
@@ -145,6 +180,32 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     if (chain === undefined || !key.allowedModels.includes(req.model)) {
       throw new PrismError('model_not_allowed', `model ${req.model} is not allowed for this key`);
     }
+    const maxTokens = req.maxTokens ?? config.defaultMaxTokens;
+    // Only a caller that opted in, and only deterministic calls: an answer at temperature above 0
+    // is a sample, and serving it twice would hide that (REQ-280).
+    const ttlMs = config.cacheTtlMs ?? 0;
+    const cacheHash =
+      deps.cache !== undefined &&
+      ttlMs > 0 &&
+      req.cacheAllowed === true &&
+      req.body['temperature'] === 0
+        ? cacheKey(key.id, req.model, maxTokens, req.body)
+        : undefined;
+    if (cacheHash !== undefined) {
+      const hit = await deps.cache?.get(cacheHash, key.id);
+      if (hit !== undefined) {
+        row.provider = hit.provider;
+        row.model = hit.model;
+        row.promptTokens = hit.promptTokens;
+        row.completionTokens = hit.completionTokens;
+        row.cacheHit = true;
+        return {
+          status: 200,
+          headers: prismHeaders({ provider: hit.provider, model: hit.model }, false, 0n, 'hit'),
+          body: hit.body,
+        };
+      }
+    }
     // The caller's deadline, never longer than one full pass, so a huge header can't keep a
     // hold alive past what the attempts could use.
     const fullPassMs = config.attemptTimeoutMs * chain.length;
@@ -153,7 +214,6 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     if (budgetMs < config.minAttemptMs) {
       throw new PrismError('deadline_exceeded', 'no time left for an attempt');
     }
-    const maxTokens = req.maxTokens ?? config.defaultMaxTokens;
     const hold = holdMicros(chain, estimatePromptTokens(req.messages), maxTokens);
     const admission = await deps.meter.admit({
       key,
@@ -194,7 +254,25 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           row.completionTokens = usage?.completion ?? null;
           row.costMicros = charged;
           row.fallback = i > 0;
-          return { status: 200, headers: prismHeaders(target, i > 0, charged), body: result.body };
+          if (cacheHash !== undefined) {
+            await store(
+              {
+                keyHash: cacheHash,
+                keyId: key.id,
+                provider: target.provider,
+                model: target.model,
+                body: result.body,
+                promptTokens: usage?.prompt ?? null,
+                completionTokens: usage?.completion ?? null,
+              },
+              ttlMs,
+            );
+          }
+          return {
+            status: 200,
+            headers: prismHeaders(target, i > 0, charged, 'miss'),
+            body: result.body,
+          };
         }
         row.provider = target.provider;
         row.model = target.model;
@@ -231,13 +309,18 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
   }
 }
 
-function prismHeaders(target: Target, fallback: boolean, cost: bigint): Record<string, string> {
+function prismHeaders(
+  target: Target,
+  fallback: boolean,
+  cost: bigint,
+  cache: 'hit' | 'miss',
+): Record<string, string> {
   return {
     'x-prism-provider': target.provider,
     'x-prism-fallback': String(fallback),
     'x-prism-cost-usd': formatUsd(cost),
-    // There is no cache, so every call is a miss (REQ-121).
-    'x-prism-cache': 'miss',
+    // The Prism contract allows only hit or miss; anything not served from the cache is a miss.
+    'x-prism-cache': cache,
   };
 }
 
