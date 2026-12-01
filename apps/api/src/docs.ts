@@ -54,6 +54,16 @@ export const DOCS_CSP = [
   "style-src 'self'",
 ].join('; ');
 
+type ZodNode = { _zod: { parent?: ZodNode | undefined } };
+
+function refinesJsonObject(schema: ZodNode): boolean {
+  if (schema === JsonObject._zod.parent) return true;
+  for (let s: ZodNode | undefined = schema; s !== undefined; s = s._zod.parent) {
+    if (s === JsonObject) return true;
+  }
+  return false;
+}
+
 /** Production (`RELAY_SECURITY_HEADERS`): `base-uri 'none'`, as ASVS 5.0 3.4.3 asks (REQ-276). */
 export const DOCS_CSP_STRICT = DOCS_CSP.replace("base-uri 'self'", "base-uri 'none'");
 
@@ -65,8 +75,9 @@ const zodTransform = createJsonSchemaTransform({
     // type, so a new schema JSON Schema can't express fails the start instead of showing `{}`.
     unrepresentable: 'any',
     override: (ctx) => {
-      // A refined schema is a clone whose parent the walk also visits, so both count.
-      if (ctx.zodSchema === JsonObject || ctx.zodSchema === JsonObject._zod.parent) {
+      // A refined schema is a clone whose parent the walk also visits, so the whole chain counts:
+      // JsonObject itself, the custom it refines, and any refinement of it (REQ-620's size caps).
+      if (refinesJsonObject(ctx.zodSchema)) {
         ctx.jsonSchema.type = 'object';
         ctx.jsonSchema.additionalProperties = true;
         return;
