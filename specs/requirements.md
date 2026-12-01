@@ -1153,6 +1153,12 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - What stays per process is bounded and documented with how it scales (SAD 13, RUNBOOK): the event stream caps (total and per caller), the bulk rate, auth-audit sampling and the "last used" debounce.
 - No product behaviour changes, in either profile.
 
+### REQ-275 Saturation load test with injected upstream latency (v2 Must, G5)
+- `pnpm load --scenario 5` slows every upstream call by `--latency-ms` and steps triggers up through `--stages` runs a second, each held for `--stage-seconds`, across every api in `--url` (comma-separated). It reports, per stage, offered, admitted and completed runs a second, trigger latency and schedule-to-start, and overall the sustained rate and the peak completion rate, then runs `duplication_check.py` (D-403).
+- Completed counts runs that finished inside a stage's window, whichever stage admitted them. A stage kept up while its own runs' schedule-to-start p95 stayed within 2 s, the SAD section 2 target.
+- EXPERIMENTS.md E-013 records capacity on two api replicas: 1 and 3 workers at concurrency 1 and 3 workers at concurrency 4 with a 200 ms upstream, the platform ceiling with no upstream latency, and queue admission with triggers at twice the sustained rate. Every run finishes once with no duplicate side effect.
+- The RUNBOOK and SAD 13.1.5 give the sizing rule that follows (worker slots per runs a second) and how to choose `RELAY_MAX_READY_JOBS` from the wait it allows.
+
 ### REQ-263 Claim as two ordered probes (v2 Should, G5, GR)
 - The claim takes an expired lease first, oldest expiry first, and only when there is none the due `ready` job with the oldest `run_at`, each through its own partial index in order with `LIMIT 1 FOR UPDATE SKIP LOCKED`, so its cost doesn't grow with the number of due jobs (D-401).
 - Everything else about the claim stays: due jobs only, never a terminal run, only runs whose required features the worker declares, the job row locked before the run, one transaction.
