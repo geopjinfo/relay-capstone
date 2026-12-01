@@ -1226,3 +1226,13 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Database spans: with tracing on, every statement run under a live span (a request, a claim's work after the claim, an attempt) is a client span under it, named `<operation> <table>` (`SELECT runs`, `COMMIT`), with `db.system.name`, `db.operation.name` and `db.collection.name`. Never the SQL text or a parameter. A failed statement records its SQLSTATE as `db.response.status_code` and `error.type`, never the message. A statement with no live span, such as the worker's idle poll or the event stream's shared tail, opens no span (D-331).
 - Outbound calls: every HTTP call made inside a span, `http_request` and `notify` through the SSRF guard and the model call alike, carries the W3C `traceparent` of its client span (the undici instrumentation, D-122). The run-level `X-Relay-Trace-Id` header to the gateway is REQ-425's.
 - Tracing stays off by default, and off it changes nothing: no wrapper around the database, no header, no span. Graded behaviour is unchanged.
+
+## v2 G7b no-code builder
+
+### REQ-310 Builder ADR (v2 Must, G7b)
+- `docs/adr/0004-no-code-builder.md` records that authoring is visual and form-first, with the JSON editor as a hidden per-user Developer view, which replaces REQ-255's order where the JSON editor came first.
+- It records that the pack definition shape doesn't change: positions, names, notes, branch labels and composer parts live in a `workflow_ui` sidecar, autosave in `workflow_builder_drafts` and samples in `workflow_samples`, all keyed by node id and never read by the worker or put in a run snapshot.
+- It records that the server is the only validator (derived schemas on `GET /catalog`, node ids and lint on `POST /workflows/validate`) and that the console runs no schema engine.
+- It records that testing uses an in-process simulator with fake ports and no engine source changes, unflagged in every profile (D-S), while the other builder routes are production only.
+- It records the CSP plan: CSSOM geometry writes from the `style` prop allowed only under `apps/console/src/builder/`; `style=""` markup, `setAttribute('style')`, `cssText`, custom-property writes, created `<style>` elements, `eval` and blob workers banned; and the build and browser checks that hold it.
+- CODING_STANDARDS section 12 and the decision log point to it (D-530).
