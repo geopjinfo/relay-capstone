@@ -1266,7 +1266,7 @@ The test version pauses A with a held promise past the TTL instead of a real sta
 
 **Advisory lock fallback (D-003).** If fencing ever proves leaky, each checkpoint transaction also takes `pg_advisory_xact_lock(hashtext(run_id))`. It isn't on by default; it's the documented fallback.
 
-**Optional wake-up.** `LISTEN/NOTIFY` on trigger and decision could cut the 500 ms poll delay. Not built; the `pg` driver supports it without new packages.
+**Wake-up on NOTIFY (REQ-236, [D-338](../../DECISIONS.md)).** Production only, behind `RELAY_NOTIFY_WAKE`. A `jobs_wake` trigger sends `NOTIFY relay_job_ready` from any transaction that makes a job ready and due now (a trigger, an approval, a drain release), delivered at commit and folded to one per transaction. Each worker holds one `LISTEN` session on its own connection, outside its pool (`DATABASE_LISTEN_URL`, or `DATABASE_URL`), and a notification ends its idle wait at once; a notification that lands while a claim is in flight makes the next idle skip its sleep, so a job committed just after the claim looked is never left for the next poll. The poll stays as it was: jobs due later (retry backoff, `delay`) and leases that lapse after a crash are still found by it, and a dropped session reconnects with backoff while the worker polls. Measured in EXPERIMENTS E-012: schedule-to-start p50 4 ms and p95 6 ms with wake-up, against 269 ms and 501 ms polling every 500 ms. Graded keeps the poll only; the trigger exists in both profiles and costs one `pg_notify` per transaction that readies a job.
 
 **Prior art.** None of this is new. Temporal, DBOS and Inngest all document the window where a call succeeds but its result isn't recorded, and close it the same way: persist intent, re-send with a stable key, let the receiver dedupe. DBOS's per-workflow owner check is the same fence as `lease_version`, and Temporal's split between a liveness heartbeat and per-attempt timeouts is where the lease design comes from. Recording each re-send as `replayed` in the trace is our own addition.
 
@@ -1847,7 +1847,7 @@ Honest scale: the capstone runs one api and one worker by default, a few dozen r
 - Per worker: `WORKER_CONCURRENCY + 1`. One per in-flight run, used for its checkpoints and its heartbeat, which the runner serialises per run (13.1.2), plus one for the claim loop. One more with LISTEN/NOTIFY.
 - All workers: workers × (concurrency + 1).
 - Per api process: one `pg.Pool`. Its size is `DATABASE_POOL_MAX`, default 10 (the node-postgres default), with a connection-acquire timeout of 2 s so an exhausted pool returns 503 `database_unavailable` instead of hanging (REQ-074).
-- The budget: api processes × api pool + workers × (concurrency + 1) + one for `migrate` + Prism-lite's pool (addons only) + room for `psql` must stay under Postgres `max_connections`, which defaults to 100, minus `superuser_reserved_connections` (3 by default). Core compose with the defaults uses about a dozen.
+- The budget: api processes × api pool + workers × (concurrency + 1, plus one `LISTEN` session with `RELAY_NOTIFY_WAKE`) + one for `migrate` + Prism-lite's pool (addons only) + room for `psql` must stay under Postgres `max_connections`, which defaults to 100, minus `superuser_reserved_connections` (3 by default). Core compose with the defaults uses about a dozen.
 - A `relay_db_pool_connections{state}` gauge (`total`, `idle`, `waiting`) from the pool's counters. A non-zero `waiting` is the first sign the pool is too small.
 
 **Indexes.** The claim is served by the partial indexes already in section 7: `jobs (run_at) WHERE state = 'ready'` and `jobs (lease_expires_at) WHERE state = 'leased'`. The claim probes them as two ordered index scans, an expired lease first, then the oldest due ready job, each stopping at the first row it can lock (REQ-263, D-401), so nothing is sorted however many jobs are due. `query-plans.int.test.ts` and `claim-depth.int.test.ts` check the plans with `EXPLAIN`. Also in section 7: `runs (workflow_id, created_at desc)`, `runs (status)`, the partial pending index on `approvals`, and `steps (run_id, step_seq)`. Missing: unfiltered `GET /runs` lists newest first and the lean pagination uses a `created_at` cursor, which nothing indexed. Decided (D-171): `runs (created_at desc, id desc)`, so the keyset row comparison is an index condition and the order needs no sort.
@@ -2201,6 +2201,8 @@ Versions were approved by George on 2026-11-26 (D-040) and are pinned exactly on
 | @base-ui/react | 1.9.0 | Headless primitives (tooltip now; menus, dialogs later) under `CSPProvider disableStyleElements` (REQ-242, D-391) | approved (plan D5) |
 | lucide-react | 1.73.0 | Icons, imported only through `components/icons.ts` (REQ-242, D-391) | approved (plan D5) |
 | @tanstack/react-router | 1.170.46 | Hash-history routing and typed search params (REQ-243, D-392) | approved (plan D5) |
+| @xyflow/react | 12.12.1 | Builder canvas and the read-only graph view, lazy builder chunk only (REQ-249, D-550) | approved (plan D-B) |
+| @dagrejs/dagre | 3.1.3 | Top-to-bottom layout for the canvas (REQ-249, D-550) | approved (plan D-B) |
 | @testing-library/react | 16.3.3 (dev) | Component tests | approved |
 | @testing-library/dom | 10.4.2 (dev) | Required peer of Testing Library | approved |
 | @testing-library/user-event | 14.6.13 (dev) | Interactions | approved |
