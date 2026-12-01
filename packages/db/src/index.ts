@@ -238,6 +238,14 @@ export {
   type BuilderDraftSave,
 } from './repositories/builder-draft-repository.js';
 export {
+  createSampleRepository,
+  type NewSample,
+  type SampleKind,
+  type SampleRepository,
+  type SampleRow,
+  type SampleSummary,
+} from './repositories/sample-repository.js';
+export {
   createBulkActionRepository,
   type BulkAction,
   type BulkActionKind,

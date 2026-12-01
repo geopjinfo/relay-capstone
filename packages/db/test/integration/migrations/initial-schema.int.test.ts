@@ -66,6 +66,7 @@ describe('initial migration', () => {
       '0031_webhooks',
       '0032_workflow_ui',
       '0033_workflow_builder_drafts',
+      '0034_workflow_samples',
     ]);
   });
 
