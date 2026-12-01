@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { Workflow } from './workflows.js';
 
-// Bounds keep one sidecar well under the route's body limit and stop a client storing a novel.
+// Per-field bounds stop a client storing a novel; the total cap below keeps every layout the
+// schema accepts inside the save route's 512 KiB body limit, so a valid layout always saves.
+/** UTF-8 bytes of one layout as compact JSON, leaving room for `{"ui": ...}` in the body. */
+export const WORKFLOW_UI_MAX_BYTES = 448 * 1_024;
+const utf8 = new TextEncoder();
 const NodeId = z.string().min(1).max(200);
 const Coord = z.number().min(-1_000_000).max(1_000_000);
 const Size = z.number().min(0).max(10_000);
@@ -28,7 +32,10 @@ export const WorkflowUiNode = z.strictObject({
     .strictObject({
       instructions: z.string().max(8000).optional(),
       inputs: z.array(z.string().max(300)).max(50).optional(),
-      option_descriptions: z.record(z.string().max(200), z.string().max(500)).optional(),
+      option_descriptions: z
+        .record(z.string().max(200), z.string().max(500))
+        .refine((o) => Object.keys(o).length <= 100, { error: 'at most 100 options' })
+        .optional(),
     })
     .optional(),
 });
@@ -55,16 +62,20 @@ export const WorkflowUiGroup = z.strictObject({
  * The builder sidecar (REQ-313, ADR-0004): everything the editor shows that isn't the pack
  * definition, keyed by node id. Never part of a definition, a version's definition or a run.
  */
-export const WorkflowUi = z.strictObject({
-  schema: z.literal(1),
-  nodes: z
-    .record(NodeId, WorkflowUiNode)
-    .refine((n) => Object.keys(n).length <= 1000, { error: 'at most 1000 nodes' }),
-  trigger: z.strictObject({ x: Coord, y: Coord, label: Short.optional() }).optional(),
-  notes: z.array(WorkflowUiNote).max(200),
-  groups: z.array(WorkflowUiGroup).max(200),
-  viewport: z.strictObject({ x: Coord, y: Coord, zoom: z.number().min(0.05).max(8) }).optional(),
-});
+export const WorkflowUi = z
+  .strictObject({
+    schema: z.literal(1),
+    nodes: z
+      .record(NodeId, WorkflowUiNode)
+      .refine((n) => Object.keys(n).length <= 1000, { error: 'at most 1000 nodes' }),
+    trigger: z.strictObject({ x: Coord, y: Coord, label: Short.optional() }).optional(),
+    notes: z.array(WorkflowUiNote).max(200),
+    groups: z.array(WorkflowUiGroup).max(200),
+    viewport: z.strictObject({ x: Coord, y: Coord, zoom: z.number().min(0.05).max(8) }).optional(),
+  })
+  .refine((ui) => utf8.encode(JSON.stringify(ui)).length <= WORKFLOW_UI_MAX_BYTES, {
+    error: 'the layout is over 448 KiB as JSON',
+  });
 export type WorkflowUi = z.infer<typeof WorkflowUi>;
 
 /** `PUT /workflows/{id}/builder/ui`; the `If-Match` header carries the revision it replaces. */
