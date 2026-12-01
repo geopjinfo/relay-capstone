@@ -1722,3 +1722,27 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - **Where it shows.** README badge and licence section; `relay --version` (version and licence from the CLI's `package.json`, and the repo link, since the CLI package ships only `dist/`); the api and worker images carry `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md` under `/relay/`, as Apache-2.0 4(a) and 4(d) ask of anyone distributing them.
 - **Why:** Apache-2.0 adds an explicit patent grant and a contribution clause (section 5) that MIT lacks, which is what D-LIC chose it for. Generating notices from what pnpm installed keeps the file true without hand edits; checking it in a unit test avoids changing CI, which needs George's OK.
 - **Trade-off:** PLAN-v2 says the notices come from the SBOM (REQ-271); REQ-271 isn't built, so they come from pnpm's licence listing now and can switch source when the SBOM lands. The DCO is asked for, not enforced: a sign-off check would be a CI change, so it waits for REQ-271's card. The landing-page footer waits for `apps/site` (PLAN-v2 D-L), which doesn't exist yet. A few packages ship no licence file, so their entry says which licence their `package.json` declares.
+
+## D-571 Brand C ramps live in the token test, not in the stylesheet
+- **Date:** 2026-12-01
+- **Decision:** REQ-301. The brand's eleven-step ramps are a fixture in `styles.test.ts`, which checks that every role and chip token sits on its ramp; `tokens.css` keeps role tokens only. The status chip, dot and chart tokens get Tailwind colour utilities, and a test keeps the utility list and the token list identical.
+- **Why:** ADR-0002 says screens use role tokens, never raw ramp steps, so shipping about 130 unused ramp variables would only invite raw use. The ramp check still stops a token drifting to an off-brand colour. Utilities for the status tokens mean the builder and run screens draw chips and dots without adding CSS to `global.css`.
+- **Trade-off:** a later need for a raw ramp step (for example REQ-510's step-category hues) adds a named role token and a contrast row, not a ramp variable.
+
+## D-572 Fonts: preload only Latin Plex Sans; one label utility that follows the view
+- **Date:** 2026-12-01
+- **Decision:** REQ-302. A small Vite plugin (`preloadSansFont` in `vite.config.ts`) adds one `<link rel="preload" as="font" crossorigin>` for the hashed Latin Plex Sans woff2 at build time. Labels use a Tailwind `@utility label-caps`, which is UPPERCASE 11/16 mono in the Developer view and switches to sentence-case sans under `:root[data-view='simple']`, the attribute REQ-359 will set. Tables get `font-variant-numeric: tabular-nums` in the base layer.
+- **Why:** every page renders Sans text first, so preloading it removes a late swap; Mono shows up mostly in tables and details, and preloading it too would compete with the script for the first round trip. The plugin runs after Vite hashes the file, so the href can't go stale. One utility keyed off `data-view` lets the Simple view drop mono labels without touching each screen, and a test stops new screens hand-rolling the class list.
+- **Trade-off:** the Simple view isn't built yet, so until REQ-359 sets the attribute every label renders the Developer way, which is the brand default.
+
+## D-573 Shape and elevation as tokens; the focus ring stays 3 px
+- **Date:** 2026-12-01
+- **Decision:** REQ-303. `tokens.css` gains `--elevation-popover` (ring plus `0 8px 24px` shadow in light, ring only in dark) and `--scrim` per theme, exposed as `shadow-popover` and a `scrim` utility. Dialogs use `rounded-dialog` (4 px); everything else stays `rounded-control` (2 px). The dotted grid is a `dot-grid` utility that `:root[data-view='simple']` switches off. A test rejects other radii, hand-written `shadow-[…]` values, `radial-gradient` in components and the stock `bg-black`/`bg-white` classes.
+- **Why:** the brand's elevation differs by theme, so it has to be a token, not an arbitrary value in one component. The dialog backdrops used `bg-black/40`, which compiles to nothing once the stock palette is off (D-297), so modals had no dimming at all.
+- **Trade-off:** the brand sheet asks for a 2 px focus outline; the console keeps the 3 px ring REQ-084 already tests, which is stricter and keeps the same 2 px offset (ADR-0003).
+
+## D-574 Node types are told apart by Lucide icon and name
+- **Date:** 2026-12-01
+- **Decision:** REQ-304. `components/node-type-icon.tsx` maps each catalog type to one Lucide icon: `http_request` Globe, `condition` GitBranch, `delay` Timer, `notify` Bell, `ai` Bot, `approval` UserCheck, `order_action` PackageCheck, and Box for anything else. `NodeTypeIcon` draws the icon (hidden) and the type's name. The status map is exported as `STATUS_ICONS` so a test pins brand C's choices.
+- **Why:** the brand keeps ultraviolet for selection and status colour for status (ADR-0003), so a type can't be a colour. UserCheck rather than Hand for approval nodes, because Hand already means "waiting for approval" on the status chip; Bot rather than Sparkles for AI, because the step is a bounded decision, not magic. The step-category hues of REQ-510 come later as muted tokens, not as bars.
+- **Trade-off:** none of the seven icons is a perfect fit for a non-technical reader, so the name always sits beside the icon.
