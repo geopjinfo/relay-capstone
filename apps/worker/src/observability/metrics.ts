@@ -22,7 +22,13 @@ export interface WorkerMetrics {
   /** REQ-236: whether the LISTEN session is up, and each wake-up it delivered. */
   wakeListening(up: boolean): void;
   wakeNotified(): void;
+  /** One webhook delivery attempt's outcome (REQ-237). */
+  webhookAttempt(outcome: WebhookAttemptOutcome): void;
+  /** An endpoint auto-disabled after failing for the whole window (REQ-237). */
+  webhookEndpointDisabled(): void;
 }
+
+export type WebhookAttemptOutcome = 'succeeded' | 'retrying' | 'dead' | 'released';
 
 export interface WorkerMetricSources {
   readonly queueDepth: () => Promise<QueueDepth>;
@@ -153,10 +159,24 @@ export function createWorkerMetrics(sources: WorkerMetricSources): WorkerMetrics
     help: 'Job wake-up notifications received, including one after each reconnect',
     registers,
   });
+  const webhookAttempts = new Counter({
+    name: 'relay_webhook_deliveries_total',
+    help: 'Outbound webhook attempts by outcome (released: nothing sent, key service down)',
+    labelNames: ['outcome'],
+    registers,
+  });
+  const webhookDisabled = new Counter({
+    name: 'relay_webhook_endpoints_disabled_total',
+    help: 'Webhook endpoints auto-disabled after failing for the whole window',
+    registers,
+  });
   // Zero-valued series from the start, so a rate() over a fresh process isn't empty.
   for (const status of ['succeeded', 'failed', 'cancelled']) runsEnded.inc({ status }, 0);
   for (const kind of ['prompt', 'completion']) tokens.inc({ kind }, 0);
   for (const attempt of ['1', '2']) schemaFailures.inc({ attempt }, 0);
+  for (const outcome of ['succeeded', 'retrying', 'dead', 'released']) {
+    webhookAttempts.inc({ outcome }, 0);
+  }
 
   return {
     registry,
@@ -200,6 +220,12 @@ export function createWorkerMetrics(sources: WorkerMetricSources): WorkerMetrics
     },
     wakeNotified() {
       wakeups.inc();
+    },
+    webhookAttempt(outcome) {
+      webhookAttempts.inc({ outcome });
+    },
+    webhookEndpointDisabled() {
+      webhookDisabled.inc();
     },
   };
 }

@@ -63,6 +63,7 @@ describe('initial migration', () => {
       '0028_retention',
       '0029_job_priority',
       '0030_job_wake',
+      '0031_webhooks',
     ]);
   });
 

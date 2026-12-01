@@ -38,6 +38,7 @@
     "check:bundle": "node scripts/check-bundle-size.mjs",
     "mock:world": "python3 pack/scripts/mock_world.py --port 9210",
     "mock:llm": "python3 pack/scripts/mock_provider.py --port 9001 --name alpha",
+    "audit:prod": "pnpm audit --prod --audit-level high",
     "ci:local": "bash scripts/ci-local.sh",
     "gate:graded": "bash scripts/gate-graded.sh",
     "db:migrate": "node --conditions=@relay/source --import tsx scripts/db-migrate.mjs",
@@ -78,7 +79,8 @@
     "overrides": {
       "@tanstack/react-router>@tanstack/react-store": "0.11.2",
       "@tanstack/react-router>isbot": "5.2.3",
-      "@tanstack/router-core>seroval": "1.8.1"
+      "@tanstack/router-core>seroval": "1.8.1",
+      "cross-spawn@>=7.0.0 <7.1.0": "7.1.2"
     }
   },
   "license": "Apache-2.0"

@@ -263,6 +263,7 @@ describe('worker config', () => {
       expect.objectContaining({ name: 'RELAY_SECRETS', value: false }),
       expect.objectContaining({ name: 'RELAY_ENFORCE_LIMITS', value: false }),
       expect.objectContaining({ name: 'RELAY_NOTIFY_WAKE', value: false }),
+      expect.objectContaining({ name: 'RELAY_WEBHOOKS', value: false }),
     ]);
   });
 
@@ -381,6 +382,29 @@ describe('worker config', () => {
     expect(errorFor({ ...BASE, DATABASE_LISTEN_URL: 'mysql://x' }).variables).toEqual([
       'DATABASE_LISTEN_URL',
     ]);
+  });
+
+  it('REQ-237: the worker refuses webhooks without the secrets store, and under graded', () => {
+    const PROD = { ...BASE, RELAY_PROFILE: 'production' };
+    expect(errorFor({ ...PROD, RELAY_WEBHOOKS: 'true' }).variables).toEqual(['RELAY_WEBHOOKS']);
+    expect(errorFor({ ...BASE, RELAY_WEBHOOKS: 'true' }).variables).toEqual(['RELAY_WEBHOOKS']);
+    const c = loadWorkerConfig({
+      ...PROD,
+      RELAY_SECRETS: 'true',
+      RELAY_SECRETS_KEK: Buffer.alloc(32, 8).toString('base64'),
+      RELAY_WEBHOOKS: 'true',
+    });
+    expect(c.flags.find((f) => f.name === 'RELAY_WEBHOOKS')).toMatchObject({ value: true });
+    // Receivers' URLs are user input, so the SSRF guard can't be off with webhooks on.
+    const noGuard = errorFor({
+      ...PROD,
+      RELAY_SECRETS: 'true',
+      RELAY_SECRETS_KEK: Buffer.alloc(32, 8).toString('base64'),
+      RELAY_WEBHOOKS: 'true',
+      RELAY_SSRF_GUARD: 'false',
+    });
+    expect(noGuard.variables).toEqual(['RELAY_WEBHOOKS']);
+    expect(noGuard.message).toContain('needs RELAY_SSRF_GUARD=true');
   });
 });
 

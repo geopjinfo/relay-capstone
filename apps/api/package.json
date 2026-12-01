@@ -9,6 +9,7 @@
   ],
   "scripts": {
     "dev": "tsx watch --conditions=@relay/source src/main.ts",
+    "key:create": "tsx --conditions=@relay/source src/key-create.ts",
     "user:create": "tsx --conditions=@relay/source src/user-create.ts",
     "user:access": "tsx --conditions=@relay/source src/user-access.ts",
     "secrets:rewrap": "tsx --conditions=@relay/source src/secrets-rewrap.ts"

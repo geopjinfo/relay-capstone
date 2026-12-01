@@ -15,6 +15,7 @@ const FULL_PRODUCTION = {
   RELAY_PROFILE: 'production',
   RELAY_SECRETS: 'true',
   RELAY_SECRETS_KEK: Buffer.alloc(32, 7).toString('base64'),
+  RELAY_WEBHOOKS: 'true',
 };
 
 let h: ApiHarness;

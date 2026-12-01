@@ -57,6 +57,25 @@ describe('console router', () => {
     for (const route of routes) expect(resolve(hrefFor(route))).toEqual(route);
   });
 
+  it('REQ-315: the builder address resolves like parseHash, and nothing deeper does', () => {
+    for (const hash of [
+      '#/workflows/wf_expense_approval/builder',
+      '#/workflows/wf%20a%2Fb/builder',
+      '#/workflows/wf_expense_approval/other',
+      '#/workflows/wf_expense_approval/builder/x',
+      '#/runs/run_1/builder',
+    ])
+      expect(resolve(hash)).toEqual(parseHash(hash));
+    expect(parseHash('#/workflows/wf_1/builder')).toEqual({ name: 'builder', workflowId: 'wf_1' });
+    expect(parseHash('#/runs/run_1/builder')).toEqual({
+      name: 'not_found',
+      hash: '#/runs/run_1/builder',
+    });
+    const route = { name: 'builder', workflowId: 'wf a/b?c' } as const;
+    expect(hrefFor(route)).toBe('#/workflows/wf%20a%2Fb%3Fc/builder');
+    expect(resolve(hrefFor(route))).toEqual(route);
+  });
+
   it('REQ-248: a signed-in session reads #/ as the overview, and the overview links to #/', () => {
     const at = (path: string, signedIn: boolean) => {
       const router = createConsoleRouter(createMemoryHistory({ initialEntries: [path] }));

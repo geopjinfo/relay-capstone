@@ -68,9 +68,11 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   },
   {
     name: 'RELAY_DEMO_TOKEN_DISABLED',
-    description: 'Platform routes stop accepting RELAY_DEMO_TOKEN, so only API keys work (REQ-212)',
+    description:
+      'Platform routes stop accepting RELAY_DEMO_TOKEN, so only API keys and signed-in sessions work (REQ-212, REQ-276)',
     graded: 'forced_off',
-    defaults: { graded: false, production: false },
+    // On by default: the token is one shared secret with every power, so it would bypass MFA.
+    defaults: { graded: false, production: true },
     readBy: ['api'],
   },
   {
@@ -179,8 +181,8 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     description:
       "A definition's limits are enforced: an AI step fails with ai_token_cap once the run has spent max_ai_tokens (REQ-234)",
     graded: 'forced_off',
-    // Off by default: it changes when runs end, and the seeds set limits.
-    defaults: { graded: false, production: false },
+    // On by default (REQ-276): a definition's limits are a control, not a hint.
+    defaults: { graded: false, production: true },
     readBy: ['api', 'worker'],
   },
   {
@@ -224,6 +226,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     defaults: { graded: false, production: true },
     readBy: ['worker'],
   },
+  {
+    name: 'RELAY_WEBHOOKS',
+    description:
+      'Outbound webhooks: endpoints at /webhooks get signed run events (Standard Webhooks), retried for about three days; needs RELAY_SECRETS for the signing secrets (REQ-237)',
+    graded: 'forced_off',
+    // Off by default: it needs RELAY_SECRETS, which needs an operator's KEK.
+    defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -252,6 +263,7 @@ export const FLAG_NAMES = [
   'RELAY_PRIORITY',
   'RELAY_RETENTION',
   'RELAY_NOTIFY_WAKE',
+  'RELAY_WEBHOOKS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

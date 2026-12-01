@@ -102,6 +102,13 @@ describe('profile and flag registry', () => {
           graded: 'forced_off',
           description: FLAG_REGISTRY.find((f) => f.name === 'RELAY_NOTIFY_WAKE')?.description,
         },
+        {
+          name: 'RELAY_WEBHOOKS',
+          value: false,
+          source: 'default',
+          graded: 'forced_off',
+          description: FLAG_REGISTRY.find((f) => f.name === 'RELAY_WEBHOOKS')?.description,
+        },
       ],
     });
     // Each process sees only the flags it reads.
@@ -128,6 +135,7 @@ describe('profile and flag registry', () => {
       ['RELAY_QUEUE_ADMISSION', false, 'default'],
       ['RELAY_PRIORITY', false, 'default'],
       ['RELAY_RETENTION', false, 'default'],
+      ['RELAY_WEBHOOKS', false, 'default'],
     ]);
     expect(issuesOf({ OTEL_ENABLED: 'yes' })).toEqual([
       { path: 'OTEL_ENABLED', message: 'must be true or false' },
@@ -188,7 +196,7 @@ describe('profile and flag registry', () => {
     expect(FLAG_REGISTRY.map((f) => f.name)).toEqual([...FLAG_NAMES]);
   });
 
-  it('REQ-212: API keys are on by default under production, the demo token stays on, and graded refuses both', () => {
+  it('REQ-212 REQ-276: API keys are on and the demo token is off by default under production, and graded refuses both', () => {
     expect(FLAG_REGISTRY.find((f) => f.name === 'RELAY_API_KEYS')).toMatchObject({
       graded: 'forced_off',
       defaults: { graded: false, production: true },
@@ -196,12 +204,12 @@ describe('profile and flag registry', () => {
     });
     expect(FLAG_REGISTRY.find((f) => f.name === 'RELAY_DEMO_TOKEN_DISABLED')).toMatchObject({
       graded: 'forced_off',
-      defaults: { graded: false, production: false },
+      defaults: { graded: false, production: true },
       readBy: ['api'],
     });
     const prod = resolveProfile({ RELAY_PROFILE: 'production' }, 'api');
     expect(prod.ok && flagOn(prod.flags, 'RELAY_API_KEYS')).toBe(true);
-    expect(prod.ok && flagOn(prod.flags, 'RELAY_DEMO_TOKEN_DISABLED')).toBe(false);
+    expect(prod.ok && flagOn(prod.flags, 'RELAY_DEMO_TOKEN_DISABLED')).toBe(true);
     for (const name of ['RELAY_API_KEYS', 'RELAY_DEMO_TOKEN_DISABLED']) {
       expect(resolveProfile({ [name]: 'true' }, 'api')).toEqual({
         ok: false,

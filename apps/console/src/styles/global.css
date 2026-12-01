@@ -356,6 +356,22 @@
   }
 }
 
+/*
+ * ADR-0005 rule 6 as one variant: motion is cut under the system's reduced-motion setting unless
+ * the in-app setting says "full", and always when it says "reduced" (data-motion, REQ-348).
+ * src/motion/reduced.ts answers the same question for scripts.
+ */
+@custom-variant motion-cut {
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full']) & {
+      @slot;
+    }
+  }
+  :root[data-motion='reduced'] & {
+    @slot;
+  }
+}
+
 /* The dimmed page behind a modal dialog (REQ-303). */
 @utility scrim {
   background: var(--scrim);
