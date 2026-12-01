@@ -367,6 +367,44 @@ export interface WorkerPresenceTable {
   seen_at: Defaulted<Timestamp>;
 }
 
+/** An outbound webhook endpoint (REQ-237); its signing secret is sealed, never stored in clear. */
+export interface WebhookEndpointsTable {
+  id: string;
+  workspace_id: string;
+  url: string;
+  description: Defaulted<string>;
+  event_types: string[];
+  workflow_id: string | null;
+  secret_version: Defaulted<number>;
+  secret_ciphertext: Buffer;
+  disabled_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  disabled_reason: ColumnType<string | null, string | null | undefined, string | null>;
+  failing_since: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  created_by_user_id: ColumnType<string | null, string | null | undefined, string | null>;
+  created_at: Defaulted<Date>;
+  updated_at: Defaulted<Date>;
+}
+
+/** One delivery of one run event to one endpoint (REQ-237). */
+export interface WebhookDeliveriesTable {
+  id: string;
+  workspace_id: string;
+  endpoint_id: string;
+  event_id: string;
+  event_type: string;
+  payload: ColumnType<unknown, string, string>;
+  state: Defaulted<string>;
+  attempts: Defaulted<number>;
+  next_attempt_at: Defaulted<Date>;
+  lease_owner: ColumnType<string | null, string | null | undefined, string | null>;
+  lease_expires_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  last_attempt_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  last_status: ColumnType<number | null, number | null | undefined, number | null>;
+  last_error: ColumnType<string | null, string | null | undefined, string | null>;
+  delivered_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  created_at: Defaulted<Date>;
+}
+
 /** One rate-limit bucket's fixed window (REQ-260); the id is hashed with its scope. */
 export interface RateLimitBucketsTable {
   bucket_sha256: Buffer;
@@ -445,4 +483,6 @@ export interface Database {
   bulk_actions: BulkActionsTable;
   bulk_action_runs: BulkActionRunsTable;
   workspace_retention: WorkspaceRetentionTable;
+  webhook_endpoints: WebhookEndpointsTable;
+  webhook_deliveries: WebhookDeliveriesTable;
 }

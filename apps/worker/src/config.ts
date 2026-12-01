@@ -231,6 +231,18 @@ export function loadWorkerConfig(
     ...(profile.ok ? [] : profile.issues),
     ...files.issues,
     ...(keks !== null && !keks.ok ? keks.issues : []),
+    // Delivery opens each endpoint's sealed signing secret (REQ-237).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_WEBHOOKS') &&
+    !flagOn(profile.flags, 'RELAY_SECRETS')
+      ? [{ path: 'RELAY_WEBHOOKS', message: 'needs RELAY_SECRETS=true' }]
+      : []),
+    // Receivers' URLs are user input: never send to them without the SSRF guard (REQ-268).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_WEBHOOKS') &&
+    !flagOn(profile.flags, 'RELAY_SSRF_GUARD')
+      ? [{ path: 'RELAY_WEBHOOKS', message: 'needs RELAY_SSRF_GUARD=true' }]
+      : []),
     ...(parsed.success ? otlpIssues(parsed.data) : []),
     // Prism-lite refuses fields it doesn't hold budget for and the mock ignores them, so only the
     // direct provider may send response_format (REQ-428).

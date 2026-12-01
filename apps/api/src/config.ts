@@ -355,6 +355,12 @@ export function loadApiConfig(
       ? oidcIssues(parsed.data)
       : []),
     ...(keks !== null && !keks.ok ? keks.issues : []),
+    // Signing secrets are sealed under the secrets store's workspace key (REQ-237).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_WEBHOOKS') &&
+    !flagOn(profile.flags, 'RELAY_SECRETS')
+      ? [{ path: 'RELAY_WEBHOOKS', message: 'needs RELAY_SECRETS=true' }]
+      : []),
     ...(parsed.success ? otlpIssues(parsed.data) : []),
   ];
   if (!parsed.success || !profile.ok || issues.length > 0) {
