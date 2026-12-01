@@ -1,5 +1,12 @@
 import { z } from 'zod';
 import { toParseIssues, type ParseIssue } from '../parse-issues.js';
+import {
+  INPUT_SCHEMA_MAX_BYTES,
+  jsonBytesUpTo,
+  jsonDepthWithin,
+  USAGE_EXAMPLE_MAX_BYTES,
+  USAGE_JSON_MAX_DEPTH,
+} from '../schema/json-schema.js';
 
 // Shape only (CODING_STANDARDS §7). Node types, trigger types, required params and
 // references are publish validation's job, so each keeps its own error code (REQ-003).
@@ -40,6 +47,36 @@ const paramsSchema = z
   .custom<Record<string, unknown>>(isJsonObject, { error: 'params must be an object' })
   .refine((p) => !Object.hasOwn(p, '__proto__'), { error: 'params must not have a __proto__ key' });
 
+// v2 (REQ-620): how a caller decides to use this workflow and what to send it. Shape only here;
+// whether the flag allows it, whether input_schema compiles and whether the examples fit it are
+// publish's checks, each with its own code.
+const usageExampleSchema = z.strictObject({
+  name: z.string().min(1).max(100),
+  input: paramsSchema
+    .refine((v) => jsonBytesUpTo(v, USAGE_EXAMPLE_MAX_BYTES) <= USAGE_EXAMPLE_MAX_BYTES, {
+      error: `an example input is at most ${String(USAGE_EXAMPLE_MAX_BYTES)} bytes of JSON`,
+      abort: true,
+    })
+    .refine((v) => jsonDepthWithin(v, USAGE_JSON_MAX_DEPTH), {
+      error: `an example input is nested more than ${String(USAGE_JSON_MAX_DEPTH)} levels deep`,
+    }),
+});
+
+const usageSchema = z.strictObject({
+  when_to_use: z.string().min(1).max(2000),
+  input_schema: paramsSchema
+    .refine((v) => jsonBytesUpTo(v, INPUT_SCHEMA_MAX_BYTES) <= INPUT_SCHEMA_MAX_BYTES, {
+      error: `input_schema is at most ${String(INPUT_SCHEMA_MAX_BYTES)} bytes of JSON`,
+      abort: true,
+    })
+    .refine((v) => jsonDepthWithin(v, USAGE_JSON_MAX_DEPTH), {
+      error: `input_schema is nested more than ${String(USAGE_JSON_MAX_DEPTH)} levels deep`,
+    })
+    .optional(),
+  examples: z.array(usageExampleSchema).max(10).optional(),
+  returns: z.string().min(1).max(2000).optional(),
+});
+
 const nodeSchema = z.strictObject({
   id: z.string().min(1),
   type: z.string(),
@@ -53,6 +90,7 @@ const definitionSchema = z.strictObject({
   id: z.string().min(1),
   name: z.string().min(1),
   description: z.string().optional(),
+  usage: usageSchema.optional(),
   trigger: triggerSchema,
   entry: nodeRef,
   limits: limitsSchema,
@@ -61,6 +99,7 @@ const definitionSchema = z.strictObject({
 
 export type TriggerDef = Readonly<z.infer<typeof triggerSchema>>;
 export type Limits = Readonly<z.infer<typeof limitsSchema>>;
+export type WorkflowUsage = Readonly<z.infer<typeof usageSchema>>;
 export type NodeDef = Readonly<z.infer<typeof nodeSchema>>;
 export type WorkflowDefinition = Readonly<
   Omit<z.infer<typeof definitionSchema>, 'trigger' | 'limits' | 'nodes'> & {

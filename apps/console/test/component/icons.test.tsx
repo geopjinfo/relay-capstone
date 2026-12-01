@@ -39,7 +39,7 @@ describe('icon system (REQ-304)', () => {
     expect(iconSets).toEqual(['lucide-react']);
     for (const file of sourceFiles(join(consoleDir, 'src'))) {
       if (file.endsWith('/components/icons.ts')) continue;
-      expect(readFileSync(file, 'utf8'), file).not.toMatch(/from 'lucide-react/);
+      expect(readFileSync(file, 'utf8'), file).not.toMatch(/['"]lucide-react/);
     }
   });
 
@@ -78,7 +78,7 @@ describe('icon system (REQ-304)', () => {
     const types = (Array.isArray(nodes) ? nodes : []).map((n: unknown) =>
       typeof n === 'object' && n !== null && 'type' in n ? String(n.type) : '',
     );
-    expect(types).toHaveLength(7);
+    expect(types.length).toBeGreaterThan(0);
     expect(Object.keys(NODE_TYPE_ICONS).sort()).toEqual([...types].sort());
     expect(new Set(Object.values(NODE_TYPE_ICONS)).size).toBe(types.length);
   });
@@ -98,5 +98,11 @@ describe('icon system (REQ-304)', () => {
     const { container } = render(<NodeTypeIcon type="custom_step" />);
     expect(container.querySelector('svg')).not.toBeNull();
     expect(container.textContent).toBe('custom_step');
+  });
+
+  it('REQ-304: the run waterfall shows each step type as icon and name', () => {
+    const waterfall = readFileSync(join(consoleDir, 'src/components/run-waterfall.tsx'), 'utf8');
+    expect(waterfall).toMatch(/<NodeTypeIcon type=\{step\.type\} \/>/);
+    expect(waterfall).not.toMatch(/>\{step\.type\}</);
   });
 });

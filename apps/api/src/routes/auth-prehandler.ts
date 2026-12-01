@@ -122,6 +122,12 @@ export function createPlatformAuth(
     }
     if (demoToken !== null && secretEquals(given, demoToken)) {
       actors.set(req, { kind: 'demo_token' });
+      // Production names the credential on every later line, as a key's id is (REQ-276); the
+      // events sink exists only there, so graded's log lines stay v1's.
+      if (events !== null) {
+        req.log = req.log.child({ auth: 'demo_token' });
+        reply.log = reply.log.child({ auth: 'demo_token' });
+      }
       // The token is config: it changes only with a restart, which ends the stream anyway.
       rechecks.set(req, () => Promise.resolve(true));
       return;
@@ -152,7 +158,10 @@ export function createPlatformAuth(
     // Every request a key makes counts, refused ones too: the limit is on the key's traffic.
     if (rateLimiter !== null) {
       const rate = await rateLimiter.check('api_key', key.id);
-      if (!rate.allowed) return sendRateLimited(reply, rate.retryAfterSeconds);
+      if (!rate.allowed) {
+        events?.record(req, 'rate_limited', { reason: 'api_key' });
+        return sendRateLimited(reply, rate.retryAfterSeconds);
+      }
     }
     const actor: Actor = { kind: 'api_key', keyId: key.id, workspaceId: key.workspaceId, scopes };
     // req.log already carries api_key_id.

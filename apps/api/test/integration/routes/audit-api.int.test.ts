@@ -201,10 +201,10 @@ describe('audit API (production)', () => {
     ).toBe('empty');
   });
 
-  it('REQ-215b: export answers JSON Lines or CSV as a file, and records who exported what', async () => {
+  it('REQ-215b REQ-276: export answers JSON Lines (with a charset) or CSV as a file, and records who exported what', async () => {
     const jsonl = await get('/audit-events/export?area=members');
     expect(jsonl.statusCode, jsonl.body).toBe(200);
-    expect(jsonl.headers['content-type']).toBe('application/x-ndjson');
+    expect(jsonl.headers['content-type']).toBe('application/x-ndjson; charset=utf-8');
     expect(jsonl.headers['content-disposition']).toBe('attachment; filename="audit-events.jsonl"');
     expect(jsonl.headers['cache-control']).toBe('no-store');
     const lines = jsonl.body.split('\n').filter((l) => l !== '');
