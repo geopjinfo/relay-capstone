@@ -301,8 +301,10 @@ export async function getStats(
   client: ApiClient,
   from: string,
   signal?: AbortSignal,
+  bucket?: 'hour' | 'day',
 ): Promise<Stats> {
-  const qs = new URLSearchParams({ from }).toString();
+  // No bucket means the api's hourly default, as the runs list's facet counts ask (REQ-246).
+  const qs = new URLSearchParams(bucket === undefined ? { from } : { from, bucket }).toString();
   return (await client.request<Stats>(`/stats?${qs}`, signal ? { signal } : {})).body;
 }
 

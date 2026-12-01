@@ -6,8 +6,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { ErrorBody, NoBody, TriggerRequest } from '@relay/contract';
 import { buildApi, formatBytes, SECURITY_HEADERS, type RelayFastify } from '../../src/app.js';
 import { loadApiConfig, type ApiConfig } from '../../src/config.js';
-import { CONSOLE_CSP } from '../../src/console.js';
-import { DOCS_CSP } from '../../src/docs.js';
+import { CONSOLE_CSP_STRICT } from '../../src/console.js';
+import { DOCS_CSP_STRICT } from '../../src/docs.js';
 import { SMALL_BODY_BYTES } from '../../src/routes/body-limits.js';
 import {
   DOCS_PERMISSION,
@@ -75,12 +75,13 @@ describe('security headers', () => {
     }
   });
 
-  it('REQ-269: /docs keeps its own CSP under the security headers', async () => {
+  it('REQ-269 REQ-276: /docs keeps its own CSP under the security headers, with base-uri none', async () => {
     const api = build(loadApiConfig({ ...PRODUCTION, RELAY_DOCS_AUTH: 'false' }));
     for (const url of ['/docs/', '/docs/json']) {
       const res = await api.inject({ method: 'GET', url });
       expect(res.statusCode, url).toBe(200);
-      expect(res.headers['content-security-policy'], url).toBe(DOCS_CSP);
+      expect(res.headers['content-security-policy'], url).toBe(DOCS_CSP_STRICT);
+      expect(DOCS_CSP_STRICT).toContain("base-uri 'none'");
       expect(res.headers['strict-transport-security'], url).toBe(
         SECURITY_HEADERS['strict-transport-security'],
       );
@@ -99,15 +100,22 @@ describe('security headers', () => {
       rmSync(root, { recursive: true, force: true });
     });
 
-    it('REQ-269: the console keeps its own CSP under the security headers', async () => {
+    it('REQ-269 REQ-276: the console keeps its own CSP under the security headers, with object-src none', async () => {
       const api = build(loadApiConfig(PRODUCTION), root);
       for (const url of ['/console', '/console/', '/console/assets/app-1a2b.js']) {
         const res = await api.inject({ method: 'GET', url });
         expect(res.statusCode, url).toBe(url === '/console' ? 301 : 200);
-        expect(res.headers['content-security-policy'], url).toBe(CONSOLE_CSP);
+        expect(res.headers['content-security-policy'], url).toBe(CONSOLE_CSP_STRICT);
         expect(res.headers['x-frame-options'], url).toBe(SECURITY_HEADERS['x-frame-options']);
       }
     });
+  });
+
+  it('REQ-269 REQ-276: production platform answers are never cached, and the API CSP forbids a base', async () => {
+    const api = build(loadApiConfig(PRODUCTION));
+    const res = await api.inject({ method: 'GET', url: '/item', headers: AUTH });
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.headers['content-security-policy']).toContain("base-uri 'none'");
   });
 
   it('REQ-269: graded sends only the v1 headers', async () => {

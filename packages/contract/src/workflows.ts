@@ -34,6 +34,7 @@ export const Limits = z.strictObject({
 /** The engine's caps on `usage` (D-360); a test in apps/api keeps the numbers equal. */
 export const INPUT_SCHEMA_MAX_BYTES = 8 * 1024;
 export const USAGE_EXAMPLE_MAX_BYTES = 16 * 1024;
+export const USAGE_JSON_MAX_DEPTH = 64;
 /**
  * Same as the engine's jsonBytesUpTo (the api test keeps them in step). Compact JSON size in bytes, counted without recursion so a deeply nested value can't overflow
  * the stack. Stops counting once past `limit` and returns `limit + 1`.
@@ -61,6 +62,24 @@ export function jsonBytesUpTo(value: unknown, limit: number): number {
   return Math.min(total, limit + 1);
 }
 
+/**
+ * Same as the engine's jsonDepthWithin (the api test keeps them in step). Whether no array or object in `value` sits more than `max` containers deep, checked without
+ * recursion. The byte cap alone allows thousands of levels, which overflow JSON.stringify.
+ */
+export function jsonDepthWithin(value: unknown, max: number): boolean {
+  const stack: { readonly v: unknown; readonly depth: number }[] = [{ v: value, depth: 0 }];
+  while (stack.length > 0) {
+    const top = stack.pop();
+    if (top === undefined || top.v === null || typeof top.v !== 'object') continue;
+    const depth = top.depth + 1;
+    if (depth > max) return false;
+    for (const item of Array.isArray(top.v) ? top.v : Object.values(top.v)) {
+      stack.push({ v: item, depth });
+    }
+  }
+  return true;
+}
+
 /** v2 (REQ-620): one sample `trigger.body`, checked against `input_schema` at publish. */
 export const UsageExample = z.strictObject({
   name: z.string().min(1).max(100),
@@ -68,8 +87,11 @@ export const UsageExample = z.strictObject({
     (v) => jsonBytesUpTo(v, USAGE_EXAMPLE_MAX_BYTES) <= USAGE_EXAMPLE_MAX_BYTES,
     {
       error: `an example input is at most ${String(USAGE_EXAMPLE_MAX_BYTES)} bytes of JSON`,
+      abort: true,
     },
-  ),
+  ).refine((v) => jsonDepthWithin(v, USAGE_JSON_MAX_DEPTH), {
+    error: `an example input is nested more than ${String(USAGE_JSON_MAX_DEPTH)} levels deep`,
+  }),
 });
 
 /**
@@ -86,8 +108,12 @@ export const WorkflowUsage = z.strictObject({
     (v) => jsonBytesUpTo(v, INPUT_SCHEMA_MAX_BYTES) <= INPUT_SCHEMA_MAX_BYTES,
     {
       error: `input_schema is at most ${String(INPUT_SCHEMA_MAX_BYTES)} bytes of JSON`,
+      abort: true,
     },
   )
+    .refine((v) => jsonDepthWithin(v, USAGE_JSON_MAX_DEPTH), {
+      error: `input_schema is nested more than ${String(USAGE_JSON_MAX_DEPTH)} levels deep`,
+    })
     .optional()
     .describe(
       'JSON Schema (draft 2020-12) for `trigger.body`, at most 8 KiB: an object root, and only type, properties, required, additionalProperties, items, enum and const of scalars, format (date, time, date-time, duration, email, hostname, ipv4, ipv6, uri, uuid), size and number limits, title, description and $comment; up to 16 levels, 100 properties and 100 enum values per subschema',

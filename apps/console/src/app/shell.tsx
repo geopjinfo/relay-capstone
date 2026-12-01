@@ -39,7 +39,8 @@ export function Shell(): JSX.Element {
   const router = useRouter();
   const token = useToken();
   const session = useSession(sessions);
-  const route = useCurrentRoute();
+  const signedIn = token === null && session.status === 'signed_in';
+  const route = useCurrentRoute(signedIn);
   // A token that disappears without a sign-out was refused by the api (401).
   const [previous, setPrevious] = useState(token);
   const [expired, setExpired] = useState(false);
@@ -78,9 +79,10 @@ export function Shell(): JSX.Element {
   }, [inConsole, route, session.status]);
   useEffect(() => {
     if (inConsole && route.name === 'sign_in') {
-      void router.navigate({ to: '/workflows', replace: true });
+      // A session lands on its overview (REQ-248); a token tab on v1's list.
+      void router.navigate({ to: signedIn ? '/' : '/workflows', replace: true });
     }
-  }, [inConsole, route.name, router]);
+  }, [inConsole, route.name, router, signedIn]);
 
   const tokenPage = (
     <TokenPage
@@ -103,7 +105,7 @@ export function Shell(): JSX.Element {
           error={route.name === 'sign_in' ? route.error : null}
           onSignedIn={(view) => {
             sessions.set({ status: 'signed_in', methods: session.methods, session: view });
-            if (route.name === 'sign_in') void router.navigate({ to: '/workflows', replace: true });
+            if (route.name === 'sign_in') void router.navigate({ to: '/', replace: true });
           }}
           onUseToken={() => {
             sessions.set({ status: 'token_only' });
@@ -168,6 +170,16 @@ export function Shell(): JSX.Element {
 
   const section = sectionOf(route);
   const nav = [
+    // The overview is a v2 page (REQ-248): a token tab's nav and home stay v1's.
+    ...(signedIn
+      ? [
+          {
+            label: 'Overview',
+            href: hrefFor({ name: 'overview' }),
+            current: section === 'overview',
+          },
+        ]
+      : []),
     { label: 'Workflows', href: hrefFor({ name: 'workflows' }), current: section === 'workflows' },
     {
       label: 'Runs',
@@ -176,7 +188,7 @@ export function Shell(): JSX.Element {
     },
     { label: 'Approvals', href: hrefFor({ name: 'approvals' }), current: section === 'approvals' },
     // v2 pages only for a signed-in session, so a token tab's nav stays v1's (REQ-257).
-    ...(token === null && session.status === 'signed_in'
+    ...(signedIn
       ? [{ label: 'Audit log', href: hrefFor({ name: 'audit' }), current: section === 'audit' }]
       : []),
   ];

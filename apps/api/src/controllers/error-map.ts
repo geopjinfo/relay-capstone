@@ -91,7 +91,7 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   invalid_usage:
     'Publish: a usage block with RELAY_WORKFLOW_USAGE off, or an example that does not match input_schema (REQ-620)',
   invalid_input_schema:
-    'Publish: usage.input_schema does not compile or its root is not an object (REQ-620)',
+    'Publish: usage.input_schema uses a keyword or size outside the input_schema grammar, does not compile, or its root is not an object (REQ-620)',
   workflow_already_exists: 'Create with an id that is taken',
   workflow_changed: 'An edit landed while publishing or triggering; retry the same call',
   workflow_not_published: 'Trigger of a draft or unknown-to-publish workflow',

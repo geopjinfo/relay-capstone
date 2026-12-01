@@ -64,6 +64,9 @@ function refinesJsonObject(schema: ZodNode): boolean {
   return false;
 }
 
+/** Production (`RELAY_SECURITY_HEADERS`): `base-uri 'none'`, as ASVS 5.0 3.4.3 asks (REQ-276). */
+export const DOCS_CSP_STRICT = DOCS_CSP.replace("base-uri 'self'", "base-uri 'none'");
+
 const zodTransform = createJsonSchemaTransform({
   zodToJsonConfig: {
     // The contract's JsonObject is a z.custom (it must reject an own __proto__ key, which
@@ -130,7 +133,10 @@ function textResponses<T extends { paths?: Record<string, unknown> }>(doc: T): T
 export function registerDocs(
   app: RelayFastify,
   version: string,
-  opts: { readonly guard: ((req: FastifyRequest, reply: FastifyReply) => Promise<void>) | null },
+  opts: {
+    readonly guard: ((req: FastifyRequest, reply: FastifyReply) => Promise<void>) | null;
+    readonly strictCsp?: boolean;
+  },
 ): void {
   void app.register(swagger, {
     openapi: {
@@ -161,7 +167,7 @@ export function registerDocs(
   });
   void app.register(swaggerUi, {
     routePrefix: '/docs',
-    staticCSP: DOCS_CSP,
+    staticCSP: opts.strictCsp === true ? DOCS_CSP_STRICT : DOCS_CSP,
     uiHooks: {
       // swagger-ui adds these to every /docs route, its JSON and static files included.
       onRequest: (req, reply, done) => {

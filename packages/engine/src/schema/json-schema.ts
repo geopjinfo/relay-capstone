@@ -90,6 +90,8 @@ const NUMBER_KEYWORDS = new Set([
 ]);
 const NOTE_KEYWORDS = new Set(['title', 'description', '$comment']);
 const DRAFT_2020_12 = 'https://json-schema.org/draft/2020-12/schema';
+// A UTF-16 half with no partner; with the u flag a valid pair reads as one code point instead.
+const LONE_SURROGATE = /\p{Cs}/u;
 /** Keywords input_schema may use, for the error message. */
 export const INPUT_SCHEMA_KEYWORDS = [
   'type',
@@ -174,6 +176,8 @@ function grammarProblem(schema: unknown, path: string, depth: number): string | 
         return `${at}: at most ${String(INPUT_SCHEMA_LIMITS.properties)} properties`;
       }
       for (const [name, sub] of entries) {
+        // Ajv builds a URI from each name and throws URIError, without a path, on a lone surrogate.
+        if (LONE_SURROGATE.test(name)) return `${at}: a property name is not well-formed Unicode`;
         const problem = grammarProblem(sub, `${at}/${name}`, depth + 1);
         if (problem !== null) return problem;
       }
@@ -222,6 +226,8 @@ export function compileInputSchema(schema: Readonly<Record<string, unknown>>): C
 /** The largest input_schema and example input, as compact JSON (D-360). */
 export const INPUT_SCHEMA_MAX_BYTES = 8 * 1024;
 export const USAGE_EXAMPLE_MAX_BYTES = 16 * 1024;
+/** The deepest nesting of arrays and objects in either, counting the root (D-360). */
+export const USAGE_JSON_MAX_DEPTH = 64;
 
 /**
  * Compact JSON size in bytes, counted without recursion so a deeply nested value can't overflow
@@ -248,6 +254,24 @@ export function jsonBytesUpTo(value: unknown, limit: number): number {
     }
   }
   return Math.min(total, limit + 1);
+}
+
+/**
+ * Whether no array or object in `value` sits more than `max` containers deep, checked without
+ * recursion. The byte cap alone allows thousands of levels, which overflow JSON.stringify.
+ */
+export function jsonDepthWithin(value: unknown, max: number): boolean {
+  const stack: { readonly v: unknown; readonly depth: number }[] = [{ v: value, depth: 0 }];
+  while (stack.length > 0) {
+    const top = stack.pop();
+    if (top === undefined || top.v === null || typeof top.v !== 'object') continue;
+    const depth = top.depth + 1;
+    if (depth > max) return false;
+    for (const item of Array.isArray(top.v) ? top.v : Object.values(top.v)) {
+      stack.push({ v: item, depth });
+    }
+  }
+  return true;
 }
 
 /**

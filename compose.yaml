@@ -89,6 +89,9 @@ services:
     command: ["node", "dist/migrate.js"]
     environment:
       DATABASE_URL: postgres://relay:relay@postgres:5432/relay
+      # Production publishes the pack's demo workflows only with RELAY_SEED_DEMO=true (REQ-276).
+      RELAY_PROFILE: ${RELAY_PROFILE:-graded}
+      RELAY_SEED_DEMO: ${RELAY_SEED_DEMO:-}
     depends_on:
       postgres: { condition: service_healthy }
     restart: "no"
