@@ -1340,6 +1340,11 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Each answer stays inside the engine's behaviour and the ADR-0003 claims: a crash resumes from the saved step and re-sends with the same key ("at most once" for a service that honours it), the AI picks only declared options with one repair attempt, data stays in the operator's Postgres, and `docker compose up` runs it with the mock AI.
 - The footer links the docs, the changelog, the repository's security page and the licence, and names the Apache-2.0 licence.
 
+### REQ-399 Landing motion (v2 Must, G7h)
+- Proof points and FAQ answers settle in as they scroll into view: a fade and an 8 px rise driven by `animation-timeline: view()`, so they follow the scroll and never play on their own. Browsers without scroll timelines, and reduced motion, show them as they are.
+- Every animation on the page runs once; nothing loops, and the page still loads no script. Only `opacity`, `transform` and `stroke-dashoffset` move (ADR-0005 rule 3).
+- When the live demo arrives (REQ-392) it uses `motion/mini` `animate` only, inside the 30 KB script cap, with a Live/Paused control.
+
 ### REQ-400 Performance and SEO (v2 Must, G7h)
 - On Lighthouse's mobile profile (412 px screen, 4x CPU slowdown, slow 4G at 150 ms and 1.6 Mbit/s), the page's largest contentful paint is under 1.5 s and its cumulative layout shift is 0. A browser test measures both.
 - The page, its stylesheet and every font face together weigh under 400 KB, and it ships no script; the demo (REQ-391) may add up to 30 KB gzip, loaded deferred.
