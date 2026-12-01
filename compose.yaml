@@ -30,6 +30,12 @@ x-prism-image: &prism-image
     dockerfile: apps/prism-lite/Dockerfile
   image: relay-prism-lite:local
 
+x-trustdesk-image: &trustdesk-image
+  build:
+    context: .
+    dockerfile: apps/trustdesk/Dockerfile
+  image: relay-trustdesk:local
+
 services:
   postgres:
     image: postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
@@ -207,6 +213,31 @@ services:
       prism-migrate: { condition: service_completed_successfully }
       mock-llm: { condition: service_healthy }
       mock-llm-beta: { condition: service_healthy }
+    stop_grace_period: 10s
+
+  # Add-on, one-shot: TrustDesk's own migrations in the trustdesk schema, then its dataset (REQ-540).
+  trustdesk-migrate:
+    <<: [*app, *trustdesk-image]
+    profiles: ["addons"]
+    command: ["node", "dist/migrate-main.js"]
+    environment:
+      TRUSTDESK_DATABASE_URL: postgres://relay:relay@postgres:5432/relay
+    depends_on:
+      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    restart: "no"
+
+  # Add-on: the TrustDesk support desk. Relay's support workflow calls it over HTTP.
+  trustdesk:
+    <<: [*app, *trustdesk-image]
+    profiles: ["addons"]
+    environment:
+      NODE_ENV: production
+      TRUSTDESK_DATABASE_URL: postgres://relay:relay@postgres:5432/relay
+      TRUSTDESK_PORT: "8095"
+    ports: ["127.0.0.1:8095:8095"]
+    depends_on:
+      trustdesk-migrate: { condition: service_completed_successfully }
     stop_grace_period: 10s
 
   jaeger:
