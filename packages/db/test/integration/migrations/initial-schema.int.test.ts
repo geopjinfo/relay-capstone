@@ -62,7 +62,8 @@ describe('initial migration', () => {
       '0027_bulk_actions',
       '0028_retention',
       '0029_job_priority',
-      '0030_sealed_totp',
+      '0030_job_wake',
+      '0031_sealed_totp',
     ]);
   });
 

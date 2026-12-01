@@ -409,4 +409,80 @@ describe('poll loop', () => {
     const { leases } = await failWith(new Error('bad\u0000byte'));
     expect(leases.poisoned[0]?.message).toBe('internal_error: Error: badbyte');
   });
+
+  it('REQ-236: a wake ends the idle wait, and a wake during a claim skips the next one', async () => {
+    const leases = fakeLeases([]);
+    let release: (() => void) | undefined;
+    const claim = leases.claim.bind(leases);
+    let holdNext = false;
+    leases.claim = () => {
+      if (!holdNext) return claim();
+      holdNext = false;
+      return new Promise((resolve) => {
+        release = () => {
+          leases.claims += 1;
+          resolve(null);
+        };
+      });
+    };
+    const loop = startPollLoop(
+      { pollMs: 60_000, concurrency: 1, retry },
+      { leases, logger: log, runHandler: () => Promise.resolve() },
+    );
+    await tick(20);
+    expect(leases.claims).toBe(1);
+    // Idle for a minute: the wake claims now.
+    holdNext = true;
+    loop.wake();
+    await tick(20);
+    // A claim is in flight: a wake now must not be lost to the idle that follows it.
+    loop.wake();
+    release?.();
+    await tick(20);
+    expect(leases.claims).toBe(3);
+    // And then it sleeps again: no spin.
+    await tick(50);
+    expect(leases.claims).toBe(3);
+    await loop.stop();
+  });
+
+  it('REQ-236: a wake neither cuts a claim-error backoff short nor spins a full worker', async () => {
+    const failing = fakeLeases([new Error('db down')]);
+    const backingOff = startPollLoop(
+      { pollMs: 100, concurrency: 1, retry, maxBackoffMs: 60_000 },
+      { leases: failing, logger: log, runHandler: () => Promise.resolve() },
+    );
+    await tick(20);
+    expect(failing.claims).toBe(1);
+    for (let i = 0; i < 5; i += 1) backingOff.wake();
+    await tick(50);
+    // Still inside the 200 ms backoff: the wakes added no claim.
+    expect(failing.claims).toBe(1);
+    await backingOff.stop();
+
+    let release: (() => void) | undefined;
+    const full = fakeLeases([lease('run_a')]);
+    const busy = startPollLoop(
+      { pollMs: 60_000, concurrency: 1, retry },
+      {
+        leases: full,
+        logger: log,
+        runHandler: () =>
+          new Promise<void>((r) => {
+            release = r;
+          }),
+      },
+    );
+    await tick(20);
+    expect(full.claims).toBe(1);
+    for (let i = 0; i < 5; i += 1) busy.wake();
+    await tick(30);
+    // Holding its one run, it doesn't claim on a wake.
+    expect(full.claims).toBe(1);
+    release?.();
+    await tick(20);
+    // The freed slot claims once, then it sleeps.
+    expect(full.claims).toBe(2);
+    await busy.stop();
+  });
 });

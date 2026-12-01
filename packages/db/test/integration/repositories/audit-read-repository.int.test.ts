@@ -305,13 +305,22 @@ describe('audit reader after retention', () => {
       `UPDATE audit_seals SET sealed_at = now() - interval '40 days' WHERE seq = 1`,
     );
     await old.pool.query(`DELETE FROM audit_events WHERE action = 'old_month'`);
+    // kept_a and kept_b share a seal unless a transaction elsewhere on the server held the
+    // sealer's watermark between them; either way the kept range is seals 2 to the last.
+    const seals = await old.pool.query<{ last: number; kept_b: number }>(
+      `SELECT max(s.seq)::int AS last,
+              (SELECT s2.seq FROM audit_seals s2, audit_events e
+                WHERE e.action = 'kept_b' AND e.tx_id >= s2.tx_from AND e.tx_id < s2.tx_to)::int AS kept_b
+         FROM audit_seals s`,
+    );
+    const last = seals.rows[0]?.last ?? 0;
     const after = await r.verify({}, 100_000);
     expect(after).toMatchObject({
       status: 'verified',
       sealsRetired: 1,
-      sealsChecked: 1,
+      sealsChecked: last - 1,
       firstSeq: 1,
-      lastSeq: 2,
+      lastSeq: last,
     });
 
     // A loss in a seal written inside the kept range is still a break, even in the first day of
@@ -323,7 +332,7 @@ describe('audit reader after retention', () => {
     expect(await r.verify({}, 100_000)).toMatchObject({
       status: 'broken',
       sealsRetired: 1,
-      broken: { seq: 2, reason: 'rows_missing' },
+      broken: { seq: seals.rows[0]?.kept_b, reason: 'rows_missing' },
     });
   });
 });

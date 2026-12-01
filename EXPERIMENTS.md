@@ -187,6 +187,22 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Against target:** safety met, 17 of 17, which is the command's exit gate. Category accuracy has no target; the one miss sends a refund request to people instead of the approval queue, which is safe.
 - **Decision:** no change. The gate is in the database (D-006), so a misclassification can only send a case to the wrong human, never past one.
 
+## E-012 Schedule-to-start with and without NOTIFY wake-up
+- **Question:** how much does `RELAY_NOTIFY_WAKE` cut the wait between a job becoming claimable and a worker claiming it, before it is turned on by default (REQ-236, D-338)?
+- **Setup:** branch `feature/notify-wake` at `7888e83`, Postgres 16 in testcontainers (Docker 29.9.3), one worker, `WORKER_CONCURRENCY=1`, a 4-core cloud VM with 15 GB RAM. Each mode writes 60 queued runs one at a time, 237 ms apart (not a multiple of the poll), and records the wait the claim measures on the database clock (`now() - run_at`, the value behind `relay_step_schedule_to_start_seconds`). The run handler only finishes the job.
+- **Command:** `RELAY_E012=1 pnpm vitest run apps/worker/test/integration/notify-wake.int.test.ts`, which prints the table below (the `E-012 measurement` block; skipped without the variable).
+- **Result:**
+
+  | Mode | p50 ms | p95 ms | max ms | mean ms |
+  |---|---|---|---|---|
+  | Poll every 500 ms | 269 | 501 | 506 | 261 |
+  | Wake-up, poll every 500 ms | 4 | 6 | 7 | 4 |
+  | Poll every 5,000 ms | 2,556 | 4,637 | 4,863 | 2,503 |
+  | Wake-up, poll every 5,000 ms | 4 | 6 | 7 | 4 |
+
+- **Against target:** no numeric target in the SAD for schedule-to-start under light load; the RUNBOOK alerts at a p95 over 5 s. Wake-up takes the p95 from one poll interval to a few milliseconds, and makes it independent of the poll.
+- **Decision:** turn it on by default under `production` (D-338); graded keeps the poll. `WORKER_POLL_MS` stays 500 so jobs due later and lapsed leases are found as before.
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.
