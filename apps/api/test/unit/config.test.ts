@@ -451,3 +451,35 @@ describe('api config', () => {
     expect(c.flags.find((f) => f.name === 'RELAY_WEBHOOKS')).toMatchObject({ value: true });
   });
 });
+
+describe('api OTLP export config (REQ-274)', () => {
+  it('REQ-274: carries the export headers, timeout and sampler to tracing', () => {
+    const c = loadApiConfig({
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      OTEL_EXPORTER_OTLP_HEADERS: 'x-honeycomb-team=k_throwaway',
+      OTEL_TRACES_SAMPLER: 'parentbased_traceidratio',
+      OTEL_TRACES_SAMPLER_ARG: '0.1',
+    });
+    expect(c.otel.export).toEqual({
+      headers: { 'x-honeycomb-team': 'k_throwaway' },
+      timeoutMs: null,
+      sampler: 'parentbased_traceidratio',
+      samplerArg: 0.1,
+    });
+  });
+
+  it('REQ-274: a bad export variable stops the boot, naming it and never quoting the value', () => {
+    const err = errorFor({
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      OTEL_EXPORTER_OTLP_HEADERS: 'x-api-key=k_throwaway,broken',
+      OTEL_TRACES_SAMPLER_ARG: '0.5',
+    });
+    expect(err.variables).toEqual(['OTEL_EXPORTER_OTLP_HEADERS']);
+    expect(err.message).not.toContain('k_throwaway');
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, OTEL_TRACES_SAMPLER_ARG: '0.5' }).variables,
+    ).toEqual(['OTEL_TRACES_SAMPLER_ARG']);
+  });
+});

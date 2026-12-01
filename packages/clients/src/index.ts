@@ -42,3 +42,12 @@ export {
   type LocalKeks,
 } from './secrets/kek-config.js';
 export { createLocalSecretCipher, createSecretCipher } from './secrets/cipher.js';
+export {
+  OTEL_SAMPLERS,
+  OTLP_ENV_SHAPE,
+  otlpExportConfig,
+  otlpIssues,
+  type OtelSampler,
+  type OtlpEnv,
+  type OtlpExport,
+} from './telemetry/otlp-env.js';

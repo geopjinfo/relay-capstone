@@ -1,7 +1,15 @@
 import { randomBytes } from 'node:crypto';
 import { hostname } from 'node:os';
 import { z } from 'zod';
-import { allowKey, loadLocalKeks, type LocalKeks } from '@relay/clients';
+import {
+  allowKey,
+  loadLocalKeks,
+  type LocalKeks,
+  OTLP_ENV_SHAPE,
+  otlpExportConfig,
+  otlpIssues,
+  type OtlpExport,
+} from '@relay/clients';
 import { flagOn, resolveProfile, type RelayProfile, type ResolvedFlag } from '@relay/contract';
 import type { DatabasePoolConfig } from '@relay/db';
 
@@ -67,6 +75,8 @@ export const WORKER_ENV_SCHEMA = z
     AI_MAX_TOKENS: int().default(1_024),
     OTEL_ENABLED: bool.default(false),
     OTEL_EXPORTER_OTLP_ENDPOINT: url.default('http://localhost:4318'),
+    // OTLP export: headers, timeout, sampler and resource attributes (REQ-274, D-330).
+    ...OTLP_ENV_SHAPE,
     // Compose only (D-016): pipe 127.0.0.1:9210 to this host:port for the seeds' localhost URLs.
     WORKER_LOOPBACK_TARGET: z
       .string()
@@ -159,7 +169,12 @@ export interface WorkerConfig {
     readonly maxTokens: number;
     readonly maxResponseBytes: number;
   };
-  readonly otel: { readonly enabled: boolean; readonly endpoint: string };
+  readonly otel: {
+    readonly enabled: boolean;
+    readonly endpoint: string;
+    /** Holds the exporter's auth headers: never log it. */
+    readonly export: OtlpExport;
+  };
   /** Set only in compose; null means no forwarder. */
   readonly loopbackTarget: { readonly host: string; readonly port: number } | null;
   /** REQ-268: whether outbound http calls go through the guard, and the host:port pairs it skips. */
@@ -218,6 +233,7 @@ export function loadWorkerConfig(env: Readonly<Record<string, string | undefined
     !flagOn(profile.flags, 'RELAY_SSRF_GUARD')
       ? [{ path: 'RELAY_WEBHOOKS', message: 'needs RELAY_SSRF_GUARD=true' }]
       : []),
+    ...(parsed.success ? otlpIssues(parsed.data) : []),
   ];
   if (!parsed.success || !profile.ok || issues.length > 0) {
     const lines = issues.map((i) => `${i.path}: ${i.message}`);
@@ -282,7 +298,11 @@ export function loadWorkerConfig(env: Readonly<Record<string, string | undefined
       maxTokens: e.AI_MAX_TOKENS,
       maxResponseBytes: e.UPSTREAM_MAX_RESPONSE_BYTES,
     },
-    otel: { enabled: e.OTEL_ENABLED, endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT },
+    otel: {
+      enabled: e.OTEL_ENABLED,
+      endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT,
+      export: otlpExportConfig(e),
+    },
     loopbackTarget: toTarget(e.WORKER_LOOPBACK_TARGET),
     ssrf: {
       enabled: flagOn(profile.flags, 'RELAY_SSRF_GUARD'),
