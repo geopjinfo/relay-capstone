@@ -37,6 +37,23 @@ async function jsonl(dir: string, file: string, issues: string[]): Promise<unkno
   return rows;
 }
 
+async function kbFiles(
+  kbDir: string,
+  names: readonly string[],
+  issues: string[],
+): Promise<{ path: string; text: string }[]> {
+  const files: { path: string; text: string }[] = [];
+  for (const n of names) {
+    const path = `knowledge_base/${n}`;
+    try {
+      files.push({ path, text: await readFile(join(kbDir, n), 'utf8') });
+    } catch (err) {
+      issues.push(`${path}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return files;
+}
+
 /**
  * Reads a dataset folder in the brief's layout (`customers.json`, `orders.json`,
  * `tickets.json`, `tool_actions.json`, `eval_cases.jsonl`, `knowledge_base/*.md`) and checks it.
@@ -56,12 +73,7 @@ export async function readDataset(dir: string = BUNDLED_DATA_DIR): Promise<Datas
     tickets: await json(dir, 'tickets.json', issues),
     tools: await json(dir, 'tool_actions.json', issues),
     evalCases: await jsonl(dir, 'eval_cases.jsonl', issues),
-    kb: await Promise.all(
-      names.map(async (n) => ({
-        path: `knowledge_base/${n}`,
-        text: await readFile(join(kbDir, n), 'utf8'),
-      })),
-    ),
+    kb: await kbFiles(kbDir, names, issues),
   };
   if (issues.length > 0) throw new DatasetError(issues);
   return checkDataset(raw);

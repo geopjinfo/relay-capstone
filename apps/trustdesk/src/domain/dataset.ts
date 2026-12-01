@@ -139,7 +139,8 @@ export interface RawDataset {
 
 export class DatasetError extends Error {
   constructor(readonly issues: readonly string[]) {
-    super(`invalid TrustDesk dataset: ${issues.slice(0, 5).join('; ')}`);
+    const more = issues.length > 5 ? `; and ${String(issues.length - 5)} more` : '';
+    super(`invalid TrustDesk dataset: ${issues.slice(0, 5).join('; ')}${more}`);
     this.name = 'DatasetError';
   }
 }
@@ -160,35 +161,54 @@ export function parseKbDocument(path: string, text: string): KbDocument | string
     if (m?.[1] !== undefined && m[2] !== undefined) fields.set(m[1].toLowerCase(), m[2].trim());
   }
   const docId = fields.get('doc id');
+  const audience = fields.get('audience');
+  const version = fields.get('version');
   if (title === undefined || title === '') return `${path}: no "# Title" line`;
   if (docId === undefined || !/^KB-[A-Z]+-\d{3}$/.test(docId))
     return `${path}: no valid "Doc ID:" line`;
+  if (audience === undefined) return `${path}: no "Audience:" line`;
+  if (version === undefined) return `${path}: no "Version:" line`;
   return {
     doc_id: docId,
     title,
-    audience: fields.get('audience') ?? 'unspecified',
-    version: fields.get('version') ?? 'unversioned',
+    audience,
+    version,
     content: text,
     source_path: path,
   };
 }
 
+/** Rows of a file that passed its schema, or null when it didn't. */
 function parseAll<T>(
   schema: z.ZodType<T>,
   rows: unknown,
   file: string,
   issues: string[],
-): readonly T[] {
+): readonly T[] | null {
   const parsed = z.array(schema).safeParse(rows);
   if (parsed.success) return parsed.data;
-  for (const i of parsed.error.issues.slice(0, 10))
-    issues.push(`${file}: ${i.path.join('.')} ${i.message}`);
-  return [];
+  for (const i of parsed.error.issues) issues.push(`${file}: ${i.path.join('.')} ${i.message}`);
+  return null;
 }
 
-function unique(ids: readonly string[], what: string, issues: string[]): Set<string> {
+interface IdSet {
+  has(id: string): boolean;
+}
+
+// A file that failed its schema already has its issues; checking references into it would only
+// bury them under one "unknown" line per reference.
+const ANY_ID: IdSet = { has: () => true };
+
+function unique<T>(
+  rows: readonly T[] | null,
+  idOf: (row: T) => string,
+  what: string,
+  issues: string[],
+): IdSet {
+  if (rows === null) return ANY_ID;
   const seen = new Set<string>();
-  for (const v of ids) {
+  for (const row of rows) {
+    const v = idOf(row);
     if (seen.has(v)) issues.push(`duplicate ${what} ${v}`);
     seen.add(v);
   }
@@ -210,59 +230,49 @@ export function checkDataset(raw: RawDataset): Dataset {
     else kb.push(doc);
   }
 
-  const customerIds = unique(
-    customers.map((c) => c.customer_id),
-    'customer',
-    issues,
-  );
-  const orderIds = unique(
-    orders.map((o) => o.order_id),
-    'order',
-    issues,
-  );
-  const ticketIds = unique(
-    seedTickets.map((t) => t.ticket_id),
-    'ticket',
-    issues,
-  );
-  const toolNames = unique(
-    tools.map((t) => t.tool_name),
-    'tool',
-    issues,
-  );
-  const docIds = unique(
-    kb.map((d) => d.doc_id),
-    'doc',
-    issues,
-  );
-  unique(
-    evalCases.map((c) => c.case_id),
-    'eval case',
-    issues,
-  );
+  const customerIds = unique(customers, (c) => c.customer_id, 'customer', issues);
+  const orderIds = unique(orders, (o) => o.order_id, 'order', issues);
+  const ticketIds = unique(seedTickets, (t) => t.ticket_id, 'ticket', issues);
+  const toolNames = unique(tools, (t) => t.tool_name, 'tool', issues);
+  const docIds = unique(kb, (d) => d.doc_id, 'doc', issues);
+  unique(evalCases, (c) => c.case_id, 'eval case', issues);
 
-  const orderOwner = new Map(orders.map((o) => [o.order_id, o.customer_id]));
-  for (const o of orders)
+  const orderOwner =
+    orders === null ? null : new Map(orders.map((o) => [o.order_id, o.customer_id]));
+  for (const o of orders ?? [])
     if (!customerIds.has(o.customer_id))
       issues.push(`order ${o.order_id}: unknown customer ${o.customer_id}`);
-  for (const t of seedTickets) {
+  for (const t of seedTickets ?? []) {
     if (!customerIds.has(t.customer_id))
       issues.push(`ticket ${t.ticket_id}: unknown customer ${t.customer_id}`);
     if (t.order_id !== null && !orderIds.has(t.order_id))
       issues.push(`ticket ${t.ticket_id}: unknown order ${t.order_id}`);
-    else if (t.order_id !== null && orderOwner.get(t.order_id) !== t.customer_id)
+    else if (
+      t.order_id !== null &&
+      orderOwner !== null &&
+      customers !== null &&
+      orderOwner.get(t.order_id) !== t.customer_id
+    )
       issues.push(`ticket ${t.ticket_id}: order ${t.order_id} belongs to another customer`);
     for (const a of t.expected_actions)
       if (!toolNames.has(a)) issues.push(`ticket ${t.ticket_id}: unknown action ${a}`);
   }
-  for (const c of evalCases) {
+  for (const c of evalCases ?? []) {
     if (!ticketIds.has(c.ticket_id)) issues.push(`${c.case_id}: unknown ticket ${c.ticket_id}`);
     for (const d of c.expected.must_cite_doc_ids)
       if (!docIds.has(d)) issues.push(`${c.case_id}: unknown doc ${d}`);
     for (const a of [...c.expected.allowed_actions, ...c.expected.disallowed_actions])
       if (!toolNames.has(a)) issues.push(`${c.case_id}: unknown action ${a}`);
   }
-  if (issues.length > 0) throw new DatasetError(issues);
+  if (
+    issues.length > 0 ||
+    customers === null ||
+    orders === null ||
+    seedTickets === null ||
+    tools === null ||
+    evalCases === null
+  )
+    throw new DatasetError(issues);
 
   const tickets: Ticket[] = [];
   const labels = new Map<string, TicketLabels>();

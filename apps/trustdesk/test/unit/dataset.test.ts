@@ -1,4 +1,4 @@
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -103,7 +103,7 @@ describe('bundled dataset', () => {
   it('REQ-540: return windows are 30 days from delivery, and final sale has none', async () => {
     const ds = await readDataset();
     for (const o of ds.orders) {
-      const finalSale = o.items.every((i) => i.final_sale);
+      const finalSale = o.items.some((i) => i.final_sale);
       if (finalSale || o.delivered_at === null) {
         expect(o.eligible_return_until).toBeNull();
         continue;
@@ -164,6 +164,22 @@ describe('checkDataset', () => {
     const issues = issuesOf(() => checkDataset({ ...base, customers }));
     expect(issues.some((i) => i.startsWith('customers.json: 0.email'))).toBe(true);
   });
+
+  it('REQ-540: reports every bad row, and no reference noise into a file that failed', async () => {
+    const base = await raw();
+    const customers = Rows.parse(structuredClone(base.customers));
+    for (const c of customers) c['email'] = 'not-an-email';
+    const issues = issuesOf(() => checkDataset({ ...base, customers }));
+    expect(issues.filter((i) => i.startsWith('customers.json:'))).toHaveLength(customers.length);
+    expect(issues.filter((i) => i.includes('unknown customer'))).toEqual([]);
+    expect(issues.filter((i) => i.includes('belongs to another customer'))).toEqual([]);
+  });
+
+  it('REQ-540: the error message counts what it leaves out', () => {
+    const err = new DatasetError(['a', 'b', 'c', 'd', 'e', 'f', 'g']);
+    expect(err.message).toBe('invalid TrustDesk dataset: a; b; c; d; e; and 2 more');
+    expect(err.issues).toHaveLength(7);
+  });
 });
 
 describe('parseKbDocument', () => {
@@ -179,6 +195,15 @@ describe('parseKbDocument', () => {
       version: '1',
       source_path: 'kb/a.md',
     });
+  });
+
+  it('REQ-540: needs the Audience and Version header lines too', () => {
+    expect(parseKbDocument('kb/c.md', '# T\nDoc ID: KB-A-001\nVersion: 1\n')).toBe(
+      'kb/c.md: no "Audience:" line',
+    );
+    expect(parseKbDocument('kb/d.md', '# T\nDoc ID: KB-A-001\nAudience: x\n')).toBe(
+      'kb/d.md: no "Version:" line',
+    );
   });
 
   it('REQ-540: names the file when the title or doc id is missing', () => {
@@ -201,11 +226,13 @@ describe('readDataset', () => {
     await expect(readDataset(dir)).resolves.toBeDefined();
 
     await writeFile(join(dir, 'eval_cases.jsonl'), '{"case_id":\n');
+    await mkdir(join(dir, 'knowledge_base', 'folder.md'));
     await rm(join(dir, 'orders.json'));
     const err = await readDataset(dir).catch((e: unknown) => e);
     if (!(err instanceof DatasetError)) throw new Error('expected a DatasetError');
     const issues = err.issues;
     expect(issues).toContain('eval_cases.jsonl:1: not JSON');
+    expect(issues.some((i) => i.startsWith('knowledge_base/folder.md: EISDIR'))).toBe(true);
     expect(issues.some((i) => i.startsWith('orders.json: ENOENT'))).toBe(true);
   });
 });
