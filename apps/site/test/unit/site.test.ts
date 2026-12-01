@@ -1,0 +1,133 @@
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build } from 'vite';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CONSOLE_CSP_STRICT } from '../../../api/src/console.js';
+import { siteConfig } from '../../vite.config.js';
+
+const siteDir = fileURLToPath(new URL('../..', import.meta.url));
+const repoDir = join(siteDir, '../..');
+const outDir = mkdtempSync(join(tmpdir(), 'relay-site-'));
+let html = '';
+let assets: string[] = [];
+
+beforeAll(async () => {
+  await build({
+    ...siteConfig,
+    root: siteDir,
+    configFile: false,
+    logLevel: 'silent',
+    build: { ...siteConfig.build, outDir, emptyOutDir: true },
+  });
+  html = readFileSync(join(outDir, 'index.html'), 'utf8');
+  assets = readdirSync(join(outDir, 'assets'));
+}, 120_000);
+
+afterAll(() => {
+  rmSync(outDir, { recursive: true, force: true });
+});
+
+describe('site app (REQ-390)', () => {
+  it('REQ-390: builds static HTML and one stylesheet, with no script at all', () => {
+    expect(html).toMatch(/<h1[^>]*>Every run finishes, and you can show how\.<\/h1>/);
+    expect(html).not.toMatch(/<script\b/);
+    expect(html).not.toMatch(/<style\b/);
+    expect(html).not.toMatch(/\sstyle=/);
+    expect(html).not.toMatch(/\son[a-z]+=/);
+    expect(assets.filter((f) => f.endsWith('.css'))).toHaveLength(1);
+    expect(assets.filter((f) => f.endsWith('.js'))).toEqual([]);
+  });
+
+  it('REQ-390: everything the page loads is a same-origin file, never data: or another host', () => {
+    // Links to the docs may leave the site; resources (stylesheets, images, fonts) never do.
+    for (const m of html.matchAll(
+      /<(?:link|img|script|source|iframe)\b[^>]*\s(?:src|href)="([^"]+)"/g,
+    )) {
+      expect(m[1]).toMatch(/^\/assets\//);
+    }
+    const css = assets
+      .filter((f) => f.endsWith('.css'))
+      .map((f) => readFileSync(join(outDir, 'assets', f), 'utf8'))
+      .join('\n');
+    const urls = [...css.matchAll(/url\(\s*["']?([^"')]+)/g)].map((m) => m[1] ?? '');
+    expect(urls.length).toBeGreaterThan(0);
+    for (const url of urls) expect(url).toMatch(/^\/assets\/[^/]+\.woff2$/);
+    for (const url of urls) expect(assets).toContain(url.replace('/assets/', ''));
+  });
+
+  it('REQ-390: uses the console tokens, so the brand is the same', () => {
+    const css = assets
+      .filter((f) => f.endsWith('.css'))
+      .map((f) => readFileSync(join(outDir, 'assets', f), 'utf8'))
+      .join('\n');
+    const consoleTokens = readFileSync(join(repoDir, 'apps/console/src/styles/tokens.css'), 'utf8');
+    const tokens = [...consoleTokens.matchAll(/(--[a-z-]+):\s*(#[0-9a-f]{6});/g)];
+    expect(tokens.length).toBeGreaterThan(20);
+    for (const m of tokens) {
+      const name = m[1] ?? '';
+      const hex = m[2] ?? '';
+      // The minifier writes #ffffff as #fff, so either spelling is the same colour.
+      const short = /^#(.)\1(.)\2(.)\3$/.exec(hex);
+      const forms = [
+        hex,
+        ...(short === null ? [] : [`#${short[1] ?? ''}${short[2] ?? ''}${short[3] ?? ''}`]),
+      ];
+      expect(
+        forms.some((f) => css.includes(`${name}:${f}`)),
+        `${name}: ${hex}`,
+      ).toBe(true);
+    }
+  });
+
+  it('REQ-390: Caddy sends the console strict CSP, sets no cookie and serves only the build', () => {
+    // Comments may talk about cookies; the directives must not set one.
+    const caddy = readFileSync(join(siteDir, 'Caddyfile'), 'utf8').replace(/#.*$/gm, '');
+    expect(caddy).toContain(`Content-Security-Policy "${CONSOLE_CSP_STRICT}"`);
+    expect(caddy).not.toMatch(/Set-Cookie|cookie/i);
+    expect(caddy).toMatch(/root \* \/srv/);
+    expect(caddy).toMatch(/file_server/);
+    expect(caddy).not.toMatch(/reverse_proxy/);
+    expect(caddy).toMatch(/X-Content-Type-Options nosniff/);
+    expect(caddy).toMatch(/Referrer-Policy no-referrer/);
+    expect(caddy).toMatch(/Cross-Origin-Opener-Policy same-origin/);
+    expect(caddy).toMatch(/-Server/);
+    expect(caddy).toMatch(/admin off/);
+    expect(caddy).toMatch(/header @hashed Cache-Control "public, max-age=31536000, immutable"/);
+    // Every feature the page doesn't use is closed, and no retired feature name is sent.
+    const policy = /Permissions-Policy "([^"]+)"/.exec(caddy)?.[1] ?? '';
+    for (const feature of ['camera', 'microphone', 'geolocation', 'payment', 'usb', 'autoplay']) {
+      expect(policy).toContain(`${feature}=()`);
+    }
+    expect(policy).not.toContain('interest-cohort');
+    // Error answers carry the same headers: handle_errors imports the shared set.
+    expect(caddy).toMatch(/handle_errors \{\s*import headers/);
+    expect(caddy).toMatch(/:8080 \{\s*import headers/);
+  });
+
+  it('REQ-390: compose runs it only with --profile site, from pinned images', () => {
+    const compose = readFileSync(join(repoDir, 'compose.yaml'), 'utf8');
+    const start = compose.indexOf('\n  site:\n');
+    expect(start).toBeGreaterThan(-1);
+    const rest = compose.slice(start + 1);
+    const next = rest.slice(1).search(/\n {2}[a-z][\w-]*:\n/);
+    const service = next === -1 ? rest : rest.slice(0, next + 1);
+    expect(service).toMatch(/profiles: \["site"\]/);
+    expect(service).toMatch(/dockerfile: apps\/site\/Dockerfile/);
+    expect(service).toMatch(/127\.0\.0\.1:8085:8080/);
+    expect(service).toMatch(/<<: \*app/);
+    const dockerfile = readFileSync(join(siteDir, 'Dockerfile'), 'utf8');
+    for (const m of dockerfile.matchAll(/^ARG [A-Z_]+_IMAGE=(\S+)$/gm)) {
+      expect(m[1]).toMatch(/:[\w.-]+@sha256:[0-9a-f]{64}$/);
+    }
+  });
+
+  it('REQ-485: the site image carries LICENSE, NOTICE and THIRD_PARTY_NOTICES.md', () => {
+    const dockerfile = readFileSync(join(siteDir, 'Dockerfile'), 'utf8');
+    const runtime = dockerfile.slice(dockerfile.lastIndexOf('\nFROM '));
+    expect(runtime).toContain(
+      'COPY --from=build /src/LICENSE /src/NOTICE /src/THIRD_PARTY_NOTICES.md /relay/',
+    );
+  });
+});

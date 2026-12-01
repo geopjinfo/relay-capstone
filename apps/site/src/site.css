@@ -1,0 +1,93 @@
+/*
+ * The landing page's one stylesheet (REQ-390). Colours, fonts and motion come from the
+ * console's tokens, so the site and the product share brand C exactly (ADR-0003).
+ */
+@import '../../console/src/styles/fonts.css';
+@import '../../console/src/styles/tokens.css';
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: 'IBM Plex Sans Variable', system-ui, sans-serif;
+  line-height: 1.5;
+  color: var(--fg);
+  background: var(--bg);
+}
+
+a {
+  color: var(--link);
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.skip {
+  position: absolute;
+  left: -100vw;
+}
+
+.skip:focus {
+  left: 1rem;
+  top: 1rem;
+  padding: 0.25rem 0.5rem;
+  background: var(--surface);
+}
+
+.bar,
+.foot,
+main {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+}
+
+.bar nav {
+  display: flex;
+  gap: 1rem;
+}
+
+.wordmark {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-weight: 500;
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.hero {
+  padding: 4rem 0;
+}
+
+.hero h1 {
+  margin: 0 0 1rem;
+  font-size: clamp(2rem, 6vw, 3.5rem);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.lead {
+  max-width: 36rem;
+  margin: 0;
+  font-size: 1.125rem;
+  color: var(--fg-muted);
+}
+
+.foot {
+  border-top: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+}

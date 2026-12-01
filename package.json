@@ -11,7 +11,7 @@
     "lint": "eslint --no-error-on-unmatched-pattern apps packages test scripts examples \"*.{js,ts}\" --max-warnings 0 && prettier --check apps packages test scripts examples .github \"*.{js,ts,json,yaml}\"",
     "format": "prettier --write apps packages test scripts examples .github \"*.{js,ts,json,yaml}\"",
     "typecheck": "tsc -b",
-    "build": "tsc -b && pnpm --filter @relay/console build",
+    "build": "tsc -b && pnpm --filter @relay/console build && pnpm --filter @relay/site build",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage.enabled",
     "test:unit": "vitest run --project \"*:unit\"",

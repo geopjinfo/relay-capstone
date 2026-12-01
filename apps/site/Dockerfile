@@ -1,0 +1,26 @@
+# syntax=docker/dockerfile:1
+# Build from the repo root: docker build -f apps/site/Dockerfile .
+# Bases pinned by version and digest so every build starts from the same bytes (D-172).
+ARG NODE_IMAGE=node:22.23.5-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
+ARG CADDY_IMAGE=caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+
+FROM ${NODE_IMAGE} AS build
+ENV CI=true
+RUN corepack enable
+WORKDIR /src
+COPY . .
+# extra_ca is optional: a build behind a TLS-intercepting proxy passes its CA as a build secret.
+RUN --mount=type=secret,id=extra_ca,required=false \
+    --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
+    if [ -f /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi; \
+    pnpm install --frozen-lockfile --filter @relay/site... --filter @relay/console...
+RUN pnpm --filter @relay/site build
+
+FROM ${CADDY_IMAGE}
+COPY apps/site/Caddyfile /etc/caddy/Caddyfile
+COPY --from=build /src/apps/site/dist /srv
+COPY --from=build /src/LICENSE /src/NOTICE /src/THIRD_PARTY_NOTICES.md /relay/
+# Compose runs the root filesystem read-only; Caddy keeps its small state in the /tmp tmpfs.
+ENV XDG_DATA_HOME=/tmp/caddy-data XDG_CONFIG_HOME=/tmp/caddy-config
+USER nobody
+EXPOSE 8080
