@@ -1434,7 +1434,6 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 
 Not in the schema:
 
-- `MAX_READY_JOBS` joins it when queue admission is built (13.1.4, designed and deferred).
 - Prism-lite's own variables, in the table below. Relay reaches it only through the `AI_*` rows above ([D-235](../../DECISIONS.md)).
 - The console build reads no variable. There's no `VITE_` variable, so nothing secret can reach the bundle (5.5).
 - `query_timeout` (6 s) and `connectionTimeoutMillis` (2 s) are constants in `datasource/pool.ts` (13.1.2).
@@ -1756,7 +1755,7 @@ Stances:
 
 - **LISTEN/NOTIFY wake-up, polling as the fallback** (section 17). Trigger, approve and every job release would `NOTIFY` in the same transaction, which Postgres delivers at commit; each worker `LISTEN`s on one dedicated connection and claims at once. Polling stays: a notification is lost while the listener's connection is down, and delayed jobs (`run_at` in the future) need the poll anyway. Costs one connection per worker. After v1.0. Section 10 already notes the `pg` driver supports it.
 - **No circuit breaker in core.** Workers already back off per step with persisted, jittered retries, so a down mock world sees a few attempts per run, not a storm. A breaker's state lives in one process, so N workers would each hold a different view of the same upstream. And it would turn a short outage into fast failures that burn attempts, so runs in the `mode: down` drill would fail sooner instead of finishing after the restore (REQ-012). If one is ever needed, it goes in the client for that one upstream, after a D-entry.
-- **Admission control on triggers (designed, deferred).** A webhook flood can enqueue runs without limit; only the 1 MiB body limit and, if adopted, the `/hooks` rate limit stand in the way. Design: when `ready` jobs exceed `MAX_READY_JOBS`, the trigger routes return 503 `queue_full` with `Retry-After`. The contract allows documented codes, but the threshold must sit far above anything the smoke test or a drill enqueues, and it needs a D-entry first. Deferred because the api isn't reachable from outside a laptop. Trigger: a public URL. Per-workflow concurrency limits are out of scope.
+- **Admission control on triggers (v2, REQ-261, D-400).** Under production, `RELAY_QUEUE_ADMISSION` (on by default) refuses a manual trigger, webhook or re-run with 503 `queue_full` and `Retry-After: 30` while `RELAY_MAX_READY_JOBS` (10,000) or more jobs are `ready` and due. The count is a `LIMIT`-capped read of the partial ready index inside the trigger's transaction, after the workflow, secret and signature checks; replays and scheduled fires are never refused. It is per workspace (filtered and held by RLS) and a snapshot, so concurrent triggers can overshoot by their own number. Graded never counts. `relay_queue_full_total{trigger_type}` counts refusals. Per-workflow concurrency limits are out of scope.
 - **Idle poll backoff (designed, deferred).** An idle worker runs the claim query every 500 ms forever. Lighter fix than LISTEN/NOTIFY: after N empty polls in a row, stretch the interval to 2 s, and drop back to `WORKER_POLL_MS` on the first claim. Costs up to 1.5 s of extra schedule-to-start on the first job after a quiet spell, which is why it waits. Trigger: a hosted deploy where idle cost matters, or schedule-to-start measured with room to spare.
 - **No sagas or compensation.** The catalog has no compensating node, so a failed run doesn't undo the side effects before it: a sent email stays sent. The controls sit before the effect instead: the approval gate before `order_action` (D-006, 9d), and idempotent receivers so a retry never doubles an effect (9c). A run that fails after a side effect is left for a person to read in the trace, and this goes in the README's known limitations.
 
@@ -1963,7 +1962,7 @@ The contract fixes routes, the definition shape and the error shape, and leaves 
 | `secrets_unavailable` | 503 | REQ-223 | The workspace key can't be unwrapped or wrapped: KEK not configured or key service down (D-310) |
 | `draining` | 503 | REQ-073 | `/ready` once the api has started its graceful shutdown |
 | `database_busy` | 503 | REQ-074 | `lock_timeout` on `lockForUpdate`; `Retry-After: 1` |
-| `queue_full` (proposed name) | 503 | 13.1.4 | Designed, deferred |
+| `queue_full` | 503 | REQ-261 | Trigger, webhook or re-run while the due backlog is at `RELAY_MAX_READY_JOBS`; `Retry-After: 30` (D-400) |
 | `internal_error` | 500 | REQ-024 | Anything unexpected, logged once |
 
 Run and step codes (in `runs.error` and `steps.error`, not HTTP statuses): `max_steps_exceeded`, `max_reclaims_exceeded`, `approval_required`, `approval_rejected`, `cancelled`, `template_unresolved`, `ai_output_invalid`, `snapshot_mismatch`, `response_too_large`, `upstream_invalid_response`, `invalid_comparison`, `invalid_url`, `invalid_request`, `destination_blocked` (REQ-268), `secret_revoked` and `secret_unavailable` (REQ-223, D-311), and the client codes `upstream_timeout`, `upstream_network`, `upstream_http`.
@@ -1993,7 +1992,7 @@ Every limit in one place, so API4 and LLM10 have a single answer. Each links to 
 | Time per outbound call | `HTTP_TIMEOUT_MS`, `AI_TIMEOUT_MS` | Section 10 | Decided |
 | Time per statement, idle transaction, api lock wait | 5 s, 15 s, 2 s | 13.1.2, REQ-074 | Built |
 | Reclaims per run | 10 | 9g, REQ-058, REQ-072 | Built |
-| Ready jobs | `MAX_READY_JOBS`, 503 `queue_full` | 13.1.4 | Designed, deferred |
+| Ready jobs | `RELAY_MAX_READY_JOBS` (10,000) due ready jobs; a new run past it is 503 `queue_full` | 13.1.4, REQ-261, D-400 | Built behind `RELAY_QUEUE_ADMISSION` (production, on by default) |
 | Webhook request rate | Per IP, value not decided | Section 11 | Not built |
 
 ## 14. Add-ons
@@ -2392,7 +2391,7 @@ Not graded. Each has a lean or is waiting on George.
 | Console accessibility target | Basics (REQ-041), or WCAG 2.2 AA with an automated axe pass | WCAG 2.2 AA with `axe-core` (approved in section 15; 5.6, REQ-084) | Console work | built | - |
 | Load-test tooling | An undici script, or `autocannon` | undici script under `scripts/`, no new dependency (section 2) | Before v1.0 | built | - |
 | Backups and restore | None, `pg_dump` plus a restore drill, or point-in-time recovery | `pg_dump` behind `pnpm db:backup` and `pnpm db:restore` (REQ-205) and one drill before the demo; PITR not built (section 7) | Before the demo | built | - |
-| Queue admission control | None, or 503 `queue_full` over `MAX_READY_JOBS` | Designed and deferred; must never trip in the smoke test (13.1.4) | After v1.0 | deferred | - |
+| Queue admission control | None, or 503 `queue_full` over `MAX_READY_JOBS` | 503 `queue_full` at `RELAY_MAX_READY_JOBS` due ready jobs, production only, so the graded smoke test never trips it (REQ-261, D-400) | v2 G5 | built | - |
 | Idle poll backoff | Fixed 500 ms, or stretch to 2 s after empty polls | Deferred (13.1.4) | After v1.0 | deferred | - |
 | `jobs` fillfactor | Default, or 80 | Default. Heartbeats change the indexed `lease_expires_at`, so they aren't HOT updates and 80 wouldn't help; vacuum tuning deferred (13.1.5) | `packages/db` | built | - |
 
@@ -2446,7 +2445,6 @@ Everything designed in this doc but not built for v1.0. Each one has its design 
 | Ratio or tail trace sampling | Section 12 | A few runs at a time | Real traffic volume |
 | Demo deploy (Fly.io or Render) | Section 13 | Optional, first cut | The real-model demo needs a public URL |
 | Mutation testing run | Section 13 | Slow and noisy at this size | The suite keeps missing bugs a review finds |
-| Queue admission control (`queue_full`) | 13.1.4 | The api isn't reachable from outside a laptop | A public URL |
 | Idle poll backoff | 13.1.4 | Costs schedule-to-start for little gain on a laptop | Idle cost matters, or there's room in the schedule-to-start SLO |
 | LISTEN/NOTIFY wake-up | 13.1.4 | Polling meets the targets | Schedule-to-start SLO missed because of the poll |
 | `jobs` vacuum tuning | 13.1.5 | Defaults fine at demo scale | `n_dead_tup` on `jobs` above ten times live rows |

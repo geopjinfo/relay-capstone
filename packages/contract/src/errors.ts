@@ -42,6 +42,7 @@ export const API_ERROR_CODES = [
   'bulk_count_changed',
   'feature_disabled',
   'rate_limited',
+  'queue_full',
   'range_too_large',
   'compile_failed',
   'compile_upstream_failed',
