@@ -30,6 +30,7 @@ Single source for stack, commands, paths and owners. Other docs link here instea
 | `apps/api` | REST routes, webhook, approval decisions. Never runs steps |
 | `apps/worker` | Job claim, lease, step execution loop |
 | `apps/console` | Workflows, runs, trace view, approvals |
+| `apps/trustdesk` | TrustDesk support desk add-on: its own schema and dataset, `--profile addons` only |
 | `packages/engine` | State machine, templates, schema check, approval gate, step cap, node executors |
 | `packages/db` | Migrations, Kysely types, repositories |
 | `packages/contract` | Zod request and response schemas shared by the api and the console (ADR-0001) |

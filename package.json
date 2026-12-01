@@ -45,7 +45,9 @@
     "db:seed": "node --conditions=@relay/source --import tsx scripts/db-seed.mjs",
     "db:backup": "bash scripts/db-backup.sh",
     "db:restore": "bash scripts/db-restore.sh",
-    "db:pitr": "bash scripts/db-pitr.sh"
+    "db:pitr": "bash scripts/db-pitr.sh",
+    "notices": "node scripts/third-party-notices.mjs",
+    "notices:check": "node scripts/third-party-notices.mjs --check"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -80,5 +82,6 @@
       "@tanstack/router-core>seroval": "1.8.1",
       "cross-spawn@>=7.0.0 <7.1.0": "7.1.2"
     }
-  }
+  },
+  "license": "Apache-2.0"
 }
