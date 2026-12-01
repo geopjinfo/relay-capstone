@@ -1304,6 +1304,13 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Tailwind's `ease-instrument` reads `--ease`, and no component writes a raw duration or delay (`duration-[80ms]`); they name a token (`duration-(--dur-instant)`).
 - ADR-0005 records rules R1 to R9: purposeful motion, feedback within `--dur-base`, compositor-friendly properties only, nothing moves on poll, meaning never by motion alone, one reduced-motion path, loops that stop, no flashing over 3 per second, and a single change flash.
 
+### REQ-350 Motion primitives on `motion` (v2 Must, G7e)
+- `motion` 14.14.0 is pinned exactly in the console.
+- Tier 1: `src/motion/animate.ts` wraps `animate` from `motion/mini`. Callers name a speed (instant, fast, base, watch), never a duration; it converts the token to seconds, uses the brand easing, runs exits at 0.75, caps repeats so a loop stops within 3 cycles, and accepts only opacity, transform, stroke-dashoffset and background-color.
+- Tier 2: `src/motion/use-motion.ts` wraps `useAnimate` from `motion/react-mini` with the same timing, for toasts, chip morphs, collapse and popover enter and exit.
+- Under reduced motion both return an already finished handle and start nothing. `prefersReducedMotion()` follows `<html data-motion>` first ("reduced" cuts motion, "full" keeps it) and the system setting otherwise.
+- Tier 3 (`motion/react` with `LazyMotion`) is for the builder and graph chunk only (guarded by REQ-349). CSS stays the first choice for hover and simple enter.
+
 ## v2 G11 proof, honesty and reach
 
 ### REQ-485 Licence: Apache-2.0, NOTICE, third-party notices, DCO (v2 Must, G11)
