@@ -216,6 +216,7 @@ services:
   # Observability profile (REQ-273, D-332, D-333): `docker compose --profile observability up`.
   # Off by default; graded never starts it. Prometheus (rules and SLOs), Grafana on 3000 with
   # the provisioned dashboard, and Alloy shipping every service's stdout into Loki for 7 days.
+  # Each drops every capability and can't gain privileges.
   prometheus:
     image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
     profiles: ["observability"]
@@ -229,6 +230,11 @@ services:
       - ./ops/observability/prometheus/rules:/etc/prometheus/rules:ro
       - prometheus-data:/prometheus
     ports: ["127.0.0.1:9090:9090"]
+    # Scrapes start once the api serves, so a cold start isn't counted as downtime.
+    depends_on:
+      api: { condition: service_healthy }
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     logging: *logging
 
   loki:
@@ -238,24 +244,46 @@ services:
     volumes:
       - ./ops/observability/loki/loki.yml:/etc/loki/loki.yml:ro
       - loki-data:/loki
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     logging: *logging
 
   alloy:
     image: grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
     profiles: ["observability"]
-    command: ["run", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
+    command:
+      [
+        "run",
+        "--disable-reporting",
+        "--storage.path=/var/lib/alloy/data",
+        "/etc/alloy/config.alloy",
+      ]
     environment:
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-relay}
     volumes:
       - ./ops/observability/alloy/config.alloy:/etc/alloy/config.alloy:ro
-      # Read-only: Alloy lists this project's containers and tails their logs.
+      # Alloy lists this project's containers and tails their logs through the Docker API.
+      # `:ro` doesn't limit that API: whoever controls this container controls the host's
+      # Docker, so it runs only on a host you'd trust it with (threat model, D-333).
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Read positions, so a recreated container doesn't ship old lines again.
+      - alloy-data:/var/lib/alloy/data
     depends_on: [loki]
+    # It runs as root to reach the socket, and its data directory belongs to the image's alloy
+    # user, so it keeps the one capability that lets root open it.
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
     logging: *logging
 
   grafana:
     image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
     profiles: ["observability"]
+    # Grafana falls back to admin/admin on an empty password, so it refuses to start without one.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - '[ -n "$$GF_SECURITY_ADMIN_PASSWORD" ] || { echo "Set GRAFANA_ADMIN_PASSWORD to start Grafana" >&2; exit 1; }; exec /run.sh'
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
       GF_AUTH_ANONYMOUS_ENABLED: "false"
@@ -266,9 +294,12 @@ services:
       - ./ops/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
     ports: ["127.0.0.1:3000:3000"]
     depends_on: [prometheus, loki]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     logging: *logging
 
 volumes:
   pgdata:
   prometheus-data:
   loki-data:
+  alloy-data:

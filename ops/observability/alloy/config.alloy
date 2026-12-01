@@ -1,5 +1,6 @@
 // Ships the compose services' stdout to Loki (REQ-273, D-333). Relay's lines are already
-// redacted JSON (REQ-021); this adds labels only for the service and level, so a query is
+// redacted JSON (REQ-021); this adds three labels, the compose service (so postgres and the mocks
+// are labelled too), and from Relay's own lines the service and level, so a query is
 // `{service="relay-worker", level="error"} | json | run_id="run_..."`. High-cardinality ids
 // (run_id, trace_id) stay in the line, never labels.
 
@@ -28,13 +29,14 @@ loki.source.docker "compose" {
 }
 
 loki.process "relay" {
-  // pino writes `service` and a numeric `level` (30 info, 40 warn, 50 error, 60 fatal).
+  // pino writes `service` and a numeric `level` (10 trace to 60 fatal); any other level, such as
+  // a text one from another program, is `unknown`.
   stage.json {
     expressions = { service = "service", level = "level" }
   }
   stage.template {
     source   = "level"
-    template = `{{ if eq .Value "60" }}fatal{{ else if eq .Value "50" }}error{{ else if eq .Value "40" }}warn{{ else if eq .Value "30" }}info{{ else if eq .Value "20" }}debug{{ else if .Value }}trace{{ end }}`
+    template = `{{ if eq .Value "60" }}fatal{{ else if eq .Value "50" }}error{{ else if eq .Value "40" }}warn{{ else if eq .Value "30" }}info{{ else if eq .Value "20" }}debug{{ else if eq .Value "10" }}trace{{ else if .Value }}unknown{{ end }}`
   }
   stage.labels {
     values = { service = "", level = "" }

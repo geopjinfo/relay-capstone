@@ -153,17 +153,27 @@ describe('compose baseline', () => {
     expect(Number(grace?.[1]) * 1000).toBeGreaterThan(drainMs);
   });
 
-  it('REQ-273: the observability stack runs only under its own profile, keeps 35 days of metrics and reads the docker socket read-only', () => {
+  it('REQ-273: the observability stack runs only under its own profile, without privileges, and keeps 35 days of metrics', () => {
     const stack = ['prometheus', 'loki', 'alloy', 'grafana'];
     for (const name of stack) {
+      const raw = config.services[name]?.raw ?? {};
       expect(config.services[name]?.profiles).toEqual(['observability']);
+      expect(raw['cap_drop']).toEqual(['ALL']);
+      expect(raw['security_opt']).toEqual(['no-new-privileges:true']);
+      // Alloy runs as root for the socket; DAC_OVERRIDE opens its alloy-owned data directory.
+      expect(raw['cap_add'] ?? []).toEqual(name === 'alloy' ? ['DAC_OVERRIDE'] : []);
     }
     const command = list(config.services['prometheus']?.raw['command']);
     expect(command).toContain('--storage.tsdb.retention.time=35d');
-    const sock = list(config.services['alloy']?.raw['volumes'])
-      .map(record)
-      .find((v) => v['source'] === '/var/run/docker.sock');
-    expect(sock?.['read_only']).toBe(true);
+    // A cold start isn't counted as the api being down.
+    expect(record(record(config.services['prometheus']?.raw['depends_on'])['api'])).toMatchObject({
+      condition: 'service_healthy',
+    });
+    // Grafana's default admin/admin never serves: an empty password stops it starting.
+    expect(list(config.services['grafana']?.raw['entrypoint']).join(' ')).toMatch(
+      /\[ -n "\$\$GF_SECURITY_ADMIN_PASSWORD" \] \|\| \{.*exit 1; \}; exec \/run\.sh/,
+    );
+    expect(list(config.services['alloy']?.raw['command'])).toContain('--disable-reporting');
     // Nothing in the default set changes: every other service is as it was, or another profile's.
     const defaults = services.filter(([, s]) => s.profiles.length === 0).map(([n]) => n);
     expect(defaults.filter((n) => stack.includes(n))).toEqual([]);

@@ -505,7 +505,7 @@ Relay has three 30-day SLOs (REQ-273, D-332), recorded and alerted in Prometheus
 | Request errors | Share of api requests answered without a 5xx | 99.5% | 0.5% of requests |
 | Schedule-to-start | Share of claims within 2 s of the job being due | 95% | 5% of claims |
 
-Start it beside the core stack (set `GRAFANA_ADMIN_PASSWORD` in `.env` first; Grafana's user is `admin`):
+Start it beside the core stack (set `GRAFANA_ADMIN_PASSWORD` in `.env` first, or Grafana won't start; its user is `admin`). Alloy reads the Docker socket, which gives it control of the host's Docker, so run the profile only on a host where that's acceptable:
 
 ```sh
 docker compose --profile observability up -d
@@ -513,15 +513,15 @@ open http://localhost:3000/d/relay-overview   # Grafana: SLOs, burn rates, api, 
 open http://localhost:9090/alerts             # Prometheus: every rule and its state
 ```
 
-Each SLO has three burn-rate alerts (`Relay<Slo>BudgetBurn`, label `window`): a page when the last hour burns the budget 14.4 times too fast (and the last 5 minutes still do), a page at 6 times over 6 hours (and 30 minutes), and a ticket at the budget's own pace over 3 days (and 6 hours). A page means the month's budget goes in about two days at that rate; a ticket means it runs out before the month ends. What to do:
+Each SLO has three burn-rate alerts (`Relay<Slo>BudgetBurn`, label `window`): a page when the last hour burns the budget 14.4 times too fast (and the last 5 minutes still do), a page at 6 times over 6 hours (and 30 minutes), and a ticket at the budget's own pace over 3 days (and 6 hours). At 14.4x the month's budget goes in about two days, at 6x in five; a ticket means it runs out before the month ends. The availability alerts wait until most of their long window has been scraped (30 minutes for the 1 h page, 3 hours for the 6 h page, a day for the ticket), so a freshly started Prometheus or a booting api doesn't page; Prometheus also starts scraping only once the api is healthy. What to do:
 
 - **Availability.** The api process is down or its metrics port isn't answering. `RelayApiDown` usually fires first. Check `docker compose ps api` and the api's last log lines (`{service="relay-api", level=~"error|fatal"}` in Grafana's Explore, or `docker compose logs api`).
-- **Request errors.** Group the 5xx by route on the dashboard's "Requests by status" and "p95 latency by route". 503 `database_busy` or `database_unavailable` points at Postgres (see Postgres down, Database connections exhausted); 503 `queue_full` at Queue admission; a 500 has an `error` log line with the request id.
+- **Request errors.** The health and readiness probes aren't counted, so the compose healthcheck can't dilute an outage. Group the 5xx by route on the dashboard's "Requests by status" and "p95 latency by route". 503 `database_busy` or `database_unavailable` points at Postgres (see Postgres down, Database connections exhausted); 503 `queue_full` at Queue admission; a 500 has an `error` log line with the request id.
 - **Schedule-to-start.** Workers are short or slow: see Queue backlog. `RelayWorkersShort` (p95 over 5 s) and `RelayQueueBackingUp` usually fire beside it.
 
 The cause alerts each name their own section: `RelayNoWorkers` and `RelayApiDown` (page), `RelayReclaimStorm` (page, Lease churn), `RelayQueueBackingUp` and `RelayWorkersShort` (Queue backlog), `RelayRunsFailing` (Runs failing), `RelayModelOutputBreaking` (AI steps failing), `RelayDatabasePoolWaiting` (Database connections exhausted). Alerts show in Prometheus and Grafana; nothing routes them to a pager yet (no Alertmanager, D-332). The rules live in `ops/observability/prometheus/rules/`; after changing them run `pnpm obs:check` (promtool's config check and rule unit tests, Loki's and Alloy's validators), then `docker compose kill -s HUP prometheus` to reload.
 
-**Logs.** Alloy ships every service's stdout in this compose project to Loki, labelled `service` and `level` only; ids stay in the line. Find a run's lines with `{service=~"relay-.*"} | json | run_id="run_..."`, or every line of a trace with `| json | trace_id="..."`. Loki deletes lines older than 7 days (`retention_period` in `ops/observability/loki/loki.yml`). Without the profile, Docker's own json-file logs stay capped at 30 MB a service (3 files of 10 MB). Prometheus keeps 35 days of metrics, enough for the 30-day SLO windows.
+**Logs.** Alloy ships every service's stdout in this compose project to Loki, labelled `compose_service` for every container and, for Relay's own lines, `service` and `level` (Loki adds its own `service_name`); ids stay in the line. Find a run's lines with `{service=~"relay-.*"} | json | run_id="run_..."`, or every line of a trace with `| json | trace_id="..."`. Loki deletes lines older than 7 days (`retention_period` in `ops/observability/loki/loki.yml`). Without the profile, Docker's own json-file logs stay capped at 30 MB a service (3 files of 10 MB). Prometheus keeps 35 days of metrics, enough for the 30-day SLO windows.
 
 ## Tracing
 

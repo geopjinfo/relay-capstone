@@ -675,7 +675,7 @@
             "type": "prometheus",
             "uid": "relay-prometheus"
           },
-          "expr": "relay_approvals_pending",
+          "expr": "max(relay_approvals_pending)",
           "legendFormat": "pending"
         }
       ],

@@ -1,25 +1,28 @@
 # Relay alerts (REQ-273, D-332): the SLO burn-rate alerts over relay-slo.rules.yml, then the
 # cause alerts SAD section 12 designed. Every metric named here is one the code defines; a test
-# checks it. `severity: page` wants a person now, `ticket` within a working day.
+# checks it. `severity: page` wants a person now, `ticket` within a working day. The
+# availability alerts also need most of their long window scraped (120 of 240 samples for 1 h,
+# 720 for 6 h, 5760 for 3 d), so a Prometheus that has just started, or an api still booting
+# when the first scrapes land, doesn't page.
 groups:
   - name: relay-slo-burn
     rules:
       - alert: RelayAvailabilityBudgetBurn
-        expr: relay:slo_availability:error_ratio_1h > (14.4 * 0.005) and relay:slo_availability:error_ratio_5m > (14.4 * 0.005)
+        expr: relay:slo_availability:error_ratio_1h > (14.4 * 0.005) and relay:slo_availability:error_ratio_5m > (14.4 * 0.005) and on() count_over_time(up{job="relay-api"}[1h]) >= 120
         for: 2m
         labels: { severity: page, slo: availability, window: 1h }
         annotations:
           summary: "Availability SLO burning its 30-day budget at 14.4x over 1h"
           description: "The api is not answering its scrapes; at this rate the month's budget is gone early. RUNBOOK: SLOs and alerts."
       - alert: RelayAvailabilityBudgetBurn
-        expr: relay:slo_availability:error_ratio_6h > (6 * 0.005) and relay:slo_availability:error_ratio_30m > (6 * 0.005)
+        expr: relay:slo_availability:error_ratio_6h > (6 * 0.005) and relay:slo_availability:error_ratio_30m > (6 * 0.005) and on() count_over_time(up{job="relay-api"}[6h]) >= 720
         for: 15m
         labels: { severity: page, slo: availability, window: 6h }
         annotations:
           summary: "Availability SLO burning its 30-day budget at 6x over 6h"
           description: "The api is not answering its scrapes; at this rate the month's budget is gone early. RUNBOOK: SLOs and alerts."
       - alert: RelayAvailabilityBudgetBurn
-        expr: relay:slo_availability:error_ratio_3d > (1 * 0.005) and relay:slo_availability:error_ratio_6h > (1 * 0.005)
+        expr: relay:slo_availability:error_ratio_3d > (1 * 0.005) and relay:slo_availability:error_ratio_6h > (1 * 0.005) and on() count_over_time(up{job="relay-api"}[3d]) >= 5760
         for: 1h
         labels: { severity: ticket, slo: availability, window: 3d }
         annotations:
@@ -76,12 +79,14 @@ groups:
         labels: { severity: page }
         annotations:
           summary: "The api's metrics endpoint has not answered for 2 minutes"
+          description: "Check the api container and its readiness. RUNBOOK: SLOs and alerts."
       - alert: RelayNoWorkers
         expr: sum(up{job="relay-worker"}) == 0 or absent(up{job="relay-worker"})
         for: 2m
         labels: { severity: page }
         annotations:
           summary: "No worker has answered a scrape for 2 minutes; nothing is being run"
+          description: "Check the worker containers. RUNBOOK: SLOs and alerts."
       - alert: RelayQueueBackingUp
         expr: max(deriv(relay_queue_depth{state="ready"}[5m])) > 0 and max(relay_queue_depth{state="ready"}) > 10
         for: 5m
@@ -103,18 +108,20 @@ groups:
           summary: "More than 3 lease reclaims in 10 minutes"
           description: "RUNBOOK: Lease churn (reclaim storm)."
       - alert: RelayRunsFailing
-        expr: (sum(increase(relay_runs_ended_total{status="failed"}[15m])) or vector(0)) / clamp_min(sum(increase(relay_runs_ended_total[15m])) + (sum(increase(relay_runs_cancelled_by_api_total[15m])) or vector(0)), 1) > 0.2
+        # At least 5 endings, so one failed run on a quiet system doesn't read as 100%.
+        expr: (sum(increase(relay_runs_ended_total{status="failed"}[15m])) or vector(0)) / clamp_min(sum(increase(relay_runs_ended_total[15m])) + (sum(increase(relay_runs_cancelled_by_api_total[15m])) or vector(0)), 1) > 0.2 and on() (sum(increase(relay_runs_ended_total[15m])) + (sum(increase(relay_runs_cancelled_by_api_total[15m])) or vector(0))) >= 5
         for: 5m
         labels: { severity: ticket }
         annotations:
           summary: "Over 20% of run endings in 15 minutes were failures"
           description: "RUNBOOK: Runs failing."
       - alert: RelayModelOutputBreaking
-        expr: sum(rate(relay_ai_schema_failures_total[15m])) > 2 * sum(rate(relay_ai_schema_failures_total[1h] offset 1h)) and sum(increase(relay_ai_schema_failures_total[15m])) >= 3
+        # The hour before the last one is the baseline; `or vector(0)` lets it fire in Prometheus's first hours too.
+        expr: sum(rate(relay_ai_schema_failures_total[15m])) > 2 * (sum(rate(relay_ai_schema_failures_total[1h] offset 1h)) or vector(0)) and sum(increase(relay_ai_schema_failures_total[15m])) >= 3
         for: 10m
         labels: { severity: ticket }
         annotations:
-          summary: "Model replies failing output_schema at more than double the last hour's rate"
+          summary: "Model replies failing output_schema at more than double the rate of the hour before"
           description: "RUNBOOK: AI steps failing."
       - alert: RelayDatabasePoolWaiting
         expr: max(relay_db_pool_connections{state="waiting"}) > 0

@@ -89,11 +89,14 @@ describe('observability config (REQ-273)', () => {
     }
   });
 
-  it('REQ-273: every alert has a severity, and each runbook it names is a RUNBOOK section', () => {
+  it('REQ-273: every alert has a severity and names a RUNBOOK section that exists', () => {
     const alerts = read('ops/observability/prometheus/rules/relay-alerts.rules.yml');
     const blocks = alerts.split(/\n(?=\s+- alert: )/).slice(1);
     expect(blocks.length).toBeGreaterThan(10);
-    for (const b of blocks) expect(b).toMatch(/severity: (page|ticket)/);
+    for (const b of blocks) {
+      expect(b).toMatch(/severity: (page|ticket)/);
+      expect(b).toMatch(/RUNBOOK: [^."]+\./);
+    }
     const headings = new Set(
       [...read('docs/RUNBOOK.md').matchAll(/^## (.+)$/gm)].map((m) => (m[1] ?? '').trim()),
     );
