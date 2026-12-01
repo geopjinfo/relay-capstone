@@ -10,7 +10,9 @@
     "**/*.ts",
     "../examples/**/*.ts",
     "../vitest.config.ts",
-    "../apps/console/bundle-budget.ts"
+    "../apps/console/bundle-budget.ts",
+    "../apps/site/vite.config.ts",
+    "../apps/site/plugins/**/*.ts"
   ],
   "exclude": ["unit/tooling/fixtures/**"],
   "references": [

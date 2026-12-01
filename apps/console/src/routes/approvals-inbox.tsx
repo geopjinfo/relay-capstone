@@ -65,7 +65,7 @@ function ApprovalRow(props: {
           {approval.status === 'pending' ? (
             <RelativeTime value={approval.created_at} now={now} />
           ) : (
-            <StatusChip status={approval.status} />
+            <StatusChip status={approval.status} labelled />
           )}
         </span>
       </a>
