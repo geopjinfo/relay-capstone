@@ -316,4 +316,24 @@ describe('job repository', () => {
     expect(again).toMatchObject({ done: false, leased: false });
     expect(await readJob(db.pool, leasedRun)).toEqual(leasedBefore);
   });
+
+  it('REQ-261: dueReadyUpTo counts the due ready backlog and stops at its cap', async () => {
+    const count = (cap: number) =>
+      uow
+        .transaction(async (r) => ({ ok: true, n: await r.jobs.dueReadyUpTo(cap) }))
+        .then((x) => x.n);
+    expect(await count(10)).toBe(0);
+    const runs: string[] = [];
+    for (let i = 0; i < 4; i += 1) runs.push(await insertQueuedRun(db.pool, { workflowId: wf }));
+    expect(await count(10)).toBe(4);
+    expect(await count(3)).toBe(3);
+    // A leased job, a done one and one not yet due are not backlog.
+    const leased = (await claimLease()).runId;
+    const [done, later] = runs.filter((r) => r !== leased);
+    await db.pool.query(`UPDATE jobs SET state = 'done' WHERE run_id = $1`, [done]);
+    await db.pool.query(`UPDATE jobs SET run_at = now() + interval '1 hour' WHERE run_id = $1`, [
+      later,
+    ]);
+    expect(await count(10)).toBe(1);
+  });
 });

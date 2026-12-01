@@ -54,3 +54,41 @@ export const Stats = z.strictObject({
 
 export type StatsQuery = z.infer<typeof StatsQuery>;
 export type Stats = z.infer<typeof Stats>;
+
+/** `GET /stats/workflows` query (REQ-250). Defaults: the 24 hours before now, every workflow. */
+export const WorkflowStatsQuery = z.strictObject({
+  from: StatsTime.optional().describe('Window start, inclusive; default 24 hours before to'),
+  to: StatsTime.optional().describe('Window end, exclusive; default now'),
+  workflowId: z
+    .string()
+    .min(1)
+    .max(512)
+    .optional()
+    .describe('Only this workflow; default every workflow with a run in the window'),
+});
+
+/** One workflow's numbers for runs created in the window. */
+export const WorkflowStatsRow = z.strictObject({
+  workflow_id: z.string(),
+  runs: z.strictObject({ total: z.int().positive(), by_status: ByStatus }),
+  /** succeeded / (succeeded + failed + cancelled); null when none has ended. */
+  success_rate: z.number().min(0).max(1).nullable(),
+  /** Over its runs in the window that started and finished; null when none did. */
+  duration_ms: z.strictObject({
+    p50: z.int().nonnegative().nullable(),
+    p95: z.int().nonnegative().nullable(),
+  }),
+  /** The newest run's created_at in the window. */
+  last_run_at: Timestamp,
+});
+
+/** Per-workflow run stats (REQ-250): only workflows with a run in the window, by id. */
+export const WorkflowStats = z.strictObject({
+  from: Timestamp,
+  to: Timestamp,
+  workflows: z.array(WorkflowStatsRow),
+});
+
+export type WorkflowStatsQuery = z.infer<typeof WorkflowStatsQuery>;
+export type WorkflowStatsRow = z.infer<typeof WorkflowStatsRow>;
+export type WorkflowStats = z.infer<typeof WorkflowStats>;

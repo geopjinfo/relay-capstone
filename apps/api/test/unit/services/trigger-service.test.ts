@@ -38,6 +38,7 @@ function fakeUow(outcomes: CreateRunOutcome['kind'][]) {
       },
     },
     runs: {
+      load: (id) => Promise.resolve({ ...stub, id, status: 'failed', workflowVersion: 1 }),
       createQueued: (run) => {
         created.push(run);
         const kind = outcomes.shift() ?? 'created';
@@ -102,6 +103,33 @@ const ids = {
 };
 
 describe('trigger service', () => {
+  it('REQ-230: a re-run of the current version is read again once when a publish lands in between', async () => {
+    const f = fakeUow(['changed', 'created']);
+    const svc = createTriggerService({ uow: f.uow, ...ids });
+    const res = await svc.rerun('run_old', { version: 'current' }, log, TEST_SOURCE);
+    expect(res.ok && res.value.rerunOf).toBe('run_old');
+    expect(f.reads()).toBe(2);
+    expect(f.created.map((r) => [r.rerunOf, r.pinVersion])).toEqual([
+      ['run_old', undefined],
+      ['run_old', undefined],
+    ]);
+    expect(f.audited.map((a) => a.action)).toEqual(['rerun']);
+  });
+
+  it('REQ-230: a re-run of the original version pins it and is not retried', async () => {
+    const f = fakeUow(['changed', 'created']);
+    const svc = createTriggerService({ uow: f.uow, ...ids });
+    const res = await svc.rerun(
+      'run_old',
+      { version: 'original', input: { a: 1 } },
+      log,
+      TEST_SOURCE,
+    );
+    expect(res.ok ? null : res.error.code).toBe('workflow_changed');
+    expect(f.created).toHaveLength(1);
+    expect(f.created[0]).toMatchObject({ pinVersion: true, workflowVersion: 1, input: { a: 1 } });
+  });
+
   it('D-094: a definition that changed under the trigger is read again once', async () => {
     const f = fakeUow(['changed', 'created']);
     const res = await createTriggerService({ uow: f.uow, ...ids }).manual(
@@ -316,5 +344,129 @@ describe('webhook rate limit (REQ-260)', () => {
     allowed = true;
     expect((await svc.webhook('wf_a', 'whsec_right', {}, log)).ok).toBe(true);
     expect(f.created).toHaveLength(1);
+  });
+});
+
+describe('queue admission (REQ-261)', () => {
+  /** The fake with `backlog` due ready jobs; records each cap the admission check asked with. */
+  function admitting(backlog: number, target: TriggerTarget = workflow) {
+    const f = fakeUow([]);
+    const asked: number[] = [];
+    const repos: TriggerRepositories = {
+      ...f.repos,
+      workflows: { getTriggerTarget: () => Promise.resolve(target) },
+      jobs: {
+        ...f.repos.jobs,
+        dueReadyUpTo: (cap) => {
+          asked.push(cap);
+          return Promise.resolve(Math.min(backlog, cap));
+        },
+      },
+      triggerKeys: {
+        claim: () =>
+          Promise.resolve({
+            kind: 'existing',
+            runId: 'run_earlier',
+            requestSha256: requestDigest({}),
+          }),
+      },
+    };
+    const uow = { transaction: <T>(fn: (r: TriggerRepositories) => Promise<T>) => fn(repos) };
+    const svc = createTriggerService({
+      uow,
+      ...ids,
+      admission: { maxReadyJobs: 3, retryAfterSeconds: 30 },
+    });
+    return { f, svc, asked, repos };
+  }
+
+  it('REQ-261: a manual trigger with the backlog at the cap is 503 queue_full with Retry-After, and no run', async () => {
+    const { f, svc, asked } = admitting(3);
+    const res = await svc.manual('wf_a', {}, log, TEST_SOURCE);
+    expect(res.ok ? null : res.error).toMatchObject({
+      code: 'queue_full',
+      retryAfterSeconds: 30,
+    });
+    expect(asked).toEqual([3]);
+    expect(f.created).toHaveLength(0);
+    expect(f.committed).toHaveLength(0);
+    expect(f.audited).toHaveLength(0);
+  });
+
+  it('REQ-261: a client error at the cap still answers first, and the backlog is never read', async () => {
+    const draft = admitting(5, { ...workflow, status: 'draft', version: null });
+    const unpublished = await draft.svc.manual('wf_a', {}, log, TEST_SOURCE);
+    expect(unpublished.ok ? null : unpublished.error.code).toBe('workflow_not_published');
+    expect(draft.asked).toEqual([]);
+    const hooked: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'webhook', secret: 'whsec_right' } },
+    };
+    const wrong = admitting(5, hooked);
+    const res = await wrong.svc.webhook('wf_a', 'whsec_wrong', {}, log);
+    expect(res.ok ? null : res.error.code).toBe('webhook_secret_invalid');
+    expect(wrong.asked).toEqual([]);
+  });
+
+  it('REQ-261: under the cap the run starts as before', async () => {
+    const { f, svc } = admitting(2);
+    expect((await svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);
+    expect(f.committed).toHaveLength(1);
+  });
+
+  it('REQ-261: a webhook and a re-run at the cap are refused the same way', async () => {
+    const hooked: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'webhook', secret: 'whsec_right' } },
+    };
+    const h = admitting(5, hooked);
+    const hook = await h.svc.webhook('wf_a', 'whsec_right', {}, log);
+    expect(hook.ok ? null : hook.error.code).toBe('queue_full');
+    expect(h.f.created).toHaveLength(0);
+    const r = admitting(5);
+    const rerun = await r.svc.rerun('run_old', { version: 'current' }, log, TEST_SOURCE);
+    expect(rerun.ok ? null : rerun.error.code).toBe('queue_full');
+    expect(r.f.created).toHaveLength(0);
+  });
+
+  it('REQ-261: an Idempotency-Key replay is answered even at the cap; it starts nothing', async () => {
+    const { f, svc, asked } = admitting(5);
+    const res = await svc.manual('wf_a', {}, log, TEST_SOURCE, 'key-1');
+    expect(res).toEqual({ ok: true, value: { runId: 'run_earlier', replayed: true } });
+    expect(asked).toEqual([]);
+    expect(f.created).toHaveLength(0);
+  });
+
+  it('REQ-261: a scheduled fire is never refused: the scheduler owns its own catch-up', async () => {
+    const scheduled: TriggerTarget = {
+      ...workflow,
+      definition: { ...workflow.definition, trigger: { type: 'schedule', cron: '* * * * *' } },
+    };
+    const { f, svc, asked, repos } = admitting(5, scheduled);
+    const res = await svc.scheduledIn(repos, 'wf_a', new Date(0), log);
+    expect(res.ok).toBe(true);
+    expect(asked).toEqual([]);
+    expect(f.committed).toHaveLength(1);
+  });
+
+  it('REQ-261: without admission the backlog is never read, as in v1', async () => {
+    const f = fakeUow([]);
+    let reads = 0;
+    const repos: TriggerRepositories = {
+      ...f.repos,
+      jobs: {
+        ...f.repos.jobs,
+        dueReadyUpTo: () => {
+          reads += 1;
+          return Promise.resolve(1_000_000);
+        },
+      },
+    };
+    const svc = createTriggerService({
+      uow: { transaction: (fn) => fn(repos) },
+      ...ids,
+    });
+    expect((await svc.manual('wf_a', {}, log, TEST_SOURCE)).ok).toBe(true);
+    expect(reads).toBe(0);
   });
 });

@@ -74,6 +74,12 @@ afterAll(async () => {
   await db.drop();
 });
 
+/** SQL for the lower bound of the oldest monthly audit partition still attached. */
+const OLDEST_KEPT_MONTH = `(SELECT regexp_replace(min(c.relname),
+      '^audit_events_y([0-9]{4})m([0-9]{2})$', '\\1-\\2-01T00:00:00Z')::timestamptz
+    FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
+   WHERE i.inhparent = 'audit_events'::regclass AND c.relname ~ '^audit_events_y[0-9]{4}m[0-9]{2}$')`;
+
 describe('audit reader', () => {
   it('REQ-215b: verify on a workspace with no events is empty, and unsealed events are pending', async () => {
     expect(await reader().verify({}, 1000)).toMatchObject({
@@ -285,8 +291,12 @@ describe('audit reader after retention', () => {
     };
     await w.append(event({ action: 'old_month' }));
     await sealNow();
-    await w.append(event({ action: 'kept_a' }));
-    await w.append(event({ action: 'kept_b' }));
+    // One transaction, one tx_id: a seal can't split them, so they are always seal 2.
+    await kdb.transaction().execute(async (trx) => {
+      const t = createAuditRepository(trx);
+      await t.append(event({ action: 'kept_a' }));
+      await t.append(event({ action: 'kept_b' }));
+    });
     await sealNow();
     expect(await r.verify({}, 100_000)).toMatchObject({ status: 'verified', sealsRetired: 0 });
 
@@ -304,12 +314,99 @@ describe('audit reader after retention', () => {
       lastSeq: 2,
     });
 
-    // A loss in a seal written inside the kept range is still a break.
+    // A loss in a seal written inside the kept range is still a break, even in the first day of
+    // the oldest kept month, when its own first row is still there: retention takes the oldest.
+    await old.pool.query(
+      `UPDATE audit_seals SET sealed_at = ${OLDEST_KEPT_MONTH} + interval '1 hour' WHERE seq = 2`,
+    );
     await old.pool.query(`DELETE FROM audit_events WHERE action = 'kept_b'`);
     expect(await r.verify({}, 100_000)).toMatchObject({
       status: 'broken',
       sealsRetired: 1,
       broken: { seq: 2, reason: 'rows_missing' },
+    });
+  });
+});
+
+describe('audit reader in the first day of its first month', () => {
+  let fresh: TestDatabase;
+  afterAll(async () => {
+    await fresh.drop();
+  });
+
+  it('REQ-215b: with no older month, seals written early in the oldest kept month are not retired', async () => {
+    fresh = await createTestDatabase();
+    const kdb = createDb(fresh.pool);
+    await ensureAuditPartitions(kdb);
+    const w = createAuditRepository(kdb);
+    await w.append(event({ action: 'early_a' }));
+    await w.append(event({ action: 'early_b' }));
+    for (let i = 0; i < 200; i += 1) {
+      await sealAuditEvents(kdb);
+      const left = await fresh.pool.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM audit_events
+          WHERE tx_id >= (SELECT coalesce(max(tx_to), '0'::xid8) FROM audit_seals)`,
+      );
+      if (left.rows[0]?.n === 0) break;
+      await sleep(25);
+    }
+    // As on the 1st of the month: every seal is within a day of the oldest kept month's start.
+    await fresh.pool.query(
+      `UPDATE audit_seals SET sealed_at = ${OLDEST_KEPT_MONTH} + interval '1 hour'`,
+    );
+    await fresh.pool.query(`DELETE FROM audit_events WHERE action IN ('early_a', 'early_b')`);
+    expect(await createAuditReadRepository(kdb).verify({}, 100_000)).toMatchObject({
+      status: 'broken',
+      sealsRetired: 0,
+      broken: { reason: 'rows_missing' },
+    });
+  });
+});
+
+describe('audit reader across a dropped month boundary', () => {
+  let edge: TestDatabase;
+  afterAll(async () => {
+    await edge.drop();
+  });
+
+  it('REQ-215b: a leading seal that lost only its oldest rows to retention is retired', async () => {
+    edge = await createTestDatabase();
+    const kdb = createDb(edge.pool);
+    await ensureAuditPartitions(kdb);
+    const w = createAuditRepository(kdb);
+    const sealNow = async () => {
+      for (let i = 0; i < 200; i += 1) {
+        await sealAuditEvents(kdb);
+        const left = await edge.pool.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM audit_events
+            WHERE tx_id >= (SELECT coalesce(max(tx_to), '0'::xid8) FROM audit_seals)`,
+        );
+        if (left.rows[0]?.n === 0) return;
+        await sleep(25);
+      }
+      throw new Error('audit rows stayed unsealed');
+    };
+    await w.append(event({ action: 'last_month' }));
+    await sealNow();
+    // Seal 2 spans midnight: its first row was in the dropped month, its second is kept.
+    // One transaction, one tx_id: a seal can't split them, so they are always seal 2.
+    await kdb.transaction().execute(async (trx) => {
+      const t = createAuditRepository(trx);
+      await t.append(event({ action: 'span_old' }));
+      await t.append(event({ action: 'span_new' }));
+    });
+    await sealNow();
+    await edge.pool.query(
+      `UPDATE audit_seals SET sealed_at = now() - interval '40 days' WHERE seq = 1`,
+    );
+    await edge.pool.query(
+      `UPDATE audit_seals SET sealed_at = ${OLDEST_KEPT_MONTH} + interval '1 hour' WHERE seq = 2`,
+    );
+    await edge.pool.query(`DELETE FROM audit_events WHERE action IN ('last_month', 'span_old')`);
+    expect(await createAuditReadRepository(kdb).verify({}, 100_000)).toMatchObject({
+      status: 'verified',
+      sealsRetired: 2,
+      sealsChecked: 0,
     });
   });
 });
