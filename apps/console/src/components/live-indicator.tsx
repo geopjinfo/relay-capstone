@@ -110,7 +110,7 @@ export function LiveIndicator(): JSX.Element | null {
       >
         <span
           aria-hidden="true"
-          className={`size-2 rounded-full border ${
+          className={`size-2 rounded-control border ${
             connection === 'live'
               ? 'border-success-solid bg-success-solid'
               : connection === 'paused'
