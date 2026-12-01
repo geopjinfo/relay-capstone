@@ -737,6 +737,33 @@ Relay keeps all of its state in one Postgres primary. A high-availability setup 
 
 PgBouncer isn't part of the compose stack, and the settings above are from its documentation, not yet a drill; adding its image to a drill needs George's OK.
 
+## Kubernetes (Helm)
+
+`deploy/helm/relay` deploys the api and workers to Kubernetes 1.30 or later (REQ-270, D-415). Postgres isn't in the chart: bring a primary that fails over synchronously ("Postgres failover and PgBouncer").
+
+1. **Images.** Build and push the api and worker images, and set `image.api` and `image.worker` with each `digest` (`sha256:…`). A digest wins over the tag; a malformed one stops the render.
+2. **Secrets.** The chart never creates one. Make three from your secret store, each with at least `DATABASE_URL`:
+   - `secrets.migrate`: the schema owner, straight to Postgres, never through PgBouncer.
+   - `secrets.api`: `relay_api_login`, `RELAY_DEMO_TOKEN` (always required, 43 characters or more), and the OIDC, KEK and purge settings your flags need. The chart mounts no files, so the KEK goes in `RELAY_SECRETS_KEK`, not `RELAY_SECRETS_KEK_FILE`.
+   - `secrets.worker`: `relay_worker_login`, and `AI_PROVIDER`, `AI_MODEL` and `AI_API_KEY` (required even for the mock provider). If `DATABASE_URL` goes through PgBouncer, add `DATABASE_LISTEN_URL` straight to Postgres, since the production profile's wake-up `LISTEN` needs a session.
+   - Behind an ingress controller, set `RELAY_TRUSTED_PROXIES` on the api to the controller's pod range ("TLS and the reverse proxy"). Otherwise every webhook caller shares the controller's address and one rate-limit bucket.
+   Any other variable from SAD section 13 goes in the same Secret or under `api.env`, `worker.env` or `migrate.env`. A variable the chart sets itself (the profile, ports, `METRICS_HOST`, `WORKER_CONCURRENCY`, `DATABASE_POOL_MAX`, `WORKER_ID`) refuses to render there: use the chart's value.
+3. **Install.** `helm upgrade --install relay deploy/helm/relay -f my-values.yaml --timeout 11m`. The longer timeout outlasts the migrate Job's 10-minute deadline: at helm's default 5 minutes it would give up, and the next attempt would delete a Job that may still be migrating. The migrate Job runs first, on install and on every upgrade, and the api and workers roll only after it exits 0. If it fails, `kubectl logs job/relay-migrate` shows why and nothing else changed (with release name `relay`; names are `<release>-relay-…` for any release name not containing `relay`).
+4. **Check.** `kubectl rollout status deploy/relay-api` and `deploy/relay-worker`, then `pnpm verify:smoke` against the Service (`kubectl port-forward svc/relay-api 8080:80`).
+
+What the chart does for you:
+
+- **Probes.** The api: liveness `/health`, readiness `/ready` (503 while draining), a startup probe. The worker: liveness `/health` on its metrics port and no readiness, since it serves no traffic. Neither probe touches the database, so an outage restarts nothing.
+- **Stopping.** The api keeps serving for `api.preStopSeconds` (5) while endpoints drop it, then drains; workers get 40 s against their 30 s drain. A rollout surges one pod at a time and never goes below the replica count, and PodDisruptionBudgets keep one api up (only with two or more, so a single api never blocks a node drain) and take one worker at a time.
+- **Connections.** Each worker's pool is `worker.concurrency + 1` (5) unless `worker.poolMax` says otherwise, plus one listen connection, so workers hold up to replicas × 6 at the defaults; at `keda.maxReplicas` (10) that is 60. Add the api's pools (`DATABASE_POOL_MAX`, 10 per replica, plus the purge pool) and keep the total under Postgres's `max_connections` ("Database connections exhausted").
+- **Hardening.** Non-root, read-only root filesystem with an in-memory `/tmp`, no capabilities, no privilege escalation, RuntimeDefault seccomp, no service-account token.
+- **Metrics.** Pods carry `prometheus.io/scrape` and `prometheus.io/port` (9465 api, 9464 worker); the Service exposes only the api's HTTP port.
+- **`WORKER_ID`** stays unset, so each pod gets its own (D-414).
+
+**KEDA.** With KEDA 2.x installed, set `keda.enabled=true` and `keda.secret` to a Secret whose `connection` key is a `postgres://` URL for a login that can read `jobs` (`relay_worker_login` will do). KEDA then polls every `keda.pollingInterval` seconds and counts the runs workers hold plus the jobs due to be claimed (priority credit included; runs waiting on a delay or an approval don't count), and keeps one worker per `keda.jobsPerReplica` (default `worker.concurrency`), between `keda.minReplicas` and `keda.maxReplicas`. The floor is 1, never 0: a worker also seals the audit log. Scaling in waits until the load has stayed low for `keda.scaleDownStabilizationSeconds` (300), and a removed worker drains like any other. Turning KEDA on for a release that ran without it drops the Deployment's replica count from the manifest, so it can dip to one worker until the autoscaler's first poll: do it when the queue is quiet. KEDA's driver uses prepared statements, so give `keda.secret` a direct Postgres URL, or PgBouncer 1.21+ with `max_prepared_statements` set. If workers don't scale, `kubectl describe scaledobject relay-worker` shows the last query error; check the login and its network path to Postgres.
+
+**Checking the chart.** `pnpm helm:check` (Docker, python3 with PyYAML and jsonschema, network for the schemas) lints it with Helm, renders it with and without KEDA and digests, validates every object against the Kubernetes 1.30 and 1.35 schemas and KEDA's, checks the rules above, and checks that a missing secret, a bad digest, a port clash, a chart-owned variable in `env`, or a KEDA floor of 0 or ceiling below the floor refuses to render. It also checks that the migrate hook never names a ServiceAccount the release hasn't created yet (it runs on the namespace's default one, with no token). It isn't part of CI.
+
 ## Backup and restore
 
 The dump is the only backup (SAD section 7, Data governance). `pnpm db:backup [dir]` and `pnpm db:restore <file> --yes` run the steps below (REQ-205). The backup goes to `backups/` by default, which is gitignored, with the directory at mode 0700 and each dump at 0600; the script checks the dump with `pg_restore --list` before it keeps it. The restore refuses to run without `--yes`, because step 2 drops the current database. Keep copies outside the repo checkout and outside the volume.

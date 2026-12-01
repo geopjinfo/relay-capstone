@@ -1,0 +1,14 @@
+apiVersion: v2
+name: relay
+description: Relay's api and workers on Kubernetes, with the migrate step as a pre-install and pre-upgrade Job and optional KEDA scaling of workers on queue depth (REQ-270).
+type: application
+version: 0.1.0
+appVersion: "0.0.0"
+kubeVersion: ">=1.30.0-0"
+annotations:
+  artifacthub.io/license: Apache-2.0
+home: https://github.com/geopjinfo/relay-capstone
+sources:
+  - https://github.com/geopjinfo/relay-capstone
+maintainers:
+  - name: George Joseph

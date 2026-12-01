@@ -1,0 +1,126 @@
+# Relay's Helm chart (REQ-270, D-415). Postgres is not part of the chart: point the secrets
+# below at a primary that fails over synchronously (RUNBOOK "Postgres failover and PgBouncer").
+
+# Pin each image by digest. With a digest set the image is repository@digest and the tag is
+# ignored; leave it empty only for a local build.
+image:
+  api:
+    repository: relay-api
+    tag: local
+    digest: ""
+  worker:
+    repository: relay-worker
+    tag: local
+    digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Existing Secrets, one per process, each holding at least DATABASE_URL. The chart never
+# creates a secret: create them from your secret store (RUNBOOK "Database roles" for the logins).
+secrets:
+  # DATABASE_URL as the schema owner, plus anything the migrate step reads (RELAY_SEED_DEMO).
+  # Must reach Postgres directly, not through PgBouncer: node-pg-migrate holds a session lock.
+  migrate: ""
+  # DATABASE_URL as relay_api_login and RELAY_DEMO_TOKEN (always; 43+ characters), plus the
+  # OIDC, KEK (RELAY_SECRETS_KEK: the chart mounts no files) and purge settings your flags need.
+  api: ""
+  # DATABASE_URL as relay_worker_login, AI_PROVIDER, AI_MODEL and AI_API_KEY (required even
+  # for the mock provider), and DATABASE_LISTEN_URL straight to Postgres if DATABASE_URL goes
+  # through PgBouncer (the wake-up LISTEN needs a session).
+  worker: ""
+
+# The runtime profile for every process (REQ-201). graded is the v1 grading shape.
+profile: production
+
+api:
+  replicas: 2
+  # Extra plain env for the api (see SAD section 13 for every variable).
+  env: {}
+  port: 8080
+  metricsPort: 9465
+  resources:
+    requests: { cpu: 100m, memory: 192Mi }
+    limits: { memory: 512Mi }
+  # Above API_DRAIN_MS (8 s by default) plus the preStop pause, so the drain finishes.
+  terminationGracePeriodSeconds: 20
+  # Seconds the pod keeps serving after it is told to stop, while endpoints drop it.
+  preStopSeconds: 5
+  service:
+    type: ClusterIP
+    port: 80
+  # Rendered only with more than one replica, so a single api never blocks a node drain.
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+worker:
+  # Ignored while KEDA scaling is on; KEDA owns the replica count then.
+  replicas: 2
+  concurrency: 4
+  # DATABASE_POOL_MAX; empty means concurrency + 1. Each replica opens up to this many, plus
+  # one listen connection: keep replicas x (poolMax + 1) plus the api's pools under Postgres's
+  # max_connections (RUNBOOK "Database connections exhausted").
+  poolMax: null
+  env: {}
+  metricsPort: 9464
+  resources:
+    requests: { cpu: 100m, memory: 192Mi }
+    limits: { memory: 512Mi }
+  # Above WORKER_DRAIN_MS (30 s by default), so a drained worker releases its leases.
+  terminationGracePeriodSeconds: 40
+  podDisruptionBudget:
+    enabled: true
+    maxUnavailable: 1
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+migrate:
+  # Runs before install and before every upgrade; the api and workers roll only after it succeeds.
+  # Give helm a longer --timeout than this deadline (RUNBOOK: --timeout 11m), or helm gives up
+  # at its default 5 minutes and the next attempt deletes a Job that may still be migrating.
+  backoffLimit: 1
+  activeDeadlineSeconds: 600
+  env: {}
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 384Mi }
+
+# KEDA scales workers on work that is due or running (REQ-270). Needs KEDA 2.x in the cluster.
+keda:
+  enabled: false
+  # Never 0: the worker also seals the audit log, so one stays up even with no work.
+  minReplicas: 1
+  maxReplicas: 10
+  pollingInterval: 15
+  # How long load must stay low before the HPA removes workers; each then drains.
+  scaleDownStabilizationSeconds: 300
+  # An existing Secret whose `connection` key is a postgres:// URL for a login that can read
+  # jobs (relay_worker_login works). KEDA's driver uses prepared statements, so through
+  # PgBouncer it needs 1.21+ with max_prepared_statements set; a direct URL is simpler.
+  secret: ""
+  # Jobs per worker replica before KEDA adds one. Defaults to worker.concurrency.
+  jobsPerReplica: null
+
+serviceAccount:
+  create: true
+  name: ""
+  automountToken: false
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
