@@ -1,5 +1,8 @@
 import type {
+  Approval,
   ApprovalList,
+  ApprovalPage,
+  ApprovalStatus,
   AuditEventList,
   AuditVerifyResult,
   FlagsResponse,
@@ -7,7 +10,9 @@ import type {
   DecisionResponse,
   Run,
   RunList,
+  RunOverview,
   Stats,
+  Step,
   Workflow,
   WorkflowList,
 } from '@relay/contract';
@@ -75,18 +80,82 @@ export async function listPendingApprovals(
     .body;
 }
 
+/** The inbox's page size (REQ-247); the api allows 1 to 200. */
+export const APPROVAL_PAGE_SIZE = 50;
+
+/**
+ * One page of approvals (REQ-225, REQ-247): pending oldest first, anything else newest first.
+ * A null status lists every status; `limit` asks for the paged reply.
+ */
+export async function listApprovalPage(
+  client: ApiClient,
+  status: ApprovalStatus | null,
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<ApprovalPage> {
+  const query = new URLSearchParams();
+  if (status !== null) query.set('status', status);
+  query.set('limit', String(APPROVAL_PAGE_SIZE));
+  if (cursor !== null) query.set('cursor', cursor);
+  return (
+    await client.request<ApprovalPage>(`/approvals?${query.toString()}`, signal ? { signal } : {})
+  ).body;
+}
+
+/** One approval as the list shows it, 404 when unknown (REQ-227). */
+export async function getApproval(
+  client: ApiClient,
+  approvalId: string,
+  signal?: AbortSignal,
+): Promise<Approval> {
+  return (await client.request<Approval>(`/approvals/${seg(approvalId)}`, signal ? { signal } : {}))
+    .body;
+}
+
 export type Decision = 'approve' | 'reject';
 
-/** No body: the contract's decision routes take none (NoBody). */
+/**
+ * Without a comment, no body: v1's decision routes take none (NoBody). A comment is sent as
+ * `{comment}`, which only the production profile accepts (REQ-214); only a signed-in session
+ * sends one, and sessions exist only under production.
+ */
 export async function decideApproval(
   client: ApiClient,
   approvalId: string,
   decision: Decision,
+  comment?: string,
 ): Promise<DecisionResponse> {
   return (
     await client.request<DecisionResponse>(`/approvals/${seg(approvalId)}/${decision}`, {
       method: 'POST',
+      ...(comment === undefined ? {} : { body: { comment } }),
     })
+  ).body;
+}
+
+/** The run without step payloads (REQ-227): its trigger input and where it stands. */
+export async function getRunSummary(
+  client: ApiClient,
+  runId: string,
+  signal?: AbortSignal,
+): Promise<RunOverview> {
+  return (
+    await client.request<RunOverview>(`/runs/${seg(runId)}?steps=summary`, signal ? { signal } : {})
+  ).body;
+}
+
+/** One step in full, input and output included (REQ-227). */
+export async function getRunStep(
+  client: ApiClient,
+  runId: string,
+  stepSeq: number,
+  signal?: AbortSignal,
+): Promise<Step> {
+  return (
+    await client.request<Step>(
+      `/runs/${seg(runId)}/steps/${String(stepSeq)}`,
+      signal ? { signal } : {},
+    )
   ).body;
 }
 
