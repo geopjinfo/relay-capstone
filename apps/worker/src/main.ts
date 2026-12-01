@@ -1,4 +1,5 @@
 // The worker's entrypoint: config, then the object graph from compose.ts, then signals.
+import { weakDatabaseCredential } from '@relay/db';
 import { composeWorker } from './compose.js';
 import {
   ConfigError,
@@ -63,6 +64,12 @@ logger.info(
   },
   'worker profile and flags',
 );
+// A default database login on a real deploy is one guess away (REQ-276); warn, don't refuse.
+const weakLogin =
+  config.profile === 'production' ? weakDatabaseCredential(config.database.connectionString) : null;
+if (weakLogin !== null) {
+  logger.warn({ reason: weakLogin }, 'DATABASE_URL uses a default or weak login; set your own');
+}
 // A metrics port clash is a failed start: drain what was claimed, then exit 1.
 const metricsServer = await startMetricsServer(metrics.registry, config.metrics, logger).catch(
   async (err: unknown) => {
