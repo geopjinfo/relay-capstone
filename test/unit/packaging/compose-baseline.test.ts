@@ -126,7 +126,12 @@ describe('compose baseline', () => {
   });
 
   it('REQ-091: each container gets only its own config, and metrics ports stay unpublished', () => {
-    expect(Object.keys(env('migrate'))).toEqual(['DATABASE_URL']);
+    // The profile and RELAY_SEED_DEMO decide only whether the demo seeds load (REQ-276).
+    expect(Object.keys(env('migrate')).sort()).toEqual([
+      'DATABASE_URL',
+      'RELAY_PROFILE',
+      'RELAY_SEED_DEMO',
+    ]);
     expect(env('worker')).not.toHaveProperty('RELAY_DEMO_TOKEN');
     expect(env('api')).not.toHaveProperty('MOCK_WORLD_URL');
     const published = services.flatMap(([, s]) => s.ports.map((p) => String(p.published)));
