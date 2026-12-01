@@ -62,7 +62,7 @@ describe('initial migration', () => {
       '0027_bulk_actions',
       '0028_retention',
       '0029_job_priority',
-      '0030_workflow_ui',
+      '0032_workflow_ui',
     ]);
   });
 
