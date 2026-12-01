@@ -38,15 +38,27 @@ export function useToast(): (input: ToastInput) => string {
         : input.action === undefined
           ? TOAST_TIMEOUT.plain
           : TOAST_TIMEOUT.withAction;
+      const id = crypto.randomUUID();
+      const action = input.action;
       return manager.add({
+        id,
         title: input.title,
         ...(input.description === undefined ? {} : { description: input.description }),
         type: input.tone ?? 'info',
         timeout,
         priority: error ? 'high' : 'low',
-        ...(input.action === undefined
+        // Base UI's action button doesn't close its toast, so the click does both.
+        ...(action === undefined
           ? {}
-          : { actionProps: { children: input.action.label, onClick: input.action.onAction } }),
+          : {
+              actionProps: {
+                children: action.label,
+                onClick: () => {
+                  action.onAction();
+                  manager.close(id);
+                },
+              },
+            }),
       });
     },
     [manager],
@@ -55,11 +67,13 @@ export function useToast(): (input: ToastInput) => string {
 
 const ROOT =
   'pointer-events-auto grid grid-cols-[1fr_auto] items-start gap-x-3 gap-y-1 rounded-control border border-border-strong bg-surface p-3 text-sm text-fg shadow-popover ' +
-  'transition-[opacity,transform] duration-(--dur-base) ease-instrument ' +
+  'transition-[opacity,translate] duration-(--dur-base) ease-instrument ' +
   'data-[starting-style]:translate-y-2 data-[starting-style]:opacity-0 ' +
   'data-[ending-style]:opacity-0 data-[ending-style]:duration-[calc(var(--dur-base)*var(--dur-exit-factor))] ' +
   'data-[type=error]:border-danger-solid ' +
-  'motion-reduce:translate-y-0 motion-reduce:duration-(--dur-fast) motion-reduce:data-[starting-style]:translate-y-0';
+  // Past the limit Base UI keeps a toast mounted but inert; it leaves the layout until its turn.
+  'data-[limited]:hidden ' +
+  'motion-cut:translate-y-0 motion-cut:duration-(--dur-fast) motion-cut:data-[starting-style]:translate-y-0';
 
 function Toaster(): JSX.Element {
   const { toasts } = Toast.useToastManager();

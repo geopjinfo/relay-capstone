@@ -79,15 +79,75 @@ describe('toasts (REQ-353)', () => {
     const toast = await within(region()).findByRole('dialog');
     await userEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
     expect(onAction).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(within(region()).queryByRole('dialog')).toBeNull();
+    });
   });
 
-  it('REQ-353: a plain toast leaves on its own, one with an action stays longer', async () => {
-    expect(TOAST_TIMEOUT.withAction).toBeGreaterThan(TOAST_TIMEOUT.plain);
+  it('REQ-353: at most three show, in the bottom-right corner; older ones wait hidden', async () => {
+    function Many(): JSX.Element {
+      const toast = useToast();
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            for (let i = 1; i <= 5; i += 1) toast({ title: `Toast ${String(i)}` });
+          }}
+        >
+          Show
+        </button>
+      );
+    }
+    render(
+      <ToastProvider>
+        <Many />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+    await waitFor(() => {
+      expect(region().querySelectorAll('[role="dialog"]').length).toBe(5);
+    });
+    const cards = [...region().querySelectorAll('[role="dialog"]')];
+    const showing = cards.filter((c) => !c.hasAttribute('data-limited'));
+    expect(showing.map((c) => /Toast \d/.exec(c.textContent)?.[0]).sort()).toEqual([
+      'Toast 3',
+      'Toast 4',
+      'Toast 5',
+    ]);
+    expect(showing).toHaveLength(3);
+    // A waiting card is inert, so it must not show either: it leaves the layout until its turn.
+    for (const card of cards) expect(card.className).toContain('data-[limited]:hidden');
+    expect(region().className).toMatch(/\bfixed\b.*\bright-4\b.*\bbottom-4\b/);
+  });
+
+  it('REQ-353: a plain toast leaves after 5 s', async () => {
+    expect(TOAST_TIMEOUT.plain).toBe(5000);
     vi.useFakeTimers({ shouldAdvanceTime: true });
     show({ title: 'Copied' });
-    await within(region()).findByRole('dialog');
+    const toast = await within(region()).findByRole('dialog');
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(TOAST_TIMEOUT.plain + 1000);
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(toast).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    await waitFor(() => {
+      expect(within(region()).queryByRole('dialog')).toBeNull();
+    });
+  });
+
+  it('REQ-353: a toast with an action stays for 8 s', async () => {
+    expect(TOAST_TIMEOUT.withAction).toBe(8000);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    show({ title: 'Run cancelled', action: { label: 'Undo', onAction: () => undefined } });
+    const toast = await within(region()).findByRole('dialog');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6500);
+    });
+    expect(toast).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2500);
     });
     await waitFor(() => {
       expect(within(region()).queryByRole('dialog')).toBeNull();
@@ -144,8 +204,13 @@ describe('toasts (REQ-353)', () => {
     expect(source).toContain(
       'data-[ending-style]:duration-[calc(var(--dur-base)*var(--dur-exit-factor))]',
     );
-    expect(source).toContain('motion-reduce:translate-y-0');
-    expect(source).toContain('motion-reduce:duration-(--dur-fast)');
+    // Tailwind's translate-* utilities set `translate`, so that is the property that transitions.
+    expect(source).toContain('transition-[opacity,translate]');
+    // motion-cut is the shared reduced-motion variant: the system setting or data-motion.
+    expect(source).toContain('motion-cut:translate-y-0');
+    expect(source).toContain('motion-cut:data-[starting-style]:translate-y-0');
+    expect(source).toContain('motion-cut:duration-(--dur-fast)');
+    expect(source).not.toContain('motion-reduce:');
     expect(source).not.toMatch(/transition-all|height|top-|left-[0-9]/);
   });
 });

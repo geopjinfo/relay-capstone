@@ -239,12 +239,13 @@ describe('app shell', () => {
       .filter((f) => /\.(tsx?|css)$/.test(f))
       .map((f) => readFileSync(join(src, f), 'utf8'));
     expect(sources.length).toBeGreaterThan(10);
-    for (const source of sources) {
+    for (const file of sources) {
       // A modal's backdrop and popup cover the viewport by design, and only while open (D-334);
       // nothing else may be fixed.
-      if (/<AlertDialog\.Popup\b/.test(source)) continue;
-      // The toast stack sits in one corner while a toast is up, and each can be dismissed (D-589).
-      if (/<Toast\.Viewport\b/.test(source)) continue;
+      if (/<AlertDialog\.Popup\b/.test(file)) continue;
+      // The toast stack sits in one corner while a toast is up, and each can be dismissed
+      // (D-589): only the viewport's own class list is exempt, not the rest of its file.
+      const source = file.replace(/(<Toast\.Viewport\b[^>]*?)className="[^"]*"/, '$1');
       // Every class list, whether written in className or kept in a constant.
       for (const [, classes] of source.matchAll(/["'`]([^"'`\n]*)["'`]/g)) {
         expect(classes?.split(/\s+/) ?? []).not.toEqual(
