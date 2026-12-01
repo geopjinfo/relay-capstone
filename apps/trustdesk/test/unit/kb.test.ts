@@ -64,6 +64,17 @@ describe('KB chunking', () => {
       ['KB-REFUND-001#2', 'Window', '### Detail\n\nThirty days.\n\n```\n## not a heading\n```'],
     ]);
   });
+
+  it('REQ-542: a fence closes only on the same character, at least as long', () => {
+    const tilde = chunkKbDocument(
+      doc(`${HEAD}\n## A\n\n\`\`\`\n~~~\n## still A\n\`\`\`\n\n## B\n\nb\n`),
+    );
+    expect(tilde.map((c) => c.heading)).toEqual(['A', 'B']);
+    const four = chunkKbDocument(
+      doc(`${HEAD}\n## A\n\n\`\`\`\`\n\`\`\`\n## still A\n\`\`\`\`\n\n## B\n\nb\n`),
+    );
+    expect(four.map((c) => c.heading)).toEqual(['A', 'B']);
+  });
 });
 
 describe('KB search words', () => {
@@ -85,14 +96,17 @@ describe('KB search words', () => {
     expect(searchWords('cafe\u0301')).toEqual(['café']);
   });
 
-  it('REQ-542: past 32 words the longest are kept, so a polite opening cannot crowd out the subject', () => {
+  it('REQ-542: keeps every word of a real ticket, capped at 256 for a pathological query', () => {
     expect(
-      searchWords(Array.from({ length: 40 }, (_, i) => `w${String(i)}`).join(' ')),
-    ).toHaveLength(32);
-    const intro = Array.from({ length: 40 }, (_, i) => `ok${String(i)}`).join(' ');
-    const words = searchWords(`Hi team, I hope you are well. ${intro} My parcel tracking stalled.`);
-    expect(words).toHaveLength(32);
-    expect(words).toEqual(expect.arrayContaining(['parcel', 'tracking', 'stalled']));
+      searchWords(Array.from({ length: 300 }, (_, i) => `w${String(i)}`).join(' ')),
+    ).toHaveLength(256);
+    const junk =
+      'https://photos.example.com/album/x7Kq?utm_source=mail&utm_medium=share&fbclid=AbC';
+    const footer =
+      'This email and any attachments are confidential and intended solely for the addressee. ' +
+      'If you received it in error, notify the sender and delete it.';
+    const words = searchWords(`${junk} My speaker arrived damaged, I want a refund. ${footer}`);
+    expect(words).toEqual(expect.arrayContaining(['speaker', 'damaged', 'refund']));
   });
 
   it('REQ-542: drops the word "or", which would otherwise be read as an operator', () => {
