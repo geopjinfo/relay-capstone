@@ -1533,6 +1533,26 @@ flowchart TB
 | `migrate` | `DATABASE_URL` | Everything else |
 | `postgres` | Its own user and password | Any app secret |
 
+**Several api replicas (v2, REQ-262, [D-402](../../DECISIONS.md)).** The api is stateless between requests: run any number of identical replicas behind a load balancer, with no session affinity, next to any number of workers. `replicas.int.test.ts` sends each step of a sequence to the other of two replicas, and `replicas.e2e.test.ts` runs two apis and three workers through approvals with `duplication_check.py`. Both run the replicas in one Node process, so they prove the shared database state; module-level state is kept out by review (today it is only constants and per-request WeakMaps). Where each piece of state lives:
+
+| State | Where | Across replicas |
+|---|---|---|
+| Sessions, API keys, revocation | `sessions`, `api_keys`, read on every request | Shared; a logout or revoke on one replica ends the credential on all at the next request |
+| OIDC sign-in in flight | The `__Host-` flow cookie (state, nonce, verifier) | Shared; the callback can land on any replica |
+| Idempotency-Key, webhook-id | Unique rows, written in the run's transaction | Shared; a replay on another replica returns the same run |
+| Rate limits, login throttle | `rate_limit_buckets`, `login_throttle`, upserts on the database clock (D-302, D-300) | One window for all replicas |
+| Queue admission | A capped count of due ready jobs (D-400) | Shared count |
+| Event streams | Each stream's own tail of `run_events`; resume replays from the table | Any replica serves any `Last-Event-ID` |
+| Scheduler, bulk processor, limits sweeper, change-feed delivery | Rows claimed with `FOR UPDATE SKIP LOCKED`, or the run's job row locked by the cancel path | Every replica runs them; no leader |
+| Event stream cap `RELAY_EVENTS_MAX_STREAMS` (500) | In memory | Per process: N replicas hold up to N times as many |
+| Event streams per caller (20) | In memory | Per process: one caller can hold up to 20 times N |
+| Bulk rate `RELAY_BULK_RATE_PER_SECOND` | In memory | Per process: up to N times the rate |
+| Auth audit sampling (10 rows per kind per minute) | In memory | Per process; the counter metric is complete either way |
+| Session and key "last used" debounce (60 s) | In memory, then again in SQL | Per process; at most one stamp per replica per minute |
+| OIDC discovery, catalog, flags | Read at start or on first use | Identical config gives identical copies |
+
+A replica keeps no run, approval or lease in memory, so stopping one loses nothing: its streams end and reconnect elsewhere with `Last-Event-ID` (within the 10,000-event replay cap and retention; past them the client gets `reset` and refetches), and its in-flight requests finish during the drain.
+
 The dotted line from the worker to `localhost:9210` goes through the loopback forwarder below: inside a container, `localhost` is the container itself.
 
 **Demo deploy** (optional, from the plan: Fly.io or Render). Needs the mock world reachable from the worker and `AI_PROVIDER=direct` or `prism`. Not designed yet, and one of the first things cut if scope must shrink. Deferred; trigger: the real-model demo needs a public URL. Before it ships: the SSRF allowlist (section 11), the `/hooks` rate limit, loopback-only ports replaced by the platform's private network, and the token-strength rule.
@@ -2493,7 +2513,7 @@ Production practices we skip on purpose, with what we do instead. Revisit one on
 | Mutation testing in CI | Slow, noisy for little gain at this size | One recorded Stryker run (section 13) | A suite that keeps missing bugs |
 | Toxiproxy, Chaos Mesh | The mock world already injects faults | Mock world admin config, `docker compose stop` and `pause` (section 13) | Real network dependencies |
 | Feature flag service (Unleash, LaunchDarkly) | A handful of flags, all env | Env flags with an inventory table ([PROJECT_PROFILE.md](../../PROJECT_PROFILE.md)) | Runtime toggling without a restart |
-| Redis or a distributed rate limiter | One api process | Body limit, list caps, deferred queue admission (13.1.9) | Several api replicas |
+| Redis or a distributed rate limiter | Postgres already shares limits and admission across replicas (REQ-260, REQ-261, REQ-262) | `rate_limit_buckets` and the queue admission count | The limiter's upserts show up in database load |
 | Secrets manager (Vault, cloud KMS) | Env vars on a laptop and CI secrets | Env plus documented rotation (13.1.7) | A hosted deploy |
 | Table partitioning, read replicas | Demo-scale data | Indexes and the retention purge design | Millions of steps |
 | Tail sampling, OTel collector | Jaeger is optional and local | Parent-based always-on (section 12) | Real traffic volume |
