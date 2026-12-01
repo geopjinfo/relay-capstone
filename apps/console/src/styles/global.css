@@ -356,6 +356,13 @@
   }
 }
 
+/* A hidden tab holds every CSS animation, even one that starts while hidden (REQ-356). */
+:root[data-visibility='hidden'] *,
+:root[data-visibility='hidden'] *::before,
+:root[data-visibility='hidden'] *::after {
+  animation-play-state: paused;
+}
+
 /*
  * ADR-0005 rule 6 as one variant: motion is cut under the system's reduced-motion setting unless
  * the in-app setting says "full", and always when it says "reduced" (data-motion, REQ-348).
