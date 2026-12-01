@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Console icon system (REQ-304, D-574): one icon per node type (`NodeTypeIcon`, shown by icon and name in the run waterfall), the brand C status icons pinned by a test, and a check that Lucide is the only icon set and is imported only through `icons.ts`.
 - Console shape and elevation (REQ-303, D-573): dialogs take the 4 px dialog radius, popovers one `shadow-popover` token (ring plus shadow in light, ring only in dark), the dotted grid one `dot-grid` utility that the Simple view turns off.
 - Console typography (REQ-302, D-572): the Latin Plex Sans file is preloaded from `/console/assets/`, tables use tabular figures, and section labels use one `label-caps` utility that is UPPERCASE mono in the Developer view and a sentence-case sans label in the Simple view.
 - Brand C token checks and utilities (REQ-301, D-571): every role and chip token is checked to be a step on its brand C ramp in both themes, and the run-status chip, dot and chart tokens are now Tailwind colour utilities (`bg-status-failed-bg`, `text-status-running-fg`, `bg-chart-other`).
