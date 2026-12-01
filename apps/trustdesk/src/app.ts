@@ -1,0 +1,72 @@
+import swagger from '@fastify/swagger';
+import { fastify, type FastifyError, type FastifyInstance } from 'fastify';
+import {
+  jsonSchemaTransform,
+  serializerCompiler,
+  validatorCompiler,
+  type ZodTypeProvider,
+} from 'fastify-type-provider-zod';
+import type { Logger } from 'pino';
+import { z } from 'zod';
+import type { TicketController } from './controllers/ticket-controller.js';
+import { ticketRoutes } from './routes/ticket-routes.js';
+
+export const BODY_LIMIT_BYTES = 1_048_576;
+
+export interface AppDeps {
+  readonly logger: Logger;
+  readonly version: string;
+  /** Absent in tests that only need the shell. */
+  readonly tickets?: TicketController;
+}
+
+export type TrustdeskFastify = ReturnType<typeof buildApp>;
+
+const fail = (code: string, message: string) => ({ error: { code, message } });
+
+const Health = z.object({ status: z.literal('ok') });
+
+/** The HTTP shell: one error shape, an OpenAPI document generated from the route schemas. */
+export function buildApp(deps: AppDeps) {
+  const app = fastify({
+    loggerInstance: deps.logger,
+    bodyLimit: BODY_LIMIT_BYTES,
+  }).withTypeProvider<ZodTypeProvider>();
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+  app.setErrorHandler((err: FastifyError, req, reply) => {
+    // Fastify's own 4xx (bad JSON, too large, failed validation) keep their status.
+    const status = err.statusCode !== undefined && err.statusCode < 500 ? err.statusCode : 500;
+    if (status === 500) req.log.error({ err }, 'request failed');
+    const code =
+      status === 413 ? 'request_too_large' : status === 500 ? 'internal' : 'invalid_request';
+    return reply.code(status).send(fail(code, status === 500 ? 'internal error' : err.message));
+  });
+  app.setNotFoundHandler((_req, reply) => reply.code(404).send(fail('not_found', 'no such route')));
+  void app.register(swagger, {
+    openapi: {
+      openapi: '3.1.0',
+      info: {
+        title: 'TrustDesk API',
+        version: deps.version,
+        description:
+          'Support desk for the Relay TrustDesk showcase. Every route but /health and ' +
+          '/openapi.json takes `Authorization: Bearer <token>`, checked with Relay. ' +
+          'Every error is ' +
+          '`{"error": {"code", "message"}}`.',
+      },
+      components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } },
+    },
+    transform: jsonSchemaTransform,
+  });
+  void app.register((scoped: FastifyInstance, _opts, done) => {
+    const typed = scoped.withTypeProvider<ZodTypeProvider>();
+    typed.get('/health', { schema: { summary: 'Liveness', response: { 200: Health } } }, () => ({
+      status: 'ok' as const,
+    }));
+    typed.get('/openapi.json', { schema: { hide: true } }, () => scoped.swagger());
+    if (deps.tickets !== undefined) ticketRoutes(scoped, deps.tickets);
+    done();
+  });
+  return app;
+}

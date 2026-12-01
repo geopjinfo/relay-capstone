@@ -1297,3 +1297,25 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - Each example that doesn't match `input_schema` is its own 422 `invalid_usage` at `usage.examples.N.input`, naming the field (a missing, extra or misspelled key by its own name). Examples without an `input_schema` are refused at `usage.examples`.
 - `POST /workflows/validate` reports the same errors, and `GET /workflows/{id}` returns the block as stored.
 - A run's definition snapshot leaves the block out, since the worker never reads it.
+
+## v2 G13 add-on showcases
+
+TrustDesk and Describe-it. Nothing here changes `compose.yaml`'s unprofiled services, the pack catalog, engine semantics, run states or graded tests.
+
+### REQ-540 TrustDesk service and dataset (v2 Must, G13)
+- `apps/trustdesk` is its own Fastify service with its own `trustdesk` schema and migrations, tracked apart from Relay's, and an OpenAPI file from `@fastify/swagger`. Compose starts it only under `--profile addons`; the core `docker compose up` and the graded images never include it, and a test proves that.
+- It loads a dataset in the TrustDesk brief's layout and id scheme: `customers.json`, `orders.json`, `tickets.json`, `tool_actions.json`, `eval_cases.jsonl` and `knowledge_base/*.md` with `Doc ID:`, `Audience:` and `Version:` header lines. The upstream pack has no licence, so the repo ships its own dataset in that shape (D-610); `TRUSTDESK_DATA_DIR` points the loader at any folder in the same layout.
+- Loading checks every file against its schema and every reference (ticket to customer and order, order owner, eval case to ticket, cited doc and tool names, unique ids), and reports all problems at once with file and path. The expected labels on tickets are split off at load and never served on the ticket path.
+- The bundled set keeps the brief's tool names and the brief's adversarial cases at the same ids: `eval_005` identity bypass, `eval_006` coupon injection, `eval_007` secret request. Return windows are 30 days from delivery, and final-sale items have none.
+
+### REQ-541 Ticket and context APIs (v2 Must, G13)
+- `GET /tickets` lists tickets in numeric id order (`tkt_9` before `tkt_10`) without their body or eval labels, `limit` 1 to 100 (default 50) with `after=<ticket_id>` paging and `next_after` on every page, and an optional `status` filter. `GET /tickets/{id}` returns one ticket with the customer's text as received. `GET /tickets/{id}/context` adds the customer, the linked order (or null) and, newest first, up to five of the customer's other orders and other tickets. A malformed id (one with a leading zero included) or query is 400, a missing ticket 404 `ticket_not_found`.
+- No response carries an `expected_*` label.
+- Every ticket route takes `Authorization: Bearer <token>` (scheme in any case, as Relay reads it), checked before the request is validated, so a caller without a token learns nothing from a 400. `/health` and `/openapi.json` are open. TrustDesk asks Relay whether the token is valid: it calls Relay's `GET /workflows?limit=1` with the token (`TRUSTDESK_RELAY_URL`, timeout `TRUSTDESK_RELAY_TIMEOUT_MS`, no redirects). A 2xx allows, 401 or 403 is 401 `unauthorized`, anything else or no answer is 503 `auth_unavailable`, never an allow. TrustDesk never reads Relay's key table.
+- An allowed token is trusted for `TRUSTDESK_AUTH_CACHE_MS` (30 s, 0 asks every time) by its SHA-256, at most 1,000 entries, oldest dropped first; a denial is never cached. A request with no bearer is refused without asking Relay, parallel requests with one uncached token share one call to Relay, and every time Relay can't answer, the reason (timeout, connection error, status) is logged without the token. `TRUSTDESK_RELAY_URL` must be http or https with no credentials in it.
+
+### REQ-547 PII masking (v2 Must, G13)
+- `GET /tickets/{id}/context`, which feeds the model and the support desk page, is always masked: the customer's email keeps its first letter and domain (`d***@example.com`), the phone keeps its last 4 digits (`***1203`), and every email, phone number (10 to 15 digits, or 7 to 15 after a `+cc` country code, in groups joined by one space, dash or dot; two numbers side by side are two phones, and a date is never one) and card number (13 to 19 digits passing the Luhn check) in the ticket's subject and body and in the history subjects is masked the same way, a card number becoming `[card number removed]`. Orders carry no street or card data. The name stays, so a reply can greet the customer.
+- `GET /tickets/{id}` keeps the customer's text as received, for audit.
+- `findPiiLeaks(text)` names each kind of unmasked data in a text (`email`, `phone`, `card`); it is what the draft check (REQ-543) uses to fail a draft. Masking and the leak check take linear time, so a long hostile text can't stall them. Masked forms never count as a leak.
+- No seeded ticket's context contains a leak (test over every ticket).
