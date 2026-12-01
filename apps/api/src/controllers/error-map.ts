@@ -112,7 +112,7 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   approval_already_decided: 'Approve or reject of an approval that is not pending',
   feature_disabled: 'An add-on route whose flag is off (NL_COMPILER_ENABLED)',
   rate_limited:
-    'Too many attempts or requests; retry after Retry-After seconds (local login lockout, and limits on /hooks and API keys; production profile)',
+    'Too many attempts or requests; retry after Retry-After seconds (local login lockout, and limits on /hooks and API keys, production profile; simulations running at once, every profile)',
   queue_full:
     'Trigger or re-run: too many runs are already waiting for a worker; retry after Retry-After seconds (production profile)',
   range_too_large:
