@@ -1119,6 +1119,12 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - A database failure in a check answers 503 `database_unavailable`.
 - Under `RELAY_PROFILE=graded`, or with the flag off, nothing changes: no limit, no table writes, no new metric and no 429 in the document. The error catalogue's `rate_limited` line, in every profile's document, names these limits.
 
+### REQ-263 Claim as two ordered probes (v2 Should, G5, GR)
+- The claim takes an expired lease first, oldest expiry first, and only when there is none the due `ready` job with the oldest `run_at`, each through its own partial index in order with `LIMIT 1 FOR UPDATE SKIP LOCKED`, so its cost doesn't grow with the number of due jobs (D-401).
+- Everything else about the claim stays: due jobs only, never a terminal run, only runs whose required features the worker declares, the job row locked before the run, one transaction.
+- Measured before and after in EXPERIMENTS.md E-012: at 5,000 due jobs the claim went from 16 ms to 0.2 ms. A test with 5,000 due jobs asserts no sort, no sequential scan, both partial indexes as index scans, and the 10 ms budget.
+- Graded behaviour is unchanged, apart from an expired lease now coming before an older ready job.
+
 ### REQ-261 Queue admission (v2 Should, G5)
 - The v2 flag `RELAY_QUEUE_ADMISSION` (refused under `graded`, on by default under `production`) bounds the backlog. A manual trigger, a webhook or a re-run that would start a new run is refused while `RELAY_MAX_READY_JOBS` (default 10,000, 1 to 1,000,000) or more jobs are `ready` and due, that is, waiting for a worker (D-400).
 - The refusal is 503 `queue_full` "N or more runs are already waiting for a worker; retry later" with `Retry-After: 30`. It starts no run, writes no audit row and claims no Idempotency-Key, and `relay_queue_full_total{trigger_type}` counts it.
