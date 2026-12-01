@@ -8,12 +8,15 @@ import type {
   FlagsResponse,
   CancelResponse,
   DecisionResponse,
+  RerunRequest,
+  RerunResponse,
   Run,
   RunList,
   RunOverview,
   Stats,
   Step,
   VersionList,
+  TriggerResponse,
   Workflow,
   WorkflowDiff,
   WorkflowList,
@@ -249,6 +252,37 @@ export async function getRunStep(
   ).body;
 }
 
+/**
+ * Starts a run with this input (REQ-006, REQ-251). The key makes a retried click start one run
+ * where the api honours keys (production with RELAY_TRIGGER_IDEMPOTENCY); elsewhere it's ignored.
+ */
+export async function triggerWorkflow(
+  client: ApiClient,
+  workflowId: string,
+  input: Record<string, unknown>,
+  idempotencyKey: string,
+): Promise<TriggerResponse> {
+  return (
+    await client.request<TriggerResponse>(`/workflows/${seg(workflowId)}/trigger`, {
+      method: 'POST',
+      body: { input },
+      idempotencyKey,
+    })
+  ).body;
+}
+
+/** Starts a finished run again as a new run (REQ-230, D-326); the body carries the confirm. */
+export async function rerunRun(
+  client: ApiClient,
+  runId: string,
+  request: Omit<RerunRequest, 'confirm'>,
+): Promise<RerunResponse> {
+  const body: RerunRequest = { confirm: true, ...request };
+  return (
+    await client.request<RerunResponse>(`/runs/${seg(runId)}/rerun`, { method: 'POST', body })
+  ).body;
+}
+
 /** 200 when the api ended the run itself, 202 when a worker will (SAD 9h, REQ-035). */
 export async function cancelRun(
   client: ApiClient,
@@ -267,8 +301,10 @@ export async function getStats(
   client: ApiClient,
   from: string,
   signal?: AbortSignal,
+  bucket?: 'hour' | 'day',
 ): Promise<Stats> {
-  const qs = new URLSearchParams({ from }).toString();
+  // No bucket means the api's hourly default, as the runs list's facet counts ask (REQ-246).
+  const qs = new URLSearchParams(bucket === undefined ? { from } : { from, bucket }).toString();
   return (await client.request<Stats>(`/stats?${qs}`, signal ? { signal } : {})).body;
 }
 

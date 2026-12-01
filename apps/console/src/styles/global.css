@@ -252,6 +252,49 @@
     background: var(--status-cancelled-bg);
   }
 
+  /*
+   * The overview's runs chart (REQ-248, D-412). Failed runs carry a hatch as well as their
+   * colour, so the two series differ without colour too: the legend's swatch draws it with a
+   * gradient, the chart's SVG with a pattern whose parts use these fills. Forced colours keep
+   * both series in system ink, still told apart by the hatch.
+   */
+  .chart-other {
+    fill: var(--chart-other);
+    background: var(--chart-other);
+  }
+
+  .chart-failed {
+    background: repeating-linear-gradient(
+      135deg,
+      var(--chart-failed) 0 5px,
+      var(--surface) 5px 7px
+    );
+  }
+
+  .chart-failed-ink {
+    fill: var(--chart-failed);
+  }
+
+  .chart-hatch-gap {
+    stroke: var(--surface);
+  }
+
+  @media (forced-colors: active) {
+    .chart-other,
+    .chart-failed-ink {
+      fill: CanvasText;
+      background: CanvasText;
+    }
+
+    .chart-failed {
+      background: repeating-linear-gradient(135deg, CanvasText 0 5px, Canvas 5px 7px);
+    }
+
+    .chart-hatch-gap {
+      stroke: Canvas;
+    }
+  }
+
   /* Shown to screen readers only, e.g. the polled status live region (REQ-041). */
   .visually-hidden {
     position: absolute;
