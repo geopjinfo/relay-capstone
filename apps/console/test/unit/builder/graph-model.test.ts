@@ -1,0 +1,143 @@
+import { describe, expect, it } from 'vitest';
+import { buildGraph, TRIGGER_ID } from '../../../src/builder/graph-model.js';
+import { stepOf, workflowFor } from '../../support/fixtures.js';
+
+const triage = workflowFor('wf_support_triage').definition;
+const runaway = workflowFor('wf_runaway').definition;
+
+function edge(graph: ReturnType<typeof buildGraph>, source: string, target: string) {
+  return graph.edges.find((e) => e.source === source && e.target === target);
+}
+
+describe('builder graph model', () => {
+  it('REQ-249: a trigger card, then one card per node, with next and Yes/No edges', () => {
+    const graph = buildGraph(triage);
+    expect(graph.nodes.map((n) => n.id)).toEqual([
+      TRIGGER_ID,
+      'classify',
+      'route',
+      'refund_gate',
+      'issue_refund',
+      'notify_customer',
+      'notify_support',
+    ]);
+    expect(graph.nodes[0]?.data).toMatchObject({ kind: 'trigger', label: 'Webhook trigger' });
+    expect(edge(graph, TRIGGER_ID, 'classify')).toBeDefined();
+    expect(edge(graph, 'classify', 'route')?.label).toBeUndefined();
+    expect(edge(graph, 'route', 'refund_gate')?.label).toBe('Yes');
+    expect(edge(graph, 'route', 'notify_support')?.label).toBe('No');
+    expect(graph.nodes.find((n) => n.id === 'route')?.data.goesTo).toBe(
+      'Yes: refund_gate, No: notify_support',
+    );
+    expect(graph.nodes.find((n) => n.id === 'notify_support')?.data.goesTo).toBe('end');
+  });
+
+  it('REQ-249: an edge back to a step already on the path is a dashed back edge', () => {
+    const graph = buildGraph(runaway);
+    expect(edge(graph, 'hold', 'check_order')?.data?.back).toBe(true);
+    expect(edge(graph, 'hold', 'check_order')?.className).toContain('graph-edge-back');
+    expect(graph.edges.filter((e) => e.data?.back === true)).toHaveLength(1);
+  });
+
+  it('REQ-249: an edge to a node the definition lacks goes to a dashed missing card', () => {
+    const draft = {
+      ...triage,
+      nodes: triage.nodes.map((n) => (n.id === 'classify' ? { ...n, next: 'ghost' } : n)),
+    };
+    const graph = buildGraph(draft);
+    const missing = graph.nodes.find((n) => n.data.kind === 'missing');
+    expect(missing?.data.label).toBe('ghost');
+    expect(edge(graph, 'classify', missing?.id ?? '')).toBeDefined();
+    // Same id, two references: one card.
+    const twice = {
+      ...draft,
+      nodes: draft.nodes.map((n) => (n.id === 'route' ? { ...n, on_false: 'ghost' } : n)),
+    };
+    expect(buildGraph(twice).nodes.filter((n) => n.data.kind === 'missing')).toHaveLength(1);
+  });
+
+  it('REQ-249: on a run each card carries its latest step, visits and the edges taken', () => {
+    const steps = [
+      stepOf({ step_seq: 1, node_id: 'check_order', type: 'http_request' }),
+      stepOf({ step_seq: 2, node_id: 'is_shipped', type: 'condition' }),
+      stepOf({ step_seq: 3, node_id: 'hold', type: 'delay' }),
+      stepOf({ step_seq: 4, node_id: 'check_order', type: 'http_request', status: 'failed' }),
+    ];
+    const graph = buildGraph(runaway, { steps, selectedStep: 4 });
+    const card = (id: string) => graph.nodes.find((n) => n.id === id)?.data;
+    expect(card('check_order')?.visit).toEqual({ seq: 4, status: 'failed', count: 2 });
+    expect(card('check_order')?.current).toBe(true);
+    expect(card('is_shipped')?.visit).toEqual({ seq: 2, status: 'succeeded', count: 1 });
+    expect(card('is_shipped')?.current).toBe(false);
+    expect(card('done')?.visit).toBeNull();
+    expect(edge(graph, TRIGGER_ID, 'check_order')?.data?.taken).toBe(true);
+    expect(edge(graph, 'hold', 'check_order')?.data?.taken).toBe(true);
+    expect(edge(graph, 'is_shipped', 'done')?.data?.taken).toBe(false);
+    expect(edge(graph, 'is_shipped', 'hold')?.className).toContain('graph-edge-taken');
+  });
+
+  it('REQ-249: without a run no card has a visit and no edge is taken', () => {
+    const graph = buildGraph(triage);
+    expect(graph.nodes.every((n) => n.data.visit === undefined)).toBe(true);
+    expect(graph.edges.every((e) => e.data?.taken === false)).toBe(true);
+  });
+
+  it('REQ-249: the open step marks its node current, even an earlier visit of a loop', () => {
+    const steps = [
+      stepOf({ step_seq: 1, node_id: 'check_order', type: 'http_request' }),
+      stepOf({ step_seq: 2, node_id: 'is_shipped', type: 'condition' }),
+      stepOf({ step_seq: 3, node_id: 'hold', type: 'delay' }),
+      stepOf({ step_seq: 4, node_id: 'check_order', type: 'http_request' }),
+    ];
+    const graph = buildGraph(runaway, { steps, selectedStep: 1 });
+    expect(graph.nodes.filter((n) => n.data.current).map((n) => n.id)).toEqual(['check_order']);
+  });
+
+  it('REQ-249: a repeated node id gets its own card, marked, with its own edges', () => {
+    const draft = {
+      ...triage,
+      nodes: [...triage.nodes, { id: 'classify', type: 'notify', next: 'notify_support' }],
+    };
+    const graph = buildGraph(draft);
+    const copies = graph.nodes.filter((n) => n.data.label === 'classify');
+    expect(copies).toHaveLength(2);
+    expect(new Set(copies.map((n) => n.id)).size).toBe(2);
+    expect(copies[1]?.data.duplicate).toBe(true);
+    expect(new Set(graph.edges.map((e) => e.id)).size).toBe(graph.edges.length);
+    expect(edge(graph, copies[1]?.id ?? '', 'notify_support')).toBeDefined();
+    // Edges into the id still go to the first.
+    expect(edge(graph, TRIGGER_ID, 'classify')).toBeDefined();
+  });
+
+  it('REQ-249: when both branches reach one node, only the one the condition took is taken', () => {
+    const def = {
+      ...triage,
+      nodes: triage.nodes.map((n) =>
+        n.id === 'route' ? { ...n, on_true: 'notify_support', on_false: 'notify_support' } : n,
+      ),
+    };
+    const steps = [
+      stepOf({ step_seq: 1, node_id: 'classify', type: 'ai' }),
+      stepOf({ step_seq: 2, node_id: 'route', type: 'condition', output: { result: false } }),
+      stepOf({ step_seq: 3, node_id: 'notify_support', type: 'notify' }),
+    ];
+    const graph = buildGraph(def, { steps, selectedStep: null });
+    const route = graph.edges.filter((e) => e.source === 'route');
+    expect(route.map((e) => [e.label, e.data?.taken])).toEqual([
+      ['Yes', false],
+      ['No', true],
+    ]);
+  });
+
+  it('REQ-249: edges are named in words, never by internal ids', () => {
+    const draft = {
+      ...triage,
+      nodes: triage.nodes.map((n) => (n.id === 'classify' ? { ...n, next: 'ghost' } : n)),
+    };
+    const names = buildGraph(draft).edges.map((e) => e.ariaLabel ?? '');
+    expect(names).toContain('Webhook trigger to classify');
+    expect(names).toContain('classify to missing ghost');
+    expect(names).toContain('route to refund_gate, Yes');
+    for (const name of names) expect(name).not.toContain('\u0000');
+  });
+});
