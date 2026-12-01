@@ -28,5 +28,6 @@ describe('generated client types', () => {
     expect(text, 'the document changed: run pnpm openapi:update and commit it').toBe(
       readFileSync(OUT, 'utf8'),
     );
-  });
+    // Generating and formatting the whole client takes a few seconds on a busy CI runner.
+  }, 30_000);
 });
