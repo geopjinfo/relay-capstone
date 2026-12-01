@@ -376,6 +376,17 @@ describe('audit log', () => {
         'GET /workflows/wf_expense_approval': () => json(200, workflowFor('wf_expense_approval')),
         'GET /audit-events?targetType=workflow&targetId=wf_expense_approval': () =>
           apiError(403, 'forbidden', 'Missing scope audit:read.'),
+        // The REQ-250 sections beside it, so only the history could raise an alert.
+        'GET /stats/workflows?workflowId=wf_expense_approval': () =>
+          json(200, { from: '2026-11-28T10:00:00Z', to: '2026-11-29T10:00:00Z', workflows: [] }),
+        'GET /workflows/wf_expense_approval/versions': () =>
+          json(200, {
+            workflow_id: 'wf_expense_approval',
+            published_version: 1,
+            draft_changed: false,
+            versions: [{ version: 1, created_at: '2026-11-28T10:00:00.000Z', serving: true }],
+            next_before: null,
+          }),
       },
     });
     expect(

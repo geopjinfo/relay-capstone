@@ -1,0 +1,140 @@
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseMutationResult,
+  type UseQueryResult,
+} from '@tanstack/react-query';
+import type {
+  VersionList,
+  Workflow,
+  WorkflowDiff,
+  WorkflowStats,
+  WorkflowSummary,
+} from '@relay/contract';
+import { useApi } from '../api/api-context.js';
+import {
+  getWorkflowDiff,
+  getWorkflowStats,
+  listVersions,
+  listWorkflowPage,
+  publishWorkflow,
+  rollbackWorkflow,
+  type VersionRef,
+} from '../api/endpoints.js';
+import { COUNTS_POLL_MS } from './polling.js';
+import { queryKeys } from './query-keys.js';
+
+const NO_CURSOR: string | null = null;
+const NO_BEFORE: number | null = null;
+
+export interface WorkflowPages {
+  isPending: boolean;
+  /** The first page's failure; a failed "Load more" is `loadMoreError`. */
+  error: unknown;
+  isSuccess: boolean;
+  workflows: WorkflowSummary[];
+  hasMore: boolean;
+  loadingMore: boolean;
+  loadMoreError: unknown;
+  loadMore: () => void;
+}
+
+/**
+ * The v2 workflows list (REQ-250): pages of 50, newest first, read on with Load more. Workflows
+ * change only when someone edits one, so the list isn't polled; it refetches on focus and after a
+ * publish or rollback here.
+ */
+export function useWorkflowPages(): WorkflowPages {
+  const { client } = useApi();
+  const pages = useInfiniteQuery({
+    queryKey: queryKeys.workflowPages(),
+    queryFn: ({ pageParam, signal }) => listWorkflowPage(client, pageParam, signal),
+    initialPageParam: NO_CURSOR,
+    getNextPageParam: (last) => last.next_cursor,
+    refetchOnWindowFocus: true,
+  });
+  const first = pages.data === undefined;
+  return {
+    isPending: pages.isPending,
+    error: first ? pages.error : null,
+    isSuccess: pages.isSuccess,
+    workflows: pages.data?.pages.flatMap((p) => p.workflows) ?? [],
+    hasMore: pages.hasNextPage,
+    loadingMore: pages.isFetchingNextPage,
+    loadMoreError: !first && pages.isFetchNextPageError ? pages.error : null,
+    loadMore: () => {
+      if (!pages.isFetchingNextPage) void pages.fetchNextPage();
+    },
+  };
+}
+
+/**
+ * Run stats for the 24 hours before now, per workflow or for one (REQ-250, D-410), refreshed every
+ * 30 s like the runs list's counts. A failure only hides the numbers, so it isn't retried.
+ */
+export function useWorkflowStats(workflowId: string | null): UseQueryResult<WorkflowStats> {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.workflowStats(workflowId),
+    queryFn: ({ signal }) => getWorkflowStats(client, workflowId, signal),
+    refetchInterval: COUNTS_POLL_MS,
+    retry: false,
+  });
+}
+
+/** Version history, newest first, read on with Load more (REQ-221). */
+export function useVersions(workflowId: string) {
+  const { client } = useApi();
+  return useInfiniteQuery({
+    queryKey: queryKeys.versions(workflowId),
+    queryFn: ({ pageParam, signal }) => listVersions(client, workflowId, pageParam, signal),
+    initialPageParam: NO_BEFORE,
+    getNextPageParam: (last: VersionList) => last.next_before,
+  });
+}
+
+/** The diff between two refs; off while they're the same or not chosen yet. */
+export function useWorkflowDiff(
+  workflowId: string,
+  from: VersionRef | null,
+  to: VersionRef | null,
+): UseQueryResult<WorkflowDiff> {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.workflowDiff(workflowId, String(from), String(to)),
+    queryFn: ({ signal }) => getWorkflowDiff(client, workflowId, from ?? 1, to ?? 1, signal),
+    enabled: from !== null && to !== null && from !== to,
+  });
+}
+
+/** What a version change does: publish the draft, or roll back to a version. */
+export type VersionAction = { kind: 'publish' } | { kind: 'rollback'; version: number };
+
+/**
+ * Publish and rollback (REQ-250). Either answers the workflow as it now stands, which goes
+ * straight into the detail's cache; the history, any diff and the list are read again, since
+ * each now has a new version or status.
+ */
+export function useVersionAction(
+  workflowId: string,
+): UseMutationResult<Workflow, unknown, VersionAction> {
+  const { client } = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (action: VersionAction) =>
+      action.kind === 'publish'
+        ? publishWorkflow(client, workflowId)
+        : rollbackWorkflow(client, workflowId, action.version),
+    onSuccess: async (workflow) => {
+      queryClient.setQueryData(queryKeys.workflow(workflowId), workflow);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.versions(workflowId) }),
+        queryClient.invalidateQueries({ queryKey: ['workflow-diff', workflowId] }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.workflowPages() }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.workflows() }),
+      ]);
+    },
+  });
+}

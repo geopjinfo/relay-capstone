@@ -45,9 +45,9 @@ afterAll(async () => {
 async function run(
   at: string,
   status: string,
-  opts: { ms?: number; tokens?: number; trigger?: 'manual' | 'webhook' } = {},
+  opts: { ms?: number; tokens?: number; trigger?: 'manual' | 'webhook'; workflowId?: string } = {},
 ): Promise<string> {
-  const id = await insertQueuedRun(db.pool, { workflowId: wf });
+  const id = await insertQueuedRun(db.pool, { workflowId: opts.workflowId ?? wf });
   const ended = ['succeeded', 'failed', 'cancelled'].includes(status);
   await db.pool.query(
     `UPDATE runs SET created_at = $2::timestamptz, status = $3, trigger_type = $4,
@@ -193,6 +193,84 @@ describe('stats repository', () => {
 
   it('REQ-226: a malformed bound is invalid_argument before any SQL', async () => {
     await expect(stats('2026-11-10', '2026-11-11T00:00:00Z')).rejects.toThrow(DomainError);
+  });
+});
+
+const perWorkflow = (
+  from: string,
+  to: string,
+  workflowId?: string,
+  on: UnitOfWork<Repositories> = uow,
+) =>
+  on.transaction(async (r) => ({
+    ok: true,
+    rows: await r.stats.workflowStats({
+      from,
+      to,
+      ...(workflowId === undefined ? {} : { workflowId }),
+    }),
+  }));
+
+describe('stats per workflow', () => {
+  const window = ['2026-11-20T00:00:00Z', '2026-11-21T00:00:00Z'] as const;
+  let a: string;
+  let b: string;
+  beforeAll(async () => {
+    // Ids picked so "C" order is a then b whatever the random wf id is.
+    a = await insertWorkflow(db.pool, { id: 'wf_stats_a' });
+    b = await insertWorkflow(db.pool, { id: 'wf_stats_b' });
+    await run('2026-11-20T08:00:00Z', 'succeeded', { ms: 1000, workflowId: a });
+    await run('2026-11-20T09:00:00Z', 'succeeded', { ms: 3000, workflowId: a });
+    await run('2026-11-20T10:00:00Z', 'failed', { ms: 2000, workflowId: a });
+    await run('2026-11-20T11:30:00Z', 'running', { workflowId: a });
+    await run('2026-11-20T07:00:00Z', 'queued', { workflowId: b });
+    // Outside the window.
+    await run('2026-11-21T00:00:00Z', 'succeeded', { ms: 5, workflowId: b });
+  });
+
+  it('REQ-250: one row per workflow with a run in the window, by id, with counts, percentiles and the newest run', async () => {
+    const { rows } = await perWorkflow(...window);
+    expect(rows.map((r) => r.workflowId)).toEqual([a, b]);
+    expect(rows[0]).toEqual({
+      workflowId: a,
+      total: 4,
+      byStatus: {
+        queued: 0,
+        running: 1,
+        waiting_approval: 0,
+        succeeded: 2,
+        failed: 1,
+        cancelled: 0,
+      },
+      durationP50Ms: 2000,
+      durationP95Ms: 2900,
+      lastRunAt: new Date('2026-11-20T11:30:00Z'),
+    });
+    // Nothing has both started and finished: null percentiles, not zero.
+    expect(rows[1]).toMatchObject({ total: 1, durationP50Ms: null, durationP95Ms: null });
+  });
+
+  it('REQ-250: a workflow filter returns only that workflow, and nothing for one without runs', async () => {
+    expect((await perWorkflow(...window, b)).rows.map((r) => r.workflowId)).toEqual([b]);
+    expect((await perWorkflow(...window, 'wf_none')).rows).toEqual([]);
+  });
+
+  it('REQ-250: another workspace sees none of these workflows', async () => {
+    expect((await perWorkflow(...window, undefined, uowOn(pool, 'ws_other'))).rows).toEqual([]);
+  });
+
+  it('REQ-250: the per-workflow read is read-only too', async () => {
+    await expect(
+      uow.transaction(async (r) => {
+        await r.stats.workflowStats({ from: window[0], to: window[1] });
+        await insertWorkflowVia(r);
+        return { ok: true };
+      }),
+    ).rejects.toThrow(/read-only/);
+  });
+
+  it('REQ-250: a malformed bound is invalid_argument before any SQL', async () => {
+    await expect(perWorkflow('2026-11-20', window[1])).rejects.toThrow(DomainError);
   });
 });
 

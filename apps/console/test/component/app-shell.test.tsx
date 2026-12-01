@@ -13,7 +13,7 @@ import { App } from '../../src/app/app.js';
 import { createQueryClient } from '../../src/app/query-client.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, fakeFetch, json, type Responder } from '../support/fake-api.js';
-import { renderConsole } from '../support/render.js';
+import { LANDING_ROUTES, renderConsole } from '../support/render.js';
 
 const SESSION: SessionView = {
   user: { id: 'usr_1', email: 'ops@example.com', display_name: 'Ops' },
@@ -30,6 +30,7 @@ function renderSignedIn(routes: Record<string, Responder>, hash = '#/workflows')
   const tokens = createTokenStore(window.sessionStorage);
   const sessions = createSessionStore();
   const fake = fakeFetch({
+    ...LANDING_ROUTES,
     'GET /auth/methods': () => json(200, { local: true, oidc: false }),
     'GET /auth/session': () => json(200, SESSION),
     'GET /workflows': () => json(200, []),

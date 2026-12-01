@@ -264,6 +264,8 @@ export {
   type RunStats,
   type StatsBucket,
   type StatsQuery,
+  type WorkflowRunStats,
+  type WorkflowStatsQuery,
   type StatsRepository,
 } from './repositories/stats-repository.js';
 export { migrate, MIGRATIONS_DIR, type MigrateOptions } from './migrate.js';
