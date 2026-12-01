@@ -237,6 +237,33 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS runs_status_created_id_idx ON runs (stat
 
 `GET /events` (production, `RELAY_EVENT_STREAM`) holds a connection open per console tab or client. Behind a reverse proxy, turn off response buffering for it and raise the read timeout above 15 s (the heartbeat): with Caddy nothing is needed; with nginx the api already sends `X-Accel-Buffering: no`. Each api process holds at most `RELAY_EVENTS_MAX_STREAMS` (500); past it a new stream gets 429 with `Retry-After: 5`, and EventSource retries after 3 s. Streams end on shutdown and clients reconnect with `Last-Event-ID`, so a deploy loses nothing. A stream whose credential is revoked ends within 60 s with `event: revoked`.
 
+## Job wake-up
+
+**You see.** With `RELAY_NOTIFY_WAKE` on: `relay_worker_wake_listening` at 0 on a worker, `job wake-up session lost; polling until it is back` in its log, or schedule-to-start p95 back near `WORKER_POLL_MS`. The gauge also reads 0 when the flag is off, so check the `worker profile and flags` line first.
+
+**Why.** Each worker keeps one LISTEN session for `relay_job_ready` (REQ-236, D-338). While it is down the worker still claims on its poll, so runs are only slower to start, never lost. It reconnects with backoff up to 30 s.
+
+**Check.**
+1. Sessions: `SELECT application_name, state, backend_start FROM pg_stat_activity WHERE application_name LIKE 'relay-worker-listen:%';` One row per worker.
+2. Behind PgBouncer or another transaction-mode pooler, LISTEN can't hold its session: set `DATABASE_LISTEN_URL` to a direct Postgres URL for the workers.
+3. Connections: the session counts against `max_connections`, one per worker (SAD 13.1.5).
+
+**Act.**
+- If the sessions are missing and Postgres is up, then check the worker log for the connect error (auth, network, `too many connections`).
+- To fall back to polling only, set `RELAY_NOTIFY_WAKE=false` and restart the workers; nothing else changes.
+- With wake-up working, `WORKER_POLL_MS` can be raised (for example to 2000) to cut idle claim queries; jobs due later (retry backoff, `delay`) and expired leases are then picked up up to that much later.
+
+## Outbound webhooks
+
+`/webhooks` (production, `RELAY_WEBHOOKS` on the api and the workers, which needs `RELAY_SECRETS`) sends run status changes to receivers' URLs (REQ-237, D-339, D-340). Workers send them through the SSRF guard, and refuse to start with `RELAY_SSRF_GUARD=false` and webhooks on, so a receiver on a private address needs its `host:port` in `RELAY_SSRF_ALLOWLIST`. A receiver verifies `webhook-signature` with any Standard Webhooks library and dedupes on `webhook-id`.
+
+- **Add an endpoint:** `POST /webhooks` with `url`, `event_types` (`run.succeeded`, `run.failed`, ...) and optionally `workflow_id`, as an owner or admin (no API key can). Copy `secret` from the answer into the receiver: it is never shown again. Lost it: `POST /webhooks/<id>/rotate-secret`, which also stops the old one at once, so update the receiver straight after.
+- **A receiver got nothing:** `GET /webhooks/<id>` shows `enabled`, and `GET /webhooks/<id>/deliveries?state=dead` what gave up, with `last_status` and `last_error` (`destination_blocked:` is the SSRF guard; allowlist the receiver if it is meant to be internal). `relay_webhook_deliveries_total{outcome="released"}` rising means the workers can't open the workspace key: see Secrets store. Nothing listed at all: check `relay_change_feed_lag_seconds{consumer="webhooks"}` and the section above, since deliveries wait for the feed. An endpoint gets nothing from before it was created.
+- **Send one again:** `POST /webhooks/<id>/deliveries/<delivery_id>/redeliver` puts it back to `pending`, due now, with the same `webhook-id`, so a receiver that already handled it can tell. A 409 `delivery_in_flight` means a worker is sending it right now; try again in a minute.
+- **Auto-disabled:** an endpoint whose every attempt failed for 5 days shows `disabled_reason: "failing"` and counts in `relay_webhook_endpoints_disabled_total`. Fix the receiver, then `PATCH` `{"enabled": true}`; deliveries derived before the disable go out again from where they stopped.
+- **Pause an endpoint:** `PATCH /webhooks/<id>` with `{"enabled": false}`; events while it is off are not queued for it. `{"enabled": true}` also clears an auto-disable.
+- **Turning the flag off:** the `webhooks` cursor then holds change feed retention. Delete its row as the owner (`DELETE FROM run_event_cursors WHERE name = 'webhooks'`) if it stays off.
+
 ## Cancel or reset
 
 - **Cancel one run:** `POST /runs/<run_id>/cancel`. 200 if it wasn't leased, 202 if a worker holds it, 409 if it already ended.
@@ -623,6 +650,39 @@ What changes with N replicas:
 - **Metrics.** Scrape every replica's `API_METRICS_PORT`. Sum counters such as `relay_security_events_total` across replicas, but take `max()` of gauges that count the whole database, such as `relay_approvals_pending`, which every replica reports.
 
 To check a new replica: `curl -s http://127.0.0.1:8081/ready` answers 200, and a run triggered through one replica reads back through the other.
+
+## Postgres failover and PgBouncer
+
+Relay keeps all of its state in one Postgres primary. A high-availability setup (Patroni, a managed service's failover, a promoted streaming replica) works if three things hold (REQ-270, D-414).
+
+**1. Replicate synchronously.** Set `synchronous_commit = on` with a `synchronous_standby_names` that names the standby you promote. Relay's guarantees assume a committed checkpoint is never forgotten, and asynchronous replication breaks that: a failover loses the commits that hadn't reached the standby, and Relay can't detect every case. Asynchronous failover is unsupported. What a lost commit does:
+
+| Lost commit | What happens after the switch |
+|---|---|
+| A step's checkpoint, and the worker's lease lapses | The next claim runs the step again with the same idempotency key. A target that honours the key sends nothing twice; one that doesn't can repeat the call |
+| A step's checkpoint, and the same worker keeps its lease (a switch shorter than `WORKER_LEASE_MS`) | Not detected. The worker carries on from memory past the lost row, so the run's trace can miss that step or keep it `dispatching`, and its step counts are wrong. Only synchronous replication prevents this |
+| An approval decision | The approval is pending again and someone must decide it again, though an approve may already have let the run go on. A later reject then sits beside steps that already ran |
+| A trigger | The caller got 201 but the run doesn't exist; a retry with the same `Idempotency-Key` starts it |
+| A claim | Another worker process can claim the run at the lease version the old holder still has. The fence also checks the lease owner, so the old holder's next leased write fails with a lost lease instead of racing the new one. This needs `WORKER_ID` unset, or unique per process. It doesn't cover the same process claiming the same run again at the same version |
+
+**2. Point every process at the new primary, and fence the old one.** api, worker and the migrate steps reconnect through `DATABASE_URL`, so it must name something that follows the primary (a virtual IP, the managed endpoint, HAProxy over Patroni's REST check), never a fixed host. Stop the old primary before the new one takes writes; two primaries is split brain, which no lease can survive.
+
+**3. Expect a pause, not lost runs.** During the switch every connection drops:
+
+- The api answers 503 `database_unavailable` and `/ready` turns 503, so a proxy using `health_uri /ready` holds traffic until the new primary answers.
+- A run whose worker was between checkpoints only sees its heartbeats fail (`heartbeat failed` in the log). If the switch takes less than `WORKER_LEASE_MS` (20 s by default) the next beat renews the lease and the run carries on; if it takes longer, the lease lapses on the database clock and the next claim resumes the run from its last committed step, exactly as after a worker crash.
+- A run whose checkpoint was in flight fails that checkpoint with a database error. Its commit may or may not have landed; the worker stops handling the run without releasing it, so the run waits out its lease and the next claim resumes it from whatever committed.
+- Nothing needs restarting. Check: `SELECT count(*) FROM jobs WHERE state = 'leased' AND lease_expires_at < now();` falls to 0 within a lease period, and `relay_lease_reclaims_total` rises by at most the number of runs that were in flight.
+
+**PgBouncer.** Relay works through PgBouncer in **transaction** pooling mode, with these settings:
+
+- Run every migrate step (`migrate`, and `trustdesk-migrate` and `prism-migrate` with the add-ons) against Postgres directly, on a second URL that bypasses the pooler. node-pg-migrate takes a session-level advisory lock that transaction pooling can't hold.
+- Each pool sets `statement_timeout`, `idle_in_transaction_session_timeout` and, on the api's and the purge job's pools, `lock_timeout` as startup parameters, which PgBouncer refuses unless told to ignore them. Add them to `ignore_startup_parameters`, then set the same values on each login role so they still apply, for example `ALTER ROLE relay_api_login SET statement_timeout = '5s';` (the values are the `DATABASE_STATEMENT_TIMEOUT_MS`, `DATABASE_IDLE_TX_TIMEOUT_MS` and `DATABASE_LOCK_TIMEOUT_MS` variables; see "Database roles"). Do it for `relay_api_login`, `relay_worker_login` and `relay_purge_login`, and keep those logins separate, since `lock_timeout` is the api's and purge's setting, not the worker's. Set them on the login role, not the group role: a role's settings don't pass to its members. The client-side query timeout stays in force either way.
+- Through PgBouncer the purge job needs its real `relay_purge_login`. The compose stack's `options=-c role=relay_purge` URL is a startup parameter too, and ignoring it would silently drop the role switch.
+- Keep the defaults otherwise. Relay uses no `LISTEN`/`NOTIFY`, no session advisory locks outside the migrate steps, no named prepared statements and no session `SET` (only `SET LOCAL` inside a transaction), so nothing it relies on spans transactions.
+- Size `default_pool_size` for the sum of the pools behind it (see "Database connections exhausted"); the pooler doesn't lower how many statements run at once, only how many server connections they use.
+
+PgBouncer isn't part of the compose stack, and the settings above are from its documentation, not yet a drill; adding its image to a drill needs George's OK.
 
 ## Backup and restore
 

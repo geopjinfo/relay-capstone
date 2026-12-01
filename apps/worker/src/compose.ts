@@ -4,8 +4,11 @@ import { readFileSync } from 'node:fs';
 import {
   createLocalSecretCipher,
   createSsrfGuardedAgent,
+  exchange,
   HttpSideEffectClient,
   OpenAiCompatibleProvider,
+  signedHeaders,
+  signingKey,
 } from '@relay/clients';
 import { flagOn } from '@relay/contract';
 import {
@@ -14,11 +17,21 @@ import {
   createRepositories,
   createSecretReader,
   createUnitOfWork,
+  createWebhookSendRepository,
   ensureAuditPartitions,
   sealAuditEvents,
   createWorkerPresenceRepository,
+  JOB_READY_CHANNEL,
+  startListener,
 } from '@relay/db';
 import { startAuditSealer } from './runner/audit-sealer.js';
+import { startJobWake } from './runner/job-wake.js';
+import { startWebhookLoop, type WebhookLoop } from './runner/webhook-loop.js';
+import {
+  createWebhookSender,
+  WEBHOOK_BATCH,
+  WEBHOOK_TIMEOUT_MS,
+} from './services/webhook-sender.js';
 import {
   aiExecutor,
   approvalExecutor,
@@ -200,6 +213,20 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     runHandler: steps.runHandler,
     metrics,
   });
+  // REQ-236: on its own connection, outside the pool, so it never holds a pooled client.
+  const listenOn = config.notifyWake;
+  const wake =
+    listenOn === null
+      ? null
+      : startJobWake((hooks) => startListener(listenOn, JOB_READY_CHANNEL, hooks), {
+          wake: () => {
+            worker.wake();
+          },
+          logger,
+          metrics,
+        });
+  // REQ-237: outbound webhooks, through the same SSRF guard as workflow calls.
+  const webhooks = startWebhooks(config, db, hooks, guard, logger, metrics);
   const sealer = startAuditSealer(config.runner.auditSealMs, {
     seal: () => sealAuditEvents(db),
     ensurePartitions: () => ensureAuditPartitions(db),
@@ -211,7 +238,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     shutdown: {
       stop: async () => {
         try {
-          await Promise.all([worker.stop(), sealer.stop()]);
+          await Promise.all([worker.stop(), sealer.stop(), wake?.stop(), webhooks?.stop()]);
         } finally {
           await presence?.stop();
         }
@@ -220,6 +247,67 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
         await pool.end();
         await guard?.close();
       },
+    },
+  };
+}
+
+/** Finished deliveries are kept this long for the delivery log, then deleted (REQ-237). */
+export const WEBHOOK_RETENTION_SECONDS = 30 * 24 * 3_600;
+
+/** The outbound webhook sender, with RELAY_WEBHOOKS on (which the config ties to RELAY_SECRETS). */
+function startWebhooks(
+  config: WorkerConfig,
+  db: ReturnType<typeof createDb>,
+  hooks: Parameters<typeof createUnitOfWork>[2],
+  guard: ReturnType<typeof guardedDispatcher>,
+  logger: Logger,
+  metrics: WorkerMetrics,
+): WebhookLoop | null {
+  if (!flagOn(config.flags, 'RELAY_WEBHOOKS') || config.secrets === null) return null;
+  // Shutdown aborts sends in flight, so the drain fits the container's grace period; an aborted
+  // delivery is given back with no attempt counted and goes out after the restart.
+  const abort = new AbortController();
+  const sender = createWebhookSender({
+    uow: createUnitOfWork(
+      db,
+      (ex) => ({
+        webhookSends: createWebhookSendRepository(ex),
+        secretReads: createSecretReader(ex),
+      }),
+      hooks,
+    ),
+    cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+    post: async (req) => {
+      const res = await exchange(
+        { method: 'POST', url: req.url, headers: req.headers, rawJson: req.body },
+        {
+          timeoutMs: WEBHOOK_TIMEOUT_MS,
+          // The receiver's answer is only read to free the connection.
+          maxResponseBytes: 65_536,
+          signal: abort.signal,
+          dispatcher: guard ?? undefined,
+        },
+      );
+      return { status: res.status };
+    },
+    signing: { signingKey, signedHeaders },
+    owner: config.lease.owner,
+    log: logger.child({ component: 'webhook-sender' }),
+    metrics,
+    stopping: () => abort.signal.aborted,
+  });
+  const loop = startWebhookLoop({
+    pass: () => sender.pass(),
+    purge: () => sender.purge(WEBHOOK_RETENTION_SECONDS, 5_000),
+    batch: WEBHOOK_BATCH,
+    pollMs: 1_000,
+    purgeEveryMs: 60_000,
+    log: logger.child({ component: 'webhook-sender' }),
+  });
+  return {
+    stop: async () => {
+      abort.abort();
+      await loop.stop();
     },
   };
 }

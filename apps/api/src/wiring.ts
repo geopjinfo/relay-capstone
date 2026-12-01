@@ -6,10 +6,12 @@ import {
   createAuditRepository,
   createSecretRepository,
   createRepositories,
+  createWebhookRepository,
   createRunEventRepository,
   DEFAULT_SCOPE,
   type Repositories,
   type UnitOfWork,
+  type UnitOfWorkHooks,
   createUnitOfWork,
   isDatabaseFailure,
   pingDatabase,
@@ -72,6 +74,9 @@ import { createApiKeyService } from './services/api-key-service.js';
 import { createSecretService } from './services/secret-service.js';
 import { createSecretController } from './controllers/secret-controller.js';
 import { secretRoutes } from './routes/secret-routes.js';
+import { createWebhookService } from './services/webhook-service.js';
+import { createWebhookController } from './controllers/webhook-controller.js';
+import { webhookEndpointRoutes } from './routes/webhook-routes.js';
 import { createApiKeyController } from './controllers/api-key-controller.js';
 import { apiKeyRoutes } from './routes/api-key-routes.js';
 import { createAuthController } from './controllers/auth-controller.js';
@@ -710,9 +715,40 @@ export function wireApi(w: Wiring): WiredApi {
       statsRoutes(statsController),
       ...keyRoutes,
       ...secretsRoutes,
+      ...webhookEndpointRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_WEBHOOKS')),
       ...eventRoutesFor(w, uow, production && flagOn(flags.flags, 'RELAY_EVENT_STREAM')),
     ],
   };
+}
+
+/**
+ * The webhook endpoint routes (REQ-237), only with RELAY_WEBHOOKS on. The flag is forced off
+ * under graded, and the config refuses it without RELAY_SECRETS, since each endpoint's signing
+ * secret is sealed under the workspace data key.
+ */
+function webhookEndpointRoutesFor(
+  w: Wiring,
+  hooks: UnitOfWorkHooks,
+  on: boolean,
+): RouteRegistrar[] {
+  if (!on) return [];
+  if (w.secretCipher === undefined) {
+    throw new Error('RELAY_WEBHOOKS is on but the api was wired without a secret cipher');
+  }
+  const service = createWebhookService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        webhooks: createWebhookRepository(ex, DEFAULT_SCOPE),
+        secrets: createSecretRepository(ex, DEFAULT_SCOPE),
+        audit: createAuditRepository(ex, DEFAULT_SCOPE),
+      }),
+      hooks,
+    ),
+    cipher: w.secretCipher,
+    workspaceId: DEFAULT_SCOPE.workspaceId,
+  });
+  return [webhookEndpointRoutes(createWebhookController(service))];
 }
 
 /** `GET /events` (REQ-235 part two), only under production with RELAY_EVENT_STREAM on. */
