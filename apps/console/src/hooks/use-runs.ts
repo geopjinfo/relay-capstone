@@ -4,7 +4,15 @@ import type { Run, RunList, RunSummary, Stats } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import { ApiError } from '../api/api-fetch.js';
 import { getRun, getStats, listRuns, type RunListParams } from '../api/endpoints.js';
-import { COUNTS_POLL_MS, isTerminal, LIST_POLL_MS, RUN_POLL_MS } from './polling.js';
+import { POLLED, useLive } from '../app/live.js';
+import {
+  COUNTS_POLL_MS,
+  focusRefetch,
+  isTerminal,
+  LIST_POLL_MS,
+  pollInterval,
+  RUN_POLL_MS,
+} from './polling.js';
 import { queryKeys } from './query-keys.js';
 
 /** Polls and focus refetches stop once the run is terminal, or after a 4xx (REQ-036). */
@@ -17,15 +25,25 @@ function keepPolling(data: Run | undefined, error: unknown): boolean {
   return data === undefined || !isTerminal(data.status);
 }
 
+function allFinished(list: RunList | undefined): boolean {
+  return list !== undefined && list.runs.length > 0 && list.runs.every((r) => isTerminal(r.status));
+}
+
 export function useRun(runId: string): UseQueryResult<Run> {
   const { client } = useApi();
+  const live = useLive();
   return useQuery({
     queryKey: queryKeys.run(runId),
     queryFn: ({ signal }) => getRun(client, runId, signal),
     refetchInterval: (query) =>
-      keepPolling(query.state.data, query.state.error) ? RUN_POLL_MS : false,
-    refetchOnWindowFocus: (query) => keepPolling(query.state.data, query.state.error),
-    refetchOnReconnect: (query) => keepPolling(query.state.data, query.state.error),
+      keepPolling(query.state.data, query.state.error)
+        ? pollInterval(RUN_POLL_MS, live, query.state)
+        : false,
+    refetchOnWindowFocus: (query) =>
+      focusRefetch(live) && keepPolling(query.state.data, query.state.error),
+    refetchOnReconnect: (query) =>
+      focusRefetch(live) && keepPolling(query.state.data, query.state.error),
+    meta: POLLED,
   });
 }
 
@@ -62,11 +80,16 @@ export function useRunHistory(query: string | null | Omit<RunListParams, 'cursor
     params.createdFrom ?? null,
     params.idPrefix ?? null,
   ]);
+  const live = useLive();
   const first = useQuery({
     queryKey: queryKeys.runList(workflowId, filterKey),
     queryFn: ({ signal }) => listRuns(client, { ...params, cursor: null }, signal),
-    refetchInterval: LIST_POLL_MS,
-    refetchOnWindowFocus: true,
+    // A page of finished runs only changes when a new run arrives, so it polls slower.
+    refetchInterval: (query) =>
+      pollInterval(LIST_POLL_MS, live, query.state, () => allFinished(query.state.data)),
+    refetchOnWindowFocus: focusRefetch(live),
+    refetchOnReconnect: focusRefetch(live),
+    meta: POLLED,
   });
   const [frozen, setFrozen] = useState<Frozen | null>(null);
   const older = useInfiniteQuery({
@@ -121,11 +144,15 @@ export function useRunHistory(query: string | null | Omit<RunListParams, 'cursor
  */
 export function useRunCounts(from: string | null): UseQueryResult<Stats> {
   const { client } = useApi();
+  const live = useLive();
   return useQuery({
     queryKey: queryKeys.runCounts(from ?? ''),
     queryFn: ({ signal }) => getStats(client, from ?? '', signal),
     enabled: from !== null,
-    refetchInterval: COUNTS_POLL_MS,
+    refetchInterval: (query) => pollInterval(COUNTS_POLL_MS, live, query.state),
+    refetchOnWindowFocus: focusRefetch(live),
+    refetchOnReconnect: focusRefetch(live),
+    meta: POLLED,
     retry: false,
   });
 }
