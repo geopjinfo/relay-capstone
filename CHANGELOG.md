@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Motion primitives (REQ-350, D-578): `motion` 14.14.0 (exact) with `src/motion/animate.ts` over `motion/mini` and `useMotion` over `motion/react-mini`; both take a named speed from the tokens, cap loops at 3 cycles and do nothing under reduced motion (system setting, or `data-motion` on `<html>`).
 - Motion tokens (REQ-347, D-577, ADR-0005): 80, 120, 160 and 240 ms, one no-overshoot easing, stepped progress and a 3-cycle or 5 s loop cap in `tokens.css`, mirrored in `src/motion/tokens.ts`; the motion ADR records the nine rules and the `motion` library tiers.
 - Error catalogue (REQ-308, D-576): every run and step error code has a plain entry (what happened, what is safe, what to do, one action), and the v2 run page leads with it, keeping the code and message under "Technical details". Nothing offers to retry a step.
 - Copy catalogue (REQ-307, D-575): `copy/copy.ts` with the brand's status labels, step labels, button verbs and glossary; the v2 screens show "Waiting for approval" rather than `waiting_approval`; a test fails any console string that overclaims ("exactly-once"), says "Oops", "!" or "we".

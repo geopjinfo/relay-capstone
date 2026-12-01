@@ -1715,3 +1715,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-347, [ADR-0005](docs/adr/0005-motion-system.md). Motion tokens sit in the light `:root` block only (theme-free) with a TS mirror in `src/motion/tokens.ts`; `--ease-instrument` now reads `--ease`, and the button's `duration-[80ms]` became `duration-(--dur-instant)`. ADR-0005 also records the library tiers (REQ-350) and guards (REQ-349), so the three REQs share one record.
 - **Why:** the plan's brand C values (80/120/160/240 ms, no overshoot, steps) replace the motion study's Carbon ladder, which predates the brand. One token source means a duration change is one edit, and the test keeps script and CSS from drifting.
 - **Trade-off:** the running chip's 1.6 s stepped spin stays the one indefinite loop; it is progress, not decoration, and it already stops under reduced motion.
+
+## D-578 Motion primitives: `motion` 14.14.0, tiers 1 and 2 behind two small wrappers
+- **Date:** 2026-12-01
+- **Decision:** REQ-350, [ADR-0005](docs/adr/0005-motion-system.md). `motion` 14.14.0 (MIT, approved by George on 2026-11-28 as D-M) is pinned exactly in `apps/console`. `src/motion/animate.ts` (tier 1, `motion/mini`) and `src/motion/use-motion.ts` (tier 2, `motion/react-mini`) take `{ speed, exit?, repeat? }` and a `Frames` type limited to opacity, transform, stroke-dashoffset and background-color; repeats are capped at 2 (3 cycles in all). `prefersReducedMotion()` reads `data-motion` ("reduced" or "full") before the system query.
+- **Why:** the wrappers are where the brand timing and the reduced-motion rule live, so a screen can't pass 300 ms or animate `height`. Returning an already finished handle under reduced motion lets callers await `finished` the same way either way.
+- **Trade-off:** nothing on the first load imports the wrappers yet, so their 7 KB budget is checked when the first screen adopts them (toasts, REQ-353).
