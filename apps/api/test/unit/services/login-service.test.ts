@@ -50,6 +50,8 @@ function setup(
     linkIdentity: unused,
     createLocal: unused,
     createSsoOnly: unused,
+    totpSecrets: unused,
+    storeTotp: unused,
   };
   const sessions: SessionRepository = {
     create: unused,

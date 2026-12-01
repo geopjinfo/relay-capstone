@@ -1,3 +1,5 @@
+import type { KekSealer } from '@relay/clients';
+import { createTotpVault } from './lib/totp-vault.js';
 import type { Kysely } from 'kysely';
 import {
   createAccessRepository,
@@ -176,6 +178,8 @@ export interface Wiring {
   readonly oidcRequireMfa?: boolean;
   /** Seals secrets; main.ts passes it only when RELAY_SECRETS is on (REQ-223). */
   readonly secretCipher?: SecretCipher;
+  /** Seals and opens local users' TOTP secrets under the secrets KEK (REQ-276); raw without it. */
+  readonly totpSealer?: KekSealer;
   /** The catalog files as read, for `GET /catalog`; required under the production profile (REQ-222). */
   readonly catalogFiles?: CatalogFiles;
   /** `GET /events` tuning (REQ-235), used only with RELAY_EVENT_STREAM on; defaults when absent. */
@@ -532,6 +536,7 @@ export function wireApi(w: Wiring): WiredApi {
     throttlePolicy: w.loginThrottle ?? DEFAULT_LOGIN_THROTTLE,
     log: w.logger,
     inFlight: refusals,
+    totp: createTotpVault(w.totpSealer ?? null),
   });
   const loginRoutes =
     localOn || oidcOn

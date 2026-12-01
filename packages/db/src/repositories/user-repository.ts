@@ -11,10 +11,15 @@ export interface UserRecord {
   readonly disabledAt: Date | null;
 }
 
+/** A TOTP secret as stored: raw, or sealed under a KEK with its id (REQ-276). */
+export type StoredTotp =
+  | { readonly kind: 'raw'; readonly secret: Buffer }
+  | { readonly kind: 'sealed'; readonly sealed: Buffer; readonly kekId: string };
+
 /** What a local login checks: the user and their credentials, read together. */
 export interface LoginCandidate extends UserRecord {
   readonly passwordHash: string;
-  readonly totpSecret: Buffer;
+  readonly totp: StoredTotp;
   readonly totpLastStep: number;
 }
 
@@ -32,8 +37,25 @@ export interface NewSsoUser {
 
 export interface NewLocalUser extends NewSsoUser {
   readonly passwordHash: string;
-  readonly totpSecret: Buffer;
+  readonly totp: StoredTotp;
 }
+
+function storedTotp(row: {
+  readonly totp_secret: Buffer | null;
+  readonly totp_sealed: Buffer | null;
+  readonly totp_kek_id: string | null;
+}): StoredTotp {
+  if (row.totp_sealed !== null && row.totp_kek_id !== null)
+    return { kind: 'sealed', sealed: row.totp_sealed, kekId: row.totp_kek_id };
+  // The table's CHECKs allow exactly one form, so this is the raw one.
+  if (row.totp_secret === null) throw new Error('user_credentials row has no TOTP secret');
+  return { kind: 'raw', secret: row.totp_secret };
+}
+
+const totpColumns = (t: StoredTotp) =>
+  t.kind === 'raw'
+    ? { totp_secret: t.secret, totp_sealed: null, totp_kek_id: null }
+    : { totp_secret: null, totp_sealed: t.sealed, totp_kek_id: t.kekId };
 
 export type CreateUserOutcome = 'created' | 'email_taken';
 
@@ -59,6 +81,13 @@ export interface UserRepository {
   createLocal(user: NewLocalUser): Promise<CreateUserOutcome>;
   /** The operator's create for a user who signs in only through OIDC: user and membership. */
   createSsoOnly(user: NewSsoUser): Promise<CreateUserOutcome>;
+  /** Every stored TOTP secret, for `secrets-rewrap`; only the owner may read them in bulk. */
+  totpSecrets(): Promise<readonly { readonly userId: string; readonly totp: StoredTotp }[]>;
+  /**
+   * Replaces a TOTP secret's stored form, only while it is still `expected` (same form and
+   * KEK), so a concurrent change isn't overwritten. The owner's login only: the api can't.
+   */
+  storeTotp(userId: string, expected: StoredTotp, next: StoredTotp): Promise<boolean>;
 }
 
 const UNIQUE_VIOLATION = '23505';
@@ -80,6 +109,8 @@ export function createUserRepository(db: Kysely<Database>): UserRepository {
           'u.disabled_at',
           'c.password_hash',
           'c.totp_secret',
+          'c.totp_sealed',
+          'c.totp_kek_id',
           'c.totp_last_step',
         ])
         .where(sql<string>`lower(u.email)`, '=', email.toLowerCase())
@@ -91,7 +122,7 @@ export function createUserRepository(db: Kysely<Database>): UserRepository {
         displayName: row.display_name,
         disabledAt: row.disabled_at,
         passwordHash: row.password_hash,
-        totpSecret: row.totp_secret,
+        totp: storedTotp(row),
         totpLastStep: Number(row.totp_last_step),
       };
     },
@@ -156,7 +187,7 @@ export function createUserRepository(db: Kysely<Database>): UserRepository {
         .values({
           user_id: user.id,
           password_hash: user.passwordHash,
-          totp_secret: user.totpSecret,
+          ...totpColumns(user.totp),
         })
         .execute();
       await insertMembership(user);
@@ -167,6 +198,28 @@ export function createUserRepository(db: Kysely<Database>): UserRepository {
       if ((await insertUser(user)) === 'email_taken') return 'email_taken';
       await insertMembership(user);
       return 'created';
+    },
+
+    async totpSecrets() {
+      const rows = await db
+        .selectFrom('user_credentials')
+        .select(['user_id', 'totp_secret', 'totp_sealed', 'totp_kek_id'])
+        .orderBy('user_id')
+        .execute();
+      return rows.map((r) => ({ userId: r.user_id, totp: storedTotp(r) }));
+    },
+
+    async storeTotp(userId, expected, next) {
+      let q = db
+        .updateTable('user_credentials')
+        .set({ ...totpColumns(next), updated_at: sql<Date>`now()` })
+        .where('user_id', '=', userId);
+      q =
+        expected.kind === 'raw'
+          ? q.where('totp_secret', '=', expected.secret)
+          : q.where('totp_sealed', '=', expected.sealed).where('totp_kek_id', '=', expected.kekId);
+      const res = await q.executeTakeFirst();
+      return Number(res.numUpdatedRows) === 1;
     },
   };
 

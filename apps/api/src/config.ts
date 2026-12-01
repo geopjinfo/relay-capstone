@@ -11,6 +11,7 @@ import {
   otlpExportConfig,
   otlpIssues,
   type OtlpExport,
+  resolveSecretFiles,
 } from '@relay/clients';
 
 /** `10.0.0.5`, `10.0.0.0/8`, `::1` or `fd00::/8`. */
@@ -284,7 +285,19 @@ export class ConfigError extends Error {
 }
 
 /** Parses the api's env once at startup; a bad value throws naming the variable (REQ-070). */
-export function loadApiConfig(env: Readonly<Record<string, string | undefined>>): ApiConfig {
+/** The api's secrets that may come from a file as `<NAME>_FILE` (REQ-276, D-409). */
+export const API_SECRET_FILES = [
+  'RELAY_DEMO_TOKEN',
+  'RELAY_OIDC_CLIENT_SECRET',
+  'AI_API_KEY',
+] as const;
+
+export function loadApiConfig(
+  rawEnv: Readonly<Record<string, string | undefined>>,
+  readFile?: (path: string) => string,
+): ApiConfig {
+  const files = resolveSecretFiles(rawEnv, API_SECRET_FILES, readFile);
+  const env = files.env;
   const parsed = API_ENV_SCHEMA.safeParse(env);
   // The registry reads the raw env, so a flag's source (default or env) is known.
   const profile = resolveProfile(env, 'api');
@@ -303,6 +316,7 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
       ? []
       : parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }))),
     ...(profile.ok ? [] : profile.issues),
+    ...files.issues,
     // With the demo token off and neither keys nor a sign-in on, no credential could reach a
     // platform route (REQ-212, REQ-276).
     ...(profile.ok &&
@@ -536,6 +550,17 @@ export function loadUserToolDatabaseUrl(env: Readonly<Record<string, string | un
 /** The user tool's env, read here so the lint rule keeps one place that reads it. */
 export function userToolDatabaseUrlFromProcess(): string {
   return loadUserToolDatabaseUrl(process.env);
+}
+
+/**
+ * The KEKs user-create seals a TOTP secret with, when the env names one as the api's does; null
+ * when it names none, and the secret is stored raw (REQ-276).
+ */
+export function userToolKeksFromProcess(): KekConfigResult | null {
+  const named = ['RELAY_SECRETS_KEK', 'RELAY_SECRETS_KEK_FILE'].some(
+    (k) => (process.env[k] ?? '') !== '',
+  );
+  return named ? secretsToolKeksFromProcess() : null;
 }
 
 /** The key tool's NODE_ENV, which picks the key prefix the api will accept (REQ-276). */

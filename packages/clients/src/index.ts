@@ -32,6 +32,10 @@ export {
   seal,
   SealOpenError,
   secretAad,
+  createLocalKekSealer,
+  type KekSealer,
+  type SealedUnderKek,
+  totpAad,
 } from './secrets/envelope.js';
 export {
   decodeKek,
@@ -41,6 +45,7 @@ export {
   type LocalKeks,
 } from './secrets/kek-config.js';
 export { createLocalSecretCipher, createSecretCipher } from './secrets/cipher.js';
+export { resolveSecretFiles, type SecretFilesResult } from './secrets/secret-files.js';
 export {
   OTEL_SAMPLERS,
   OTLP_ENV_SHAPE,

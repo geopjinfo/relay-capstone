@@ -1,18 +1,22 @@
-import { createLocalSecretCipher } from '@relay/clients';
+import { createLocalKekSealer, createLocalSecretCipher } from '@relay/clients';
 import {
   createAuditRepository,
   createDb,
   createPool,
   createUnitOfWork,
+  createUserRepository,
   createWorkspaceKeyRepository,
 } from '@relay/db';
 import { secretsToolKeksFromProcess, userToolDatabaseUrlFromProcess } from './config.js';
+import { createTotpVault } from './lib/totp-vault.js';
 import { rewrapWorkspaceKeys } from './services/secret-rewrap-service.js';
+import { resealTotpSecrets } from './services/totp-reseal-service.js';
 
 // The operator's tool for the last step of a KEK rotation (REQ-223, RUNBOOK "Secrets KEK
 // rotation"): with the new KEK in RELAY_SECRETS_KEK and the old one in RELAY_SECRETS_KEK_PREVIOUS,
 //   node dist/secrets-rewrap.js
-// rewraps every workspace key under the new KEK. Run it with the owner's DATABASE_URL: the
+// rewraps every workspace key under the new KEK, and seals every local user's TOTP secret under
+// it (raw ones included, REQ-276). Run it with the owner's DATABASE_URL: the
 // api's role sees one workspace. It prints counts only; no key ever reaches the output.
 
 async function run(): Promise<number> {
@@ -47,6 +51,26 @@ async function run(): Promise<number> {
       cipher: createLocalSecretCipher(keks.keks.current, keks.keks.previous),
     });
     process.stdout.write(`Rewrapped ${String(report.rewrapped)} workspace key(s).\n`);
+    const sealer = createLocalKekSealer(keks.keks.current, keks.keks.previous);
+    const totp = await resealTotpSecrets({
+      uow: createUnitOfWork(db, (ex) => ({ users: createUserRepository(ex) })),
+      vault: createTotpVault(sealer),
+      currentKekId: sealer.currentKekId,
+    });
+    process.stdout.write(
+      `Sealed ${String(totp.sealed)} raw and moved ${String(totp.resealed)} sealed TOTP secret(s) to the current KEK.\n`,
+    );
+    if (totp.failed.length > 0) {
+      process.stderr.write(
+        `secrets-rewrap: ${String(totp.failed.length)} TOTP secret(s) did not open under any configured KEK: ${totp.failed.join(', ')}\n`,
+      );
+    }
+    if (totp.remaining > 0) {
+      process.stderr.write(
+        `secrets-rewrap: ${String(totp.remaining)} TOTP secret(s) changed during the run; run it again\n`,
+      );
+    }
+    if (totp.failed.length > 0 || totp.remaining > 0) return 1;
     if (report.failed.length > 0) {
       process.stderr.write(
         `secrets-rewrap: ${String(report.failed.length)} key(s) did not unwrap under any configured KEK: ${report.failed.join(', ')}\n`,
