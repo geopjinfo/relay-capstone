@@ -1327,7 +1327,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 
 ### REQ-402 FAQ and footer (v2 Should, G7h)
 - The page answers four questions in this order, each leading with the plain answer in at most four sentences: what happens if a server crashes mid-run, whether the AI can go off script, who sees the data, and how to host it yourself.
-- Each answer stays inside the engine's behaviour and the ADR-0003 claims: a crash resumes from the saved step and re-sends with the same key ("at most once" for a service that honours it), the AI picks only declared options with one repair attempt, data stays in the operator's Postgres, and `docker compose up` runs it with the mock AI.
+- Each answer stays inside the engine's behaviour and the ADR-0003 claims: a crash resumes from the saved step and re-sends with the same key ("at most once" for a service that honours it), the AI picks only declared options with one repair attempt, data stays in the operator's Postgres, and `docker compose up` runs it with the mock AI once a strong `RELAY_DEMO_TOKEN` is in `.env`.
 - The footer links the docs, the changelog, the repository's security page and the licence, and names the Apache-2.0 licence.
 
 ## v2 integration and input routing
