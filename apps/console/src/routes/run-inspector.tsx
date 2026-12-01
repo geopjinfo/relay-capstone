@@ -23,7 +23,7 @@ function Summary(props: { run: Run; now: number }): JSX.Element {
   return (
     <div className="grid gap-2">
       <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <StatusChip status={run.status} />
+        <StatusChip status={run.status} labelled />
         <a href={hrefFor({ name: 'workflow', workflowId: run.workflow_id })}>{run.workflow_name}</a>
         <span className="font-mono text-xs text-fg-muted">{run.workflow_id}</span>
         {run.rerun_of !== undefined && (

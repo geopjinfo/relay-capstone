@@ -178,6 +178,7 @@ Covers the alert "Model output breaking" (SAD section 12). That alert reads the 
 - If every attempt is `ai_output_invalid` with prose replies, then the model isn't following the schema. With the mock LLM that is expected (it answers in prose, SAD 9e). With a real model, check `finish_reason`: `length` means `AI_MAX_TOKENS` is too low; otherwise a model or `PROMPT_VERSION` change caused it, so rerun the eval (EXPERIMENTS.md E-007) before changing anything.
 - If the step error is a 401 or 404 from the provider, then the key or model id is wrong (`.env.example` defaults, SAD 9e). Fix the env and restart the worker. These are permanent, so the failed runs stay failed.
 - If the errors are 5xx, 429 or timeouts, then the provider is down or rate limiting. Steps retry with backoff on their own. For the mock: reset it with `curl -X POST localhost:9001/admin/config -H 'Content-Type: application/json' -d '{"mode": "ok", "fail_rate": 0, "latency_ms": 0}'`. For a real provider on demo day, switch to the fallback in [DEMO.md](DEMO.md#fallback-when-the-real-model-fails).
+- If a real model keeps failing the schema, turn on structured output in the worker (`RELAY_AI_STRUCTURED_OUTPUT=true`, production with `AI_PROVIDER=direct` only, REQ-428) and restart it. The provider then sends the schema as `response_format`. A 400 that names `response_format` or the schema means the model or provider doesn't take it: turn the flag off again.
 - Never loosen an `output_schema` to make a failure go away; the schema is the control (D-007).
 
 ## Postgres disk full
@@ -240,7 +241,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS runs_status_created_id_idx ON runs (stat
 
 - **Cancel one run:** `POST /runs/<run_id>/cancel`. 200 if it wasn't leased, 202 if a worker holds it, 409 if it already ended.
 - **Clear the mock world between drills:** `curl -X POST localhost:9210/admin/reset`. Only between runs, never during one.
-- **Start the database over (local only):** `docker compose down -v` deletes the `pgdata` volume; then `docker compose up -d --wait`, whose one-shot `migrate` service applies the migrations and inserts the seeds. Run ids are random, so new runs never reuse an old id.
+- **Start the database over (local only):** `docker compose down -v` deletes the `pgdata` volume; then `docker compose up -d --wait`, whose one-shot `migrate` service applies the migrations and inserts the seeds. Under `RELAY_PROFILE=production` it inserts the pack's demo workflows only with `RELAY_SEED_DEMO=true`: their webhook secrets are public in `pack/data/seed_workflows.json`, so on a real deploy they would be hooks anyone can call (REQ-276). Set it for a local production-profile demo, never on a deploy others can reach. The images set `NODE_ENV=production`, so `migrate` refuses to start without `RELAY_PROFILE`, as the api and worker do; compose passes it. A production database migrated before this change still holds `wf_support_triage` and `wf_expense_approval` (and the other pack workflows) with their public secrets: give each webhook trigger a new random `secret` with `PUT /workflows/{id}` and publish it, or leave it in draft. Production also warns at start (`DATABASE_URL uses a default or weak login`) when a service connects with the compose file's `relay:relay` or another default login. Run ids are random, so new runs never reuse an old id.
 - **Roll back a release:** the steps in [SAD.md 13.1.6](architecture/SAD.md#1316-deployment-and-release).
 
 ## Database roles
@@ -260,7 +261,9 @@ Production can sign people in to the console with email, password and a TOTP cod
 
 **Lockout and rate limit (REQ-216).** Each email gets `RELAY_LOGIN_MAX_ATTEMPTS` (10) tries per `RELAY_LOGIN_WINDOW_MINUTES` (15), and `RELAY_LOGIN_MAX_FAILURES` (5) failures in a window lock it for `RELAY_LOGIN_LOCK_MINUTES` (15). A refused try gets 429 `rate_limited` with `Retry-After`. Emails nobody owns are throttled the same way. To lift a lock early, delete the account's row as the owner: `DELETE FROM login_throttle WHERE account_sha256 = sha256(convert_to(lower('person@example.com'), 'UTF8'));`. The table is UNLOGGED, so a Postgres crash forgives every lock.
 
-**Security events.** Every auth failure logs a `warn` line with `security_event` and `reason`, and counts `relay_security_events_total{event}`. Filter the logs with `jq 'select(.security_event)'`. A line names the user or key id and `account_ref`, the first 16 hex of the email's SHA-256 (`printf %s Person@Example.com | tr A-Z a-z | sha256sum | cut -c1-16`), never the email itself. A sustained rise in `login_failed` or `login_throttled` across many `account_ref` values is password spraying; one `account_ref` is someone guessing, or locking out, one person.
+**Security events.** Every auth failure logs a `warn` line with `security_event` and `reason`, and counts `relay_security_events_total{event}`. Filter the logs with `jq 'select(.security_event)'`. A line names the user or key id and `account_ref`, the first 16 hex of the email's SHA-256 (`printf %s Person@Example.com | tr A-Z a-z | sha256sum | cut -c1-16`), never the email itself. A sustained rise in `login_failed` or `login_throttled` across many `account_ref` values is password spraying; one `account_ref` is someone guessing, or locking out, one person. Since REQ-276 two more events count: `webhook_rejected` (a wrong `X-Relay-Secret` or webhook signature; `reason` is the error code) and `rate_limited` (`reason` `hook_ip`, `hook_workflow` or `api_key`). A run of `webhook_rejected` with one `workflow_id` is someone guessing that workflow's secret. Both events count every time on the metric, but log at most 10 lines per event, reason and workflow per minute per replica, so a flood can't bury the log; the next minute's first line carries `suppressed`, the number left out. Every log line of a request made with the demo token carries `auth: "demo_token"`, as a key's lines carry `api_key_id`.
+
+**Signing in again.** A sign-in, local or SSO, ends the session the browser already held, so a session cookie planted in or left behind in a shared browser stops working when someone signs in there (REQ-276). The log line is `previous session ended on sign-in`.
 
 Add a user with the owner's database URL (the api's role can't create users), passing the password on stdin so it stays out of argv and shell history:
 
@@ -497,6 +500,56 @@ docker compose exec -T postgres psql -U relay -c \
 
 This counts every workspace; admission counts the caller's own workspace (one today).
 
+## SLOs and alerts
+
+Relay has three 30-day SLOs (REQ-273, D-332), recorded and alerted in Prometheus under the compose `observability` profile:
+
+| SLO | SLI | Target | Error budget |
+|---|---|---|---|
+| Availability | Share of 15 s scrapes the api's metrics endpoint answers (`up{job="relay-api"}`) | 99.5% | about 3.6 hours a month |
+| Request errors | Share of api requests answered without a 5xx | 99.5% | 0.5% of requests |
+| Schedule-to-start | Share of claims within 2 s of the job being due | 95% | 5% of claims |
+
+Start it beside the core stack (set `GRAFANA_ADMIN_PASSWORD` in `.env` first, or Grafana won't start; its user is `admin`). Alloy reads the Docker socket, which gives it control of the host's Docker, so run the profile only on a host where that's acceptable:
+
+```sh
+docker compose --profile observability up -d
+open http://localhost:3000/d/relay-overview   # Grafana: SLOs, burn rates, api, queue, logs
+open http://localhost:9090/alerts             # Prometheus: every rule and its state
+open http://localhost:9093                    # Alertmanager: what fires, grouped, and what's inhibited
+```
+
+Each SLO has three burn-rate alerts (`Relay<Slo>BudgetBurn`, label `window`): a page when the last hour burns the budget 14.4 times too fast (and the last 5 minutes still do), a page at 6 times over 6 hours (and 30 minutes), and a ticket at the budget's own pace over 3 days (and 6 hours). At 14.4x the month's budget goes in about two days, at 6x in five; a ticket means it runs out before the month ends. The availability alerts wait until most of their long window has been scraped (30 minutes for the 1 h page, 3 hours for the 6 h page, a day for the ticket), so a freshly started Prometheus or a booting api doesn't page; Prometheus also starts scraping only once the api is healthy. What to do:
+
+- **Availability.** The api process is down or its metrics port isn't answering. `RelayApiDown` usually fires first. Check `docker compose ps api` and the api's last log lines (`{service="relay-api", level=~"error|fatal"}` in Grafana's Explore, or `docker compose logs api`).
+- **Request errors.** The health and readiness probes aren't counted, so the compose healthcheck can't dilute an outage. Group the 5xx by route on the dashboard's "Requests by status" and "p95 latency by route". 503 `database_busy` or `database_unavailable` points at Postgres (see Postgres down, Database connections exhausted); 503 `queue_full` at Queue admission; a 500 has an `error` log line with the request id.
+- **Schedule-to-start.** Workers are short or slow: see Queue backlog. `RelayWorkersShort` (p95 over 5 s) and `RelayQueueBackingUp` usually fire beside it.
+
+The cause alerts each name their own section: `RelayNoWorkers` and `RelayApiDown` (page), `RelayReclaimStorm` (page, Lease churn), `RelayQueueBackingUp` and `RelayWorkersShort` (Queue backlog), `RelayRunsFailing` (Runs failing), `RelayModelOutputBreaking` (AI steps failing), `RelayDatabasePoolWaiting` (Database connections exhausted). Alerts show in Prometheus and Grafana; nothing routes them to a pager yet (no Alertmanager, D-332). The rules live in `ops/observability/prometheus/rules/`; after changing them run `pnpm obs:check` (promtool's config check and rule unit tests, Loki's and Alloy's validators), then `docker compose kill -s HUP prometheus` to reload.
+
+### Alert routing
+
+Prometheus sends every firing alert to Alertmanager (REQ-273, D-332), which groups them by alert and SLO and routes `severity: page` to the `page` receiver and everything else to `ticket`. A page on an SLO inhibits that SLO's ticket, and `RelayApiDown` inhibits the availability and request-error burns, so one outage is one notification. Both receivers start with no integration: nothing is sent anywhere until you add one.
+
+To page someone, add an integration to the `page` receiver in `ops/observability/alertmanager/alertmanager.yml`, keeping its secret in a file, and mount that file read-only:
+
+```yaml
+receivers:
+  - name: page
+    webhook_configs:
+      - url_file: /etc/alertmanager/secrets/page-webhook-url
+        send_resolved: true
+```
+
+```yaml
+# compose.yaml, under alertmanager.volumes
+- ./secrets/page-webhook-url:/etc/alertmanager/secrets/page-webhook-url:ro
+```
+
+Then run `pnpm obs:check` (amtool checks the config and the routes) and `docker compose --profile observability up -d alertmanager`. To silence an alert during planned work, use the Silences page at 127.0.0.1:9093 with an end time; a silence outlives a restart because it's kept in the `alertmanager-data` volume.
+
+**Logs.** Alloy ships every service's stdout in this compose project to Loki, labelled `compose_service` for every container and, for Relay's own lines, `service` and `level` (Loki adds its own `service_name`); ids stay in the line. Find a run's lines with `{service=~"relay-.*"} | json | run_id="run_..."`, or every line of a trace with `| json | trace_id="..."`. Loki deletes lines older than 7 days (`retention_period` in `ops/observability/loki/loki.yml`). Without the profile, Docker's own json-file logs stay capped at 30 MB a service (3 files of 10 MB). Prometheus keeps 35 days of metrics, enough for the 30-day SLO windows.
+
 ## Run priority
 
 Off by default (REQ-265, D-404). Upgrade every worker before turning it on: the api refuses to start with `RELAY_PRIORITY=true` while a live worker lacks the `priority_credit` feature. A high run requires that feature, so an older worker (whose claim ignores the credit) never takes one; if you roll workers back while high runs are queued, those runs wait until an upgraded worker is back. To let some workflows jump a backlog, set `RELAY_PRIORITY=true` (refused under `graded`) and, if you want a head start other than 60 s, `RELAY_PRIORITY_OFFSET_SECONDS` (1 to 86,400). Then add `"priority": "high"` to those workflows' `trigger` and publish them; only runs started after that get the credit. A high run is claimed before normal runs that fell due up to the offset earlier, never before its own delay or retry wait ends.
@@ -597,7 +650,7 @@ A dump restores to the moment it was taken. With WAL archiving you can restore t
 
 **Set up once.**
 
-1. Make a passphrase file and keep a copy somewhere other than the backups (a password manager): `(umask 077; openssl rand -base64 32 > ~/.relay-backup-key)`. Losing it loses every backup; anyone who has it can read them all. The script refuses a file that group or others can read. Use a random passphrase like this one, not a memorable phrase: the key derivation is tuned for random input. The script needs Linux (GNU `date`).
+1. Make a passphrase file and keep a copy somewhere other than the backups (a password manager): `(umask 077; openssl rand -base64 32 > ~/.relay-backup-key)`. Losing it loses every backup; anyone who has it can read them all. The script refuses a file that group or others can read, and `base` and `wal` refuse a passphrase under 32 characters (`restore` and `drill` only warn, so an older set still reads). Use a random passphrase like this one, not a memorable phrase: the key derivation is tuned for random input. The script needs Linux (GNU `date`).
 2. Turn on archiving: add `COMPOSE_FILE=compose.yaml:compose.pitr.yaml` to `.env` (every `docker compose` command then loads the overlay), then `docker compose up -d`. Check: `docker compose exec postgres ls /wal` lists segments within a minute of activity.
 3. Pick the backup directory. Put it off the host: a mounted bucket or network share. A directory on the same disk as the volume protects against mistakes, not against losing the disk. Ship one stack to one directory: each `wal` run removes what it shipped from the stack's archive, so a second directory fed from the same stack gets only part of the WAL. Runs lock the directory with `flock`; on a mount where `flock` doesn't work, keep the cron entries from overlapping yourself.
 4. Schedule, with `RELAY_BACKUP_KEY_FILE` set: `pnpm db:pitr base <dir>` nightly, and `pnpm db:pitr wal <dir>` every minute. For example in crontab: `* * * * * cd /srv/relay && RELAY_BACKUP_KEY_FILE=$HOME/.relay-backup-key pnpm -s db:pitr wal /mnt/backups/relay`.

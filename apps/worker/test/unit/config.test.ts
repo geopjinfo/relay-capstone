@@ -4,6 +4,7 @@ import {
   ConfigError,
   loadWorkerConfig,
   MIGRATE_ENV_SCHEMA,
+  loadMigrateConfig,
   WORKER_ENV_SCHEMA,
 } from '../../src/config.js';
 
@@ -100,8 +101,53 @@ describe('worker config', () => {
   });
 
   it('REQ-067: the migrate step reads only DATABASE_URL', () => {
-    expect(Object.keys(MIGRATE_ENV_SCHEMA.shape)).toEqual(['DATABASE_URL']);
+    // Under graded, the URL is all that changes what migrate does: it always seeds.
+    const url = { DATABASE_URL: 'postgres://u:p@h:5432/d' };
+    expect(loadMigrateConfig(url)).toEqual({ databaseUrl: url.DATABASE_URL, seed: true });
+    expect(loadMigrateConfig({ ...url, RELAY_SEED_DEMO: 'false' }).seed).toBe(true);
     expect(MIGRATE_ENV_SCHEMA.safeParse({ DATABASE_URL: 'mysql://x/y' }).success).toBe(false);
+  });
+
+  it('REQ-276: the migrate step also reads the profile, NODE_ENV and RELAY_SEED_DEMO, nothing else', () => {
+    expect(Object.keys(MIGRATE_ENV_SCHEMA.shape)).toEqual([
+      'DATABASE_URL',
+      'NODE_ENV',
+      'RELAY_PROFILE',
+      'RELAY_SEED_DEMO',
+    ]);
+    // The image sets NODE_ENV=production: without a profile, migrate refuses rather than seed.
+    expect(() =>
+      loadMigrateConfig({ DATABASE_URL: 'postgres://u:p@h/d', NODE_ENV: 'production' }),
+    ).toThrow(/RELAY_PROFILE/);
+    // What graded compose gives it: the image's NODE_ENV, graded, and an empty RELAY_SEED_DEMO.
+    expect(
+      loadMigrateConfig({
+        DATABASE_URL: 'postgres://u:p@h/d',
+        NODE_ENV: 'production',
+        RELAY_PROFILE: 'graded',
+        RELAY_SEED_DEMO: '',
+      }).seed,
+    ).toBe(true);
+    expect(() =>
+      loadMigrateConfig({ DATABASE_URL: 'postgres://u:p@h/d', NODE_ENV: 'Production' }),
+    ).toThrow(/NODE_ENV/);
+  });
+
+  it('REQ-276: production publishes the demo seeds only with RELAY_SEED_DEMO=true; graded always does', () => {
+    const url = { DATABASE_URL: 'postgres://u:p@h:5432/d' };
+    expect(loadMigrateConfig(url).seed).toBe(true);
+    expect(loadMigrateConfig({ ...url, RELAY_PROFILE: '', RELAY_SEED_DEMO: '' }).seed).toBe(true);
+    expect(
+      loadMigrateConfig({ ...url, RELAY_PROFILE: 'graded', RELAY_SEED_DEMO: 'false' }).seed,
+    ).toBe(true);
+    expect(loadMigrateConfig({ ...url, RELAY_PROFILE: 'production' }).seed).toBe(false);
+    expect(
+      loadMigrateConfig({ ...url, RELAY_PROFILE: 'production', RELAY_SEED_DEMO: '' }).seed,
+    ).toBe(false);
+    expect(
+      loadMigrateConfig({ ...url, RELAY_PROFILE: 'production', RELAY_SEED_DEMO: 'true' }).seed,
+    ).toBe(true);
+    expect(() => loadMigrateConfig({ ...url, RELAY_SEED_DEMO: 'yes' })).toThrow(/RELAY_SEED_DEMO/);
   });
 
   it('REQ-201: the worker refuses NODE_ENV=production with no RELAY_PROFILE and agrees with the registry on OTEL_ENABLED', () => {
@@ -116,6 +162,7 @@ describe('worker config', () => {
     expect(c.flags).toEqual([
       expect.objectContaining({ name: 'OTEL_ENABLED', value: c.otel.enabled }),
       expect.objectContaining({ name: 'RELAY_EXT_CATALOG', value: false }),
+      expect.objectContaining({ name: 'RELAY_AI_STRUCTURED_OUTPUT', value: false }),
       expect.objectContaining({ name: 'RELAY_SSRF_GUARD', value: false }),
       expect.objectContaining({ name: 'RELAY_SECRETS', value: false }),
       expect.objectContaining({ name: 'RELAY_ENFORCE_LIMITS', value: false }),
@@ -131,6 +178,26 @@ describe('worker config', () => {
       value: true,
       source: 'env',
     });
+  });
+
+  it('REQ-428: structured output is refused under graded, needs AI_PROVIDER=direct, and is off by default', () => {
+    expect(loadWorkerConfig(BASE).ai.structuredOutput).toBe(false);
+    expect(errorFor({ ...BASE, RELAY_AI_STRUCTURED_OUTPUT: 'true' }).variables).toEqual([
+      'RELAY_AI_STRUCTURED_OUTPUT',
+    ]);
+    const prod = { ...BASE, RELAY_PROFILE: 'production' };
+    expect(loadWorkerConfig(prod).ai.structuredOutput).toBe(false);
+    // Prism-lite and the mock refuse or ignore response_format, so only direct may send it.
+    expect(errorFor({ ...prod, RELAY_AI_STRUCTURED_OUTPUT: 'true' }).variables).toEqual([
+      'RELAY_AI_STRUCTURED_OUTPUT',
+    ]);
+    const on = loadWorkerConfig({
+      ...prod,
+      RELAY_AI_STRUCTURED_OUTPUT: 'true',
+      AI_PROVIDER: 'direct',
+      AI_MODEL: 'gpt-6-luna',
+    });
+    expect(on.ai.structuredOutput).toBe(true);
   });
 
   it('REQ-268: the SSRF guard is off under graded, on under production, and lists the mock world and forwarder', () => {

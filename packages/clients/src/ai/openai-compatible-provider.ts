@@ -22,6 +22,91 @@ export interface OpenAiCompatibleConfig {
   /** UPSTREAM_MAX_RESPONSE_BYTES. */
   readonly maxResponseBytes: number;
   readonly dispatcher?: Dispatcher;
+  /**
+   * RELAY_AI_STRUCTURED_OUTPUT (REQ-428): send a request's output schema as `response_format`.
+   * Off, the body is exactly v1's, which the graded profile depends on.
+   */
+  readonly structuredOutput?: boolean;
+}
+
+type JsonSchema = Readonly<Record<string, unknown>>;
+
+const isList = (v: unknown): v is readonly unknown[] => Array.isArray(v);
+
+const isSchema = (v: unknown): v is JsonSchema =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+// Keywords OpenAI's strict mode takes whatever their value. Anything else (maxLength, oneOf,
+// format and pattern, whose values it only partly supports, ...) makes the schema non-strict
+// rather than risk a 400 on every call.
+const STRICT_KEYWORDS = new Set([
+  'type',
+  'properties',
+  'required',
+  'additionalProperties',
+  'items',
+  'enum',
+  'const',
+  'anyOf',
+  '$defs',
+  '$ref',
+  'description',
+  'title',
+  'minimum',
+  'maximum',
+  'exclusiveMinimum',
+  'exclusiveMaximum',
+  'multipleOf',
+  'minItems',
+  'maxItems',
+]);
+
+function typesOf(schema: JsonSchema): readonly unknown[] {
+  const t = schema['type'];
+  return isList(t) ? t : t === undefined ? [] : [t];
+}
+
+function strictNode(node: unknown): boolean {
+  // Boolean subschemas and untyped "any value" nodes have no strict form.
+  if (!isSchema(node)) return false;
+  if (!Object.keys(node).every((k) => STRICT_KEYWORDS.has(k))) return false;
+  const types = typesOf(node);
+  const shaped = types.length > 0 || ['enum', 'const', 'anyOf', '$ref'].some((k) => k in node);
+  if (!shaped) return false;
+  if (types.includes('object') || 'properties' in node) {
+    const props = isSchema(node['properties']) ? node['properties'] : {};
+    const required = isList(node['required']) ? node['required'] : [];
+    if (node['additionalProperties'] !== false) return false;
+    if (!Object.keys(props).every((k) => required.includes(k))) return false;
+    if (!Object.values(props).every(strictNode)) return false;
+  }
+  if ('items' in node && !strictNode(node['items'])) return false;
+  const anyOf = node['anyOf'];
+  if (anyOf !== undefined && !(isList(anyOf) && anyOf.length > 0 && anyOf.every(strictNode))) {
+    return false;
+  }
+  const defs = node['$defs'];
+  if (defs !== undefined && !(isSchema(defs) && Object.values(defs).every(strictNode)))
+    return false;
+  return true;
+}
+
+/**
+ * Whether OpenAI's strict mode would take the schema as written: an object root (not anyOf),
+ * only documented keywords, and every object closed with all its properties required. It fails
+ * closed: a schema it isn't sure of goes out with strict false, never rewritten, so the model
+ * sees the same schema Ajv checks.
+ */
+export function strictCompatible(schema: JsonSchema): boolean {
+  const root = schema['type'];
+  return root === 'object' && strictNode(schema);
+}
+
+function responseFormat(schema: JsonSchema): Record<string, unknown> {
+  return {
+    type: 'json_schema',
+    json_schema: { name: 'relay_output', schema, strict: strictCompatible(schema) },
+  };
 }
 
 // Only the fields Relay reads; anything else a provider adds is ignored.
@@ -79,6 +164,9 @@ export class OpenAiCompatibleProvider implements AiProvider {
           messages: req.messages,
           temperature: req.temperature,
           max_tokens: req.maxTokens,
+          ...(this.config.structuredOutput === true && req.outputSchema !== undefined
+            ? { response_format: responseFormat(req.outputSchema) }
+            : {}),
         },
       },
       {

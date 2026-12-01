@@ -59,7 +59,10 @@ function filterOf(q: AuditEventListQuery | AuditExportQuery): AuditFilterView {
   };
 }
 
-const CONTENT_TYPE = { jsonl: 'application/x-ndjson', csv: 'text/csv; charset=utf-8' } as const;
+const CONTENT_TYPE = {
+  jsonl: 'application/x-ndjson; charset=utf-8',
+  csv: 'text/csv; charset=utf-8',
+} as const;
 
 export function createAuditController(service: AuditReadService): AuditController {
   return {
