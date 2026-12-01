@@ -1,0 +1,48 @@
+{{- if .Values.keda.enabled }}
+{{- $name := printf "%s-worker" (include "relay.fullname" .) -}}
+{{- $per := .Values.keda.jobsPerReplica | default .Values.worker.concurrency -}}
+{{- if lt (int .Values.keda.minReplicas) 1 }}
+{{- fail "keda.minReplicas must be at least 1: a worker also seals the audit log" }}
+{{- end }}
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: {{ $name }}-queue
+  labels:
+    {{- include "relay.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  secretTargetRef:
+    - parameter: connection
+      name: {{ required "keda.secret is required: an existing Secret with a `connection` key" .Values.keda.secret }}
+      key: connection
+---
+# Scales workers on the work they would hold (REQ-270): runs a worker holds now plus jobs due
+# to be claimed, the claim's own due rule with priority credit (REQ-265). Parked runs (a delay,
+# an approval) wait for no worker and don't count. One replica per jobsPerReplica.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "relay.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  scaleTargetRef:
+    name: {{ $name }}
+  minReplicaCount: {{ .Values.keda.minReplicas }}
+  maxReplicaCount: {{ .Values.keda.maxReplicas }}
+  pollingInterval: {{ .Values.keda.pollingInterval }}
+  cooldownPeriod: {{ .Values.keda.cooldownPeriod }}
+  triggers:
+    - type: postgresql
+      authenticationRef:
+        name: {{ $name }}-queue
+      metadata:
+        query: >-
+          SELECT count(*) FROM (SELECT 1 FROM jobs WHERE state = 'leased'
+          OR (state = 'ready' AND run_at + priority_ms * interval '1 millisecond' <= now())
+          LIMIT 100000) AS work
+        targetQueryValue: {{ $per | quote }}
+        activationTargetQueryValue: "0"
+{{- end }}

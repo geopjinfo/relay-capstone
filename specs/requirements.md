@@ -1276,11 +1276,12 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Log shipping and retention: Alloy reads this compose project's containers through the Docker socket and pushes their stdout to Loki, labelled by compose service and, for Relay's lines, `service` and `level`, with `run_id` and `trace_id` left in the line. Loki deletes lines after 7 days. Docker's json-file cap (30 MB a service) stays for every service.
 - Graded is unchanged: the profile isn't started by the gate, the core services and their env don't change, and no code changed.
 
-### REQ-270 Deployment: probes, drain, migrate job, pinned images, failover and PgBouncer (v2 Should, G5)
+### REQ-270 Deployment: probes, drain, migrate job, pinned images, failover, PgBouncer, Helm and KEDA (v2 Should, G5)
 - Part one (D-414). Liveness (`/health` on the api and the worker's metrics listener), readiness (the api's `/ready`, 503 while draining), the SIGTERM drain and the one-shot `migrate` step are the probes and pre-start job an orchestrator maps onto; every third-party image and Dockerfile base is pinned by tag and digest.
 - Every leased job update (fence, heartbeat, release, releaseAfterError, finish, park) matches the lease owner as well as its version, so a worker process whose claim a failover lost can't write once another process claims the run at the same version: its next leased write fails with a lost lease and leaves the row unchanged.
 - The RUNBOOK covers Postgres failover (synchronous replication required and asynchronous failover unsupported, what each lost commit means, a `DATABASE_URL` that follows the primary, fencing the old primary, what a switch looks like) and PgBouncer (transaction mode, `migrate` bypassing it, timeouts on login roles).
-- Part two, after George's decision card: a Helm chart as the second deploy target, and KEDA scaling on queue depth if chosen.
+- Part two (D-415): a Helm chart, `deploy/helm/relay`, as the second deploy target. The api has liveness `/health`, readiness `/ready` and a startup probe; the worker has liveness `/health` on its metrics port and no readiness; grace periods outlast each drain; the migrate step is a pre-install and pre-upgrade hook Job; an image with a digest is pulled by digest and a malformed digest refuses to render; every pod runs non-root with a read-only root filesystem and no capabilities; the chart creates no Secret, and a missing one refuses to render.
+- With `keda.enabled`, a KEDA ScaledObject scales workers on the jobs they hold plus the jobs due to be claimed (with priority credit), one replica per `worker.concurrency` by default, never below one worker. `pnpm helm:check` lints and renders the chart, validates it against the Kubernetes and KEDA schemas, and checks these rules.
 
 ## v2 G7a brand and design system
 

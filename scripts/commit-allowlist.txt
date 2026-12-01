@@ -45,6 +45,7 @@ packages/*
 examples/*
 test/*
 scripts/*
+deploy/*
 
 # Starter pack (added once, never edited; the check below rejects edits)
 pack/*

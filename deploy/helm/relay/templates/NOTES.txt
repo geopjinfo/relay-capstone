@@ -1,0 +1,11 @@
+Relay {{ .Chart.AppVersion }} is installed as {{ include "relay.fullname" . }}.
+
+The api is the Service {{ include "relay.fullname" . }}-api on port {{ .Values.api.service.port }}; put your TLS proxy or Ingress in front of it (RUNBOOK "TLS and the reverse proxy").
+{{- if not (and .Values.image.api.digest .Values.image.worker.digest) }}
+
+WARNING: an image is referenced by tag, not digest. Set image.api.digest and image.worker.digest for a production install.
+{{- end }}
+{{- if .Values.keda.enabled }}
+
+Workers scale with KEDA between {{ .Values.keda.minReplicas }} and {{ .Values.keda.maxReplicas }} replicas on due and running work.
+{{- end }}
