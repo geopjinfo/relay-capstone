@@ -109,7 +109,7 @@ describe('route scopes', () => {
       'PUT /workflows/:workflowId/builder/ui': 'workflows:write',
       'GET /workflows/:workflowId/samples': 'workflows:read',
       'POST /workflows/:workflowId/samples': 'workflows:write',
-      'GET /workflows/:workflowId/samples/:sampleId': 'workflows:read',
+      'GET /workflows/:workflowId/samples/:sampleId': 'runs:read',
       'PUT /workflows/:workflowId/samples/:sampleId': 'workflows:write',
       'DELETE /workflows/:workflowId/samples/:sampleId': 'workflows:write',
       'PUT /workflows/:workflowId/pins/:nodeId': 'workflows:write',

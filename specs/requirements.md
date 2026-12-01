@@ -1292,9 +1292,9 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 
 ### REQ-334 Samples and pins store (v2 Must, G7b)
 - Migration `0034_workflow_samples` adds `workflow_samples` (`id`, `kind` trigger or pin, `node_id` for a pin only, `name`, `data`, `contains_personal_data`, `source_run_id`, `created_by`, timestamps, `expires_at`), FK to the workflow that cascades, at most one pin per step, RLS on `workspace_id`, and select, insert, update and delete for the api role only; the worker has no grant.
-- Under `RELAY_PROFILE=production`, `GET /workflows/{id}/samples` lists live samples and pins without their data; `POST` adds a named trigger sample (201); `GET`, `PUT` and `DELETE /workflows/{id}/samples/{sampleId}` read, replace and remove one.
+- Under `RELAY_PROFILE=production`, `GET /workflows/{id}/samples` lists live samples and pins without their data; `POST` adds a named trigger sample (201); `GET`, `PUT` and `DELETE /workflows/{id}/samples/{sampleId}` read, replace and remove one trigger sample. Reading a sample's data takes `runs:read`, as reading the run it may copy does; the list takes `workflows:read`.
 - `PUT /workflows/{id}/pins/{nodeId}` sets a step's one pinned output, replacing any earlier one, and `DELETE` removes it. Nothing that runs reads pins.
-- Each sample lives 30 days after its last save; expired ones are left out of every read and deleted on the workflow's next sample write.
+- Each sample lives 30 days after its last save; expired ones are left out of every read, can't be replaced or deleted, and are deleted on the workflow's next sample or pin write of any kind.
 - "Use input from a past run": the editor reads the run through `GET /runs/{id}` (`runs:read`) and posts its input with `source_run_id`, which must name a run of the same workflow (400 `invalid_request` otherwise); such a sample is always marked as personal data.
 - A workflow holds at most 50 live samples and pins (409 `sample_limit_reached`); a name is 1 to 120 characters; data is a JSON object of at most 256 KiB (400), and the route refuses a body over 320 KiB (413).
 - An unknown workflow is 404, and the graded profile has none of these routes.

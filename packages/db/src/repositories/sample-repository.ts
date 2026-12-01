@@ -53,6 +53,7 @@ export interface SampleRepository {
     pin: Pick<NewSample, 'id' | 'data' | 'createdBy'>,
     ttlDays: number,
   ): Promise<SampleRow>;
+  /** Deletes a live trigger sample; false for a pin, an expired row or none. */
   remove(workflowId: string, id: string): Promise<boolean>;
   removePin(workflowId: string, nodeId: string): Promise<boolean>;
   /** Deletes the workflow's expired rows; called on writes so the table doesn't keep them. */
@@ -213,7 +214,12 @@ export function createSampleRepository(
       return toRow(row);
     },
     async remove(workflowId, id) {
-      const res = await own(workflowId).where('id', '=', id).executeTakeFirst();
+      // Trigger samples only: a pin goes through removePin, as PUT on this path refuses one.
+      const res = await own(workflowId)
+        .where('id', '=', id)
+        .where('kind', '=', 'trigger')
+        .where('expires_at', '>', sql<Date>`now()`)
+        .executeTakeFirst();
       return res.numDeletedRows > 0n;
     },
     async removePin(workflowId, nodeId) {

@@ -63,7 +63,11 @@ export const SampleParams = z.strictObject({
   workflowId: z.string().min(1),
   sampleId: z.string().min(1),
 });
+/**
+ * A pin may name a step only the editor's draft has so far, so the id is bounded but not checked
+ * against the stored definition; the simulator ignores pins for steps it doesn't run.
+ */
 export const PinParams = z.strictObject({
   workflowId: z.string().min(1),
-  nodeId: z.string().min(1),
+  nodeId: z.string().min(1).max(200),
 });

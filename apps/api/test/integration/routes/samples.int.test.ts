@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sql } from 'kysely';
 import { ErrorBody, Sample, SampleList, TriggerResponse } from '@relay/contract';
+import { createApiKeyRepository, DEFAULT_SCOPE } from '@relay/db';
+import { mintApiKey } from '../../../src/lib/api-key.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
@@ -196,7 +198,106 @@ describe('builder samples and pins', () => {
     expect(over.statusCode).toBe(409);
     expect(errorCode(over.body)).toBe('sample_limit_reached');
     const pin = await call(prod, 'PUT', '/workflows/wf_s_cap/pins/say', { data: {} });
+    expect(pin.statusCode).toBe(409);
     expect(errorCode(pin.body)).toBe('sample_limit_reached');
+  });
+
+  it('REQ-334: the cap counts live rows only, and replacing a pin never hits it', async () => {
+    await create(prod, 'wf_s_cap2');
+    await sql`INSERT INTO workflow_samples (workspace_id, workflow_id, id, kind, name, data, expires_at)
+              SELECT 'ws_default', 'wf_s_cap2', 'smp_cTwo' || i, 'trigger', 'n' || i, '{}',
+                     CASE WHEN i = 1 THEN now() - interval '1 second' ELSE now() + interval '1 day' END
+              FROM generate_series(1, 49) AS i`.execute(prod.db);
+    // 48 live and 1 expired: a pin makes 49, a sample makes 50.
+    expect(
+      (await call(prod, 'PUT', '/workflows/wf_s_cap2/pins/say', { data: { v: 1 } })).statusCode,
+    ).toBe(200);
+    expect((await addSample(prod, 'wf_s_cap2', { name: 'fiftieth', data: {} })).statusCode).toBe(
+      201,
+    );
+    // At 50 live rows, the step's existing pin is still replaced.
+    const replaced = await call(prod, 'PUT', '/workflows/wf_s_cap2/pins/say', { data: { v: 2 } });
+    expect(replaced.statusCode).toBe(200);
+    expect(Sample.parse(JSON.parse(replaced.body)).data).toEqual({ v: 2 });
+    // An expired pin is replaced by a fresh one, and only one row is left for the step.
+    await sql`UPDATE workflow_samples SET expires_at = now() - interval '1 second'
+              WHERE workflow_id = 'wf_s_cap2' AND kind = 'pin'`.execute(prod.db);
+    expect(
+      (await call(prod, 'PUT', '/workflows/wf_s_cap2/pins/say', { data: { v: 3 } })).statusCode,
+    ).toBe(200);
+    const pins = await sql<{ n: string }>`SELECT count(*) AS n FROM workflow_samples
+      WHERE workflow_id = 'wf_s_cap2' AND kind = 'pin'`.execute(prod.db);
+    expect(pins.rows[0]?.n).toBe('1');
+  });
+
+  it('REQ-334: delete takes trigger samples only, and expired rows go on any sample write', async () => {
+    await create(prod, 'wf_s_del');
+    const pin = Sample.parse(
+      JSON.parse((await call(prod, 'PUT', '/workflows/wf_s_del/pins/say', { data: {} })).body),
+    );
+    expect((await call(prod, 'DELETE', `/workflows/wf_s_del/samples/${pin.id}`)).statusCode).toBe(
+      404,
+    );
+    const made = Sample.parse(
+      JSON.parse((await addSample(prod, 'wf_s_del', { name: 'old', data: {} })).body),
+    );
+    await sql`UPDATE workflow_samples SET expires_at = now() - interval '1 second'
+              WHERE id = ${made.id}`.execute(prod.db);
+    expect((await call(prod, 'DELETE', `/workflows/wf_s_del/samples/${made.id}`)).statusCode).toBe(
+      404,
+    );
+    // Removing the pin is a sample write too, so the expired sample is gone after it.
+    expect((await call(prod, 'DELETE', '/workflows/wf_s_del/pins/say')).statusCode).toBe(204);
+    const left = await sql<{ n: string }>`SELECT count(*) AS n FROM workflow_samples
+      WHERE workflow_id = 'wf_s_del'`.execute(prod.db);
+    expect(left.rows[0]?.n).toBe('0');
+  });
+
+  it("REQ-334: reading a sample's data takes runs:read, as reading the run does", async () => {
+    await create(prod, 'wf_s_keys');
+    const made = Sample.parse(
+      JSON.parse(
+        (await addSample(prod, 'wf_s_keys', { name: 'input', data: { who: 'ann' } })).body,
+      ),
+    );
+    const keys = createApiKeyRepository(prod.db, DEFAULT_SCOPE);
+    const key = async (id: string, scopes: string[]) => {
+      const minted = mintApiKey('test');
+      await keys.create({
+        id,
+        name: id,
+        prefix: minted.prefix,
+        secretSha256: minted.secretSha256,
+        scopes,
+        createdByUserId: null,
+        expiresAt: null,
+      });
+      return { authorization: `Bearer ${minted.key}` };
+    };
+    const readOnly = await key('key_smp_ro', ['workflows:read']);
+    const withRuns = await key('key_smp_runs', ['workflows:read', 'runs:read']);
+    const get = (headers: Record<string, string>, url: string) =>
+      prod.app.inject({ method: 'GET', url, headers });
+    expect((await get(readOnly, '/workflows/wf_s_keys/samples')).statusCode).toBe(200);
+    expect((await get(readOnly, `/workflows/wf_s_keys/samples/${made.id}`)).statusCode).toBe(403);
+    expect((await get(withRuns, `/workflows/wf_s_keys/samples/${made.id}`)).statusCode).toBe(200);
+  });
+
+  it('REQ-334: the table itself keeps one pin per step, a node id exactly on pins, and cascades', async () => {
+    await create(prod, 'wf_s_db');
+    const insert = (id: string, kind: string, nodeId: string | null) =>
+      sql`INSERT INTO workflow_samples (workspace_id, workflow_id, id, kind, node_id, name, data, expires_at)
+          VALUES ('ws_default', 'wf_s_db', ${id}, ${kind}, ${nodeId}, 'x', '{}', now() + interval '1 day')`.execute(
+        prod.db,
+      );
+    await insert('smp_db1', 'pin', 'say');
+    await expect(insert('smp_db2', 'pin', 'say')).rejects.toThrow(/workflow_samples_pin_key/);
+    await expect(insert('smp_db3', 'pin', null)).rejects.toThrow(/check/);
+    await expect(insert('smp_db4', 'trigger', 'say')).rejects.toThrow(/check/);
+    await sql`DELETE FROM workflows WHERE id = 'wf_s_db'`.execute(prod.db);
+    const left = await sql<{ n: string }>`SELECT count(*) AS n FROM workflow_samples
+      WHERE workflow_id = 'wf_s_db'`.execute(prod.db);
+    expect(left.rows[0]?.n).toBe('0');
   });
 
   it('REQ-334: names and data are bounded, and data must be an object', async () => {

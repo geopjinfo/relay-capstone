@@ -109,6 +109,7 @@ export function createSampleService(deps: {
     update: (workflowId, sampleId, change) =>
       uow.transaction(async (repos) => {
         if ((await repos.workflows.get(workflowId)) === null) return workflowNotFound(workflowId);
+        await repos.samples.purgeExpired(workflowId);
         const current = await repos.samples.get(workflowId, sampleId);
         if (current?.kind !== 'trigger') return sampleNotFound(workflowId, sampleId);
         const row = await repos.samples.update(
@@ -126,6 +127,7 @@ export function createSampleService(deps: {
     remove: (workflowId, sampleId) =>
       uow.transaction(async (repos) => {
         if ((await repos.workflows.get(workflowId)) === null) return workflowNotFound(workflowId);
+        await repos.samples.purgeExpired(workflowId);
         return (await repos.samples.remove(workflowId, sampleId))
           ? ok(null)
           : sampleNotFound(workflowId, sampleId);
@@ -157,6 +159,7 @@ export function createSampleService(deps: {
     removePin: (workflowId, nodeId) =>
       uow.transaction(async (repos) => {
         if ((await repos.workflows.get(workflowId)) === null) return workflowNotFound(workflowId);
+        await repos.samples.purgeExpired(workflowId);
         return (await repos.samples.removePin(workflowId, nodeId))
           ? ok(null)
           : fail<null>('not_found', `Step ${nodeId} of ${workflowId} has no pin`);
