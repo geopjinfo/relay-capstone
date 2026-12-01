@@ -1,5 +1,6 @@
 import type { RunEventMessage } from '@relay/contract';
 import type { RunEvent, RunEventPosition } from '@relay/db';
+import { detached } from '../observability/tracing.js';
 
 export type { RunEventPosition } from '@relay/db';
 
@@ -169,17 +170,22 @@ export function createEventStreams(opts: EventStreamOptions): EventStreams {
 
   function schedule(gen: number): void {
     if (stopped || gen !== generation) return;
-    tailTimer = setTimeout(() => {
-      tailing = poll(gen).then(
-        () => {
-          schedule(gen);
-        },
-        (err: unknown) => {
-          opts.log.warn({ err }, 'event stream tail failed');
-          schedule(gen);
-        },
-      );
-    }, opts.pollMs);
+    // Detached: the timer chain started inside the first subscriber's request and would keep
+    // its trace context, hanging a database span per poll off that request (REQ-274, D-331).
+    tailTimer = setTimeout(
+      detached(() => {
+        tailing = poll(gen).then(
+          () => {
+            schedule(gen);
+          },
+          (err: unknown) => {
+            opts.log.warn({ err }, 'event stream tail failed');
+            schedule(gen);
+          },
+        );
+      }),
+      opts.pollMs,
+    );
   }
 
   async function poll(gen: number): Promise<void> {
@@ -258,24 +264,28 @@ export function createEventStreams(opts: EventStreamOptions): EventStreams {
       setInterval(() => {
         if (!sink.write(': ping\n\n')) close(s);
       }, opts.heartbeatMs),
-      setInterval(() => {
-        // One check at a time, however slow the database is.
-        if (checking) return;
-        checking = true;
-        s.req.recheck().then(
-          (ok) => {
-            checking = false;
-            if (ok || s.closed) return;
-            sink.write(frame('revoked', {}));
-            close(s);
-          },
-          (err: unknown) => {
-            checking = false;
-            // A database blip doesn't end the stream; the next check decides.
-            opts.log.warn({ err }, 'event stream principal check failed');
-          },
-        );
-      }, opts.recheckMs),
+      // Detached for the same reason: a stream can stay open for hours.
+      setInterval(
+        detached(() => {
+          // One check at a time, however slow the database is.
+          if (checking) return;
+          checking = true;
+          s.req.recheck().then(
+            (ok) => {
+              checking = false;
+              if (ok || s.closed) return;
+              sink.write(frame('revoked', {}));
+              close(s);
+            },
+            (err: unknown) => {
+              checking = false;
+              // A database blip doesn't end the stream; the next check decides.
+              opts.log.warn({ err }, 'event stream principal check failed');
+            },
+          );
+        }),
+        opts.recheckMs,
+      ),
     );
   }
 

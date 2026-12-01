@@ -224,8 +224,9 @@ async function oldestKeptMonth(db: Kysely<Database>): Promise<string | null> {
  * The chain check (REQ-215b, D-296). The seals a range touches are those over its sealed rows'
  * transactions, and those written while it ran (so a seal whose rows were all deleted still
  * shows); with no range, every seal. Each is linked to the one before, then its rows, read in
- * one query the way the sealer read them, are rehashed. Leading seals that lost rows to
- * retention (written before a day into the oldest kept month) are counted as retired, not broken.
+ * one query the way the sealer read them, are rehashed. Leading seals that lost their oldest rows
+ * to retention (written before a day into the oldest kept month, once an older month existed)
+ * are counted as retired, not broken.
  */
 async function verifyChain(
   db: Kysely<Database>,
@@ -290,6 +291,19 @@ async function verifyChain(
     return report('broken', { broken: { seq: 1, reason: 'unsealed_gap' } });
   }
   const a = Number(bounds.a);
+  // Retention can only have taken rows if a month older than the oldest kept one existed, which
+  // a seal written before that month shows. Without one, nothing is retired: on the first day of
+  // a database's first month every seal is "before a day into the oldest kept month".
+  const oldest = await oldestKeptMonth(db);
+  const monthDropped =
+    oldest !== null &&
+    (await db
+      .selectFrom('audit_seals')
+      .select('seq')
+      .where('workspace_id', '=', ws)
+      .where(sql<boolean>`sealed_at < ${oldest}::timestamptz`)
+      .limit(1)
+      .executeTakeFirst()) !== undefined;
   const seals = await db
     .selectFrom('audit_seals')
     .select([
@@ -301,9 +315,7 @@ async function verifyChain(
       'last_id',
       'prev_hash',
       'hash',
-      sql<
-        boolean | null
-      >`(sealed_at < ${await oldestKeptMonth(db)}::timestamptz + ${SEAL_LAG}::interval)`.as(
+      sql<boolean | null>`(sealed_at < ${oldest}::timestamptz + ${SEAL_LAG}::interval)`.as(
         'before_kept',
       ),
     ])
@@ -378,8 +390,10 @@ async function verifyChain(
     const list = buckets[k] ?? [];
     if (list.length < seal.event_count) {
       // Retention drops whole months, so a seal written before the oldest kept month (plus the
-      // sealer's lag) may have lost rows to it. Only a leading run of seals can be like that.
-      const retiredEdge = done === 0 && seal.before_kept === true;
+      // sealer's lag) may have lost rows to it. Only a leading run of seals can be like that,
+      // only once a month was dropped, and only from its oldest rows: its first row is gone.
+      const retiredEdge =
+        done === 0 && seal.before_kept === true && monthDropped && list[0]?.id !== seal.first_id;
       if (!retiredEdge) return fail('rows_missing');
       retired += 1;
       prev = { hash: seal.hash, txTo: seal.tx_to, seq };

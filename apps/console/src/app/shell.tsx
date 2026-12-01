@@ -1,0 +1,198 @@
+import { Outlet, useRouter } from '@tanstack/react-router';
+import { useQueryClient } from '@tanstack/react-query';
+import { createContext, use, useEffect, useState, useSyncExternalStore, type JSX } from 'react';
+import { useApi } from '../api/api-context.js';
+import { probeSession } from '../api/session-probe.js';
+import type { SessionStore } from '../api/session-store.js';
+import { AppShell, EnvironmentBadge } from '../components/app-shell.js';
+import { Button } from '../components/button.js';
+import { PageErrorBoundary } from '../components/error-boundary.js';
+import { useProfile } from '../hooks/use-profile.js';
+import { useToken } from '../hooks/use-token.js';
+import { SignInPage } from '../routes/sign-in-page.js';
+import { TokenPage } from '../routes/token-page.js';
+import { useCurrentRoute } from './current-route.js';
+import { sectionOf, titleFor } from './page-title.js';
+import { hrefFor } from './router.js';
+
+/** The session store the shell gates on, provided by `App`. */
+export const SessionsContext = createContext<SessionStore | null>(null);
+
+/** The badge for a signed-in session; mounted only then, so token tabs never ask (REQ-241). */
+function SessionEnvironment(): JSX.Element | null {
+  const profile = useProfile();
+  return profile === null ? null : <EnvironmentBadge profile={profile} />;
+}
+
+function useSession(sessions: SessionStore) {
+  return useSyncExternalStore(sessions.subscribe, sessions.get);
+}
+
+/**
+ * The root route's component: gates on a token or a session, then frames the matched page in
+ * the app shell (REQ-241). The page itself comes from the router's `<Outlet />` (REQ-243).
+ */
+export function Shell(): JSX.Element {
+  const { client, tokens } = useApi();
+  const sessions = use(SessionsContext);
+  if (sessions === null) throw new Error('Shell needs a SessionsContext');
+  const router = useRouter();
+  const token = useToken();
+  const session = useSession(sessions);
+  const route = useCurrentRoute();
+  // A token that disappears without a sign-out was refused by the api (401).
+  const [previous, setPrevious] = useState(token);
+  const [expired, setExpired] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutFailed, setSignOutFailed] = useState(false);
+  const queryClient = useQueryClient();
+  if (previous !== token) {
+    setPrevious(token);
+    if (token === null) setExpired(true);
+  }
+
+  // Asked once, only when the tab starts without a token. A tab that holds one is a token tab
+  // for good, so its calls, a refused token's included, are exactly v1's.
+  useEffect(() => {
+    if (session.status !== 'checking') return;
+    if (token !== null) {
+      sessions.set({ status: 'token_only' });
+      return;
+    }
+    // Aborted on cleanup, so StrictMode's second mount or an unmount leaves no call behind.
+    const abort = new AbortController();
+    void probeSession(client, abort.signal).then((state) => {
+      if (!abort.signal.aborted) sessions.set(state);
+    });
+    return () => {
+      abort.abort();
+    };
+  }, [client, sessions, token, session.status]);
+
+  // Signed in already, so a #/sign-in address (an OIDC callback's) moves on to the default page.
+  const inConsole = token !== null || session.status === 'signed_in';
+
+  useEffect(() => {
+    const outside = session.status === 'signed_out' ? 'Sign in · Relay' : 'API token · Relay';
+    document.title = inConsole ? titleFor(route) : outside;
+  }, [inConsole, route, session.status]);
+  useEffect(() => {
+    if (inConsole && route.name === 'sign_in') {
+      void router.navigate({ to: '/workflows', replace: true });
+    }
+  }, [inConsole, route.name, router]);
+
+  const tokenPage = (
+    <TokenPage
+      expired={expired}
+      onSubmit={(value) => {
+        setExpired(false);
+        tokens.set(value);
+      }}
+    />
+  );
+
+  if (token === null) {
+    // Until the api answers, and on an api without sign-in, the v1 token prompt.
+    if (session.status === 'checking' || session.status === 'token_only') return tokenPage;
+    if (session.status === 'signed_out') {
+      return (
+        <SignInPage
+          methods={session.methods}
+          ended={session.ended}
+          error={route.name === 'sign_in' ? route.error : null}
+          onSignedIn={(view) => {
+            sessions.set({ status: 'signed_in', methods: session.methods, session: view });
+            if (route.name === 'sign_in') void router.navigate({ to: '/workflows', replace: true });
+          }}
+          onUseToken={() => {
+            sessions.set({ status: 'token_only' });
+            if (route.name === 'sign_in') void router.navigate({ to: '/workflows', replace: true });
+          }}
+        />
+      );
+    }
+  }
+
+  const user =
+    token !== null ? (
+      <>
+        <span className="text-sm text-fg-muted">API token</span>
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setExpired(false);
+            setPrevious(null);
+            tokens.clear();
+          }}
+        >
+          Forget token
+        </Button>
+      </>
+    ) : session.status === 'signed_in' ? (
+      <>
+        <span className="text-sm text-fg-muted">
+          {session.session.user.display_name ?? session.session.user.email}
+        </span>
+        <Button
+          variant="secondary"
+          disabled={signingOut}
+          onClick={() => {
+            const methods = session.methods;
+            setSigningOut(true);
+            setSignOutFailed(false);
+            // Polls stop first, so a late 401 can't read as the session having ended.
+            void queryClient.cancelQueries();
+            // The cookie is HttpOnly, so only the api can end it: signed out only once it has,
+            // or the next person at this browser would be let back in on a reload.
+            client
+              .request('/auth/logout', { method: 'POST', cookieOnly: true })
+              .then(() => {
+                sessions.set({ status: 'signed_out', methods, ended: false });
+              })
+              .catch(() => {
+                setSignOutFailed(true);
+              })
+              .finally(() => {
+                setSigningOut(false);
+              });
+          }}
+        >
+          Sign out{' '}
+          <span className="visually-hidden">
+            {session.session.user.display_name ?? session.session.user.email}
+          </span>
+        </Button>
+      </>
+    ) : null;
+
+  const section = sectionOf(route);
+  const nav = [
+    { label: 'Workflows', href: hrefFor({ name: 'workflows' }), current: section === 'workflows' },
+    {
+      label: 'Runs',
+      href: hrefFor({ name: 'runs', workflowId: null }),
+      current: section === 'runs',
+    },
+    { label: 'Approvals', href: hrefFor({ name: 'approvals' }), current: section === 'approvals' },
+    // v2 pages only for a signed-in session, so a token tab's nav stays v1's (REQ-257).
+    ...(token === null && session.status === 'signed_in'
+      ? [{ label: 'Audit log', href: hrefFor({ name: 'audit' }), current: section === 'audit' }]
+      : []),
+  ];
+
+  return (
+    <AppShell
+      nav={nav}
+      // Only a signed-in session asks for the badge: token tabs keep exactly v1's calls.
+      environment={token === null && session.status === 'signed_in' ? <SessionEnvironment /> : null}
+      user={user}
+    >
+      {signOutFailed && <p role="alert">Couldn&apos;t sign out. Try again.</p>}
+      {/* Keyed by route, so moving to another page clears a caught error. */}
+      <PageErrorBoundary key={JSON.stringify(route)}>
+        <Outlet />
+      </PageErrorBoundary>
+    </AppShell>
+  );
+}

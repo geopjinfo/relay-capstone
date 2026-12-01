@@ -1,11 +1,17 @@
 import { createServer } from 'node:http';
-import { SpanStatusCode } from '@opentelemetry/api';
+import { SpanKind, SpanStatusCode } from '@opentelemetry/api';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { HttpSideEffectClient } from '@relay/clients';
+import {
+  createSsrfGuardedAgent,
+  HttpSideEffectClient,
+  OpenAiCompatibleProvider,
+} from '@relay/clients';
 import { FakeAiProvider } from '@relay/engine/testing';
 import {
   inAttemptSpan,
+  inClaimSpan,
   startTracing,
+  traceDbQuery,
   tracedAiProvider,
   type Tracing,
 } from '../../../src/observability/tracing.js';
@@ -170,5 +176,133 @@ describe('outbound calls', () => {
     expect(outbound?.events).toEqual([]);
     expect(typeof outbound?.attributes['error.type']).toBe('string');
     expect(JSON.stringify(outbound?.attributes)).not.toContain('example.com');
+  });
+});
+
+/** A local server that records each request's traceparent and answers with `body`. */
+async function recordingServer(body: string) {
+  const seen: (string | undefined)[] = [];
+  const server = createServer((req, res) => {
+    const header = req.headers['traceparent'];
+    seen.push(typeof header === 'string' ? header : undefined);
+    res.writeHead(200, { 'content-type': 'application/json' }).end(body);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  const port = typeof address === 'object' && address !== null ? address.port : 0;
+  return { seen, port, close: () => server.close() };
+}
+
+const traceparentOf = (span: { spanContext(): { traceId: string; spanId: string } } | undefined) =>
+  `00-${span?.spanContext().traceId ?? ''}-${span?.spanContext().spanId ?? ''}-01`;
+
+describe('traceparent on every outbound call (REQ-274)', () => {
+  it('REQ-274: the model call carries the traceparent of its client span, under ai.complete', async () => {
+    const srv = await recordingServer(
+      JSON.stringify({
+        model: 'gpt-test',
+        choices: [{ message: { content: '{}' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 3, completion_tokens: 1 },
+      }),
+    );
+    try {
+      const provider = tracedAiProvider(
+        new OpenAiCompatibleProvider({
+          baseUrl: `http://127.0.0.1:${String(srv.port)}/v1`,
+          apiKey: 'sk-throwaway',
+          maxResponseBytes: 10_000,
+        }),
+      );
+      await inAttemptSpan({ nodeType: 'ai', stepSeq: 21, attempt: 1 }, () =>
+        provider.complete(
+          { model: 'gpt-test', messages: [], temperature: 0, maxTokens: 8, deadlineMs: 2_000 },
+          new AbortController().signal,
+        ),
+      );
+    } finally {
+      srv.close();
+    }
+    const ai = collected.spans.find(
+      (s) => s.name === 'ai.complete' && s.attributes['gen_ai.response.model'] === 'gpt-test',
+    );
+    const outbound = collected.spans.find(
+      (s) => s.parentSpanContext?.spanId === ai?.spanContext().spanId,
+    );
+    expect(outbound).toBeDefined();
+    expect(srv.seen).toEqual([traceparentOf(outbound)]);
+  });
+
+  it('REQ-274: an http_request call through the SSRF-guarded dispatcher carries it too', async () => {
+    const srv = await recordingServer('{"ok":true}');
+    const client = new HttpSideEffectClient({
+      timeoutMs: 2_000,
+      maxResponseBytes: 1_024,
+      dispatcher: createSsrfGuardedAgent({ allow: [`127.0.0.1:${String(srv.port)}`] }),
+    });
+    try {
+      await inAttemptSpan({ nodeType: 'http_request', stepSeq: 22, attempt: 1 }, () =>
+        client.send(
+          {
+            method: 'POST',
+            url: `http://127.0.0.1:${String(srv.port)}/hook`,
+            headers: {},
+            body: {},
+          },
+          new AbortController().signal,
+        ),
+      );
+    } finally {
+      srv.close();
+    }
+    const attempt = collected.spans.find(
+      (s) => s.name === 'step.attempt' && s.attributes['relay.step_seq'] === 22,
+    );
+    const outbound = collected.spans.find(
+      (s) => s.parentSpanContext?.spanId === attempt?.spanContext().spanId,
+    );
+    expect(srv.seen).toEqual([traceparentOf(outbound)]);
+  });
+});
+
+describe('database spans (REQ-274)', () => {
+  it('REQ-274: a statement inside a claim is a client span named by operation and table', async () => {
+    await inClaimSpan({ runId: 'run_db1', workflowId: 'wf_db', traceParent: null }, () =>
+      traceDbQuery({ operation: 'UPDATE', table: 'jobs' }, () => Promise.resolve(1)),
+    );
+    const claim = collected.spans.find(
+      (s) => s.name === 'worker.claim' && s.attributes['relay.run_id'] === 'run_db1',
+    );
+    const db = collected.spans.find((s) => s.name === 'UPDATE jobs');
+    expect(db?.parentSpanContext?.spanId).toBe(claim?.spanContext().spanId);
+    expect(db?.kind).toBe(SpanKind.CLIENT);
+    expect(db?.attributes).toEqual({
+      'db.system.name': 'postgresql',
+      'db.operation.name': 'UPDATE',
+      'db.collection.name': 'jobs',
+    });
+  });
+
+  it('REQ-274: with no active span a statement opens no span, so idle polls never become traces', async () => {
+    const before = collected.spans.length;
+    expect(
+      await traceDbQuery({ operation: 'SELECT', table: 'jobs' }, () => Promise.resolve('row')),
+    ).toBe('row');
+    expect(collected.spans.length).toBe(before);
+  });
+
+  it('REQ-274: a failed statement keeps its SQLSTATE and never the message', async () => {
+    const pgError = Object.assign(new Error('duplicate key value (maya@example.com)'), {
+      code: '23505',
+    });
+    await expect(
+      inClaimSpan({ runId: 'run_db2', workflowId: 'wf_db', traceParent: null }, () =>
+        traceDbQuery({ operation: 'INSERT', table: 'runs' }, () => Promise.reject(pgError)),
+      ),
+    ).rejects.toBe(pgError);
+    const db = collected.spans.find((s) => s.name === 'INSERT runs');
+    expect(db?.status).toEqual({ code: SpanStatusCode.ERROR });
+    expect(db?.attributes['db.response.status_code']).toBe('23505');
+    expect(db?.attributes['error.type']).toBe('23505');
+    expect(JSON.stringify([db?.attributes, db?.events])).not.toContain('example.com');
   });
 });

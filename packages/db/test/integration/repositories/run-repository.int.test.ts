@@ -188,6 +188,99 @@ describe('run repository', () => {
     expect(missing.out).toBe('not_found');
   });
 
+  it('REQ-234: requestCancel keeps the first request reason, and a person cancel has none', async () => {
+    const def = await publishedWorkflow();
+    const limited = newRun(def);
+    const person = newRun(def);
+    await trigger(limited);
+    await trigger(person);
+    const ask = (runId: string, reason?: 'run_timeout' | 'queue_ttl_expired') =>
+      uow.transaction(async (r) => ({ ok: true, out: await r.runs.requestCancel(runId, reason) }));
+    await ask(limited.runId, 'queue_ttl_expired');
+    // A second request, a person's or another limit's, changes neither the time nor the reason.
+    await ask(limited.runId);
+    await ask(limited.runId, 'run_timeout');
+    await ask(person.runId);
+    await ask(person.runId, 'run_timeout');
+    const reasons = await db.pool.query<{ id: string; r: string | null }>(
+      'SELECT id, cancel_reason AS r FROM runs WHERE id = ANY($1)',
+      [[limited.runId, person.runId]],
+    );
+    const by = new Map(reasons.rows.map((x) => [x.id, x.r]));
+    expect(by.get(limited.runId)).toBe('queue_ttl_expired');
+    expect(by.get(person.runId)).toBeNull();
+    await expect(
+      db.pool.query(`UPDATE runs SET cancel_reason = 'bored' WHERE id = $1`, [person.runId]),
+    ).rejects.toThrow(/check constraint/);
+  });
+
+  it('REQ-234: overLimits finds live runs past their timeout or the queue TTL, oldest first', async () => {
+    // Only this test's runs are live.
+    await db.pool.query(
+      `UPDATE runs SET status = 'cancelled', finished_at = now() WHERE status IN ('queued', 'running', 'waiting_approval')`,
+    );
+    const def = await publishedWorkflow();
+    const timed = { ...def, limits: { max_steps: 3, timeout_seconds: 60 } };
+    const make = async (snapshot: WorkflowDefinition, set: string): Promise<string> => {
+      const run = newRun(def, { snapshot });
+      await trigger(run);
+      await db.pool.query(`UPDATE runs SET ${set} WHERE id = $1`, [run.runId]);
+      return run.runId;
+    };
+    const old = (secs: number) => `now() - make_interval(secs => ${String(secs)})`;
+    const timedOut = await make(
+      timed,
+      `status = 'running', started_at = ${old(120)}, created_at = ${old(130)}`,
+    );
+    const waiting = await make(
+      timed,
+      `status = 'waiting_approval', started_at = ${old(61)}, created_at = ${old(125)}`,
+    );
+    const inside = await make(timed, `status = 'running', started_at = ${old(30)}`);
+    const noTimeout = await make(def, `status = 'running', started_at = ${old(100_000)}`);
+    const stale = await make(def, `created_at = ${old(7_200)}`);
+    const fresh = await make(def, `created_at = ${old(60)}`);
+    const flagged = await make(
+      timed,
+      `status = 'running', started_at = ${old(120)}, cancel_requested_at = now()`,
+    );
+    const ended = await make(
+      timed,
+      `status = 'succeeded', started_at = ${old(120)}, finished_at = now()`,
+    );
+
+    const find = (queueTtlSeconds: number, limit = 100) =>
+      uow.transaction(async (r) => ({
+        ok: true,
+        due: await r.runs.overLimits({ queueTtlSeconds, limit }),
+      }));
+    const due = (await find(3_600)).due;
+    expect(due.map(({ runId, reason }) => ({ runId, reason }))).toEqual([
+      { runId: stale, reason: 'queue_ttl_expired' },
+      { runId: timedOut, reason: 'run_timeout' },
+      { runId: waiting, reason: 'run_timeout' },
+    ]);
+    for (const id of [inside, noTimeout, fresh, flagged, ended])
+      expect(due.map((d) => d.runId)).not.toContain(id);
+    // 0 turns the queue TTL off; the limit caps the batch.
+    expect((await find(0)).due.map((d) => d.runId)).toEqual([timedOut, waiting]);
+    expect((await find(3_600, 1)).due).toHaveLength(1);
+    // Keyset paging: after the first, the rest in order.
+    const first = due[0];
+    if (first === undefined) throw new Error('no first row');
+    const rest = await uow.transaction(async (r) => ({
+      ok: true,
+      due: await r.runs.overLimits({ queueTtlSeconds: 3_600, limit: 100, after: first }),
+    }));
+    expect(rest.due.map((d) => d.runId)).toEqual([timedOut, waiting]);
+    // A timeout too large for a timestamp is simply not reached, and the scan doesn't fail.
+    const huge = await make(
+      { ...def, limits: { max_steps: 3, timeout_seconds: Number.MAX_SAFE_INTEGER } },
+      `status = 'running', started_at = ${old(120)}`,
+    );
+    expect((await find(0)).due.map((d) => d.runId)).not.toContain(huge);
+  });
+
   it('REQ-072: a fenced checkpoint can count a poison release toward the reclaim cap', async () => {
     const def = await publishedWorkflow();
     const run = newRun(def);

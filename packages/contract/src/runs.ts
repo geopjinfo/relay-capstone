@@ -118,8 +118,30 @@ export const Run = z.strictObject({
   started_at: Timestamp.nullable(),
   finished_at: Timestamp.nullable(),
   duration_ms: DurationMs.nullable(),
+  /** The run this one re-runs (REQ-230); present only on a re-run. */
+  rerun_of: z.string().optional(),
   definition: RedactedDefinition,
   steps: z.array(Step),
+});
+
+/**
+ * `POST /runs/{runId}/rerun` (REQ-230, production profile): a finished run again, as a new run.
+ * `confirm` must be true, so a client can't re-run by accident: the console shows the impact
+ * preview first (REQ-368). `input` replaces the original input; omitted, it is reused.
+ * `version` is `original` (the default: the version the run executed, D-R) or `current`.
+ */
+export const RerunRequest = z.strictObject({
+  confirm: z.literal(true),
+  input: JsonObject.optional(),
+  version: z.enum(['original', 'current']).default('original'),
+});
+
+/** The new run, queued, with the run it re-runs and the version it will execute. */
+export const RerunResponse = z.strictObject({
+  run_id: z.string(),
+  status: z.literal('queued'),
+  rerun_of: z.string(),
+  workflow_version: z.int().positive(),
 });
 
 /** A step without its payloads: `GET /runs/{runId}?steps=summary` (REQ-227). */
@@ -242,3 +264,5 @@ export type RunListQuery = z.infer<typeof RunListQuery>;
 export type RunSummary = z.infer<typeof RunSummary>;
 export type RunList = z.infer<typeof RunList>;
 export type CancelResponse = z.infer<typeof CancelResponse>;
+export type RerunRequest = z.infer<typeof RerunRequest>;
+export type RerunResponse = z.infer<typeof RerunResponse>;

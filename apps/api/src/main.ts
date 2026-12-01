@@ -23,7 +23,7 @@ import { createLocalSecretCipher } from '@relay/clients';
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
-import { startTracing } from './observability/tracing.js';
+import { startTracing, traceDbQuery } from './observability/tracing.js';
 import type { CompileFn } from './services/compile-service.js';
 import type { DrainState } from './services/readiness-service.js';
 import { createChangeFeedRelay } from './services/change-feed-service.js';
@@ -31,7 +31,7 @@ import { createShutdown } from './shutdown.js';
 import { readApiVersion } from './version.js';
 import { describeRefusals, featureRefusals } from './services/feature-guard-service.js';
 import { SCHEDULER_POLL_MS, startScheduler } from './services/schedule-service.js';
-import { wireApi } from './wiring.js';
+import { wireApi, wireLimitsSweeper, wireRetentionJob } from './wiring.js';
 
 // Same depth from src/ and dist/, so dev and the built image both find the pack.
 const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.url);
@@ -87,7 +87,9 @@ const pool = createPool(config.database, {
     logger.warn({ err }, 'idle database client lost');
   },
 });
-const db = createDb(pool);
+// A db client span per statement under a traced request (REQ-274); no wrapper with tracing off.
+const dbOptions = config.otel.enabled ? { observe: traceDbQuery } : {};
+const db = createDb(pool, dbOptions);
 // Rolling-deploy guard, step two (REQ-223b, D-313): a flag whose runs need an engine feature
 // stays off while a live worker can't run it, so the api refuses to start with it on.
 const refusals = await featureRefusals(config.flags, createWorkerPresenceRepository(db)).catch(
@@ -125,6 +127,23 @@ const metrics = createApiMetrics({
   approvalsPending: () => pendingApprovalCount(db),
   log: logger,
 });
+const purgeDatabase = config.retention?.purgeDatabase ?? null;
+if (config.retention !== null && purgeDatabase === null) {
+  // Not fatal: retention is on by default under production, and with no retention set nothing
+  // needs purging. PUT /settings/retention refuses a number until a purge login is set.
+  logger.error(
+    'run retention is on but DATABASE_PURGE_URL is not set: nothing will be purged (RUNBOOK, Run retention)',
+  );
+}
+const purgePool =
+  purgeDatabase === null
+    ? null
+    : createPool(purgeDatabase, {
+        onIdleClientError: (err) => {
+          logger.warn({ err }, 'idle purge client lost');
+        },
+      });
+const purgeDb = purgePool === null ? null : createDb(purgePool, dbOptions);
 const wired = wireApi({
   db,
   catalog,
@@ -140,6 +159,11 @@ const wired = wireApi({
   },
   loginThrottle: config.auth.loginThrottle,
   rateLimits: config.rateLimits,
+  maxReadyJobs: config.maxReadyJobs,
+  priorityOffsetMs: config.priorityOffsetMs,
+  bulk: config.bulk,
+  ...(purgeDb === null ? {} : { purgeDb }),
+  ...(config.retention === null ? {} : { purgeBatch: config.retention.batch }),
   ...(config.oidc === null ? {} : { oidc: createOidcProvider(config.oidc) }),
   ...(config.secrets === null
     ? {}
@@ -177,6 +201,22 @@ const changeFeed = createChangeFeedRelay({
     metrics.changeFeedPass(consumer, count, lag);
   },
 });
+// The limits sweeper (REQ-234, D-381): production with RELAY_ENFORCE_LIMITS on only, so graded
+// never runs it. It cancels through the same service as POST /runs/{id}/cancel.
+const limitsSweeper =
+  config.limits === null ? null : wireLimitsSweeper({ db, logger, metrics, limits: config.limits });
+// Run retention (REQ-267, D-328): production with RELAY_RETENTION on only. It deletes through its
+// own small pool as the purge role (REQ-218); the api's pool never holds that privilege.
+const retentionJob =
+  config.retention === null || purgeDb === null
+    ? null
+    : wireRetentionJob({
+        db,
+        purgeDb,
+        logger,
+        metrics,
+        retention: config.retention,
+      });
 // Its own listener, before the api's, so a port clash fails the start (SAD 11).
 const metricsServer = await startMetricsServer(metrics.registry, config.metrics, logger);
 
@@ -193,6 +233,18 @@ const shutdown = createShutdown({
     () => running.scheduler?.stop() ?? Promise.resolve(),
     // Before the pool, so a batch in flight commits or rolls back on a live connection.
     () => changeFeed.stop(),
+    async () => {
+      await limitsSweeper?.stop();
+    },
+    // A bulk item in flight commits or rolls back on a live connection; the rest wait for a restart.
+    async () => {
+      await wired.bulkProcessor?.stop();
+    },
+    // A purge batch in flight commits or rolls back before its pool goes.
+    async () => {
+      await retentionJob?.stop();
+      await purgePool?.end();
+    },
     () => db.destroy(),
     () => metricsServer.close(),
     // Bounded and never rejects: a collector that is down costs a warning, not exit 1.
@@ -217,3 +269,8 @@ if (wired.scheduler !== undefined) {
   await wired.scheduler.reconcile(logger);
   running.scheduler = startScheduler(wired.scheduler, { pollMs: SCHEDULER_POLL_MS, log: logger });
 }
+limitsSweeper?.start();
+// Bulk actions (REQ-232): every replica works them; SKIP LOCKED keeps items apart.
+wired.bulkProcessor?.start();
+// Run retention (REQ-267): every replica may pass; SKIP LOCKED keeps their batches apart.
+retentionJob?.start();

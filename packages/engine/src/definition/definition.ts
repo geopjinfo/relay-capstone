@@ -26,6 +26,8 @@ const triggerSchema = z.strictObject({
   timezone: z.string().optional(),
   overlap: z.string().optional(),
   catch_up: z.string().optional(),
+  // v2 (REQ-265, D-404): `high` or `normal`; high runs get a run_at credit in the queue.
+  priority: z.string().optional(),
 });
 
 const limitsSchema = z.strictObject({

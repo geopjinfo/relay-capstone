@@ -10,8 +10,16 @@ import { isExtNodeType } from '../catalog/catalog.js';
  * rename or remove one: queued runs and live workers still carry it. `enforced_limits` is never
  * required by a run; it exists only for the api's start guard (REQ-234): with
  * RELAY_ENFORCE_LIMITS on, every live worker must enforce, or a run could overspend its budget.
+ * `priority_credit` (REQ-265, D-404) is needed by a run whose job carries priority credit, and
+ * guards the api's start with RELAY_PRIORITY on: a worker whose claim ignores `jobs.priority_ms`
+ * would take a high run's delay or retry early.
  */
-export const ENGINE_FEATURES = ['secret_refs', 'enforced_limits', 'ext_nodes'] as const;
+export const ENGINE_FEATURES = [
+  'secret_refs',
+  'enforced_limits',
+  'priority_credit',
+  'ext_nodes',
+] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */
 export const PRESENCE_INTERVAL_MS = 15_000;
@@ -21,9 +29,10 @@ export const PRESENCE_FRESH_SECONDS = 60;
 
 /**
  * The claim protocol a worker speaks, recorded in its presence row. Bump it when the claim
- * changes shape again, so the drain check can tell generations apart.
+ * changes shape again, so the drain check can tell generations apart. 2: the priority credit
+ * (REQ-265).
  */
-export const CLAIM_PROTOCOL = 'claim-features/1';
+export const CLAIM_PROTOCOL = 'claim-features/2';
 
 export type EngineFeature = (typeof ENGINE_FEATURES)[number];
 
@@ -35,8 +44,10 @@ export type EngineFeature = (typeof ENGINE_FEATURES)[number];
 export function requiredFeatures(run: {
   readonly secretPins?: Readonly<Record<string, number>>;
   readonly snapshot?: { readonly nodes: readonly { readonly type: string }[] };
+  readonly priorityCredit?: boolean;
 }): EngineFeature[] {
   const needs: EngineFeature[] = [];
+  if (run.priorityCredit === true) needs.push('priority_credit');
   if (run.secretPins !== undefined && Object.keys(run.secretPins).length > 0) {
     needs.push('secret_refs');
   }

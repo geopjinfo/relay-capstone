@@ -65,6 +65,10 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Append-only (REQ-215): INSERT is a column grant (checked below); nothing changes a row.
     audit_events: ['SELECT'],
     audit_seals: ['SELECT'],
+    // Bulk cancel and re-run (REQ-232): an action and its frozen runs are created, worked and
+    // stopped; never deleted.
+    bulk_action_runs: ['INSERT', 'SELECT', 'UPDATE'],
+    bulk_actions: ['INSERT', 'SELECT', 'UPDATE'],
     jobs: ['INSERT', 'SELECT', 'UPDATE'],
     // Login attempts per account (REQ-216); the sweep deletes rows whose window is long over.
     login_throttle: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
@@ -100,6 +104,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workflows: ['INSERT', 'SELECT', 'UPDATE'],
     workspace_keys: ['INSERT', 'SELECT', 'UPDATE'],
     workspace_memberships: ['SELECT'],
+    // Run retention per workspace (REQ-267): set by admins, never deleted.
+    workspace_retention: ['INSERT', 'SELECT', 'UPDATE'],
     workspaces: ['SELECT'],
   },
   relay_worker: {
@@ -127,6 +133,18 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
 };
 
 describe('database roles', () => {
+  it('REQ-218, REQ-267: only the purge role may run the retention functions, which lock and read for it', async () => {
+    const res = await db.pool.query<{ role: string; fn: string; ok: boolean }>(
+      `SELECT r AS role, f AS fn, has_function_privilege(r, f, 'EXECUTE') AS ok
+       FROM unnest($1::text[]) r,
+            unnest(ARRAY['relay_purge_lock(text, text[])', 'relay_runs_with_pending_events(text, text[])']) f
+       ORDER BY 1, 2`,
+      [[...ROLES]],
+    );
+    for (const row of res.rows)
+      expect(row.ok, `${row.role} ${row.fn}`).toBe(row.role === 'relay_purge');
+  });
+
   it('REQ-218: each runtime role holds exactly its listed table privileges, and none is a login role', async () => {
     for (const role of ROLES) {
       const res = await db.pool.query<{ table_name: string; privilege_type: string }>(
@@ -263,6 +281,22 @@ describe('database roles', () => {
     });
     await denied('relay_purge', `UPDATE runs SET status = 'failed' WHERE id = $1`, [runId]);
     await denied('relay_purge', 'SELECT 1 FROM workflows LIMIT 1');
+  });
+
+  it('REQ-230: purge deletes a run that was re-run; the re-run stays and forgets it', async () => {
+    const wf = await insertWorkflow(db.pool);
+    const original = await insertQueuedRun(db.pool, { workflowId: wf });
+    const again = await insertQueuedRun(db.pool, { workflowId: wf });
+    await db.pool.query('UPDATE runs SET rerun_of = $2 WHERE id = $1', [again, original]);
+    // as() rolls back, so the check runs inside the purge's own transaction.
+    await as('relay_purge', async (c) => {
+      expect((await c.query('DELETE FROM runs WHERE id = $1', [original])).rowCount).toBe(1);
+      const left = await c.query<{ rerun_of: string | null }>(
+        'SELECT rerun_of FROM runs WHERE id = $1',
+        [again],
+      );
+      expect(left.rows).toEqual([{ rerun_of: null }]);
+    });
   });
 
   it('REQ-229: purge deleting a run takes its trigger key with it; the worker never sees keys', async () => {

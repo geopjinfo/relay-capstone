@@ -9,20 +9,27 @@ export interface ApiMetrics {
   observeRequest(route: string, method: string, statusCode: number, seconds: number): void;
   /**
    * A run the api itself ended `cancelled`: a cancel of an unleased run, or a reject. The worker
-   * owns `relay_runs_ended_total` and counts every other ending (D-275).
+   * owns `relay_runs_ended_total` and counts every other ending (D-275). `limit`: the limits
+   * sweeper's cancel of an unleased run past its timeout or queue TTL (REQ-234).
    */
-  runCancelled(via: 'cancel' | 'reject'): void;
+  runCancelled(via: 'cancel' | 'reject' | 'limit'): void;
   /** One auth failure (REQ-216); the label set is the closed event list. */
   securityEvent(event: SecurityEvent): void;
   /** One schedule occurrence handled (REQ-233), by outcome: fired, skipped_overlap, missed, ... */
   scheduleFire(outcome: string): void;
   /** One request refused by a rate limit (REQ-260), by bucket scope. */
   rateLimited(scope: RateScope): void;
+  /** One trigger refused by queue admission (REQ-261), by trigger type. */
+  queueFull(triggerType: 'manual' | 'webhook'): void;
   /**
    * One change feed pass for a consumer (REQ-235): the events it handled, and the age of the
    * oldest one it hasn't.
    */
   changeFeedPass(consumer: string, count: number, lagSeconds: number): void;
+  /** One run a bulk action worked (REQ-232), by action and outcome (done, skipped, failed, retry). */
+  bulkItem(action: 'cancel' | 'rerun', outcome: 'done' | 'skipped' | 'failed' | 'retry'): void;
+  /** Runs the retention job deleted (REQ-267). */
+  runsPurged(count: number): void;
 }
 
 export interface ApiMetricSources {
@@ -90,6 +97,10 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
   // Same rule: only a production api with RELAY_SCHEDULES fires, so graded never registers it.
   let fires: Counter | undefined;
   let limited: Counter | undefined;
+  let full: Counter | undefined;
+  // Lazy as well: only a production api works bulk actions.
+  let bulkItems: Counter | undefined;
+  let purged: Counter | undefined;
   // Registered at the first pass: a process with no feed consumer carries neither.
   let relayed: { events: Counter; lag: Gauge } | undefined;
 
@@ -121,6 +132,24 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
       });
       fires.inc({ outcome });
     },
+    bulkItem(action, outcome) {
+      bulkItems ??= new Counter({
+        name: 'relay_bulk_items_total',
+        help: 'Runs a bulk cancel or re-run worked, by action and outcome (REQ-232)',
+        labelNames: ['action', 'outcome'],
+        registers,
+      });
+      bulkItems.inc({ action, outcome });
+    },
+    runsPurged(count) {
+      // Lazy, so a graded scrape shows exactly v1's series.
+      purged ??= new Counter({
+        name: 'relay_runs_purged_total',
+        help: 'Finished runs the retention job deleted (REQ-267)',
+        registers,
+      });
+      purged.inc(count);
+    },
     rateLimited(scope) {
       // Lazy too, so a graded scrape shows exactly v1's series.
       limited ??= new Counter({
@@ -130,6 +159,16 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
         registers,
       });
       limited.inc({ scope });
+    },
+    queueFull(triggerType) {
+      // Lazy, so a graded scrape shows exactly v1's series.
+      full ??= new Counter({
+        name: 'relay_queue_full_total',
+        help: 'Triggers refused with 503 queue_full by queue admission, by trigger type (REQ-261)',
+        labelNames: ['trigger_type'],
+        registers,
+      });
+      full.inc({ trigger_type: triggerType });
     },
     changeFeedPass(consumer, count, lagSeconds) {
       relayed ??= {
