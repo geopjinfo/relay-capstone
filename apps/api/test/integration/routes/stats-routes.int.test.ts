@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ErrorBody, Stats } from '@relay/contract';
+import { ErrorBody, Stats, WorkflowStats } from '@relay/contract';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 let h: ApiHarness;
@@ -96,5 +96,101 @@ describe('stats route', () => {
 
   it('REQ-226: the route needs the token', async () => {
     expect((await h.app.inject({ method: 'GET', url: '/stats' })).statusCode).toBe(401);
+  });
+});
+
+describe('per-workflow stats route', () => {
+  let prod: ApiHarness;
+  beforeAll(async () => {
+    prod = await startApi({ env: { RELAY_PROFILE: 'production' } });
+    await prod.seed();
+    for (const id of ['wf_runaway', 'wf_runaway', 'wf_slow_fulfillment'])
+      await prod.app.inject({
+        method: 'POST',
+        url: `/workflows/${id}/trigger`,
+        headers: { ...AUTH, 'content-type': 'application/json' },
+        payload: '{"input":{}}',
+      });
+  });
+  afterAll(async () => {
+    await prod.close();
+  });
+  const getWf = (query = '') =>
+    prod.app.inject({ method: 'GET', url: `/stats/workflows${query}`, headers: AUTH });
+
+  it('REQ-250: by default the last 24 hours, one row per workflow that ran, by id', async () => {
+    const res = await getWf();
+    expect(res.statusCode, res.body).toBe(200);
+    const s = WorkflowStats.parse(JSON.parse(res.body));
+    expect(Date.parse(s.to) - Date.parse(s.from)).toBe(24 * 3_600_000);
+    expect(s.workflows.map((w) => [w.workflow_id, w.runs.total])).toEqual([
+      ['wf_runaway', 2],
+      ['wf_slow_fulfillment', 1],
+    ]);
+    expect(s.workflows[0]).toMatchObject({
+      runs: { by_status: { queued: 2 } },
+      success_rate: null,
+      duration_ms: { p50: null, p95: null },
+    });
+    expect(Date.parse(s.workflows[0]?.last_run_at ?? '')).toBeGreaterThan(Date.parse(s.from));
+  });
+
+  it('REQ-250: workflowId narrows to that workflow; success_rate is succeeded over ended runs', async () => {
+    await prod.tdb.pool.query(
+      `INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, input, trace_id,
+                         created_at, started_at, finished_at)
+       SELECT 'run_wfstats_' || g, w.id, w.definition, s, 'manual', '{}', md5(g::text),
+              '2025-06-01T10:00:00Z', '2025-06-01T10:00:00Z', '2025-06-01T10:00:02Z'
+       FROM workflows w, (VALUES (1, 'succeeded'), (2, 'cancelled')) v(g, s)
+       WHERE w.id = 'wf_runaway'`,
+    );
+    const res = await getWf(
+      '?from=2025-06-01T00:00:00Z&to=2025-06-02T00:00:00Z&workflowId=wf_runaway',
+    );
+    expect(res.statusCode, res.body).toBe(200);
+    expect(WorkflowStats.parse(JSON.parse(res.body))).toEqual({
+      from: '2025-06-01T00:00:00Z',
+      to: '2025-06-02T00:00:00Z',
+      workflows: [
+        {
+          workflow_id: 'wf_runaway',
+          runs: {
+            total: 2,
+            by_status: {
+              queued: 0,
+              running: 0,
+              waiting_approval: 0,
+              succeeded: 1,
+              failed: 0,
+              cancelled: 1,
+            },
+          },
+          success_rate: 0.5,
+          duration_ms: { p50: 2000, p95: 2000 },
+          last_run_at: '2025-06-01T10:00:00.000Z',
+        },
+      ],
+    });
+    const none = await getWf('?from=2025-06-01T00:00:00Z&to=2025-06-02T00:00:00Z&workflowId=wf_x');
+    expect(WorkflowStats.parse(JSON.parse(none.body)).workflows).toEqual([]);
+  });
+
+  it.each([
+    ['from not before to', '?from=2026-11-02T00:00:00Z&to=2026-11-02T00:00:00Z'],
+    ['a window over 31 days', '?from=2026-01-01T00:00:00Z&to=2026-02-02T00:00:00Z'],
+    ['an empty workflowId', '?workflowId='],
+    ['a bucket, which this route has no use for', '?bucket=hour'],
+  ])('REQ-250: %s is a 400 invalid_request', async (_label, query) => {
+    const res = await getWf(query);
+    expect(res.statusCode, res.body).toBe(400);
+    expect(errorOf(res.body).code).toBe('invalid_request');
+  });
+
+  it('REQ-250: the route needs a credential, and graded has no such route', async () => {
+    expect((await prod.app.inject({ method: 'GET', url: '/stats/workflows' })).statusCode).toBe(
+      401,
+    );
+    const graded = await h.app.inject({ method: 'GET', url: '/stats/workflows', headers: AUTH });
+    expect(graded.statusCode).toBe(404);
   });
 });
