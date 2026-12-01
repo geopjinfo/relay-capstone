@@ -13,6 +13,32 @@ export interface AuthRequest {
   readonly log: Logger;
   /** The request's ids for its audit row (REQ-215). */
   readonly trail?: AuthTrail;
+  /** A session token the browser already held, ended once the new session exists (REQ-276). */
+  readonly priorToken?: string | null;
+}
+
+/**
+ * Ends the session a browser held before it signed in again, so a token planted or left in that
+ * browser stops working the moment someone signs in there (ASVS 5.0 7.2.4). A failure here
+ * doesn't undo the new sign-in: the old session still expires on its own.
+ */
+export async function endPriorSession(
+  service: Pick<LoginService, 'logout'>,
+  token: string | null | undefined,
+  log: Logger,
+  trail?: AuthTrail,
+): Promise<void> {
+  if (token === null || token === undefined) return;
+  try {
+    const ended = await service.logout(token, trail, 'replaced_on_sign_in');
+    if (!ended.ok) {
+      log.warn({ code: ended.error.code }, 'could not end the previous session on sign-in');
+    } else if (ended.value !== null) {
+      log.info({ session_id: ended.value.sessionId }, 'previous session ended on sign-in');
+    }
+  } catch (err) {
+    log.warn({ err }, 'could not end the previous session on sign-in');
+  }
 }
 
 export interface AuthController {
@@ -73,6 +99,7 @@ export function createAuthController(
         };
       }
       const { session, sessionId, token } = res.value;
+      await endPriorSession(service, req.priorToken, req.log, req.trail);
       // Ids only: never the email, the token or anything typed in.
       req.log.info({ user_id: session.user.id, session_id: sessionId }, 'signed in');
       return {
