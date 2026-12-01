@@ -94,6 +94,14 @@ describe('PII masking at the edges', () => {
     expect(maskText('(+91) 9845011203')).toBe('***1203');
     expect(maskText('ring 415.555.0132 today')).toBe('ring ***0132 today');
     expect(maskText('+44 20 7946 0958')).toBe('***0958');
+    expect(maskText('+919845011203')).toBe('***1203');
+    expect(maskText('+14155550132 or +447946095800')).toBe('***0132 or ***5800');
+    expect(maskText('tel:+919845011203')).toBe('tel:***1203');
+    expect(maskText('+9198450 11201+919845011202')).toBe('***1201***1202');
+    expect(maskText('+91(98450)11203')).toBe('***1203');
+    expect(maskText('(+91)98450 11203')).toBe('***1203');
+    expect(maskText('call 98450  11203')).toBe('call ***1203');
+    expect(findPiiLeaks('+919845011203')).toEqual(['phone']);
   });
 
   it('REQ-547: dates, amounts and short codes are not phone numbers', () => {
