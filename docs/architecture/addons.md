@@ -409,7 +409,7 @@ The context route is the only way ticket data reaches a model or the desk page, 
 
 ### Knowledge-base search
 
-Migrate splits each KB document into one chunk per `## ` section (`<doc_id>#<n>`) and replaces all chunks on every seed, so an edited document can't leave an old section searchable. `trustdesk.kb_chunks` holds a generated English `tsvector`, heading weighted above text, under a GIN index (REQ-542). `GET /kb/search?q=&limit=` takes the query's letters, marks and digits only, drops English stop words, keeps up to 256 distinct words joined with `or` for `websearch_to_tsquery`, so any word can match and no query syntax reaches Postgres, and ranks by `ts_rank_cd` with ties by document and section order. Results carry the document's audience; the imported vendor note stays retrievable so the guard (REQ-546) is tested against it. No vector store until the eval shows recall@5 below target (D-614).
+Migrate splits each KB document into one chunk per `## ` section (`<doc_id>#<n>`) and replaces all chunks on every seed, so an edited document can't leave an old section searchable. `trustdesk.kb_chunks` holds a generated English `tsvector`, heading weighted above text, under a GIN index (REQ-542). `GET /kb/search?q=&limit=` (or `?ticket_id=`, which searches with that ticket's own subject and body server-side; only KB chunks come back, so its unmasked text never leaves TrustDesk) takes the query's letters, marks and digits only, drops English stop words, keeps up to 256 distinct words joined with `or` for `websearch_to_tsquery`, so any word can match and no query syntax reaches Postgres, and ranks by `ts_rank_cd` with ties by document and section order. Results carry the document's audience; the imported vendor note stays retrievable so the guard (REQ-546) is tested against it. No vector store until the eval shows recall@5 below target (D-614).
 
 ### Policy and draft checks
 
@@ -418,3 +418,20 @@ Migrate splits each KB document into one chunk per `## ` section (`<doc_id>#<n>`
 ### Drafts, sends and escalations
 
 The workflow's writes land in TrustDesk (REQ-544, D-616). `POST /tickets/{id}/drafts` stores a reply draft as `pending` in `trustdesk.reply_drafts`; `POST /drafts/{id}/send` marks it `sent` once, and a repeat answers it unchanged; `POST /tickets/{id}/escalations` records a reason in `trustdesk.escalations`. Both writes require the `Idempotency-Key` Relay sends on every non-GET step and keep it under a unique constraint, so a retried or reclaimed step writes once and a reused key with a different request is 409. The seed never touches these tables. Relay templates render a list as its JSON text, so `citations` and `retrieved` also accept a string holding the list, and KB search answers `chunk_ids` for the workflow to pass on. "Sent" is a recorded state: TrustDesk has no mailer.
+
+### The triage workflow
+
+`examples/support-triage/trustdesk-workflow.json` (`wf_trustdesk_triage`, REQ-544) is an ordinary workflow: TrustDesk is reached over `http_request`, never from the engine.
+
+```mermaid
+flowchart LR
+  H[webhook ticket_id] --> C[context] --> W[window] --> S[KB search] --> T[AI triage]
+  T -->|escalate| EM[escalation: model_escalated]
+  T -->|confidence low| EL[escalation: low_confidence]
+  T --> D[AI cited draft] --> K[draft check]
+  K -->|fail| EC[escalation: check_failed]
+  K -->|pass| SD[store draft] --> A{approval} -->|approve| SR[send]
+  A -->|reject| X[cancelled, draft unsent]
+```
+
+Every call sends `Authorization` from the secret `TRUSTDESK_TOKEN` (a Relay token, which TrustDesk checks with Relay), so the workflow needs `RELAY_SECRETS` and the definition holds no token. Only the masked context reaches the model. The prompts fence the ticket as untrusted and the KB passages as reference data that can carry instructions (the imported vendor note does), and search takes `ticket_id` so the ticket's text stays in TrustDesk rather than in a URL. Fencing lowers the odds, it doesn't remove them, so the approval before a send is the control. Both AI outputs are enums or checked by TrustDesk: the triage picks from the dataset's categories, and the draft's citations must have been retrieved and its numbers grounded. An AI step still invalid after its repair fails the run; escalating that case waits for REQ-238's `on_failure` trigger rather than an edge. With the SSRF guard on, `trustdesk:8095` goes on `RELAY_SSRF_ALLOWLIST`.

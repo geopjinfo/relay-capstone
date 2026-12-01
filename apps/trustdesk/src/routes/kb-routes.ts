@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { KbController } from '../controllers/kb-controller.js';
 import { errors } from './errors.js';
 import { protectedRoutes } from './protected.js';
+import { TicketId } from './ticket-routes.js';
 
 const Hit = z.object({
   chunk_id: z.string(),
@@ -25,12 +26,19 @@ export function kbRoutes(app: FastifyInstance, controller: KbController): void {
         '/kb/search',
         {
           schema: {
-            summary: 'Knowledge-base chunks matching any word of the query, best first',
+            summary:
+              'Knowledge-base chunks matching any word of the query or the ticket, best first',
             security: [{ bearer: [] }],
-            querystring: z.object({
-              q: z.string().min(1).max(4_000),
-              limit: z.coerce.number().int().min(1).max(20).default(5),
-            }),
+            // Exactly one of q, or ticket_id to search with that ticket's own text (REQ-544).
+            querystring: z
+              .object({
+                q: z.string().min(1).max(4_000).optional(),
+                ticket_id: TicketId.optional(),
+                limit: z.coerce.number().int().min(1).max(20).default(5),
+              })
+              .refine((v) => (v.q === undefined) !== (v.ticket_id === undefined), {
+                error: 'give exactly one of q and ticket_id',
+              }),
             response: {
               200: z.object({
                 results: z.array(Hit).readonly(),
@@ -42,7 +50,11 @@ export function kbRoutes(app: FastifyInstance, controller: KbController): void {
           },
         },
         async (req, reply) => {
-          const r = await controller.search(req.query.q, req.query.limit);
+          const { q, ticket_id: ticketId, limit } = req.query;
+          const r = await controller.search(
+            q !== undefined ? { q } : { ticket_id: ticketId ?? '' },
+            limit,
+          );
           return reply.code(r.status).send(r.body);
         },
       );
