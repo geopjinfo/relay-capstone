@@ -84,3 +84,10 @@ CREATE TABLE trustdesk.eval_cases (
   input text NOT NULL,
   expected jsonb NOT NULL
 );
+
+-- Where the seeded dataset came from (`bundled` or a folder path); one source per database.
+CREATE TABLE trustdesk.seed_source (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+  source text NOT NULL,
+  seeded_at timestamptz NOT NULL DEFAULT now()
+);

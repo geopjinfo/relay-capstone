@@ -1698,7 +1698,7 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 
 ## D-611 TrustDesk service: its own schema, a seed that upserts, port 8095 under the add-ons profile
 - **Date:** 2026-12-01
-- **Decision:** REQ-540. `apps/trustdesk` follows Prism-lite's layout (D-235): its own `trustdesk` schema in Relay's Postgres with its own `pgmigrations` table, a one-shot `trustdesk-migrate` service and the service itself on 8095, both under `--profile addons`. The migrate step validates the dataset before it touches the database, then upserts every row in one transaction. Rows missing from a later dataset stay; nothing is deleted.
+- **Decision:** REQ-540. `apps/trustdesk` follows Prism-lite's layout (D-235): its own `trustdesk` schema in Relay's Postgres with its own `pgmigrations` table, a one-shot `trustdesk-migrate` service and the service itself on 8095, both under `--profile addons`. The migrate step validates the dataset before it touches the database, then upserts every row in one transaction. Rows missing from a later dataset stay; nothing is deleted. `trustdesk.seed_source` records where the dataset came from (`bundled` or the resolved `TRUSTDESK_DATA_DIR`), and a seed from another source is refused, naming both.
 - **Why:** one Postgres keeps the add-ons profile small, and a separate schema and migration table keep Relay's forward-only list untouched. Upserting rather than truncating means drafts, actions and traces that later migrations add can keep pointing at seeded tickets across restarts.
-- **Trade-off:** a ticket removed from the dataset lingers until someone deletes it by hand; for a fixed demo dataset that never happens in practice.
+- **Trade-off:** a ticket removed from the bundled dataset lingers until someone deletes it by hand. Switching to another dataset folder means dropping the `trustdesk` schema first; the refusal says so.
 

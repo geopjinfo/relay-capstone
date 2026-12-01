@@ -11,16 +11,41 @@ export interface SeedCounts {
   readonly eval_cases: number;
 }
 
+/** The database already holds a dataset from another source; mixing two would corrupt evals. */
+export class SeedSourceError extends Error {
+  constructor(
+    readonly existing: string,
+    readonly requested: string,
+  ) {
+    super(
+      `trustdesk schema holds the dataset from ${existing}, not ${requested}; ` +
+        'drop the trustdesk schema to switch datasets',
+    );
+    this.name = 'SeedSourceError';
+  }
+}
+
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
 
 /**
  * Upserts the whole dataset in one transaction, parents before children. Rows are updated in
- * place and never deleted, so tickets that later tables point at survive a re-seed.
+ * place and never deleted, so tickets that later tables point at survive a re-seed. `source`
+ * names where the dataset came from; a database seeded from one source refuses another.
  */
-export async function seedDataset(pool: pg.Pool, ds: Dataset): Promise<SeedCounts> {
+export async function seedDataset(pool: pg.Pool, ds: Dataset, source: string): Promise<SeedCounts> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    // The row lock also serialises two migrate runs racing on a fresh database.
+    await client.query(
+      'INSERT INTO trustdesk.seed_source (source) VALUES ($1) ON CONFLICT (singleton) DO NOTHING',
+      [source],
+    );
+    const held = await client.query<{ source: string }>(
+      'SELECT source FROM trustdesk.seed_source FOR UPDATE',
+    );
+    const existing = held.rows[0]?.source;
+    if (existing !== undefined && existing !== source) throw new SeedSourceError(existing, source);
     for (const c of ds.customers)
       await client.query(
         `INSERT INTO trustdesk.customers

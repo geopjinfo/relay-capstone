@@ -1,4 +1,4 @@
-import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -6,6 +6,7 @@ import { createTestDatabase, type TestDatabase } from '../../../../test/harness/
 import { BUNDLED_DATA_DIR } from '../../src/data/dataset-files.js';
 import { DatasetError } from '../../src/domain/dataset.js';
 import { migrateTrustdesk } from '../../src/migrate.js';
+import { SeedSourceError } from '../../src/repositories/seed-repository.js';
 
 let db: TestDatabase;
 beforeAll(async () => {
@@ -64,6 +65,7 @@ describe('trustdesk migrate', () => {
       'kb_documents',
       'orders',
       'pgmigrations',
+      'seed_source',
       'ticket_labels',
       'tickets',
       'tools',
@@ -71,6 +73,7 @@ describe('trustdesk migrate', () => {
   }, 60_000);
 
   it('REQ-540: a rerun applies nothing and updates rows in place without duplicates', async () => {
+    await migrateTrustdesk({ databaseUrl: db.url });
     await db.pool.query(
       "UPDATE trustdesk.tickets SET subject = 'changed' WHERE ticket_id = 'tkt_9001'",
     );
@@ -92,9 +95,55 @@ describe('trustdesk migrate', () => {
   }, 60_000);
 
   it('REQ-540: keeps the money and dates as given', async () => {
+    await migrateTrustdesk({ databaseUrl: db.url });
     const o = await db.pool.query<{ total: string; until: string | null }>(
       "SELECT total::text AS total, eligible_return_until::text AS until FROM trustdesk.orders WHERE order_id = 'ord_5001'",
     );
     expect(o.rows[0]).toEqual({ total: '6499.00', until: '2026-11-19' });
+  }, 60_000);
+
+  it('REQ-540: a seed that fails partway leaves every table as it was', async () => {
+    await migrateTrustdesk({ databaseUrl: db.url });
+    const dir = await mkdtemp(join(tmpdir(), 'trustdesk-big-'));
+    try {
+      await cp(BUNDLED_DATA_DIR, dir, { recursive: true });
+      const customersFile = join(dir, 'customers.json');
+      await writeFile(
+        customersFile,
+        (await readFile(customersFile, 'utf8')).replace('Meera Iyer', 'Renamed'),
+      );
+      // Valid to the schema, too big for numeric(12, 2): fails after customers are written.
+      const ordersFile = join(dir, 'orders.json');
+      await writeFile(
+        ordersFile,
+        (await readFile(ordersFile, 'utf8')).replace('"total": 6499', '"total": 1e13'),
+      );
+      await db.pool.query('UPDATE trustdesk.seed_source SET source = $1', [dir]);
+      await expect(migrateTrustdesk({ databaseUrl: db.url, dataDir: dir })).rejects.toThrow();
+    } finally {
+      await db.pool.query("UPDATE trustdesk.seed_source SET source = 'bundled'");
+      await rm(dir, { recursive: true, force: true });
+    }
+    const c = await db.pool.query<{ name: string }>(
+      "SELECT name FROM trustdesk.customers WHERE customer_id = 'cus_1001'",
+    );
+    expect(c.rows[0]?.name).toBe('Meera Iyer');
+  }, 60_000);
+
+  it('REQ-540: refuses to mix a second dataset into a seeded database', async () => {
+    await migrateTrustdesk({ databaseUrl: db.url });
+    const before = await count('tickets');
+    const dir = await mkdtemp(join(tmpdir(), 'trustdesk-other-'));
+    try {
+      await cp(BUNDLED_DATA_DIR, dir, { recursive: true });
+      await expect(migrateTrustdesk({ databaseUrl: db.url, dataDir: dir })).rejects.toBeInstanceOf(
+        SeedSourceError,
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+    expect(await count('tickets')).toBe(before);
+    const src = await db.pool.query<{ source: string }>('SELECT source FROM trustdesk.seed_source');
+    expect(src.rows).toEqual([{ source: 'bundled' }]);
   }, 60_000);
 });

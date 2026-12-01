@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runner } from 'node-pg-migrate';
 import pg from 'pg';
@@ -40,7 +41,8 @@ export async function migrateTrustdesk(options: MigrateOptions): Promise<Migrate
   });
   const pool = new pg.Pool({ connectionString: options.databaseUrl, max: 1 });
   try {
-    const seeded = await seedDataset(pool, dataset);
+    const source = options.dataDir === undefined ? 'bundled' : resolve(options.dataDir);
+    const seeded = await seedDataset(pool, dataset, source);
     return { applied: applied.map((m) => m.name), seeded };
   } finally {
     await pool.end();
