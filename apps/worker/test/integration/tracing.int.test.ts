@@ -75,7 +75,7 @@ afterAll(async () => {
 });
 
 describe('worker tracing', () => {
-  it('REQ-061, REQ-274: each claim is a root span linked to the trigger, with one span per attempt and its statements under it', async () => {
+  it('REQ-061: each claim is a root span linked to the trigger, with one span per attempt', async () => {
     const lines: Record<string, unknown>[] = [];
     const logger = createLogger(
       { level: 'info', workerId: 'w-trace' },
@@ -184,19 +184,81 @@ describe('worker tracing', () => {
       trace_id: RUN_TRACE_ID,
       otel_trace_id: claims[1]?.spanContext().traceId,
     });
-    // REQ-274: the claim's statements are client spans inside the claim's trace, never roots:
-    // the poll that found the job ran with no active span, so it made none.
-    const claimTraces = new Set(claims.map((c) => c.spanContext().traceId));
-    const statements = collected.spans.filter(
-      (s) => s.attributes['db.system.name'] === 'postgresql',
-    );
-    expect(statements.length).toBeGreaterThan(0);
-    for (const s of statements) {
-      expect(s.parentSpanContext).toBeDefined();
-      expect(claimTraces.has(s.spanContext().traceId)).toBe(true);
-    }
-    expect(statements.map((s) => s.name)).toContain('COMMIT');
-    expect(statements.some((s) => s.attributes['db.collection.name'] === 'steps')).toBe(true);
     expect(JSON.stringify(collected.spans.map((s) => s.attributes))).not.toContain('example.com');
+  });
+
+  it('REQ-274: the statements of a claim are client spans inside its trace, and the poll that found the job makes none', async () => {
+    const service = createStepService({
+      uow,
+      catalog,
+      stepCeiling: 1_000,
+      retry: retryPolicy({ httpMaxRetries: 0, retryBaseMs: 1, retryCapMs: 1 }),
+      random: () => 0,
+      executors: {
+        notify: notifyExecutor({
+          client: {
+            send: () =>
+              Promise.resolve({
+                status: 200,
+                body: { delivered: true, notification_id: 'n_2' },
+                replayed: false,
+              }),
+          },
+          mockWorldUrl: 'http://mock.test',
+        }),
+      },
+    });
+    const def: WorkflowDefinition = {
+      id: 'wf_tracing_db',
+      name: 'Tracing db',
+      trigger: { type: 'manual' },
+      entry: 'hello',
+      limits: { max_steps: 5 },
+      nodes: [
+        {
+          id: 'hello',
+          type: 'notify',
+          params: { channel: 'chat', to: '#ops', message: 'maya@example.com wrote in' },
+        },
+      ],
+    };
+    const runId = newRunId();
+    await uow.transaction(async (r) => {
+      await r.workflows.create(def);
+      await r.workflows.publish(def.id, def);
+      await r.runs.createQueued({
+        runId,
+        workflowId: def.id,
+        snapshot: def,
+        workflowVersion: 1,
+        triggerType: 'manual',
+        input: { email: 'maya@example.com' },
+        traceId: RUN_TRACE_ID,
+        traceParent: TRACE_PARENT,
+      });
+      await r.jobs.enqueue(runId);
+      return { ok: true };
+    });
+    const before = collected.spans.length;
+    const lease = await leases.claim();
+    expect(lease?.runId).toBe(runId);
+    if (lease === null) return;
+    await service.runHandler(lease, {
+      signal: new AbortController().signal,
+      log: pino({ level: 'silent' }),
+      exclusive: (fn) => fn(),
+    });
+
+    const fresh = collected.spans.slice(before);
+    const claim = fresh.find((s) => s.name === 'worker.claim');
+    const statements = fresh.filter((s) => s.attributes['db.system.name'] === 'postgresql');
+    expect(statements.length).toBeGreaterThan(0);
+    for (const st of statements) {
+      expect(st.parentSpanContext).toBeDefined();
+      expect(st.spanContext().traceId).toBe(claim?.spanContext().traceId);
+    }
+    expect(statements.map((st) => st.name)).toContain('COMMIT');
+    expect(statements.some((st) => st.attributes['db.collection.name'] === 'steps')).toBe(true);
+    expect(JSON.stringify(fresh.map((st) => st.attributes))).not.toContain('example.com');
   });
 });
