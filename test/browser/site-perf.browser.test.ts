@@ -1,24 +1,9 @@
-import { createServer, type Server } from 'node:http';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { extname, join, normalize } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { chromium, type Browser } from 'playwright';
-import { build } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CONSOLE_CSP_STRICT } from '../../apps/api/src/console.js';
-import { seo } from '../../apps/site/plugins/seo.js';
-import { siteConfig } from '../../apps/site/vite.config.js';
+import { serveSite, type SiteServer } from './support/site-server.js';
 
 // The landing page on a throttled phone (REQ-400): Lighthouse's mobile profile, a 412 px
 // screen, 4x CPU slowdown and slow 4G (150 ms round trip, 1.6 Mbit/s down).
-const SITE = fileURLToPath(new URL('../../apps/site/', import.meta.url));
-const TYPES: Record<string, string> = {
-  '.html': 'text/html',
-  '.css': 'text/css',
-  '.woff2': 'font/woff2',
-  '.png': 'image/png',
-};
 
 declare global {
   interface Window {
@@ -27,52 +12,19 @@ declare global {
   }
 }
 
-let outDir = '';
-let server: Server | undefined;
+let site: SiteServer | undefined;
 let url = '';
 let browser: Browser | undefined;
 
 beforeAll(async () => {
-  outDir = mkdtempSync(join(tmpdir(), 'relay-site-perf-'));
-  await build({
-    ...siteConfig,
-    plugins: [seo('http://127.0.0.1')],
-    root: SITE,
-    configFile: false,
-    logLevel: 'silent',
-    build: { ...siteConfig.build, outDir, emptyOutDir: true },
-  });
-  server = createServer((req, res) => {
-    const path = normalize(new URL(req.url ?? '/', 'http://x').pathname).replace(/^\/+/, '');
-    const file = join(outDir, path === '' ? 'index.html' : path);
-    try {
-      const body = readFileSync(file);
-      res.writeHead(200, {
-        'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
-        'content-security-policy': CONSOLE_CSP_STRICT,
-      });
-      res.end(body);
-    } catch {
-      res.writeHead(404).end();
-    }
-  });
-  await new Promise<void>((resolve) => server?.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('no port');
-  url = `http://127.0.0.1:${String(address.port)}/`;
+  site = await serveSite();
+  url = site.url;
   browser = await chromium.launch();
 }, 120_000);
 
 afterAll(async () => {
   await browser?.close();
-  await new Promise<void>((resolve) => {
-    if (server === undefined) resolve();
-    else
-      server.close(() => {
-        resolve();
-      });
-  });
-  rmSync(outDir, { recursive: true, force: true });
+  await site?.close();
 });
 
 describe('landing page performance (REQ-400)', () => {

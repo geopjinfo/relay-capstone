@@ -277,6 +277,7 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 | REQ-390 | Site app and hosting | v2 Must | Site | v2 G7h, D-580 | SAD 5.6 Design tokens | apps/site, compose.yaml (profile site) | unit | apps/site/test/unit/site.test.ts | none | done |
 | REQ-393 | Proof points | v2 Must | Site | v2 G7h, D-581, ADR-0003 | SAD 5.6 Design tokens | apps/site/index.html, apps/site/src/site.css | unit | apps/site/test/unit/proof.test.ts | none | done |
 | REQ-400 | Performance and SEO | v2 Must | Site | v2 G7h, D-583 | SAD 5.6 Design tokens | apps/site/plugins/seo.ts, apps/site/plugins/png.ts, apps/site/Dockerfile | unit, browser | apps/site/test/unit/seo.test.ts, test/browser/site-perf.browser.test.ts | none | done |
+| REQ-401 | Landing page accessibility | v2 Must | Site | v2 G7h, D-584 | SAD 5.6 Design tokens | apps/site/index.html, apps/site/src/site.css | browser | test/browser/site-a11y.browser.test.ts | none | done |
 | REQ-402 | FAQ and footer | v2 Should | Site | v2 G7h, D-582 | SAD 5.6 Design tokens | apps/site/index.html | unit | apps/site/test/unit/faq.test.ts | none | done |
 
 ## 4. Reverse map: what gets graded or checked, and which REQs it proves
