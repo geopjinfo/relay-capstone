@@ -364,7 +364,7 @@ REQ-101's criteria cover the endpoint, catalog-only output, approval before `ord
 ### REQ-121 OpenAI-compatible gateway endpoint (A, D-010, addons.md §3)
 - `POST /v1/chat/completions` accepts and returns the OpenAI-compatible non-streaming shape.
 - Relay uses it by config only (`AI_PROVIDER=prism`, `AI_BASE_URL`, `AI_MODEL=fast` or `smart`, `AI_API_KEY`). No Relay code changes.
-- Responses carry `x-prism-provider`, `x-prism-fallback`, `x-prism-cost-usd` and `x-prism-cache: miss` (no cache, so always a miss; the Prism contract allows `hit` or `miss`), and Relay copies them into the step's `attempts`.
+- Responses carry `x-prism-provider`, `x-prism-fallback`, `x-prism-cost-usd` and `x-prism-cache` (`miss` unless REQ-280's cache answered the call, then `hit`), and Relay copies them into the step's `attempts`.
 
 ### REQ-122 Virtual keys (A, addons.md §3)
 - Keys are stored hashed, each with a model allowlist. Disabled keys are rejected.

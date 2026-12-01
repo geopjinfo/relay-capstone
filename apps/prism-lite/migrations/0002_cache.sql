@@ -5,7 +5,7 @@ SET lock_timeout = '5s';
 
 CREATE TABLE prism.cache (
   -- SHA-256 hex over the key id, alias, max_tokens and the canonical request body.
-  key_hash text PRIMARY KEY CHECK (key_hash ~ '^[0-9a-f]{64}$'),
+  entry_hash text PRIMARY KEY CHECK (entry_hash ~ '^[0-9a-f]{64}$'),
   key_id text NOT NULL REFERENCES prism.keys (id),
   provider text NOT NULL,
   model text NOT NULL,

@@ -164,7 +164,17 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     try {
       await deps.cache?.put(entry, ttlMs);
     } catch (err) {
-      deps.log.warn({ err, cache_key: entry.keyHash.slice(0, 12) }, 'cache write failed');
+      deps.log.warn({ err, cache_entry: entry.entryHash.slice(0, 12) }, 'cache write failed');
+    }
+  }
+
+  /** A failed read is a miss: the cache is an optimisation and must never turn into an outage. */
+  async function lookup(entryHash: string, keyId: string): Promise<CachedReply | undefined> {
+    try {
+      return await deps.cache?.get(entryHash, keyId);
+    } catch (err) {
+      deps.log.warn({ err, cache_entry: entryHash.slice(0, 12) }, 'cache read failed');
+      return undefined;
     }
   }
 
@@ -192,7 +202,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         ? cacheKey(key.id, req.model, maxTokens, req.body)
         : undefined;
     if (cacheHash !== undefined) {
-      const hit = await deps.cache?.get(cacheHash, key.id);
+      const hit = await lookup(cacheHash, key.id);
       if (hit !== undefined) {
         row.provider = hit.provider;
         row.model = hit.model;
@@ -257,7 +267,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           if (cacheHash !== undefined) {
             await store(
               {
-                keyHash: cacheHash,
+                entryHash: cacheHash,
                 keyId: key.id,
                 provider: target.provider,
                 model: target.model,
