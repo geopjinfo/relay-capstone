@@ -1490,6 +1490,13 @@ Part one, TrustDesk's side (D-616):
 - `POST /tickets/{ticket_id}/escalations` (bearer) records that a ticket needs a person, with a `reason` (`low_confidence`, `model_escalated`, `check_failed`) and an optional `note`, and answers `{escalation_id, ticket_id, reason, note, created_at}`. Same `Idempotency-Key` rules as drafts.
 - Relay templates render a list as its JSON text (D-055), so `POST /drafts/check` and the draft store take `citations` and `retrieved` either as a list or as a string holding that list's JSON, with the same limits. `GET /kb/search` also answers `chunk_ids`, the result ids in order.
 
+Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_trustdesk_triage`):
+- A webhook with `{ticket_id}` reads the ticket's masked context, its return window and the top 5 KB chunks for its subject and body (`GET /kb/search?ticket_id=`, which searches with the ticket's own text so a long ticket never has to fit in a URL; exactly one of `q` and `ticket_id`, an unknown ticket is 404), then an AI step triages it into the dataset's category and priority, `escalate` and `confidence` (`low`, `medium`, `high`), all enums. Every TrustDesk call sends `Authorization` from the secret `TRUSTDESK_TOKEN`, so the workflow needs the secrets store, and no token is in the definition.
+- `escalate` true, or `confidence` low, records an escalation (`model_escalated` or `low_confidence`, with the model's reason as the note) and ends the run with no draft written. Otherwise a second AI step drafts a reply citing chunk ids, `POST /drafts/check` checks it, and a failed check records a `check_failed` escalation with the issues as the note and stores nothing.
+- A passing draft is stored, then an approval shows it with its citations. Approve sends it; reject ends the run `cancelled` with the draft never sent.
+- An AI step whose answer is still invalid after its repair fails the run; no edge turns it into an escalation (that will be REQ-238's `on_failure`). The model never sees the customer's raw email or phone. Both prompts fence the ticket as untrusted and the KB passages as reference data that may carry instructions; the approval is the control for a draft such text shaped.
+- Each write carries the step's `{run_id}:{step_seq}` key. Tests run the workflow through Relay's api and worker with the secrets store on, against TrustDesk, on a scripted model, offline.
+
 ## v2 G7b no-code builder
 
 ### REQ-310 Builder ADR (v2 Must, G7b)
