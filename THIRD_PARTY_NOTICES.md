@@ -3000,7 +3000,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## cross-spawn 7.0.6
+## cross-spawn 7.1.2
 
 Licence: MIT
 Source: https://github.com/moxystudio/node-cross-spawn
