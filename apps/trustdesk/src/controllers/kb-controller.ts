@@ -6,7 +6,7 @@ import { answer, authorizer, type ErrorReply, type Reply } from './reply.js';
 export interface KbController {
   authorize(authorization: string | undefined): Promise<ErrorReply | undefined>;
   search(
-    query: string,
+    by: { readonly q: string } | { readonly ticket_id: string },
     limit: number,
   ): Promise<Reply<{ readonly results: readonly KbHit[]; readonly chunk_ids: readonly string[] }>>;
 }
@@ -14,9 +14,10 @@ export interface KbController {
 export function createKbController(auth: AuthService, kb: KbService): KbController {
   return {
     authorize: authorizer(auth),
-    search: (query, limit) =>
+    search: (by, limit) =>
       answer(async () => {
-        const results = await kb.search(query, limit);
+        const results =
+          'q' in by ? await kb.search(by.q, limit) : await kb.searchForTicket(by.ticket_id, limit);
         return { results, chunk_ids: results.map((h) => h.chunk_id) };
       }),
   };
