@@ -1,0 +1,297 @@
+import { useId, useState, type JSX, type KeyboardEvent } from 'react';
+import { niceMax, type Bucket, type Column } from '../app/overview-range.js';
+
+const HOUR = new Intl.DateTimeFormat(undefined, {
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+  timeZone: 'UTC',
+});
+const DAY = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const DAY_HOUR = new Intl.DateTimeFormat(undefined, {
+  month: 'short',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+  timeZone: 'UTC',
+});
+
+/** The bucket's name in tooltips and the table: "Dec 1, 14:00" or "Dec 1". */
+function bucketName(start: number, bucket: Bucket): string {
+  return bucket === 'hour' ? DAY_HOUR.format(start) : DAY.format(start);
+}
+
+/** The short x-axis label under a column. */
+function tickLabel(start: number, bucket: Bucket): string {
+  return bucket === 'hour' ? HOUR.format(start) : DAY.format(start);
+}
+
+/** Every how many columns the axis is labelled, so labels never collide. */
+function tickEvery(count: number): number {
+  if (count <= 7) return 1;
+  if (count <= 24) return 6;
+  return 5;
+}
+
+const OTHER_STATUSES = [
+  ['succeeded', 'succeeded'],
+  ['cancelled', 'cancelled'],
+  ['running', 'running'],
+  ['queued', 'queued'],
+  ['waiting_approval', 'waiting for approval'],
+] as const;
+
+function plural(n: number, one: string, many: string): string {
+  return `${String(n)} ${n === 1 ? one : many}`;
+}
+
+/** One column in words, the same for the tooltip and the screen reader. */
+function describe(column: Column, bucket: Bucket): string {
+  const parts = [plural(column.total, 'run', 'runs'), `${String(column.by_status.failed)} failed`];
+  for (const [key, label] of OTHER_STATUSES) {
+    if (column.by_status[key] > 0) parts.push(`${String(column.by_status[key])} ${label}`);
+  }
+  return `${bucketName(column.start, bucket)} UTC: ${parts.join(', ')}`;
+}
+
+/** Units of the bars' viewBox: each column is 10 wide and the plot 100 tall. */
+const COLUMN = 10;
+const BAR = 6;
+const PLOT = 100;
+/** The gap between the two segments, about 2 px at the plot's height. */
+const GAP = 1;
+/** A segment that holds runs never draws thinner than this. */
+const MIN_SEGMENT = 1;
+
+/**
+ * The bars, as one SVG stretched over the plot: attributes rather than inline styles, which the
+ * console's CSP forbids (REQ-083). Failed sits on the baseline, filled with the hatch; other
+ * runs sit above it after a gap.
+ */
+function Bars(props: { columns: readonly Column[]; max: number }): JSX.Element {
+  const { columns, max } = props;
+  // React's ids hold characters a url(#…) reference can't, so keep only the safe ones.
+  const hatch = `hatch-${useId().replace(/[^A-Za-z0-9_-]/g, '')}`;
+  return (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+      viewBox={`0 0 ${String(columns.length * COLUMN)} ${String(PLOT)}`}
+      preserveAspectRatio="none"
+    >
+      <defs>
+        <pattern
+          id={hatch}
+          patternUnits="userSpaceOnUse"
+          width="3"
+          height="3"
+          patternTransform="rotate(45)"
+        >
+          <rect className="chart-failed-ink" width="3" height="3" />
+          <line className="chart-hatch-gap" x1="0" y1="0" x2="0" y2="3" strokeWidth="1" />
+        </pattern>
+      </defs>
+      {columns.map((c, i) => {
+        if (c.total === 0) return null;
+        const x = i * COLUMN + (COLUMN - BAR) / 2;
+        const failed = c.by_status.failed;
+        const other = c.total - failed;
+        const height = Math.max((c.total / max) * PLOT, MIN_SEGMENT);
+        const failedHeight =
+          failed === 0
+            ? 0
+            : other === 0
+              ? height
+              : Math.max((failed / c.total) * height, MIN_SEGMENT);
+        const otherHeight =
+          other === 0 ? 0 : Math.max(height - failedHeight - (failed > 0 ? GAP : 0), MIN_SEGMENT);
+        return (
+          <g key={c.start}>
+            {failed > 0 && (
+              <rect
+                data-series="failed"
+                x={x}
+                y={PLOT - failedHeight}
+                width={BAR}
+                height={failedHeight}
+                fill={`url(#${hatch})`}
+              />
+            )}
+            {other > 0 && (
+              <rect
+                data-series="other"
+                className="chart-other"
+                x={x}
+                y={PLOT - failedHeight - (failed > 0 ? GAP : 0) - otherHeight}
+                width={BAR}
+                height={otherHeight}
+              />
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+/**
+ * Runs created per bucket, as stacked columns (REQ-248, D-412): failed at the baseline,
+ * hatched, and every other run above it. Drawn with SVG and HTML rather than a chart library,
+ * so it adds no dependency (uPlot was the plan's pick) and scales with its container. Each column is one stop in a roving
+ * tab order: arrow keys, Home and End move between them, and the focused or hovered column
+ * shows its numbers. The same numbers are in a table below it.
+ */
+export function RunsChart(props: {
+  columns: readonly Column[];
+  bucket: Bucket;
+  /** Says what the chart covers, e.g. "Runs created in the last 24 hours, per hour". */
+  label: string;
+}): JSX.Element {
+  const { columns, bucket, label } = props;
+  const [active, setActive] = useState(columns.length - 1);
+  const [shown, setShown] = useState<number | null>(null);
+  const max = niceMax(Math.max(0, ...columns.map((c) => c.total)));
+  const every = tickEvery(columns.length);
+  const current = Math.min(Math.max(active, 0), columns.length - 1);
+
+  const move = (e: KeyboardEvent<HTMLElement>, index: number): void => {
+    const next =
+      e.key === 'ArrowRight'
+        ? Math.min(index + 1, columns.length - 1)
+        : e.key === 'ArrowLeft'
+          ? Math.max(index - 1, 0)
+          : e.key === 'Home'
+            ? 0
+            : e.key === 'End'
+              ? columns.length - 1
+              : null;
+    if (next === null) return;
+    e.preventDefault();
+    setActive(next);
+    setShown(next);
+    const list = e.currentTarget.parentElement;
+    const target = list?.children.item(next);
+    if (target instanceof HTMLElement) target.focus();
+  };
+
+  const half = max / 2;
+  return (
+    <figure className="m-0 grid gap-2">
+      <figcaption className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+        <span className="font-medium">{label}</span>
+        <span className="flex items-center gap-1.5">
+          <span aria-hidden="true" className="chart-failed inline-block size-3 rounded-control" />
+          Failed
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span aria-hidden="true" className="chart-other inline-block size-3 rounded-control" />
+          Other runs
+        </span>
+      </figcaption>
+      <div className="grid grid-cols-[auto_1fr] gap-x-2">
+        {/* The y-axis: top, middle when it's a whole number, and zero. */}
+        <div
+          aria-hidden="true"
+          className="flex h-48 flex-col justify-between text-right text-xs text-fg-muted tabular-nums"
+        >
+          <span className="-translate-y-1/2">{max}</span>
+          <span>{Number.isInteger(half) ? half : ''}</span>
+          <span className="translate-y-1/2">0</span>
+        </div>
+        <div className="relative h-48 border-b border-border-strong">
+          <div aria-hidden="true" className="absolute inset-x-0 top-0 border-t border-border" />
+          <div aria-hidden="true" className="absolute inset-x-0 top-1/2 border-t border-border" />
+          {/* The hit targets: a full-height column each, under the bars, so hover tints behind them. */}
+          <ol
+            aria-label={label}
+            className="absolute inset-0 m-0 flex list-none p-0"
+            onMouseLeave={() => {
+              setShown(null);
+            }}
+          >
+            {columns.map((c, i) => (
+              <li
+                key={c.start}
+                tabIndex={i === current ? 0 : -1}
+                className="relative min-w-0 flex-1 rounded-control hover:bg-subtle focus-visible:bg-subtle"
+                onMouseEnter={() => {
+                  setShown(i);
+                }}
+                onFocus={() => {
+                  setActive(i);
+                  setShown(i);
+                }}
+                onBlur={() => {
+                  setShown(null);
+                }}
+                onKeyDown={(e) => {
+                  move(e, i);
+                }}
+              >
+                <span className="visually-hidden">{describe(c, bucket)}</span>
+                {shown === i && (
+                  <span
+                    aria-hidden="true"
+                    data-tooltip=""
+                    className={`pointer-events-none absolute top-0 z-10 w-max max-w-64 rounded-control border border-border-strong bg-surface p-2 text-xs text-fg ${
+                      i < columns.length / 2 ? 'left-0' : 'right-0'
+                    }`}
+                  >
+                    {describe(c, bucket)}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ol>
+          <Bars columns={columns} max={max} />
+        </div>
+        <span />
+        <div aria-hidden="true" className="flex gap-0.5 text-xs text-fg-muted">
+          {columns.map((c, i) => (
+            <span key={c.start} className="min-w-0 flex-1 overflow-visible whitespace-nowrap">
+              {i % every === 0 ? tickLabel(c.start, bucket) : ''}
+            </span>
+          ))}
+        </div>
+      </div>
+      <p className="m-0 text-xs text-fg-muted">Times in UTC.</p>
+      <details>
+        <summary className="text-sm">Show the numbers as a table</summary>
+        <table className="mt-2">
+          <caption className="visually-hidden">{label}, times in UTC</caption>
+          <thead>
+            <tr>
+              <th scope="col">{bucket === 'hour' ? 'Hour' : 'Day'}</th>
+              <th scope="col">Runs</th>
+              <th scope="col">Failed</th>
+              {OTHER_STATUSES.map(([key, name]) => (
+                <th key={key} scope="col">
+                  {name[0]?.toUpperCase()}
+                  {name.slice(1)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {columns.map((c) => (
+              <tr key={c.start}>
+                <th scope="row" className="font-normal">
+                  {bucketName(c.start, bucket)}
+                </th>
+                <td className="tabular-nums">{c.total}</td>
+                <td className="tabular-nums">{c.by_status.failed}</td>
+                {OTHER_STATUSES.map(([key]) => (
+                  <td key={key} className="tabular-nums">
+                    {c.by_status[key]}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
+    </figure>
+  );
+}
