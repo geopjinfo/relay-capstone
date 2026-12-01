@@ -29,9 +29,18 @@ describe.each(['api', 'worker'])('apps/%s/Dockerfile', (app) => {
   it('REQ-091: ships production dependencies only, from a frozen lockfile', () => {
     expect(lines.join('\n')).toMatch(/pnpm install --frozen-lockfile/);
     expect(lines.join('\n')).toMatch(new RegExp(`--filter @relay/${app} deploy --prod`));
-    // The runtime stage copies only the deployed app (and the pack data the worker reads).
+    // The runtime stage copies only the deployed app, the pack data, the console bundle and
+    // the licence files (REQ-485).
     for (const copy of runtime.filter((l) => l.startsWith('COPY ')))
-      expect(copy).toMatch(/--from=build \/(out|src\/pack\/data|src\/apps\/console\/dist)/);
+      expect(copy).toMatch(
+        /--from=build \/(out|src\/pack\/data|src\/apps\/console\/dist|src\/LICENSE \/src\/NOTICE)/,
+      );
+  });
+
+  it('REQ-485: the image carries LICENSE, NOTICE and THIRD_PARTY_NOTICES.md', () => {
+    expect(runtime).toContain(
+      'COPY --from=build /src/LICENSE /src/NOTICE /src/THIRD_PARTY_NOTICES.md /relay/',
+    );
   });
 
   it('REQ-091: runs as node with NODE_ENV=production and starts node dist/main.js in exec form', () => {
