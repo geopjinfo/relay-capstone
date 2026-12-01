@@ -154,6 +154,8 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
           `ai step ${String(step.stepSeq)} reached the executor without a prompt and output_schema`,
         );
       }
+      // Named once narrowed: the call helper below is hoisted, so it can't see the narrowing.
+      const outputSchema: Readonly<Record<string, unknown>> = schema;
       const validate = validatorFor(schema);
       if (validate === null) {
         return {
@@ -191,6 +193,7 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
             temperature: TEMPERATURE,
             maxTokens: deps.maxTokens,
             deadlineMs: deps.timeoutMs,
+            outputSchema,
           },
           ctx.signal,
         );

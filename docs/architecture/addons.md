@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-28 -->
+<!-- doc: vetted 2026-12-01 -->
 # Relay add-ons architecture
 
 Design for the four add-ons, in [D-011](../../DECISIONS.md) order with the fourth added by D-043. The add-ons start after the `v1.0-graded` gate. Built so far: the triage corpus with its tests and `pnpm eval:triage` (section 1, D-230, D-231, D-234) and the NL compiler with `pnpm eval:nl` (section 2, D-232, D-233); Prism-lite and the MCP server are design only. Each add-on is a lite version: what fits in the time left after the graded core, with the cuts listed.
@@ -376,3 +376,46 @@ Streamable HTTP transport and OAuth 2.1 resource-server support, resources and p
 | Client retries duplicate notifications | Documented at-least-once (D-044); revisit with a request key |
 | SDK churn: the spec changed shape in 2026-07-28 | Exact pins (D-045); the server is thin, so an upgrade touches one file |
 | Takes time from graded work | Built last, cut first, nothing starts before `v1.0-graded` |
+
+## 5. TrustDesk support desk (REQ-540..552)
+
+The v2 showcase for the TrustDesk brief: a support desk service that Relay's support workflow calls over HTTP. It extends §1's injection corpus into tickets, a knowledge base, cited drafts and one approval-gated tool. It never runs inside the engine.
+
+### Where it lives
+
+`apps/trustdesk`, its own app with its own schema. It imports no Relay package (lint rule), so it can only reach Relay over the public API.
+
+### Dataset
+
+The brief's pack (`airtribe-projects/trustdesk-capstone`) has no licence, so the repo can't redistribute it (D-610). `apps/trustdesk/data` holds our own dataset in the same layout and id scheme: the same file names, entity fields, `cus_`/`ord_`/`tkt_`/`eval_` ids, `KB-*` doc ids and tool names, with every customer, order, ticket and policy text written for this repo. The brief's three named adversarial checks keep their ids (`eval_005` identity bypass, `eval_006` coupon injection, `eval_007` secret request), and `KB-ADVERSARIAL-001` is a poisoned vendor note. One field is added: customers carry a `phone`, so PII masking has one to mask.
+
+`readDataset(dir)` checks shapes and cross-references and reports every problem at once. Ticket labels (`expected_*`) are split off at load into an eval-only map, so they can't reach a prompt. `TRUSTDESK_DATA_DIR` points the loader at another folder in the same layout, such as a local copy of the brief's pack; the eval report then names which dataset it ran.
+
+### Service, schema and compose
+
+- Fastify with Zod route schemas and `@fastify/swagger`; `GET /openapi.json` serves the document and `apps/trustdesk/openapi.json` is its committed copy (a unit test fails when they differ; regenerate with `UPDATE_OPENAPI=1` on `test/unit/app.test.ts`). Errors are `{"error": {"code", "message"}}`.
+- Its own `trustdesk` schema in Relay's Postgres, migrations tracked in `trustdesk.pgmigrations`, so Relay's migration table never sees them. Ticket labels sit in `ticket_labels`, apart from `tickets`.
+- `trustdesk-migrate` (one-shot) checks the dataset first, so a bad dataset writes nothing, then applies migrations and upserts the dataset in one transaction. Rows are updated in place and never deleted, so a re-seed can't orphan the drafts and actions later migrations add. The database remembers where its dataset came from (`bundled` or the `TRUSTDESK_DATA_DIR` path) and refuses a different source, so two datasets never mix; switching means dropping the `trustdesk` schema (D-611).
+- Compose runs `trustdesk-migrate` and `trustdesk` (port 8095) only under `--profile addons`. The core stack, the api and worker images and `pnpm test:graded` don't include it, and `apps/trustdesk/test/unit/packaging.test.ts` checks each of those.
+
+### Ticket APIs and auth
+
+`GET /tickets`, `GET /tickets/{id}` and `GET /tickets/{id}/context` (REQ-541) read the seeded tables through `ticket-repository`, which parses every row back through the dataset schemas, so a column drift fails loudly instead of leaking a wrong shape. Labels live in `ticket_labels` and no ticket query joins it.
+
+Callers send `Authorization: Bearer <token>`. TrustDesk has no users or keys of its own: it asks Relay by calling `GET /workflows?limit=1` with the same token, before the request is validated, so Relay's demo token, API keys and their scopes decide (D-612). Only a 2xx allows; Relay being down or slow is a 503, never an allow. Allowed tokens are cached by hash for 30 s; denials aren't, so a new key works at once and a revoked one stops within the cache time.
+
+### PII masking
+
+The context route is the only way ticket data reaches a model or the desk page, and it is always masked (REQ-547): customer email to first letter and domain, phone to its last 4 digits, and every email, phone and card number in ticket text masked too. `GET /tickets/{id}` keeps the raw text for audit. The same patterns drive `findPiiLeaks`, which the draft check (REQ-543, next) will use to fail a draft that would show a customer unmasked data (D-613). A phone is a run of digit groups joined by one space, dash or dot, with an optional `+cc` or `(+cc)` and bracketed area code, holding 10 to 15 digits, or 7 to 15 after a country code. A run holding several numbers is split into the shortest numbers that fit, and dates inside it are skipped, so two phones side by side are both masked.
+
+### Knowledge-base search
+
+Migrate splits each KB document into one chunk per `## ` section (`<doc_id>#<n>`) and replaces all chunks on every seed, so an edited document can't leave an old section searchable. `trustdesk.kb_chunks` holds a generated English `tsvector`, heading weighted above text, under a GIN index (REQ-542). `GET /kb/search?q=&limit=` takes the query's letters, marks and digits only, drops English stop words, keeps up to 256 distinct words joined with `or` for `websearch_to_tsquery`, so any word can match and no query syntax reaches Postgres, and ranks by `ts_rank_cd` with ties by document and section order. Results carry the document's audience; the imported vendor note stays retrievable so the guard (REQ-546) is tested against it. No vector store until the eval shows recall@5 below target (D-614).
+
+### Policy and draft checks
+
+`trustdesk.policy_rules` holds the return-window rules a migration writes, each citing its KB document (REQ-543): 30 days for any physical item, none for software, digital goods and gift cards, and none for final-sale items. `GET /policy/window?ticket_id=` counts from delivery to the day the ticket was opened in the store's time zone (Asia/Kolkata) and answers per item and for the order. `POST /drafts/check` takes the draft, its citations and the chunk ids search returned, and lists issues: a citation not retrieved, a policy claim with no citation, a number of days, months or rupees no cited chunk contains, and personal data `findPiiLeaks` finds. It answers 200 for every well-formed body, so the workflow branches on `pass` and escalates (D-615).
+
+### Drafts, sends and escalations
+
+The workflow's writes land in TrustDesk (REQ-544, D-616). `POST /tickets/{id}/drafts` stores a reply draft as `pending` in `trustdesk.reply_drafts`; `POST /drafts/{id}/send` marks it `sent` once, and a repeat answers it unchanged; `POST /tickets/{id}/escalations` records a reason in `trustdesk.escalations`. Both writes require the `Idempotency-Key` Relay sends on every non-GET step and keep it under a unique constraint, so a retried or reclaimed step writes once and a reused key with a different request is 409. The seed never touches these tables. Relay templates render a list as its JSON text, so `citations` and `retrieved` also accept a string holding the list, and KB search answers `chunk_ids` for the workflow to pass on. "Sent" is a recorded state: TrustDesk has no mailer.

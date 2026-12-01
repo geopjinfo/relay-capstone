@@ -29,7 +29,13 @@
       "path": "./apps/prism-lite"
     },
     {
+      "path": "./apps/trustdesk"
+    },
+    {
       "path": "./apps/cli"
+    },
+    {
+      "path": "./apps/site"
     },
     {
       "path": "./packages/engine/test"
@@ -57,6 +63,9 @@
     },
     {
       "path": "./apps/prism-lite/test"
+    },
+    {
+      "path": "./apps/trustdesk/test"
     },
     {
       "path": "./apps/cli/test"

@@ -11,7 +11,7 @@
     "lint": "eslint --no-error-on-unmatched-pattern apps packages test scripts examples \"*.{js,ts}\" --max-warnings 0 && prettier --check apps packages test scripts examples .github \"*.{js,ts,json,yaml}\"",
     "format": "prettier --write apps packages test scripts examples .github \"*.{js,ts,json,yaml}\"",
     "typecheck": "tsc -b",
-    "build": "tsc -b && pnpm --filter @relay/console build",
+    "build": "tsc -b && pnpm --filter @relay/console build && pnpm --filter @relay/site build",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage.enabled",
     "test:unit": "vitest run --project \"*:unit\"",
@@ -29,6 +29,7 @@
     "board:plan": "node scripts/board-plan.mjs",
     "coverage:engine": "vitest run --project engine:unit --coverage.enabled --coverage.provider=v8 --coverage.include='src/**/*.ts' --coverage.thresholds.lines=96 --coverage.thresholds.branches=92 --coverage.thresholds.statements=95 --coverage.thresholds.functions=98 --coverage.reporter=text-summary",
     "hygiene": "bash scripts/hygiene-check.sh",
+    "obs:check": "bash scripts/obs-check.sh",
     "verify:pack": "python3 pack/scripts/validate_pack.py",
     "verify:smoke": "python3 pack/scripts/smoke_test.py --url http://localhost:8080 --token $RELAY_DEMO_TOKEN",
     "verify:dup": "python3 pack/scripts/duplication_check.py --url http://localhost:9210",
@@ -43,7 +44,9 @@
     "db:seed": "node --conditions=@relay/source --import tsx scripts/db-seed.mjs",
     "db:backup": "bash scripts/db-backup.sh",
     "db:restore": "bash scripts/db-restore.sh",
-    "db:pitr": "bash scripts/db-pitr.sh"
+    "db:pitr": "bash scripts/db-pitr.sh",
+    "notices": "node scripts/third-party-notices.mjs",
+    "notices:check": "node scripts/third-party-notices.mjs --check"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -77,5 +80,6 @@
       "@tanstack/react-router>isbot": "5.2.3",
       "@tanstack/router-core>seroval": "1.8.1"
     }
-  }
+  },
+  "license": "Apache-2.0"
 }

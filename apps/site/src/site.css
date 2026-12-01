@@ -1,0 +1,429 @@
+/*
+ * The landing page's one stylesheet (REQ-390). Colours, fonts and motion come from the
+ * console's tokens, so the site and the product share brand C exactly (ADR-0003).
+ */
+@import '../../console/src/styles/fonts.css';
+@import '../../console/src/styles/tokens.css';
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: 'IBM Plex Sans Variable', system-ui, sans-serif;
+  line-height: 1.5;
+  color: var(--fg);
+  background: var(--bg);
+}
+
+a {
+  color: var(--link);
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* main takes focus only from the skip link; it is a landmark, not a control. */
+main:focus {
+  outline: none;
+}
+
+.skip {
+  position: absolute;
+  left: -100vw;
+}
+
+.skip:focus {
+  left: 1rem;
+  top: 1rem;
+  padding: 0.25rem 0.5rem;
+  background: var(--surface);
+}
+
+.bar,
+.foot,
+main {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+}
+
+.bar nav {
+  display: flex;
+  gap: 1rem;
+}
+
+.wordmark {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-weight: 500;
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.hero {
+  padding: 4rem 0;
+}
+
+.hero h1 {
+  margin: 0 0 1rem;
+  font-size: clamp(2rem, 6vw, 3.5rem);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.lead {
+  max-width: 36rem;
+  margin: 0;
+  font-size: 1.125rem;
+  color: var(--fg-muted);
+}
+
+.foot {
+  border-top: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+}
+
+.proof {
+  padding: 2rem 0;
+}
+
+.proof h2 {
+  margin: 0 0 1.5rem;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.proof-list {
+  display: grid;
+  gap: 2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.proof-item {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--border);
+}
+
+@media (min-width: 48rem) {
+  .proof-item {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.proof-item h3 {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.proof-item p {
+  margin: 0;
+}
+
+.proof-item figure {
+  margin: 0;
+}
+
+.proof-item figcaption {
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
+  color: var(--fg-muted);
+}
+
+/* A drawn stand-in for the console screen until the captured screenshots replace it (REQ-398). */
+.specimen {
+  display: grid;
+  gap: 0.5rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: var(--surface);
+  font-size: 0.875rem;
+}
+
+.specimen .row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.specimen .note {
+  color: var(--accent);
+}
+
+.mono,
+code {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+}
+
+.label {
+  min-width: 5rem;
+  color: var(--fg-muted);
+}
+
+.chip {
+  padding: 0 0.375rem;
+  border-radius: 2px;
+}
+
+.chip.ok {
+  color: var(--status-succeeded-fg);
+  background: var(--status-succeeded-bg);
+}
+
+.chip.wait {
+  color: var(--status-waiting-approval-fg);
+  background: var(--status-waiting-approval-bg);
+}
+
+.btn {
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 2px;
+}
+
+.btn.primary {
+  color: var(--on-primary);
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.faq {
+  padding: 2rem 0;
+}
+
+.faq h2 {
+  margin: 0 0 1rem;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.faq-item {
+  padding: 1rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.faq-item h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.faq-item p {
+  max-width: 40rem;
+  margin: 0;
+}
+
+.foot ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 2rem 0 0;
+}
+
+.btn-link {
+  display: inline-block;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 2px;
+  color: var(--fg);
+  text-decoration: none;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.btn-link:hover {
+  background: var(--hover);
+}
+
+.btn-link.primary {
+  color: var(--on-primary);
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.btn-link.primary:hover {
+  background: var(--primary-hover);
+}
+
+/*
+ * The Trace mark plots itself once, in eight steps like a pen (ADR-0005 --ease-progress), then
+ * stays still. Under reduced motion it is simply drawn.
+ */
+.trace {
+  display: block;
+  margin-bottom: 1.5rem;
+}
+
+.trace path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 4;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: plot calc(var(--dur-watch) * 4) var(--ease-progress) 1 both;
+}
+
+.trace-end {
+  fill: var(--accent);
+  animation: arrive var(--dur-fast) var(--ease) calc(var(--dur-watch) * 4) 1 both;
+}
+
+@keyframes plot {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trace path,
+  .trace-end {
+    animation: none;
+  }
+}
+
+/*
+ * Proof points and answers settle in as they scroll into view (REQ-399): a short fade and an
+ * 8 px rise, tied to scroll position, so nothing plays on its own and nothing loops. Browsers
+ * without scroll timelines, and reduced motion, show them as they are.
+ */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .proof-item,
+    .audience,
+    .trust-list li,
+    .faq-item {
+      animation: settle linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 60%;
+    }
+  }
+}
+
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.trust {
+  padding: 2rem 0;
+}
+
+.trust h2 {
+  margin: 0 0 1rem;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.trust-list {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 44rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.trust-list li {
+  padding-left: 1rem;
+  border-left: 2px solid var(--accent);
+}
+
+.trust-list a {
+  margin-left: 0.25rem;
+  white-space: nowrap;
+}
+
+.note-muted {
+  max-width: 44rem;
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--fg-muted);
+}
+
+.audiences {
+  padding: 2rem 0;
+}
+
+.audiences h2 {
+  margin: 0 0 1.5rem;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.audience-grid {
+  display: grid;
+  gap: 1rem;
+}
+
+@media (min-width: 48rem) {
+  .audience-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.audience {
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+}
+
+.audience h3 {
+  margin: 0 0 0.75rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.audience ul {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding-left: 1.25rem;
+}
