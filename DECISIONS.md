@@ -1840,3 +1840,11 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-393. Each of the five promise parts on the landing page shows its console screen as a small HTML and CSS drawing (`.specimen`, `role="img"` with a text description), after the screens ADR-0003 names, and the section says they are drawings. Some lines on them ("Resumed after restart at step 3", "Chose `escalate` from 3 allowed options") are the brand's target wording, not strings the console shows yet. The site's tests run the console's `claimProblems` over every sentence and label on the page.
 - **Why:** REQ-398 captures real screenshots from the seeded console, but it depends on screens other lanes are still building. Stand-ins keep the page whole and honest now, cost no image bytes, and the claims check keeps the landing copy inside what the engine does.
 - **Trade-off:** the drawings can drift from the console until REQ-398 swaps them for captures; the tests keep them from showing a feature the product lacks, such as a trace download.
+
+- **Trade-off:** the stand-ins are drawn, so they can drift from the console until REQ-398 swaps them for captures; the tests pin the strings they share.
+
+## D-582 FAQ answers are tested against the engine's claims, and security links to the repo's security page
+- **Date:** 2026-12-01
+- **Decision:** REQ-402. The four FAQ answers are static HTML, each opening with the plain answer; tests pin those openings and the phrases that carry a claim ("at most once", "one more try", "your own Postgres"). Questions are asked as "you", so the REQ-307 rule against the product saying "I" holds for the whole page. The footer's security link goes to the repository's Security page.
+- **Why:** an FAQ is where landing copy most often overclaims, so the wording that makes a promise is pinned to the same terms as the error catalogue (D-576). The Security page always exists; a direct link to a private advisory form 404s while private vulnerability reporting is off.
+- **Trade-off:** reporters land on the Security page, not straight on a form, until private reporting is turned on for the repository.

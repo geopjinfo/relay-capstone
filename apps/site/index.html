@@ -154,8 +154,61 @@
           </li>
         </ol>
       </section>
+
+      <section class="faq" aria-labelledby="faq-title">
+        <h2 id="faq-title">Questions</h2>
+        <div class="faq-item" id="faq-crash">
+          <h3>What happens if a server crashes in the middle of a run?</h3>
+          <p>
+            The run picks up where it stopped. Each step is saved before and after it runs, and
+            another worker takes the run over once the first one's lease runs out. A step that was
+            mid-send goes again with the same step key, so a service that honours the key acted on
+            it at most once.
+          </p>
+        </div>
+        <div class="faq-item" id="faq-ai">
+          <h3>Can the AI go off script?</h3>
+          <p>
+            It can only choose from the options you set. Relay checks each answer against the step's
+            schema; a bad answer gets one more try with the problems listed, and then the step fails
+            rather than acting on it. Text that arrives in a webhook can't add an option or skip an
+            approval step.
+          </p>
+        </div>
+        <div class="faq-item" id="faq-data">
+          <h3>Who sees my data?</h3>
+          <p>
+            You do. Relay runs on your own servers and keeps runs, approvals and traces in your own
+            Postgres. It sends data only to the services your steps call and to the AI provider you
+            configure.
+          </p>
+        </div>
+        <div class="faq-item" id="faq-self-host">
+          <h3>How do you host it yourself?</h3>
+          <p>
+            Clone the repository, put a strong <code>RELAY_DEMO_TOKEN</code> in
+            <code>.env</code> and run <code>docker compose up</code>. That starts Postgres, the api,
+            the worker and the console with a mock AI provider, so nothing leaves your machine. The
+            README's Setup section has each command.
+          </p>
+        </div>
+      </section>
     </main>
     <footer class="foot">
+      <nav aria-label="Footer">
+        <ul>
+          <li><a href="https://github.com/geopjinfo/relay-capstone#readme">Docs</a></li>
+          <li>
+            <a href="https://github.com/geopjinfo/relay-capstone/blob/main/CHANGELOG.md"
+              >Changelog</a
+            >
+          </li>
+          <li><a href="https://github.com/geopjinfo/relay-capstone/security">Security</a></li>
+          <li>
+            <a href="https://github.com/geopjinfo/relay-capstone/blob/main/LICENSE">Licence</a>
+          </li>
+        </ul>
+      </nav>
       <p>Relay is open source under the Apache-2.0 licence.</p>
     </footer>
   </body>

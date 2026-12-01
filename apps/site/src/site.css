@@ -203,3 +203,38 @@ code {
   background: var(--primary);
   border-color: var(--primary);
 }
+
+.faq {
+  padding: 2rem 0;
+}
+
+.faq h2 {
+  margin: 0 0 1rem;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.faq-item {
+  padding: 1rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.faq-item h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.faq-item p {
+  max-width: 40rem;
+  margin: 0;
+}
+
+.foot ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
