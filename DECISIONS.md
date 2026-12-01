@@ -1332,8 +1332,11 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 ## D-395 Audit verify retires a leading seal only after a month was dropped, and only when its first row is gone
 - **Date:** 2026-12-01
 - **Decision:** REQ-215b fix. A leading seal written before a day into the oldest attached audit partition is retired (linked, not rehashed) only when two more things hold. First, some seal was written before that partition's month, which shows an older month existed and retention could have dropped it. Second, the seal's first row is missing, because retention removes whole months, so it takes a seal's oldest rows. Otherwise its missing rows are `rows_missing`.
-- **Why:** On 2026-12-01, the first day of the test database's only month, every seal was "within a day of the oldest kept month", so deleted rows passed as retired and two REQ-215b tests failed on main for every lane. A real deployment hit the same hole on the first day of each month after a drop, for seals written that day.
-- **Trade-off:** A month whose events were all sealed only in the following month, with no seal written inside it, leaves no evidence of having existed. Its loss reads as `rows_missing` rather than retired, which errs towards reporting a break.
+- **Why:** On 2026-12-01, the first day of the test database's only month, every seal was "within a day of the oldest kept month", so deleted rows passed as retired and two REQ-215b tests failed on main for every lane. In a real deployment the hole was the seals written on the first day of the oldest kept month while they led the chain: an install made on the 1st before any drop, and after a drop the leading seals of the oldest kept month, for as long as that month stayed the oldest. Before a drop the first condition now closes it; after one, only the first-row check narrows it.
+- **Trade-off:** Both gaps err towards reporting a break, never towards hiding one.
+  - A month whose events were all sealed only in the following month, with no seal written inside it, leaves no evidence of having existed. Its loss reads as `rows_missing` rather than retired.
+  - `occurred_at` is the transaction's start and `id` is taken at insert, so a transaction that starts just before midnight can insert after one that starts just after it. Its row then sits after the seal's first row, and when its month is dropped the seal reads as `rows_missing` until the next month is dropped too. A tighter check would need per-row evidence the seal doesn't keep.
+  - The owner, who alone can delete rows, can still delete the first rows of such a leading seal and have it pass as retired.
 
 ## D-298 Tests share one Postgres, use half the cores, and ci:local prunes after itself
 - **Date:** 2026-11-30

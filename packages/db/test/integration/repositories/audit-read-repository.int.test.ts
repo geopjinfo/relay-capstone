@@ -358,3 +358,47 @@ describe('audit reader in the first day of its first month', () => {
     });
   });
 });
+
+describe('audit reader across a dropped month boundary', () => {
+  let edge: TestDatabase;
+  afterAll(async () => {
+    await edge.drop();
+  });
+
+  it('REQ-215b: a leading seal that lost only its oldest rows to retention is retired', async () => {
+    edge = await createTestDatabase();
+    const kdb = createDb(edge.pool);
+    await ensureAuditPartitions(kdb);
+    const w = createAuditRepository(kdb);
+    const sealNow = async () => {
+      for (let i = 0; i < 200; i += 1) {
+        await sealAuditEvents(kdb);
+        const left = await edge.pool.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM audit_events
+            WHERE tx_id >= (SELECT coalesce(max(tx_to), '0'::xid8) FROM audit_seals)`,
+        );
+        if (left.rows[0]?.n === 0) return;
+        await sleep(25);
+      }
+      throw new Error('audit rows stayed unsealed');
+    };
+    await w.append(event({ action: 'last_month' }));
+    await sealNow();
+    // Seal 2 spans midnight: its first row was in the dropped month, its second is kept.
+    await w.append(event({ action: 'span_old' }));
+    await w.append(event({ action: 'span_new' }));
+    await sealNow();
+    await edge.pool.query(
+      `UPDATE audit_seals SET sealed_at = now() - interval '40 days' WHERE seq = 1`,
+    );
+    await edge.pool.query(
+      `UPDATE audit_seals SET sealed_at = ${OLDEST_KEPT_MONTH} + interval '1 hour' WHERE seq = 2`,
+    );
+    await edge.pool.query(`DELETE FROM audit_events WHERE action IN ('last_month', 'span_old')`);
+    expect(await createAuditReadRepository(kdb).verify({}, 100_000)).toMatchObject({
+      status: 'verified',
+      sealsRetired: 2,
+      sealsChecked: 0,
+    });
+  });
+});
