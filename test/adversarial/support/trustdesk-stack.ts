@@ -140,6 +140,8 @@ export async function startTrustdeskStack(opts: {
       DATABASE_URL: opts.databaseUrl,
       RELAY_DEMO_TOKEN: TRUSTDESK_STACK_TOKEN,
       RELAY_PROFILE: 'production',
+      // Production turns the demo token off by default (REQ-276); this stack drives the api with it.
+      RELAY_DEMO_TOKEN_DISABLED: 'false',
       RELAY_SECRETS: 'true',
       RELAY_SECRETS_KEK: KEK,
     });
