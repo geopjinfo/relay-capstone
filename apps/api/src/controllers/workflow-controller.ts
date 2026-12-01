@@ -95,13 +95,19 @@ export function createWorkflowController(service: WorkflowService): WorkflowCont
         : toErrorResult(res.error);
     },
     validate(body) {
-      const { errors, warnings } = service.validate(body);
+      const { errors, warnings, lint } = service.validate(body);
       return {
         status: SUCCESS_STATUS.validateWorkflow,
         body: {
           valid: errors.length === 0,
           errors: [...errors],
           warnings: warnings.map((w) => ({ ...w })),
+          lint: lint.map((l) => ({
+            code: l.code,
+            path: l.path,
+            node_id: l.nodeId,
+            message: l.message,
+          })),
         },
       };
     },

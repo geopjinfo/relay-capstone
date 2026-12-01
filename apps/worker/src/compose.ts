@@ -35,7 +35,7 @@ import {
 import type { WorkerConfig } from './config.js';
 import { createLogger, type Logger } from './observability/logger.js';
 import { createWorkerMetrics, type WorkerMetrics } from './observability/metrics.js';
-import { tracedAiProvider } from './observability/tracing.js';
+import { traceDbQuery, tracedAiProvider } from './observability/tracing.js';
 import type { ShutdownTarget } from './runner/shutdown.js';
 import { createLeaseService } from './services/lease-service.js';
 import { createPresenceService } from './services/presence-service.js';
@@ -69,7 +69,8 @@ export function guardedDispatcher(
 /**
  * What a worker declares (REQ-223b, D-313): a feature only when its code is configured, so a
  * worker with the store off never claims a run that pinned secrets, and the api's start guard
- * sees which workers enforce limits (REQ-234).
+ * sees which workers enforce limits (REQ-234). Every worker's claim honours the priority credit,
+ * so `priority_credit` is always declared (REQ-265).
  */
 export function declaredFeatures(on: {
   readonly secrets: boolean;
@@ -78,6 +79,7 @@ export function declaredFeatures(on: {
   return [
     ...(on.secrets ? (['secret_refs'] as const) : []),
     ...(on.enforceLimits ? (['enforced_limits'] as const) : []),
+    'priority_credit',
   ];
 }
 
@@ -96,7 +98,8 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       logger.warn({ err }, 'deadlock, retrying transaction');
     },
   };
-  const db = createDb(pool);
+  // A db client span per statement under a claim span (REQ-274); no wrapper with tracing off.
+  const db = createDb(pool, config.otel.enabled ? { observe: traceDbQuery } : {});
   const uow = createUnitOfWork(db, createRepositories, hooks);
   // REQ-223: with the store on, a step's `{"$secret": ...}` references open at step time.
   const secrets: SecretResolver | null =

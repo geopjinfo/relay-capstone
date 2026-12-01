@@ -10,8 +10,10 @@ import type {
 } from '@relay/db';
 import {
   nextFireAfter,
+  lintDefinition,
   validateDefinition,
   type Catalog,
+  type LintFinding,
   type PublishWarning,
   type ValidateOptions,
   type WorkflowDefinition,
@@ -33,6 +35,8 @@ export type WorkflowView = WorkflowRecord;
 export interface ValidationView {
   readonly errors: readonly ErrorDetail[];
   readonly warnings: readonly PublishWarning[];
+  /** Advice publish never runs (REQ-573, D-382), so it never changes whether the definition is valid. */
+  readonly lint: readonly LintFinding[];
 }
 
 export interface PublishedWorkflow {
@@ -170,6 +174,8 @@ export function createWorkflowService(deps: {
   readonly schedules?: boolean;
   /** RELAY_ENFORCE_LIMITS: publish stops warning about the limits it enforces (REQ-234). */
   readonly enforceLimits?: boolean;
+  /** RELAY_PRIORITY: a trigger may set `priority` (REQ-265). */
+  readonly priority?: boolean;
 }): WorkflowService {
   const { uow, catalog } = deps;
   const options: ValidateOptions = {
@@ -177,8 +183,9 @@ export function createWorkflowService(deps: {
     webhookDedupe: deps.webhookDedupe === true,
     schedules: deps.schedules === true,
     workflowUsage: deps.workflowUsage === true,
-    // The run timeout is enforced too once its sweeper lands; until then publish still warns.
-    enforcedLimits: deps.enforceLimits === true ? ['max_ai_tokens'] : [],
+    priority: deps.priority === true,
+    // The worker caps AI tokens and the api's limits sweeper ends runs past their timeout.
+    enforcedLimits: deps.enforceLimits === true ? ['max_ai_tokens', 'timeout_seconds'] : [],
   };
 
   /**
@@ -369,6 +376,7 @@ export function createWorkflowService(deps: {
       return {
         errors: checked.ok ? [] : checked.errors.map((e) => ({ ...e })),
         warnings: checked.warnings,
+        lint: lintDefinition(definition),
       };
     },
 

@@ -35,7 +35,7 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 3. Is any worker running? `docker compose ps worker`.
 
 **Act.**
-- If the job is `ready` with `run_at` in the future, then it's a delay or a retry wait, and it's working as designed: it runs at `run_at`.
+- If the job is `ready` with `run_at + priority_ms` in the future, then it's a delay or a retry wait, and it's working as designed: it runs then. `run_at` alone is the due time only when `priority_ms` is 0; a high-priority run's `run_at` is its credit earlier (REQ-265).
 - If the job is `ready` and due but nothing claims it, then no worker is running or polling. Start one: `docker compose up -d worker`.
 - If the job is `leased` and `lease_expires_at` has passed, then the worker died; the next poll of any worker reclaims it. If none does within one poll interval, check the worker is up.
 - If `jobs.last_error` is set, then the worker hit a bug on this run (poison-run rule, SAD 9g). Read the error, open a `fix/` task, and leave the run: the reclaim cap ends it `failed` with that error.
@@ -61,14 +61,15 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 **You see.** `relay_queue_depth{state="ready"}` rising, or `relay_step_schedule_to_start_seconds` p95 over 5 s.
 
 **Check.**
-1. Due work: `SELECT count(*) FROM jobs WHERE state = 'ready' AND run_at <= now();`
+1. Due work: `SELECT count(*) FROM jobs WHERE state = 'ready' AND run_at + priority_ms * interval '1 millisecond' <= now();`
 2. Held work: `SELECT lease_owner, count(*) FROM jobs WHERE state = 'leased' GROUP BY 1;`
 3. The pool gauge `relay_db_pool_connections{state="waiting"}`.
 
 **Act.**
 - If `waiting` is 0 and every worker is busy, then add workers or raise `WORKER_CONCURRENCY`, and check the connection budget first (SAD 13.1.5).
 - If `waiting` is above 0, then the pool or the database is the limit, not the worker count. See "Database connections exhausted".
-- If the backlog is a flood of webhook runs from one caller, then that's the open admission-control gap (SAD 13.1.4). Cancel the unwanted runs; the `/hooks` rate limit is a proposal.
+- If the backlog is a flood of webhook runs from one caller, then under production the `/hooks` rate limits ("Rate limits") and queue admission ("Queue admission") bound it; cancel the unwanted runs. Under graded neither is on.
+- To size workers for a target rate: slots (workers × `WORKER_CONCURRENCY`) = runs a second × (upstream calls per run × upstream latency + about 30 ms) (E-013, measured at one call per run). Above that rate the backlog grows without end. The rule holds up to the box's own ceiling, about 140 to 150 runs a second on 4 vCPU in E-013; past that, add hosts, not slots.
 
 ## Mock world down
 
@@ -306,6 +307,48 @@ Some v2 features change what a run needs from the worker that runs it: today, se
 - **The api exits with `feature check needs migration 0019_engine_features`.** Migrations haven't run on this database yet: run them (the worker's migrate step), then start the api.
 - **Rolling back.** Turn the api flag off first, then the workers. Runs already queued with the feature still need a worker that declares it, so keep one until they finish.
 
+## Re-running a run
+
+`POST /runs/{id}/rerun` with `{"confirm": true}` (production profile) starts a finished run again as a new run (REQ-230, D-326).
+
+- **Which version.** By default the version the original ran (`workflow_version` in the answer). Send `"version": "current"` to run what serves now, for example after a fix was published.
+- **Changed input.** Send `"input": {...}` to replace it; otherwise the original input is reused.
+- **409 `run_not_finished`.** The run is still queued, running or waiting on an approval. Cancel it first, or wait.
+- **409 `workflow_not_published`.** The workflow is a draft now. Publish it, then re-run.
+- **400 naming `"version": "current"`.** The run is from before workflow versions (REQ-220), so only the current version can run; send `"version": "current"`.
+- **422 `secret_missing`.** A secret the workflow references has no active version now; secrets are pinned at their current versions, as for a trigger. `PUT` it, then re-run.
+- **Side effects run again.** A re-run has new step keys, so an email or refund the original sent is sent again. Check the steps of the original first. To check a drill that re-runs on purpose, run `python3 pack/scripts/duplication_check.py --since <seq>` with the ledger seq from before the re-run.
+- **Find re-runs of a run.** `SELECT id, status, created_at FROM runs WHERE rerun_of = '<run>' ORDER BY created_at;`
+
+## Bulk cancel and re-run
+
+`POST /bulk-actions/cancel` or `/rerun` with `{"confirm": true, "filter": {...}}` (production profile) acts on every run the filter matches, in the background (REQ-232, D-327). The filter takes the `GET /runs` names; `status` is an array.
+
+- **Preview first.** List with the same filter and only the statuses the action takes (cancel: `queued,running,waiting_approval`; re-run: `succeeded,failed,cancelled`), following `next_cursor` to the end, since `GET /runs` pages at 200 and gives no total. Send the count as `"expected_count"`. 409 `bulk_count_changed` means the matching set moved since; list again. A script that doesn't preview can leave `expected_count` out.
+- **Watch it.** `GET /bulk-actions/{id}` shows `status` and `counts` (`pending`, `done`, `skipped`, `failed`). `relay_bulk_items_total{action,outcome}` counts runs worked; `outcome="retry"` is a publish or database blip being tried again.
+- **Stop it.** `POST /bulk-actions/{id}/stop` skips every run not yet worked (`code = 'bulk_stopped'`). The run being worked at that moment finishes.
+- **Shutdown.** An api stopping finishes the run it is on and leaves the rest pending for the next tick of any replica.
+- **409 `bulk_action_active`.** One bulk action per workspace at a time. Wait for it, or stop it. A stuck one: `SELECT id, action, status, created_at FROM bulk_actions WHERE status IN ('queued', 'running');` then stop it through the api.
+- **422 `range_too_large`.** More than `RELAY_BULK_MAX_RUNS` runs match. Narrow the filter (a `createdFrom`/`createdTo` window, an `errorCode`), or run several in turn.
+- **Speed.** Each api process works `RELAY_BULK_RATE_PER_SECOND` runs a second; with N replicas, up to N times that. Lower it if a bulk re-run would flood the workers or a downstream; the cap applies on restart.
+- **Why a run was skipped or failed.** `SELECT run_id, outcome, code, attempts FROM bulk_action_runs WHERE bulk_action_id = '<id>' AND outcome <> 'done';` `skipped` means the run no longer applied (`run_already_terminal`, `run_not_finished`, `not_found`); `failed` carries the refusal (`workflow_not_published`, `secret_missing`, `invalid_request` for a pre-versions run with `"version": "original"`), or `workflow_changed`, `database_unavailable` or `internal_error` after 3 tries (5 s, then 10 s apart; `retry_after` shows when the next one may go).
+- **Side effects.** A bulk re-run repeats each run's side effects under new keys, as a single re-run does (see Re-running a run). The new runs: `SELECT run_id, new_run_id FROM bulk_action_runs WHERE bulk_action_id = '<id>' AND outcome = 'done';`
+- **After a crash.** Nothing to do: an item and its run's change commit together, so a restarted api carries on where the last commit left off and never acts on a run twice.
+
+## Run retention
+
+With `RELAY_RETENTION` on (production profile, on by default) a workspace keeps finished runs for the days its admins set, and every api replica purges older ones (REQ-267, D-328). Nothing is deleted until someone sets a retention.
+
+- **Set it.** As an owner or admin: `curl -X PUT .../settings/retention -H 'content-type: application/json' -d '{"run_retention_days": 90}'` with the session cookie, or the demo token. `null` turns it off. API keys can't. Each change is an audit row: `SELECT occurred_at, actor_id, summary FROM audit_events WHERE area = 'data' AND action = 'retention_changed' ORDER BY occurred_at DESC;`
+- **It can't be undone.** A purged run, its steps (prompts and model replies included) and its approvals are gone; only a backup brings them back (Backup and restore). Shorten a retention in steps, and take a backup first.
+- **The purge login.** The job deletes as `relay_purge`. Create a login for it as for the api (Database roles), `CREATE ROLE relay_purge_login LOGIN PASSWORD '<from the secret store>' IN ROLE relay_purge;`, and set `DATABASE_PURGE_URL` on the api. Never make the api's own login a member of `relay_purge`: every api session could then delete runs. On the compose stack, where everything connects as the owner, `postgres://relay:relay@postgres:5432/relay?options=-c%20role%3Drelay_purge` works. Without it the api logs `run retention is on but DATABASE_PURGE_URL is not set` at start, runs no purge, and answers `PUT` with a number 409 `retention_unavailable`.
+- **Watch it.** `relay_runs_purged_total` counts deleted runs. Each batch writes a `purge_batch` audit row with the counts deleted and held: `SELECT occurred_at, summary FROM audit_events WHERE area = 'data' AND action = 'purge_batch' ORDER BY occurred_at DESC LIMIT 20;`
+- **Old runs that stay.** A run is held, not deleted, while a worker, a cancel or a bulk action holds its job or run row, while a re-run of it is still live, and while a change feed consumer hasn't read past its events. A run held pass after pass usually means a stalled consumer: check `relay_change_feed_lag_seconds` and the cursors (Change feed falling behind). Runs not yet finished are never purged, however old.
+- **Load.** A pass runs up to 20 batches of `RELAY_PURGE_BATCH` (500) runs, every `RELAY_PURGE_EVERY_SECONDS` (3600). The first pass after setting a short retention on a big workspace takes several passes to catch up; that is intended. Lower the batch if `pg_stat_activity` shows the delete holding locks or replication falls behind.
+- **On a large table.** Migration 0028 builds `runs_finished_idx` in the migration's transaction. On a big `runs` table, build it first with `CREATE INDEX CONCURRENTLY runs_finished_idx ON runs (workspace_id, finished_at, id) WHERE finished_at IS NOT NULL;` (Indexes on a large table); the migration then skips it.
+- **Audit events stay.** Run retention never deletes audit rows. Retire them as whole sealed months (Roles and grants, the audit trail paragraphs).
+- **Erase on request.** For one run: `POST /runs/{runId}/erase` with `{"confirm": true}`. For a person: `POST /data/erasure` with `{"subject": "<email or customer id>", "confirm": true}`, repeated until it answers `more: false`, `held: 0` and `live: 0`. A `live` run is still going: cancel it (`POST /runs/{id}/cancel`) or wait, then call again. Use the most specific subject you have; a short one such as a first name matches every run that mentions it. A call scans the workspace's runs, steps and approvals, so on a large workspace it can hit the statement timeout (503 `database_unavailable`); lower `RELAY_PURGE_BATCH` does not help there, so run it in a quiet period. Record the request: the audit row has the counts and who asked, never the subject. The subject is a bound query parameter, so a Postgres server with `log_min_duration_statement` or `log_statement = 'all'` can still write it to the server log: turn those off, or treat that log as personal data. Not erased: approval comments copied into `approvals` audit rows, which retire with their month (Roles and grants, the audit trail paragraphs), and anything already sent out (emails, webhooks, logs shipped elsewhere).
+
 ## Schedules
 
 With `RELAY_SCHEDULES` on (production profile, on by default) every api replica fires published schedule triggers (REQ-233, D-325). Scaling the api scales the scheduler; nothing else to run.
@@ -404,7 +447,7 @@ docker compose exec -T postgres psql -U relay -c "SET ROLE relay_purge; SELECT r
 It prints each partition it dropped. The seals stay, so the retired range is still on record. Nobody can edit or delete a single row through the api, worker or purge roles; the owner still can, and a sealed row changed by hand breaks its workspace's chain.
 **Reading and checking the trail (REQ-215b).** Owners and admins can page it with `GET /audit-events` (filters: `from`, `to`, `actorType`, `actorId`, `area`, `action`, `targetType`, `targetId`, `channel`, `outcome`), export it with `GET /audit-events/export?format=csv` or `jsonl`, and check it with `GET /audit-events/verify?from=...&to=...`. If verify says `broken`, its `broken.seq` names the first seal whose rows no longer hash to it:
 - `hash_mismatch` or `count_mismatch` means a row was changed or added after sealing, which only the owner role can do. Treat it as an incident and compare with a backup.
-- `rows_missing` means rows were deleted after sealing. Seals at the start of the kept range that lost rows to retention are not an error: verify links them, skips rehashing them and counts them in `seals_retired`.
+- `rows_missing` means rows were deleted after sealing. Seals at the start of the kept range that lost their oldest rows to retention are not an error: verify links them, skips rehashing them and counts them in `seals_retired`. That needs a seal written before the oldest kept month, so a fresh install never retires one.
 - `pending` means the sealer hasn't reached those events yet. Check the worker is up and `AUDIT_SEAL_MS`.
 
 A range of more than 100,000 events, or an export of more than 50,000, is refused with `range_too_large`: split it by `from` and `to`.
@@ -416,6 +459,13 @@ A range of more than 100,000 events, or an export of more than 50,000, is refuse
 ```sh
 docker compose exec -T postgres psql -U relay -c \
   "SELECT id, workflow_id, ai_tokens_used, definition_snapshot->'limits'->'max_ai_tokens' AS cap FROM runs WHERE error->>'code' = 'ai_token_cap' ORDER BY finished_at DESC LIMIT 20"
+```
+
+With the flag on, the api also checks every `RELAY_LIMITS_SWEEP_SECONDS` (15) for runs past `limits.timeout_seconds` since they started, and runs still queued, never started, `RELAY_QUEUE_TTL_SECONDS` (86,400; 0 turns it off) after they were created. It cancels each through the normal cancel path with reason `run_timeout` or `queue_ttl_expired`: a run no worker holds ends at once and its pending approval closes; a running one ends at its worker's next checkpoint, so it can overrun by one call plus a sweep interval. Each one leaves an audit row with actor `system` and the reason in its summary, and runs the api ended count in `relay_runs_cancelled_by_api_total{via="limit"}`. A queue TTL firing on many runs at once means the workers are down or far behind: check `relay_queue_depth` and the workers before raising the TTL. To see them:
+
+```sh
+docker compose exec -T postgres psql -U relay -c \
+  "SELECT id, workflow_id, cancel_reason, created_at, started_at, finished_at FROM runs WHERE cancel_reason IS NOT NULL ORDER BY cancel_requested_at DESC LIMIT 20"
 ```
 
 ## Rate limits
@@ -432,6 +482,45 @@ docker compose exec -T postgres psql -U relay -c \
 ```
 
 The ids are hashed, so a row doesn't name the address, workflow or key. To check one, hash `scope:id` the way the api does: `printf '%s' 'api_key:key_abc123' | sha256sum` (an IPv6 client's id is its /64, such as `hook_ip:2001:db8:1:2::/64`), then match `encode(bucket_sha256, 'hex')`. To lift a limit early, delete that row; truncating the table forgives everyone. The table is UNLOGGED, so a Postgres crash empties it.
+
+## Queue admission
+
+Under `RELAY_PROFILE=production`, `RELAY_QUEUE_ADMISSION` is on by default (REQ-261, D-400). While `RELAY_MAX_READY_JOBS` (10,000) or more jobs are `ready` and due, a manual trigger, webhook or re-run gets 503 `queue_full` with `Retry-After: 30` and starts nothing. Idempotency-Key and webhook-id replays still answer, and schedules still fire.
+
+Watch `relay_queue_full_total{trigger_type}`. Any count means workers are behind: check the worker count and the worker's `relay_queue_depth{state="ready"}` (or the query below), then add workers or find what slows them, such as a slow upstream. Lower the cap if schedule-to-start latency at that depth is already too high for you; raise it only if workers drain bursts quickly. The cap bounds the wait: a run admitted at the cap waits about `RELAY_MAX_READY_JOBS` ÷ the rate workers complete runs, so pick the cap as the longest wait you accept times that rate. In E-013, a cap of 300 against 13.4 runs a second held schedule-to-start p95 at 22.7 s with triggers at twice the sustained rate (24 against 12 runs a second), where without a cap it kept growing.
+
+```sh
+docker compose exec -T postgres psql -U relay -c \
+  "SELECT count(*) FROM jobs WHERE state = 'ready'
+     AND run_at + priority_ms * interval '1 millisecond' <= now()"
+```
+
+This counts every workspace; admission counts the caller's own workspace (one today).
+
+## Run priority
+
+Off by default (REQ-265, D-404). Upgrade every worker before turning it on: the api refuses to start with `RELAY_PRIORITY=true` while a live worker lacks the `priority_credit` feature. A high run requires that feature, so an older worker (whose claim ignores the credit) never takes one; if you roll workers back while high runs are queued, those runs wait until an upgraded worker is back. To let some workflows jump a backlog, set `RELAY_PRIORITY=true` (refused under `graded`) and, if you want a head start other than 60 s, `RELAY_PRIORITY_OFFSET_SECONDS` (1 to 86,400). Then add `"priority": "high"` to those workflows' `trigger` and publish them; only runs started after that get the credit. A high run is claimed before normal runs that fell due up to the offset earlier, never before its own delay or retry wait ends.
+
+Priority is a head start, not more capacity. If high runs still wait, the backlog is longer than the offset: add workers (see Queue backlog sizing) rather than raising the offset, because a larger offset lets more high work pass each normal run. To turn it off, unset the flag. Published versions that say `priority` keep running, without credit, but saving or publishing a definition that still has it fails validation until you remove the field. Jobs already queued keep their credit until their run ends.
+
+## Tracing
+
+Tracing is off by default and nothing graded needs it. `OTEL_ENABLED=true` on the api and every worker sends spans over OTLP/HTTP to `${OTEL_EXPORTER_OTLP_ENDPOINT}/v1/traces` (Jaeger under the compose `addons` profile). To send them to a hosted backend instead (REQ-274, D-330):
+
+```sh
+OTEL_ENABLED=true
+OTEL_EXPORTER_OTLP_ENDPOINT=https://api.honeycomb.io
+OTEL_EXPORTER_OTLP_HEADERS=x-honeycomb-team=<key>   # name=value pairs, comma separated, values percent-encoded
+OTEL_TRACES_SAMPLER=parentbased_traceidratio
+OTEL_TRACES_SAMPLER_ARG=0.1                          # keep one trace in ten
+OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=prod
+```
+
+Treat `OTEL_EXPORTER_OTLP_HEADERS` as a secret: put it in the secret store the deployment uses, not in compose files. It is never logged, and a malformed value stops the process at start naming the variable without quoting it. A sampler arg with a sampler that isn't a ratio one is refused too, and these checks run even with tracing off, so remove stray `OTEL_*` lines rather than leaving them half set.
+
+What a trace holds: the api request span, `run.trigger`, each claim's `worker.claim` (linked to the trigger, not parented), one `step.attempt` per attempt, `ai.complete`, outbound HTTP calls (origin only; each sends its `traceparent`) and, since REQ-274, one client span per database statement inside any of those, named like `SELECT runs` or `COMMIT`. No span holds SQL text, a parameter, a payload or an error message; a failed statement shows its SQLSTATE (for example `40001` or `55P03`). The worker's idle polls make no spans.
+
+If spans stop arriving, look for `trace flush incomplete` at shutdown and for 401 or 403 answers at the collector (a wrong header). An export that fails never fails a request or a step.
 
 ## TLS and the reverse proxy
 
@@ -455,6 +544,33 @@ Set it, with `RELAY_PROFILE=production`, in the api's own environment. The repo'
 
 Check it: `curl -sI https://relay.example.com/health` shows `strict-transport-security`, `x-frame-options: DENY` and `content-security-policy: default-src 'none'; frame-ancestors 'none'`. `/docs` answers 401 without a credential. Open it signed in to the console in the same browser, or fetch `/docs/json` with the demo token. Set `RELAY_DOCS_AUTH=false` to make it public again.
 
+## Several api replicas
+
+The api keeps nothing between requests that another replica needs (REQ-262, D-402), so run as many as you like behind one proxy, with no sticky sessions, next to any number of workers. Each replica needs the same environment (database, profile, flags, secrets KEK, OIDC settings) and its own `RELAY_API_PORT` and `API_METRICS_PORT` if they share a host. Migrations run once, from the migrate step, never from a replica.
+
+With the Caddy from the previous section, list every replica and let Caddy skip one that isn't ready:
+
+```
+relay.example.com {
+  reverse_proxy 127.0.0.1:8080 127.0.0.1:8081 {
+    lb_policy round_robin
+    health_uri /ready
+  }
+}
+```
+
+What changes with N replicas:
+
+- **Event streams.** `RELAY_EVENTS_MAX_STREAMS` (500) and the 20 streams per caller are per process, so the deployment holds up to N times each. A client whose replica stops reconnects to another with `Last-Event-ID` and misses nothing within the 10,000-event replay cap; past it the client gets `reset` and refetches.
+- **Bulk actions.** `RELAY_BULK_RATE_PER_SECOND` is per process: divide the rate you want by N.
+- **Scheduler, bulk processor, limits sweeper.** Every replica runs them; claims keep them apart. Nothing to elect or pin.
+- **Rate limits, login lockout, queue admission.** One shared count in Postgres; the numbers you set are deployment-wide.
+- **Auth audit sampling.** Up to 10 rows per kind per minute per replica. `relay_security_events_total` still counts every event.
+- **Database connections and load.** Each replica opens up to `DATABASE_POOL_MAX`; keep N times that plus the workers' pools under Postgres's `max_connections` (see "Database connections exhausted"). Each replica also polls `run_events` while it has streams open, and runs the scheduler, bulk and change-feed polls, so idle database load grows with N.
+- **Metrics.** Scrape every replica's `API_METRICS_PORT`. Sum counters such as `relay_security_events_total` across replicas, but take `max()` of gauges that count the whole database, such as `relay_approvals_pending`, which every replica reports.
+
+To check a new replica: `curl -s http://127.0.0.1:8081/ready` answers 200, and a run triggered through one replica reads back through the other.
+
 ## Backup and restore
 
 The dump is the only backup (SAD section 7, Data governance). `pnpm db:backup [dir]` and `pnpm db:restore <file> --yes` run the steps below (REQ-205). The backup goes to `backups/` by default, which is gitignored, with the directory at mode 0700 and each dump at 0600; the script checks the dump with `pg_restore --list` before it keeps it. The restore refuses to run without `--yes`, because step 2 drops the current database. Keep copies outside the repo checkout and outside the volume.
@@ -474,3 +590,38 @@ Drill on 2026-11-29 (REQ-218): a dump of a database at migration 0005 restored i
 Drill with the scripts on 2026-11-29: a 21 KB dump of 3 runs and 12 steps took 1.3 s; `db:restore` refused without `--yes`, and with it the same counts came back and the smoke test passed (28 passed) 39.7 s after the restore started.
 
 Drill on 2026-11-27: a 32 KB dump of 20 runs, 66 steps and 3 approvals took 0.4 s. The same counts came back after the restore, and from `down -v` to a green smoke test (28 passed) took 23.5 s.
+
+## Point-in-time recovery
+
+A dump restores to the moment it was taken. With WAL archiving you can restore to any second since the oldest base backup you keep (REQ-272, D-405, SAD 7). Everything runs on the pinned Postgres image and the host's `openssl` and `gzip`.
+
+**Set up once.**
+
+1. Make a passphrase file and keep a copy somewhere other than the backups (a password manager): `(umask 077; openssl rand -base64 32 > ~/.relay-backup-key)`. Losing it loses every backup; anyone who has it can read them all. The script refuses a file that group or others can read. Use a random passphrase like this one, not a memorable phrase: the key derivation is tuned for random input. The script needs Linux (GNU `date`).
+2. Turn on archiving: add `COMPOSE_FILE=compose.yaml:compose.pitr.yaml` to `.env` (every `docker compose` command then loads the overlay), then `docker compose up -d`. Check: `docker compose exec postgres ls /wal` lists segments within a minute of activity.
+3. Pick the backup directory. Put it off the host: a mounted bucket or network share. A directory on the same disk as the volume protects against mistakes, not against losing the disk. Ship one stack to one directory: each `wal` run removes what it shipped from the stack's archive, so a second directory fed from the same stack gets only part of the WAL. Runs lock the directory with `flock`; on a mount where `flock` doesn't work, keep the cron entries from overlapping yourself.
+4. Schedule, with `RELAY_BACKUP_KEY_FILE` set: `pnpm db:pitr base <dir>` nightly, and `pnpm db:pitr wal <dir>` every minute. For example in crontab: `* * * * * cd /srv/relay && RELAY_BACKUP_KEY_FILE=$HOME/.relay-backup-key pnpm -s db:pitr wal /mnt/backups/relay`.
+5. Run `pnpm db:pitr drill <dir>` weekly at least, and after any change to Postgres or the scripts. It restores into a throwaway container and prints how far it got and how many runs it found.
+
+**Restore.**
+
+- To the latest point: `pnpm db:pitr restore <dir> --yes`. If the live database answers, the restore stops every other service (nothing commits after this point), closes the current WAL segment, waits for the archiver to copy it and ships the archive, so this is the last commit. If the archiver hasn't copied it within 60 s (`RELAY_PITR_ARCHIVE_WAIT`), the restore stops and starts the services again rather than land short; fix the archiver (`SELECT * FROM pg_stat_archiver`) or pass `--to`. If Postgres is down but the host is up, it ships what the archiver had already copied, through a one-off container on the same volumes. If the host is gone, it is the last segment shipped.
+- To just before a mistake (a bad bulk action, a wrong migration): `pnpm db:pitr restore <dir> --to '2026-12-01 09:29:00+00' --yes`. Rehearse first with `pnpm db:pitr drill <dir> --to '<same time>'` and check the counts.
+- The restore recovers into a new volume first. A wrong key, a damaged base, a gap in the WAL or a target it can't reach stops it with nothing live changed. Only after Postgres has promoted there does it stop the stack, copy the current data into a volume it names (`relay-pitr-old-<time>`), swap the recovered data in and start the stack. Delete the kept volume once you're sure: `docker volume rm relay-pitr-old-<time>`.
+- It then takes a new base itself, because the restored database is on a new timeline and later restores need a base on it. Run `pnpm verify:smoke`. If the stack doesn't come up healthy, or that base fails, the message says the restore itself succeeded: fix what it names and run `base` or `wal`, not `restore` again.
+- **Space.** A restore needs free room for about three copies of the database at once: the recovered volume, the copy of the live data, and the live data. The decrypted base and WAL go in `$TMPDIR` (default `/tmp`, often memory-backed): point `TMPDIR` at a disk with room for the base and its WAL uncompressed.
+- **Restoring again after a restore.** A restore starts a new timeline. A later `--to` that falls before that restore is ambiguous: following the latest timeline lands on the branch point, while the earlier line holds what happened after it. The script refuses such a restore until you pass `--timeline current` (the line as it was before the restore) or `--timeline latest` (through the restore); `drill` warns and follows latest.
+
+**If a restore fails during the swap.** The message says which step failed and names both volumes. If copying the live data aside failed (usually disk space), nothing live changed and the stack was started again; free space, remove the partial `relay-pitr-old-<time>` volume and run the restore again. If putting the recovered data in place failed, the live volume is incomplete and the stack is stopped: the previous data is whole in `relay-pitr-old-<time>` and the recovered data in `relay-pitr-new-<time>-<pid>`. Copy the one you want back with the stack stopped: `docker compose run --rm --no-deps -T -v <volume>:/src --entrypoint sh postgres -c 'find /var/lib/postgresql/data -mindepth 1 -delete && cp -a /src/. /var/lib/postgresql/data/'`, then `docker compose up -d --wait`, and only then remove the other volume.
+
+**Retention.** Keep the last seven nightly bases and every WAL file newer than the oldest of them; expect about 150 MB of WAL a day, since the worker writes every 15 s and the archive switches a segment a minute. Delete older ones by hand, oldest first: `base-*.tar.enc` with its `.sha256.enc`, and WAL segments (`wal/` files of 24 hex digits) whose position, the last 16 digits, is below the oldest kept base's first segment, on every timeline (the first 8 digits); names don't sort by position across timelines. Keep every `*.history.enc` file: they are tiny, and recovery needs them to follow a restored timeline.
+
+**Rolling back a release.** Take a base right before upgrading (`pnpm db:pitr base <dir>`; it works with or without the overlay). If the new release must go and its migrations can't be undone, restore with the previous release's images, using the current script (older tags, `v1.0-graded` among them, have no `db-pitr.sh` or overlay):
+
+1. `git worktree add ../relay-prev <previous tag>`, then copy into it the current `scripts/db-pitr.sh`, `compose.pitr.yaml` and `.env`. Both compose files name the project `relay`, so the worktree drives the same volumes.
+2. `cd ../relay-prev && docker compose build` for the previous images.
+3. There, with the overlay: `RELAY_BACKUP_KEY_FILE=... bash scripts/db-pitr.sh restore <dir> --to '<time just before the upgrade>' --yes`. Without it there is no WAL to replay, so set `COMPOSE_FILE=compose.yaml`, use a directory holding only that base, and leave out `--to`: it restores to the base's own end. The restore starts the stack on the previous images.
+
+Runs started on the new release are lost.
+
+Drill on 2026-12-01 (E-014): a 5 MB base (51 MB before compression) restored to a chosen second with exactly the 10 runs that existed then (15 at the end), 33 s from the command to a healthy stack, the replaced data kept with its 15 runs, and the smoke test passed. A later drill followed the restored timeline to the live 14 runs. Rollback: a base taken on `v1.0-graded` (9 runs, 2 migrations), an upgrade to main (28 migrations, 3 more runs), then a restore on the v1 images gave back 9 runs and 2 migrations and a green smoke test 36 s after the restore started.

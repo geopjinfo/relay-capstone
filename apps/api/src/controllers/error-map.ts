@@ -38,8 +38,13 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   input_invalid: 422,
   approval_already_decided: 409,
   run_already_terminal: 409,
+  run_not_finished: 409,
+  bulk_action_active: 409,
+  retention_unavailable: 409,
+  bulk_count_changed: 409,
   feature_disabled: 404,
   rate_limited: 429,
+  queue_full: 503,
   range_too_large: 422,
   compile_failed: 422,
   compile_upstream_failed: 502,
@@ -93,12 +98,22 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     "Trigger: the body does not match the serving version's usage.input_schema; details name the first field that fails (production profile, REQ-622)",
   idempotency_key_reused:
     'Trigger: the Idempotency-Key was already used with a different body (production profile)',
+  run_not_finished:
+    'Re-run or erase of a run that is still queued, running or waiting; only a finished run is re-run or erased (production profile)',
+  bulk_action_active:
+    'Bulk cancel or re-run while another bulk action of the workspace is still queued or running (production profile)',
+  bulk_count_changed:
+    'Bulk cancel or re-run whose filter no longer matches expected_count runs; review it again (production profile)',
+  retention_unavailable:
+    'Set retention or erase: the api has no purge login (DATABASE_PURGE_URL), so nothing would be purged or erased; a null retention is still accepted (production profile)',
   approval_already_decided: 'Approve or reject of an approval that is not pending',
   feature_disabled: 'An add-on route whose flag is off (NL_COMPILER_ENABLED)',
   rate_limited:
     'Too many attempts or requests; retry after Retry-After seconds (local login lockout, and limits on /hooks and API keys; production profile)',
+  queue_full:
+    'Trigger or re-run: too many runs are already waiting for a worker; retry after Retry-After seconds (production profile)',
   range_too_large:
-    'Audit export or verify: the range holds more events than one call answers; narrow it (production profile)',
+    'Audit export or verify, or a bulk cancel or re-run: the range holds more events or runs than one call takes; narrow it (production profile)',
   compile_failed:
     'Compile: the model still broke a rule after the last repair; details lists the issues',
   compile_upstream_failed: 'Compile: the model call failed or timed out',
@@ -112,7 +127,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   secrets_unavailable:
     "The workspace key can't be unwrapped: its KEK is not configured or the key service is down",
   database_unavailable: 'Postgres is down, paused or out of connections',
-  database_busy: 'A run row lock wait timed out; retry after Retry-After',
+  database_busy:
+    'A run row lock wait timed out, or a run to erase is in use; retry after Retry-After',
   draining: 'The api is shutting down',
   internal_error: 'Anything unexpected; logged once with the request id',
 };

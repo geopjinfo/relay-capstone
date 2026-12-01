@@ -28,6 +28,24 @@ export interface QueuedRun {
   readonly replayed?: boolean;
 }
 
+/** A re-run (REQ-230): the new run, the run it re-runs, and the version it executes. */
+export interface QueuedRerun {
+  readonly runId: string;
+  readonly rerunOf: string;
+  readonly workflowVersion: number;
+}
+
+/** What `POST /runs/{id}/rerun` asks for; the route has already required `confirm: true`. */
+export interface RerunOptions {
+  /** Replaces the original input; omitted, the original input is reused. */
+  readonly input?: Readonly<Record<string, unknown>>;
+  /** `original`: the version the run executed (D-R); `current`: the serving one. */
+  readonly version: 'original' | 'current';
+}
+
+/** Statuses a run never leaves; only these are re-run (REQ-230). */
+const FINISHED = new Set(['succeeded', 'failed', 'cancelled']);
+
 /** How long a trigger Idempotency-Key replays its run; after that the key starts a new one. */
 export const TRIGGER_KEY_WINDOW_SECONDS = 24 * 60 * 60;
 
@@ -65,6 +83,29 @@ export interface TriggerService {
     scheduledFor: Date,
     log: Logger,
   ): Promise<Result<QueuedRun>>;
+  /**
+   * `POST /runs/{id}/rerun` (REQ-230): a finished run again, as a new run with its own id, so
+   * every step key and approval is new and the original never reopens. Same checks as a manual
+   * trigger: the workflow must be published, secrets are pinned at their current versions.
+   */
+  rerun(
+    runId: string,
+    options: RerunOptions,
+    log: Logger,
+    source: AuditSource,
+  ): Promise<Result<QueuedRerun>>;
+  /**
+   * One re-run attempt inside the caller's transaction, for bulk re-run (REQ-232): the bulk
+   * processor holds its item's lock in the same transaction, so a crash can't start the re-run
+   * twice. No retry here: a `workflow_changed` comes back, and the processor tries the item again.
+   */
+  rerunIn(
+    repos: TriggerRepositories,
+    runId: string,
+    options: RerunOptions & { readonly bulkActionId?: string },
+    log: Logger,
+    source: AuditSource,
+  ): Promise<Result<QueuedRerun>>;
 }
 
 /** How many active versions of a signing secret verify at once: the new one and the old (REQ-224). */
@@ -114,11 +155,21 @@ function runSnapshot(def: TriggerTarget['definition']): TriggerTarget['definitio
   return rest;
 }
 
+/** Queue admission's cap and the Retry-After a refusal carries (REQ-261). */
+export interface QueueAdmission {
+  readonly maxReadyJobs: number;
+  readonly retryAfterSeconds: number;
+  /** Called once per refusal, for the metric. */
+  readonly onRefused?: (triggerType: TriggerType) => void;
+}
+
 /** Only what a trigger touches, so a unit test can fake it (the full set satisfies it). */
 export interface TriggerRepositories {
   readonly workflows: Pick<WorkflowRepository, 'getTriggerTarget'>;
-  readonly runs: Pick<RunRepository, 'createQueued'>;
-  readonly jobs: Pick<JobRepository, 'enqueue'>;
+  /** `load` is needed only for a re-run (REQ-230); the api always wires the full repository. */
+  readonly runs: Pick<RunRepository, 'createQueued'> & Partial<Pick<RunRepository, 'load'>>;
+  /** `dueReadyUpTo` is needed only with queue admission on (REQ-261). */
+  readonly jobs: Pick<JobRepository, 'enqueue'> & Partial<Pick<JobRepository, 'dueReadyUpTo'>>;
   /** Needed only for a manual trigger that carries an Idempotency-Key (REQ-229). */
   readonly triggerKeys?: Pick<TriggerKeyRepository, 'claim'>;
   /** Needed only with the secrets store on (REQ-223), to pin the versions a run uses. */
@@ -155,6 +206,16 @@ export function createTriggerService(deps: {
    * a sender who knows the secret uses it up. Absent: unlimited, as in v1.
    */
   readonly admitWebhook?: (workflowId: string) => Promise<RateVerdict>;
+  /**
+   * Queue admission (REQ-261, D-400): a trigger that would start a run is refused with 503
+   * queue_full while `maxReadyJobs` due jobs already wait for a worker. Absent: unbounded, as in v1.
+   */
+  readonly admission?: QueueAdmission;
+  /**
+   * RELAY_PRIORITY (REQ-265, D-404): a run whose trigger says `priority: "high"` gets this much
+   * queue credit, in ms. Absent: every run's job is queued in arrival order, as in v1.
+   */
+  readonly priorityOffsetMs?: number;
 }): TriggerService {
   const nowSeconds = deps.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
 
@@ -256,6 +317,37 @@ export function createTriggerService(deps: {
   }
 
   /**
+   * Queue admission (REQ-261, D-400), in the trigger's own transaction once every client error
+   * has been ruled out, so a refusal never hides one. It reads at most `maxReadyJobs` entries of
+   * the partial ready index. A scheduled fire is exempt: refusing it would only skip an
+   * occurrence the scheduler already owns. Replays never get here, so a retried request with
+   * its Idempotency-Key or webhook-id still gets its run back. The count is a snapshot, so
+   * concurrent triggers can overshoot the cap by at most their own number.
+   */
+  async function queueFull(
+    repos: TriggerRepositories,
+    workflowId: string,
+    triggerType: TriggerType,
+    log: Logger,
+  ): Promise<ServiceFailure | null> {
+    const adm = deps.admission;
+    if (adm === undefined || triggerType === 'schedule') return null;
+    if (repos.jobs.dueReadyUpTo === undefined) throw new Error('the job backlog is not wired');
+    const backlog = await repos.jobs.dueReadyUpTo(adm.maxReadyJobs);
+    if (backlog < adm.maxReadyJobs) return null;
+    adm.onRefused?.(triggerType);
+    log.warn(
+      { workflow_id: workflowId, trigger_type: triggerType, max_ready_jobs: adm.maxReadyJobs },
+      'trigger refused: queue full',
+    );
+    return {
+      code: 'queue_full',
+      message: `${String(adm.maxReadyJobs)} or more runs are already waiting for a worker; retry later`,
+      retryAfterSeconds: adm.retryAfterSeconds,
+    };
+  }
+
+  /**
    * Inserts the run and its job for a target that passed its checks, in the caller's
    * transaction: the serving version, its secret pins and features (SAD 9a). Manual triggers,
    * hooks and the scheduler (REQ-233) all come here.
@@ -269,7 +361,15 @@ export function createTriggerService(deps: {
     trace: RunTrace,
     log: Logger,
     /** Who started it, for the audit row; a webhook has none and isn't an audited action. */
-    extra: { readonly source: AuditSource | null; readonly scheduledFor?: Date },
+    extra: {
+      readonly source: AuditSource | null;
+      readonly scheduledFor?: Date;
+      /** A re-run (REQ-230): the run it re-runs, and whether `wf.version` is pinned. */
+      readonly rerunOf?: string;
+      readonly pinVersion?: boolean;
+      /** The bulk re-run this run is part of (REQ-232), for the audit row. */
+      readonly bulkActionId?: string;
+    },
   ): Promise<Result<QueuedRun>> {
     if (wf.status !== 'published' || wf.version === null) {
       return fail('workflow_not_published', `Workflow ${wf.id} is not published`);
@@ -277,6 +377,9 @@ export function createTriggerService(deps: {
     // The serving version, not the draft a live edit may have stored since (REQ-220).
     const pins = await pinSecrets(repos, wf.definition);
     if (!pins.ok) return pins;
+    const full = await queueFull(repos, wf.id, triggerType, log);
+    if (full !== null) return { ok: false, error: full };
+    const high = deps.priorityOffsetMs !== undefined && wf.definition.trigger.priority === 'high';
     const created = await repos.runs.createQueued({
       runId: id,
       workflowId: wf.id,
@@ -287,8 +390,11 @@ export function createTriggerService(deps: {
       traceId: trace.traceId,
       traceParent: trace.traceParent,
       ...(pins.value === null ? {} : { secretPins: pins.value }),
+      ...(high ? { priorityCredit: true } : {}),
       triggeredByUserId: extra.source?.actorType === 'user' ? extra.source.actorId : null,
       ...(extra.scheduledFor === undefined ? {} : { scheduledFor: extra.scheduledFor }),
+      ...(extra.rerunOf === undefined ? {} : { rerunOf: extra.rerunOf }),
+      ...(extra.pinVersion === true ? { pinVersion: true } : {}),
     });
     if (created.kind === 'not_published') {
       return fail('workflow_not_published', `Workflow ${wf.id} is not published`);
@@ -298,17 +404,21 @@ export function createTriggerService(deps: {
     }
     // Only a scheduled run can collide: this occurrence already has its run (REQ-233).
     if (created.kind === 'duplicate') return ok({ runId: created.runId, replayed: true });
-    await repos.jobs.enqueue(id);
+    await repos.jobs.enqueue(id, high ? deps.priorityOffsetMs : 0);
     // A replay or a duplicate occurrence started nothing, so only a new run is audited.
     if (extra.source !== null) {
       await recordAudit(repos.audit, extra.source, {
         area: 'runs',
-        action: 'triggered',
+        action: extra.rerunOf === undefined ? 'triggered' : 'rerun',
         targetType: 'run',
         targetId: id,
         summary: {
           workflow_id: wf.id,
           trigger_type: triggerType,
+          ...(extra.rerunOf === undefined
+            ? {}
+            : { rerun_of: extra.rerunOf, workflow_version: wf.version }),
+          ...(extra.bulkActionId === undefined ? {} : { bulk_action_id: extra.bulkActionId }),
           ...(extra.scheduledFor === undefined
             ? {}
             : { scheduled_for: extra.scheduledFor.toISOString() }),
@@ -410,7 +520,73 @@ export function createTriggerService(deps: {
     return attempt(...args);
   };
 
+  /** One re-run attempt in the caller's transaction; `changed` comes back for it to retry. */
+  const rerunIn: TriggerService['rerunIn'] = async (repos, sourceRunId, options, log, source) => {
+    if (repos.runs.load === undefined) throw new Error('run loads are not wired');
+    // Held against a retention purge until commit, so the new run's link can't point at a
+    // run deleted under it (D-328).
+    const original = await repos.runs.load(sourceRunId, { keyShare: true });
+    if (original === null) return fail('not_found', `Run ${sourceRunId} not found`);
+    if (!FINISHED.has(original.status)) {
+      return fail(
+        'run_not_finished',
+        `Run ${sourceRunId} is ${original.status}; only a finished run can be re-run`,
+      );
+    }
+    const serving = await repos.workflows.getTriggerTarget(original.workflowId);
+    if (serving === null) return fail('not_found', `Workflow ${original.workflowId} not found`);
+    let target: TriggerTarget = serving;
+    if (options.version === 'original') {
+      const version = original.workflowVersion ?? null;
+      // Not a retryable conflict: the same body can never succeed for this run.
+      if (version === null) {
+        return fail(
+          'invalid_request',
+          `Run ${sourceRunId} predates workflow versions, so its version can't be re-run; send "version": "current"`,
+        );
+      }
+      // The run's snapshot is that version's definition, frozen when it started (REQ-220).
+      target = { ...serving, version, definition: original.snapshot };
+    }
+    const workflowVersion = target.version;
+    if (workflowVersion === null) {
+      return fail('workflow_not_published', `Workflow ${original.workflowId} is not published`);
+    }
+    const id = runId();
+    const res = await within(runTrace(original.workflowId), (trace) =>
+      queueIn(repos, target, id, 'manual', options.input ?? original.input, trace, log, {
+        source,
+        rerunOf: original.id,
+        pinVersion: options.version === 'original',
+        ...(options.bulkActionId === undefined ? {} : { bulkActionId: options.bulkActionId }),
+      }),
+    );
+    if (!res.ok) return res;
+    log.info(
+      { run_id: id, rerun_of: original.id, workflow_version: workflowVersion },
+      'run re-run',
+    );
+    return ok({ runId: id, rerunOf: original.id, workflowVersion });
+  };
+
+  const rerunAttempt = (
+    sourceRunId: string,
+    options: RerunOptions,
+    log: Logger,
+    source: AuditSource,
+  ): Promise<Result<QueuedRerun>> =>
+    deps.uow.transaction((repos) => rerunIn(repos, sourceRunId, options, log, source));
+
   return {
+    rerunIn,
+    async rerun(sourceRunId, options, log, source) {
+      const first = await rerunAttempt(sourceRunId, options, log, source);
+      // As for a trigger (D-094): a publish in between moved the serving version; read again.
+      if (first.ok || first.error.code !== 'workflow_changed' || options.version !== 'current') {
+        return first;
+      }
+      return rerunAttempt(sourceRunId, options, log, source);
+    },
     scheduledIn: (repos, workflowId, scheduledFor, log) =>
       within(runTrace(workflowId), async (trace) => {
         const wf = await repos.workflows.getTriggerTarget(workflowId);

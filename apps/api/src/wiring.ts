@@ -22,7 +22,9 @@ import {
   createUserRepository,
   createLoginThrottleRepository,
   createRateLimitRepository,
+  createPurgeRepository,
   type LoginThrottlePolicy,
+  type TriggerType,
 } from '@relay/db';
 import {
   AUDIT_EXPORT_MAX,
@@ -61,7 +63,7 @@ import { cancelRoutes } from './routes/cancel-routes.js';
 import { compileRoutes } from './routes/compile-routes.js';
 import { opsFlagsRoutes, opsRoutes } from './routes/ops-routes.js';
 import { runRoutes } from './routes/run-routes.js';
-import { statsRoutes } from './routes/stats-routes.js';
+import { statsRoutes, workflowStatsRoutes } from './routes/stats-routes.js';
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
 import { catalogRoutes, workflowDiscoveryRoutes } from './routes/catalog-routes.js';
 import { createInputChecker } from './lib/input-check.js';
@@ -90,6 +92,7 @@ import { createSessionAuth } from './services/session-auth-service.js';
 import { createAccessService } from './services/access-service.js';
 import { createApprovalService } from './services/approval-service.js';
 import { createCancelService } from './services/cancel-service.js';
+import { createLimitsSweeper, type LimitsSweeper } from './services/limits-sweeper-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
 import { createRunService } from './services/run-service.js';
 import { createStatsService } from './services/stats-service.js';
@@ -100,6 +103,25 @@ import { createVersionController } from './controllers/version-controller.js';
 import { versionRoutes } from './routes/version-routes.js';
 import { createScheduleController } from './controllers/schedule-controller.js';
 import { scheduleRoutes } from './routes/schedule-routes.js';
+import { createRerunController } from './controllers/rerun-controller.js';
+import { rerunRoutes } from './routes/rerun-routes.js';
+import { bulkActionRoutes } from './routes/bulk-action-routes.js';
+import { createRetentionController } from './controllers/retention-controller.js';
+import { retentionRoutes } from './routes/retention-routes.js';
+import { createErasureController } from './controllers/erasure-controller.js';
+import { erasureRoutes } from './routes/erasure-routes.js';
+import { createErasureService } from './services/erasure-service.js';
+import {
+  createRetentionJob,
+  createRetentionService,
+  type RetentionJob,
+} from './services/retention-service.js';
+import { createBulkActionController } from './controllers/bulk-action-controller.js';
+import {
+  createBulkActionService,
+  createBulkProcessor,
+  type BulkProcessor,
+} from './services/bulk-action-service.js';
 import { createScheduleService, type ScheduleService } from './services/schedule-service.js';
 import { auditRoutes } from './routes/audit-routes.js';
 import { createAuditController } from './controllers/audit-controller.js';
@@ -123,7 +145,7 @@ export interface Wiring {
   /** Counts the runs reject and cancel end, and auth failures; absent in tests that don't read them. */
   readonly metrics?: Pick<
     ApiMetrics,
-    'runCancelled' | 'securityEvent' | 'rateLimited' | 'scheduleFire'
+    'runCancelled' | 'securityEvent' | 'rateLimited' | 'scheduleFire' | 'queueFull' | 'bulkItem'
   >;
   /** The NL compiler, bound to its model; main.ts passes it only when NL_COMPILER_ENABLED is on. */
   readonly compile?: CompileFn;
@@ -135,6 +157,16 @@ export interface Wiring {
   readonly sessionLifetimes?: SessionLifetimes;
   /** Local login's per-account lockout and rate limit (REQ-216); the config's defaults when absent. */
   readonly loginThrottle?: LoginThrottlePolicy;
+  /**
+   * Queue admission's cap (REQ-261), used only with RELAY_QUEUE_ADMISSION on; main.ts passes the
+   * config's, and the default (10,000) applies when absent.
+   */
+  readonly maxReadyJobs?: number | null;
+  /**
+   * A high-priority run's queue credit in ms (REQ-265), used only with RELAY_PRIORITY on; main.ts
+   * passes the config's, and the default (60 s) applies when absent.
+   */
+  readonly priorityOffsetMs?: number | null;
   /** Request limits (REQ-260), used only with RELAY_RATE_LIMITS on; the defaults when absent. */
   readonly rateLimits?: RateLimitPolicy | null;
   /** argon2id by default; tests may pass a cheaper one. */
@@ -147,7 +179,30 @@ export interface Wiring {
   readonly catalogFiles?: CatalogFiles;
   /** `GET /events` tuning (REQ-235), used only with RELAY_EVENT_STREAM on; defaults when absent. */
   readonly eventStream?: Partial<EventStreamTuning>;
+  /** Bulk cancel and re-run (REQ-232), production only; the config's defaults when absent. */
+  readonly bulk?: { readonly maxRuns: number; readonly ratePerSecond: number } | null;
+  /**
+   * The purge login's data source (REQ-267, DATABASE_PURGE_URL), for erasure; absent without
+   * one, and then a retention can't be set and nothing can be erased.
+   */
+  readonly purgeDb?: Kysely<Database>;
+  /** Runs a subject erasure takes per call (RELAY_PURGE_BATCH); the default when absent. */
+  readonly purgeBatch?: number;
 }
+
+/** Queue admission's default cap (REQ-261, D-400), as RELAY_MAX_READY_JOBS defaults. */
+export const DEFAULT_MAX_READY_JOBS = 10_000;
+/** RELAY_PRIORITY_OFFSET_SECONDS's default, in ms (REQ-265, D-404). */
+export const DEFAULT_PRIORITY_OFFSET_MS = 60_000;
+/** What a queue_full refusal asks the caller to wait: about one worker poll cycle under load. */
+export const QUEUE_FULL_RETRY_AFTER_SECONDS = 30;
+/** RELAY_PURGE_BATCH's default. */
+export const DEFAULT_PURGE_BATCH = 500;
+
+/** RELAY_BULK_MAX_RUNS and RELAY_BULK_RATE_PER_SECOND's defaults. */
+export const DEFAULT_BULK = { maxRuns: 1_000, ratePerSecond: 10 } as const;
+/** The bulk processor ticks once a second, so the per-tick cap is the per-second rate. */
+const BULK_TICK_MS = 1_000;
 
 /** How the SSE stream polls, how many it holds, and how often it pings and re-checks. */
 export interface EventStreamTuning {
@@ -179,28 +234,92 @@ function gradedDefaults(): FlagsResponse {
 }
 
 /**
- * Services, controllers and routes over one data source. main.ts and the in-process test
- * harness (D-018) both build the api through this, so tests run the production wiring.
+ * One workspace until a request can name its own (D1, D-282, D-291). Every api transaction also
+ * sets relay.workspace_id, which the RLS policies hold the api's database role to (REQ-219,
+ * D-287); the repositories filter by the same scope.
  */
+function apiHooks(logger: Logger) {
+  return {
+    workspaceId: DEFAULT_SCOPE.workspaceId,
+    onRollbackError: (err: unknown) => {
+      logger.warn({ err }, 'rollback failed');
+    },
+    onDeadlockRetry: (err: unknown) => {
+      logger.warn({ err }, 'deadlock, retrying the transaction once');
+    },
+  };
+}
+
+/**
+ * The limits sweeper (REQ-234, D-381), over the same scoped unit of work and cancel service as
+ * POST /runs/{id}/cancel. main.ts starts it only when `config.limits` is set.
+ */
+export function wireLimitsSweeper(w: {
+  readonly db: Kysely<Database>;
+  readonly logger: Logger;
+  readonly metrics?: Pick<ApiMetrics, 'runCancelled'>;
+  readonly limits: { readonly queueTtlSeconds: number; readonly sweepMs: number };
+}): LimitsSweeper {
+  const uow = createUnitOfWork(
+    w.db,
+    (ex) => createRepositories(ex, DEFAULT_SCOPE),
+    apiHooks(w.logger),
+  );
+  return createLimitsSweeper({
+    uow,
+    cancel: createCancelService({ uow, ...metricsDep(w.metrics) }),
+    queueTtlSeconds: w.limits.queueTtlSeconds,
+    everyMs: w.limits.sweepMs,
+    batch: 100,
+    log: w.logger,
+  });
+}
+
+/**
+ * The retention job (REQ-267, D-328): reads the setting and audits through the api's own scoped
+ * unit of work, and deletes through the purge role's pool. main.ts starts it only when
+ * `config.retention` is set, which needs the production profile and RELAY_RETENTION on.
+ */
+export function wireRetentionJob(w: {
+  readonly db: Kysely<Database>;
+  readonly purgeDb: Kysely<Database>;
+  readonly logger: Logger;
+  readonly metrics?: Pick<ApiMetrics, 'runsPurged'>;
+  readonly retention: { readonly batch: number; readonly everyMs: number };
+}): RetentionJob {
+  return createRetentionJob({
+    apiUow: createUnitOfWork(
+      w.db,
+      (ex) => createRepositories(ex, DEFAULT_SCOPE),
+      apiHooks(w.logger),
+    ),
+    // No relay.workspace_id here: the purge role's policies don't read it (0006), so the
+    // repository's own workspace filter is what keeps a purge to its workspace (D-328).
+    purgeUow: createUnitOfWork(w.purgeDb, (ex) => ({
+      purge: createPurgeRepository(ex, DEFAULT_SCOPE),
+    })),
+    workspaceId: DEFAULT_SCOPE.workspaceId,
+    batch: w.retention.batch,
+    everyMs: w.retention.everyMs,
+    log: w.logger,
+    ...(w.metrics === undefined ? {} : { metrics: w.metrics }),
+  });
+}
+
 /** What main.ts gets: the app's dependencies, plus the scheduler it starts after listen. */
 export type WiredApi = ApiDeps & {
   /** Present with RELAY_SCHEDULES on (REQ-233). */
   readonly scheduler?: Pick<ScheduleService, 'fireNext' | 'reconcile'>;
+  /** Present under production (REQ-232); main.ts starts it after listen. */
+  readonly bulkProcessor?: BulkProcessor;
 };
 
+/**
+ * Services, controllers and routes over one data source. main.ts and the in-process test
+ * harness (D-018) both build the api through this, so tests run the production wiring.
+ */
 export function wireApi(w: Wiring): WiredApi {
-  // One workspace until a request can name its own (D1, D-282, D-291). Every api transaction also
-  // sets relay.workspace_id, which the RLS policies hold the api's database role to (REQ-219,
-  // D-287); the repositories filter by the same scope.
-  const hooks = {
-    workspaceId: DEFAULT_SCOPE.workspaceId,
-    onRollbackError: (err: unknown) => {
-      w.logger.warn({ err }, 'rollback failed');
-    },
-    onDeadlockRetry: (err: unknown) => {
-      w.logger.warn({ err }, 'deadlock, retrying the transaction once');
-    },
-  };
+  const hooks = apiHooks(w.logger);
   const uow = createUnitOfWork(w.db, (ex) => createRepositories(ex, DEFAULT_SCOPE), hooks);
   const readiness = createReadinessService({
     state: w.state,
@@ -211,6 +330,7 @@ export function wireApi(w: Wiring): WiredApi {
   const secretsOn = flagOn(flags.flags, 'RELAY_SECRETS');
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
   const usageOn = flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE');
+  const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
   const workflows = createWorkflowService({
     uow,
     catalog: w.catalog,
@@ -221,6 +341,7 @@ export function wireApi(w: Wiring): WiredApi {
     workflowUsage: usageOn,
     schedules: flagOn(flags.flags, 'RELAY_SCHEDULES'),
     enforceLimits: flagOn(flags.flags, 'RELAY_ENFORCE_LIMITS'),
+    priority: priorityOn,
   });
   // Production only, so the graded hook and logs stay exactly v1's (REQ-216).
   const securityEvents =
@@ -247,9 +368,11 @@ export function wireApi(w: Wiring): WiredApi {
         hooks,
       )
     : uow;
+  const admissionOn = flagOn(flags.flags, 'RELAY_QUEUE_ADMISSION');
   const triggerService = createTriggerService({
     uow: triggerUow,
     secrets: secretsOn,
+    ...(priorityOn ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS } : {}),
     ...(w.secretCipher === undefined
       ? {}
       : { cipher: w.secretCipher, workspaceId: DEFAULT_SCOPE.workspaceId }),
@@ -257,6 +380,21 @@ export function wireApi(w: Wiring): WiredApi {
     ...(rateLimiter === undefined
       ? {}
       : { admitWebhook: (id: string) => rateLimiter.check('hook_workflow', id) }),
+    ...(admissionOn
+      ? {
+          admission: {
+            maxReadyJobs: w.maxReadyJobs ?? DEFAULT_MAX_READY_JOBS,
+            retryAfterSeconds: QUEUE_FULL_RETRY_AFTER_SECONDS,
+            ...(w.metrics === undefined
+              ? {}
+              : {
+                  onRefused: (t: TriggerType) => {
+                    w.metrics?.queueFull(t === 'webhook' ? 'webhook' : 'manual');
+                  },
+                }),
+          },
+        }
+      : {}),
   });
   const triggers = createTriggerController(triggerService, { idempotencyKeys });
   // Schedules (REQ-233): production only, behind RELAY_SCHEDULES. Fires go through the same
@@ -434,6 +572,24 @@ export function wireApi(w: Wiring): WiredApi {
     );
   }
   const workflowController = createWorkflowController(workflows);
+  const statsController = createStatsController(
+    createStatsService({ uow, maxWindowDays: STATS_MAX_WINDOW_DAYS }),
+  );
+  // Bulk cancel and re-run (REQ-232, D-327): production only. Both the request and the
+  // background processor use the trigger unit of work, which pins secrets when the store is on,
+  // so a bulk re-run checks exactly what a single one does.
+  const bulk = w.bulk ?? DEFAULT_BULK;
+  const bulkProcessor = production
+    ? createBulkProcessor({
+        uow: triggerUow,
+        cancel: createCancelService({ uow }),
+        triggers: triggerService,
+        perTick: bulk.ratePerSecond,
+        everyMs: BULK_TICK_MS,
+        log: w.logger,
+        ...(w.metrics === undefined ? {} : { metrics: w.metrics }),
+      })
+    : undefined;
   const authoringRoutes =
     production && w.catalogFiles !== undefined
       ? [
@@ -441,6 +597,13 @@ export function wireApi(w: Wiring): WiredApi {
           catalogRoutes(createCatalogController(w.catalogFiles)),
           workflowDiscoveryRoutes(workflowController),
           versionRoutes(createVersionController(workflows)),
+          workflowStatsRoutes(statsController),
+          rerunRoutes(createRerunController(triggerService)),
+          bulkActionRoutes(
+            createBulkActionController(
+              createBulkActionService({ uow: triggerUow, maxRuns: bulk.maxRuns }),
+            ),
+          ),
           auditRoutes(
             createAuditController(
               createAuditReadService({
@@ -460,11 +623,43 @@ export function wireApi(w: Wiring): WiredApi {
             ),
           ),
           ...(schedules === undefined ? [] : [scheduleRoutes(createScheduleController(schedules))]),
+          // Run retention (REQ-267, D-328): production with RELAY_RETENTION on.
+          ...(flagOn(flags.flags, 'RELAY_RETENTION')
+            ? [
+                retentionRoutes(
+                  createRetentionController(
+                    createRetentionService({
+                      uow,
+                      workspaceId: DEFAULT_SCOPE.workspaceId,
+                      purgeConfigured: w.purgeDb !== undefined,
+                    }),
+                  ),
+                ),
+                erasureRoutes(
+                  createErasureController(
+                    createErasureService({
+                      // No relay.workspace_id: the purge role's policies don't read it, so the
+                      // repository's own workspace filter keeps an erasure to its workspace.
+                      purgeUow:
+                        w.purgeDb === undefined
+                          ? null
+                          : createUnitOfWork(w.purgeDb, (ex) => ({
+                              purge: createPurgeRepository(ex, DEFAULT_SCOPE),
+                            })),
+                      apiUow: uow,
+                      workspaceId: DEFAULT_SCOPE.workspaceId,
+                      batch: w.purgeBatch ?? DEFAULT_PURGE_BATCH,
+                    }),
+                  ),
+                ),
+              ]
+            : []),
         ]
       : [];
   return {
     logger: w.logger,
     ...(schedules === undefined ? {} : { scheduler: schedules }),
+    ...(bulkProcessor === undefined ? {} : { bulkProcessor }),
     apiKeys,
     sessions,
     access,
@@ -476,6 +671,7 @@ export function wireApi(w: Wiring): WiredApi {
         signing: secretsOn,
         inputCheck: usageOn,
         limiter: rateLimiter ?? null,
+        admission: admissionOn,
       }),
       ...loginRoutes,
     ],
@@ -491,7 +687,11 @@ export function wireApi(w: Wiring): WiredApi {
       // Ahead of the workflow routes, so the literal /workflows/validate reads as its own route.
       ...authoringRoutes,
       workflowRoutes(workflowController),
-      manualTriggerRoutes(triggers, { idempotencyKeys, inputCheck: usageOn }),
+      manualTriggerRoutes(triggers, {
+        idempotencyKeys,
+        inputCheck: usageOn,
+        admission: admissionOn,
+      }),
       approvalRoutes(
         createApprovalController(
           createApprovalService({
@@ -506,9 +706,7 @@ export function wireApi(w: Wiring): WiredApi {
       ),
       cancelRoutes(createCancelController(createCancelService({ uow, ...metricsDep(w.metrics) }))),
       runRoutes(createRunController(createRunService({ uow, pageKey: toRunPageKey }))),
-      statsRoutes(
-        createStatsController(createStatsService({ uow, maxWindowDays: STATS_MAX_WINDOW_DAYS })),
-      ),
+      statsRoutes(statsController),
       ...keyRoutes,
       ...secretsRoutes,
       ...eventRoutesFor(w, uow, production && flagOn(flags.flags, 'RELAY_EVENT_STREAM')),

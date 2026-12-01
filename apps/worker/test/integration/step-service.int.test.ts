@@ -634,13 +634,50 @@ describe('step service', () => {
 
 describe('cooperative cancel at the fence', () => {
   /** The api's flag path (SAD 9h): the job row lock first, then the flag. */
-  async function requestCancel(runId: string): Promise<void> {
+  async function requestCancel(runId: string, reason?: 'run_timeout'): Promise<void> {
     const res = await uow.transaction(async (r) => ({
       ok: true,
-      outcome: await r.runs.requestCancel(runId),
+      outcome: await r.runs.requestCancel(runId, reason),
     }));
     expect(res.outcome).toBe('requested');
   }
+
+  it('REQ-234: a limit cancel ends the run with the limit as its code', async () => {
+    const runId = await trigger(definition([say('only', 'hi')]));
+    const lease = await claim(runId);
+    await requestCancel(runId, 'run_timeout');
+    await service().runHandler(lease, ctx());
+
+    const s = await readState(runId);
+    expect(client.sent).toHaveLength(0);
+    expect(s.run).toMatchObject({ status: 'cancelled', error: { code: 'run_timeout' } });
+    expect(s.job).toMatchObject({ state: 'done' });
+  });
+
+  it('REQ-234: a delay whose limit cancel lands while it runs records the limit on its row', async () => {
+    const runId = await trigger(
+      definition([
+        { id: 'wait', type: 'delay', params: { seconds: 20 }, next: 'after' },
+        say('after', 'shipped'),
+      ]),
+    );
+    const delay = {
+      type: delayExecutor.type,
+      async execute(...args: Parameters<typeof delayExecutor.execute>) {
+        await requestCancel(runId, 'run_timeout');
+        // A later person's cancel keeps the first request's reason.
+        await uow.transaction(async (r) => ({ ok: true, o: await r.runs.requestCancel(runId) }));
+        return delayExecutor.execute(...args);
+      },
+    };
+    await service(2, { delay }).runHandler(await claim(runId), ctx());
+
+    const s = await readState(runId);
+    expect(s.steps).toMatchObject([
+      { step_seq: 1, node_id: 'wait', status: 'cancelled', error: { code: 'run_timeout' } },
+    ]);
+    expect(s.run).toMatchObject({ status: 'cancelled', error: { code: 'run_timeout' } });
+  });
 
   it('REQ-059: a flag set before a fresh dispatching checkpoint means nothing is sent', async () => {
     const runId = await trigger(definition([say('only', 'hi')]));

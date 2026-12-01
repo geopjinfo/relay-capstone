@@ -123,6 +123,8 @@ export {
   RunParams,
   RunQuery,
   RunResponse,
+  RerunRequest,
+  RerunResponse,
   RUN_STATUSES,
   RUN_TRIGGER_TYPES,
   RunStatusSchema,
@@ -137,6 +139,22 @@ export {
   type RunStatus,
   type StepStatus,
 } from './runs.js';
+export {
+  EraseRunRequest,
+  EraseRunResponse,
+  RetentionSettings,
+  SubjectErasureRequest,
+  SubjectErasureResponse,
+} from './retention.js';
+export {
+  BULK_ACTION_STATUSES,
+  BulkAction,
+  BulkActionCreated,
+  BulkActionParams,
+  BulkCancelRequest,
+  BulkFilter,
+  BulkRerunRequest,
+} from './bulk-actions.js';
 export {
   Approval,
   ApprovalList,
@@ -170,5 +188,13 @@ export {
   type GradedPolicy,
   type ProfileResult,
 } from './flags.js';
-export { Stats, STATS_BUCKETS, STATS_MAX_WINDOW_DAYS, StatsQuery } from './stats.js';
+export {
+  Stats,
+  STATS_BUCKETS,
+  STATS_MAX_WINDOW_DAYS,
+  StatsQuery,
+  WorkflowStats,
+  WorkflowStatsQuery,
+  WorkflowStatsRow,
+} from './stats.js';
 export { Schedule } from './schedules.js';
