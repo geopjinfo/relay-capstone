@@ -1039,7 +1039,14 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - `GET /events` (production, v2 flag `RELAY_EVENT_STREAM`, on by default there, refused under `graded`) streams each status change as a server-sent `event: run` with an `id` and the run, workflow, seq, statuses, node, error code and time. It takes the platform credentials (demo token, an API key with `runs:read`, or the console's session cookie) and `run_id` and `workflow_id` filters (D-337).
 - `Last-Event-ID` (or `last_event_id` for clients that can't set the header) resumes after that event with nothing missed or repeated, in the caller's workspace only. A gap longer than 10,000 events, or an id that is no longer an event of the workspace (purged, foreign or never written), sends `event: reset` and continues live. A malformed or out-of-range id is 400.
 - The credential is checked again every 60 s against today's keys, sessions and roles; a revoked key, an ended session or a lost role gets `event: revoked` and the stream ends. A comment line every 15 s keeps proxies from closing it. One api process holds at most `RELAY_EVENTS_MAX_STREAMS` (500) streams, and one caller at most 20; past either a new one is 429 with `Retry-After`, and a database outage at open is 503, never an empty 200. Shutdown ends every stream before the server closes.
-- The stream polls the feed every `RELAY_CHANGE_FEED_POLL_MS`; LISTEN/NOTIFY wake-up, on a direct connection and never through a transaction-mode pooler, is REQ-236.
+- The stream polls the feed every `RELAY_CHANGE_FEED_POLL_MS`. LISTEN/NOTIFY (REQ-236) wakes workers for new jobs; the stream doesn't need it at a one-second poll.
+
+### REQ-236 Worker wake-up on NOTIFY (v2 Should, G3, GR)
+- A transaction that makes a job ready and due now (insert, approval, drain release, any later path) sends one `NOTIFY relay_job_ready` at commit, from a trigger on `jobs`. A job due later, a parked job and a rolled-back change send nothing; several jobs in one transaction send one (D-338).
+- With the v2 flag `RELAY_NOTIFY_WAKE` (refused under `graded`, on by default under `production`), each worker holds one `LISTEN` session on its own connection, never a pooled one and never through a transaction-mode pooler (`DATABASE_LISTEN_URL`, defaulting to `DATABASE_URL`). A notification ends the worker's idle wait and it claims at once; one that arrives during a claim makes the next wait end at once too.
+- Polling every `WORKER_POLL_MS` stays the fallback: a lost session reconnects with backoff (up to 30 s) and wakes the worker once when it is back, and nothing is lost while it is down. `relay_worker_wake_listening` shows whether the session is up and `relay_worker_wakeups_total` counts notifications.
+- Measured before it is on by default (EXPERIMENTS E-012): with a 500 ms poll, schedule-to-start p95 drops from about 500 ms to under 10 ms.
+- Under `RELAY_PROFILE=graded` the worker only polls, as in v1.
 
 ### REQ-269 Body limits, TLS at a proxy, security headers, `/docs` behind auth (v2 Must, G2)
 - Every route that takes a body has an explicit limit. The pack routes keep v1's 1 MiB in both profiles. The production-only routes are smaller: `POST /auth/login` and `POST /api-keys` 8 KiB, `POST /auth/logout` and `POST /api-keys/{keyId}/revoke` 1 KiB. A body over its route's limit gets 413 `payload_too_large` naming that limit, before it is parsed (D-301).
@@ -1139,6 +1146,13 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Needs attention: the 5 oldest approvals waiting, each linking to it in the inbox, and the 5 newest runs in the range that failed or were cancelled, with their error, each linking to the run, with links to the full lists. With neither it says nothing needs attention. Keeping a run listed until someone acknowledges it is REQ-372.
 - Recent runs: the newest 10 of any status, each linking to the run, polled every 5 seconds like the runs list, with a link to every run.
 - A stats failure blanks the tiles and the chart and says so in a status line; the two lists still load. A list's own failure shows its error where the list goes.
+
+### REQ-249 Graph view (v2 Should, G4b)
+- A signed-in session sees the workflow as a graph on the workflow page and on the run page, under a "Graph" heading. A token tab keeps v1's pages, markup and calls exactly. The graph is drawn by the builder canvas (`src/builder/`, React Flow and dagre) in read-only mode, so the editor (REQ-315) and this view share one renderer. It loads as the lazy builder chunk, never in the first load (REQ-244).
+- Cards: a trigger card naming the trigger type, then one card per node with its id and type. Edges follow `next`, `on_true` (labelled "Yes") and `on_false` (labelled "No"). An edge that goes back to a step already on the path from the trigger is drawn dashed, so loops read as loops. An edge to a node the definition doesn't hold (a draft) goes to a dashed "missing" card naming the id. A node id used twice (a draft) gets a card per copy, the later ones marked as duplicates. Layout is top to bottom with dagre, ignoring back edges.
+- On a run, each card shows the status of its latest step, as text with the status chip; a node visited more than once says how many times; a node the run hasn't reached says "Not reached". Edges the run took are drawn solid and heavier. Each reached card links to its latest step (`?step=N`, REQ-245), and the card of the open step's node is marked current, whichever visit is open. Tabbing to a card's link brings the card into view.
+- Read-only: no dragging, connecting or deleting. Zoom buttons and fit-to-view work; the page still scrolls under the wheel. Every card is reachable with Tab: a run's card through its step link, a workflow's card as a focusable group whose name says the node, its type and where it goes. The nodes table on the workflow page stays as the text alternative.
+- CSP stays `default-src 'self'`: the library positions cards through CSSOM (`el.style`), which the policy allows, but the build test still fails on `style=""` markup, `setAttribute('style')`, `cssText` and a runtime `<style>`, and no console source uses a `style` prop.
 
 ### REQ-251 Trigger, re-run and cancel from the console (v2 Must, G4b)
 - For a signed-in session only (D-411); a token tab keeps v1's run page, with Cancel run alone, and v1's read-only workflow page, their markup and calls unchanged.
@@ -1443,3 +1457,13 @@ Part one, TrustDesk's side (D-616):
 - `POST /drafts/{draft_id}/send` (bearer) marks a pending draft `sent` with the time it was sent; sending a sent draft answers it unchanged, so a retried step sends once. An unknown draft is 404. "Sent" means recorded in TrustDesk: there is no mailer.
 - `POST /tickets/{ticket_id}/escalations` (bearer) records that a ticket needs a person, with a `reason` (`low_confidence`, `model_escalated`, `check_failed`) and an optional `note`, and answers `{escalation_id, ticket_id, reason, note, created_at}`. Same `Idempotency-Key` rules as drafts.
 - Relay templates render a list as its JSON text (D-055), so `POST /drafts/check` and the draft store take `citations` and `retrieved` either as a list or as a string holding that list's JSON, with the same limits. `GET /kb/search` also answers `chunk_ids`, the result ids in order.
+
+## v2 G7b no-code builder
+
+### REQ-310 Builder ADR (v2 Must, G7b)
+- `docs/adr/0004-no-code-builder.md` records that authoring is visual and form-first, with the JSON editor as a hidden per-user Developer view, which replaces REQ-255's order where the JSON editor came first.
+- It records that the pack definition shape doesn't change: positions, names, notes, branch labels and composer parts live in a `workflow_ui` sidecar, autosave in `workflow_builder_drafts` and samples in `workflow_samples`, all keyed by node id and never read by the worker or put in a run snapshot.
+- It records that the server is the only validator (derived schemas on `GET /catalog`, node ids and lint on `POST /workflows/validate`) and that the console runs no schema engine.
+- It records that testing uses an in-process simulator with fake ports and no engine source changes, unflagged in every profile (D-S), while the other builder routes are production only.
+- It records the CSP plan: CSSOM geometry writes from the `style` prop allowed only under `apps/console/src/builder/`; `style=""` markup, `setAttribute('style')`, `cssText`, custom-property writes, created `<style>` elements, `eval` and blob workers banned; and the build and browser checks that hold it.
+- CODING_STANDARDS section 12 and the decision log point to it (D-530).
