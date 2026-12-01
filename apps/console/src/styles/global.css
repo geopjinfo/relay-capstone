@@ -73,6 +73,9 @@
   --radius-control: 2px;
   --radius-dialog: 4px;
 
+  /* Popovers and tooltips: ring plus shadow in light, ring only in dark (REQ-303). */
+  --shadow-popover: var(--elevation-popover);
+
   /* Mechanical, no overshoot: 80 ms press, 120 ms popover, 160 ms dialog. */
   --ease-instrument: cubic-bezier(0.4, 0, 0.2, 1);
 }
@@ -349,5 +352,23 @@
     font-size: 12px;
     letter-spacing: 0;
     text-transform: none;
+  }
+}
+
+/* The dimmed page behind a modal dialog (REQ-303). */
+@utility scrim {
+  background: var(--scrim);
+}
+
+/*
+ * Brand C's signature 16 px dotted grid, behind graphs and empty states (REQ-303). The Simple
+ * view drops it (REQ-359), so non-technical screens stay plain.
+ */
+@utility dot-grid {
+  background-image: radial-gradient(var(--border) 1px, transparent 1px);
+  background-size: 16px 16px;
+
+  :root[data-view='simple'] & {
+    background-image: none;
   }
 }

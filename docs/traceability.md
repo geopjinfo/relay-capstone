@@ -256,6 +256,7 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 | REQ-300 | Brand ADR: direction C "Instrument", name "Relay" permanent | v2 Must | Docs | v2 G7a, D-570, ADR-0003 | SAD 5.6 Design tokens | docs/adr/0003-brand-direction-instrument.md | review | none | ADR-0003 | manual |
 | REQ-301 | Brand C tokens | v2 Must | Console | v2 G7a, D-571 | SAD 5.6 Design tokens | apps/console styles/tokens.css, styles/global.css | unit | apps/console/test/unit/styles.test.ts | none | done |
 | REQ-302 | Typography: IBM Plex Sans and Plex Mono | v2 Must | Console | v2 G7a, D-572 | SAD 5.6 Design tokens | apps/console vite.config.ts, styles/global.css, styles/fonts.css, components/empty-state.tsx, components/facet-group.tsx, components/saved-views.tsx | unit | apps/console/test/unit/styles.test.ts, apps/console/test/unit/build.test.ts | none | done |
+| REQ-303 | Shape, borders, elevation and focus | v2 Must | Console | v2 G7a, D-573, ADR-0003 | SAD 5.6 Design tokens | apps/console styles/tokens.css, styles/global.css, components/confirm-dialog.tsx, components/decision-dialog.tsx, components/form-dialog.tsx, components/id-cell.tsx, components/empty-state.tsx | unit | apps/console/test/unit/styles.test.ts | none | done |
 
 ## 4. Reverse map: what gets graded or checked, and which REQs it proves
 

@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Console shape and elevation (REQ-303, D-573): dialogs take the 4 px dialog radius, popovers one `shadow-popover` token (ring plus shadow in light, ring only in dark), the dotted grid one `dot-grid` utility that the Simple view turns off.
 - Console typography (REQ-302, D-572): the Latin Plex Sans file is preloaded from `/console/assets/`, tables use tabular figures, and section labels use one `label-caps` utility that is UPPERCASE mono in the Developer view and a sentence-case sans label in the Simple view.
 - Brand C token checks and utilities (REQ-301, D-571): every role and chip token is checked to be a step on its brand C ramp in both themes, and the run-status chip, dot and chart tokens are now Tailwind colour utilities (`bg-status-failed-bg`, `text-status-running-fg`, `bg-chart-other`).
 - Brand decision record (REQ-300, D-570, ADR-0003): direction C "Instrument" for every surface, the name "Relay" kept, the promise "Every run finishes, and you can show how.", the claims Relay may and may not make, and the Simple-view mitigations.
@@ -114,6 +115,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- Dialog backdrops now dim the page: they used `bg-black/40`, which draws nothing with Tailwind's stock palette switched off; they use the new `scrim` token (REQ-303).
 - The console's bundle budget test built React's development bundle, because Vitest sets `NODE_ENV=test` and the build inherited it (D-394). The build now runs with `NODE_ENV=production`, and the test fails if a bundle carries `jsxDEV`.
 - `GET /audit-events/verify` passed deleted rows as retired on the first day of a month (D-395, REQ-215b). A leading seal is retired only after an older month existed and only when its first row is gone; the two verify tests that failed on main on 2026-12-01, the first day of a month, pass again, and a new one pins the first-day case.
 - Two REQ-215b verify tests could fail at random (D-395): they wrote the two rows of the seal under test in separate transactions, and a seal taken between the two commits split them into two seals. The rows now go in one transaction, so they always land in the same seal.
