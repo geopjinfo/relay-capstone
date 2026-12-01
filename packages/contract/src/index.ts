@@ -210,3 +210,13 @@ export {
   WorkflowUiRequest,
   WorkflowUiResponse,
 } from './builder.js';
+export {
+  PinParams,
+  PinRequest,
+  Sample,
+  SampleCreateRequest,
+  SampleList,
+  SampleParams,
+  SampleSummary,
+  SampleUpdateRequest,
+} from './samples.js';

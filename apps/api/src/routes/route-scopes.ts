@@ -38,6 +38,13 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /workflows/:workflowId/publish': on('workflows:publish', 'workflow'),
   'GET /workflows/:workflowId/builder': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/builder/ui': on('workflows:write', 'workflow'),
+  'GET /workflows/:workflowId/samples': on('workflows:read', 'workflow'),
+  'POST /workflows/:workflowId/samples': on('workflows:write', 'workflow'),
+  'GET /workflows/:workflowId/samples/:sampleId': on('workflows:read', 'workflow'),
+  'PUT /workflows/:workflowId/samples/:sampleId': on('workflows:write', 'workflow'),
+  'DELETE /workflows/:workflowId/samples/:sampleId': on('workflows:write', 'workflow'),
+  'PUT /workflows/:workflowId/pins/:nodeId': on('workflows:write', 'workflow'),
+  'DELETE /workflows/:workflowId/pins/:nodeId': on('workflows:write', 'workflow'),
   'GET /workflows/:workflowId/builder/draft': on('workflows:read', 'workflow'),
   'PUT /workflows/:workflowId/builder/draft': on('workflows:write', 'workflow'),
   // Commit replaces the definition, so it takes the same action as PUT /workflows/{id}.

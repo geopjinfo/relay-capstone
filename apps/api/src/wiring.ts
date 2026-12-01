@@ -103,6 +103,9 @@ import { versionRoutes } from './routes/version-routes.js';
 import { createBuilderController } from './controllers/builder-controller.js';
 import { createScheduleController } from './controllers/schedule-controller.js';
 import { builderRoutes } from './routes/builder-routes.js';
+import { sampleRoutes } from './routes/sample-routes.js';
+import { createSampleController } from './controllers/sample-controller.js';
+import { createSampleService } from './services/sample-service.js';
 import { scheduleRoutes } from './routes/schedule-routes.js';
 import { createRerunController } from './controllers/rerun-controller.js';
 import { rerunRoutes } from './routes/rerun-routes.js';
@@ -599,6 +602,7 @@ export function wireApi(w: Wiring): WiredApi {
               createBuilderService({ uow, liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT') }),
             ),
           ),
+          sampleRoutes(createSampleController(createSampleService({ uow }))),
           versionRoutes(createVersionController(workflows)),
           workflowStatsRoutes(statsController),
           rerunRoutes(createRerunController(triggerService)),

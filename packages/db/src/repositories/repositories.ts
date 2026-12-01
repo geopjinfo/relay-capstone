@@ -18,6 +18,7 @@ import {
   createBuilderDraftRepository,
   type BuilderDraftRepository,
 } from './builder-draft-repository.js';
+import { createSampleRepository, type SampleRepository } from './sample-repository.js';
 
 /** The repositories one transaction can use; each is built on that transaction. */
 export interface Repositories {
@@ -42,6 +43,7 @@ export interface Repositories {
   /** The api's builder metadata (REQ-313); the worker never calls it. */
   readonly workflowUi: WorkflowUiRepository;
   readonly builderDrafts: BuilderDraftRepository;
+  readonly samples: SampleRepository;
 }
 
 /**
@@ -67,5 +69,6 @@ export function createRepositories(
     workflows: createWorkflowRepository(executor, scope),
     workflowUi: createWorkflowUiRepository(executor, scope),
     builderDrafts: createBuilderDraftRepository(executor, scope),
+    samples: createSampleRepository(executor, scope),
   };
 }

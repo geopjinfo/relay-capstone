@@ -64,6 +64,7 @@ describe('initial migration', () => {
       '0029_job_priority',
       '0032_workflow_ui',
       '0033_workflow_builder_drafts',
+      '0034_workflow_samples',
     ]);
   });
 
