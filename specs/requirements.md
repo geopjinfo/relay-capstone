@@ -1242,3 +1242,26 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Database spans: with tracing on, every statement run under a live span (a request, a claim's work after the claim, an attempt) is a client span under it, named `<operation> <table>` (`SELECT runs`, `COMMIT`), with `db.system.name`, `db.operation.name` and `db.collection.name`. Never the SQL text or a parameter. A failed statement records its SQLSTATE as `db.response.status_code` and `error.type`, never the message. A statement with no live span, such as the worker's idle poll or the event stream's shared tail, opens no span (D-331).
 - Outbound calls: every HTTP call made inside a span, `http_request` and `notify` through the SSRF guard and the model call alike, carries the W3C `traceparent` of its client span (the undici instrumentation, D-122). The run-level `X-Relay-Trace-Id` header to the gateway is REQ-425's.
 - Tracing stays off by default, and off it changes nothing: no wrapper around the database, no header, no span. Graded behaviour is unchanged.
+
+## v2 G7a brand and design system
+
+### REQ-300 Brand ADR: direction C "Instrument", name "Relay" permanent (v2 Must, G7a)
+- ADR-0003 records direction C "Instrument" as the one brand for the console, builder, landing page and docs, and that the name stays "Relay" with no rename or qualifier.
+- It states the promise "Every run finishes, and you can show how.", maps each part to the product fact that backs it, and names the personality (Steady, Accountable, Plain-spoken, Exact).
+- It lists the claims Relay may make (effectively once, picks up where it stopped, won't send the same step twice only where the target honours the key, every approval is recorded, the AI only picks from options you set) and the ones it may not (exactly-once, never fails, 100% reliable, zero downtime, the AI is always right).
+- It names the Simple-view mitigations for a technical-looking brand: no mono labels, ids, JSON, codes or dotted grid in the Simple view, plain status words, a friendlier illustration set and teaching empty states.
+- It supersedes the brand study's recommendation of direction A and section 5 of the motion study.
+
+## v2 integration and input routing
+
+How callers find, feed and integrate with workflows: a usage contract on each workflow, deterministic input routing, integration examples and real email delivery (D-360).
+
+### REQ-620 Workflow usage contract (v2 Should, G2)
+- Under `RELAY_PROFILE=production`, the v2 flag `RELAY_WORKFLOW_USAGE` (on by default there, refused under `graded`) lets a definition carry an optional `usage` block: `when_to_use` (1 to 2,000 characters, required in the block), `input_schema` (a JSON Schema for `trigger.body`), `examples` (up to 10 `{name, input}`) and `returns` (1 to 2,000 characters).
+- The block's shape is strict: an unknown key, an empty `when_to_use`, a non-object `input_schema` or `input`, or more than 10 examples is the 400 `invalid_request` create and update give.
+- Publish refuses the block with 422 `invalid_usage` at `usage` while the flag is off, so a graded definition can't carry it and a v1 definition is unchanged.
+- `input_schema` must have `type: "object"` at its root and use only `type`, `properties`, `required`, `additionalProperties`, `items`, `enum` and `const` of scalars, `format` (`date`, `time`, `date-time`, `duration`, `email`, `hostname`, `ipv4`, `ipv6`, `uri`, `uuid`), length, count and number limits, `title`, `description` and `$comment` (and a root `$schema` of draft 2020-12), at most 16 levels deep with at most 100 properties, required names and enum values per subschema; otherwise 422 `invalid_input_schema` at `usage.input_schema`, naming the first path that breaks a rule. A check stops at the first error.
+- `input_schema` is at most 8 KiB and each example `input` at most 16 KiB of compact JSON, and neither nests arrays and objects more than 64 levels; a larger or more deeply nested block is a 400 on create, update and validate.
+- Each example that doesn't match `input_schema` is its own 422 `invalid_usage` at `usage.examples.N.input`, naming the field (a missing, extra or misspelled key by its own name). Examples without an `input_schema` are refused at `usage.examples`.
+- `POST /workflows/validate` reports the same errors, and `GET /workflows/{id}` returns the block as stored.
+- A run's definition snapshot leaves the block out, since the worker never reads it.
