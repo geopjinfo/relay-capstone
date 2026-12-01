@@ -87,6 +87,7 @@ Then open the console at `http://localhost:8080/console/` and paste the token. T
 | Mock world and mock LLM without compose | `pnpm mock:world`, `pnpm mock:llm` |
 | Migrate and seed a host database | `pnpm db:migrate`, `pnpm db:seed` |
 | Back up and restore the compose database | `pnpm db:backup`, `pnpm db:restore <file> --yes` (RUNBOOK, Backup and restore) |
+| Point-in-time recovery and restore drills | `pnpm db:pitr base\|wal\|restore\|drill` (RUNBOOK, Point-in-time recovery) |
 
 Behind a TLS-intercepting proxy, the image build's `pnpm install` needs the proxy's CA: build each image with `docker build --secret id=extra_ca,src=<ca.pem> -f apps/<api|worker>/Dockerfile -t relay-<api|worker>:local .`, then `docker compose up -d --wait`.
 
