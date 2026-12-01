@@ -21,6 +21,7 @@ RUN RELAY_SITE_URL="$RELAY_SITE_URL" pnpm --filter @relay/site build
 FROM ${CADDY_IMAGE}
 COPY apps/site/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /src/apps/site/dist /srv
+COPY --from=build /src/LICENSE /src/NOTICE /src/THIRD_PARTY_NOTICES.md /relay/
 # Compose runs the root filesystem read-only; Caddy keeps its small state in the /tmp tmpfs.
 ENV XDG_DATA_HOME=/tmp/caddy-data XDG_CONFIG_HOME=/tmp/caddy-config
 USER nobody
