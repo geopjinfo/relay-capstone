@@ -21,6 +21,8 @@ export const TriggerDefinition = z.strictObject({
   overlap: z.string().optional(),
   /** v2 (REQ-233): `once` (default) fires once for missed occurrences; `none` skips them. */
   catch_up: z.string().optional(),
+  /** v2 (REQ-265): `high` runs sort ahead of older due work by RELAY_PRIORITY_OFFSET_SECONDS. */
+  priority: z.string().optional(),
 });
 
 export const Limits = z.strictObject({

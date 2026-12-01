@@ -1147,6 +1147,14 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Measured before and after in EXPERIMENTS.md E-012: at 5,000 due jobs the claim went from 16 ms to 0.2 ms. A test with 5,000 due jobs asserts no sort, no sequential scan, both partial indexes as index scans, and the 10 ms budget.
 - Graded behaviour is unchanged, apart from an expired lease now coming before an older ready job.
 
+### REQ-265 Priority as a `run_at` offset (v2 Could, G5, GR)
+- The v2 flag `RELAY_PRIORITY` (refused under `graded`, off by default under `production`) lets a workflow's `trigger` carry `priority`, `high` or `normal`, on any trigger type. With the flag off, the field is `unknown_trigger_config`; any other value is `invalid_enum_value` (D-404).
+- A run started from a `high` workflow gets `RELAY_PRIORITY_OFFSET_SECONDS` (default 60, 1 to 86,400) of credit, stored on its job as `priority_ms` (0 to 86,400,000, default 0). Its `run_at` is that much earlier, so the claim takes it before normal jobs that fell due up to the offset earlier, through the same index; it becomes due only when `run_at + priority_ms` has passed, so a delay or retry wait is never shortened.
+- The credit lasts the whole run: every release, retry, delay, approval and cancel keeps it. `waited_ms` and the claim wait metric exclude it, and the queue admission count (REQ-261) uses the same due rule.
+- The bound is on order: a normal run is never passed by work that fell due more than the offset after it, so nothing starves. A claim walking past 2,000 high jobs in a retry wait still meets the 10 ms budget.
+- An older worker's claim ignores the credit and would take a delay or retry early, so a credited run requires the `priority_credit` engine feature (REQ-223b): only a worker that declares it claims the run, whenever an older one joins or after a rollback. Every new worker declares it, the claim protocol is `claim-features/2`, and with the flag on the api refuses to start while a live worker lacks it, so high runs never wait for a worker that can take them.
+- Under `RELAY_PROFILE=graded`, or with the flag off, nothing changes: every job has 0 credit and the claim is REQ-263's.
+
 ### REQ-261 Queue admission (v2 Should, G5)
 - The v2 flag `RELAY_QUEUE_ADMISSION` (refused under `graded`, on by default under `production`) bounds the backlog. A manual trigger, a webhook or a re-run that would start a new run is refused while `RELAY_MAX_READY_JOBS` (default 10,000, 1 to 1,000,000) or more jobs are `ready` and due, that is, waiting for a worker (D-400).
 - The refusal is 503 `queue_full` "N or more runs are already waiting for a worker; retry later" with `Retry-After: 30`. It starts no run, writes no audit row and claims no Idempotency-Key, and `relay_queue_full_total{trigger_type}` counts it.

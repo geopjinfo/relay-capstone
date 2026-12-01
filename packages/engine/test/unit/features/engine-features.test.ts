@@ -8,6 +8,15 @@ describe('engine features (REQ-223b)', () => {
     expect(requiredFeatures({})).toEqual([]);
   });
 
+  it('REQ-265: a run whose job carries priority credit needs priority_credit, sorted with the rest', () => {
+    expect(requiredFeatures({ priorityCredit: true })).toEqual(['priority_credit']);
+    expect(requiredFeatures({ priorityCredit: false })).toEqual([]);
+    expect(requiredFeatures({ secretPins: { A: 1 }, priorityCredit: true })).toEqual([
+      'priority_credit',
+      'secret_refs',
+    ]);
+  });
+
   it('REQ-223b: every feature a run can need is a known feature name', () => {
     for (const f of requiredFeatures({ secretPins: { A: 1 } })) {
       expect(ENGINE_FEATURES).toContain(f);

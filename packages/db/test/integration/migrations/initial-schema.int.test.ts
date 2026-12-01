@@ -61,6 +61,7 @@ describe('initial migration', () => {
       '0026_run_rerun',
       '0027_bulk_actions',
       '0028_retention',
+      '0029_job_priority',
     ]);
   });
 
