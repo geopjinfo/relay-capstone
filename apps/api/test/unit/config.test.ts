@@ -116,7 +116,9 @@ describe('api config', () => {
   it('REQ-234: the limits sweeper is configured only with RELAY_ENFORCE_LIMITS, which graded refuses', () => {
     expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).limits).toBeNull();
     const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
-    expect(loadApiConfig(prod).limits).toBeNull();
+    // On by default under production (REQ-276).
+    expect(loadApiConfig(prod).limits).toEqual({ queueTtlSeconds: 86_400, sweepMs: 15_000 });
+    expect(loadApiConfig({ ...prod, RELAY_ENFORCE_LIMITS: 'false' }).limits).toBeNull();
     const on = { ...prod, RELAY_ENFORCE_LIMITS: 'true' };
     expect(loadApiConfig(on).limits).toEqual({ queueTtlSeconds: 86_400, sweepMs: 15_000 });
     expect(
@@ -336,6 +338,38 @@ describe('api config', () => {
     ).not.toContain('sekret-value');
   });
 
+  it('REQ-276: SSO requires MFA in the ID token unless the operator vouches for the provider, and max_age defaults to the session lifetime', () => {
+    const OIDC = {
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      NODE_ENV: 'production',
+      RELAY_PROFILE: 'production',
+      RELAY_OIDC_LOGIN: 'true',
+      RELAY_OIDC_ISSUER: 'https://idp.example.com/tenant',
+      RELAY_OIDC_CLIENT_ID: 'relay',
+      RELAY_OIDC_CLIENT_SECRET: 'not-a-real-secret',
+      RELAY_OIDC_REDIRECT_URL: 'https://relay.example.com/auth/oidc/callback',
+    };
+    expect(loadApiConfig(OIDC).oidc).toMatchObject({ mfa: 'amr', maxAgeSeconds: 12 * 3_600 });
+    expect(loadApiConfig({ ...OIDC, RELAY_OIDC_MAX_AGE_SECONDS: '' }).oidc?.maxAgeSeconds).toBe(
+      12 * 3_600,
+    );
+    expect(loadApiConfig({ ...OIDC, RELAY_SESSION_ABSOLUTE_HOURS: '4' }).oidc?.maxAgeSeconds).toBe(
+      4 * 3_600,
+    );
+    expect(
+      loadApiConfig({ ...OIDC, RELAY_OIDC_MFA: 'idp', RELAY_OIDC_MAX_AGE_SECONDS: '60' }).oidc,
+    ).toMatchObject({ mfa: 'idp', maxAgeSeconds: 60 });
+    expect(
+      loadApiConfig({ ...OIDC, RELAY_OIDC_MAX_AGE_SECONDS: '2592000' }).oidc?.maxAgeSeconds,
+    ).toBe(2_592_000);
+    for (const bad of ['59', '2592001', 'soon']) {
+      expect(errorFor({ ...OIDC, RELAY_OIDC_MAX_AGE_SECONDS: bad }).variables, bad).toEqual([
+        'RELAY_OIDC_MAX_AGE_SECONDS',
+      ]);
+    }
+    expect(errorFor({ ...OIDC, RELAY_OIDC_MFA: 'none' }).variables).toEqual(['RELAY_OIDC_MFA']);
+  });
   it('REQ-269: trusted proxies are IPs or CIDR ranges, and graded refuses them', () => {
     expect(
       loadApiConfig({
@@ -444,11 +478,102 @@ describe('api config', () => {
     const prod = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
     const err = errorFor({ ...prod, RELAY_DEMO_TOKEN_DISABLED: 'true', RELAY_API_KEYS: 'false' });
     expect(err.variables).toEqual(['RELAY_DEMO_TOKEN_DISABLED']);
-    expect(err.message).toContain('needs RELAY_API_KEYS=true');
+    expect(err.message).toContain('needs RELAY_API_KEYS, RELAY_LOCAL_LOGIN or RELAY_OIDC_LOGIN on');
     expect(() => loadApiConfig({ ...prod, RELAY_DEMO_TOKEN_DISABLED: 'true' })).not.toThrow();
+    // A sign-in is a way in too.
+    expect(() =>
+      loadApiConfig({
+        ...prod,
+        NODE_ENV: 'production',
+        RELAY_API_KEYS: 'false',
+        RELAY_LOCAL_LOGIN: 'true',
+      }),
+    ).not.toThrow();
     expect(
       errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_API_KEYS: 'true' }).variables,
     ).toEqual(['RELAY_API_KEYS']);
+  });
+
+  it('REQ-276: production turns the demo token off by default and then needs no token; graded and an operator who turns it back on do', () => {
+    const prod = { ...BASE, RELAY_PROFILE: 'production' };
+    const c = loadApiConfig(prod);
+    expect(c.flags.find((f) => f.name === 'RELAY_DEMO_TOKEN_DISABLED')).toMatchObject({
+      value: true,
+    });
+    expect(c.auth.relayDemoToken).toBeNull();
+    expect(loadApiConfig({ ...prod, RELAY_DEMO_TOKEN: '' }).auth.relayDemoToken).toBeNull();
+    expect(errorFor({ ...prod, RELAY_DEMO_TOKEN_DISABLED: 'false' }).variables).toEqual([
+      'RELAY_DEMO_TOKEN',
+    ]);
+    expect(
+      loadApiConfig({ ...prod, RELAY_DEMO_TOKEN_DISABLED: 'false', RELAY_DEMO_TOKEN: STRONG }).auth
+        .relayDemoToken,
+    ).toBe(STRONG);
+    // A token that is set is still checked, even while it is refused.
+    expect(
+      errorFor({ ...prod, NODE_ENV: 'production', RELAY_DEMO_TOKEN: 'short' }).variables,
+    ).toEqual(['RELAY_DEMO_TOKEN']);
+    expect(errorFor({ ...BASE }).variables).toEqual(['RELAY_DEMO_TOKEN']);
+  });
+
+  it('REQ-237: webhooks need the secrets store for their signing secrets and are refused under graded', () => {
+    const kek = Buffer.alloc(32, 8).toString('base64');
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    expect(errorFor({ ...PROD, RELAY_WEBHOOKS: 'true' }).variables).toEqual(['RELAY_WEBHOOKS']);
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_WEBHOOKS: 'true' }).variables,
+    ).toEqual(['RELAY_WEBHOOKS']);
+    const c = loadApiConfig({
+      ...PROD,
+      RELAY_SECRETS: 'true',
+      RELAY_SECRETS_KEK: kek,
+      RELAY_WEBHOOKS: 'true',
+    });
+    expect(c.flags.find((f) => f.name === 'RELAY_WEBHOOKS')).toMatchObject({ value: true });
+  });
+});
+
+describe('api secrets from files (REQ-276)', () => {
+  it('REQ-276: the demo token, the OIDC client secret and the model key can each come from a file', () => {
+    const files: Record<string, string> = {
+      '/run/secrets/token': `${STRONG}\n`,
+      '/run/secrets/oidc': 'oidc-secret\n',
+      '/run/secrets/ai': 'ai-key',
+    };
+    const read = (p: string): string => files[p] ?? '';
+    const c = loadApiConfig(
+      {
+        ...BASE,
+        NODE_ENV: 'production',
+        RELAY_PROFILE: 'production',
+        RELAY_DEMO_TOKEN_DISABLED: 'false',
+        RELAY_DEMO_TOKEN_FILE: '/run/secrets/token',
+        RELAY_OIDC_LOGIN: 'true',
+        RELAY_OIDC_ISSUER: 'https://idp.example.com',
+        RELAY_OIDC_CLIENT_ID: 'relay',
+        RELAY_OIDC_CLIENT_SECRET_FILE: '/run/secrets/oidc',
+        RELAY_OIDC_REDIRECT_URL: 'https://relay.example.com/auth/oidc/callback',
+        NL_COMPILER_ENABLED: 'true',
+        AI_MODEL: 'm',
+        AI_API_KEY_FILE: '/run/secrets/ai',
+      },
+      read,
+    );
+    expect(c.auth.relayDemoToken).toBe(STRONG);
+    expect(c.oidc?.clientSecret).toBe('oidc-secret');
+    expect(c.compilerAi?.apiKey).toBe('ai-key');
+    let err: unknown;
+    try {
+      loadApiConfig(
+        { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_DEMO_TOKEN_FILE: '/run/secrets/token' },
+        read,
+      );
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(ConfigError);
+    expect(err instanceof ConfigError ? err.variables : []).toEqual(['RELAY_DEMO_TOKEN']);
+    expect(String(err)).not.toContain(STRONG);
   });
 });
 

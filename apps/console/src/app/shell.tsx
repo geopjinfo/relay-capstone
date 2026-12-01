@@ -11,7 +11,10 @@ import { useProfile } from '../hooks/use-profile.js';
 import { useToken } from '../hooks/use-token.js';
 import { SignInPage } from '../routes/sign-in-page.js';
 import { TokenPage } from '../routes/token-page.js';
+import { LiveIndicator } from '../components/live-indicator.js';
+import { AnnouncerProvider } from './announcer.js';
 import { useCurrentRoute } from './current-route.js';
+import { LiveProvider } from './live.js';
 import { sectionOf, titleFor } from './page-title.js';
 import { hrefFor } from './router.js';
 
@@ -193,11 +196,18 @@ export function Shell(): JSX.Element {
       : []),
   ];
 
-  return (
+  const shell = (
     <AppShell
       nav={nav}
       // Only a signed-in session asks for the badge: token tabs keep exactly v1's calls.
-      environment={token === null && session.status === 'signed_in' ? <SessionEnvironment /> : null}
+      environment={
+        signedIn ? (
+          <>
+            <SessionEnvironment />
+            <LiveIndicator />
+          </>
+        ) : null
+      }
       user={user}
     >
       {signOutFailed && <p role="alert">Couldn&apos;t sign out. Try again.</p>}
@@ -206,5 +216,13 @@ export function Shell(): JSX.Element {
         <Outlet />
       </PageErrorBoundary>
     </AppShell>
+  );
+  // Adaptive polling, the pause and the announcer are v2's; a token tab polls exactly like v1.
+  return signedIn ? (
+    <LiveProvider>
+      <AnnouncerProvider>{shell}</AnnouncerProvider>
+    </LiveProvider>
+  ) : (
+    shell
   );
 }

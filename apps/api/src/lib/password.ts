@@ -24,3 +24,19 @@ export function createArgon2Hasher(): PasswordHasher {
     },
   };
 }
+
+/** Words a password must not contain, whatever their case (REQ-276, ASVS 6.1.2 and 6.2.11). */
+export const PASSWORD_CONTEXT_WORDS = ['relay', 'workflow'] as const;
+
+/**
+ * The context word a password contains, or null: the product's names, and the parts of the
+ * person's own email of four or more characters (the local part and each domain label but the
+ * last), so a password can't be guessed from who it belongs to. Compared case-insensitively.
+ */
+export function passwordContextWord(password: string, email: string): string | null {
+  const lower = password.toLowerCase();
+  const [local = '', domain = ''] = email.toLowerCase().split('@');
+  const labels = domain.split('.').slice(0, -1);
+  const words = [...PASSWORD_CONTEXT_WORDS, local, ...labels].filter((w) => w.length >= 4);
+  return words.find((w) => lower.includes(w)) ?? null;
+}

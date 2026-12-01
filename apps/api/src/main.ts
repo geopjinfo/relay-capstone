@@ -7,6 +7,7 @@ import {
   createRepositories,
   createRunEventRepository,
   createUnitOfWork,
+  createWebhookDeriveRepository,
   createWorkerPresenceRepository,
   pendingApprovalCount,
   weakDatabaseCredential,
@@ -20,7 +21,7 @@ import { catalogFilesFor } from './lib/catalog-files.js';
 import { CONSOLE_DIST } from './console.js';
 import { ConfigError, loadApiConfigFromProcess, type ApiConfig } from './config.js';
 import { createOidcProvider } from './lib/oidc-client.js';
-import { createLocalSecretCipher } from '@relay/clients';
+import { createLocalKekSealer, createLocalSecretCipher } from '@relay/clients';
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
@@ -28,6 +29,7 @@ import { startTracing, traceDbQuery } from './observability/tracing.js';
 import type { CompileFn } from './services/compile-service.js';
 import type { DrainState } from './services/readiness-service.js';
 import { createChangeFeedRelay } from './services/change-feed-service.js';
+import { createWebhookDeriver } from './services/webhook-deriver.js';
 import { createShutdown } from './shutdown.js';
 import { readApiVersion } from './version.js';
 import { describeRefusals, featureRefusals } from './services/feature-guard-service.js';
@@ -88,6 +90,16 @@ const weakLogin =
   config.profile === 'production' ? weakDatabaseCredential(config.database.connectionString) : null;
 if (weakLogin !== null) {
   logger.warn({ reason: weakLogin }, 'DATABASE_URL uses a default or weak login; set your own');
+}
+// Local login without a secrets KEK stores TOTP secrets raw (REQ-276, D-409).
+if (
+  config.profile === 'production' &&
+  flagOn(config.flags, 'RELAY_LOCAL_LOGIN') &&
+  config.secrets === null
+) {
+  logger.warn(
+    'local login stores TOTP secrets unsealed; turn on RELAY_SECRETS with RELAY_SECRETS_KEK, then run secrets-rewrap',
+  );
 }
 const pool = createPool(config.database, {
   onIdleClientError: (err) => {
@@ -170,10 +182,15 @@ const wired = wireApi({
   bulk: config.bulk,
   ...(purgeDb === null ? {} : { purgeDb }),
   ...(config.retention === null ? {} : { purgeBatch: config.retention.batch }),
-  ...(config.oidc === null ? {} : { oidc: createOidcProvider(config.oidc) }),
+  ...(config.oidc === null
+    ? {}
+    : { oidc: createOidcProvider(config.oidc), oidcRequireMfa: config.oidc.mfa === 'amr' }),
   ...(config.secrets === null
     ? {}
-    : { secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous) }),
+    : {
+        secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+        totpSealer: createLocalKekSealer(config.secrets.current, config.secrets.previous),
+      }),
   catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null),
   eventStream: { pollMs: config.changeFeed.pollMs, maxStreams: config.changeFeed.maxStreams },
   ...compilerFor(config.compilerAi, catalog),
@@ -184,17 +201,21 @@ const app = buildApi(config, {
   version: readApiVersion(),
   consoleDir: fileURLToPath(CONSOLE_DIST),
 });
-// The change feed relay (REQ-235, D-335). It has no consumer yet, so it only runs retention;
-// the webhook deriver (REQ-237) is the first. Retention runs in both profiles, since the
-// trigger writes run_events in both.
-const changeFeed = createChangeFeedRelay({
-  uow: createUnitOfWork(db, createRepositories, {
+// The change feed relay (REQ-235, D-335). Its one consumer is the webhook deriver (REQ-237,
+// D-339), with RELAY_WEBHOOKS on; without it the relay only runs retention. Retention runs in
+// both profiles, since the trigger writes run_events in both.
+const feedRepositories = (ex: Parameters<typeof createRepositories>[0]) => ({
+  ...createRepositories(ex),
+  webhookDerive: createWebhookDeriveRepository(ex),
+});
+const changeFeed = createChangeFeedRelay<ReturnType<typeof feedRepositories>>({
+  uow: createUnitOfWork(db, feedRepositories, {
     onRollbackError: (err) => {
       logger.warn({ err }, 'change feed rollback failed');
     },
   }),
   events: createRunEventRepository(db),
-  consumers: [],
+  consumers: flagOn(config.flags, 'RELAY_WEBHOOKS') ? [createWebhookDeriver()] : [],
   pollMs: config.changeFeed.pollMs,
   batchSize: 500,
   retention: {

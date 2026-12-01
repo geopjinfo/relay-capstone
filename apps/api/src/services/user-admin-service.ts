@@ -7,8 +7,9 @@ import type {
   WorkspaceRole,
 } from '@relay/db';
 import { CLI_SOURCE } from '../lib/audit-source.js';
-import { MIN_PASSWORD_LENGTH, type PasswordHasher } from '../lib/password.js';
+import { MIN_PASSWORD_LENGTH, passwordContextWord, type PasswordHasher } from '../lib/password.js';
 import { base32Encode, generateTotpSecret, otpauthUri } from '../lib/totp.js';
+import { createTotpVault, type TotpVault } from '../lib/totp-vault.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 
@@ -51,7 +52,10 @@ export function createUserAdminService(deps: {
     readonly audit: Pick<AuditRepository, 'append'>;
   }>;
   readonly hasher: PasswordHasher;
+  /** Seals the new TOTP secret under the secrets KEK when one is configured (REQ-276). */
+  readonly totp?: TotpVault;
 }): UserAdminService {
+  const vault = deps.totp ?? createTotpVault(null);
   return {
     async create(req) {
       const email = req.email.trim();
@@ -60,6 +64,13 @@ export function createUserAdminService(deps: {
         return fail(
           'invalid_request',
           `password: must be ${String(MIN_PASSWORD_LENGTH)} to 256 characters`,
+        );
+      }
+      // The word itself isn't echoed: it may be part of the password.
+      if (passwordContextWord(req.password, email) !== null) {
+        return fail(
+          'invalid_request',
+          'password: must not contain the product name, "workflow", or part of the email address',
         );
       }
       const secret = generateTotpSecret();
@@ -71,7 +82,7 @@ export function createUserAdminService(deps: {
           email,
           displayName: req.displayName,
           passwordHash,
-          totpSecret: secret,
+          totp: vault.seal(userId, secret),
           orgId: req.orgId,
           orgRole: req.orgRole,
           workspaceId: req.workspaceId,

@@ -91,6 +91,26 @@ export {
   type ServingSchedule,
 } from './repositories/schedule-repository.js';
 export {
+  createWebhookDeriveRepository,
+  createWebhookRepository,
+  type DerivedDelivery,
+  type NewWebhookEndpoint,
+  DELIVERY_INSERT_CHUNK,
+  type WebhookDeliveryRecord,
+  type WebhookDeliveryState,
+  type WebhookDeriveRepository,
+  type WebhookEndpointPatch,
+  type WebhookEndpointRecord,
+  type WebhookRepository,
+} from './repositories/webhook-repository.js';
+export {
+  type ClaimedDelivery,
+  createWebhookSendRepository,
+  type FailedAttempt,
+  type FailureOutcome,
+  type WebhookSendRepository,
+} from './repositories/webhook-send-repository.js';
+export {
   auditSealHash,
   createAuditRepository,
   ensureAuditPartitions,
@@ -163,6 +183,7 @@ export {
   createUserRepository,
   type LoginCandidate,
   type NewLocalUser,
+  type StoredTotp,
   type NewSsoUser,
   type OrgRole,
   type UserRecord,

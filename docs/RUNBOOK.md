@@ -9,7 +9,7 @@ What to check and what to do when Relay misbehaves. One entry per symptom: what 
 
 | Need | Command |
 |---|---|
-| `RELAY_DEMO_TOKEN` and the rest of `.env` in this shell | `set -a; . ./.env; set +a` (as in the README quick start). The token commands below need it |
+| `RELAY_DEMO_TOKEN` and the rest of `.env` in this shell | `set -a; . ./.env; set +a` (as in the README quick start). The token commands below need it. Under `RELAY_PROFILE=production` the demo token is off by default (REQ-276): use an API key from `key-create` in its place, or set `RELAY_DEMO_TOKEN_DISABLED=false` |
 | A SQL prompt | `docker compose exec postgres psql -U relay relay` |
 | Is the api up, and can it reach Postgres? | `curl -s localhost:8080/health` (liveness), `curl -s localhost:8080/ready` (readiness) |
 | Is the worker alive? | `docker compose ps worker` shows `healthy` once its image `HEALTHCHECK` passes; by hand, `docker compose exec worker node -e "fetch('http://127.0.0.1:9464/health').then(r => console.log(r.status))"`. It checks the event loop only, not Postgres: a worker that can't reach the database logs claim errors and stays healthy |
@@ -253,6 +253,17 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS runs_status_created_id_idx ON runs (stat
 - To fall back to polling only, set `RELAY_NOTIFY_WAKE=false` and restart the workers; nothing else changes.
 - With wake-up working, `WORKER_POLL_MS` can be raised (for example to 2000) to cut idle claim queries; jobs due later (retry backoff, `delay`) and expired leases are then picked up up to that much later.
 
+## Outbound webhooks
+
+`/webhooks` (production, `RELAY_WEBHOOKS` on the api and the workers, which needs `RELAY_SECRETS`) sends run status changes to receivers' URLs (REQ-237, D-339, D-340). Workers send them through the SSRF guard, and refuse to start with `RELAY_SSRF_GUARD=false` and webhooks on, so a receiver on a private address needs its `host:port` in `RELAY_SSRF_ALLOWLIST`. A receiver verifies `webhook-signature` with any Standard Webhooks library and dedupes on `webhook-id`.
+
+- **Add an endpoint:** `POST /webhooks` with `url`, `event_types` (`run.succeeded`, `run.failed`, ...) and optionally `workflow_id`, as an owner or admin (no API key can). Copy `secret` from the answer into the receiver: it is never shown again. Lost it: `POST /webhooks/<id>/rotate-secret`, which also stops the old one at once, so update the receiver straight after.
+- **A receiver got nothing:** `GET /webhooks/<id>` shows `enabled`, and `GET /webhooks/<id>/deliveries?state=dead` what gave up, with `last_status` and `last_error` (`destination_blocked:` is the SSRF guard; allowlist the receiver if it is meant to be internal). `relay_webhook_deliveries_total{outcome="released"}` rising means the workers can't open the workspace key: see Secrets store. Nothing listed at all: check `relay_change_feed_lag_seconds{consumer="webhooks"}` and the section above, since deliveries wait for the feed. An endpoint gets nothing from before it was created.
+- **Send one again:** `POST /webhooks/<id>/deliveries/<delivery_id>/redeliver` puts it back to `pending`, due now, with the same `webhook-id`, so a receiver that already handled it can tell. A 409 `delivery_in_flight` means a worker is sending it right now; try again in a minute.
+- **Auto-disabled:** an endpoint whose every attempt failed for 5 days shows `disabled_reason: "failing"` and counts in `relay_webhook_endpoints_disabled_total`. Fix the receiver, then `PATCH` `{"enabled": true}`; deliveries derived before the disable go out again from where they stopped.
+- **Pause an endpoint:** `PATCH /webhooks/<id>` with `{"enabled": false}`; events while it is off are not queued for it. `{"enabled": true}` also clears an auto-disable.
+- **Turning the flag off:** the `webhooks` cursor then holds change feed retention. Delete its row as the owner (`DELETE FROM run_event_cursors WHERE name = 'webhooks'`) if it stays off.
+
 ## Cancel or reset
 
 - **Cancel one run:** `POST /runs/<run_id>/cancel`. 200 if it wasn't leased, 202 if a worker holds it, 409 if it already ended.
@@ -274,6 +285,18 @@ Keep `DATABASE_URL` for the migrate step on the owner. Roles belong to the clust
 ## Local login
 
 Production can sign people in to the console with email, password and a TOTP code (REQ-211). Set `RELAY_LOCAL_LOGIN=true` on the api under `RELAY_PROFILE=production`. Sessions last `RELAY_SESSION_ABSOLUTE_HOURS` (12) at most and end after `RELAY_SESSION_IDLE_MINUTES` (30) without use. The cookie is `__Host-` and `Secure`, so the console must be served over HTTPS, or from `http://localhost`, which browsers treat as secure.
+
+**Passwords.** `user-create` takes 12 to 256 characters and refuses one that contains `relay`, `workflow`, or the person's email name or domain (REQ-276). It doesn't check common or breached-password lists; that stays an accepted exception (REQ-276).
+
+**Accounts and sessions (REQ-276).** Run these as the owner (`docker compose exec postgres psql -U relay relay`):
+
+- **Proofing.** Create a person only once you know who they are through a channel you already trust, such as your company directory or in person. Hand over the enrolment link the same way, never by email to the address being created.
+- **Forgotten password or lost authenticator.** There is no self-service reset yet (planned with REQ-435 and REQ-436). Prove who the person is as at creation, disable the old account (`UPDATE users SET disabled_at = now() WHERE id = '<usr_…>'`), and create a new one with a new password and TOTP enrolment. Emails are unique, disabled accounts included, so use another address, such as a plus address. Don't delete the old account: its approvals and triggered runs would lose who did them, and the delete fails if it created an API key.
+- **Several sessions.** A person may hold any number of sessions, one per browser; signing in again in the same browser ends that browser's previous one. To end them all, run `DELETE FROM sessions WHERE user_id = '<usr_…>'`. Listing and ending their own sessions in the console is planned (REQ-436).
+- **Leaving.** Disabling someone at the OIDC provider stops new sign-ins, not the sessions they already hold, which last up to `RELAY_SESSION_ABSOLUTE_HOURS`. Also run `UPDATE users SET disabled_at = now() WHERE id = '<usr_…>'`, which ends every session at its next request, or delete their sessions as above.
+- **Lockout as an attack.** Anyone who knows an email can keep that account locked by failing 5 times every 15 minutes. That denies sign-in, never grants it. While it lasts, raise `RELAY_LOGIN_MAX_FAILURES`, lift the lock (below), and find the source in the `login_failed` log lines by `account_ref`; a per-address limit at the reverse proxy stops one source.
+
+**Sealed TOTP secrets (REQ-276).** With `RELAY_SECRETS=true` and a KEK, a new local user's TOTP secret is stored sealed under the KEK and bound to the user, so a database read or backup alone can't mint codes. Run `user-create` with the same `RELAY_SECRETS=true` and `RELAY_SECRETS_KEK` (or `_FILE`) as the api, as `docker compose exec api` does, or it stores the secret raw. Without a KEK the api warns at start (`local login stores TOTP secrets unsealed`). To seal secrets made earlier, run `secrets-rewrap` once (below); it seals every raw one. If the api can't open a sealed secret, because the KEK is missing or wrong, sign-in answers 503 `secrets_unavailable` and logs `local sign-in could not open the TOTP secret`, and the attempt doesn't count toward the person's lockout. Check `SELECT totp_kek_id, count(*) FROM user_credentials GROUP BY 1` (NULL is raw).
 
 **Lockout and rate limit (REQ-216).** Each email gets `RELAY_LOGIN_MAX_ATTEMPTS` (10) tries per `RELAY_LOGIN_WINDOW_MINUTES` (15), and `RELAY_LOGIN_MAX_FAILURES` (5) failures in a window lock it for `RELAY_LOGIN_LOCK_MINUTES` (15). A refused try gets 429 `rate_limited` with `Retry-After`. Emails nobody owns are throttled the same way. To lift a lock early, delete the account's row as the owner: `DELETE FROM login_throttle WHERE account_sha256 = sha256(convert_to(lower('person@example.com'), 'UTF8'));`. The table is UNLOGGED, so a Postgres crash forgives every lock.
 
@@ -305,7 +328,7 @@ With `RELAY_SECRETS=true` (production profile only, on the api and the worker) t
 
 - **Set up.** Make a KEK with `openssl rand -base64 32` and give it to the api as `RELAY_SECRETS_KEK`, or put it in a file (a Docker or Kubernetes secret) and set `RELAY_SECRETS_KEK_FILE`. A missing or malformed KEK stops the api at startup, naming the variable.
 - **Escrow.** Keep a copy of the KEK somewhere a database backup isn't: a password manager entry or a sealed envelope owned by someone other than the database operator. A database dump holds only wrapped keys and sealed values, so a dump without the KEK opens nothing, and a KEK lost from every copy loses every secret. Restore a dump with the KEK that was current when it was taken (or that KEK in `RELAY_SECRETS_KEK_PREVIOUS`).
-- **Rotate the KEK.** 1. Make a new one. 2. Restart the api with the new key in `RELAY_SECRETS_KEK` and the old one in `RELAY_SECRETS_KEK_PREVIOUS`; every secret still opens. 3. Run `pnpm --filter api secrets:rewrap` (or `node dist/secrets-rewrap.js` in the api image) with the same two variables and the owner's `DATABASE_URL`. It refuses to start (exit 2) under a role that row-level security limits, such as the api's, which would otherwise find nothing and report success. It prints how many workspace keys it rewrapped, then exits 1 if any key didn't open (listing the workspaces) or if any is still under an old KEK because another rewrap held it; run it again until it exits 0. 4. Check nothing is left under the old KEK: `SELECT kek_id, count(*) FROM workspace_keys GROUP BY 1`. 5. Remove `RELAY_SECRETS_KEK_PREVIOUS` and restart. No value is re-encrypted, so the rewrap takes milliseconds per workspace.
+- **Rotate the KEK.** 1. Make a new one. 2. Restart the api with the new key in `RELAY_SECRETS_KEK` and the old one in `RELAY_SECRETS_KEK_PREVIOUS`; every secret still opens. 3. Run `pnpm --filter api secrets:rewrap` (or `node dist/secrets-rewrap.js` in the api image) with the same two variables and the owner's `DATABASE_URL`. It refuses to start (exit 2) under a role that row-level security limits, such as the api's, which would otherwise find nothing and report success. It prints how many workspace keys it rewrapped and how many TOTP secrets it sealed or moved to the new KEK, then exits 1 if any key or TOTP secret didn't open (listing the workspaces or users), if any key is still under an old KEK because another rewrap held it, or if a TOTP secret changed during the run; run it again until it exits 0. 4. Check nothing is left under the old KEK: `SELECT kek_id, count(*) FROM workspace_keys GROUP BY 1` and `SELECT totp_kek_id, count(*) FROM user_credentials GROUP BY 1`. 5. Remove `RELAY_SECRETS_KEK_PREVIOUS` and restart. Workflow secret values aren't re-encrypted, only each workspace key and each 20-byte TOTP secret, so the rewrap takes milliseconds per workspace and user. Without `RELAY_SECRETS=true` in its env it leaves TOTP secrets as they are, as the api couldn't open them.
 - **503 `secrets_unavailable` on `PUT /secrets/...`.** The api logs `workspace key can't be unwrapped or wrapped` with the secret's name. Either the key service is down (a KMS wrapper) or the workspace key is wrapped under a KEK this api doesn't have. Compare `SELECT kek_id FROM workspace_keys` with the ids of the configured KEKs (the first 16 hex digits of `sha256('relay-kek-id:v1:' + key)`); put the missing one back in `RELAY_SECRETS_KEK_PREVIOUS`. A 500 with `SecretIntegrityError` in the log is different: the KEK matched but the stored bytes don't authenticate, so a row was changed or copied between workspaces. Restore it from a backup; retrying won't help.
 - **Steps failing `secret_revoked`.** The run's pinned version was revoked (or the run was triggered before the store was on, so nothing is pinned). It is permanent: put a new value if needed, then re-run, which pins the current version. Find them with `SELECT run_id, node_id, error->>'message' FROM steps WHERE error->>'code' = 'secret_revoked' ORDER BY started_at DESC LIMIT 20`.
 - **Steps in `retry_wait` with `secret_unavailable`.** The worker can't unwrap the workspace key: it lacks the KEK (the worker needs the same `RELAY_SECRETS_KEK` and `RELAY_SECRETS_KEK_PREVIOUS` as the api) or the key service is down. Fix the config and restart the worker; the steps retry with backoff and nothing was sent. A run that ended `failed` with `secret_unavailable` and the message "does not authenticate" has a changed or copied row: restore it from a backup.
@@ -406,6 +429,8 @@ RELAY_OIDC_REDIRECT_URL=https://relay.example.com/auth/oidc/callback
 
 The api refuses to start if one is missing, if the issuer or callback isn't https (plain http is allowed only for `localhost`, `127.0.0.1` or `[::1]`, for a provider on the same machine), even under `NODE_ENV=production`, so don't point a public api at a loopback issuer, or if the callback path is not `/auth/oidc/callback`. Local login can stay off; the two flags are independent and share the session settings above.
 
+Relay requires a second factor at the provider (REQ-276). With `RELAY_OIDC_MFA=amr`, the default, the ID token must carry an `amr` claim that lists `mfa`, or methods from two factor groups (for example `pwd` and `otp`, or `hwk` and `pin`); a provider that sends no `amr` gets every sign-in refused as `mfa_required`. Most providers send it once MFA is on (Entra ID, Okta, Keycloak with a second-factor flow, Auth0 with MFA). If yours enforces MFA for every Relay user through its own policy but doesn't send `amr`, set `RELAY_OIDC_MFA=idp`: you then vouch for the second factor, so check the provider's policy covers the Relay client. Relay also sends `max_age` (`RELAY_OIDC_MAX_AGE_SECONDS`, by default `RELAY_SESSION_ABSOLUTE_HOURS` × 3600), so the provider asks again when its own sign-in is older, and refuses a token with no `auth_time` or an older one as `sso_failed`.
+
 There is no sign-up. Create each person first, by email, as an SSO-only user (no password, no TOTP) or as a local user:
 
 ```sh
@@ -420,7 +445,8 @@ The browser lands on the console (`/console/`) signed in, or on its sign-in page
 | `error` | `reason` | What it means |
 |---|---|---|
 | `sso_unavailable` | `unavailable` | Discovery, the token endpoint or the provider's keys didn't answer within `RELAY_OIDC_TIMEOUT_MS`, or answered 5xx; `detail` names the cause. Check the issuer URL and egress to it; the next sign-in retries. Also any failure inside Relay mid-callback, such as a lost database, logged as `oidc sign-in failed` |
-| `sso_failed` | `failed` | No or a stale flow cookie (more than ten minutes at the provider, or cookies blocked), a state, nonce or signature check failed, the code was used twice, the person cancelled at the provider, or they started a second sign-in in another tab, which replaces the first tab's flow. `detail` names the check |
+| `sso_failed` | `failed` | No or a stale flow cookie (more than ten minutes at the provider, or cookies blocked), a state, nonce or signature check failed, the code was used twice, the ID token has no `auth_time` or one older than `RELAY_OIDC_MAX_AGE_SECONDS`, the person cancelled at the provider, or they started a second sign-in in another tab, which replaces the first tab's flow. `detail` names the check |
+| `mfa_required` | `mfa_required` | The ID token's `amr` shows one factor or none. Turn on MFA at the provider for that person, or, if the provider enforces it without sending `amr`, set `RELAY_OIDC_MFA=idp` |
 | `no_account` | `no_account` | The account proved itself but no enabled user matches: no user with that email, the email isn't verified, the user is disabled, the user has local login (link by hand, above), or the user is already linked to another account at this provider |
 
 ## Roles and grants
@@ -471,9 +497,26 @@ It prints each partition it dropped. The seals stay, so the retired range is sti
 
 A range of more than 100,000 events, or an export of more than 50,000, is refused with `range_too_large`: split it by `from` and `to`.
 
+## Secrets from files
+
+The demo token, `RELAY_OIDC_CLIENT_SECRET` and `AI_API_KEY` (api and worker) can each come from a file instead of the environment, as `RELAY_SECRETS_KEK_FILE` already does (REQ-276): set `RELAY_DEMO_TOKEN_FILE`, `RELAY_OIDC_CLIENT_SECRET_FILE` or `AI_API_KEY_FILE` to the path of a Docker or Kubernetes secret mount. One trailing newline is dropped. Setting a variable and its `_FILE` together, an unreadable file or an empty one stops the process at start with the variable named, never the value. The file is read once, at start, so a rotation still needs a restart.
+
+## API keys without the demo token
+
+Under `RELAY_PROFILE=production` the demo token is off by default (REQ-276, D-408): it is one shared secret with every power, including key, secret and audit management, so it would let a caller past MFA. `RELAY_DEMO_TOKEN` may then be left unset, and platform routes take API keys and signed-in sessions only. The api refuses to start if neither keys nor a sign-in is on.
+
+With a sign-in on, an owner or admin creates keys in the console. With none, or for the first key, use the operator tool with the owner's database URL. It prints the key once and records the creation as the system on the `cli` channel:
+
+```sh
+DATABASE_URL="$OWNER_DATABASE_URL" docker compose exec -T -e DATABASE_URL api \
+  node dist/key-create.js --name deploy --scope workflows:read,workflows:write,runs:read,runs:write --expires-in-days 90
+```
+
+Scopes are `workflows:read`, `workflows:write`, `runs:read`, `runs:write`, `approvals:read` and `approvals:decide`. No key can manage keys. From a checkout, `NODE_ENV=production pnpm --filter @relay/api key:create` takes the same flags; without `NODE_ENV=production` it makes an `rly_test_` key, which a production api refuses. The tool says on stderr which kind it made. To keep the demo token on for a trusted lab setup, set `RELAY_DEMO_TOKEN_DISABLED=false` and a `RELAY_DEMO_TOKEN` of at least 43 characters; graded always uses it.
+
 ## Limits
 
-`RELAY_ENFORCE_LIMITS` (production only, off by default, REQ-234) enforces a workflow's `limits.max_ai_tokens`: once a run's AI tokens reach it, its next `ai` step fails `ai_token_cap` before calling the model, and the run ends `failed`. A run can pass the cap by at most one model call. The cap counts tokens of committed steps; a call cut off by a crash or a lost lease was still paid for at the provider. Turn it on in the worker first and restart every worker, then the api (publish's warnings follow the api's setting): the api refuses to start with the flag on while a live worker doesn't enforce it, and names the workers. To see runs it stopped:
+`RELAY_ENFORCE_LIMITS` (production only, on by default since REQ-276, REQ-234) enforces a workflow's `limits.max_ai_tokens`: once a run's AI tokens reach it, its next `ai` step fails `ai_token_cap` before calling the model, and the run ends `failed`. A run can pass the cap by at most one model call. The cap counts tokens of committed steps; a call cut off by a crash or a lost lease was still paid for at the provider. **Upgrading a production deploy from before REQ-276**, where the flag was off: the new default turns it on in both, so stop every worker, wait until `SELECT count(*) FROM worker_presence WHERE seen_at > now() - interval '60 seconds'` is 0 and no lease is held, start the new workers, then the new api; or set `RELAY_ENFORCE_LIMITS=false` on both for the rollout and turn it on later. Turn it on in the worker first and restart every worker, then the api (publish's warnings follow the api's setting): the api refuses to start with the flag on while a live worker doesn't enforce it, and names the workers. To see runs it stopped:
 
 ```sh
 docker compose exec -T postgres psql -U relay -c \
@@ -611,7 +654,28 @@ Then tell the api which address the proxy connects from, so it believes the prox
 
 Set it, with `RELAY_PROFILE=production`, in the api's own environment. The repo's compose file passes `RELAY_PROFILE` through from `.env` (default `graded`) but not `RELAY_TRUSTED_PROXIES`, and graded refuses `RELAY_TRUSTED_PROXIES`, so a production deploy sets both for the api service in its own compose override or env file. Without the list, every log line and security event shows the proxy's address as the client. Never list a range that untrusted clients can connect from, or they can forge their address; a `/0` range is refused at start.
 
-Check it: `curl -sI https://relay.example.com/health` shows `strict-transport-security`, `x-frame-options: DENY` and `content-security-policy: default-src 'none'; frame-ancestors 'none'`. `/docs` answers 401 without a credential. Open it signed in to the console in the same browser, or fetch `/docs/json` with the demo token. Set `RELAY_DOCS_AUTH=false` to make it public again.
+Check it: `curl -sI https://relay.example.com/health` shows `strict-transport-security`, `x-frame-options: DENY` and `content-security-policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'` and `cache-control: no-store`. `/docs` answers 401 without a credential. Open it signed in to the console in the same browser, or fetch `/docs/json` with the demo token. Set `RELAY_DOCS_AUTH=false` to make it public again.
+
+**Plain HTTP.** Caddy redirects `http://` to `https://` for every path by default. A browser only ever opens the console, so redirect that and refuse the rest, which keeps a client that sent a token over plain HTTP from being redirected with it silently:
+
+```
+{
+  auto_https disable_redirects
+}
+relay.example.com {
+  reverse_proxy 127.0.0.1:8080
+}
+http://relay.example.com {
+  redir /console* https://relay.example.com{uri} 308
+  respond 400
+}
+```
+
+**Postgres on another host.** Everything above is one host, where the api, worker and Postgres talk over loopback or a Docker bridge. When Postgres runs elsewhere, turn TLS on there and add `?sslmode=verify-full&sslrootcert=/run/secrets/pg-ca.crt` to every `DATABASE_URL`, `DATABASE_PURGE_URL` and the owner's URL; node-postgres reads both parameters, so no code changes. Do the same for any other hop that leaves the host: the collector (`OTEL_EXPORTER_OTLP_ENDPOINT` over https) and Prism-lite.
+
+**Outbound traffic.** The SSRF guard refuses private and reserved addresses, but any public host stays reachable from a workflow. To limit that to the services your workflows call, put the worker behind an egress firewall or forward proxy with an allowlist; Relay has no allowlist of its own (an accepted exception, REQ-276).
+
+**Clocks and logs.** Log and audit times come from the host clock, so run NTP (chrony or systemd-timesyncd) on every host. Logs go to the container runtime's driver and stay on the host. To keep them where a host compromise can't edit them, set Docker's `journald` or `syslog` driver and forward to another host, or run a shipper such as Vector or Fluent Bit; that is the operator's service, not Relay's.
 
 ## Several api replicas
 
@@ -639,6 +703,39 @@ What changes with N replicas:
 - **Metrics.** Scrape every replica's `API_METRICS_PORT`. Sum counters such as `relay_security_events_total` across replicas, but take `max()` of gauges that count the whole database, such as `relay_approvals_pending`, which every replica reports.
 
 To check a new replica: `curl -s http://127.0.0.1:8081/ready` answers 200, and a run triggered through one replica reads back through the other.
+
+## Postgres failover and PgBouncer
+
+Relay keeps all of its state in one Postgres primary. A high-availability setup (Patroni, a managed service's failover, a promoted streaming replica) works if three things hold (REQ-270, D-414).
+
+**1. Replicate synchronously.** Set `synchronous_commit = on` with a `synchronous_standby_names` that names the standby you promote. Relay's guarantees assume a committed checkpoint is never forgotten, and asynchronous replication breaks that: a failover loses the commits that hadn't reached the standby, and Relay can't detect every case. Asynchronous failover is unsupported. What a lost commit does:
+
+| Lost commit | What happens after the switch |
+|---|---|
+| A step's checkpoint, and the worker's lease lapses | The next claim runs the step again with the same idempotency key. A target that honours the key sends nothing twice; one that doesn't can repeat the call |
+| A step's checkpoint, and the same worker keeps its lease (a switch shorter than `WORKER_LEASE_MS`) | Not detected. The worker carries on from memory past the lost row, so the run's trace can miss that step or keep it `dispatching`, and its step counts are wrong. Only synchronous replication prevents this |
+| An approval decision | The approval is pending again and someone must decide it again, though an approve may already have let the run go on. A later reject then sits beside steps that already ran |
+| A trigger | The caller got 201 but the run doesn't exist; a retry with the same `Idempotency-Key` starts it |
+| A claim | Another worker process can claim the run at the lease version the old holder still has. The fence also checks the lease owner, so the old holder's next leased write fails with a lost lease instead of racing the new one. This needs `WORKER_ID` unset, or unique per process. It doesn't cover the same process claiming the same run again at the same version |
+
+**2. Point every process at the new primary, and fence the old one.** api, worker and the migrate steps reconnect through `DATABASE_URL`, so it must name something that follows the primary (a virtual IP, the managed endpoint, HAProxy over Patroni's REST check), never a fixed host. Stop the old primary before the new one takes writes; two primaries is split brain, which no lease can survive.
+
+**3. Expect a pause, not lost runs.** During the switch every connection drops:
+
+- The api answers 503 `database_unavailable` and `/ready` turns 503, so a proxy using `health_uri /ready` holds traffic until the new primary answers.
+- A run whose worker was between checkpoints only sees its heartbeats fail (`heartbeat failed` in the log). If the switch takes less than `WORKER_LEASE_MS` (20 s by default) the next beat renews the lease and the run carries on; if it takes longer, the lease lapses on the database clock and the next claim resumes the run from its last committed step, exactly as after a worker crash.
+- A run whose checkpoint was in flight fails that checkpoint with a database error. Its commit may or may not have landed; the worker stops handling the run without releasing it, so the run waits out its lease and the next claim resumes it from whatever committed.
+- Nothing needs restarting. Check: `SELECT count(*) FROM jobs WHERE state = 'leased' AND lease_expires_at < now();` falls to 0 within a lease period, and `relay_lease_reclaims_total` rises by at most the number of runs that were in flight.
+
+**PgBouncer.** Relay works through PgBouncer in **transaction** pooling mode, with these settings:
+
+- Run every migrate step (`migrate`, and `trustdesk-migrate` and `prism-migrate` with the add-ons) against Postgres directly, on a second URL that bypasses the pooler. node-pg-migrate takes a session-level advisory lock that transaction pooling can't hold.
+- Each pool sets `statement_timeout`, `idle_in_transaction_session_timeout` and, on the api's and the purge job's pools, `lock_timeout` as startup parameters, which PgBouncer refuses unless told to ignore them. Add them to `ignore_startup_parameters`, then set the same values on each login role so they still apply, for example `ALTER ROLE relay_api_login SET statement_timeout = '5s';` (the values are the `DATABASE_STATEMENT_TIMEOUT_MS`, `DATABASE_IDLE_TX_TIMEOUT_MS` and `DATABASE_LOCK_TIMEOUT_MS` variables; see "Database roles"). Do it for `relay_api_login`, `relay_worker_login` and `relay_purge_login`, and keep those logins separate, since `lock_timeout` is the api's and purge's setting, not the worker's. Set them on the login role, not the group role: a role's settings don't pass to its members. The client-side query timeout stays in force either way.
+- Through PgBouncer the purge job needs its real `relay_purge_login`. The compose stack's `options=-c role=relay_purge` URL is a startup parameter too, and ignoring it would silently drop the role switch.
+- Keep the defaults otherwise. Relay uses no `LISTEN`/`NOTIFY`, no session advisory locks outside the migrate steps, no named prepared statements and no session `SET` (only `SET LOCAL` inside a transaction), so nothing it relies on spans transactions.
+- Size `default_pool_size` for the sum of the pools behind it (see "Database connections exhausted"); the pooler doesn't lower how many statements run at once, only how many server connections they use.
+
+PgBouncer isn't part of the compose stack, and the settings above are from its documentation, not yet a drill; adding its image to a drill needs George's OK.
 
 ## Backup and restore
 

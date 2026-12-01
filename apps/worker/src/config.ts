@@ -9,6 +9,7 @@ import {
   otlpExportConfig,
   otlpIssues,
   type OtlpExport,
+  resolveSecretFiles,
 } from '@relay/clients';
 import { flagOn, resolveProfile, type RelayProfile, type ResolvedFlag } from '@relay/contract';
 import type { DatabasePoolConfig } from '@relay/db';
@@ -203,7 +204,13 @@ export class ConfigError extends Error {
 }
 
 /** Parses the worker's env once at startup; a bad value throws naming the variable (REQ-070). */
-export function loadWorkerConfig(env: Readonly<Record<string, string | undefined>>): WorkerConfig {
+export function loadWorkerConfig(
+  rawEnv: Readonly<Record<string, string | undefined>>,
+  readFile?: (path: string) => string,
+): WorkerConfig {
+  // The model key may come from a file as AI_API_KEY_FILE (REQ-276, D-409).
+  const files = resolveSecretFiles(rawEnv, ['AI_API_KEY'], readFile);
+  const env = files.env;
   const parsed = WORKER_ENV_SCHEMA.safeParse(env);
   // The registry reads the raw env, so a flag's source (default or env) is known.
   const profile = resolveProfile(env, 'worker');
@@ -222,7 +229,20 @@ export function loadWorkerConfig(env: Readonly<Record<string, string | undefined
       ? []
       : parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }))),
     ...(profile.ok ? [] : profile.issues),
+    ...files.issues,
     ...(keks !== null && !keks.ok ? keks.issues : []),
+    // Delivery opens each endpoint's sealed signing secret (REQ-237).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_WEBHOOKS') &&
+    !flagOn(profile.flags, 'RELAY_SECRETS')
+      ? [{ path: 'RELAY_WEBHOOKS', message: 'needs RELAY_SECRETS=true' }]
+      : []),
+    // Receivers' URLs are user input: never send to them without the SSRF guard (REQ-268).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_WEBHOOKS') &&
+    !flagOn(profile.flags, 'RELAY_SSRF_GUARD')
+      ? [{ path: 'RELAY_WEBHOOKS', message: 'needs RELAY_SSRF_GUARD=true' }]
+      : []),
     ...(parsed.success ? otlpIssues(parsed.data) : []),
     // Prism-lite refuses fields it doesn't hold budget for and the mock ignores them, so only the
     // direct provider may send response_format (REQ-428).

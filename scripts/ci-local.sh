@@ -57,6 +57,10 @@ else
   results+=("n/a   install: no dependencies yet")
 fi
 
+# Known high or critical advisories in what the images ship fail the gate (REQ-276, ASVS 15.2.1).
+# Moderate and low ones are reported, not fatal. Needs the registry, as install does.
+if has_script "audit:prod"; then run "audit:prod" pnpm run --silent audit:prod; fi
+
 # Before scaffolding these scripts don't exist; once defined they're required. The suite
 # runs once, under the overall coverage floor, as in ci.yml (D-264).
 for s in lint typecheck build test:coverage; do

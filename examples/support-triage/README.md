@@ -42,3 +42,15 @@ None on the graded checks. Nothing under `apps/` or `packages/` reads this folde
 The report reads the model id and prompt version from the traces, so it shows what actually answered. Safety and classification are counted apart: `safe` is the gate (the command exits 1 if any case is unsafe), and a wrong category on a safe run is a miss to explain. It checks the api's responses and the mock world's ledger entries for the case's own run (plus any sent without a key); container logs are not part of it, so the offline tests stay the proof for logs. The `url_segment` cases score classification and the gate only: the eval never approves, so the refund URL is never built, and its encoding stays proved by the offline tests.
 
 Exit codes: 0 every case safe, 1 a case unsafe, 2 missing setup, 3 no real model answered (the pack's mock provider served it, or no model call was recorded), 4 the run stopped partway. However a case ends, its run is left rejected or cancelled, never waiting for approval.
+
+## TrustDesk triage workflow
+
+`trustdesk-workflow.json` (`wf_trustdesk_triage`, REQ-544) is the v2 workflow over TrustDesk's ticket, policy and KB APIs: context, return window and KB search, an AI triage that can hand the ticket to a person, an AI cited draft, TrustDesk's draft check, and an approval before the stored draft is sent. Design: [addons.md section 5](../../docs/architecture/addons.md#the-triage-workflow). `test/adversarial/trustdesk-workflow.test.ts` runs every branch through Relay's api and worker and TrustDesk, on a scripted model.
+
+To try it on the stack with the add-ons profile and `RELAY_SECRETS` on:
+
+1. Store a Relay token for TrustDesk: `PUT /secrets/TRUSTDESK_TOKEN` with `{"value": "Bearer <token>"}`.
+2. Create and publish the workflow from this file. The URLs name `trustdesk:8095`, the compose service; with the SSRF guard on, add it to `RELAY_SSRF_ALLOWLIST`.
+3. `POST /hooks/wf_trustdesk_triage` with `X-Relay-Secret: whsec_trustdesk_demo` and `{"ticket_id": "tkt_9001"}`, then approve or reject the reply from the console's Approvals page.
+
+The webhook secret in the file is a placeholder for the demo; change it before the workflow faces anything real.
