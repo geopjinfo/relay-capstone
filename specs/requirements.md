@@ -1348,6 +1348,11 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Each answer stays inside the engine's behaviour and the ADR-0003 claims: a crash resumes from the saved step and re-sends with the same key ("at most once" for a service that honours it), the AI picks only declared options with one repair attempt, data stays in the operator's Postgres, and `docker compose up` runs it with the mock AI once a strong `RELAY_DEMO_TOKEN` is in `.env`.
 - The footer links the docs, the changelog, the repository's security page and the licence, and names the Apache-2.0 licence.
 
+### REQ-397 Trust and security (v2 Should, G7h)
+- A section names six facts, in this order: the audit log no role can edit, sealed per workspace; roles checked on every request (a worker can open an approval, never pass one); values in the secrets store never kept in plain text; the SSRF guard on outbound calls; self-hosting with Docker Compose; data kept in the operator's Postgres.
+- Each line links to the doc that proves it, and a test checks the linked file and heading anchor exist in the repo.
+- The section says which of these need the production profile and links the threat model, so it claims nothing the graded stack doesn't do.
+
 ### REQ-399 Landing motion (v2 Must, G7h)
 - Proof points and FAQ answers settle in as they scroll into view: a fade and an 8 px rise driven by `animation-timeline: view()`, so they follow the scroll and never play on their own. Browsers without scroll timelines, and reduced motion, show them as they are.
 - Every animation on the page runs once; nothing loops, and the page still loads no script. Only `opacity`, `transform` and `stroke-dashoffset` move (ADR-0005 rule 3).

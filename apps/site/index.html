@@ -172,6 +172,61 @@
         </ol>
       </section>
 
+      <section class="trust" aria-labelledby="trust-title">
+        <h2 id="trust-title">Trust and security</h2>
+        <ul class="trust-list">
+          <li id="trust-audit">
+            Sign-ins, publishes, approval decisions, keys and secret changes are written to an audit
+            log that no role can edit, sealed per workspace in a hash chain you can verify.
+            <a
+              href="https://github.com/geopjinfo/relay-capstone/blob/main/docs/architecture/SAD.md#11-security"
+              >How the audit log works</a
+            >
+          </li>
+          <li id="trust-roles">
+            Owners, admins, editors, approvers and viewers each get only their rights, checked on
+            every request; a worker can open an approval but never pass one.
+            <a
+              href="https://github.com/geopjinfo/relay-capstone/blob/main/docs/architecture/SAD.md#11-security"
+              >How roles are checked</a
+            >
+          </li>
+          <li id="trust-secrets">
+            Values in the secrets store are never kept in plain text: each one is sealed with
+            AES-256-GCM under a wrapped workspace key, and logs redact credentials.
+            <a
+              href="https://github.com/geopjinfo/relay-capstone/blob/main/docs/architecture/SAD.md#11-security"
+              >How secrets are stored</a
+            >
+          </li>
+          <li id="trust-ssrf">
+            Outbound calls go through a guard that refuses private, loopback and cloud metadata
+            addresses before a byte is sent.
+            <a
+              href="https://github.com/geopjinfo/relay-capstone/blob/main/docs/architecture/SAD.md#11-security"
+              >How the SSRF guard works</a
+            >
+          </li>
+          <li id="trust-self-hosted">
+            You host it: Relay runs with Docker Compose on your own servers.
+            <a href="https://github.com/geopjinfo/relay-capstone#setup">Setup</a>
+          </li>
+          <li id="trust-postgres">
+            Your data stays in your Postgres: runs, approvals, traces and the audit log, with no
+            other store.
+            <a href="https://github.com/geopjinfo/relay-capstone#architecture">Architecture</a>
+          </li>
+        </ul>
+        <p class="note-muted">
+          Sign-in, roles, the audit log, the secrets store and the SSRF guard are part of the
+          production profile. The threat model lists what each one stops and what it doesn't:
+          <a
+            href="https://github.com/geopjinfo/relay-capstone/blob/main/docs/architecture/threat-model.md"
+            >threat model</a
+          >.
+        </p>
+      </section>
+
       <section class="faq" aria-labelledby="faq-title">
         <h2 id="faq-title">Questions</h2>
         <div class="faq-item" id="faq-crash">
