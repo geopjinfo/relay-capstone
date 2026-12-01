@@ -12,11 +12,9 @@ export function EmptyState(props: {
   return (
     <section
       aria-label={props.title}
-      className="my-4 rounded-control border border-border bg-surface bg-[radial-gradient(var(--border)_1px,transparent_1px)] bg-size-[16px_16px] px-4 py-8 text-center"
+      className="my-4 rounded-control border border-border bg-surface dot-grid px-4 py-8 text-center"
     >
-      <p className="font-mono text-[11px] leading-4 tracking-[0.06em] text-fg-muted uppercase">
-        {props.title}
-      </p>
+      <p className="label-caps text-fg-muted">{props.title}</p>
       {props.children !== undefined && (
         <div className="mx-auto max-w-prose text-fg-muted">{props.children}</div>
       )}

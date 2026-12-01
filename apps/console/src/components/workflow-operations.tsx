@@ -21,7 +21,7 @@ import { Time } from './time.js';
 
 const TERM = 'text-fg-muted';
 const VALUE = 'm-0 min-w-0 tabular-nums';
-const LABEL = 'grid gap-1 font-mono text-[11px] tracking-[0.06em] text-fg-muted uppercase';
+const LABEL = 'grid gap-1 label-caps text-fg-muted';
 const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
 
 /** The last 24 hours of one workflow's runs (REQ-250, D-410). A failure is one quiet line. */
@@ -111,9 +111,7 @@ function ChangeRow(props: { change: DiffChange }): JSX.Element {
   return (
     <li className="grid gap-1 rounded-control border border-border p-2">
       <span className="flex flex-wrap items-baseline gap-2">
-        <span className="font-mono text-[11px] tracking-[0.06em] uppercase text-fg-muted">
-          {change.kind}
-        </span>
+        <span className="label-caps text-fg-muted">{change.kind}</span>
         <code className="break-all">{change.path.join(' › ') || '(the definition)'}</code>
       </span>
       {change.kind !== 'added' && 'before' in change && (

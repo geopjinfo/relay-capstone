@@ -167,7 +167,7 @@ Targets are measured by the drills and the load test below, not by alerting. The
 | Console initial JavaScript | Under 200 KB gzipped; the builder chunk (React Flow, dagre, builder and graph code) under its own 200 KB and never in the first load; charts never in the first load (REQ-244) | `pnpm check:bundle` (`scripts/check-bundle-size.mjs`, no dependency) over the build, with the numbers and lazy groups in `apps/console/bundle-budget.ts`; the console build test runs it on every build (D-393) |
 | Console first useful paint of the run list | Under 1.5 s on a laptop | By hand, once, at v1.0 |
 
-**Error budget policy (lightweight).** An SLO miss in a drill or a load run is treated like a red test: feature work stops until it's fixed or the target is changed by a D-entry with the measurement attached. Burn-rate alerting is deferred, because there's no traffic to burn a budget. Trigger: a hosted deploy with real users.
+**Error budget policy (lightweight).** An SLO miss in a drill or a load run is treated like a red test: feature work stops until it's fixed or the target is changed by a D-entry with the measurement attached. Burn-rate alerting is built for a deployment that runs the compose `observability` profile: three 30-day SLOs (availability 99.5%, requests without a 5xx 99.5%, claims within 2 s 95%) with multi-window burn-rate alerts (REQ-273, [D-332](../../DECISIONS.md), section 12, RUNBOOK "SLOs and alerts"). The drill and load targets above stay as they are.
 
 **Load-test plan.** A short script on Node's built-in fetch, which is undici (`scripts/load.mjs`, `pnpm load --scenario N`, no new dependency, D-181) drives four fixed scenarios against core compose with `AI_PROVIDER=mock`, plus scenario 5, a saturation step test against a slowed upstream (REQ-275, E-013). `autocannon` is an optional extra, only if we want its latency histograms, and it needs George's OK.
 
@@ -1371,17 +1371,19 @@ Also built: `relay_db_pool_connections{state}` (13.1.5) and `relay_runner_errors
 | `info` | Lifecycle event | Run queued; step committed; run ended; approval decided; worker started or drained |
 | `debug` | Detail for a developer | Payloads, resolved inputs, prompts and raw model text; SQL timings |
 
-**Alert rules (designed, not deployed).** No Prometheus runs in compose, so these are written down, not wired. Deferred, because nobody is paged for a demo. Trigger: a hosted environment someone relies on; then they go in a rules file next to a Prometheus service.
+**Alert rules (built, REQ-273, [D-332](../../DECISIONS.md)).** The compose `observability` profile runs Prometheus with the rules in `ops/observability/prometheus/rules/`: SLI recording rules for the three SLOs of section 2 over 5 minutes to 30 days, a page and a ticket per SLO on the multi-window burn rates (14.4x over 1 hour and 5 minutes, 6x over 6 hours and 30 minutes, 1x over 3 days and 6 hours), and these cause alerts. `pnpm obs:check` runs promtool's checks and rule unit tests and amtool's config and routing checks. Alertmanager (127.0.0.1:9093, one instance, its gossip port off) groups the alerts by alert and SLO, routes pages and tickets to their own receivers, and inhibits a ticket while its SLO pages and the availability and request-error burns while `RelayApiDown` fires. Both receivers start with no integration, so nothing is sent until an operator adds one, with its secret read from a mounted file (RUNBOOK "Alert routing").
 
 | Alert | Condition |
 |---|---|
-| Queue backing up | `relay_queue_depth{state="ready"}` rising for 5 minutes |
-| Workers short | p95 of `relay_step_schedule_to_start_seconds` over 5 s for 5 minutes |
-| Reclaim storm | `relay_lease_reclaims_total` up by more than 3 in 10 minutes |
-| Runs failing | `failed` over 20% of all endings in 15 minutes: `relay_runs_ended_total` (worker) plus `relay_runs_cancelled_by_api_total` (api) |
-| Model output breaking | `relay_ai_schema_failures_total` rate more than doubles against its last hour |
+| `RelayApiDown`, `RelayNoWorkers` (page) | The api's, or every worker's, metrics scrape failing for 2 minutes |
+| `RelayQueueBackingUp` | `relay_queue_depth{state="ready"}` rising for 5 minutes and above 10 |
+| `RelayWorkersShort` | p95 of `relay_step_schedule_to_start_seconds` over 5 s for 5 minutes |
+| `RelayReclaimStorm` (page) | `relay_lease_reclaims_total` up by more than 3 in 10 minutes |
+| `RelayRunsFailing` | `failed` over 20% of all endings in 15 minutes: `relay_runs_ended_total` (worker) plus `relay_runs_cancelled_by_api_total` (api) |
+| `RelayModelOutputBreaking` | `relay_ai_schema_failures_total` rate more than double the hour before, and at least 3 in 15 minutes |
+| `RelayDatabasePoolWaiting` | `relay_db_pool_connections{state="waiting"}` above 0 for 5 minutes |
 
-**Dashboards (deferred).** The lighter equivalent now is `curl` of each `/metrics` and the SQL snippets in [docs/RUNBOOK.md](../RUNBOOK.md). Prometheus and Grafana under `--profile addons` with one dashboard is the deferred design (two new images, needs George's OK). Trigger: a hosted deploy, or a load test that needs graphs over time.
+**Dashboards and logs (built, REQ-273, [D-332](../../DECISIONS.md), [D-333](../../DECISIONS.md)).** Grafana on `127.0.0.1:3000` provisions the "Relay overview" dashboard (SLOs and burn rates, api requests and latency by route, queue, schedule-to-start, run endings, reclaims, attempt and schema failures, pool, pending approvals, and error and warning logs) from `ops/observability/grafana/`. Grafana Alloy ships every service's stdout in the compose project to Loki, labelled by compose service and, for Relay's lines, `service` and `level`; `run_id` and `trace_id` stay in the JSON line. Loki keeps 7 days, Prometheus 35. Without the profile, `curl` of each `/metrics` and the SQL snippets in [docs/RUNBOOK.md](../RUNBOOK.md) still work.
 
 **Tracing.** OpenTelemetry, off unless `OTEL_ENABLED=true`, exporting OTLP to Jaeger (addons profile). Spans: the api request, `run.trigger`, `worker.claim`, one `step.attempt` span per attempt (attributes `node_type`, `step_seq`, `attempt`, `relay.error_class`, `replayed`; a thrown error's class as `error.type`), so a retried step shows each try and the wait between them, `ai.complete`, plus undici auto-instrumentation with the url reduced to its origin, and a client span per database statement inside any of these (`<operation> <table>`, with `db.system.name`, `db.operation.name`, `db.collection.name` and, on failure, the SQLSTATE; never SQL text or parameters). The pg auto-instrumentation needs a loader hook under ESM (D-122), so the database spans come from a Kysely dialect wrapper in `packages/db` that the apps hand an observer, only with tracing on and only under an active span (REQ-274, [D-331](../../DECISIONS.md)). Export takes `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` and `OTEL_RESOURCE_ATTRIBUTES`, each validated at start ([D-330](../../DECISIONS.md)). The api request span is a root span; an incoming `traceparent` becomes a span link. The trigger stores `traceparent` on the run. Each worker claim starts its own trace whose `worker.claim` root span carries a span link to the trigger span, not a parent, because a run can wait hours and be claimed many times (13.1.1). Every log line of the run carries the trigger's `trace_id`, so logs correlate across claims. When tracing is off, `trace_id` is still generated at trigger time and logged, so logs correlate either way. Nothing graded depends on tracing.
 
@@ -2301,7 +2303,7 @@ Each was a **candidate, needs decision**. Rows whose lean starts with **Approved
 | @stryker-mutator/core and its Vitest runner | One recorded mutation run (section 13) | Deferred | Never a CI gate |
 | CycloneDX generator (`@cyclonedx/cyclonedx-npm`) or syft | SBOM at tag time (13.1.7) | Deferred | Until tags carry artifacts |
 | actions/attest-build-provenance, cosign | Build provenance and image signing (13.1.7) | Deferred | Until images go to a registry |
-| Prometheus and Grafana images | Dashboards under `--profile addons` (section 12) | Deferred | `curl /metrics` plus the runbook SQL |
+| Prometheus, Alertmanager, Grafana, Loki and Grafana Alloy images | SLOs, alert routing, dashboards and log shipping under `--profile observability` (section 12) | Built (REQ-273, D-332, D-333), pinned by digest | `curl /metrics` plus the runbook SQL |
 | ossf/scorecard-action | Supply-chain score (13.1.7) | After the repo is public; needs George's approval | Manual checklist |
 | pnpm 9 to 10 upgrade | Dependency build scripts blocked by default, `minimumReleaseAge` (13.1.7) | Separate version-bump request | `onlyBuiltDependencies` on pnpm 9 |
 | Jaeger v2 image | Supported tracing backend (section 13) | Yes; needs George's approval | Keep v1 knowing it's out of support |
@@ -2435,7 +2437,7 @@ Not graded. Each has a lean or is waiting on George.
 | API compatibility and deprecation | URL versioning, or additive-only with `Deprecation` and `Sunset` headers | Additive-only; no `/v1` prefix, which would break the fixed routes (13.1.8) | Before v1.0 | built | - |
 | API and resource metrics | Queue and step metrics only, or add RED, default process metrics and pool gauges | Add them (section 12, REQ-082) | Api and worker scaffolding | decided ([D-121](../../DECISIONS.md)) | - |
 | Log level semantics | Per developer, or the table in section 12 | Table in section 12 | Scaffolding PR | decided ([D-120](../../DECISIONS.md)) | - |
-| Alert rules and dashboards | Deploy Prometheus and Grafana, or write the rules only | Write only; deploy deferred (section 12) | After v1.0 | deferred | - |
+| Alert rules and dashboards | Deploy Prometheus and Grafana, or write the rules only | Deployed under the compose `observability` profile with SLO burn-rate alerts, a provisioned dashboard and Loki log shipping (section 12) | After v1.0 | decided ([D-332](../../DECISIONS.md), [D-333](../../DECISIONS.md)) | - |
 | Trace sampling | Unstated, or `parentbased_always_on` through `OTEL_TRACES_SAMPLER` | `parentbased_always_on` by default; any SDK sampler, ratio ones included, through `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG`, validated at start (section 12) | Tracing work | decided ([D-122](../../DECISIONS.md), [D-330](../../DECISIONS.md)) | - |
 | Webhook secret rotation | Edit and republish on the same id (D-024), a new workflow with a new URL, or a separate secret column | Follows D-024: edit plus republish on the same id, URL unchanged. A new workflow changes the URL, so it isn't rotation. A column would need its own D-entry (13.1.7) | After v1.0 | open | - |
 | Role model | One token, or the role matrix in 13.1.7 | One token for v1.0; matrix designed for the Good To Have split | After v1.0 | deferred | - |
@@ -2497,7 +2499,6 @@ Everything designed in this doc but not built for v1.0. Each one has its design 
 | Retention purge `pnpm db:purge --older-than` | Section 7, 13.1.5 | Demo data belongs to nobody | Built in v2 for production as the api's retention job, not a command, with erasure by run and by subject (REQ-267, [D-328](../../DECISIONS.md), [D-329](../../DECISIONS.md)) |
 | Encrypted off-host backups | Section 7 | Local `db:backup` and `db:restore` are built (REQ-205); demo data needs no copy off the machine | Building in v2: REQ-272 (G5) |
 | Alert rules | Section 12 | Nobody is paged for a demo | A hosted environment someone relies on |
-| Prometheus and Grafana dashboards | Section 12 | `curl /metrics` and runbook SQL cover the demo | A hosted deploy, or a load test that needs graphs |
 | Tail trace sampling (ratio sampling built, REQ-274) | Section 12 | A few runs at a time | Real traffic volume |
 | Demo deploy (Fly.io or Render) | Section 13 | Optional, first cut | The real-model demo needs a public URL |
 | Mutation testing run | Section 13 | Slow and noisy at this size | The suite keeps missing bugs a review finds |
@@ -2522,7 +2523,7 @@ Production practices we skip on purpose, with what we do instead. Revisit one on
 | Practice | Why not here | Lighter equivalent | Trigger to revisit |
 |---|---|---|---|
 | Kubernetes, Helm, service mesh | Two processes and a database | Docker Compose | Several hosts or teams |
-| Burn-rate alerting, Alertmanager, paging | No production traffic, one owner | SLOs measured in drills; alert rules written, not deployed (sections 2, 12) | A hosted deploy others rely on |
+| A paging integration | No production traffic, one owner | Alertmanager groups, inhibits and routes every alert (REQ-273), but its receivers send nowhere yet | Someone is on call for a deploy others rely on |
 | On-call rotation | One person | The runbook, and a daily readiness check if hosted | A second maintainer |
 | Signed images, cosign, SLSA L3 | No registry, no consumers of images | SLSA L1 through CI builds; the L2 design is written (13.1.7) | Images pushed for the demo deploy |
 | Devcontainer | Testcontainers inside it needs Docker-in-Docker; one developer | `.node-version` and corepack; a `scripts/doctor.sh` is designed, not built (PLAYBOOK section 14) | A second contributor on a different OS |
