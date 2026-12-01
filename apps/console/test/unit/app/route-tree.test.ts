@@ -31,6 +31,11 @@ const ADDRESSES = [
   '#/runs/a/b',
   '#/workflows/wf%20a%2Fb%3Fc',
   '#/workflows/%E0%A4%A',
+  '#/settings/audit',
+  '#/settings/audit?area=secrets&event=12',
+  '#/settings',
+  '#/settings/keys',
+  '#/settings/audit/x',
 ];
 
 describe('console router', () => {
@@ -46,6 +51,7 @@ describe('console router', () => {
       { name: 'runs', workflowId: 'wf&x=1' },
       { name: 'run', runId: 'run_1' },
       { name: 'approvals' },
+      { name: 'audit' },
       { name: 'sign_in', error: 'state mismatch' },
     ];
     for (const route of routes) expect(resolve(hrefFor(route))).toEqual(route);

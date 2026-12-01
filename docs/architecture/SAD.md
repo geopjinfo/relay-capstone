@@ -319,13 +319,14 @@ flowchart LR
 |---|---|---|---|
 | Token prompt | none (stores the token, first call proves it) | | REQ-025 |
 | Workflow list | `GET /workflows` | yes | REQ-001, 023 |
-| Workflow detail (read-only definition, secret redacted) | `GET /workflows/{id}` | route yes, body shape ours | REQ-021, 023 |
+| Workflow detail (read-only definition, secret redacted) | `GET /workflows/{id}`; a signed-in session adds its audit history, `GET /audit-events?targetId=...` | route yes, body shape ours | REQ-021, 023, 257 |
 | Run history | `GET /runs?workflowId=...`; a signed-in session adds `status`, `trigger`, `createdFrom`, `idPrefix` and `GET /stats` facet counts | no, from the suggested surface | REQ-023, 246 |
 | Run detail with step trace | `GET /runs/{runId}` | yes (`status`, `steps[].node_id`, `steps[].status`) | REQ-013, 014, 022, 023 |
 | Cancel run (button on run detail) | `POST /runs/{runId}/cancel` | no, semantics in AC §5 | REQ-020 |
 | Pending approvals | `GET /approvals?status=pending` | yes | REQ-016, 023 |
 | Approve / reject | `POST /approvals/{id}/approve`, `POST /approvals/{id}/reject` | approve yes, reject from AC §4 | REQ-016 |
 | Trigger (optional demo button) | `POST /workflows/{id}/trigger` | yes | REQ-006 |
+| Audit log (`#/settings/audit`, signed-in session only) | `GET /audit-events`, `GET /audit-events/verify`, `GET /audit-events/export` (a link, with the session cookie) | no, v2 | REQ-215b, 257 |
 
 The run detail shows, per step: `step_seq`, node id and type, status, attempt count, resolved input, output, timing, the idempotency key for side-effect steps, and for `ai` steps the prompt and completion tokens plus each attempt with its validation errors. Every step with `attempts` lists each attempt (number, status or HTTP status, error code, duration, `replayed`), not only `ai` steps (section 7, `steps.attempts`). A `retry_wait` step shows `next_attempt_at`, a waiting `delay` shows `resume_at`, and a `condition` row shows its `result` and the node it went to (`on_true` or `on_false` from the snapshot). These are what demo scenes 5, 10 and 11 point at. The run header shows status, total AI tokens, `steps_executed` against `max_steps`, and the error (code and message) when it failed or was cancelled.
 

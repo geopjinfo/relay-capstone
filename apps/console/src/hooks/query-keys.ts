@@ -12,4 +12,7 @@ export const queryKeys = {
   approvals: () => ['approvals'] as const,
   pendingApprovals: () => ['approvals', 'pending'] as const,
   flags: () => ['ops', 'flags'] as const,
+  audit: () => ['audit'] as const,
+  auditList: (query: string) => ['audit', 'list', query] as const,
+  auditVerify: (from: string) => ['audit', 'verify', from] as const,
 };

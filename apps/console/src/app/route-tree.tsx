@@ -13,8 +13,10 @@ import { RunsPage } from '../routes/runs-page.js';
 import { WorkflowDetailPage } from '../routes/workflow-detail-page.js';
 import { WorkflowsPage } from '../routes/workflows-page.js';
 import { hrefFor } from './router.js';
+import { auditFilterSearch, parseAuditFilter, type AuditSearchText } from './audit-filter.js';
 import { parseRunFilter, runFilterSearch, type RunsSearchText } from './run-filter.js';
 import { Loading } from '../components/loading.js';
+import { parseSearch, stringifySearch } from './search.js';
 import { Shell } from './shell.js';
 import { useSignedIn } from './use-signed-in.js';
 
@@ -22,6 +24,11 @@ import { useSignedIn } from './use-signed-in.js';
  * The v2 runs list loads on first use (REQ-244, D-394): only signed-in sessions render it, so
  * token tabs and the first load keep v1's size.
  */
+const AuditPage = lazy(async () => {
+  const module = await import('../routes/audit-page.js');
+  return { default: module.AuditPage };
+});
+
 const RunsExplorer = lazy(async () => {
   const module = await import('../routes/runs-explorer.js');
   return { default: module.RunsExplorer };
@@ -32,22 +39,7 @@ function text(value: unknown): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
-/**
- * Search params stay plain text in both directions, so `?workflowId=123` stays the string
- * "123" and v1 links keep their exact shape (TanStack's default would JSON-encode values).
- */
-export function parseSearch(search: string): Record<string, string> {
-  return Object.fromEntries(new URLSearchParams(search.startsWith('?') ? search.slice(1) : search));
-}
-
-export function stringifySearch(search: Record<string, unknown>): string {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(search)) {
-    if (typeof value === 'string') params.set(key, value);
-  }
-  const query = params.toString();
-  return query === '' ? '' : `?${query}`;
-}
+export { parseSearch, stringifySearch } from './search.js';
 
 function NotFoundPage(): JSX.Element {
   const href = useRouterState({ select: (s) => s.location.href });
@@ -151,6 +143,52 @@ const approvalsRoute = createRoute({
   component: ApprovalsPage,
 });
 
+/** `#/settings/audit?…`: the audit log (REQ-257), its filters and open event in the URL. */
+export type AuditSearch = AuditSearchText;
+
+const auditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'settings/audit',
+  validateSearch: (search: Record<string, unknown>): AuditSearch => {
+    return {
+      area: text(search['area']),
+      outcome: text(search['outcome']),
+      channel: text(search['channel']),
+      actor: text(search['actor']),
+      range: text(search['range']),
+      target: text(search['target']),
+      event: text(search['event']),
+    };
+  },
+  component: function AuditRoute(): JSX.Element {
+    const search = auditRoute.useSearch();
+    const navigate = auditRoute.useNavigate();
+    const signedIn = useSignedIn();
+    if (!signedIn) {
+      return (
+        <section aria-labelledby="audit-title">
+          <h1 id="audit-title">Audit log</h1>
+          <p>The audit log needs a signed-in session. A token tab can&apos;t open it.</p>
+        </section>
+      );
+    }
+    const filter = parseAuditFilter(search);
+    // Opening an event doesn't refetch: the list is keyed by its filters only.
+    const listKey = stringifySearch({ ...auditFilterSearch({ ...filter, event: null }) });
+    return (
+      <Suspense fallback={<Loading />}>
+        <AuditPage
+          key={listKey}
+          filter={filter}
+          onChange={(next) => {
+            void navigate({ search: auditFilterSearch(next) });
+          }}
+        />
+      </Suspense>
+    );
+  },
+});
+
 /** `#/sign-in?error=…`: where an OIDC sign-in returns (REQ-211). */
 export interface SignInSearch {
   error?: string | undefined;
@@ -173,6 +211,7 @@ export const routeTree = rootRoute.addChildren([
   runsRoute,
   runRoute,
   approvalsRoute,
+  auditRoute,
   signInRoute,
 ]);
 
