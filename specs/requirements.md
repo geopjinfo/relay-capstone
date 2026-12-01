@@ -1237,6 +1237,15 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Outbound calls: every HTTP call made inside a span, `http_request` and `notify` through the SSRF guard and the model call alike, carries the W3C `traceparent` of its client span (the undici instrumentation, D-122). The run-level `X-Relay-Trace-Id` header to the gateway is REQ-425's.
 - Tracing stays off by default, and off it changes nothing: no wrapper around the database, no header, no span. Graded behaviour is unchanged.
 
+## v2 G7a brand and design system
+
+### REQ-300 Brand ADR: direction C "Instrument", name "Relay" permanent (v2 Must, G7a)
+- ADR-0003 records direction C "Instrument" as the one brand for the console, builder, landing page and docs, and that the name stays "Relay" with no rename or qualifier.
+- It states the promise "Every run finishes, and you can show how.", maps each part to the product fact that backs it, and names the personality (Steady, Accountable, Plain-spoken, Exact).
+- It lists the claims Relay may make (effectively once, picks up where it stopped, won't send the same step twice only where the target honours the key, every approval is recorded, the AI only picks from options you set) and the ones it may not (exactly-once, never fails, 100% reliable, zero downtime, the AI is always right).
+- It names the Simple-view mitigations for a technical-looking brand: no mono labels, ids, JSON, codes or dotted grid in the Simple view, plain status words, a friendlier illustration set and teaching empty states.
+- It supersedes the brand study's recommendation of direction A and section 5 of the motion study.
+
 ## v2 integration and input routing
 
 How callers find, feed and integrate with workflows: a usage contract on each workflow, deterministic input routing, integration examples and real email delivery (D-360).
@@ -1250,4 +1259,3 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - Each example that doesn't match `input_schema` is its own 422 `invalid_usage` at `usage.examples.N.input`, naming the field (a missing, extra or misspelled key by its own name). Examples without an `input_schema` are refused at `usage.examples`.
 - `POST /workflows/validate` reports the same errors, and `GET /workflows/{id}` returns the block as stored.
 - A run's definition snapshot leaves the block out, since the worker never reads it.
-
