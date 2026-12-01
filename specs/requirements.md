@@ -1180,6 +1180,16 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - EXPERIMENTS.md E-013 records capacity on two api replicas: 1 and 3 workers at concurrency 1 and 3 workers at concurrency 4 with a 200 ms upstream, the platform ceiling with no upstream latency, and queue admission with triggers at twice the sustained rate. Every run finishes once with no duplicate side effect.
 - The RUNBOOK and SAD 13.1.5 give the sizing rule that follows (worker slots per runs a second) and how to choose `RELAY_MAX_READY_JOBS` from the wait it allows.
 
+### REQ-276 ASVS 5.0 Level 2 self-assessment and fixes (v2 Must, G5)
+- Every ASVS 5.0 Level 1 and Level 2 requirement (253) is assessed against the production profile, with a verdict, the evidence and, for a gap, a fix, an accepted exception or a proposal (D-406). The fixes that need no new dependency, tool, image or CI change ship in parts; the criteria below are part one, HTTP and session hardening, and the report and the remaining parts add theirs.
+- Under `RELAY_SECURITY_HEADERS` (production): every platform answer carries `cache-control: no-store`; the API CSP adds `base-uri 'none'`, the console's adds `object-src 'none'` and /docs' uses `base-uri 'none'`. Graded's headers are v1's.
+- A sign-in, local or OIDC, ends the session named by any session cookie the request already carried; an unknown or expired one is no obstacle, and a failure to end it doesn't fail the sign-in.
+- Under production, a refused `X-Relay-Secret` or webhook signature is the security event `webhook_rejected` (with the workflow id), every 429 from the hook or API key limits is `rate_limited`, and every log line of a demo-token request carries `auth: "demo_token"`. Both events count every time but log at most 10 lines per event and reason per minute per process. Graded logs no new field.
+- The JSON Lines audit export declares `charset=utf-8`.
+- Under `RELAY_PROFILE=production` the `migrate` step publishes the pack's demo workflows only with `RELAY_SEED_DEMO=true`; graded always seeds, and `NODE_ENV=production` without `RELAY_PROFILE` is refused. A production api or worker whose `DATABASE_URL` has no password, a password equal to its user name or a common default logs a warning at start.
+- Prism-lite never follows a redirect from an upstream provider, so its key is never sent elsewhere; a redirect fails the call as `unavailable`.
+- `db:pitr base` and `wal` refuse a backup passphrase shorter than 32 characters; `restore` and `drill` warn, so an older set still reads.
+
 ### REQ-272 Backups: point-in-time recovery, encrypted, with restore and rollback drills (v2 Must, G5)
 - `compose.pitr.yaml` turns on WAL archiving (`archive_timeout` 60 s) into a `walarchive` volume; the graded compose file is unchanged and never loads it (D-405).
 - `pnpm db:pitr base <dir>` writes a self-contained physical base backup (`pg_basebackup -Ft -X fetch`) and `pnpm db:pitr wal <dir>` copies new WAL segments, backup labels and timeline history files, each once, checks each copy decrypts to the bytes the archive sums, flushes it, then removes it from the archive volume; a file already shipped is removed only if it matches, a `.partial` segment is dropped, and anything else in the archive is ignored. One run at a time holds a backup directory.
@@ -1227,6 +1237,13 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Outbound calls: every HTTP call made inside a span, `http_request` and `notify` through the SSRF guard and the model call alike, carries the W3C `traceparent` of its client span (the undici instrumentation, D-122). The run-level `X-Relay-Trace-Id` header to the gateway is REQ-425's.
 - Tracing stays off by default, and off it changes nothing: no wrapper around the database, no header, no span. Graded behaviour is unchanged.
 
+### REQ-273 SLOs, alerts, dashboards, log shipping and retention (v2 Must, G5)
+- Three SLOs over 30 days: availability (the api's metrics endpoint answers 99.5% of scrapes), request errors (99.5% of api requests answer without a 5xx) and schedule-to-start (95% of claims within 2 s of the job being due). Their SLIs are Prometheus recording rules over 5 minutes, 30 minutes, 1 hour, 6 hours, 3 days and 30 days, built only from metrics the api and worker define (REQ-209); the health and readiness probes aren't requests, and an idle queue counts as 0 bad, never 100% (D-332).
+- Each SLO has multi-window burn-rate alerts: a page at 14.4x the budget over 1 hour (and 5 minutes), a page at 6x over 6 hours (and 30 minutes), and a ticket at 1x over 3 days (and 6 hours), held 2 minutes, 15 minutes and 1 hour. The cause alerts SAD section 12 designed are deployed beside them, with `RelayApiDown`, `RelayNoWorkers` and `RelayDatabasePoolWaiting`; every alert carries `severity` and names its RUNBOOK section. Prometheus sends them to Alertmanager, which groups them by alert and SLO, routes `page` and `ticket` to their own receivers, inhibits a ticket while its SLO pages and the api's SLO burns while `RelayApiDown` fires; the receivers have no integration until an operator adds one, with its secret in a mounted file. The availability alerts need most of their long window scraped, so a cold start doesn't page. promtool unit tests prove that every burn alert and cause alert fires and stays quiet as designed (`pnpm obs:check`).
+- Provisioned: a compose `observability` profile, off by default, runs Prometheus (35 days of metrics, scraping the api and every worker replica once the api is healthy), Alertmanager on 127.0.0.1:9093 (one instance), Grafana on 127.0.0.1:3000 with the datasources and a "Relay overview" dashboard provisioned read-only, Loki, and Grafana Alloy. Every image is pinned by digest, no port is published beyond loopback, and every service drops its capabilities. Grafana refuses to start without an admin password.
+- Log shipping and retention: Alloy reads this compose project's containers through the Docker socket and pushes their stdout to Loki, labelled by compose service and, for Relay's lines, `service` and `level`, with `run_id` and `trace_id` left in the line. Loki deletes lines after 7 days. Docker's json-file cap (30 MB a service) stays for every service.
+- Graded is unchanged: the profile isn't started by the gate, the core services and their env don't change, and no code changed.
+
 ## v2 G7a brand and design system
 
 ### REQ-300 Brand ADR: direction C "Instrument", name "Relay" permanent (v2 Must, G7a)
@@ -1251,7 +1268,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Panels and tables are separated by 1 px hairlines, not shadows. Popovers and tooltips take one elevation token, `shadow-popover`: a hairline ring plus a soft shadow in light, the ring only in dark. No component writes its own shadow value.
 - Modal dialogs dim the page with the `scrim` token in both themes (stock colours such as `bg-black` don't exist under REQ-240, so a backdrop written with them drew nothing).
 - The 16 px dotted grid is one utility, `dot-grid`, used behind empty states and graphs, and turned off when `<html data-view="simple">` (REQ-359).
-- Focus is the ultraviolet `--focus` token as an outline 2 px clear of the control. It stays 3 px wide, as REQ-084 requires, rather than the brand sheet's 2 px. Primary buttons are solid ink and secondary buttons outline (REQ-240).
+- Focus is the ultraviolet `--focus` token as an outline 2 px clear of the control. It stays 3 px wide, as REQ-084 requires, rather than the brand sheet's 2 px. Primary buttons are solid ink and secondary buttons outline, as REQ-240's tests already check.
 
 ### REQ-304 Icon system (v2 Must, G7a)
 - Lucide (`lucide-react`) is the console's only icon set, drawn at stroke 1.5 and hidden from assistive tech, because each icon repeats a visible word. Icons are imported from `components/icons.ts` and nowhere else, and no other icon package is a dependency.
@@ -1279,3 +1296,17 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - `apps/console/src/motion/tokens.ts` mirrors them for script, a test keeps the two equal, and `exitDuration()` gives three quarters of an entrance.
 - Tailwind's `ease-instrument` reads `--ease`, and no component writes a raw duration or delay (`duration-[80ms]`); they name a token (`duration-(--dur-instant)`).
 - ADR-0005 records rules R1 to R9: purposeful motion, feedback within `--dur-base`, compositor-friendly properties only, nothing moves on poll, meaning never by motion alone, one reduced-motion path, loops that stop, no flashing over 3 per second, and a single change flash.
+
+## v2 integration and input routing
+
+How callers find, feed and integrate with workflows: a usage contract on each workflow, deterministic input routing, integration examples and real email delivery (D-360).
+
+### REQ-620 Workflow usage contract (v2 Should, G2)
+- Under `RELAY_PROFILE=production`, the v2 flag `RELAY_WORKFLOW_USAGE` (on by default there, refused under `graded`) lets a definition carry an optional `usage` block: `when_to_use` (1 to 2,000 characters, required in the block), `input_schema` (a JSON Schema for `trigger.body`), `examples` (up to 10 `{name, input}`) and `returns` (1 to 2,000 characters).
+- The block's shape is strict: an unknown key, an empty `when_to_use`, a non-object `input_schema` or `input`, or more than 10 examples is the 400 `invalid_request` create and update give.
+- Publish refuses the block with 422 `invalid_usage` at `usage` while the flag is off, so a graded definition can't carry it and a v1 definition is unchanged.
+- `input_schema` must have `type: "object"` at its root and use only `type`, `properties`, `required`, `additionalProperties`, `items`, `enum` and `const` of scalars, `format` (`date`, `time`, `date-time`, `duration`, `email`, `hostname`, `ipv4`, `ipv6`, `uri`, `uuid`), length, count and number limits, `title`, `description` and `$comment` (and a root `$schema` of draft 2020-12), at most 16 levels deep with at most 100 properties, required names and enum values per subschema; otherwise 422 `invalid_input_schema` at `usage.input_schema`, naming the first path that breaks a rule. A check stops at the first error.
+- `input_schema` is at most 8 KiB and each example `input` at most 16 KiB of compact JSON, and neither nests arrays and objects more than 64 levels; a larger or more deeply nested block is a 400 on create, update and validate.
+- Each example that doesn't match `input_schema` is its own 422 `invalid_usage` at `usage.examples.N.input`, naming the field (a missing, extra or misspelled key by its own name). Examples without an `input_schema` are refused at `usage.examples`.
+- `POST /workflows/validate` reports the same errors, and `GET /workflows/{id}` returns the block as stored.
+- A run's definition snapshot leaves the block out, since the worker never reads it.
