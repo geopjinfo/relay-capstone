@@ -1269,3 +1269,12 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - It records that testing uses an in-process simulator with fake ports and no engine source changes, unflagged in every profile (D-S), while the other builder routes are production only.
 - It records the CSP plan: CSSOM geometry writes from the `style` prop allowed only under `apps/console/src/builder/`; `style=""` markup, `setAttribute('style')`, `cssText`, custom-property writes, created `<style>` elements, `eval` and blob workers banned; and the build and browser checks that hold it.
 - CODING_STANDARDS section 12 and the decision log point to it (D-530).
+
+### REQ-313 Builder layout sidecar (v2 Must, G7b)
+- Migration `0030_workflow_ui` adds `workflow_ui` (`workspace_id`, `workflow_id`, `version`, `ui`, `revision`, `updated_by`, `updated_at`) with an FK to the workflow that cascades, RLS on `workspace_id`, and select, insert and update for the api role only.
+- Under `RELAY_PROFILE=production`, `GET /workflows/{id}/builder` returns `{workflow, ui, revision, updated_at}`; with nothing stored, `ui` is empty and `revision` is 0.
+- `PUT /workflows/{id}/builder/ui` with body `{ui}` and `If-Match: <revision>` saves and returns the next revision; a revision that is no longer current is 409 `revision_conflict`, and of two saves of the same revision exactly one lands.
+- A missing or malformed `If-Match`, or a layout outside the strict `WorkflowUi` shape (unknown keys, `schema` other than 1), is 400 `invalid_request` and stores nothing.
+- A read leaves out layout for node ids the definition no longer has, and a note pinned to one comes back unpinned.
+- A save never changes the definition, and `POST /workflows` with a `ui` key is still a 400.
+- An unknown workflow is 404 on both routes, and the graded profile has neither route.
