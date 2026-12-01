@@ -1372,6 +1372,15 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Lint refuses `AnimatePresence` with `mode="popLayout"` (in JSX or as a props object), which injects a `<style>` the CSP blocks.
 - A browser test builds a page that runs `motion/mini` `animate`, `useAnimate` from `motion/react-mini`, an `m.div` exit under `LazyMotion strict` and `AnimatePresence`, a `style.setProperty`, an SVG SMIL animation and a React `<ViewTransition>`, serves it with the console's CSP, and expects every step to run with zero `securitypolicyviolation` events, no `<style>` element and no page errors. Switching the fixture to `popLayout` fails it.
 
+### REQ-351 Route and shared-element transitions (v2 Should, G7e)
+- Moving to another page fades the page region: the old page leaves at `--dur-base` times the exit factor, the new one arrives within `--dur-base`. The shell (header, nav) is not captured, so it never fades.
+- Opening a run from any link to it, so from its row in either runs list, carries the run's id from the row link into the run page's heading as one shared element, within `--dur-base`. Only the clicked link and the heading carry the name, so the transition never sees a duplicate.
+- The router starts the view transition (`defaultViewTransition`), and only when the path changes: a first load, a search or filter change and back to the same page don't animate. A browser without view transition types gets no route transition, since the router would otherwise animate every load. React's `<ViewTransition>` is not used, because router state reaches React through `useSyncExternalStore`, which always renders synchronously and never starts one; a browser spike showed zero transitions with it.
+- Polling never starts a view transition: polls update TanStack Query, never the router.
+- A navigation that starts while a transition is still running skips the older one without a page error; any other view-transition failure still surfaces.
+- Under reduced motion (the system setting, or `data-motion="reduced"` on `<html>`) every view-transition animation is dropped, so the page swaps at once; `data-motion="full"` keeps them.
+- Everything runs under the console CSP: the link's name is set through the CSSOM, never a `style` attribute.
+
 ### REQ-353 Toasts (v2 Must, G7e)
 - `components/toaster.tsx` gives the console one toast stack (`ToastProvider` in the app root, `useToast()` to show one) on Base UI's toast primitives, at most three at a time in the bottom-right corner. When more arrive the oldest are hidden; their timers keep running, so a hidden plain toast may expire unseen, and an error, which never expires, shows again once a newer toast leaves.
 - A toast has a title, an optional description and at most one action from the verbs catalogue: Undo, View run or Roll back. Running the action closes the toast.

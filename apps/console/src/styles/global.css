@@ -389,3 +389,48 @@
     background-image: none;
   }
 }
+
+/*
+ * Route and shared-element transitions (REQ-351, ADR-0005). Only the page and an opened run's
+ * id take part: the shell stays put, so the document root is not captured. The router starts
+ * the transition; the run link gets its name when clicked (src/motion/transitions.ts).
+ * Everything finishes within --dur-base, and the old page leaves at the exit factor.
+ */
+:root {
+  view-transition-name: none;
+}
+
+#main {
+  view-transition-name: page;
+}
+
+#run-title {
+  view-transition-name: run-id;
+}
+
+::view-transition-group(*),
+::view-transition-old(*),
+::view-transition-new(*) {
+  animation-duration: var(--dur-base);
+  animation-timing-function: var(--ease);
+}
+
+/* The browser's own cross-fade (and its plus-lighter blend), with the old page out sooner. */
+::view-transition-old(page) {
+  animation-duration: calc(var(--dur-base) * var(--dur-exit-factor));
+}
+
+/* Rule 6: under reduced motion view transitions skip; the in-app setting (REQ-348) wins. */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='full'])::view-transition-group(*),
+  :root:not([data-motion='full'])::view-transition-old(*),
+  :root:not([data-motion='full'])::view-transition-new(*) {
+    animation: none;
+  }
+}
+
+:root[data-motion='reduced']::view-transition-group(*),
+:root[data-motion='reduced']::view-transition-old(*),
+:root[data-motion='reduced']::view-transition-new(*) {
+  animation: none;
+}
