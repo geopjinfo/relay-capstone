@@ -1107,6 +1107,15 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Dense rows: run id (shortened, with copy), workflow name and id, status with the error code, trigger, created time and duration. Under 768 px each row is a card with its column names. Load more and polling work as in v1 for the filtered list.
 - No match shows a named empty state whose action clears the filters. The "has a step retrying" facet comes with REQ-369.
 
+### REQ-257 Audit log page (v2 Must, G1)
+- `#/settings/audit`, linked as "Audit log" in the nav, for a signed-in session only (D-396). A token tab gets neither the link nor a call: the page says the audit log needs a signed-in session.
+- A dense table of REQ-215b's events, newest first: time, actor, action (area and action), target (a link for a workflow or a run), channel and outcome. Under 768 px each row is a card. Load more follows `next_cursor` with the same filters.
+- Filters, all in the URL: area, outcome, channel and actor type (one choice each), created in the last hour, 24 hours, 7 days or 30 days (`range`), and an exact target id (`target`, at most 255 characters), which the api matches exactly. Clear filters drops them all.
+- A row's time opens the event in a side panel (`event` in the URL, so the link reopens it; an event past the first page is read on for, up to 500 events) without another call; focus moves to the panel and back to the row when it closes. The panel shows its fields, a before-and-after table of the summary's `before` and `after` with changed fields marked, a link to the target, and any other summary details as JSON. Summaries are redacted when written (REQ-215), so the page shows what is stored.
+- The chain check for the same window (`GET /audit-events/verify`) is one live line: verified with checked and unsealed counts, pending, empty, broken at a seal with the reason, or not checked because the window holds too many events (`range_too_large`).
+- Export as CSV or JSONL is a link to `GET /audit-events/export` with the same filters, sent with the session cookie. With no time range the page says an export over 50,000 events is refused.
+- A workflow's detail page shows its audit history (`targetId` = the workflow id) for a signed-in session, linking each event to the audit log. Without `audit:read` the audit log says only admins and owners can read it, with no table or export links, and the workflow page's history shows one quiet line; neither shows an error. The history loads as a lazy chunk. API key and member history come with REQ-252's settings screens.
+
 ## v2 G5 scale and operations
 
 ### REQ-260 Postgres rate limiter (v2 Must, G5)
