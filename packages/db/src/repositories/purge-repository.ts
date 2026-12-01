@@ -136,9 +136,8 @@ export function createPurgeRepository(
       if (subject.length === 0) throw new DomainError('invalid_argument', 'subject is empty');
       if (!Number.isInteger(limit) || limit < 1)
         throw new DomainError('invalid_argument', 'limit must be a positive integer');
-      const s = subject.toLowerCase();
       const has = (col: ReturnType<typeof sql.ref>) =>
-        sql<boolean>`strpos(lower(${col}::text), ${s}) > 0`;
+        sql<boolean>`strpos(lower(${col}::text), lower(${subject}::text)) > 0`;
       const res = await sql<{ finished: string[]; live: number }>`
         WITH m AS (
           SELECT r.id, r.status, r.finished_at FROM runs r

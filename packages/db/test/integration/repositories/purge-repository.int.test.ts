@@ -295,6 +295,38 @@ describe('purge repository (REQ-267)', () => {
     await expect(find('', 10)).rejects.toThrow(/subject/);
   });
 
+  it('REQ-267: erasure never reaches another workspace, and folds case in SQL, accents included', async () => {
+    await clear();
+    const wf = await insertWorkflow(db.pool);
+    const id = await run(wf, 'failed', 1);
+    await db.pool.query(`UPDATE runs SET input = $2 WHERE id = $1`, [
+      id,
+      JSON.stringify({ email: 'JOSÉ@Example.de' }),
+    ]);
+    await db.pool.query(
+      `INSERT INTO workspaces (id, org_id, name) VALUES ('ws_purge_other', 'org_default', 'o')
+       ON CONFLICT DO NOTHING`,
+    );
+    const otherUow = createUnitOfWork(createDb(purgePool), (ex) => ({
+      purge: createPurgeRepository(ex, { workspaceId: 'ws_purge_other' }),
+    }));
+    const elsewhere = await otherUow.transaction(async ({ purge }) => ({
+      ok: true as const,
+      value: {
+        status: await purge.runStatus(id),
+        found: await purge.findBySubject('josé@example.de', 10),
+        erased: await purge.eraseRuns([id]),
+      },
+    }));
+    expect(elsewhere.value).toEqual({ status: null, found: { finished: [], live: 0 }, erased: [] });
+    expect(await exists(id)).toBe(true);
+    const here = await uow.transaction(async ({ purge }) => ({
+      ok: true as const,
+      value: await purge.findBySubject('josé@example.de', 10),
+    }));
+    expect(here.value).toEqual({ finished: [id], live: 0 });
+  });
+
   it('REQ-267: refuses a retention or batch that is not a positive integer', async () => {
     await expect(batch(0, 10)).rejects.toThrow(/olderThanDays/);
     await expect(batch(30, 0)).rejects.toThrow(/limit/);

@@ -40,19 +40,29 @@ const noPurgeLogin = <T>(): Result<T> =>
   );
 
 export function createErasureService(deps: ErasureDeps): ErasureService {
-  // After the delete commits: the purge role can't write the audit table, so a crash between
-  // the two loses the row, never the erasure (as for purge batches, D-328).
-  const audited = (
+  // After the delete commits: the purge role can't write the audit table. The erasure is done
+  // and can't be undone, so a failed audit write must not turn it into an error the caller
+  // retries; it is logged at error level, with the ids and counts, for an operator to record.
+  async function audited(
+    log: Logger,
     source: AuditSource,
     action: string,
     targetType: string,
     targetId: string,
     summary: Readonly<Record<string, unknown>>,
-  ) =>
-    deps.apiUow.transaction(async ({ audit }) => {
-      await recordAudit(audit, source, { area: 'data', action, targetType, targetId, summary });
-      return { ok: true };
-    });
+  ): Promise<void> {
+    try {
+      await deps.apiUow.transaction(async ({ audit }) => {
+        await recordAudit(audit, source, { area: 'data', action, targetType, targetId, summary });
+        return { ok: true };
+      });
+    } catch (err: unknown) {
+      log.error(
+        { err, action, target_type: targetType, target_id: targetId, summary },
+        'erasure done but its audit row failed',
+      );
+    }
+  }
 
   return {
     async eraseRun(runId, log, source) {
@@ -82,7 +92,7 @@ export function createErasureService(deps: ErasureDeps): ErasureService {
         return ok(run.workflowId);
       });
       if (!res.ok) return res;
-      await audited(source, 'run_erased', 'run', runId, { workflow_id: res.value });
+      await audited(log, source, 'run_erased', 'run', runId, { workflow_id: res.value });
       log.info({ run_id: runId, workflow_id: res.value }, 'run erased');
       return ok({ runId });
     },
@@ -108,7 +118,7 @@ export function createErasureService(deps: ErasureDeps): ErasureService {
         live: res.value.live,
         more: res.value.more,
       };
-      await audited(source, 'subject_erased', 'workspace', deps.workspaceId, counts);
+      await audited(log, source, 'subject_erased', 'workspace', deps.workspaceId, counts);
       log.info(counts, 'subject erased');
       return res;
     },

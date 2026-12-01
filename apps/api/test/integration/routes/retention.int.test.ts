@@ -1,4 +1,5 @@
 import { sql } from 'kysely';
+import { pino } from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   EraseRunResponse,
@@ -18,9 +19,14 @@ let prod: ApiHarness;
 let graded: ApiHarness;
 let off: ApiHarness;
 let noLogin: ApiHarness;
+/** Every line the production api logs, to check what an erasure leaves in them. */
+const logLines: string[] = [];
 beforeAll(async () => {
   [prod, graded, off, noLogin] = await Promise.all([
-    startApi({ env: { RELAY_PROFILE: 'production', RELAY_PURGE_BATCH: '2' } }),
+    startApi({
+      env: { RELAY_PROFILE: 'production', RELAY_PURGE_BATCH: '2' },
+      logger: pino({ level: 'debug' }, { write: (line: string) => void logLines.push(line) }),
+    }),
     startApi(),
     startApi({ env: { RELAY_PROFILE: 'production', RELAY_RETENTION: 'false' } }),
     startApi({ env: { RELAY_PROFILE: 'production' }, purgeLogin: false }),
@@ -246,6 +252,14 @@ describe('run retention (REQ-267)', () => {
       lock.release();
     }
     expect((await post(prod, `/runs/${held}/erase`, { confirm: true })).statusCode).toBe(200);
+
+    // A finished run whose re-run is still going stays: the re-run links back to it.
+    const parent = await runOf(0);
+    const child = await runOf();
+    await sql`UPDATE runs SET rerun_of = ${parent} WHERE id = ${child}`.execute(prod.db);
+    const kept = await post(prod, `/runs/${parent}/erase`, { confirm: true });
+    expect(kept.statusCode).toBe(503);
+    expect(await exists(parent)).toBe(true);
   });
 
   it('REQ-267: erases the finished runs that mention a subject, counts live ones, and never stores the subject', async () => {
@@ -289,6 +303,8 @@ describe('run retention (REQ-267)', () => {
     const trail = await sql<{ n: number }>`SELECT count(*)::int AS n FROM audit_events
       WHERE summary::text ILIKE '%erase.me%'`.execute(prod.db);
     expect(trail.rows[0]?.n).toBe(0);
+    expect(logLines.length).toBeGreaterThan(0);
+    expect(logLines.filter((l) => l.toLowerCase().includes('erase.me'))).toEqual([]);
     for (const body of [
       { subject, confirm: false },
       { subject: 'ab', confirm: true },
