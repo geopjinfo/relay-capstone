@@ -119,7 +119,10 @@ describe('trustdesk migrate', () => {
         (await readFile(ordersFile, 'utf8')).replace('"total": 6499', '"total": 1e13'),
       );
       await db.pool.query('UPDATE trustdesk.seed_source SET source = $1', [dir]);
-      await expect(migrateTrustdesk({ databaseUrl: db.url, dataDir: dir })).rejects.toThrow();
+      // 22003: numeric overflow, so the failure is the one this test means.
+      await expect(migrateTrustdesk({ databaseUrl: db.url, dataDir: dir })).rejects.toMatchObject({
+        code: '22003',
+      });
     } finally {
       await db.pool.query("UPDATE trustdesk.seed_source SET source = 'bundled'");
       await rm(dir, { recursive: true, force: true });
