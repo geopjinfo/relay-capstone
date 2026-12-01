@@ -1,0 +1,20 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": true,
+    "types": ["node"],
+    "rootDir": "../../.."
+  },
+  "include": [
+    "**/*.ts",
+    "../../../test/harness/database-url.ts",
+    "../../../test/harness/postgres-global-setup.ts",
+    "../../../test/harness/test-db.ts"
+  ],
+  "references": [
+    {
+      "path": ".."
+    }
+  ]
+}
