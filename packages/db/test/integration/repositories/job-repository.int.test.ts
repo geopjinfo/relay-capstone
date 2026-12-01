@@ -143,6 +143,19 @@ describe('job repository', () => {
     );
   });
 
+  it('REQ-270: a lease_version reused by another owner, as after a failover that lost commits, fences out the old holder', async () => {
+    const runId = await insertQueuedRun(db.pool, { workflowId: wf });
+    const held = await claimLease('w1', 5_000);
+    // The promoted replica never saw w1's claim, so w2 claimed the run at the same version.
+    await db.pool.query(`UPDATE jobs SET lease_owner = 'w2' WHERE run_id = $1`, [runId]);
+    const lost = new LeaseLostError(runId, held.leaseVersion);
+    await expect(inTx((r) => r.jobs.heartbeat(held))).rejects.toEqual(lost);
+    await expect(inTx((r) => r.jobs.fence(held))).rejects.toEqual(lost);
+    await expect(inTx((r) => r.jobs.finish(held))).rejects.toEqual(lost);
+    await inTx((r) => r.jobs.heartbeat({ ...held, owner: 'w2' }));
+    expect((await readJob(db.pool, runId)).leaseLive).toBe(true);
+  });
+
   it('REQ-209b: the longest allowed delay (30 days) is a valid run_at on the database clock', async () => {
     const runId = await insertQueuedRun(db.pool, { workflowId: wf });
     const lease = await claimLease();

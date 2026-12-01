@@ -65,6 +65,20 @@ describe('compose baseline', () => {
     for (const p of published) expect(p, p.name).toMatchObject({ hostIp: '127.0.0.1' });
   });
 
+  it('REQ-270: the orchestrator pieces exist: api readiness on /ready, worker liveness, a migrate job first', () => {
+    const api = config.services['api'];
+    const worker = config.services['worker'];
+    expect(api?.healthcheck.join(' ')).toContain('/ready');
+    expect(worker?.healthcheck.join(' ') ?? '').not.toContain('/ready');
+    for (const name of ['api', 'worker']) {
+      expect(record(record(config.services[name]?.raw.depends_on)['migrate']), name).toMatchObject({
+        condition: 'service_completed_successfully',
+      });
+      expect(config.services[name]?.raw['init'], name).toBe(true);
+    }
+    expect(config.services['migrate']?.raw['restart'] ?? 'no').toBe('no');
+  });
+
   it('REQ-091: every pulled image is pinned to an exact version tag and a digest', () => {
     for (const [name, s] of services) {
       if (s.image === undefined) continue;

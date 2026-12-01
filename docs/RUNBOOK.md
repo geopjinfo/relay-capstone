@@ -623,6 +623,36 @@ What changes with N replicas:
 
 To check a new replica: `curl -s http://127.0.0.1:8081/ready` answers 200, and a run triggered through one replica reads back through the other.
 
+## Postgres failover and PgBouncer
+
+Relay keeps all of its state in one Postgres primary. A high-availability setup (Patroni, a managed service's failover, a promoted streaming replica) works if three things hold (REQ-270, D-414).
+
+**1. Replicate synchronously.** Set `synchronous_commit = on` with a `synchronous_standby_names` that names the standby you promote. With asynchronous replication, a failover loses the commits that hadn't reached the standby, and Relay can't get them back:
+
+| Lost commit | What happens after the switch |
+|---|---|
+| A step's checkpoint | The step runs again with the same idempotency key. A target that honours the key sends nothing twice; one that doesn't can repeat the call |
+| An approval decision | The approval is pending again and someone must decide it again |
+| A trigger | The caller got 201 but the run doesn't exist; a retry with the same `Idempotency-Key` starts it |
+| A claim | Another worker can claim the run at the lease version the old holder still has. The fence also checks the lease owner, which is unique per process, so the old holder's next write fails with a lost lease instead of racing the new one |
+
+**2. Point every process at the new primary, and fence the old one.** api, worker and `migrate` reconnect through `DATABASE_URL`, so it must name something that follows the primary (a virtual IP, the managed endpoint, HAProxy over Patroni's REST check), never a fixed host. Stop the old primary before the new one takes writes; two primaries is split brain, which no lease can survive.
+
+**3. Expect a pause, not lost runs.** During the switch every connection drops:
+
+- The api answers 503 `database_unavailable` and `/ready` turns 503, so a proxy using `health_uri /ready` holds traffic until the new primary answers.
+- A worker's checkpoint in flight rolls back and its heartbeats log `heartbeat failed`. If the switch takes less than `WORKER_LEASE_MS` (20 s by default) the next beat renews the lease and the run carries on. If it takes longer, the lease lapses on the database clock and the next claim resumes the run from its last committed step, exactly as after a worker crash.
+- Nothing needs restarting. Check: `SELECT count(*) FROM jobs WHERE state = 'leased' AND lease_expires_at < now();` falls to 0 within a lease period, and `relay_lease_reclaims_total` rises by at most the number of runs that were in flight.
+
+**PgBouncer.** Relay works through PgBouncer in **transaction** pooling mode, with these settings:
+
+- Run `migrate` against Postgres directly (a second URL that bypasses the pooler). node-pg-migrate takes a session-level advisory lock that transaction pooling can't hold.
+- Each pool sets `statement_timeout`, `idle_in_transaction_session_timeout` and, on the api, `lock_timeout` as startup parameters, which PgBouncer refuses unless told to ignore them. Add them to `ignore_startup_parameters`, then set the same values on each login role so they still apply, for example `ALTER ROLE relay_api_login SET statement_timeout = '5s';` (the values are the `DATABASE_STATEMENT_TIMEOUT_MS`, `DATABASE_IDLE_TX_TIMEOUT_MS` and `DATABASE_LOCK_TIMEOUT_MS` variables; see "Database roles"). Set them on the login role, not the group role: a role's settings don't pass to its members. The client-side query timeout stays in force either way.
+- Keep the defaults otherwise. Relay uses no `LISTEN`/`NOTIFY`, no session advisory locks outside `migrate`, no named prepared statements and no session `SET` (only `SET LOCAL` inside a transaction), so nothing it relies on spans transactions.
+- Size `default_pool_size` for the sum of the pools behind it (see "Database connections exhausted"); the pooler doesn't lower how many statements run at once, only how many server connections they use.
+
+PgBouncer isn't part of the compose stack, and the settings above are from its documentation, not yet a drill; adding its image to a drill needs George's OK.
+
 ## Backup and restore
 
 The dump is the only backup (SAD section 7, Data governance). `pnpm db:backup [dir]` and `pnpm db:restore <file> --yes` run the steps below (REQ-205). The backup goes to `backups/` by default, which is gitignored, with the directory at mode 0700 and each dump at 0600; the script checks the dump with `pg_restore --list` before it keeps it. The restore refuses to run without `--yes`, because step 2 drops the current database. Keep copies outside the repo checkout and outside the volume.

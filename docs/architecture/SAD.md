@@ -1893,6 +1893,8 @@ Edge cases:
 
 Who uses which: the image `HEALTHCHECK` stays on `/health`, so a database blip never marks the process dead. Compose overrides the api's healthcheck with `/ready`, so `docker compose up --wait`, the pack-verification job and the demo script start only once the api can serve. Compose doesn't restart an unhealthy container, so the override can't cause a restart loop.
 
+**Probes, drain and migrate on any orchestrator (REQ-270).** The pieces a Kubernetes or Nomad deployment maps onto already exist: liveness is `/health` (api) and the worker's metrics-listener `/health`; readiness is the api's `/ready`, which also turns 503 while draining; SIGTERM drains both processes (13.1.4); and the one-shot `migrate` step is the pre-start job. The worker serves no traffic, so it needs no readiness probe. Every third-party image in compose and every Dockerfile base is pinned by tag and digest, and tests hold that. Postgres failover requires synchronous replication and a `DATABASE_URL` that follows the primary; PgBouncer works in transaction mode with `migrate` bypassing it. The lease fence checks the owner as well as the version, so a claim lost in a failover can't let two workers hold one run (RUNBOOK "Postgres failover and PgBouncer", D-414).
+
 **Shutdown order.** Worker: the drain in 13.1.4. Api: `fastify.close()`, then the pool, then the OTel SDK.
 
 **Config validation at boot** is in section 13: a container with a bad or missing variable exits at once naming it, so `docker compose logs` shows the cause (REQ-070).
