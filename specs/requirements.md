@@ -1366,3 +1366,10 @@ TrustDesk and Describe-it. Nothing here changes `compose.yaml`'s unprofiled serv
   - `ungrounded_number`: a number of days, months or rupees in the draft that appears in none of the cited chunks. Business or working days are a different unit from calendar days; rupees are read as `INR n`, `n INR`, `₹n`, `Rs.n`, `Rs. n`, `Rupees n` or `n rupees`, and `5,000.00` is `5000`; other decimals stay whole. Reading quantities takes linear time.
   - `pii_leak`: `findPiiLeaks` (REQ-547) finds unmasked data, naming the kinds.
 - A draft passes only with no issues. A malformed body is 400 like any route.
+
+### REQ-544 TrustDesk triage workflow (v2 Must, G13)
+Part one, TrustDesk's side (D-616):
+- `POST /tickets/{ticket_id}/drafts` (bearer) stores a reply draft `{text, citations}` for a ticket as `pending` and answers `{draft_id, ticket_id, status, text, citations, created_at, sent_at}`. It needs an `Idempotency-Key` header (1 to 200 characters, 400 without one): a second call with the same key and the same ticket, text and citations answers the stored draft and stores nothing; the same key with anything different is 409 `idempotency_key_reused`. An unknown ticket is 404.
+- `POST /drafts/{draft_id}/send` (bearer) marks a pending draft `sent` with the time it was sent; sending a sent draft answers it unchanged, so a retried step sends once. An unknown draft is 404. "Sent" means recorded in TrustDesk: there is no mailer.
+- `POST /tickets/{ticket_id}/escalations` (bearer) records that a ticket needs a person, with a `reason` (`low_confidence`, `model_escalated`, `check_failed`) and an optional `note`, and answers `{escalation_id, ticket_id, reason, note, created_at}`. Same `Idempotency-Key` rules as drafts.
+- Relay templates render a list as its JSON text (D-055), so `POST /drafts/check` and the draft store take `citations` and `retrieved` either as a list or as a string holding that list's JSON, with the same limits. `GET /kb/search` also answers `chunk_ids`, the result ids in order.
