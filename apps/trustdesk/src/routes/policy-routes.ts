@@ -3,6 +3,7 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { PolicyController } from '../controllers/policy-controller.js';
 import { errors } from './errors.js';
+import { idList } from './id-list.js';
 import { protectedRoutes } from './protected.js';
 import { TicketId } from './ticket-routes.js';
 
@@ -40,11 +41,10 @@ const Window = z.union([
     doc_id: z.string(),
   }),
 ]);
-const Id = z.string().min(1).max(100);
 const DraftBody = z.object({
   draft: z.string().min(1).max(20_000),
-  citations: z.array(Id).max(50).readonly(),
-  retrieved: z.array(Id).max(100).readonly(),
+  citations: idList(50),
+  retrieved: idList(100),
 });
 const Issue = z.object({
   code: z.enum([

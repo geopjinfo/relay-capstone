@@ -8,9 +8,11 @@ import {
 } from 'fastify-type-provider-zod';
 import type { Logger } from 'pino';
 import { z } from 'zod';
+import type { DeskController } from './controllers/desk-controller.js';
 import type { KbController } from './controllers/kb-controller.js';
 import type { PolicyController } from './controllers/policy-controller.js';
 import type { TicketController } from './controllers/ticket-controller.js';
+import { deskRoutes } from './routes/desk-routes.js';
 import { kbRoutes } from './routes/kb-routes.js';
 import { policyRoutes } from './routes/policy-routes.js';
 import { ticketRoutes } from './routes/ticket-routes.js';
@@ -24,6 +26,7 @@ export interface AppDeps {
   readonly tickets?: TicketController;
   readonly kb?: KbController;
   readonly policy?: PolicyController;
+  readonly desk?: DeskController;
 }
 
 export type TrustdeskFastify = ReturnType<typeof buildApp>;
@@ -74,6 +77,7 @@ export function buildApp(deps: AppDeps) {
     if (deps.tickets !== undefined) ticketRoutes(scoped, deps.tickets);
     if (deps.kb !== undefined) kbRoutes(scoped, deps.kb);
     if (deps.policy !== undefined) policyRoutes(scoped, deps.policy);
+    if (deps.desk !== undefined) deskRoutes(scoped, deps.desk);
     done();
   });
   return app;
