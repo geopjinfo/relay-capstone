@@ -112,20 +112,54 @@ describe('builder sidecar routes', () => {
       save(prod, 'wf_b_race', layout(), '0'),
     ]);
     expect(results.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    // And two later saves of one revision go through the UPDATE's compare-and-set.
+    const later = await Promise.all([
+      save(prod, 'wf_b_race', layout({ viewport: { x: 1, y: 1, zoom: 1 } }), '1'),
+      save(prod, 'wf_b_race', layout({ viewport: { x: 2, y: 2, zoom: 1 } }), '1'),
+    ]);
+    expect(later.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    const now = BuilderView.parse(JSON.parse((await read(prod, 'wf_b_race')).body));
+    expect(now.revision).toBe(2);
   });
 
   it('REQ-313: a save needs If-Match and a layout the contract accepts', async () => {
     await create(prod, 'wf_b_bad');
-    const noHeader = await save(prod, 'wf_b_bad', layout());
-    expect(noHeader.statusCode).toBe(400);
-    expect((await save(prod, 'wf_b_bad', layout(), 'W/"1"')).statusCode).toBe(400);
-    expect((await save(prod, 'wf_b_bad', layout(), '-1')).statusCode).toBe(400);
-    expect((await save(prod, 'wf_b_bad', layout({ style: 'x' }), '0')).statusCode).toBe(400);
-    expect((await save(prod, 'wf_b_bad', { ...layout(), schema: 2 }, '0')).statusCode).toBe(400);
+    const refused = [
+      await save(prod, 'wf_b_bad', layout()),
+      await save(prod, 'wf_b_bad', layout(), 'W/"1"'),
+      await save(prod, 'wf_b_bad', layout(), '-1'),
+      await save(prod, 'wf_b_bad', layout({ style: 'x' }), '0'),
+      await save(prod, 'wf_b_bad', { ...layout(), schema: 2 }, '0'),
+    ];
+    for (const res of refused) {
+      expect(res.statusCode).toBe(400);
+      expect(errorCode(res.body)).toBe('invalid_request');
+    }
     expect(BuilderView.parse(JSON.parse((await read(prod, 'wf_b_bad')).body)).revision).toBe(0);
   });
 
-  it('REQ-313: layout for a node the definition no longer has is left out on read', async () => {
+  it('REQ-313: a layout too big to save is refused by its schema before the body limit', async () => {
+    await create(prod, 'wf_b_big');
+    const heavy = (count: number) =>
+      layout({
+        nodes: Object.fromEntries(
+          Array.from({ length: count }, (_, i) => [
+            `n${String(i)}`,
+            { x: 0, y: 0, composer: { instructions: 'x'.repeat(8000) } },
+          ]),
+        ),
+      });
+    // About 470 KiB: inside the 512 KiB body limit, over the 448 KiB layout cap.
+    const overCap = await save(prod, 'wf_b_big', heavy(60), '0');
+    expect(overCap.statusCode).toBe(400);
+    expect(errorCode(overCap.body)).toBe('invalid_request');
+    // About 550 KiB: the route's body limit answers first.
+    const overLimit = await save(prod, 'wf_b_big', heavy(70), '0');
+    expect(overLimit.statusCode).toBe(413);
+    expect((await save(prod, 'wf_b_big', heavy(50), '0')).statusCode).toBe(200);
+  });
+
+  it('REQ-313: layout for a node the definition no longer has is left out on read and save', async () => {
     await create(prod, 'wf_b_gone');
     const ui = layout({
       nodes: { say: { x: 1, y: 2 }, removed: { x: 3, y: 4 } },
@@ -134,7 +168,9 @@ describe('builder sidecar routes', () => {
         { id: 'n2', x: 0, y: 0, w: 100, h: 50, text: 'about say', attached_to: 'say' },
       ],
     });
-    expect((await save(prod, 'wf_b_gone', ui, '0')).statusCode).toBe(200);
+    const saved = await save(prod, 'wf_b_gone', ui, '0');
+    expect(saved.statusCode).toBe(200);
+    expect(Object.keys(WorkflowUiResponse.parse(JSON.parse(saved.body)).ui.nodes)).toEqual(['say']);
     const view = BuilderView.parse(JSON.parse((await read(prod, 'wf_b_gone')).body));
     expect(Object.keys(view.ui.nodes)).toEqual(['say']);
     expect(view.ui.notes).toEqual([

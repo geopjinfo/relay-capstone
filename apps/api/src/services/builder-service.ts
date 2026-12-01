@@ -169,7 +169,8 @@ export function createBuilderService(deps: {
     saveUi: (id, ui, expected, source) =>
       uow.transaction(async (repos) => {
         // The workflow first, so a save for a missing one is a 404, not a foreign key error.
-        if ((await repos.workflows.get(id)) === null) return notFound<BuilderUiView>(id);
+        const workflow = await repos.workflows.get(id);
+        if (workflow === null) return notFound<BuilderUiView>(id);
         const res = await repos.workflowUi.save(id, ui, expected, writer(source));
         if (res.kind === 'conflict') {
           return fail<BuilderUiView>(
@@ -177,8 +178,10 @@ export function createBuilderService(deps: {
             `The builder copy of ${id} is at revision ${String(res.row.revision)}, not ${String(expected)}`,
           );
         }
+        // Filtered as a read is, so a client can use the answer as its view.
+        const ids = new Set(workflow.definition.nodes.map((n) => n.id));
         return ok({
-          ui: parseStored(res.row.ui),
+          ui: uiForDefinition(parseStored(res.row.ui), ids),
           revision: res.row.revision,
           updatedAt: res.row.updatedAt,
         });
