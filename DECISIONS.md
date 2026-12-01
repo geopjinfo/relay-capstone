@@ -1771,12 +1771,16 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Date:** 2026-12-01
 - **Decision:** REQ-390. `apps/site` is a Vite app with one `index.html` and one stylesheet that `@import`s the console's `tokens.css` and `fonts.css`; no Tailwind, no React, no script yet. `apps/site/Dockerfile` builds it on the pinned Node image and serves `dist/` from `caddy:2.11.9-alpine`, pinned by digest, as `nobody`, with Caddy's state in `/tmp` so the root filesystem stays read-only. Compose adds a `site` service under `--profile site` on `127.0.0.1:8085`.
 - **Why:** a static page needs no runtime, and importing the console's token files keeps one source for the brand instead of a copy that drifts. Caddy serves files and headers from a ten-line config, with no admin API (`admin off`) and no automatic TLS, since TLS ends at the proxy in front as it does for the api. The site uses the strict CSP (`object-src 'none'` added) because it faces the public. 8085, not 8090, because Prism-lite already publishes 8090.
+- **Trade-off:** one more base image to keep pinned. The page sends no script, so the demo (REQ-392) adds the first one later, inside the 30 KB cap. Wiring the site into the deploy target belongs to the deploy work; this REQ covers the image and the compose profile.
+
 - **Trade-off:** one more base image to keep pinned. The page sends no script, so the demo (REQ-391) adds the first one later, inside the 30 KB cap. Wiring the site into the deploy target belongs to the deploy work; this REQ covers the image and the compose profile.
 
 ## D-581 Proof points use drawn stand-ins until the screenshots exist
 - **Date:** 2026-12-01
-- **Decision:** REQ-393. Each of the five promise parts on the landing page shows its console screen as a small HTML and CSS stand-in (`.specimen`, `role="img"` with a text description) written in the console's own strings. The site's tests run the console's `claimProblems` over every sentence and label on the page.
+- **Decision:** REQ-393. Each of the five promise parts on the landing page shows its console screen as a small HTML and CSS drawing (`.specimen`, `role="img"` with a text description), after the screens ADR-0003 names, and the section says they are drawings. Some lines on them ("Resumed after restart at step 3", "Chose `escalate` from 3 allowed options") are the brand's target wording, not strings the console shows yet. The site's tests run the console's `claimProblems` over every sentence and label on the page.
 - **Why:** REQ-398 captures real screenshots from the seeded console, but it depends on screens other lanes are still building. Stand-ins keep the page whole and honest now, cost no image bytes, and the claims check keeps the landing copy inside what the engine does.
+- **Trade-off:** the drawings can drift from the console until REQ-398 swaps them for captures; the tests keep them from showing a feature the product lacks, such as a trace download.
+
 - **Trade-off:** the stand-ins are drawn, so they can drift from the console until REQ-398 swaps them for captures; the tests pin the strings they share.
 
 ## D-582 FAQ answers are tested against the engine's claims, and security links to the repo's security page
@@ -1793,8 +1797,10 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 
 ## D-584 Landing page accessibility runs axe in Chromium, in both themes, from the console's pin
 - **Date:** 2026-12-01
-- **Decision:** REQ-401. `test/browser/site-a11y.browser.test.ts` serves the built page with its CSP (`test/browser/support/site-server.ts`, shared with the performance test), loads `axe-core` from the console package's pinned copy through `createRequire`, and runs it through Playwright's evaluation in light and dark at 1280 px and 375 px. Keyboard checks cover the skip link and the focus ring on every link.
+- **Decision:** REQ-401. `test/browser/site-a11y.browser.test.ts` serves the built page with its CSP (`test/browser/support/site-server.ts`, shared with the performance test), loads `axe-core` from the console package's pinned copy through `createRequire`, and runs it through Playwright's evaluation in light and dark at 1280 px and 375 px, with reduced motion so scroll reveals leave nothing faded. Keyboard checks cover the skip link and the focus ring on every link.
 - **Why:** contrast is the rule a static page most often breaks, and jsdom can't measure it; a real browser can. Reusing the console's pin adds no dependency. Playwright's evaluation isn't subject to the page's CSP, so the test runs axe without loosening the policy it serves.
+- **Trade-off:** axe catches about half of WCAG issues; the keyboard pass on the demo (REQ-392) is still done by hand before recording.
+
 - **Trade-off:** axe catches about half of WCAG issues; the keyboard pass on the demo (REQ-391) is still done by hand before recording.
 
 ## D-585 The hero's Trace mark animates in CSS, once, and See it run points at the proof points for now

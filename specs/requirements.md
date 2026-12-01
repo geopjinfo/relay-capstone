@@ -1313,10 +1313,10 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 ## v2 G7h landing page
 
 ### REQ-390 Site app and hosting (v2 Must, G7h)
-- `apps/site` builds the landing page with Vite into static HTML, one stylesheet and the self-hosted Plex fonts. It ships no script until the demo (REQ-391) needs one, and no inline `<style>`, `style=` or event handler, so the strict CSP holds.
+- `apps/site` builds the landing page with Vite into static HTML, one stylesheet and the self-hosted Plex fonts. It ships no script until the demo (REQ-392) needs one, and no inline `<style>`, `style=` or event handler, so the strict CSP holds.
 - The page reads the console's `tokens.css` and `fonts.css`, so the brand is one set of values; a test checks every console colour token reaches the built CSS.
 - Everything the page loads is a same-origin file under `/assets/`: no CDN, no font service, no `data:` URL, no third-party request.
-- `apps/site/Dockerfile` builds it and serves it with Caddy from pinned images (version and digest). The Caddyfile sends the console's strict CSP (`CONSOLE_CSP_STRICT`), `nosniff`, `Referrer-Policy: no-referrer`, a closed `Permissions-Policy` and COOP, drops the `Server` header, sets no cookie, has no admin endpoint, and caches hashed assets for a year.
+- `apps/site/Dockerfile` builds it and serves it with Caddy from pinned images (version and digest). The Caddyfile sends the console's strict CSP (`CONSOLE_CSP_STRICT`), `nosniff`, `Referrer-Policy: no-referrer`, a closed `Permissions-Policy` and COOP, drops the `Server` header, sends the same headers on error answers, sets no cookie, has no admin endpoint, and caches hashed assets for a year.
 - `docker compose --profile site up` runs it on `127.0.0.1:8085` under the same read-only, no-capability settings as the other images; core `docker compose up` doesn't start it.
 
 ### REQ-391 Hero (v2 Must, G7h)
@@ -1326,25 +1326,25 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 
 ### REQ-393 Proof points (v2 Must, G7h)
 - Below the hero, the page lists the five parts of the brand promise in ADR-0003's order: Every run finishes, Without repeating a step, You decide, The AI stays in bounds, You can show how.
-- Each part says the product fact in a sentence or two and shows the console screen that proves it (the run timeline, the step inspector, the approval card, the AI step, the trace export), using the console's own words ("Resumed after restart at step 3", "Approve and continue", "Chose `escalate` from 3 allowed options").
-- Until the captured screenshots land (REQ-398), each screen is a drawn stand-in in HTML and CSS with a text description, so it needs no image and no script.
+- Each part says the product fact in a sentence or two and shows a drawing of the console screen where ADR-0003 says the fact shows (the run timeline, the step inspector, the approval card, the AI step, the run page). The section says they are drawings, and draws nothing the product lacks (no trace download, no "sent once").
+- Until the captured screenshots land (REQ-398), each screen is a drawing in HTML and CSS with a text description, so it needs no image and no script.
 - Every sentence on the page passes the REQ-307 claims check; "once" appears only as "a service that honours the key acted on it at most once".
 
 ### REQ-401 Accessibility (v2 Must, G7h)
-- The landing page meets WCAG 2.2 AA: axe-core (the console's pinned version) reports no violation for the 2.0, 2.1 and 2.2 A and AA rules in a real browser, in the light and dark themes, at 1280 px and 375 px, so colour contrast is measured on the rendered page.
-- The first Tab shows the skip link on screen, and following it moves focus past the header. Every link shows the 3 px focus ring (REQ-084).
-- Nothing plays sound, and the page names its language. When the demo arrives (REQ-391) it is operable by keyboard with a text transcript of each step.
+- The landing page meets WCAG 2.2 AA: axe-core (the console's pinned version) reports no violation for the 2.0, 2.1 and 2.2 A and AA rules in a real browser, in the light and dark themes, at 1280 px and 375 px, so colour contrast is measured on the rendered page; it runs with reduced motion so no section is faded out by a scroll reveal.
+- The first Tab shows the skip link on screen, and following it puts focus on `main`, past the header. Every link shows the 3 px focus ring (REQ-084).
+- Nothing plays sound, and the page names its language. When the demo arrives (REQ-392) it is operable by keyboard with a text transcript of each step.
 
 ### REQ-402 FAQ and footer (v2 Should, G7h)
 - The page answers four questions in this order, each leading with the plain answer in at most four sentences: what happens if a server crashes mid-run, whether the AI can go off script, who sees the data, and how to host it yourself.
-- Each answer stays inside the engine's behaviour and the ADR-0003 claims: a crash resumes from the saved step and re-sends with the same key ("at most once" for a service that honours it), the AI picks only declared options with one repair attempt, data stays in the operator's Postgres, and `docker compose up` runs it with the mock AI.
+- Each answer stays inside the engine's behaviour and the ADR-0003 claims: a crash resumes from the saved step and re-sends with the same key ("at most once" for a service that honours it), the AI picks only declared options with one repair attempt, data stays in the operator's Postgres, and `docker compose up` runs it with the mock AI once a strong `RELAY_DEMO_TOKEN` is in `.env`.
 - The footer links the docs, the changelog, the repository's security page and the licence, and names the Apache-2.0 licence.
 
 ### REQ-396 Two audiences (v2 Should, G7h)
 - Two columns side by side from 48 rem wide, stacked on a phone. "For ops teams": the Simple view's plain words, one approvals inbox with recorded decisions, and failures that say what is safe and what to do, with no developer terms. "For developers": the REST API with its OpenAPI document and typed client, the CLI (validate, publish, trigger, tail), webhook triggers with a shared secret or HMAC-SHA256 Standard Webhooks signatures, OpenTelemetry and Prometheus, and Postgres as the only dependency.
 
 ### REQ-397 Trust and security (v2 Should, G7h)
-- A section names six facts, in this order: the audit log no role can edit, sealed per workspace; roles checked on every request (a worker can open an approval, never pass one); secrets never stored in plain text; the SSRF guard on outbound calls; self-hosting with Docker Compose; data kept in the operator's Postgres.
+- A section names six facts, in this order: the audit log no role can edit, sealed per workspace; roles checked on every request (a worker can open an approval, never pass one); values in the secrets store never kept in plain text; the SSRF guard on outbound calls; self-hosting with Docker Compose; data kept in the operator's Postgres.
 - Each line links to the doc that proves it, and a test checks the linked file and heading anchor exist in the repo.
 - The section says which of these need the production profile and links the threat model, so it claims nothing the graded stack doesn't do.
 
@@ -1355,9 +1355,9 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 
 ### REQ-400 Performance and SEO (v2 Must, G7h)
 - On Lighthouse's mobile profile (412 px screen, 4x CPU slowdown, slow 4G at 150 ms and 1.6 Mbit/s), the page's largest contentful paint is under 1.5 s and its cumulative layout shift is 0. A browser test measures both.
-- The page, its stylesheet and every font face together weigh under 400 KB, and it ships no script; the demo (REQ-391) may add up to 30 KB gzip, loaded deferred.
+- The page, its stylesheet and every font face together weigh under 400 KB, and it ships no script; the demo (REQ-392) may add up to 30 KB gzip, loaded deferred.
 - The hero's Plex Sans face is preloaded, so the headline doesn't wait on the stylesheet to ask for it.
-- The build writes a title (at most 70 characters), a description (at most 200), a canonical link, Open Graph and Twitter card tags with absolute URLs, a 1200x630 `og.png` drawn at compile time with no image tool, `robots.txt` and `sitemap.xml`. The origin comes from `RELAY_SITE_URL`, which must be a bare http(s) origin; it defaults to the compose address.
+- The build writes a title (at most 70 characters), a description (at most 200), a canonical link, Open Graph and Twitter card tags with absolute URLs, a 1200x630 `og.png` drawn at compile time with no image tool, `robots.txt` and `sitemap.xml`. The origin comes from `RELAY_SITE_URL`, which must be a bare http(s) origin (no path, query, fragment or credentials); it defaults to the compose address.
 
 ## v2 integration and input routing
 

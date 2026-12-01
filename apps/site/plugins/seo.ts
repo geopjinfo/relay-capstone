@@ -13,7 +13,16 @@ export const OG_SIZE = { width: 1200, height: 630 } as const;
 export function siteUrl(env: NodeJS.ProcessEnv = process.env): string {
   const value = env.RELAY_SITE_URL ?? 'http://127.0.0.1:8085';
   const url = URL.canParse(value) ? new URL(value) : undefined;
-  if (url === undefined || !/^https?:$/.test(url.protocol) || url.pathname !== '/' || url.search) {
+  const bare =
+    url !== undefined &&
+    /^https?:$/.test(url.protocol) &&
+    url.pathname === '/' &&
+    url.search === '' &&
+    url.hash === '' &&
+    url.username === '' &&
+    url.password === '' &&
+    !value.endsWith('#');
+  if (!bare) {
     throw new Error(`RELAY_SITE_URL must be an http(s) origin with no path, got "${value}"`);
   }
   return url.origin;
