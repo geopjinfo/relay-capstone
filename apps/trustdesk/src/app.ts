@@ -8,12 +8,16 @@ import {
 } from 'fastify-type-provider-zod';
 import type { Logger } from 'pino';
 import { z } from 'zod';
+import type { TicketController } from './controllers/ticket-controller.js';
+import { ticketRoutes } from './routes/ticket-routes.js';
 
 export const BODY_LIMIT_BYTES = 1_048_576;
 
 export interface AppDeps {
   readonly logger: Logger;
   readonly version: string;
+  /** Absent in tests that only need the shell. */
+  readonly tickets?: TicketController;
 }
 
 export type TrustdeskFastify = ReturnType<typeof buildApp>;
@@ -46,8 +50,11 @@ export function buildApp(deps: AppDeps) {
         title: 'TrustDesk API',
         version: deps.version,
         description:
-          'Support desk for the Relay TrustDesk showcase. Every error is `{"error": {"code", "message"}}`.',
+          'Support desk for the Relay TrustDesk showcase. Every route but /health takes ' +
+          '`Authorization: Bearer <token>`, checked with Relay. Every error is ' +
+          '`{"error": {"code", "message"}}`.',
       },
+      components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } },
     },
     transform: jsonSchemaTransform,
   });
@@ -57,6 +64,7 @@ export function buildApp(deps: AppDeps) {
       status: 'ok' as const,
     }));
     typed.get('/openapi.json', { schema: { hide: true } }, () => scoped.swagger());
+    if (deps.tickets !== undefined) ticketRoutes(scoped, deps.tickets);
     done();
   });
   return app;

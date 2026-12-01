@@ -8,6 +8,28 @@ describe('trustdesk config', () => {
     const c = loadTrustdeskConfig({ TRUSTDESK_DATABASE_URL: URL_OK });
     expect(c.http).toEqual({ host: '127.0.0.1', port: 8095, drainMs: 5000 });
     expect(c.dataDir).toBeUndefined();
+    expect(c.relay).toEqual({ baseUrl: 'http://127.0.0.1:8080', timeoutMs: 3000 });
+    expect(c.authCacheMs).toBe(30_000);
+  });
+
+  it('REQ-541: bounds the Relay timeout and the auth cache', () => {
+    let err: unknown;
+    try {
+      loadTrustdeskConfig({
+        TRUSTDESK_DATABASE_URL: URL_OK,
+        TRUSTDESK_RELAY_URL: 'not a url',
+        TRUSTDESK_RELAY_TIMEOUT_MS: '10',
+        TRUSTDESK_AUTH_CACHE_MS: '-1',
+      });
+    } catch (e) {
+      err = e;
+    }
+    if (!(err instanceof ConfigError)) throw new Error('expected a ConfigError');
+    expect([...err.variables].sort()).toEqual([
+      'TRUSTDESK_AUTH_CACHE_MS',
+      'TRUSTDESK_RELAY_TIMEOUT_MS',
+      'TRUSTDESK_RELAY_URL',
+    ]);
   });
 
   it('REQ-540: an empty TRUSTDESK_DATA_DIR means the bundled dataset', () => {

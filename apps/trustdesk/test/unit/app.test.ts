@@ -4,6 +4,7 @@ import { pino } from 'pino';
 import { format, resolveConfig } from 'prettier';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/app.js';
+import type { TicketController } from '../../src/controllers/ticket-controller.js';
 
 const SNAPSHOT = new URL('../../openapi.json', import.meta.url);
 const silent = pino({ level: 'silent' });
@@ -12,8 +13,15 @@ afterEach(async () => {
   await Promise.all(apps.splice(0).map((a) => a.close()));
 });
 
+const denied = { status: 401, body: { error: { code: 'unauthorized', message: 'no' } } };
+const tickets: TicketController = {
+  list: () => Promise.resolve(denied),
+  get: () => Promise.resolve(denied),
+  context: () => Promise.resolve(denied),
+};
+
 function app() {
-  const a = buildApp({ logger: silent, version: '0.0.0' });
+  const a = buildApp({ logger: silent, version: '0.0.0', tickets });
   apps.push(a);
   return a;
 }

@@ -1,5 +1,10 @@
 import pg from 'pg';
 import { buildApp } from './app.js';
+import { createRelayAuthClient } from './clients/relay-auth-client.js';
+import { createTicketController } from './controllers/ticket-controller.js';
+import { createTicketRepository } from './repositories/ticket-repository.js';
+import { createAuthService } from './services/auth-service.js';
+import { createTicketService } from './services/ticket-service.js';
 import { ConfigError, loadTrustdeskConfig, type TrustdeskConfig } from './config.js';
 import { createLogger } from './logger.js';
 
@@ -22,7 +27,17 @@ const pool = new pg.Pool({ connectionString: config.databaseUrl });
 pool.on('error', (err) => {
   logger.warn({ err }, 'idle database client lost');
 });
-const app = buildApp({ logger, version: VERSION });
+const auth = createAuthService(createRelayAuthClient(config.relay), {
+  cacheMs: config.authCacheMs,
+  maxEntries: 1_000,
+  now: () => Date.now(),
+});
+const tickets = createTicketService(createTicketRepository(pool));
+const app = buildApp({
+  logger,
+  version: VERSION,
+  tickets: createTicketController(auth, tickets),
+});
 
 let draining = false;
 async function shutdown(signal: string): Promise<void> {

@@ -397,3 +397,9 @@ The brief's pack (`airtribe-projects/trustdesk-capstone`) has no licence, so the
 - `trustdesk-migrate` (one-shot) checks the dataset first, so a bad dataset writes nothing, then applies migrations and upserts the dataset in one transaction. Rows are updated in place and never deleted, so a re-seed can't orphan the drafts and actions later migrations add. The database remembers where its dataset came from (`bundled` or the `TRUSTDESK_DATA_DIR` path) and refuses a different source, so two datasets never mix; switching means dropping the `trustdesk` schema (D-611).
 - Compose runs `trustdesk-migrate` and `trustdesk` (port 8095) only under `--profile addons`. The core stack, the api and worker images and `pnpm test:graded` don't include it, and `apps/trustdesk/test/unit/packaging.test.ts` checks each of those.
 
+### Ticket APIs and auth
+
+`GET /tickets`, `GET /tickets/{id}` and `GET /tickets/{id}/context` (REQ-541) read the seeded tables through `ticket-repository`, which parses every row back through the dataset schemas, so a column drift fails loudly instead of leaking a wrong shape. Labels live in `ticket_labels` and no ticket query joins it.
+
+Callers send `Authorization: Bearer <token>`. TrustDesk has no users or keys of its own: it asks Relay by calling `GET /workflows` with the same token, so Relay's demo token, API keys and their scopes decide (D-612). Only a 2xx allows; Relay being down or slow is a 503, never an allow. Allowed tokens are cached by hash for 30 s; denials aren't, so a new key works at once and a revoked one stops within the cache time.
+
