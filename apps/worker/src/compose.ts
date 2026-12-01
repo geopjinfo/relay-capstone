@@ -149,6 +149,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       baseUrl: config.ai.baseUrl,
       apiKey: config.ai.apiKey,
       maxResponseBytes: config.ai.maxResponseBytes,
+      structuredOutput: config.ai.structuredOutput,
     }),
   );
   const executors = {
