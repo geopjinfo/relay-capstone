@@ -65,11 +65,13 @@ describe('compose baseline', () => {
     for (const p of published) expect(p, p.name).toMatchObject({ hostIp: '127.0.0.1' });
   });
 
-  it('REQ-270: the orchestrator pieces exist: api readiness on /ready, worker liveness, a migrate job first', () => {
+  it('REQ-270: the orchestrator pieces exist: api readiness on /ready, a worker liveness port a probe can reach, a migrate job first', () => {
     const api = config.services['api'];
     const worker = config.services['worker'];
     expect(api?.healthcheck.join(' ')).toContain('/ready');
+    // The worker serves no traffic: liveness only, on a metrics listener off loopback.
     expect(worker?.healthcheck.join(' ') ?? '').not.toContain('/ready');
+    expect(record(worker?.raw['environment'])['METRICS_HOST']).toBe('0.0.0.0');
     for (const name of ['api', 'worker']) {
       expect(record(record(config.services[name]?.raw.depends_on)['migrate']), name).toMatchObject({
         condition: 'service_completed_successfully',

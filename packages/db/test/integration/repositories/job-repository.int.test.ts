@@ -149,9 +149,21 @@ describe('job repository', () => {
     // The promoted replica never saw w1's claim, so w2 claimed the run at the same version.
     await db.pool.query(`UPDATE jobs SET lease_owner = 'w2' WHERE run_id = $1`, [runId]);
     const lost = new LeaseLostError(runId, held.leaseVersion);
+    const before = await db.pool.query(
+      `SELECT state, lease_version, lease_owner, lease_expires_at, run_at FROM jobs WHERE run_id = $1`,
+      [runId],
+    );
     await expect(inTx((r) => r.jobs.heartbeat(held))).rejects.toEqual(lost);
     await expect(inTx((r) => r.jobs.fence(held))).rejects.toEqual(lost);
     await expect(inTx((r) => r.jobs.finish(held))).rejects.toEqual(lost);
+    await expect(inTx((r) => r.jobs.park(held))).rejects.toEqual(lost);
+    await expect(inTx((r) => r.jobs.release(held, 0))).rejects.toEqual(lost);
+    await expect(inTx((r) => r.jobs.releaseAfterError(held, 0, 'boom'))).rejects.toEqual(lost);
+    const after = await db.pool.query(
+      `SELECT state, lease_version, lease_owner, lease_expires_at, run_at FROM jobs WHERE run_id = $1`,
+      [runId],
+    );
+    expect(after.rows).toEqual(before.rows);
     await inTx((r) => r.jobs.heartbeat({ ...held, owner: 'w2' }));
     expect((await readJob(db.pool, runId)).leaseLive).toBe(true);
   });

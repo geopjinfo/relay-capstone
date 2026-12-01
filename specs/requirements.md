@@ -1246,8 +1246,8 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 
 ### REQ-270 Deployment: probes, drain, migrate job, pinned images, failover and PgBouncer (v2 Should, G5)
 - Part one (D-414). Liveness (`/health` on the api and the worker's metrics listener), readiness (the api's `/ready`, 503 while draining), the SIGTERM drain and the one-shot `migrate` step are the probes and pre-start job an orchestrator maps onto; every third-party image and Dockerfile base is pinned by tag and digest.
-- Every leased job update (fence, heartbeat, release, finish, park) matches the lease owner as well as its version, so a worker whose claim a failover lost can't write once another worker claims the run at the same version: its next leased write fails with a lost lease.
-- The RUNBOOK covers Postgres failover (synchronous replication required, what each lost commit means under asynchronous replication, a `DATABASE_URL` that follows the primary, fencing the old primary, what a switch looks like) and PgBouncer (transaction mode, `migrate` bypassing it, timeouts on login roles).
+- Every leased job update (fence, heartbeat, release, releaseAfterError, finish, park) matches the lease owner as well as its version, so a worker process whose claim a failover lost can't write once another process claims the run at the same version: its next leased write fails with a lost lease and leaves the row unchanged.
+- The RUNBOOK covers Postgres failover (synchronous replication required and asynchronous failover unsupported, what each lost commit means, a `DATABASE_URL` that follows the primary, fencing the old primary, what a switch looks like) and PgBouncer (transaction mode, `migrate` bypassing it, timeouts on login roles).
 - Part two, after George's decision card: a Helm chart as the second deploy target, and KEDA scaling on queue depth if chosen.
 
 ## v2 G7a brand and design system
