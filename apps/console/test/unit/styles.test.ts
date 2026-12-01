@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { compile } from 'tailwindcss';
@@ -225,6 +225,15 @@ const BRAND_C: Record<Theme, Record<string, string>> = {
 /* Text on a solid status fill: not in the brand's role table, chosen in D-297 to reproduce its ratios. */
 const ON_SOLID: Record<Theme, string> = { light: '#ffffff', dark: '#0a0b0e' };
 
+/*
+ * The overview chart's two series (REQ-248, D-412): not in the brand's tables, chosen with a
+ * colour-vision check so failed and other runs stay apart under each deficiency in both themes.
+ */
+const CHART: Record<Theme, Record<string, string>> = {
+  light: { '--chart-other': '#017a9b', '--chart-failed': '#c52b30' },
+  dark: { '--chart-other': '#3aa5cb', '--chart-failed': '#e8746f' },
+};
+
 describe('console design tokens (brand C, REQ-240)', () => {
   it('REQ-240: the dark theme is the same whether the system or the page chooses it', () => {
     expect(DARK_SYSTEM.size).toBeGreaterThan(40);
@@ -232,10 +241,25 @@ describe('console design tokens (brand C, REQ-240)', () => {
   });
 
   it.each(['light', 'dark'] as const)('REQ-240: every %s token is the brand C value', (theme) => {
-    const { '--on-solid': onSolid, ...rest } = Object.fromEntries(THEMES[theme]);
+    const {
+      '--on-solid': onSolid,
+      '--chart-other': chartOther,
+      '--chart-failed': chartFailed,
+      ...rest
+    } = Object.fromEntries(THEMES[theme]);
     expect(rest).toEqual(BRAND_C[theme]);
     expect(onSolid).toBe(ON_SOLID[theme]);
+    expect({ '--chart-other': chartOther, '--chart-failed': chartFailed }).toEqual(CHART[theme]);
   });
+
+  it.each(['light', 'dark'] as const)(
+    'REQ-248: each %s chart series reaches 3:1 against the surface (WCAG 1.4.11)',
+    (theme) => {
+      for (const name of Object.keys(CHART[theme])) {
+        expect(pairRatio(theme, name, '--surface'), name).toBeGreaterThanOrEqual(3);
+      }
+    },
+  );
 
   it('REQ-240: light and dark define the same tokens', () => {
     expect([...DARK_SYSTEM.keys()].sort()).toEqual([...LIGHT.keys()].sort());
@@ -355,7 +379,10 @@ describe('console styles', () => {
     const themed = [...globalCss.matchAll(/--color-[a-z-]+:\s*var\((--[a-z-]+)\)/g)].map(
       (m) => m[1] ?? '',
     );
-    for (const name of [...used, ...themed]) expect(LIGHT.has(name), name).toBe(true);
+    // Colours are hex tokens; elevation and scrim (REQ-303) are tokens with other values.
+    const declared = new Set([...tokensCss.matchAll(/(--[a-z-]+):/g)].map((m) => m[1] ?? ''));
+    for (const name of themed) expect(LIGHT.has(name), name).toBe(true);
+    for (const name of used) expect(declared.has(name), name).toBe(true);
     // Each colour utility a button uses is one of the @theme names above.
     const utilities = new Set(themed.map((t) => t.slice(2)));
     for (const classes of Object.values(BUTTON_VARIANTS)) {
@@ -438,5 +465,220 @@ describe('console styles', () => {
     for (const classes of Object.values(BUTTON_VARIANTS)) {
       expect(classes).not.toMatch(/\b(sticky|fixed)\b/);
     }
+  });
+});
+
+describe('brand C tokens (REQ-301)', () => {
+  /*
+   * Brand C's eleven-step ramps (brand.md section 4, "Ramps"), 50 to 950. Every role and chip
+   * token is a step on one of them, so a token can only change by picking another step.
+   */
+  // prettier-ignore
+  const RAMPS: Record<string, string[]> = {
+    neutral: ['#f9fafc', '#f3f4f6', '#e5e6e9', '#d2d4d7', '#a0a2a5', '#6d6f72', '#525457', '#3e4043', '#252729', '#16171a', '#0a0b0e'],
+    brand: ['#faf9fe', '#f4f1ff', '#e8e2ff', '#d7ccfe', '#b9a1fe', '#976ef1', '#7a4ecf', '#6337af', '#4b2788', '#31195c', '#1d0b3a'],
+    success: ['#f1fef5', '#e3fbea', '#c8f3d5', '#a4e6bb', '#69ca8f', '#1ea662', '#05844b', '#036a3b', '#00502b', '#00351b', '#001f0d'],
+    warning: ['#fff9f4', '#fff1e4', '#fee0c4', '#ffc894', '#ed9f4b', '#c67707', '#9d5d03', '#7e4a03', '#603702', '#412301', '#261301'],
+    danger: ['#fff8f8', '#fef0ee', '#ffddda', '#fec4be', '#fe8e86', '#e9504d', '#c52b30', '#a50c1c', '#800312', '#570309', '#360003'],
+    info: ['#f5fbfe', '#e6f7fe', '#c5eeff', '#9ce0fb', '#58c1e7', '#089ac3', '#017a9b', '#05617c', '#004a5f', '#01313f', '#011c25'],
+    'status-queued': ['#f9fafc', '#f2f3f6', '#e3e6ec', '#d0d4dc', '#acb3be', '#858d99', '#686f7b', '#525863', '#3d434b', '#282c31', '#16181d'],
+    'status-waiting-approval': ['#fef9f1', '#fff2dd', '#fce3ba', '#f4ce90', '#dda949', '#b68103', '#906606', '#735102', '#583d01', '#3b2700', '#231600'],
+    'status-cancelled': ['#fafafa', '#f3f3f4', '#e5e6e8', '#d3d4d7', '#b1b3b6', '#8a8c90', '#6d6f72', '#56585b', '#414245', '#2a2b2d', '#18181a'],
+  };
+  // running, succeeded and failed reuse the info, success and danger ramps in brand C.
+  const RAMP_OF: [prefix: RegExp, ramps: string[]][] = [
+    [/^--status-queued-/, ['status-queued']],
+    [/^--status-running-/, ['info']],
+    [/^--status-waiting-approval-/, ['status-waiting-approval']],
+    [/^--status-succeeded-/, ['success']],
+    [/^--status-failed-/, ['danger']],
+    [/^--status-cancelled-/, ['status-cancelled']],
+    [/^--success-/, ['success']],
+    [/^--warning-/, ['warning']],
+    [/^--danger-/, ['danger']],
+    [/^--info-/, ['info']],
+    [/^--(accent|link|secondary|focus)$/, ['brand']],
+    [/^--/, ['neutral']],
+  ];
+  // White is the light canvas, and the chart series are D-412's colour-vision picks.
+  const OFF_RAMP = new Set(['#ffffff']);
+  const CHART_TOKENS = new Set(['--chart-other', '--chart-failed']);
+
+  it.each(['light', 'dark'] as const)(
+    'REQ-301: every %s token is a step on its brand C ramp',
+    (theme) => {
+      for (const [name, value] of THEMES[theme]) {
+        if (CHART_TOKENS.has(name) || OFF_RAMP.has(value)) continue;
+        const ramps = RAMP_OF.find(([prefix]) => prefix.test(name))?.[1] ?? [];
+        const steps = ramps.flatMap((r) => RAMPS[r] ?? []);
+        expect(steps, `${theme} ${name} ${value}`).toContain(value);
+      }
+    },
+  );
+
+  it('REQ-301: every token has a Tailwind colour utility, and every utility a token', () => {
+    const themed = new Map(
+      [...globalCss.matchAll(/--color-([a-z-]+):\s*var\((--[a-z-]+)\)/g)].map((m) => [
+        m[1] ?? '',
+        m[2] ?? '',
+      ]),
+    );
+    for (const [utility, name] of themed) expect(`--${utility}`).toBe(name);
+    expect([...themed.values()].sort()).toEqual([...LIGHT.keys()].sort());
+  });
+});
+
+describe('brand C typography (REQ-302)', () => {
+  async function compiled(classes: string[]): Promise<string> {
+    const entry = join(consoleDir, 'src/styles/global.css');
+    const require = createRequire(join(consoleDir, 'package.json'));
+    const compiler = await compile(readFileSync(entry, 'utf8'), {
+      base: dirname(entry),
+      loadStylesheet: (id: string, base: string) => {
+        const path =
+          id === 'tailwindcss' ? require.resolve('tailwindcss/index.css') : join(base, id);
+        return Promise.resolve({ path, base: dirname(path), content: readFileSync(path, 'utf8') });
+      },
+    });
+    return compiler.build(classes);
+  }
+
+  it('REQ-302: numbers in tables use tabular figures, so columns line up', () => {
+    const table = baseRules().find((r) => r.selector.split(',').some((s) => s.trim() === 'table'));
+    expect(table?.body).toMatch(/font-variant-numeric:\s*tabular-nums/);
+  });
+
+  it('REQ-302: label-caps is an UPPERCASE 11/16 mono label in the Developer view', async () => {
+    const css = await compiled(['label-caps']);
+    const rule = /\.label-caps\s*\{([\s\S]*?)\n\s*\}/.exec(css)?.[1] ?? '';
+    expect(rule).toMatch(/font-family:\s*var\(--font-mono\)/);
+    expect(rule).toMatch(/font-size:\s*11px/);
+    expect(rule).toMatch(/line-height:\s*16px/);
+    expect(rule).toMatch(/letter-spacing:\s*0\.06em/);
+    expect(rule).toMatch(/text-transform:\s*uppercase/);
+  });
+
+  it('REQ-302: label-caps turns into a sentence-case sans label in the Simple view', async () => {
+    const css = await compiled(['label-caps']);
+    // Tailwind leaves the rule nested here; the Vite build flattens it to the same selector.
+    const simple =
+      /:where\(:root\[data-view=["']?simple["']?\]\)\s+(?:&|\.label-caps)\s*\{([^}]*)\}/.exec(css);
+    expect(simple).not.toBeNull();
+    const body = simple?.[1] ?? '';
+    expect(body).toMatch(/font-family:\s*var\(--font-sans\)/);
+    expect(body).toMatch(/text-transform:\s*none/);
+    expect(body).toMatch(/letter-spacing:\s*0(;|\s*$)/m);
+  });
+
+  it('REQ-302: ids, keys, error codes and durations are set in Plex Mono', () => {
+    const src = (f: string): string => readFileSync(join(consoleDir, 'src/components', f), 'utf8');
+    expect(src('id-cell.tsx')).toMatch(/className="font-mono"/);
+    expect(src('duration.tsx')).toMatch(/font-mono tabular-nums/);
+    expect(src('step-inspector.tsx')).toMatch(/font-mono[^>]*>\{step\.idempotency_key\}/);
+    expect(src('step-inspector.tsx')).toMatch(/"font-mono">\{step\.error\.code\}/);
+    const base = baseRules().find((r) => /\bcode\b/.test(r.selector) && /\bpre\b/.test(r.selector));
+    expect(base?.body).toMatch(/font-family:\s*var\(--font-mono\)/);
+  });
+
+  it('REQ-302: no component spells out an uppercase mono label instead of label-caps', () => {
+    const files = ['components', 'routes'].flatMap((dir) =>
+      readdirSync(join(consoleDir, 'src', dir))
+        .filter((f) => f.endsWith('.tsx') || f.endsWith('.ts'))
+        .map((f) => join(consoleDir, 'src', dir, f)),
+    );
+    expect(files.length).toBeGreaterThan(10);
+    for (const file of files) {
+      const source = readFileSync(file, 'utf8');
+      for (const m of source.matchAll(/(['"`])([^'"`]*)\1/g)) {
+        const classes = (m[2] ?? '').split(/\s+/);
+        const handRolled = classes.includes('uppercase') && classes.includes('font-mono');
+        expect(handRolled, `${file}: ${m[2] ?? ''}`).toBe(false);
+      }
+    }
+  });
+});
+
+describe('brand C shape, borders, elevation and focus (REQ-303)', () => {
+  /** Every `--name: value;` in the first block `opener` starts, whatever the value. */
+  function declarations(css: string, opener: RegExp): Map<string, string> {
+    const start = opener.exec(css);
+    const from = (start?.index ?? 0) + (start?.[0].length ?? 0);
+    const body = css.slice(from, css.indexOf('}', from));
+    return new Map(
+      [...body.matchAll(/(--[a-z-]+):\s*([^;]+);/g)].map((m) => [m[1] ?? '', (m[2] ?? '').trim()]),
+    );
+  }
+  const light = declarations(tokensCss, /^:root \{/m);
+  const darkSystem = declarations(tokensCss, /:root:not\(\[data-theme='light'\]\) \{/);
+  const darkChosen = declarations(tokensCss, /:root\[data-theme='dark'\] \{/);
+
+  const sourceFiles = ['components', 'routes', 'app'].flatMap((dir) =>
+    readdirSync(join(consoleDir, 'src', dir))
+      .filter((f) => /\.tsx?$/.test(f))
+      .map((f) => join(consoleDir, 'src', dir, f)),
+  );
+  // Comments dropped, so prose like "rounded toward zero" isn't read as a class.
+  const sources = sourceFiles.map((file) => ({
+    file,
+    text: readFileSync(file, 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, ''),
+  }));
+
+  it('REQ-303: corners are 2 px, and 4 px only on dialogs', () => {
+    for (const m of globalCss.matchAll(/border-radius:\s*([^;]+);/g)) {
+      expect(m[1]).toMatch(/^(2px|var\(--radius-(control|dialog)\))$/);
+    }
+    for (const { file, text } of sources) {
+      for (const m of text.matchAll(/\brounded(-[a-z0-9[\]-]+)?\b/g)) {
+        expect(['-control', '-dialog'], `${file}: ${m[0]}`).toContain(m[1]);
+      }
+      // A modal's popup is a dialog; everything else (tooltip, menu, card) stays at 2 px.
+      // className can follow other props, so take the whole opening tag.
+      for (const m of text.matchAll(/<\w*Dialog\.Popup\b[\s\S]*?className=\{?"([^"]*)"/g)) {
+        expect(m[1] ?? '', file).toMatch(/\brounded-dialog\b/);
+      }
+      if (/rounded-dialog/.test(text)) expect(text, file).toMatch(/Dialog\.Popup/);
+    }
+  });
+
+  it('REQ-303: popovers have a ring and a soft shadow in light, and a ring only in dark', () => {
+    expect(light.get('--elevation-popover')).toMatch(/^0 0 0 1px var\(--border\), 0 8px 24px /);
+    expect(darkSystem.get('--elevation-popover')).toBe('0 0 0 1px var(--border)');
+    expect(darkChosen.get('--elevation-popover')).toBe(darkSystem.get('--elevation-popover'));
+    expect(globalCss).toMatch(/--shadow-popover:\s*var\(--elevation-popover\);/);
+    // Elevation comes from that token only: no hand-written shadow values in components.
+    for (const { file, text } of sources) {
+      expect(text, file).not.toMatch(/shadow-\[|\bshadow-(xs|sm|md|lg|xl|2xl|inner)\b/);
+    }
+  });
+
+  it('REQ-303: dialogs dim the page with the scrim token, in both themes', () => {
+    for (const map of [light, darkSystem, darkChosen]) {
+      expect(map.get('--scrim')).toMatch(/^rgb\(\d+ \d+ \d+ \/ 0\.\d+\)$/);
+    }
+    // Stock colours are switched off (REQ-240), so a class like bg-black/40 draws nothing.
+    for (const { file, text } of sources) {
+      expect(text, file).not.toMatch(/\bbg-(black|white)\b/);
+      for (const m of text.matchAll(/Dialog\.Backdrop\s+className="([^"]*)"/g)) {
+        expect(m[1], file).toMatch(/\bscrim\b/);
+      }
+    }
+  });
+
+  it('REQ-303: the dotted grid is one utility, and the Simple view turns it off', () => {
+    const rule = /@utility dot-grid \{([\s\S]*?)\n\}/.exec(globalCss)?.[1] ?? '';
+    expect(rule).toMatch(/radial-gradient\(var\(--border\) 1px, transparent 1px\)/);
+    expect(rule).toMatch(/background-size:\s*16px 16px/);
+    expect(rule).toMatch(/:where\(:root\[data-view='simple'\]\) & \{\s*background-image:\s*none;/);
+    for (const { file, text } of sources) expect(text, file).not.toMatch(/radial-gradient/);
+  });
+
+  it('REQ-303: the focus ring is the ultraviolet focus token, outside the control', () => {
+    const focus = baseRules().find((r) => r.selector === ':focus-visible');
+    // 3 px, not the brand sheet's 2 px: REQ-084 already holds the console to 3 px (ADR-0003).
+    expect(focus?.body).toMatch(/outline:\s*3px solid var\(--focus\)/);
+    expect(focus?.body).toMatch(/outline-offset:\s*2px/);
+    expect(LIGHT.get('--focus')).toBe(LIGHT.get('--accent'));
   });
 });

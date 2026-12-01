@@ -44,6 +44,27 @@
   --color-info-solid: var(--info-solid);
   --color-info-text: var(--info-text);
   --color-info-subtle: var(--info-subtle);
+  /* Run-status chips and dots (REQ-301), e.g. `bg-status-failed-bg text-status-failed-fg`. */
+  --color-status-queued-fg: var(--status-queued-fg);
+  --color-status-queued-bg: var(--status-queued-bg);
+  --color-status-queued-dot: var(--status-queued-dot);
+  --color-status-running-fg: var(--status-running-fg);
+  --color-status-running-bg: var(--status-running-bg);
+  --color-status-running-dot: var(--status-running-dot);
+  --color-status-waiting-approval-fg: var(--status-waiting-approval-fg);
+  --color-status-waiting-approval-bg: var(--status-waiting-approval-bg);
+  --color-status-waiting-approval-dot: var(--status-waiting-approval-dot);
+  --color-status-succeeded-fg: var(--status-succeeded-fg);
+  --color-status-succeeded-bg: var(--status-succeeded-bg);
+  --color-status-succeeded-dot: var(--status-succeeded-dot);
+  --color-status-failed-fg: var(--status-failed-fg);
+  --color-status-failed-bg: var(--status-failed-bg);
+  --color-status-failed-dot: var(--status-failed-dot);
+  --color-status-cancelled-fg: var(--status-cancelled-fg);
+  --color-status-cancelled-bg: var(--status-cancelled-bg);
+  --color-status-cancelled-dot: var(--status-cancelled-dot);
+  --color-chart-other: var(--chart-other);
+  --color-chart-failed: var(--chart-failed);
 
   --font-sans: 'IBM Plex Sans Variable', system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
@@ -52,8 +73,11 @@
   --radius-control: 2px;
   --radius-dialog: 4px;
 
+  /* Popovers and tooltips: ring plus shadow in light, ring only in dark (REQ-303). */
+  --shadow-popover: var(--elevation-popover);
+
   /* Mechanical, no overshoot: 80 ms press, 120 ms popover, 160 ms dialog. */
-  --ease-instrument: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-instrument: var(--ease);
 }
 
 @layer base {
@@ -182,8 +206,10 @@
     border-radius: 2px;
   }
 
+  /* Tabular figures, so counts, durations and times line up down a column (REQ-302). */
   table {
     border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
   }
 
   th,
@@ -252,6 +278,49 @@
     background: var(--status-cancelled-bg);
   }
 
+  /*
+   * The overview's runs chart (REQ-248, D-412). Failed runs carry a hatch as well as their
+   * colour, so the two series differ without colour too: the legend's swatch draws it with a
+   * gradient, the chart's SVG with a pattern whose parts use these fills. Forced colours keep
+   * both series in system ink, still told apart by the hatch.
+   */
+  .chart-other {
+    fill: var(--chart-other);
+    background: var(--chart-other);
+  }
+
+  .chart-failed {
+    background: repeating-linear-gradient(
+      135deg,
+      var(--chart-failed) 0 5px,
+      var(--surface) 5px 7px
+    );
+  }
+
+  .chart-failed-ink {
+    fill: var(--chart-failed);
+  }
+
+  .chart-hatch-gap {
+    stroke: var(--surface);
+  }
+
+  @media (forced-colors: active) {
+    .chart-other,
+    .chart-failed-ink {
+      fill: CanvasText;
+      background: CanvasText;
+    }
+
+    .chart-failed {
+      background: repeating-linear-gradient(135deg, CanvasText 0 5px, Canvas 5px 7px);
+    }
+
+    .chart-hatch-gap {
+      stroke: Canvas;
+    }
+  }
+
   /* Shown to screen readers only, e.g. the polled status live region (REQ-041). */
   .visually-hidden {
     position: absolute;
@@ -263,5 +332,44 @@
     clip-path: inset(50%);
     white-space: nowrap;
     border: 0;
+  }
+}
+
+/*
+ * Section and field labels (REQ-302, brand C): UPPERCASE 11/16 mono at +6% tracking in the
+ * Developer view. The Simple view (REQ-359 sets data-view="simple" on <html>) gets a
+ * sentence-case sans label instead, so non-technical users never read shouted mono. The
+ * :where() keeps the override at class specificity, so a size utility beside it still wins.
+ */
+@utility label-caps {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+
+  :where(:root[data-view='simple']) & {
+    font-family: var(--font-sans);
+    font-size: 12px;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+}
+
+/* The dimmed page behind a modal dialog (REQ-303). */
+@utility scrim {
+  background: var(--scrim);
+}
+
+/*
+ * Brand C's signature 16 px dotted grid, behind graphs and empty states (REQ-303). The Simple
+ * view drops it (REQ-359), so non-technical screens stay plain.
+ */
+@utility dot-grid {
+  background-image: radial-gradient(var(--border) 1px, transparent 1px);
+  background-size: 16px 16px;
+
+  :where(:root[data-view='simple']) & {
+    background-image: none;
   }
 }

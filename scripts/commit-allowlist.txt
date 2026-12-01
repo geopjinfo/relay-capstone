@@ -10,6 +10,7 @@
 .gitleaksignore
 .npmrc
 LICENSE
+NOTICE
 .github/pull_request_template.md
 .github/workflows/*.yml
 .github/dependabot.yml
@@ -29,6 +30,9 @@ playwright.config.*
 .dependency-cruiser.*
 docker-compose.yml
 compose.yaml
+# Observability stack config for the compose observability profile (REQ-273)
+ops/observability/*
+compose.pitr.yaml
 Dockerfile
 *.Dockerfile
 .dockerignore
@@ -50,6 +54,8 @@ README.md
 PROJECT_PROFILE.md
 DECISIONS.md
 CHANGELOG.md
+CONTRIBUTING.md
+THIRD_PARTY_NOTICES.md
 EXPERIMENTS.md
 specs/requirements.md
 docs/adr/[0-9][0-9][0-9][0-9]-*.md

@@ -168,6 +168,8 @@ export interface WorkerConfig {
     readonly timeoutMs: number;
     readonly maxTokens: number;
     readonly maxResponseBytes: number;
+    /** RELAY_AI_STRUCTURED_OUTPUT: send output_schema as response_format (REQ-428). */
+    readonly structuredOutput: boolean;
   };
   readonly otel: {
     readonly enabled: boolean;
@@ -234,6 +236,14 @@ export function loadWorkerConfig(env: Readonly<Record<string, string | undefined
       ? [{ path: 'RELAY_WEBHOOKS', message: 'needs RELAY_SSRF_GUARD=true' }]
       : []),
     ...(parsed.success ? otlpIssues(parsed.data) : []),
+    // Prism-lite refuses fields it doesn't hold budget for and the mock ignores them, so only the
+    // direct provider may send response_format (REQ-428).
+    ...(parsed.success &&
+    profile.ok &&
+    flagOn(profile.flags, 'RELAY_AI_STRUCTURED_OUTPUT') &&
+    parsed.data.AI_PROVIDER !== 'direct'
+      ? [{ path: 'RELAY_AI_STRUCTURED_OUTPUT', message: 'needs AI_PROVIDER=direct' }]
+      : []),
   ];
   if (!parsed.success || !profile.ok || issues.length > 0) {
     const lines = issues.map((i) => `${i.path}: ${i.message}`);
@@ -297,6 +307,7 @@ export function loadWorkerConfig(env: Readonly<Record<string, string | undefined
       timeoutMs: e.AI_TIMEOUT_MS,
       maxTokens: e.AI_MAX_TOKENS,
       maxResponseBytes: e.UPSTREAM_MAX_RESPONSE_BYTES,
+      structuredOutput: flagOn(profile.flags, 'RELAY_AI_STRUCTURED_OUTPUT'),
     },
     otel: {
       enabled: e.OTEL_ENABLED,
@@ -347,15 +358,61 @@ export function loadWorkerConfigFromProcess(): WorkerConfig {
   return loadWorkerConfig(process.env);
 }
 
-/** The `migrate` service reads DATABASE_URL and nothing else (SAD 13 deployment view). */
-export const MIGRATE_ENV_SCHEMA = z.object({ DATABASE_URL: WORKER_ENV_SCHEMA.shape.DATABASE_URL });
+/**
+ * The `migrate` service reads DATABASE_URL, and the profile and RELAY_SEED_DEMO to decide whether
+ * to publish the pack's demo workflows (SAD 13 deployment view). Empty counts as unset, as compose
+ * passes `${VAR:-}` through.
+ */
+const unsetIfEmpty = (v: unknown): unknown => (v === '' ? undefined : v);
+export const MIGRATE_ENV_SCHEMA = z.object({
+  DATABASE_URL: WORKER_ENV_SCHEMA.shape.DATABASE_URL,
+  NODE_ENV: z.preprocess(unsetIfEmpty, z.enum(['development', 'test', 'production']).optional()),
+  RELAY_PROFILE: z.preprocess(unsetIfEmpty, z.enum(['graded', 'production']).optional()),
+  RELAY_SEED_DEMO: z.preprocess(unsetIfEmpty, z.enum(['true', 'false']).optional()),
+});
 
-export function loadMigrateConfigFromProcess(): { readonly databaseUrl: string } {
-  const parsed = MIGRATE_ENV_SCHEMA.safeParse(process.env);
-  if (!parsed.success)
+export interface MigrateConfig {
+  readonly databaseUrl: string;
+  /**
+   * Graded always seeds (the pack's checks need its workflows). Production seeds only with
+   * RELAY_SEED_DEMO=true: the seeds' webhook secrets are public in the pack, so on a real deploy
+   * they would be live hooks anyone can call (REQ-276, ASVS 15.2.3).
+   */
+  readonly seed: boolean;
+}
+
+export function loadMigrateConfig(
+  env: Readonly<Record<string, string | undefined>>,
+): MigrateConfig {
+  const parsed = MIGRATE_ENV_SCHEMA.safeParse(env);
+  if (!parsed.success) {
+    const variables = [...new Set(parsed.error.issues.map((i) => String(i.path[0])))];
     throw new ConfigError(
-      ['DATABASE_URL'],
-      'invalid migrate config\n  DATABASE_URL: must be a postgres: URL',
+      variables,
+      `invalid migrate config\n${variables
+        .map((v) =>
+          v === 'DATABASE_URL'
+            ? '  DATABASE_URL: must be a postgres: URL'
+            : `  ${v}: ${v === 'RELAY_PROFILE' ? 'graded or production' : 'true or false'}`,
+        )
+        .join('\n')}`,
     );
-  return { databaseUrl: parsed.data.DATABASE_URL };
+  }
+  const { DATABASE_URL, NODE_ENV, RELAY_PROFILE, RELAY_SEED_DEMO } = parsed.data;
+  // As the api and worker do (REQ-201): the image sets NODE_ENV=production, and a deploy that
+  // forgets the profile here must not fall back to graded and publish the public-secret seeds.
+  if (NODE_ENV === 'production' && RELAY_PROFILE === undefined) {
+    throw new ConfigError(
+      ['RELAY_PROFILE'],
+      'invalid migrate config\n  RELAY_PROFILE: required with NODE_ENV=production (graded or production)',
+    );
+  }
+  return {
+    databaseUrl: DATABASE_URL,
+    seed: RELAY_PROFILE !== 'production' || RELAY_SEED_DEMO === 'true',
+  };
+}
+
+export function loadMigrateConfigFromProcess(): MigrateConfig {
+  return loadMigrateConfig(process.env);
 }

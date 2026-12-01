@@ -19,7 +19,9 @@ import {
   type ApprovalsSearchText,
 } from './approval-filter.js';
 import { auditFilterSearch, parseAuditFilter, type AuditSearchText } from './audit-filter.js';
+import { toOverviewRange } from './overview-range.js';
 import { parseRunFilter, runFilterSearch, type RunsSearchText } from './run-filter.js';
+import { parseStepSeq, type RunSearchText } from './run-step.js';
 import { Loading } from '../components/loading.js';
 import { parseSearch, stringifySearch } from './search.js';
 import { Shell } from './shell.js';
@@ -55,6 +57,25 @@ function WorkflowsRoute(): JSX.Element {
   );
 }
 
+const OverviewPage = lazy(async () => {
+  const module = await import('../routes/overview-page.js');
+  return { default: module.OverviewPage };
+});
+
+/**
+ * `#/`: a signed-in session's home is the overview (REQ-248), its range in the URL; a token
+ * tab's is v1's workflows list, its markup and calls unchanged.
+ */
+function HomeRoute(props: { range: string | undefined }): JSX.Element {
+  const signedIn = useSignedIn();
+  if (!signedIn) return <WorkflowsPage />;
+  return (
+    <Suspense fallback={<Loading />}>
+      <OverviewPage range={toOverviewRange(props.range)} />
+    </Suspense>
+  );
+}
+
 const RunsExplorer = lazy(async () => {
   const module = await import('../routes/runs-explorer.js');
   return { default: module.RunsExplorer };
@@ -85,10 +106,20 @@ const rootRoute = createRootRoute({
   notFoundComponent: NotFoundPage,
 });
 
+export interface HomeSearch {
+  range?: string | undefined;
+}
+
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  component: WorkflowsRoute,
+  validateSearch: (search: Record<string, unknown>): HomeSearch => {
+    return { range: text(search['range']) };
+  },
+  component: function IndexRoute(): JSX.Element {
+    const { range } = indexRoute.useSearch();
+    return <HomeRoute range={range} />;
+  },
 });
 
 const workflowsRoute = createRoute({
@@ -154,12 +185,34 @@ const runsRoute = createRoute({
   },
 });
 
+const RunInspector = lazy(async () => {
+  const module = await import('../routes/run-inspector.js');
+  return { default: module.RunInspector };
+});
+
+/**
+ * `#/runs/:id?step=N`: a token tab gets v1's run page, its markup and calls unchanged; a
+ * signed-in session gets the v2 run detail (REQ-245), the inspected step in the URL. Not keyed
+ * by the step, so picking one keeps the page and its poll.
+ */
+export type RunSearch = RunSearchText;
+
 const runRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'runs/$runId',
+  validateSearch: (search: Record<string, unknown>): RunSearch => {
+    return { step: text(search['step']) };
+  },
   component: function RunRoute(): JSX.Element {
     const { runId } = runRoute.useParams();
-    return <RunDetailPage key={runId} runId={runId} />;
+    const { step } = runRoute.useSearch();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <RunDetailPage key={runId} runId={runId} />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <RunInspector key={runId} runId={runId} step={parseStepSeq(step)} />
+      </Suspense>
+    );
   },
 });
 
@@ -257,8 +310,10 @@ const signInRoute = createRoute({
   validateSearch: (search: Record<string, unknown>): SignInSearch => {
     return { error: text(search['error']) };
   },
-  // Signed in already, so the shell moves on to the default page.
-  component: WorkflowsRoute,
+  // Signed in already, so the shell moves on to the home page.
+  component: function SignInRoute(): JSX.Element {
+    return <HomeRoute range={undefined} />;
+  },
 });
 
 export const routeTree = rootRoute.addChildren([

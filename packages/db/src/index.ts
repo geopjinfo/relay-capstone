@@ -13,6 +13,7 @@ export {
   type ListenerHooks,
 } from './datasource/listener.js';
 export { pingDatabase, type PingOutcome } from './datasource/ping.js';
+export { weakDatabaseCredential } from './datasource/weak-credential.js';
 export {
   CONNECTION_TIMEOUT_MS,
   createPool,

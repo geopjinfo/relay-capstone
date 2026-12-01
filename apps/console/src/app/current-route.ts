@@ -15,9 +15,12 @@ export function routeOf(
   params: Readonly<Record<string, string>>,
   search: Readonly<Record<string, unknown>>,
   href: string,
+  signedIn = false,
 ): Route {
   switch (leafId) {
     case '/':
+      // A signed-in session's home is the overview (REQ-248); a token tab's is v1's list.
+      return signedIn ? { name: 'overview' } : { name: 'workflows' };
     case '/workflows':
       return { name: 'workflows' };
     case '/workflows/$workflowId':
@@ -39,7 +42,7 @@ export function routeOf(
 }
 
 /** The router state's leaf match as a `Route`. */
-export function routeFromState(state: RouterState): Route {
+export function routeFromState(state: RouterState, signedIn = false): Route {
   const leaf = state.matches.at(-1);
   // An address with segments past a route (`#/approvals/x`) matches it fuzzily, and the router
   // flags the root as not found: the shell shows "Page not found" for it.
@@ -51,10 +54,11 @@ export function routeFromState(state: RouterState): Route {
     missing ? {} : leaf.params,
     missing ? {} : leaf.search,
     state.location.href,
+    signedIn,
   );
 }
 
 /** The current route, re-rendering only when it changes. */
-export function useCurrentRoute(): Route {
-  return useRouterState({ select: routeFromState });
+export function useCurrentRoute(signedIn: boolean): Route {
+  return useRouterState({ select: (state) => routeFromState(state, signedIn) });
 }

@@ -51,6 +51,14 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api', 'worker'],
   },
   {
+    name: 'RELAY_AI_STRUCTURED_OUTPUT',
+    description:
+      'The direct AI provider sends an ai node output_schema as response_format json_schema (REQ-428)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['worker'],
+  },
+  {
     name: 'RELAY_API_KEYS',
     description:
       'Platform routes also accept workspace API keys (rly_live_… / rly_test_…) with scopes (REQ-212)',
@@ -150,6 +158,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
   },
   {
+    name: 'RELAY_WORKFLOW_USAGE',
+    description:
+      'A workflow definition may carry a usage block (when_to_use, input_schema, examples, returns) for callers, checked at publish (REQ-620)',
+    graded: 'forced_off',
+    // Metadata only until a trigger checks input against it (REQ-622), so on by default in production.
+    defaults: { graded: false, production: true },
+    readBy: ['api'],
+  },
+  {
     name: 'RELAY_RATE_LIMITS',
     description:
       'Fixed-window request limits in Postgres: /hooks per client address and per workflow, platform routes per API key; over the limit is 429 rate_limited (REQ-260)',
@@ -223,6 +240,7 @@ export const FLAG_NAMES = [
   'NL_COMPILER_ENABLED',
   'OTEL_ENABLED',
   'RELAY_EXT_CATALOG',
+  'RELAY_AI_STRUCTURED_OUTPUT',
   'RELAY_API_KEYS',
   'RELAY_DEMO_TOKEN_DISABLED',
   'RELAY_LOCAL_LOGIN',
@@ -235,6 +253,7 @@ export const FLAG_NAMES = [
   'RELAY_NO_SELF_APPROVAL',
   'RELAY_SECURITY_HEADERS',
   'RELAY_DOCS_AUTH',
+  'RELAY_WORKFLOW_USAGE',
   'RELAY_RATE_LIMITS',
   'RELAY_ENFORCE_LIMITS',
   'RELAY_EVENT_STREAM',

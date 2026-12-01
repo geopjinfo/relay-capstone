@@ -167,7 +167,7 @@ Targets are measured by the drills and the load test below, not by alerting. The
 | Console initial JavaScript | Under 200 KB gzipped; the builder chunk (React Flow, dagre, builder and graph code) under its own 200 KB and never in the first load; charts never in the first load (REQ-244) | `pnpm check:bundle` (`scripts/check-bundle-size.mjs`, no dependency) over the build, with the numbers and lazy groups in `apps/console/bundle-budget.ts`; the console build test runs it on every build (D-393) |
 | Console first useful paint of the run list | Under 1.5 s on a laptop | By hand, once, at v1.0 |
 
-**Error budget policy (lightweight).** An SLO miss in a drill or a load run is treated like a red test: feature work stops until it's fixed or the target is changed by a D-entry with the measurement attached. Burn-rate alerting is deferred, because there's no traffic to burn a budget. Trigger: a hosted deploy with real users.
+**Error budget policy (lightweight).** An SLO miss in a drill or a load run is treated like a red test: feature work stops until it's fixed or the target is changed by a D-entry with the measurement attached. Burn-rate alerting is built for a deployment that runs the compose `observability` profile: three 30-day SLOs (availability 99.5%, requests without a 5xx 99.5%, claims within 2 s 95%) with multi-window burn-rate alerts (REQ-273, [D-332](../../DECISIONS.md), section 12, RUNBOOK "SLOs and alerts"). The drill and load targets above stay as they are.
 
 **Load-test plan.** A short script on Node's built-in fetch, which is undici (`scripts/load.mjs`, `pnpm load --scenario N`, no new dependency, D-181) drives four fixed scenarios against core compose with `AI_PROVIDER=mock`, plus scenario 5, a saturation step test against a slowed upstream (REQ-275, E-013). `autocannon` is an optional extra, only if we want its latency histograms, and it needs George's OK.
 
@@ -318,14 +318,15 @@ flowchart LR
 | Screen | Endpoints | Fixed contract? | REQs |
 |---|---|---|---|
 | Token prompt | none (stores the token, first call proves it) | | REQ-025 |
+| Overview (`#/` for a signed-in session; a token tab's `#/` stays the workflow list) | `GET /stats?from=…&bucket=…` (hour or day) for the range's tiles and chart, `GET /runs` (newest), `GET /runs?status=failed,cancelled&createdFrom=…`, `GET /approvals?status=pending&limit=50` | no, v2 | REQ-226, 248 |
 | Workflow list | `GET /workflows`; a signed-in session reads `GET /workflows?limit=50` paged and `GET /stats/workflows` for each workflow's last 24 hours | yes (v1); the v2 list is ours | REQ-001, 023, 250 |
 | Workflow detail (read-only definition, secret redacted) | `GET /workflows/{id}`; a signed-in session adds `GET /stats/workflows?workflowId=...`, `GET /workflows/{id}/versions`, `GET /workflows/{id}/diff`, `POST /workflows/{id}/publish` and `POST /workflows/{id}/versions/{v}/rollback` behind a confirm, and its audit history, `GET /audit-events?targetId=...` | route yes, body shape ours | REQ-021, 023, 221, 250, 257 |
 | Run history | `GET /runs?workflowId=...`; a signed-in session adds `status`, `trigger`, `createdFrom`, `idPrefix` and `GET /stats` facet counts | no, from the suggested surface | REQ-023, 246 |
-| Run detail with step trace | `GET /runs/{runId}` | yes (`status`, `steps[].node_id`, `steps[].status`) | REQ-013, 014, 022, 023 |
-| Cancel run (button on run detail) | `POST /runs/{runId}/cancel` | no, semantics in AC §5 | REQ-020 |
+| Run detail with step trace; a signed-in session gets the v2 summary, callouts, waterfall and step inspector (`?step=N`), with Approve and Reject on a waiting gate | `GET /runs/{runId}`; on a waiting gate `GET /approvals/{id}` and its decision | yes (`status`, `steps[].node_id`, `steps[].status`) | REQ-013, 014, 022, 023, 245 |
+| Cancel run (button on run detail); a signed-in session gets `RunActions`, which adds Re-run on a finished run | `POST /runs/{runId}/cancel`; `POST /runs/{runId}/rerun` with `confirm: true` | no, semantics in AC §5 | REQ-020, 230, 251 |
 | Pending approvals | `GET /approvals?status=pending` | yes | REQ-016, 023 |
 | Approve / reject | `POST /approvals/{id}/approve`, `POST /approvals/{id}/reject` | approve yes, reject from AC §4 | REQ-016 |
-| Trigger (optional demo button) | `POST /workflows/{id}/trigger` | yes | REQ-006 |
+| Trigger (Run now on a workflow's page, signed-in session only) | `POST /workflows/{id}/trigger` with an `Idempotency-Key` | yes | REQ-006, 251 |
 | Approvals inbox (`#/approvals`, signed-in session only; a token tab keeps the two rows above) | `GET /approvals?status=…&limit=50` paged, `GET /approvals/{id}`, `GET /runs/{id}?steps=summary`, `GET /runs/{id}/steps/{seq}`, approve and reject with an optional `{comment}` | no, v2 | REQ-247, 214, 225, 227 |
 | Audit log (`#/settings/audit`, signed-in session only) | `GET /audit-events`, `GET /audit-events/verify`, `GET /audit-events/export` (a link, with the session cookie) | no, v2 | REQ-215b, 257 |
 
@@ -337,7 +338,7 @@ The run detail shows, per step: `step_seq`, node id and type, status, attempt co
 - **Polling, not push.** Run detail polls `GET /runs/{id}` every 2 s while the run isn't terminal and stops once it is. Approvals and run lists poll every 5 s and refetch on window focus. A live SSE view is a Good To Have and isn't planned. Polling is simple and correct with one api process, and the volume (a few requests a second at most) is fine.
 - **Mutations** (approve, reject, cancel) disable their button while pending (the v2 approvals inbox instead takes the row out of its list as soon as the person confirms and puts it back on a failure, REQ-247), then invalidate the run, runs and approvals queries. A 409 isn't shown as a failure: it means someone already decided or the run already ended, so the console shows "already decided" or "already finished" and refetches. That makes a double click safe from the UI side too (REQ-016).
 - **Fetch and retry defaults.** One `QueryClient` setting, not per hook: queries retry only on a network error, a timeout or a 503, at most 2 times, waiting `Retry-After` when the api sends it (`database_busy` sends `Retry-After: 1`, 13.1.8); never on a 4xx, so a 401 goes straight to the token prompt and a 404 or 409 straight to `ErrorBanner`. Mutations don't retry (`retry: 0`), so approve, reject and cancel are sent once. `staleTime` 0. `apiFetch` times out after 10 s, a constant in `api-fetch.ts`, not env. Run history pages with `useInfiniteQuery`; the 5 s poll refetches the first page only, and new rows appear at the top.
-- **Routing (REQ-243, D-392).** Five routes (`#/workflows`, `#/workflows/:id`, `#/runs`, `#/runs/:id`, `#/approvals`), `#/sign-in` in v2 (REQ-211), plus the token prompt, which shows whenever no token is held and isn't a route. v1 used a 40-line hash router; v2 uses TanStack Router over hash history (`app/route-tree.tsx`), because the v2 screens keep filters, sort, selection and views in typed search params. Hash URLs still mean static serving needs no SPA fallback rule, and every v1 address keeps its meaning: `parseHash` and `hrefFor` stay the reference and a test holds the router to them. Search params are plain text, not TanStack's JSON default. The root route's component is the shell, which gates on a token or session and renders the matched page through `<Outlet />`. The first match is made when the router is created, so the first render already shows the page. A new page scrolls to the top, and back or forward restores where that page was left (TanStack scroll restoration, kept per history entry).
+- **Routing (REQ-243, D-392).** Five routes (`#/workflows`, `#/workflows/:id`, `#/runs`, `#/runs/:id`, `#/approvals`), `#/sign-in` in v2 (REQ-211), plus the token prompt, which shows whenever no token is held and isn't a route. v1 used a 40-line hash router; v2 uses TanStack Router over hash history (`app/route-tree.tsx`), because the v2 screens keep filters, sort, selection and views in typed search params. Hash URLs still mean static serving needs no SPA fallback rule, and every v1 address keeps its meaning: `parseHash` and `hrefFor` stay the reference and a test holds the router to them. The one address whose page depends on the session is `#/`: a token tab gets v1's workflow list, a signed-in session the overview (REQ-248, D-412), which the shell's route view model reads as `overview`. Search params are plain text, not TanStack's JSON default. The root route's component is the shell, which gates on a token or session and renders the matched page through `<Outlet />`. The first match is made when the router is created, so the first render already shows the page. A new page scrolls to the top, and back or forward restores where that page was left (TanStack scroll restoration, kept per history entry).
 
 ### 5.4 Shared contract types (open decision)
 
@@ -372,7 +373,7 @@ Semantic tables with header cells for traces and lists, real `<button>`s, labell
 
 Checks: an automated axe pass in the component tests (`vitest-axe` or `axe-core`, needs George's OK, section 15), plus the manual keyboard pass in [docs/DEMO.md](../DEMO.md). Without the package, the manual pass and a contrast check by hand are the whole check.
 
-**Design tokens (REQ-240, [ADR-0002](../adr/0002-console-styling-tailwind.md)).** Brand direction C "Instrument": ink primary, one ultraviolet accent, graphite neutrals, 2 px radius, hairline borders. `apps/console/src/styles/tokens.css` holds the role tokens (`--bg`, `--surface`, `--fg`, `--primary`, `--link`, `--focus`, the success, warning, danger and info triples, and the six run-status chip colours) for light and dark. Dark follows the system unless `data-theme` on `<html>` says otherwise, ready for the per-user setting (REQ-252). `styles.test.ts` asserts every pair in the brand's contrast and chip tables in both themes, at the brand's computed ratio, and every button variant's text on its ground and hover. IBM Plex Sans Variable and IBM Plex Mono 400 and 500 are self-hosted woff2 files.
+**Design tokens (REQ-240, [ADR-0002](../adr/0002-console-styling-tailwind.md)).** Brand direction C "Instrument" ([ADR-0003](../adr/0003-brand-direction-instrument.md) records the choice, the promise and the claims Relay may make): ink primary, one ultraviolet accent, graphite neutrals, 2 px radius, hairline borders. `apps/console/src/styles/tokens.css` holds the role tokens (`--bg`, `--surface`, `--fg`, `--primary`, `--link`, `--focus`, the success, warning, danger and info triples, and the six run-status chip colours) for light and dark. Dark follows the system unless `data-theme` on `<html>` says otherwise, ready for the per-user setting (REQ-252). `styles.test.ts` asserts every pair in the brand's contrast and chip tables in both themes, at the brand's computed ratio, and every button variant's text on its ground and hover. IBM Plex Sans Variable and IBM Plex Mono 400 and 500 are self-hosted woff2 files. Motion tokens and rules (80 to 240 ms, one easing with no overshoot, stepped progress, loops that stop) are in [ADR-0005](../adr/0005-motion-system.md).
 
 ### 5.7 Observability
 
@@ -520,7 +521,8 @@ export interface NodeExecutor<P = unknown> {
 export interface AiProvider {
   complete(req: AiRequest, signal: AbortSignal): Promise<AiResponse>;
 }
-export interface AiRequest { model: string; messages: ChatMessage[]; temperature: number; maxTokens: number; deadlineMs: number }
+export interface AiRequest { model: string; messages: ChatMessage[]; temperature: number; maxTokens: number; deadlineMs: number; outputSchema?: Record<string, unknown> }
+// outputSchema: the ai node's output_schema (REQ-428); sent as response_format only when the provider's config allows.
 // maxTokens comes from AI_MAX_TOKENS. PROMPT_VERSION is recorded by engine/ai in each attempt, not sent.
 export interface AiResponse {
   text: string;
@@ -564,6 +566,8 @@ export interface ApprovalRepository {
 `AiProvider` has two implementations (D-010): `FakeAiProvider`, in-process for unit, integration, e2e and adversarial tests (injected by the test harness, section 13), with modes `canned`, `malformed`, `injection_echo` and `slow` (D-084), exported only at `@relay/engine/testing`; and `OpenAiCompatibleProvider` in `packages/clients`, one undici client whose base URL, model and key come from config. `AI_PROVIDER` picks the config: `mock` points at the mock LLM on 9001, `direct` at a real pinned model at temperature 0, `prism` at Prism-lite on 8090. There's no test-only `AI_PROVIDER` value: the fake is never selectable from production config.
 
 `OpenAiCompatibleProvider` maps every failure to a class with the `retry` rule: timeouts, connection errors, 5xx, 408 and 429 are transient; any other 4xx (bad key, unknown model, a Prism budget or allowlist rejection) is permanent. On every call it sends the time left on its own `AbortSignal.timeout(AI_TIMEOUT_MS)` as a deadline header (`x-prism-timeout-ms`, remaining minus 250 ms, D-086), which the mock LLM and a direct provider ignore and Prism-lite uses to bound its own attempts. It returns the provider's `finish_reason`. Only Relay retries a model call; a gateway behind it makes one pass and doesn't retry ([addons.md section 3](addons.md#3-prism-lite-gateway-req-120)).
+
+**Structured output (v2, REQ-428, [D-591](../../DECISIONS.md)).** The `ai` node passes its `output_schema` on every call. Under `production` with the worker's `RELAY_AI_STRUCTURED_OUTPUT` on (off by default, refused under `graded`, and only with `AI_PROVIDER=direct`), the provider sends it as `response_format` `json_schema`, named `relay_output`, with `strict` decided fail-closed: true only for an object root using the keywords strict mode documents, with every object closed and fully required (the triage seed's `maxLength` keeps it non-strict). Otherwise the request body is v1's, byte for byte, and a test pins its hash. Ajv still checks every reply and the one-repair rule is unchanged, so structured output lowers the repair rate without becoming the control.
 
 **Consumption bounds on outbound calls (REQ-075, REQ-076, REQ-078).** Beyond the timeout:
 
@@ -807,7 +811,20 @@ REQ-021 and REQ-045 are the secret rule applied to definitions and responses.
 - **How.** `pg_dump -Fc` from the Postgres container to `backups/relay-<UTC timestamp>.dump` on the host, outside the volume. Restore into a fresh volume with `pnpm db:restore <file> --yes`, which drops the volume, starts Postgres alone and runs `pg_restore --no-owner --exit-on-error -d relay` (no `--clean`, because a fresh database has nothing to drop; restoring over an existing one needs `--clean --if-exists`), then `pnpm verify:smoke`.
 - **Handling.** A dump is Secret class (definitions' secrets, unredacted) and holds every personal field. The script creates `backups/` with mode `0700` and each file with `0600`. `backups/` goes in `.gitignore` in the same PR as the script, so a dump can't be committed. Keep the three most recent dumps and delete older ones by hand; delete them all when the demo database is retired.
 
-Backup and restore run `pg_dump` and `pg_restore` through `docker compose exec` ([RUNBOOK.md](../RUNBOOK.md#backup-and-restore)), wrapped by `pnpm db:backup` and `pnpm db:restore` (REQ-205). The backup writes mode 0600 into a 0700 `backups/` directory, refuses an empty dump and checks it with `pg_restore --list`; `backups/` is gitignored. One restore drill runs before the demo and its time to green goes in [EXPERIMENTS.md](../../EXPERIMENTS.md) (PLAYBOOK v1.0 readiness checklist). Point-in-time recovery with WAL archiving is deferred (section 18, "Deliberately not built"). Trigger: a hosted deploy holding data someone else created.
+Backup and restore run `pg_dump` and `pg_restore` through `docker compose exec` ([RUNBOOK.md](../RUNBOOK.md#backup-and-restore)), wrapped by `pnpm db:backup` and `pnpm db:restore` (REQ-205). The backup writes mode 0600 into a 0700 `backups/` directory, refuses an empty dump and checks it with `pg_restore --list`; `backups/` is gitignored. One restore drill runs before the demo and its time to green goes in [EXPERIMENTS.md](../../EXPERIMENTS.md) (PLAYBOOK v1.0 readiness checklist). Point-in-time recovery is built for v2 (REQ-272, [D-405](../../DECISIONS.md)), below.
+
+**Point-in-time recovery (v2, REQ-272, [D-405](../../DECISIONS.md)).** `scripts/db-pitr.sh` (`pnpm db:pitr`) adds physical backups to the dump, with only what the pinned Postgres image and the host already have: no new image or tool.
+
+| Piece | How |
+|---|---|
+| WAL archive | `compose.pitr.yaml`, an overlay the graded stack never loads, turns on `archive_mode` with `archive_timeout = 60`: Postgres copies each finished 16 MB segment, at least once a minute while anything is written, to a `walarchive` volume |
+| Base backup | `pnpm db:pitr base <dir>`: `pg_basebackup -Ft -X fetch` streamed out of the container, so the tar carries the WAL it needs and restores alone. Taken nightly and before every upgrade |
+| Shipping | `pnpm db:pitr wal <dir>`, every minute from cron or a timer, copies segments, backup labels and timeline history files not yet in `<dir>/wal`, checks each copy decrypts to the same bytes, then removes it from the volume. A lock keeps one run per directory. `<dir>` is meant to be off-host: a mounted bucket or share (the target is George's choice, proposal in REQ-272) |
+| Encryption | Every file is gzipped, then encrypted on the host before it is written: `openssl enc -aes-256-cbc -pbkdf2 -md sha256` under the random passphrase in `RELAY_BACKUP_KEY_FILE`, which must be mode 0600. The base's ciphertext SHA-256 and name are kept encrypted beside it and checked before anything is decrypted; gzip's CRC catches a damaged WAL file on decrypt, and Postgres's record CRCs one damaged before shipping |
+| Restore | `pnpm db:pitr restore <dir> [--to <time>] --yes`: closes and ships the live WAL, decrypts and checks the newest base taken before the target and the WAL from it on (a gap fails a restore to the latest point), recovers into a new volume and waits for promotion there. Only then it stops the stack, copies the current data into a kept volume, swaps the recovered data in, starts the stack and takes a new base. The new timeline's history file waits as `.ready` and ships on the stack's first start |
+| Drill | `pnpm db:pitr drill <dir> [--to <time>]`: the same recovery into a throwaway volume, printing the time recovered to and the run and migration counts; the live stack is not touched |
+
+RPO, when the host is lost, is the archive interval plus the shipping interval: about two minutes with the defaults. When the host survives, a restore first stops the app and worker, closes the current segment, waits for the archiver and ships it, so it reaches the last commit; it refuses to land short if the archiver is stuck, and with Postgres down it still ships what was archived. A restore needs room for about three copies of the database while it swaps, and keeps the recovered volume if the swap fails. After a restore, a `--to` before it must name a timeline (`--timeline current` or `latest`). RTO is the decrypt, the replay and the swap: 33 s from the command to a healthy stack in E-014, 36 s to a green smoke test in the rollback drill ([EXPERIMENTS.md](../../EXPERIMENTS.md) E-014). The worker's presence row writes every 15 s, so the archive switches a segment every minute: about 1,440 a day, roughly 150 MB a day once compressed. A base and its WAL are Secret class like a dump. A physical backup also carries the cluster's roles, so no role step is needed (unlike `db:restore`). Keep at least the last seven nightly bases and the WAL since the oldest; the restore takes a new base itself.
 
 ## 8. Run state machine
 
@@ -1365,17 +1382,19 @@ Also built: `relay_db_pool_connections{state}` (13.1.5) and `relay_runner_errors
 | `info` | Lifecycle event | Run queued; step committed; run ended; approval decided; worker started or drained |
 | `debug` | Detail for a developer | Payloads, resolved inputs, prompts and raw model text; SQL timings |
 
-**Alert rules (designed, not deployed).** No Prometheus runs in compose, so these are written down, not wired. Deferred, because nobody is paged for a demo. Trigger: a hosted environment someone relies on; then they go in a rules file next to a Prometheus service.
+**Alert rules (built, REQ-273, [D-332](../../DECISIONS.md)).** The compose `observability` profile runs Prometheus with the rules in `ops/observability/prometheus/rules/`: SLI recording rules for the three SLOs of section 2 over 5 minutes to 30 days, a page and a ticket per SLO on the multi-window burn rates (14.4x over 1 hour and 5 minutes, 6x over 6 hours and 30 minutes, 1x over 3 days and 6 hours), and these cause alerts. `pnpm obs:check` runs promtool's checks and rule unit tests and amtool's config and routing checks. Alertmanager (127.0.0.1:9093, one instance, its gossip port off) groups the alerts by alert and SLO, routes pages and tickets to their own receivers, and inhibits a ticket while its SLO pages and the availability and request-error burns while `RelayApiDown` fires. Both receivers start with no integration, so nothing is sent until an operator adds one, with its secret read from a mounted file (RUNBOOK "Alert routing").
 
 | Alert | Condition |
 |---|---|
-| Queue backing up | `relay_queue_depth{state="ready"}` rising for 5 minutes |
-| Workers short | p95 of `relay_step_schedule_to_start_seconds` over 5 s for 5 minutes |
-| Reclaim storm | `relay_lease_reclaims_total` up by more than 3 in 10 minutes |
-| Runs failing | `failed` over 20% of all endings in 15 minutes: `relay_runs_ended_total` (worker) plus `relay_runs_cancelled_by_api_total` (api) |
-| Model output breaking | `relay_ai_schema_failures_total` rate more than doubles against its last hour |
+| `RelayApiDown`, `RelayNoWorkers` (page) | The api's, or every worker's, metrics scrape failing for 2 minutes |
+| `RelayQueueBackingUp` | `relay_queue_depth{state="ready"}` rising for 5 minutes and above 10 |
+| `RelayWorkersShort` | p95 of `relay_step_schedule_to_start_seconds` over 5 s for 5 minutes |
+| `RelayReclaimStorm` (page) | `relay_lease_reclaims_total` up by more than 3 in 10 minutes |
+| `RelayRunsFailing` | `failed` over 20% of all endings in 15 minutes: `relay_runs_ended_total` (worker) plus `relay_runs_cancelled_by_api_total` (api) |
+| `RelayModelOutputBreaking` | `relay_ai_schema_failures_total` rate more than double the hour before, and at least 3 in 15 minutes |
+| `RelayDatabasePoolWaiting` | `relay_db_pool_connections{state="waiting"}` above 0 for 5 minutes |
 
-**Dashboards (deferred).** The lighter equivalent now is `curl` of each `/metrics` and the SQL snippets in [docs/RUNBOOK.md](../RUNBOOK.md). Prometheus and Grafana under `--profile addons` with one dashboard is the deferred design (two new images, needs George's OK). Trigger: a hosted deploy, or a load test that needs graphs over time.
+**Dashboards and logs (built, REQ-273, [D-332](../../DECISIONS.md), [D-333](../../DECISIONS.md)).** Grafana on `127.0.0.1:3000` provisions the "Relay overview" dashboard (SLOs and burn rates, api requests and latency by route, queue, schedule-to-start, run endings, reclaims, attempt and schema failures, pool, pending approvals, and error and warning logs) from `ops/observability/grafana/`. Grafana Alloy ships every service's stdout in the compose project to Loki, labelled by compose service and, for Relay's lines, `service` and `level`; `run_id` and `trace_id` stay in the JSON line. Loki keeps 7 days, Prometheus 35. Without the profile, `curl` of each `/metrics` and the SQL snippets in [docs/RUNBOOK.md](../RUNBOOK.md) still work.
 
 **Tracing.** OpenTelemetry, off unless `OTEL_ENABLED=true`, exporting OTLP to Jaeger (addons profile). Spans: the api request, `run.trigger`, `worker.claim`, one `step.attempt` span per attempt (attributes `node_type`, `step_seq`, `attempt`, `relay.error_class`, `replayed`; a thrown error's class as `error.type`), so a retried step shows each try and the wait between them, `ai.complete`, plus undici auto-instrumentation with the url reduced to its origin, and a client span per database statement inside any of these (`<operation> <table>`, with `db.system.name`, `db.operation.name`, `db.collection.name` and, on failure, the SQLSTATE; never SQL text or parameters). The pg auto-instrumentation needs a loader hook under ESM (D-122), so the database spans come from a Kysely dialect wrapper in `packages/db` that the apps hand an observer, only with tracing on and only under an active span (REQ-274, [D-331](../../DECISIONS.md)). Export takes `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` and `OTEL_RESOURCE_ATTRIBUTES`, each validated at start ([D-330](../../DECISIONS.md)). The api request span is a root span; an incoming `traceparent` becomes a span link. The trigger stores `traceparent` on the run. Each worker claim starts its own trace whose `worker.claim` root span carries a span link to the trigger span, not a parent, because a run can wait hours and be claimed many times (13.1.1). Every log line of the run carries the trigger's `trace_id`, so logs correlate across claims. When tracing is off, `trace_id` is still generated at trigger time and logged, so logs correlate either way. Nothing graded depends on tracing.
 
@@ -1391,8 +1410,9 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 
 | Variable | Zod type and constraint | Default | Required | Read by | Compose value |
 |---|---|---|---|---|---|
-| `NODE_ENV` | enum `development`, `test`, `production` | `development` | no | api, worker | `production` (the image sets it, 13.1.6) |
-| `RELAY_PROFILE` | string, checked by the flag registry as `graded` or `production`. Required when `NODE_ENV=production`; unset elsewhere means `graded`. Under `graded` a v2 (`forced_off`) flag set on is a startup error. Flags and their per-profile defaults live in one registry, `packages/contract/src/flags.ts`, and the api shows its resolved view on `GET /ops/flags`; the worker logs its own at start (REQ-201, D-271) | `graded` outside production; none in production | with `NODE_ENV=production` | api, worker | `${RELAY_PROFILE:-graded}` |
+| `NODE_ENV` | enum `development`, `test`, `production` | `development` | no | api, worker, migrate | `production` (the image sets it, 13.1.6) |
+| `RELAY_PROFILE` | string, checked by the flag registry as `graded` or `production`. Required when `NODE_ENV=production`; unset elsewhere means `graded`. Under `graded` a v2 (`forced_off`) flag set on is a startup error. Flags and their per-profile defaults live in one registry, `packages/contract/src/flags.ts`, and the api shows its resolved view on `GET /ops/flags`; the worker logs its own at start (REQ-201, D-271). The migrate step reads it too, only to decide whether to seed, and refuses `NODE_ENV=production` without it (REQ-276) | `graded` outside production; none in production | with `NODE_ENV=production` | api, worker, migrate | `${RELAY_PROFILE:-graded}` |
+| `RELAY_SEED_DEMO` | `true` or `false`; empty is unset. Under `production`, `true` makes migrate publish the pack's demo workflows, whose webhook secrets are public; graded always seeds (REQ-276, D-406) | unset (no seeds under production) | no | migrate | `${RELAY_SEED_DEMO:-}` |
 | `LOG_LEVEL` | enum `fatal`, `error`, `warn`, `info`, `debug`, `trace` | `info` | no | api, worker | `info` |
 | `DATABASE_URL` | url, scheme `postgres:` or `postgresql:`. Never defaulted (CODING_STANDARDS section 2) | none | yes | api, worker, migrate | `postgres://relay:relay@postgres:5432/relay` |
 | `DATABASE_POOL_MAX` | int, 1 to 50. The worker refuses a value below `WORKER_CONCURRENCY + 1` (13.1.5) | 10 | no | api, worker | api 10, worker 2 |
@@ -1446,6 +1466,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `RELAY_SSRF_GUARD` | boolean, a v2 (`forced_off`) flag: the worker's SSRF guard on outbound http calls (REQ-268, section 11) | `false` under `graded`, `true` under `production` | no | worker | unset |
 | `RELAY_SSRF_ALLOWLIST` | comma-separated `host:port` pairs (a DNS name, an IPv4 address or a bracketed IPv6 address; port 1 to 65535) the guard lets through as well as the mock world and the forwarder | empty | no | worker | unset |
 | `RELAY_LIVE_EDIT` | boolean, a v2 (`forced_off`) flag: editing a published workflow changes only its draft, and the published version keeps serving until the next publish (REQ-220, section 7) | `false` in both profiles | no | api | unset |
+| `RELAY_WORKFLOW_USAGE` | boolean, a v2 (`forced_off`) flag: a definition may carry a `usage` block (`when_to_use`, `input_schema`, `examples`, `returns`) checked at publish (REQ-620) | `false` under `graded`, `true` under `production` | no | api | unset |
 | `RELAY_SECRETS` | boolean, a v2 (`forced_off`) flag: the secrets store (REQ-223, section 11). Needs a KEK | `false` | no | api, worker | unset |
 | `RELAY_SECRETS_KEK` | 32 random bytes as base64 (44 characters) or hex (64), a secret: never logged or echoed in a config error. Not with `RELAY_SECRETS_KEK_FILE` | none | with `RELAY_SECRETS`, unless the file is set | api, worker | unset |
 | `RELAY_SECRETS_KEK_FILE` | path to a file holding the KEK in the same form, read once at startup | none | with `RELAY_SECRETS`, unless the KEK is set | api, worker | unset |
@@ -1543,7 +1564,7 @@ flowchart TB
 |---|---|---|
 | `api` | `DATABASE_URL`, `RELAY_DEMO_TOKEN`, OTel settings; `AI_*` only with the NL compiler on | `MOCK_WORLD_URL` |
 | `worker` | `DATABASE_URL`, `MOCK_WORLD_URL`, `AI_*`, lease and retry settings, OTel settings | `RELAY_DEMO_TOKEN` |
-| `migrate` | `DATABASE_URL` | Everything else |
+| `migrate` | `DATABASE_URL`; `RELAY_PROFILE` and `RELAY_SEED_DEMO`, which only decide whether the demo seeds load | Everything else |
 | `postgres` | Its own user and password | Any app secret |
 
 **Several api replicas (v2, REQ-262, [D-402](../../DECISIONS.md)).** The api is stateless between requests: run any number of identical replicas behind a load balancer, with no session affinity, next to any number of workers. `replicas.int.test.ts` sends each step of a sequence to the other of two replicas, and `replicas.e2e.test.ts` runs two apis and three workers through approvals with `duplication_check.py`. Both run the replicas in one Node process, so they prove the shared database state; module-level state is kept out by review (today it is only constants and per-request WeakMaps). Where each piece of state lives:
@@ -1903,7 +1924,7 @@ Rollback. Goal: get back to the last good tag without losing runs.
 
 Edge cases:
 
-- If the bad release already ran a contract step (a drop), then the previous image can't run on the schema, because it still reads that column. That's why drops wait a release. The way back then is a restore from the last dump (section 7, Data governance).
+- If the bad release already ran a contract step (a drop), then the previous image can't run on the schema, because it still reads that column. That's why drops wait a release. The way back then is a restore from the base backup taken before the upgrade (`pnpm db:pitr base`, section 7, Point-in-time recovery), which the rollback drill proves against the `v1.0-graded` tag; runs started after it are lost.
 - If runs started on the bad release, then they resume on the old one from their snapshots, because the snapshot is what a run executes (REQ-004).
 
 #### 13.1.7 Security practices
@@ -2295,7 +2316,7 @@ Each was a **candidate, needs decision**. Rows whose lean starts with **Approved
 | @stryker-mutator/core and its Vitest runner | One recorded mutation run (section 13) | Deferred | Never a CI gate |
 | CycloneDX generator (`@cyclonedx/cyclonedx-npm`) or syft | SBOM at tag time (13.1.7) | Deferred | Until tags carry artifacts |
 | actions/attest-build-provenance, cosign | Build provenance and image signing (13.1.7) | Deferred | Until images go to a registry |
-| Prometheus and Grafana images | Dashboards under `--profile addons` (section 12) | Deferred | `curl /metrics` plus the runbook SQL |
+| Prometheus, Alertmanager, Grafana, Loki and Grafana Alloy images | SLOs, alert routing, dashboards and log shipping under `--profile observability` (section 12) | Built (REQ-273, D-332, D-333), pinned by digest | `curl /metrics` plus the runbook SQL |
 | ossf/scorecard-action | Supply-chain score (13.1.7) | After the repo is public; needs George's approval | Manual checklist |
 | pnpm 9 to 10 upgrade | Dependency build scripts blocked by default, `minimumReleaseAge` (13.1.7) | Separate version-bump request | `onlyBuiltDependencies` on pnpm 9 |
 | Jaeger v2 image | Supported tracing backend (section 13) | Yes; needs George's approval | Keep v1 knowing it's out of support |
@@ -2429,7 +2450,7 @@ Not graded. Each has a lean or is waiting on George.
 | API compatibility and deprecation | URL versioning, or additive-only with `Deprecation` and `Sunset` headers | Additive-only; no `/v1` prefix, which would break the fixed routes (13.1.8) | Before v1.0 | built | - |
 | API and resource metrics | Queue and step metrics only, or add RED, default process metrics and pool gauges | Add them (section 12, REQ-082) | Api and worker scaffolding | decided ([D-121](../../DECISIONS.md)) | - |
 | Log level semantics | Per developer, or the table in section 12 | Table in section 12 | Scaffolding PR | decided ([D-120](../../DECISIONS.md)) | - |
-| Alert rules and dashboards | Deploy Prometheus and Grafana, or write the rules only | Write only; deploy deferred (section 12) | After v1.0 | deferred | - |
+| Alert rules and dashboards | Deploy Prometheus and Grafana, or write the rules only | Deployed under the compose `observability` profile with SLO burn-rate alerts, a provisioned dashboard and Loki log shipping (section 12) | After v1.0 | decided ([D-332](../../DECISIONS.md), [D-333](../../DECISIONS.md)) | - |
 | Trace sampling | Unstated, or `parentbased_always_on` through `OTEL_TRACES_SAMPLER` | `parentbased_always_on` by default; any SDK sampler, ratio ones included, through `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG`, validated at start (section 12) | Tracing work | decided ([D-122](../../DECISIONS.md), [D-330](../../DECISIONS.md)) | - |
 | Webhook secret rotation | Edit and republish on the same id (D-024), a new workflow with a new URL, or a separate secret column | Follows D-024: edit plus republish on the same id, URL unchanged. A new workflow changes the URL, so it isn't rotation. A column would need its own D-entry (13.1.7) | After v1.0 | open | - |
 | Role model | One token, or the role matrix in 13.1.7 | One token for v1.0; matrix designed for the Good To Have split | After v1.0 | deferred | - |
@@ -2440,7 +2461,7 @@ Not graded. Each has a lean or is waiting on George.
 | Coverage floor | None, global, or engine only | `packages/engine` only, 90% lines and branches (section 13) | Engine work | decided ([D-083](../../DECISIONS.md)) | - |
 | Console accessibility target | Basics (REQ-041), or WCAG 2.2 AA with an automated axe pass | WCAG 2.2 AA with `axe-core` (approved in section 15; 5.6, REQ-084) | Console work | built | - |
 | Load-test tooling | An undici script, or `autocannon` | undici script under `scripts/`, no new dependency (section 2) | Before v1.0 | built | - |
-| Backups and restore | None, `pg_dump` plus a restore drill, or point-in-time recovery | `pg_dump` behind `pnpm db:backup` and `pnpm db:restore` (REQ-205) and one drill before the demo; PITR not built (section 7) | Before the demo | built | - |
+| Backups and restore | None, `pg_dump` plus a restore drill, or point-in-time recovery | `pg_dump` behind `pnpm db:backup` and `pnpm db:restore` (REQ-205) and one drill before the demo; v2 adds point-in-time recovery with encrypted base backups and WAL, a restore drill and a rollback drill (REQ-272, section 7) | Before the demo | built | - |
 | Queue admission control | None, or 503 `queue_full` over `MAX_READY_JOBS` | 503 `queue_full` at `RELAY_MAX_READY_JOBS` due ready jobs, production only, so the graded smoke test never trips it (REQ-261, D-400) | v2 G5 | built | - |
 | Idle poll backoff | Fixed 500 ms, or stretch to 2 s after empty polls | Deferred (13.1.4) | After v1.0 | deferred | - |
 | `jobs` fillfactor | Default, or 80 | Default. Heartbeats change the indexed `lease_expires_at`, so they aren't HOT updates and 80 wouldn't help; vacuum tuning deferred (13.1.5) | `packages/db` | built | - |
@@ -2491,7 +2512,6 @@ Everything designed in this doc but not built for v1.0. Each one has its design 
 | Retention purge `pnpm db:purge --older-than` | Section 7, 13.1.5 | Demo data belongs to nobody | Built in v2 for production as the api's retention job, not a command, with erasure by run and by subject (REQ-267, [D-328](../../DECISIONS.md), [D-329](../../DECISIONS.md)) |
 | Encrypted off-host backups | Section 7 | Local `db:backup` and `db:restore` are built (REQ-205); demo data needs no copy off the machine | Building in v2: REQ-272 (G5) |
 | Alert rules | Section 12 | Nobody is paged for a demo | A hosted environment someone relies on |
-| Prometheus and Grafana dashboards | Section 12 | `curl /metrics` and runbook SQL cover the demo | A hosted deploy, or a load test that needs graphs |
 | Tail trace sampling (ratio sampling built, REQ-274) | Section 12 | A few runs at a time | Real traffic volume |
 | Demo deploy (Fly.io or Render) | Section 13 | Optional, first cut | The real-model demo needs a public URL |
 | Mutation testing run | Section 13 | Slow and noisy at this size | The suite keeps missing bugs a review finds |
@@ -2516,8 +2536,7 @@ Production practices we skip on purpose, with what we do instead. Revisit one on
 | Practice | Why not here | Lighter equivalent | Trigger to revisit |
 |---|---|---|---|
 | Kubernetes, Helm, service mesh | Two processes and a database | Docker Compose | Several hosts or teams |
-| Point-in-time recovery with WAL archiving (pgBackRest, wal-g) | No data anyone else owns | `pg_dump` and one restore drill (section 7) | A hosted deploy with real users |
-| Burn-rate alerting, Alertmanager, paging | No production traffic, one owner | SLOs measured in drills; alert rules written, not deployed (sections 2, 12) | A hosted deploy others rely on |
+| A paging integration | No production traffic, one owner | Alertmanager groups, inhibits and routes every alert (REQ-273), but its receivers send nowhere yet | Someone is on call for a deploy others rely on |
 | On-call rotation | One person | The runbook, and a daily readiness check if hosted | A second maintainer |
 | Signed images, cosign, SLSA L3 | No registry, no consumers of images | SLSA L1 through CI builds; the L2 design is written (13.1.7) | Images pushed for the demo deploy |
 | Devcontainer | Testcontainers inside it needs Docker-in-Docker; one developer | `.node-version` and corepack; a `scripts/doctor.sh` is designed, not built (PLAYBOOK section 14) | A second contributor on a different OS |
