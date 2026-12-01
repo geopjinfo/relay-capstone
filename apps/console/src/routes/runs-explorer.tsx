@@ -248,7 +248,7 @@ export function RunsExplorer(props: {
                     </td>
                     <td data-label="Status" className={CELL}>
                       <span className="grid justify-items-start gap-0.5">
-                        <StatusChip status={run.status} />
+                        <StatusChip status={run.status} labelled />
                         {run.error !== null && (
                           <span className="font-mono text-xs text-fg-muted">{run.error.code}</span>
                         )}

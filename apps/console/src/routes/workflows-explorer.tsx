@@ -123,7 +123,7 @@ export function WorkflowsExplorer(): JSX.Element {
                   </span>
                 </td>
                 <td data-label="Status" className={CELL}>
-                  <StatusChip status={w.status} />
+                  <StatusChip status={w.status} labelled />
                 </td>
                 <td data-label="Trigger" className={CELL}>
                   {w.trigger_type}
