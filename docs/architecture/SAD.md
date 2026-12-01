@@ -1436,7 +1436,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `AI_PROVIDER_ROUTING` | JSON object with only OpenRouter's `only`, `order`, `ignore`, `allow_fallbacks`, `require_parameters`, `data_collection` (`allow`, `deny`), `zdr`; only with `direct` and an `openrouter.ai` base URL; blank is unset (REQ-288) | unset | no | worker | unset |
 | `AI_REASONING_EFFORT` | enum `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; only with `direct`; blank is unset (REQ-288, D-590) | unset | no | worker | unset |
 | `AI_SEED` | int, 0 to 2147483647; only with `direct`; blank is unset (REQ-288) | unset | no | worker | unset |
-| `AI_CACHE_WORKFLOWS` | workflow ids, comma-separated; only with `prism`; blank is none (REQ-280) | none | no | worker | unset |
+| `AI_CACHE_WORKFLOWS` | workflow ids, comma-separated, each trimmed and at most 200 characters (an id can't contain a comma); only with `prism`; blank is none; logged at startup (REQ-280) | none | no | worker | unset |
 | `WORKER_ID` | string, min 1. Becomes `lease_owner` and `application_name` | `hostname:pid:random` (section 7) | no | worker | unset, so the default applies |
 | `WORKER_METRICS_PORT` | int, 0 to 65535 (0 picks a free port, for tests) | 9464 ([D-121](../../DECISIONS.md)) | no | worker | 9464, not published |
 | `WORKER_LEASE_MS` | int, positive | 20000 ([D-025](../../DECISIONS.md), section 10) | no | worker | default |

@@ -144,9 +144,11 @@ export const WORKER_ENV_SCHEMA = z
           ),
         ].sort(),
       )
+      // Any published id can be named, since a definition's id is any non-empty string; only the
+      // comma is taken, as the separator.
       .refine(
-        (ids) => ids.every((id) => /^[A-Za-z0-9_.:-]{1,200}$/.test(id)),
-        'must be comma-separated workflow ids',
+        (ids) => ids.every((id) => id.length <= 200),
+        'each workflow id is at most 200 characters',
       ),
     AI_SEED: z.preprocess(
       blankIsUnset,

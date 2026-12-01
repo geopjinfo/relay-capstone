@@ -64,6 +64,10 @@ logger.info(
   },
   'worker profile and flags',
 );
+// A mistyped id opts nothing in and fails nothing, so the list is shown once (D-594).
+if (config.ai.cacheWorkflows.length > 0) {
+  logger.info({ cache_workflows: config.ai.cacheWorkflows }, 'gateway cache opt-in');
+}
 // A default database login on a real deploy is one guess away (REQ-276); warn, don't refuse.
 const weakLogin =
   config.profile === 'production' ? weakDatabaseCredential(config.database.connectionString) : null;

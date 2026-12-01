@@ -188,7 +188,12 @@ describe('worker config', () => {
     expect(errorFor({ ...BASE, AI_CACHE_WORKFLOWS: 'wf_a' }).variables).toEqual([
       'AI_CACHE_WORKFLOWS',
     ]);
-    expect(errorFor({ ...prism, AI_CACHE_WORKFLOWS: 'wf a' }).variables).toEqual([
+    // Ids are free-form, like a definition's own id; only the length is bounded.
+    expect(
+      loadWorkerConfig({ ...prism, AI_CACHE_WORKFLOWS: 'billing/triage, wf two' }).ai
+        .cacheWorkflows,
+    ).toEqual(['billing/triage', 'wf two']);
+    expect(errorFor({ ...prism, AI_CACHE_WORKFLOWS: 'w'.repeat(201) }).variables).toEqual([
       'AI_CACHE_WORKFLOWS',
     ]);
   });
