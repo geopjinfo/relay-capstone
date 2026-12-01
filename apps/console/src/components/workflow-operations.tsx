@@ -16,6 +16,7 @@ import { ErrorBanner } from './error-banner.js';
 import { Loading } from './loading.js';
 import { RelativeTime } from './relative-time.js';
 import { Skeleton } from './skeleton.js';
+import { TriggerRun } from './trigger-run.js';
 import { Time } from './time.js';
 
 const TERM = 'text-fg-muted';
@@ -288,6 +289,7 @@ export function WorkflowOperations(props: { workflow: Workflow }): JSX.Element {
 
   return (
     <>
+      <TriggerRun workflow={workflow} />
       <DayStats workflowId={workflow.id} />
       <section aria-labelledby="workflow-versions-title" className="grid gap-2">
         <h2 id="workflow-versions-title" ref={heading} tabIndex={-1}>
