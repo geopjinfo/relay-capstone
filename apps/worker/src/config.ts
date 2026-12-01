@@ -328,7 +328,7 @@ export function loadWorkerConfigFromProcess(): WorkerConfig {
 const unsetIfEmpty = (v: unknown): unknown => (v === '' ? undefined : v);
 export const MIGRATE_ENV_SCHEMA = z.object({
   DATABASE_URL: WORKER_ENV_SCHEMA.shape.DATABASE_URL,
-  NODE_ENV: z.preprocess(unsetIfEmpty, z.string().optional()),
+  NODE_ENV: z.preprocess(unsetIfEmpty, z.enum(['development', 'test', 'production']).optional()),
   RELAY_PROFILE: z.preprocess(unsetIfEmpty, z.enum(['graded', 'production']).optional()),
   RELAY_SEED_DEMO: z.preprocess(unsetIfEmpty, z.enum(['true', 'false']).optional()),
 });

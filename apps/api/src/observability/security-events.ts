@@ -50,23 +50,33 @@ export function createSecurityEvents(
   now: () => number = Date.now,
 ): SecurityEventSink {
   const windows = new Map<string, { minute: number; lines: number }>();
-  const logged = (event: SecurityEvent, reason: string): boolean => {
-    if (!SAMPLED.has(event)) return true;
-    const key = `${event}:${reason}`;
+  /** How many lines the window drops: 0 to log this one, -1 to drop it, n to log it after n. */
+  const admit = (event: SecurityEvent, fields: SecurityEventFields): number => {
+    if (!SAMPLED.has(event)) return 0;
+    // Bounded keys: a fixed scope or an error code, and only a known webhook workflow's id, so
+    // noise against one workflow can't hide a slow guess at another.
+    const key = `${event}:${fields.reason}:${fields.workflow_id ?? ''}`;
     const minute = Math.floor(now() / 60_000);
     const w = windows.get(key);
     if (w === undefined || w.minute !== minute) {
-      // Keys are bounded: a fixed scope string or an error code, never caller input.
       windows.set(key, { minute, lines: 1 });
-      return true;
+      return w === undefined ? 0 : Math.max(0, w.lines - SAMPLED_LINES_PER_MINUTE);
     }
     w.lines += 1;
-    return w.lines <= SAMPLED_LINES_PER_MINUTE;
+    return w.lines <= SAMPLED_LINES_PER_MINUTE ? 0 : -1;
   };
   return {
     record(req, event, fields) {
       metrics?.securityEvent(event);
-      if (!logged(event, fields.reason)) return;
+      const dropped = admit(event, fields);
+      if (dropped < 0) return;
+      // The first line of a new minute says how many the last one left out.
+      if (dropped > 0) {
+        req.log.warn(
+          { security_event: event, ...fields, suppressed: dropped },
+          'security event lines suppressed in the last minute',
+        );
+      }
       // warn, not info: a burst of these is what an operator alerts on.
       req.log.warn({ security_event: event, client_ip: req.ip, ...fields }, 'security event');
     },

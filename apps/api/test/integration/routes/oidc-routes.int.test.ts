@@ -210,15 +210,18 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
     expect(third.headers.location).toBe('/console/');
     const after = await h.app.inject({ method: 'GET', url: '/runs', headers: { cookie: fresh } });
     expect(after.statusCode).toBe(401);
+    // Both replaced sessions, by the users they belonged to, and nothing else from this test.
     const rows = await h.db
       .selectFrom('audit_events')
-      .select(['summary', 'action'])
+      .select(['summary'])
       .where('area', '=', 'auth')
       .where('action', '=', 'logout')
+      .where('actor_id', '=', u.id)
       .execute();
-    expect(
-      rows.filter((r) => JSON.stringify(r.summary).includes('replaced_on_sign_in')),
-    ).toHaveLength(2);
+    expect(rows.map((r) => r.summary)).toEqual([
+      { reason: 'replaced_on_sign_in' },
+      { reason: 'replaced_on_sign_in' },
+    ]);
   });
 
   it('REQ-215: an OIDC sign-in is a success auth row; a refused callback is an anonymous failure row', async () => {

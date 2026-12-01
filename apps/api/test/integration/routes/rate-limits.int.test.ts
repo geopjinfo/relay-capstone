@@ -207,8 +207,19 @@ describe('rate limits (production)', () => {
     const rejected = await securityCount(h, 'webhook_rejected');
     const limited = await securityCount(h, 'rate_limited');
     const ip = nextIp();
+    const seen = lines.length;
     expect((await hook(h, EXPENSE, ip, 'nope')).statusCode).toBe(403);
     expect(await securityCount(h, 'webhook_rejected')).toBe(rejected + 1);
+    // This request's own line: the allowance is per workflow, and EXPENSE has had few.
+    expect(
+      lines
+        .slice(seen)
+        .some(
+          (l) =>
+            l.includes('"security_event":"webhook_rejected"') &&
+            l.includes(`"workflow_id":"${EXPENSE}"`),
+        ),
+    ).toBe(true);
     // Lines are sampled per reason, so look for any of this workflow's; the secret is never in one.
     const rejectedLines = lines.filter((l) => l.includes('"security_event":"webhook_rejected"'));
     expect(rejectedLines.some((l) => l.includes(`"workflow_id":"${EXPENSE}"`))).toBe(true);

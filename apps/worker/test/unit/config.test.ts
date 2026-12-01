@@ -119,6 +119,18 @@ describe('worker config', () => {
     expect(() =>
       loadMigrateConfig({ DATABASE_URL: 'postgres://u:p@h/d', NODE_ENV: 'production' }),
     ).toThrow(/RELAY_PROFILE/);
+    // What graded compose gives it: the image's NODE_ENV, graded, and an empty RELAY_SEED_DEMO.
+    expect(
+      loadMigrateConfig({
+        DATABASE_URL: 'postgres://u:p@h/d',
+        NODE_ENV: 'production',
+        RELAY_PROFILE: 'graded',
+        RELAY_SEED_DEMO: '',
+      }).seed,
+    ).toBe(true);
+    expect(() =>
+      loadMigrateConfig({ DATABASE_URL: 'postgres://u:p@h/d', NODE_ENV: 'Production' }),
+    ).toThrow(/NODE_ENV/);
   });
 
   it('REQ-276: production publishes the demo seeds only with RELAY_SEED_DEMO=true; graded always does', () => {
