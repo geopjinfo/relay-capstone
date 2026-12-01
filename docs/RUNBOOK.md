@@ -511,6 +511,25 @@ docker compose exec -T postgres psql -U relay -c \
 
 This counts every workspace; admission counts the caller's own workspace (one today).
 
+## Tracing
+
+Tracing is off by default and nothing graded needs it. `OTEL_ENABLED=true` on the api and every worker sends spans over OTLP/HTTP to `${OTEL_EXPORTER_OTLP_ENDPOINT}/v1/traces` (Jaeger under the compose `addons` profile). To send them to a hosted backend instead (REQ-274, D-330):
+
+```sh
+OTEL_ENABLED=true
+OTEL_EXPORTER_OTLP_ENDPOINT=https://api.honeycomb.io
+OTEL_EXPORTER_OTLP_HEADERS=x-honeycomb-team=<key>   # name=value pairs, comma separated, values percent-encoded
+OTEL_TRACES_SAMPLER=parentbased_traceidratio
+OTEL_TRACES_SAMPLER_ARG=0.1                          # keep one trace in ten
+OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=prod
+```
+
+Treat `OTEL_EXPORTER_OTLP_HEADERS` as a secret: put it in the secret store the deployment uses, not in compose files. It is never logged, and a malformed value stops the process at start naming the variable without quoting it. A sampler arg with a sampler that isn't a ratio one is refused too, and these checks run even with tracing off, so remove stray `OTEL_*` lines rather than leaving them half set.
+
+What a trace holds: the api request span, `run.trigger`, each claim's `worker.claim` (linked to the trigger, not parented), one `step.attempt` per attempt, `ai.complete`, outbound HTTP calls (origin only; each sends its `traceparent`) and, since REQ-274, one client span per database statement inside any of those, named like `SELECT runs` or `COMMIT`. No span holds SQL text, a parameter, a payload or an error message; a failed statement shows its SQLSTATE (for example `40001` or `55P03`). The worker's idle polls make no spans.
+
+If spans stop arriving, look for `trace flush incomplete` at shutdown and for 401 or 403 answers at the collector (a wrong header). An export that fails never fails a request or a step.
+
 ## TLS and the reverse proxy
 
 The api speaks plain HTTP. In production, put a reverse proxy in front of it to end TLS, and keep the api's port off the public network (REQ-269). Under `RELAY_PROFILE=production` the api sends `Strict-Transport-Security`, so once a browser has seen the site over HTTPS it refuses plain HTTP for a year. Only turn the profile on behind a working certificate.

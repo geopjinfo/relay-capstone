@@ -1,4 +1,10 @@
-export { createDb } from './datasource/kysely.js';
+export {
+  createDb,
+  describeQuery,
+  type CreateDbOptions,
+  type QueryDescription,
+  type QueryObserver,
+} from './datasource/kysely.js';
 export {
   JOB_READY_CHANNEL,
   startListener,
