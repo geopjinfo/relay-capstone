@@ -9,11 +9,26 @@
 /** The run link the user clicked, named for the transition until the next page settles. */
 let named: HTMLElement | null = null;
 
-/** `defaultViewTransition`: a new page only. A first load or a search change doesn't animate. */
-export const PAGE_TRANSITION = {
-  types: (change: { fromLocation?: unknown; pathChanged: boolean }): string[] | false =>
-    change.fromLocation !== undefined && change.pathChanged ? ['page'] : false,
-};
+/** A new page only: a first load or a search or filter change doesn't animate. */
+export function pageTransitionTypes(change: {
+  fromLocation?: unknown;
+  pathChanged: boolean;
+}): string[] | false {
+  return change.fromLocation !== undefined && change.pathChanged ? ['page'] : false;
+}
+
+/**
+ * `defaultViewTransition`. The router asks `types` only where the browser supports view
+ * transition types and otherwise animates every load, filter changes included, so without
+ * them there is no route transition at all.
+ */
+export function pageTransition(): { types: typeof pageTransitionTypes } | false {
+  const supported =
+    typeof CSS !== 'undefined' &&
+    typeof CSS.supports === 'function' &&
+    CSS.supports('selector(:active-view-transition-type(a))');
+  return supported ? { types: pageTransitionTypes } : false;
+}
 
 /**
  * Names a clicked run link `run-id`, so the run page's heading (also `run-id`) grows out of the
@@ -29,6 +44,11 @@ export function nameRunLink(event: MouseEvent): void {
   clearRunLink();
   link.style.viewTransitionName = 'run-id';
   named = link;
+  // The router snapshots the old page as soon as the hash changes; if no navigation follows,
+  // the name must not linger into a later one.
+  setTimeout(() => {
+    if (named === link) clearRunLink();
+  }, 1000);
 }
 
 /** Drops the name once the page has changed, so a link left on screen doesn't keep it. */
@@ -40,7 +60,7 @@ export function clearRunLink(): void {
 /**
  * A navigation that starts while the last one is still animating skips the older transition,
  * which rejects its `ready` promise with an AbortError nobody awaits. That skip is expected;
- * any other rejection (a duplicate name, say) still surfaces as an unhandled rejection.
+ * any other rejection (a duplicate name, a failed update) still surfaces, once.
  */
 export function handleSkip(transition: Pick<ViewTransition, 'ready' | 'finished'>): void {
   const rethrowUnlessSkipped = (error: unknown): void => {
@@ -48,7 +68,9 @@ export function handleSkip(transition: Pick<ViewTransition, 'ready' | 'finished'
     throw error;
   };
   transition.ready.catch(rethrowUnlessSkipped);
-  transition.finished.catch(rethrowUnlessSkipped);
+  // A failed update rejects `finished` with the same error the router already gets from
+  // `updateCallbackDone`, and `ready` reports it once more; one report is enough.
+  transition.finished.catch(() => undefined);
 }
 
 /** Applies `handleSkip` to every view transition the page starts, until the returned undo. */

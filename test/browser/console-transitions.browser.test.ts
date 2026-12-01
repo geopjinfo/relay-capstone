@@ -12,8 +12,8 @@ import {
 } from '../e2e/support/in-process-stack.js';
 
 // Route and shared-element transitions in Chromium (REQ-351): a click to another page runs a
-// view transition that carries the run's id from its row to the run page, a poll never starts one, and under
-// reduced motion nothing animates.
+// view transition that carries the run's id from its row to the run page, a poll or a filter
+// change never starts one, reduced motion drops every animation, and the CSP holds throughout.
 const CONSOLE_DIST = fileURLToPath(new URL('../../apps/console/dist/', import.meta.url));
 const NO_MOCK_WORLD = 'http://127.0.0.1:9';
 const TIMEOUT_MS = 120_000;
@@ -30,6 +30,7 @@ interface TransitionLog {
 declare global {
   interface Window {
     __vt?: TransitionLog;
+    __cspViolations?: string[];
   }
 }
 
@@ -44,10 +45,17 @@ function base(): string {
 }
 
 /** A signed-in token tab that logs every view transition the page starts. */
-async function openConsole(reducedMotion: 'reduce' | 'no-preference'): Promise<Page> {
+async function openConsole(
+  reducedMotion: 'reduce' | 'no-preference',
+  motionSetting?: 'reduced' | 'full',
+): Promise<Page> {
   if (browser === undefined) throw new Error('browser not started');
   const page = await browser.newPage({ reducedMotion });
   await page.addInitScript(() => {
+    window.__cspViolations = [];
+    document.addEventListener('securitypolicyviolation', (e) => {
+      window.__cspViolations?.push(`${e.violatedDirective} ${e.blockedURI}`);
+    });
     const log: TransitionLog = { started: 0, before: [], after: [], animations: [] };
     window.__vt = log;
     const names = (): string[] =>
@@ -87,6 +95,11 @@ async function openConsole(reducedMotion: 'reduce' | 'no-preference'): Promise<P
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.goto(`${base()}/console/#/runs`);
   await page.getByRole('link', { name: runId }).first().waitFor({ timeout: 15_000 });
+  // The in-app motion setting (REQ-348) writes this attribute; nothing writes it yet.
+  if (motionSetting !== undefined)
+    await page.evaluate((value) => {
+      document.documentElement.dataset.motion = value;
+    }, motionSetting);
   return page;
 }
 
@@ -167,6 +180,7 @@ describe('route and shared-element transitions (REQ-351)', () => {
       for (const a of animations) expect(Number(a.split(' ').at(-1))).toBeLessThanOrEqual(160);
       // The shell is not part of the page transition: only the page and the id are named.
       expect(animations.filter((a) => a.includes('(root)'))).toEqual([]);
+      expect(await page.evaluate(() => window.__cspViolations ?? [])).toEqual([]);
       await page.close();
     },
     TIMEOUT_MS,
@@ -200,6 +214,40 @@ describe('route and shared-element transitions (REQ-351)', () => {
       const vt = await log(page);
       expect(vt.animations.flat()).toEqual([]);
       await page.close();
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'REQ-351: changing the runs filter stays on the page and starts no view transition',
+    async () => {
+      const page = await openConsole('no-preference');
+      await page.evaluate(() => {
+        if (window.__vt) window.__vt.started = 0;
+      });
+      await page.goto(`${base()}/console/#/runs?workflowId=wf_expense_approval`);
+      await page.getByRole('link', { name: runId }).first().waitFor({ timeout: 15_000 });
+      await page.waitForTimeout(300);
+      expect((await log(page)).started).toBe(0);
+      await page.close();
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'REQ-351: the in-app setting wins: "reduced" drops the animations, "full" keeps them',
+    async () => {
+      const reduced = await openConsole('no-preference', 'reduced');
+      await openRun(reduced);
+      await reduced.waitForTimeout(300);
+      expect((await log(reduced)).animations.flat()).toEqual([]);
+      await reduced.close();
+
+      const full = await openConsole('reduce', 'full');
+      await openRun(full);
+      await full.waitForFunction(() => (window.__vt?.animations.length ?? 0) > 0);
+      expect((await log(full)).animations.flat()).toContainEqual('::view-transition-new(page) 160');
+      await full.close();
     },
     TIMEOUT_MS,
   );
