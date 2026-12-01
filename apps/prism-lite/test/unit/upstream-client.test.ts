@@ -43,6 +43,21 @@ const json =
   };
 
 describe('upstream client', () => {
+  it('REQ-276: a redirect is never followed, so the key never goes elsewhere', async () => {
+    let hits = 0;
+    handler = (req, _b, res) => {
+      hits += 1;
+      if (req.url === '/v1/chat/completions') {
+        res.writeHead(307, { location: `${base}/elsewhere` }).end();
+        return;
+      }
+      res.writeHead(200).end('{}');
+    };
+    const r = await client().call(CALL);
+    expect(r).toMatchObject({ kind: 'failed', failure: 'unavailable' });
+    expect(hits).toBe(1);
+  });
+
   it('REQ-125: posts the target model with its own key and reads usage', async () => {
     let seen: { auth?: string | undefined; body?: unknown; path?: string | undefined } = {};
     handler = (req, body, res) => {

@@ -1180,6 +1180,16 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - EXPERIMENTS.md E-013 records capacity on two api replicas: 1 and 3 workers at concurrency 1 and 3 workers at concurrency 4 with a 200 ms upstream, the platform ceiling with no upstream latency, and queue admission with triggers at twice the sustained rate. Every run finishes once with no duplicate side effect.
 - The RUNBOOK and SAD 13.1.5 give the sizing rule that follows (worker slots per runs a second) and how to choose `RELAY_MAX_READY_JOBS` from the wait it allows.
 
+### REQ-276 ASVS 5.0 Level 2 self-assessment and fixes (v2 Must, G5)
+- Every ASVS 5.0 Level 1 and Level 2 requirement (253) is assessed against the production profile, with a verdict, the evidence and, for a gap, a fix, an accepted exception or a proposal (D-406). The fixes that need no new dependency, tool, image or CI change ship in parts; the criteria below are part one, HTTP and session hardening, and the report and the remaining parts add theirs.
+- Under `RELAY_SECURITY_HEADERS` (production): every platform answer carries `cache-control: no-store`; the API CSP adds `base-uri 'none'`, the console's adds `object-src 'none'` and /docs' uses `base-uri 'none'`. Graded's headers are v1's.
+- A sign-in, local or OIDC, ends the session named by any session cookie the request already carried; an unknown or expired one is no obstacle, and a failure to end it doesn't fail the sign-in.
+- Under production, a refused `X-Relay-Secret` or webhook signature is the security event `webhook_rejected` (with the workflow id), every 429 from the hook or API key limits is `rate_limited`, and every log line of a demo-token request carries `auth: "demo_token"`. Both events count every time but log at most 10 lines per event and reason per minute per process. Graded logs no new field.
+- The JSON Lines audit export declares `charset=utf-8`.
+- Under `RELAY_PROFILE=production` the `migrate` step publishes the pack's demo workflows only with `RELAY_SEED_DEMO=true`; graded always seeds, and `NODE_ENV=production` without `RELAY_PROFILE` is refused. A production api or worker whose `DATABASE_URL` has no password, a password equal to its user name or a common default logs a warning at start.
+- Prism-lite never follows a redirect from an upstream provider, so its key is never sent elsewhere; a redirect fails the call as `unavailable`.
+- `db:pitr base` and `wal` refuse a backup passphrase shorter than 32 characters; `restore` and `drill` warn, so an older set still reads.
+
 ### REQ-272 Backups: point-in-time recovery, encrypted, with restore and rollback drills (v2 Must, G5)
 - `compose.pitr.yaml` turns on WAL archiving (`archive_timeout` 60 s) into a `walarchive` volume; the graded compose file is unchanged and never loads it (D-405).
 - `pnpm db:pitr base <dir>` writes a self-contained physical base backup (`pg_basebackup -Ft -X fetch`) and `pnpm db:pitr wal <dir>` copies new WAL segments, backup labels and timeline history files, each once, checks each copy decrypts to the bytes the archive sums, flushes it, then removes it from the archive volume; a file already shipped is removed only if it matches, a `.partial` segment is dropped, and anything else in the archive is ignored. One run at a time holds a backup directory.
@@ -1233,3 +1243,12 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - With the flag off, or on a request with no schema (the NL compiler), the request body is byte for byte v1's. A test records the hash of the triage seed's body from the v1 provider and pins it.
 - `RELAY_AI_STRUCTURED_OUTPUT` is a v2 flag read by the worker: refused under `graded`, off by default under `production`, and refused at startup unless `AI_PROVIDER=direct`, because Prism-lite answers 400 to fields it doesn't budget for and the mock LLM ignores them.
 - Validation doesn't change: Ajv still checks every reply and the one-repair rule still applies, so a provider that ignores `response_format` behaves as before.
+
+## v2 G7a brand and design system
+
+### REQ-300 Brand ADR: direction C "Instrument", name "Relay" permanent (v2 Must, G7a)
+- ADR-0003 records direction C "Instrument" as the one brand for the console, builder, landing page and docs, and that the name stays "Relay" with no rename or qualifier.
+- It states the promise "Every run finishes, and you can show how.", maps each part to the product fact that backs it, and names the personality (Steady, Accountable, Plain-spoken, Exact).
+- It lists the claims Relay may make (effectively once, picks up where it stopped, won't send the same step twice only where the target honours the key, every approval is recorded, the AI only picks from options you set) and the ones it may not (exactly-once, never fails, 100% reliable, zero downtime, the AI is always right).
+- It names the Simple-view mitigations for a technical-looking brand: no mono labels, ids, JSON, codes or dotted grid in the Simple view, plain status words, a friendlier illustration set and teaching empty states.
+- It supersedes the brand study's recommendation of direction A and section 5 of the motion study.
