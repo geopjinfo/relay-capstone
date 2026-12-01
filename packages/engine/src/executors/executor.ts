@@ -12,6 +12,8 @@ export interface ExecutionContext {
    * (RELAY_ENFORCE_LIMITS, REQ-234); absent means no cap.
    */
   readonly aiTokensLeft?: number;
+  /** The run's workflow, for executors whose config is per workflow (REQ-280). */
+  readonly workflowId?: string;
 }
 
 export interface NodeExecutor {

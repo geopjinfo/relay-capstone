@@ -11,6 +11,8 @@ import { exchange } from '../http/exchange.js';
 
 /** Deadline header Prism-lite reads to bound its own attempts; others ignore it (REQ-064, D-086). */
 export const DEADLINE_HEADER = 'x-prism-timeout-ms';
+/** Asks Prism-lite to answer from, and store into, its exact-match cache (REQ-280, D-593). */
+export const CACHE_HEADER = 'x-prism-cache';
 // Left for the response to travel back, so a gateway never spends the whole budget upstream.
 const DEADLINE_MARGIN_MS = 250;
 
@@ -184,6 +186,8 @@ export class OpenAiCompatibleProvider implements AiProvider {
           authorization: `Bearer ${this.config.apiKey}`,
           // The timer starts with this call, so all of the deadline is still left as it goes out.
           [DEADLINE_HEADER]: String(Math.max(0, req.deadlineMs - DEADLINE_MARGIN_MS)),
+          // Prism-lite's opt-in for its exact-match cache (REQ-280); others ignore it.
+          ...(req.cacheable === true ? { [CACHE_HEADER]: 'allow' } : {}),
         },
         json: {
           model: req.model,

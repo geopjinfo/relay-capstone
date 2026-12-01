@@ -178,6 +178,21 @@ describe('worker config', () => {
     );
   });
 
+  it('REQ-280: AI_CACHE_WORKFLOWS lists workflow ids for Prism-lite only, and blank means none', () => {
+    const prism = { ...BASE, AI_PROVIDER: 'prism', AI_BASE_URL: 'http://prism-lite:8090/v1' };
+    expect(loadWorkerConfig(prism).ai.cacheWorkflows).toEqual([]);
+    expect(loadWorkerConfig({ ...prism, AI_CACHE_WORKFLOWS: ' ' }).ai.cacheWorkflows).toEqual([]);
+    expect(
+      loadWorkerConfig({ ...prism, AI_CACHE_WORKFLOWS: 'wf_b, wf_a,,wf_b' }).ai.cacheWorkflows,
+    ).toEqual(['wf_a', 'wf_b']);
+    expect(errorFor({ ...BASE, AI_CACHE_WORKFLOWS: 'wf_a' }).variables).toEqual([
+      'AI_CACHE_WORKFLOWS',
+    ]);
+    expect(errorFor({ ...prism, AI_CACHE_WORKFLOWS: 'wf a' }).variables).toEqual([
+      'AI_CACHE_WORKFLOWS',
+    ]);
+  });
+
   it('REQ-070: every worker variable has a line in .env.example', () => {
     const example = readFileSync(new URL('../../../../.env.example', import.meta.url), 'utf8');
     const keys = new Set([...example.matchAll(/^#? ?([A-Z][A-Z0-9_]*)=/gm)].map((m) => m[1]));

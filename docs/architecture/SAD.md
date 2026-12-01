@@ -569,6 +569,8 @@ export interface ApprovalRepository {
 
 **OpenRouter (v2, REQ-288, [D-592](../../DECISIONS.md)).** With `AI_PROVIDER=direct` the same provider talks to OpenRouter. `AI_PROVIDER_ROUTING`, `AI_REASONING_EFFORT` and `AI_SEED` add `provider`, `reasoning_effort` and `seed` to the body only when set, and only `direct` may set them. A 200 that carries only an `error` object is `upstream_http` with the error's code as its status, classed as that status would be. A reply's upstream `provider` and `usage.cost` land in the call's `meta` (`upstream_provider`, `usage_cost_usd`).
 
+**Gateway cache opt-in (v2, REQ-280, [D-594](../../DECISIONS.md)).** With `AI_PROVIDER=prism`, the worker's `AI_CACHE_WORKFLOWS` names workflows whose first `ai` call may be answered from Prism-lite's exact-match cache: the node marks that call `cacheable` and the provider sends `x-prism-cache: allow`. The repair call never does, because it exists to replace the answer a cache would hand back. The trace's `x-prism-cache` meta says whether a call was a hit.
+
 **Structured output (v2, REQ-428, [D-591](../../DECISIONS.md)).** The `ai` node passes its `output_schema` on every call. Under `production` with the worker's `RELAY_AI_STRUCTURED_OUTPUT` on (off by default, refused under `graded`, and only with `AI_PROVIDER=direct`), the provider sends it as `response_format` `json_schema`, named `relay_output`, with `strict` decided fail-closed: true only for an object root using the keywords strict mode documents, with every object closed and fully required (the triage seed's `maxLength` keeps it non-strict). Otherwise the request body is v1's, byte for byte, and a test pins its hash. Ajv still checks every reply and the one-repair rule is unchanged, so structured output lowers the repair rate without becoming the control.
 
 **Consumption bounds on outbound calls (REQ-075, REQ-076, REQ-078).** Beyond the timeout:
@@ -1434,6 +1436,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `AI_PROVIDER_ROUTING` | JSON object with only OpenRouter's `only`, `order`, `ignore`, `allow_fallbacks`, `require_parameters`, `data_collection` (`allow`, `deny`), `zdr`; only with `direct` and an `openrouter.ai` base URL; blank is unset (REQ-288) | unset | no | worker | unset |
 | `AI_REASONING_EFFORT` | enum `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; only with `direct`; blank is unset (REQ-288, D-590) | unset | no | worker | unset |
 | `AI_SEED` | int, 0 to 2147483647; only with `direct`; blank is unset (REQ-288) | unset | no | worker | unset |
+| `AI_CACHE_WORKFLOWS` | workflow ids, comma-separated; only with `prism`; blank is none (REQ-280) | none | no | worker | unset |
 | `WORKER_ID` | string, min 1. Becomes `lease_owner` and `application_name` | `hostname:pid:random` (section 7) | no | worker | unset, so the default applies |
 | `WORKER_METRICS_PORT` | int, 0 to 65535 (0 picks a free port, for tests) | 9464 ([D-121](../../DECISIONS.md)) | no | worker | 9464, not published |
 | `WORKER_LEASE_MS` | int, positive | 20000 ([D-025](../../DECISIONS.md), section 10) | no | worker | default |

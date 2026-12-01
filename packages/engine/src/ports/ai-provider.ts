@@ -16,6 +16,11 @@ export interface AiRequest {
    * config allows; one that doesn't must leave the request body exactly as without it.
    */
   readonly outputSchema?: Readonly<Record<string, unknown>>;
+  /**
+   * Set only on a first call of a workflow an operator opted into the gateway cache; a repair
+   * is never cacheable, since it exists to replace the answer a cache would hand back (REQ-280).
+   */
+  readonly cacheable?: true;
 }
 
 export interface AiResponse {

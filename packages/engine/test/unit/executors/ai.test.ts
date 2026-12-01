@@ -324,6 +324,26 @@ describe('ai executor', () => {
       expect(() => aiExecutor({ provider, ...bad })).toThrow(/invalid|must/);
     }
   });
+  it('REQ-280: a workflow on the cache list marks its first call cacheable, never the repair', async () => {
+    const provider = new FakeAiProvider({ mode: 'malformed', malformedCalls: 1 });
+    const cacheWorkflows = new Set(['wf_cached']);
+    await aiExecutor({ provider, ...config, cacheWorkflows }).execute(aiStep(), {
+      ...ctx,
+      workflowId: 'wf_cached',
+    });
+    expect(provider.calls.map((c) => c.cacheable)).toEqual([true, undefined]);
+    const other = new FakeAiProvider({ mode: 'canned' });
+    await aiExecutor({ provider: other, ...config, cacheWorkflows }).execute(aiStep(), {
+      ...ctx,
+      workflowId: 'wf_other',
+    });
+    await aiExecutor({ provider: other, ...config }).execute(aiStep(), {
+      ...ctx,
+      workflowId: 'wf_cached',
+    });
+    expect(other.calls.map((c) => c.cacheable)).toEqual([undefined, undefined]);
+  });
+
   it('REQ-428: the first call and the repair both carry the output schema through the AI port', async () => {
     const provider = new FakeAiProvider({ mode: 'malformed', malformedCalls: 1 });
     await aiExecutor({ provider, ...config }).execute(aiStep(), ctx);

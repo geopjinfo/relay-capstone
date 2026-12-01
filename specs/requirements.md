@@ -1268,5 +1268,5 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - A hit answers 200 with the stored body and `x-prism-cache: hit`, `x-prism-cost-usd: 0.000000`, the stored provider and `x-prism-fallback: false`. It makes no upstream call, takes no budget hold and no rate slot, and writes a request log row with `cache_hit` true, cost 0 and the stored tokens.
 - A successful miss stores the answer for the TTL. A store that fails is logged and the paid answer still goes back.
 - Expired entries are deleted in batches with `FOR UPDATE SKIP LOCKED` on the sweeper's interval.
-- Relay's side (which workflows opt in, and never a repair call) is part two of REQ-280.
+- Relay's side (part two): the worker's `AI_CACHE_WORKFLOWS` (workflow ids, comma-separated, only with `AI_PROVIDER=prism`, blank is none) lists the workflows that opt in. For those, the `ai` node marks its first call `cacheable` and the provider sends `x-prism-cache: allow`; the repair call never carries it. Every other call, and every call of a workflow not on the list, is sent exactly as before (D-594).
 

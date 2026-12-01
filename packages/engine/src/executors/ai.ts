@@ -25,6 +25,8 @@ export interface AiExecutorDeps {
   readonly maxTokens: number;
   /** AI_TIMEOUT_MS, sent as the deadline; the provider owns the timer. */
   readonly timeoutMs: number;
+  /** AI_CACHE_WORKFLOWS: workflows whose first calls may be answered from the gateway cache. */
+  readonly cacheWorkflows?: ReadonlySet<string>;
 }
 
 function isJsonObject(value: unknown): value is Readonly<Record<string, unknown>> {
@@ -185,6 +187,8 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
         };
         return calls.length === 0 ? failed : { ...failed, tokens: sum(calls), attempts: calls };
       };
+      const cacheFirst =
+        ctx.workflowId !== undefined && deps.cacheWorkflows?.has(ctx.workflowId) === true;
       async function call(n: 1 | 2, messages: readonly ChatMessage[]): Promise<Checked> {
         const response = await deps.provider.complete(
           {
@@ -194,6 +198,7 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
             maxTokens: deps.maxTokens,
             deadlineMs: deps.timeoutMs,
             outputSchema,
+            ...(n === 1 && cacheFirst ? { cacheable: true as const } : {}),
           },
           ctx.signal,
         );

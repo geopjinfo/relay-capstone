@@ -130,6 +130,24 @@ export const WORKER_ENV_SCHEMA = z
       }),
     // REQ-288, D-590: `none` keeps a reasoning model a plain completion.
     AI_REASONING_EFFORT: z.preprocess(blankIsUnset, z.enum(REASONING_EFFORTS).optional()),
+    // REQ-280: workflows whose first AI calls may come from Prism-lite's cache, comma-separated.
+    AI_CACHE_WORKFLOWS: z
+      .string()
+      .default('')
+      .transform((v) =>
+        [
+          ...new Set(
+            v
+              .split(',')
+              .map((s) => s.trim())
+              .filter((s) => s !== ''),
+          ),
+        ].sort(),
+      )
+      .refine(
+        (ids) => ids.every((id) => /^[A-Za-z0-9_.:-]{1,200}$/.test(id)),
+        'must be comma-separated workflow ids',
+      ),
     AI_SEED: z.preprocess(
       blankIsUnset,
       z.coerce.number().int().min(0).max(2_147_483_647).optional(),
@@ -188,6 +206,10 @@ export const WORKER_ENV_SCHEMA = z
         'AI_MODEL',
         'must name one model, not openrouter/auto, a ~ alias or a :free, :nitro or :floor variant',
       );
+    }
+    // Only Prism-lite has the cache the opt-in asks for (REQ-280).
+    if (env.AI_PROVIDER !== 'prism' && env.AI_CACHE_WORKFLOWS.length > 0) {
+      issue('AI_CACHE_WORKFLOWS', 'needs AI_PROVIDER=prism');
     }
     // Prism-lite answers 400 to fields its hold doesn't cover, and the mock ignores them (REQ-288).
     if (env.AI_PROVIDER !== 'direct') {
@@ -261,6 +283,8 @@ export interface WorkerConfig {
     readonly routing: ProviderRouting | null;
     readonly reasoningEffort: ReasoningEffort | null;
     readonly seed: number | null;
+    /** AI_CACHE_WORKFLOWS, sorted and deduplicated (REQ-280). */
+    readonly cacheWorkflows: readonly string[];
     /** RELAY_AI_STRUCTURED_OUTPUT: send output_schema as response_format (REQ-428). */
     readonly structuredOutput: boolean;
   };
@@ -380,6 +404,7 @@ export function loadWorkerConfig(env: Readonly<Record<string, string | undefined
       routing: e.AI_PROVIDER_ROUTING,
       reasoningEffort: e.AI_REASONING_EFFORT ?? null,
       seed: e.AI_SEED ?? null,
+      cacheWorkflows: e.AI_CACHE_WORKFLOWS,
       structuredOutput: flagOn(profile.flags, 'RELAY_AI_STRUCTURED_OUTPUT'),
     },
     otel: {

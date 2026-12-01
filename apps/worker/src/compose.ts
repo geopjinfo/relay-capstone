@@ -167,6 +167,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       model: config.ai.model,
       maxTokens: config.ai.maxTokens,
       timeoutMs: config.ai.timeoutMs,
+      cacheWorkflows: new Set(config.ai.cacheWorkflows),
     }),
   } as const satisfies ExecutorRegistry;
 

@@ -1024,6 +1024,23 @@ describe('step attempts and tokens', () => {
     expect((await readState(runId)).run?.status).toBe('succeeded');
   });
 
+  it("REQ-280: the step passes the run's workflow id, so only an opted-in workflow's first call is cacheable", async () => {
+    const provider = new FakeAiProvider({ mode: 'canned' });
+    const def = definition([triage]);
+    const executor = aiExecutor({
+      provider,
+      model: 'alpha-small',
+      maxTokens: 512,
+      timeoutMs: 15_000,
+      cacheWorkflows: new Set([def.id]),
+    });
+    const runId = await trigger(def, { message: 'hi' });
+    await service(2, { ai: executor }).runHandler(await claim(runId), ctx());
+    const other = await trigger(definition([triage]), { message: 'hi' });
+    await service(2, { ai: executor }).runHandler(await claim(other), ctx());
+    expect(provider.calls.map((c) => c.cacheable)).toEqual([true, undefined]);
+  });
+
   it('REQ-014: an ai step that fails after its repair still counts the tokens of both calls', async () => {
     const runId = await trigger(definition([triage]), { message: 'hi' });
     await service(2, { ai: ai(new FakeAiProvider({ mode: 'malformed' })) }).runHandler(

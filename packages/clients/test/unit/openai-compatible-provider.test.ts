@@ -433,4 +433,21 @@ describe('OpenAiCompatibleProvider on OpenRouter (REQ-288)', () => {
     expect((await ai.complete(request, signal)).meta).toBeUndefined();
     expect((await ai.complete(request, signal)).meta).toEqual({ usage_cost_usd: '0.0000005' });
   });
+
+  it('REQ-280: a cacheable request asks Prism-lite for the cache, and only that one', async () => {
+    const { pool, ai } = provider();
+    const seen: (string | undefined)[] = [];
+    for (let n = 0; n < 2; n++) {
+      pool.intercept({ path: '/v1/chat/completions', method: 'POST' }).reply((opts) => {
+        const headers = Object.fromEntries(
+          Object.entries(opts.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]),
+        );
+        seen.push(headers['x-prism-cache']);
+        return { statusCode: 200, data: completion, responseOptions: json };
+      });
+    }
+    await ai.complete({ ...request, cacheable: true }, signal);
+    await ai.complete(request, signal);
+    expect(seen).toEqual(['allow', undefined]);
+  });
 });
