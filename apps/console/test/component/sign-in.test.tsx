@@ -155,11 +155,14 @@ describe('console sign-in', () => {
   });
 
   it('REQ-211: a 401 on a data call ends the session: back to sign-in, the cache emptied', async () => {
-    const { client, queryClient } = renderSignIn({
-      ...BOTH,
-      'GET /auth/session': () => json(200, SESSION),
-      'GET /runs': () => apiError(401, 'unauthorized', 'Missing or invalid token'),
-    });
+    const { client, queryClient } = renderSignIn(
+      {
+        ...BOTH,
+        'GET /auth/session': () => json(200, SESSION),
+        'GET /runs': () => apiError(401, 'unauthorized', 'Missing or invalid token'),
+      },
+      '#/workflows',
+    );
     expect(await screen.findByRole('button', { name: 'Sign out Ops' })).toBeInTheDocument();
     queryClient.setQueryData(['secret'], 1);
     await expect(client.request('/runs')).rejects.toThrow();
@@ -231,14 +234,17 @@ describe('console sign-in', () => {
   it('REQ-211: a failed logout stays signed in and says so; a good one empties the cache', async () => {
     const user = userEvent.setup();
     let fail = true;
-    const { queryClient } = renderSignIn({
-      ...BOTH,
-      'GET /auth/session': () => json(200, SESSION),
-      'POST /auth/logout': () =>
-        fail
-          ? apiError(503, 'database_unavailable', 'The database is unavailable')
-          : new Response(null, { status: 204 }),
-    });
+    const { queryClient } = renderSignIn(
+      {
+        ...BOTH,
+        'GET /auth/session': () => json(200, SESSION),
+        'POST /auth/logout': () =>
+          fail
+            ? apiError(503, 'database_unavailable', 'The database is unavailable')
+            : new Response(null, { status: 204 }),
+      },
+      '#/workflows',
+    );
     await user.click(await screen.findByRole('button', { name: 'Sign out Ops' }));
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't sign out. Try again.");
     expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument();
@@ -249,7 +255,7 @@ describe('console sign-in', () => {
     expect(queryClient.getQueryCache().getAll()).toEqual([]);
   });
 
-  it('REQ-211: signing in from #/sign-in moves to the workflows page', async () => {
+  it('REQ-211, REQ-248: signing in from #/sign-in moves to the overview', async () => {
     const user = userEvent.setup();
     renderSignIn(
       { ...SIGNED_OUT, 'POST /auth/login': () => json(200, SESSION) },
@@ -259,9 +265,9 @@ describe('console sign-in', () => {
     await user.type(screen.getByLabelText('Password'), 'correct horse battery staple');
     await user.type(screen.getByLabelText('Authenticator code'), '123456');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
-    expect(await screen.findByRole('heading', { name: 'Workflows' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument();
     await waitFor(() => {
-      expect(window.location.hash).toBe('#/workflows');
+      expect(window.location.hash).toBe('#/');
     });
   });
 });

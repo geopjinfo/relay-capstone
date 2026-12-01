@@ -20,7 +20,7 @@ import {
  * `.status-badge[data-status]` in global.css, whose pairs styles.test.ts checks; the icon only
  * repeats what the text says, so it is hidden from assistive tech.
  */
-const ICONS: Readonly<Record<string, LucideIcon>> = {
+export const STATUS_ICONS: Readonly<Record<string, LucideIcon>> = {
   queued: Clock,
   running: LoaderCircle,
   dispatching: LoaderCircle,
@@ -39,7 +39,7 @@ const SPINS = new Set(['running', 'dispatching']);
 /** Status as text first, with its icon and chip colour repeating it (REQ-041, REQ-242). */
 export function StatusChip(props: { status: string }): JSX.Element {
   const { status } = props;
-  const Icon = ICONS[status] ?? CircleDot;
+  const Icon = STATUS_ICONS[status] ?? CircleDot;
   return (
     <span
       className="status-badge inline-flex items-center gap-1 whitespace-nowrap"

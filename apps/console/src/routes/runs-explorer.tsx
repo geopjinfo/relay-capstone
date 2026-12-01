@@ -25,7 +25,7 @@ import { Time } from '../components/time.js';
 import { useRunCounts, useRunHistory } from '../hooks/use-runs.js';
 import { useSavedViews } from '../hooks/use-saved-views.js';
 
-const LABEL = 'grid gap-1 font-mono text-[11px] tracking-[0.06em] text-fg-muted uppercase';
+const LABEL = 'grid gap-1 label-caps text-fg-muted';
 const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
 // Under 768 px each row is a card: cells stack, each led by its column name.
 const CELL =
