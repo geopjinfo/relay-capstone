@@ -13,6 +13,7 @@ import {
   validateDefinition,
   type Catalog,
   type LintFinding,
+  type PublishError,
   type PublishWarning,
   type ValidateOptions,
   type WorkflowDefinition,
@@ -31,7 +32,7 @@ export type WorkflowView = WorkflowRecord;
 
 /** What publish would answer, from the same validator over the same catalog (REQ-222). */
 export interface ValidationView {
-  readonly errors: readonly ErrorDetail[];
+  readonly errors: readonly PublishError[];
   readonly warnings: readonly PublishWarning[];
   /** Advice publish never runs (REQ-573, D-382), so it never changes whether the definition is valid. */
   readonly lint: readonly LintFinding[];

@@ -44,6 +44,7 @@ import { eventRoutes } from './routes/event-routes.js';
 import { createEventStreams } from './services/event-stream-service.js';
 import { createApprovalController } from './controllers/approval-controller.js';
 import { createCatalogController, type CatalogFiles } from './controllers/catalog-controller.js';
+import { createSandboxController } from './controllers/sandbox-controller.js';
 import { createCancelController } from './controllers/cancel-controller.js';
 import { createCompileController } from './controllers/compile-controller.js';
 import { createOpsController } from './controllers/ops-controller.js';
@@ -68,6 +69,7 @@ import { runRoutes } from './routes/run-routes.js';
 import { statsRoutes, workflowStatsRoutes } from './routes/stats-routes.js';
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
 import { catalogRoutes } from './routes/catalog-routes.js';
+import { sandboxRoutes } from './routes/sandbox-routes.js';
 import { workflowRoutes, workflowValidateRoutes } from './routes/workflow-routes.js';
 import { createApiKeyAuth } from './services/api-key-auth-service.js';
 import { createApiKeyService } from './services/api-key-service.js';
@@ -98,6 +100,7 @@ import { createApprovalService } from './services/approval-service.js';
 import { createCancelService } from './services/cancel-service.js';
 import { createLimitsSweeper, type LimitsSweeper } from './services/limits-sweeper-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
+import { createSandboxService } from './services/sandbox-service.js';
 import { createRunService } from './services/run-service.js';
 import { createStatsService } from './services/stats-service.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
@@ -698,6 +701,9 @@ export function wireApi(w: Wiring): WiredApi {
       ),
       // Ahead of the workflow routes, so the literal /workflows/validate reads as its own route.
       ...authoringRoutes,
+      sandboxRoutes(
+        createSandboxController(createSandboxService({ catalog: w.catalog, workflows })),
+      ),
       workflowRoutes(workflowController),
       manualTriggerRoutes(triggers, { idempotencyKeys, admission: admissionOn }),
       approvalRoutes(

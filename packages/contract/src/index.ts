@@ -198,6 +198,7 @@ export {
   WorkflowStatsRow,
 } from './stats.js';
 export { Schedule } from './schedules.js';
+export { SimulateRequest, SimulationEvent } from './sandbox.js';
 export {
   BuilderDraft,
   BuilderDraftRequest,

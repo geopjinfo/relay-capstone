@@ -101,6 +101,7 @@ describe('route scopes', () => {
       'GET /ops/flags': 'any_key',
       'POST /workflows/compile': 'workflows:write',
       'POST /workflows/validate': 'workflows:read',
+      'POST /sandbox/simulate': 'workflows:read',
       'GET /catalog': 'workflows:read',
       'GET /workflows': 'workflows:read',
       'GET /workflows/:workflowId': 'workflows:read',
