@@ -26,7 +26,13 @@ describe('apps/trustdesk/Dockerfile', () => {
     );
     expect(lines.join('\n')).toMatch(/--filter @relay\/trustdesk deploy --prod/);
     for (const copy of runtime.filter((l) => l.startsWith('COPY ')))
-      expect(copy).toMatch(/^COPY --from=build \/out\/apps\/trustdesk /);
+      expect(copy).toMatch(
+        /^COPY --from=build \/(out\/apps\/trustdesk |src\/LICENSE \/src\/NOTICE )/,
+      );
+    // REQ-485: the image carries the licence files.
+    expect(runtime).toContain(
+      'COPY --from=build /src/LICENSE /src/NOTICE /src/THIRD_PARTY_NOTICES.md /relay/',
+    );
     expect(runtime).toContain('USER node');
     expect(runtime).toContain('ENV NODE_ENV=production');
     expect(runtime.at(-1)).toBe('CMD ["node", "dist/main.js"]');
