@@ -30,8 +30,10 @@ export async function endPriorSession(
 ): Promise<void> {
   if (token === null || token === undefined) return;
   try {
-    const ended = await service.logout(token, trail);
-    if (ended.ok && ended.value !== null) {
+    const ended = await service.logout(token, trail, 'replaced_on_sign_in');
+    if (!ended.ok) {
+      log.warn({ code: ended.error.code }, 'could not end the previous session on sign-in');
+    } else if (ended.value !== null) {
       log.info({ session_id: ended.value.sessionId }, 'previous session ended on sign-in');
     }
   } catch (err) {

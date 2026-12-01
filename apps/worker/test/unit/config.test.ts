@@ -100,13 +100,25 @@ describe('worker config', () => {
       ]);
   });
 
-  it('REQ-067: the migrate step reads only DATABASE_URL and whether to seed', () => {
+  it('REQ-067: the migrate step reads only DATABASE_URL', () => {
+    // Under graded, the URL is all that changes what migrate does: it always seeds.
+    const url = { DATABASE_URL: 'postgres://u:p@h:5432/d' };
+    expect(loadMigrateConfig(url)).toEqual({ databaseUrl: url.DATABASE_URL, seed: true });
+    expect(loadMigrateConfig({ ...url, RELAY_SEED_DEMO: 'false' }).seed).toBe(true);
+    expect(MIGRATE_ENV_SCHEMA.safeParse({ DATABASE_URL: 'mysql://x/y' }).success).toBe(false);
+  });
+
+  it('REQ-276: the migrate step also reads the profile, NODE_ENV and RELAY_SEED_DEMO, nothing else', () => {
     expect(Object.keys(MIGRATE_ENV_SCHEMA.shape)).toEqual([
       'DATABASE_URL',
+      'NODE_ENV',
       'RELAY_PROFILE',
       'RELAY_SEED_DEMO',
     ]);
-    expect(MIGRATE_ENV_SCHEMA.safeParse({ DATABASE_URL: 'mysql://x/y' }).success).toBe(false);
+    // The image sets NODE_ENV=production: without a profile, migrate refuses rather than seed.
+    expect(() =>
+      loadMigrateConfig({ DATABASE_URL: 'postgres://u:p@h/d', NODE_ENV: 'production' }),
+    ).toThrow(/RELAY_PROFILE/);
   });
 
   it('REQ-276: production publishes the demo seeds only with RELAY_SEED_DEMO=true; graded always does', () => {

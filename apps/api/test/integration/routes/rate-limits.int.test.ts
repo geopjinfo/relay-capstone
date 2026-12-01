@@ -1,3 +1,4 @@
+import { pino } from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ErrorBody } from '@relay/contract';
 import {
@@ -133,9 +134,11 @@ function securityCount(h: ApiHarness, event: string): Promise<number> {
 
 describe('rate limits (production)', () => {
   let h: ApiHarness;
+  const lines: string[] = [];
   beforeAll(async () => {
     h = await startApi({
       env: { RELAY_PROFILE: 'production', RELAY_LOCAL_LOGIN: 'true', ...LIMITS },
+      logger: pino({ level: 'info' }, { write: (line: string) => lines.push(line) }),
     });
     await h.seed();
   });
@@ -206,6 +209,10 @@ describe('rate limits (production)', () => {
     const ip = nextIp();
     expect((await hook(h, EXPENSE, ip, 'nope')).statusCode).toBe(403);
     expect(await securityCount(h, 'webhook_rejected')).toBe(rejected + 1);
+    // Lines are sampled per reason, so look for any of this workflow's; the secret is never in one.
+    const rejectedLines = lines.filter((l) => l.includes('"security_event":"webhook_rejected"'));
+    expect(rejectedLines.some((l) => l.includes(`"workflow_id":"${EXPENSE}"`))).toBe(true);
+    expect(rejectedLines.join('\n')).not.toContain('nope');
     for (let i = 0; i < 2; i++) await hook(h, EXPENSE, ip);
     expect((await hook(h, EXPENSE, ip)).statusCode).toBe(429);
     expect(await securityCount(h, 'rate_limited')).toBe(limited + 1);
@@ -219,7 +226,7 @@ describe('rate limits (production)', () => {
     }
   });
 
-  it('REQ-260: each API key gets its limit of platform requests; another key and the demo token are not affected', async () => {
+  it('REQ-260 REQ-276: each API key gets its limit of platform requests; another key and the demo token are not affected', async () => {
     const key = await mintKey(h, 'key_rate0001');
     const other = await mintKey(h, 'key_rate0002');
     const runs = (token: string) =>
@@ -230,6 +237,12 @@ describe('rate limits (production)', () => {
     expect(errorOf(res.body).code).toBe('rate_limited');
     expect(Number(res.headers['retry-after'])).toBeGreaterThanOrEqual(1);
     expect((await runs(other)).statusCode).toBe(200);
+    // REQ-276: the key's 429 is a security event too.
+    expect(
+      lines.some(
+        (l) => l.includes('"security_event":"rate_limited"') && l.includes('"reason":"api_key"'),
+      ),
+    ).toBe(true);
     for (let i = 0; i < 6; i++) {
       expect((await h.app.inject({ method: 'GET', url: '/runs', headers: AUTH })).statusCode).toBe(
         200,

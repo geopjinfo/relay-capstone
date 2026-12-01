@@ -1157,14 +1157,14 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The RUNBOOK and SAD 13.1.5 give the sizing rule that follows (worker slots per runs a second) and how to choose `RELAY_MAX_READY_JOBS` from the wait it allows.
 
 ### REQ-276 ASVS 5.0 Level 2 self-assessment and fixes (v2 Must, G5)
-- Every ASVS 5.0 Level 1 and Level 2 requirement (253) is assessed against the production profile, with a verdict, the evidence and, for a gap, a fix, an accepted exception or a proposal (D-406). The fixes that need no new dependency, tool, image or CI change ship in parts; this part is HTTP and session hardening.
+- Every ASVS 5.0 Level 1 and Level 2 requirement (253) is assessed against the production profile, with a verdict, the evidence and, for a gap, a fix, an accepted exception or a proposal (D-406). The fixes that need no new dependency, tool, image or CI change ship in parts; the criteria below are part one, HTTP and session hardening, and the report and the remaining parts add theirs.
 - Under `RELAY_SECURITY_HEADERS` (production): every platform answer carries `cache-control: no-store`; the API CSP adds `base-uri 'none'`, the console's adds `object-src 'none'` and /docs' uses `base-uri 'none'`. Graded's headers are v1's.
 - A sign-in, local or OIDC, ends the session named by any session cookie the request already carried; an unknown or expired one is no obstacle, and a failure to end it doesn't fail the sign-in.
-- Under production, a refused `X-Relay-Secret` or webhook signature is the security event `webhook_rejected`, every 429 from the hook or API key limits is `rate_limited`, and every log line of a demo-token request carries `auth: "demo_token"`. Graded logs no new field.
+- Under production, a refused `X-Relay-Secret` or webhook signature is the security event `webhook_rejected` (with the workflow id), every 429 from the hook or API key limits is `rate_limited`, and every log line of a demo-token request carries `auth: "demo_token"`. Both events count every time but log at most 10 lines per event and reason per minute per process. Graded logs no new field.
 - The JSON Lines audit export declares `charset=utf-8`.
-- Under `RELAY_PROFILE=production` the `migrate` step publishes the pack's demo workflows only with `RELAY_SEED_DEMO=true`; graded always seeds. A production api or worker whose `DATABASE_URL` has no password, a password equal to its user name or a common default logs a warning at start.
+- Under `RELAY_PROFILE=production` the `migrate` step publishes the pack's demo workflows only with `RELAY_SEED_DEMO=true`; graded always seeds, and `NODE_ENV=production` without `RELAY_PROFILE` is refused. A production api or worker whose `DATABASE_URL` has no password, a password equal to its user name or a common default logs a warning at start.
 - Prism-lite never follows a redirect from an upstream provider, so its key is never sent elsewhere; a redirect fails the call as `unavailable`.
-- `db:pitr` refuses a backup passphrase shorter than 32 characters.
+- `db:pitr base` and `wal` refuse a backup passphrase shorter than 32 characters; `restore` and `drill` warn, so an older set still reads.
 
 ### REQ-272 Backups: point-in-time recovery, encrypted, with restore and rollback drills (v2 Must, G5)
 - `compose.pitr.yaml` turns on WAL archiving (`archive_timeout` 60 s) into a `walarchive` volume; the graded compose file is unchanged and never loads it (D-405).

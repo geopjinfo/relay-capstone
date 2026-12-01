@@ -328,7 +328,8 @@ export function loadWorkerConfigFromProcess(): WorkerConfig {
 const unsetIfEmpty = (v: unknown): unknown => (v === '' ? undefined : v);
 export const MIGRATE_ENV_SCHEMA = z.object({
   DATABASE_URL: WORKER_ENV_SCHEMA.shape.DATABASE_URL,
-  RELAY_PROFILE: z.preprocess(unsetIfEmpty, z.enum(['graded', 'production']).default('graded')),
+  NODE_ENV: z.preprocess(unsetIfEmpty, z.string().optional()),
+  RELAY_PROFILE: z.preprocess(unsetIfEmpty, z.enum(['graded', 'production']).optional()),
   RELAY_SEED_DEMO: z.preprocess(unsetIfEmpty, z.enum(['true', 'false']).optional()),
 });
 
@@ -359,10 +360,18 @@ export function loadMigrateConfig(
         .join('\n')}`,
     );
   }
-  const { DATABASE_URL, RELAY_PROFILE, RELAY_SEED_DEMO } = parsed.data;
+  const { DATABASE_URL, NODE_ENV, RELAY_PROFILE, RELAY_SEED_DEMO } = parsed.data;
+  // As the api and worker do (REQ-201): the image sets NODE_ENV=production, and a deploy that
+  // forgets the profile here must not fall back to graded and publish the public-secret seeds.
+  if (NODE_ENV === 'production' && RELAY_PROFILE === undefined) {
+    throw new ConfigError(
+      ['RELAY_PROFILE'],
+      'invalid migrate config\n  RELAY_PROFILE: required with NODE_ENV=production (graded or production)',
+    );
+  }
   return {
     databaseUrl: DATABASE_URL,
-    seed: RELAY_PROFILE === 'graded' || RELAY_SEED_DEMO === 'true',
+    seed: RELAY_PROFILE !== 'production' || RELAY_SEED_DEMO === 'true',
   };
 }
 

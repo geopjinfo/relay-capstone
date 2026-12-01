@@ -122,6 +122,10 @@ describe('db:pitr (REQ-272)', () => {
     expect(short.code).toBe(1);
     expect(short.out).toContain('at least 32 characters');
     for (const r of [none, open, short]) expect(r.calls).toEqual([]);
+    // Reading an older set made with a shorter passphrase only warns.
+    const read = run(['drill', dir], { RELAY_BACKUP_KEY_FILE: keyFile(0o600, 'correct horse\n') });
+    expect(read.out).toContain('warning: RELAY_BACKUP_KEY_FILE must hold');
+    expect(read.out).toContain('no base backup');
   });
 
   it('REQ-272: refuses a --to that is not a timestamp with a zone, and a restore without --yes', () => {

@@ -195,6 +195,30 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
     expect(gone.statusCode).toBe(401);
     const kept = await h.app.inject({ method: 'GET', url: '/runs', headers: { cookie: fresh } });
     expect(kept.statusCode).toBe(200);
+    // Another person signing in in the same browser ends the first one's session too, and the
+    // audit row says it was replaced, not logged out by hand.
+    const other = await ssoUser();
+    const s2 = await start();
+    const third = await callback(
+      idp.authorize(s2.location, {
+        sub: 'acct-rotate-2',
+        email: other.email,
+        email_verified: true,
+      }),
+      `${s2.flow}; ${fresh}`,
+    );
+    expect(third.headers.location).toBe('/console/');
+    const after = await h.app.inject({ method: 'GET', url: '/runs', headers: { cookie: fresh } });
+    expect(after.statusCode).toBe(401);
+    const rows = await h.db
+      .selectFrom('audit_events')
+      .select(['summary', 'action'])
+      .where('area', '=', 'auth')
+      .where('action', '=', 'logout')
+      .execute();
+    expect(
+      rows.filter((r) => JSON.stringify(r.summary).includes('replaced_on_sign_in')),
+    ).toHaveLength(2);
   });
 
   it('REQ-215: an OIDC sign-in is a success auth row; a refused callback is an anonymous failure row', async () => {

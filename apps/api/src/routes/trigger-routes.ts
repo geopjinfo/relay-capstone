@@ -163,11 +163,11 @@ export function webhookRoutes(
         response: { 202: TriggerResponse, 403: ErrorBody, ...errors, ...limited, ...full },
       };
   const onRequest = limiter === null ? [] : [hookRateLimit(limiter, opts.events)];
-  const noteRefusal = (req: FastifyRequest, res: HttpResult<unknown>): void => {
+  const noteRefusal = (req: FastifyRequest, workflowId: string, res: HttpResult<unknown>): void => {
     if (opts.events === undefined || res.status < 400) return;
     const code = errorCodeOf(res.body);
     if (res.status === 401 || res.status === 403) {
-      opts.events.record(req, 'webhook_rejected', { reason: code });
+      opts.events.record(req, 'webhook_rejected', { reason: code, workflow_id: workflowId });
     } else if (res.status === 429) {
       opts.events.record(req, 'rate_limited', { reason: 'hook_workflow' });
     }
@@ -188,7 +188,7 @@ export function webhookRoutes(
             }
           : undefined,
       );
-      noteRefusal(req, res);
+      noteRefusal(req, req.params.workflowId, res);
       return sendResult(reply, res);
     });
   };

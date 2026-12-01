@@ -69,8 +69,14 @@ mode=$(stat -L -c %a "$key" 2> /dev/null || stat -L -f %Lp "$key")
   die "RELAY_BACKUP_KEY_FILE must not be readable by group or others (chmod 600)"
 # The low PBKDF2 count below is safe only for a random passphrase (REQ-276, ASVS 11.4.4): refuse
 # anything shorter than `openssl rand -base64 32` would give, which rules out most typed phrases.
-(($(head -n 1 "$key" | tr -d '\r\n' | wc -c) >= 32)) ||
-  die "RELAY_BACKUP_KEY_FILE must hold a random passphrase of at least 32 characters (openssl rand -base64 32)"
+# Restore and drill only warn, so a set written with an older, shorter passphrase still reads.
+if (($(head -n 1 "$key" | tr -d '\r\n' | wc -c) < 32)); then
+  msg="RELAY_BACKUP_KEY_FILE must hold a random passphrase of at least 32 characters (openssl rand -base64 32)"
+  case "$cmd" in
+    base | wal) die "$msg" ;;
+    *) echo "$PROG: warning: $msg" >&2 ;;
+  esac
+fi
 command -v openssl > /dev/null || die "openssl is required on this host"
 
 # Compressed first (a forced WAL switch leaves most of a 16 MB segment empty), then encrypted. The
