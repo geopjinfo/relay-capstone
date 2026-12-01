@@ -357,6 +357,55 @@ describe('workflow usage block (REQ-620)', () => {
     expect(reason({ type: 'object', additionalProperties: false, required: ['a'] })).toBeNull();
   });
 
+  it('REQ-620: each grammar rule refuses its bad value with the path that breaks it', () => {
+    const reason = (schema: Record<string, unknown>) => {
+      const res = compileInputSchema(schema);
+      return res.ok ? null : res.reason;
+    };
+    const many = (n: number) => Array.from({ length: n }, (_, i) => `p${String(i)}`);
+    const cases: [Record<string, unknown>, string][] = [
+      [{ title: 1 }, '#/title: must be a string'],
+      [
+        { properties: { a: { minLength: -1 } } },
+        '#/properties/a/minLength: must be a whole number',
+      ],
+      [{ properties: { a: { minLength: 1.5 } } }, 'must be a whole number'],
+      [{ properties: { a: { maximum: '9' } } }, '#/properties/a/maximum: must be a number'],
+      [{ properties: { a: { multipleOf: 0 } } }, 'must be greater than 0'],
+      [{ $schema: 'http://json-schema.org/draft-07/schema#' }, '#/$schema: only'],
+      [
+        { properties: { a: { $schema: 'https://json-schema.org/draft/2020-12/schema' } } },
+        'can\'t use "$schema"',
+      ],
+      [{ properties: { a: { type: [] } } }, 'must name JSON types'],
+      [{ properties: { a: { type: 'date' } } }, 'must name JSON types'],
+      [{ properties: { a: { type: ['string', 'string'] } } }, 'names a type twice'],
+      [{ properties: { a: { format: 7 } } }, 'format must be one of'],
+      [{ properties: { a: { enum: [] } } }, 'enum must list'],
+      [{ properties: { a: { enum: 'x' } } }, 'enum must list'],
+      [{ properties: { a: { enum: many(101) } } }, 'enum lists at most 100 values'],
+      [{ required: 'a' }, '#/required: required must list property names'],
+      [{ required: [1] }, 'required must list property names'],
+      [{ required: ['a', 'a'] }, '#/required: names a property twice'],
+      [{ required: many(101) }, 'required lists at most 100 names'],
+      [{ properties: [] }, '#/properties: properties must be an object'],
+      [{ properties: Object.fromEntries(many(101).map((p) => [p, {}])) }, 'at most 100 properties'],
+      [{ properties: { a: 'string' } }, '#/properties/a: a subschema must be an object'],
+      [
+        { additionalProperties: { pattern: 'x' } },
+        "#/additionalProperties/pattern: input_schema can't use",
+      ],
+      [{ properties: { a: { items: { uniqueItems: true } } } }, '#/properties/a/items/uniqueItems'],
+    ];
+    for (const [extra, expected] of cases) {
+      expect(reason({ type: 'object', ...extra }), JSON.stringify(extra).slice(0, 80)).toContain(
+        expected,
+      );
+    }
+    expect(reason({ type: 'string' })).toContain('root of input_schema');
+    expect(reason({ type: 'object', additionalProperties: true, $comment: 'ok' })).toBeNull();
+  });
+
   it('REQ-620: a property name with a lone surrogate is refused with its path, not a URIError', () => {
     const reason = (schema: Record<string, unknown>) => {
       const res = compileInputSchema(schema);
