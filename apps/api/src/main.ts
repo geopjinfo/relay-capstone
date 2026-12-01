@@ -33,7 +33,7 @@ import { createShutdown } from './shutdown.js';
 import { readApiVersion } from './version.js';
 import { describeRefusals, featureRefusals } from './services/feature-guard-service.js';
 import { SCHEDULER_POLL_MS, startScheduler } from './services/schedule-service.js';
-import { wireApi, wireLimitsSweeper } from './wiring.js';
+import { wireApi, wireLimitsSweeper, wireRetentionJob } from './wiring.js';
 
 // Same depth from src/ and dist/, so dev and the built image both find the pack.
 const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.url);
@@ -143,6 +143,7 @@ const wired = wireApi({
   rateLimits: config.rateLimits,
   maxReadyJobs: config.maxReadyJobs,
   bulk: config.bulk,
+  retentionPurge: config.retention?.purgeDatabase != null,
   ...(config.oidc === null ? {} : { oidc: createOidcProvider(config.oidc) }),
   ...(config.secrets === null
     ? {}
@@ -188,6 +189,34 @@ const changeFeed = createChangeFeedRelay<ReturnType<typeof feedRepositories>>({
 // never runs it. It cancels through the same service as POST /runs/{id}/cancel.
 const limitsSweeper =
   config.limits === null ? null : wireLimitsSweeper({ db, logger, metrics, limits: config.limits });
+// Run retention (REQ-267, D-328): production with RELAY_RETENTION on only. It deletes through its
+// own small pool as the purge role (REQ-218); the api's pool never holds that privilege.
+const purgeDatabase = config.retention?.purgeDatabase ?? null;
+if (config.retention !== null && purgeDatabase === null) {
+  // Not fatal: retention is on by default under production, and with no retention set nothing
+  // needs purging. PUT /settings/retention refuses a number until a purge login is set.
+  logger.error(
+    'run retention is on but DATABASE_PURGE_URL is not set: nothing will be purged (RUNBOOK, Run retention)',
+  );
+}
+const purgePool =
+  purgeDatabase === null
+    ? null
+    : createPool(purgeDatabase, {
+        onIdleClientError: (err) => {
+          logger.warn({ err }, 'idle purge client lost');
+        },
+      });
+const retentionJob =
+  config.retention === null || purgePool === null
+    ? null
+    : wireRetentionJob({
+        db,
+        purgeDb: createDb(purgePool),
+        logger,
+        metrics,
+        retention: config.retention,
+      });
 // Its own listener, before the api's, so a port clash fails the start (SAD 11).
 const metricsServer = await startMetricsServer(metrics.registry, config.metrics, logger);
 
@@ -210,6 +239,11 @@ const shutdown = createShutdown({
     // A bulk item in flight commits or rolls back on a live connection; the rest wait for a restart.
     async () => {
       await wired.bulkProcessor?.stop();
+    },
+    // A purge batch in flight commits or rolls back before its pool goes.
+    async () => {
+      await retentionJob?.stop();
+      await purgePool?.end();
     },
     () => db.destroy(),
     () => metricsServer.close(),
@@ -238,3 +272,5 @@ if (wired.scheduler !== undefined) {
 limitsSweeper?.start();
 // Bulk actions (REQ-232): every replica works them; SKIP LOCKED keeps items apart.
 wired.bulkProcessor?.start();
+// Run retention (REQ-267): every replica may pass; SKIP LOCKED keeps their batches apart.
+retentionJob?.start();

@@ -40,6 +40,7 @@ export const API_ERROR_CODES = [
   'run_not_finished',
   'bulk_action_active',
   'bulk_count_changed',
+  'retention_unavailable',
   'webhook_limit_reached',
   'delivery_in_flight',
   'feature_disabled',

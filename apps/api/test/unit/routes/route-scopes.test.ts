@@ -149,6 +149,8 @@ describe('route scopes', () => {
       'GET /audit-events': 'no_key',
       'GET /audit-events/verify': 'no_key',
       'GET /audit-events/export': 'no_key',
+      'GET /settings/retention': 'no_key',
+      'PUT /settings/retention': 'no_key',
     });
   });
 
@@ -188,7 +190,7 @@ describe('route scopes', () => {
     expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('database_unavailable');
   });
 
-  it('REQ-212, REQ-223, REQ-215b, REQ-237: no key can call a key management, secrets, audit or webhook route', () => {
+  it('REQ-212, REQ-223, REQ-215b, REQ-237, REQ-267: no key can call a key management, secrets, audit, webhook or retention route', () => {
     expect(
       Object.entries(ROUTE_SCOPES)
         .filter(([, scope]) => scope === NO_KEY)
@@ -215,6 +217,8 @@ describe('route scopes', () => {
         'POST /webhooks/:webhookId/rotate-secret',
         'GET /webhooks/:webhookId/deliveries',
         'POST /webhooks/:webhookId/deliveries/:deliveryId/redeliver',
+        'GET /settings/retention',
+        'PUT /settings/retention',
       ].sort(),
     );
   });

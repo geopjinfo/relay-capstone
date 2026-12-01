@@ -441,6 +441,13 @@ export interface BulkActionRunsTable {
   done_at: Timestamp | null;
 }
 
+/** A workspace's run retention (REQ-267); no row, or a null, keeps every run. */
+export interface WorkspaceRetentionTable {
+  workspace_id: string;
+  run_retention_days: number | null;
+  updated_at: Defaulted<Date>;
+}
+
 export interface Database {
   workflows: WorkflowsTable;
   runs: RunsTable;
@@ -470,6 +477,7 @@ export interface Database {
   rate_limit_buckets: RateLimitBucketsTable;
   bulk_actions: BulkActionsTable;
   bulk_action_runs: BulkActionRunsTable;
+  workspace_retention: WorkspaceRetentionTable;
   webhook_endpoints: WebhookEndpointsTable;
   webhook_deliveries: WebhookDeliveriesTable;
 }

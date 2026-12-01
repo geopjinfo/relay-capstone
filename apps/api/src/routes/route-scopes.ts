@@ -59,6 +59,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /bulk-actions/rerun': on('runs:trigger'),
   'GET /bulk-actions/:bulkActionId': on('runs:read'),
   'POST /bulk-actions/:bulkActionId/stop': on('runs:cancel'),
+  'GET /settings/retention': on('data:manage'),
+  'PUT /settings/retention': on('data:manage'),
   'GET /approvals': on('approvals:read'),
   'GET /approvals/:approvalId': on('approvals:read', 'approval'),
   'POST /approvals/:approvalId/approve': on('approvals:decide', 'approval'),

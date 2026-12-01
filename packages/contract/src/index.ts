@@ -132,6 +132,7 @@ export {
   type RunStatus,
   type StepStatus,
 } from './runs.js';
+export { RetentionSettings } from './retention.js';
 export {
   BULK_ACTION_STATUSES,
   BulkAction,

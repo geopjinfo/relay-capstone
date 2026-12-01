@@ -40,6 +40,7 @@ const TENANT_TABLES = [
   'schedules',
   'bulk_actions',
   'bulk_action_runs',
+  'workspace_retention',
   // The change feed outbox (REQ-235): policy only, no grant; the api reads it through functions.
   'run_events',
   // Outbound webhooks (REQ-237).
@@ -167,6 +168,11 @@ beforeAll(async () => {
     `INSERT INTO bulk_action_runs (bulk_action_id, workspace_id, run_id, seq)
      VALUES ('bulk_home', 'ws_default', $1, 0), ('bulk_other', 'ws_other', $2, 0)`,
     [homeRun, otherRun],
+  );
+  // A retention setting in each workspace (REQ-267), so the api reads and sets only its own.
+  await db.pool.query(
+    `INSERT INTO workspace_retention (workspace_id, run_retention_days)
+     VALUES ('ws_default', 30), ('ws_other', 7)`,
   );
   // A home workflow with no runs, so it may be written and moved; the api can write workflows.
   freeWf = await insertWorkflow(db.pool, { status: 'draft' });

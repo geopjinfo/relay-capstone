@@ -210,6 +210,15 @@ export {
   type TriggerType,
 } from './repositories/run-repository.js';
 export {
+  createPurgeRepository,
+  type PurgeBatch,
+  type PurgeRepository,
+} from './repositories/purge-repository.js';
+export {
+  createRetentionRepository,
+  type RetentionRepository,
+} from './repositories/retention-repository.js';
+export {
   createBulkActionRepository,
   type BulkAction,
   type BulkActionKind,
