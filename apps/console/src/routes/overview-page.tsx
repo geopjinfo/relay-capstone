@@ -148,7 +148,7 @@ function ApprovalItem(props: { approval: Approval; now: number }): JSX.Element {
   const { approval, now } = props;
   return (
     <li className="flex flex-wrap items-baseline gap-x-2">
-      <StatusChip status="waiting_approval" />
+      <StatusChip status="waiting_approval" labelled />
       <a href={approvalHref(approval.id)}>
         {approval.message === '' ? approval.id : approval.message}
       </a>
@@ -163,7 +163,7 @@ function RunItem(props: { run: RunSummary; now: number }): JSX.Element {
   const { run, now } = props;
   return (
     <li className="flex flex-wrap items-baseline gap-x-2">
-      <StatusChip status={run.status} />
+      <StatusChip status={run.status} labelled />
       <a href={hrefFor({ name: 'run', runId: run.run_id })}>{run.workflow_name}</a>
       <span className="font-mono text-xs text-fg-muted">{run.run_id}</span>
       <span className="text-sm text-fg-muted">
