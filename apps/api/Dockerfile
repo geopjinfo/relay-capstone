@@ -26,6 +26,8 @@ ENV NODE_ENV=production
 WORKDIR /relay/apps/api
 # Root owns the files, so the node user can read but never change them.
 COPY --from=build /out/apps/api ./
+# Apache-2.0 4(a) and 4(d): the image carries Relay's licence, NOTICE and the dependencies' notices.
+COPY --from=build /src/LICENSE /src/NOTICE /src/THIRD_PARTY_NOTICES.md /relay/
 # dist/main.js reads ../../../pack/data (the catalog), so the pack sits where it does in the repo.
 COPY --from=build /src/pack/data /relay/pack/data
 # The api reads ../../console/dist from its own dist, so the bundle sits beside it.
