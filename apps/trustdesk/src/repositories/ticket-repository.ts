@@ -25,13 +25,15 @@ const toCustomer = (row: unknown): Customer => {
   return phone === null ? rest : { ...rest, phone };
 };
 
+// Ids share the `tkt_` prefix, so length then text is numeric order: tkt_9 before tkt_10.
 export function createTicketRepository(pool: pg.Pool): TicketRepository {
   return {
     async list({ status, after, limit }) {
       const res = await pool.query(
         `SELECT ${SUMMARY_COLS} FROM trustdesk.tickets
-         WHERE ($1::text IS NULL OR status = $1) AND ($2::text IS NULL OR ticket_id > $2)
-         ORDER BY ticket_id LIMIT $3`,
+         WHERE ($1::text IS NULL OR status = $1)
+           AND ($2::text IS NULL OR (length(ticket_id), ticket_id) > (length($2), $2))
+         ORDER BY length(ticket_id), ticket_id LIMIT $3`,
         [status ?? null, after ?? null, limit + 1],
       );
       const rows: TicketSummary[] = z.array(Summary).parse(res.rows);

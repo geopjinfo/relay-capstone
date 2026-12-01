@@ -27,7 +27,13 @@ const pool = new pg.Pool({ connectionString: config.databaseUrl });
 pool.on('error', (err) => {
   logger.warn({ err }, 'idle database client lost');
 });
-const auth = createAuthService(createRelayAuthClient(config.relay), {
+const relayAuth = createRelayAuthClient({
+  ...config.relay,
+  onUnavailable: (reason) => {
+    logger.warn({ reason }, 'could not check a token with relay');
+  },
+});
+const auth = createAuthService(relayAuth, {
   cacheMs: config.authCacheMs,
   maxEntries: 1_000,
   now: () => Date.now(),

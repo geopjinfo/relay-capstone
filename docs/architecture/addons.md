@@ -401,7 +401,7 @@ The brief's pack (`airtribe-projects/trustdesk-capstone`) has no licence, so the
 
 `GET /tickets`, `GET /tickets/{id}` and `GET /tickets/{id}/context` (REQ-541) read the seeded tables through `ticket-repository`, which parses every row back through the dataset schemas, so a column drift fails loudly instead of leaking a wrong shape. Labels live in `ticket_labels` and no ticket query joins it.
 
-Callers send `Authorization: Bearer <token>`. TrustDesk has no users or keys of its own: it asks Relay by calling `GET /workflows` with the same token, so Relay's demo token, API keys and their scopes decide (D-612). Only a 2xx allows; Relay being down or slow is a 503, never an allow. Allowed tokens are cached by hash for 30 s; denials aren't, so a new key works at once and a revoked one stops within the cache time.
+Callers send `Authorization: Bearer <token>`. TrustDesk has no users or keys of its own: it asks Relay by calling `GET /workflows?limit=1` with the same token, before the request is validated, so Relay's demo token, API keys and their scopes decide (D-612). Only a 2xx allows; Relay being down or slow is a 503, never an allow. Allowed tokens are cached by hash for 30 s; denials aren't, so a new key works at once and a revoked one stops within the cache time.
 
 ### PII masking
 

@@ -1,5 +1,6 @@
 /** Every failure TrustDesk answers with, as `{error: {code, message}}`. */
 export const TRUSTDESK_ERRORS = {
+  invalid_request: 400,
   unauthorized: 401,
   ticket_not_found: 404,
   // Relay couldn't be asked whether the token is valid; the caller may retry.
@@ -7,9 +8,10 @@ export const TRUSTDESK_ERRORS = {
 } as const;
 
 export type TrustdeskErrorCode = keyof typeof TRUSTDESK_ERRORS;
+export type TrustdeskErrorStatus = (typeof TRUSTDESK_ERRORS)[TrustdeskErrorCode];
 
 export class TrustdeskError extends Error {
-  readonly status: number;
+  readonly status: TrustdeskErrorStatus;
   constructor(
     readonly code: TrustdeskErrorCode,
     message: string,

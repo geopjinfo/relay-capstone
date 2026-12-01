@@ -1704,10 +1704,10 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 
 ## D-612 TrustDesk auth: ask Relay with the caller's token, cache only allows
 - **Date:** 2026-12-01
-- **Decision:** REQ-541. TrustDesk keeps no credentials of its own. A request's bearer token is checked by calling Relay's `GET /workflows` with it (`workflows:read`, which the demo token and a support key both have). 2xx allows; 401 or 403 is 401; any other answer, a timeout (3 s) or a refused connection is 503 `auth_unavailable`. Allowed tokens are cached by SHA-256 for 30 s, bounded to 1,000 entries; denials are never cached.
+- **Decision:** REQ-541. TrustDesk keeps no credentials of its own. A request's bearer token is checked by calling Relay's `GET /workflows?limit=1` with it (`workflows:read`, which the demo token and a support key both have). 2xx allows; 401 or 403 is 401; any other answer, a timeout (3 s) or a refused connection is 503 `auth_unavailable`. Allowed tokens are cached by SHA-256 for 30 s, bounded to 1,000 entries; denials are never cached.
 - **Why:** the plan rules out reading Relay's key table, and Relay has no introspection route. A real read with the same token is the one check that can't drift from Relay's own rules (scopes, revocation, the graded demo token). Failing closed keeps an outage from opening the desk.
 - **Why not a TrustDesk token:** a second credential to mint, store and rotate, and the console would need both.
-- **Trade-off:** a revoked key still works for up to 30 s, and each cache miss costs a Relay call that lists workflows. If that list grows, a dedicated introspection route on the api (an api-lane change) would replace it.
+- **Trade-off:** a revoked key still works for up to 30 s, and each cache miss costs one Relay read of a single workflow row. A dedicated introspection route on the api (an api-lane change) would be cleaner if one is added later.
 
 ## D-613 PII masking: masked by default on the model path, patterns not a classifier
 - **Date:** 2026-12-01

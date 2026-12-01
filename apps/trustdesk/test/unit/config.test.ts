@@ -55,4 +55,17 @@ describe('trustdesk config', () => {
     if (!(err instanceof ConfigError)) throw new Error('expected a ConfigError');
     expect([...err.variables].sort()).toEqual(['TRUSTDESK_DATABASE_URL', 'TRUSTDESK_PORT']);
   });
+
+  it('REQ-541: the Relay URL is http or https, with no credentials in it', () => {
+    for (const url of ['ftp://api:8080', 'http://u:p@api:8080', 'file:///etc/passwd'])
+      expect(() =>
+        loadTrustdeskConfig({ TRUSTDESK_DATABASE_URL: URL_OK, TRUSTDESK_RELAY_URL: url }),
+      ).toThrow(ConfigError);
+    expect(
+      loadTrustdeskConfig({
+        TRUSTDESK_DATABASE_URL: URL_OK,
+        TRUSTDESK_RELAY_URL: 'https://r.example',
+      }).relay.baseUrl,
+    ).toBe('https://r.example');
+  });
 });
