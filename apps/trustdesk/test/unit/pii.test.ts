@@ -79,3 +79,45 @@ describe('PII masking', () => {
     expect(findPiiLeaks('card 4111-1111-1111-1111 and +91 98450 11203')).toEqual(['phone', 'card']);
   });
 });
+
+describe('PII masking at the edges', () => {
+  it('REQ-547: two phones in a row, or a phone next to a date, are each masked', () => {
+    expect(maskText('call 98450 11201 98450 11202')).toBe('call ***1201 ***1202');
+    expect(maskText('98450 11203 2026-10-20')).toBe('***1203 2026-10-20');
+    expect(maskText('phone 98450 11203 - 2 calls')).toBe('phone ***1203 - 2 calls');
+    expect(findPiiLeaks('98450 11203 2026-10-20')).toEqual(['phone']);
+    expect(findPiiLeaks('call 98450 11201 98450 11202')).toEqual(['phone']);
+  });
+
+  it('REQ-547: country and area codes in brackets or with dots are masked with the number', () => {
+    expect(maskText('+1 (415) 555-0132')).toBe('***0132');
+    expect(maskText('(+91) 9845011203')).toBe('***1203');
+    expect(maskText('ring 415.555.0132 today')).toBe('ring ***0132 today');
+    expect(maskText('+44 20 7946 0958')).toBe('***0958');
+  });
+
+  it('REQ-547: dates, amounts and short codes are not phone numbers', () => {
+    for (const text of [
+      'INR 1299000',
+      'on 2026-10-20 10 units',
+      '20-10-2026',
+      '2026 10 20',
+      'ABC-1234567',
+      'ord_5001 tkt_9001 LGTRK20001',
+      'INR 1,299.00',
+      'at 10:45 on 2026-11-12T07:55:00+00:00',
+    ]) {
+      expect(maskText(text), text).toBe(text);
+      expect(findPiiLeaks(text), text).toEqual([]);
+    }
+  });
+
+  it('REQ-547: long runs of digits and separators or of email characters stay fast', () => {
+    const started = performance.now();
+    maskText(`${'1-'.repeat(50_000)}a`);
+    findPiiLeaks(`${'1-'.repeat(50_000)}a`);
+    findPiiLeaks(`${'a'.repeat(50_000)}@`);
+    maskText(`${'a.'.repeat(50_000)}@x`);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+});
