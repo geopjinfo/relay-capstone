@@ -5,6 +5,7 @@ import { DatabaseFailureError } from '@relay/engine';
 import { ERROR_STATUS } from '../controllers/error-map.js';
 import { errorBody } from '../controllers/http-result.js';
 import type { ServiceFailure } from '../services/result.js';
+import type { SecurityEventSink } from '../observability/security-events.js';
 
 /** Requests allowed per window, by bucket scope (REQ-260). */
 export type RateLimits = Readonly<Record<RateScope, number>>;
@@ -174,9 +175,13 @@ export const RATE_LIMITED: ServiceFailure = {
  */
 export function hookRateLimit(
   limiter: RateLimiter,
+  events?: SecurityEventSink,
 ): (req: FastifyRequest, reply: FastifyReply) => Promise<void> {
   return async (req, reply) => {
     const byIp = await limiter.check('hook_ip', addressBucket(req.ip));
-    if (!byIp.allowed) return sendRateLimited(reply, byIp.retryAfterSeconds);
+    if (!byIp.allowed) {
+      events?.record(req, 'rate_limited', { reason: 'hook_ip' });
+      return sendRateLimited(reply, byIp.retryAfterSeconds);
+    }
   };
 }

@@ -112,6 +112,8 @@ export interface LoginService {
   logout(
     token: string,
     trail?: AuthTrail,
+    /** Set when a new sign-in in the same browser ended it (REQ-276); goes in the row's summary. */
+    reason?: 'replaced_on_sign_in',
   ): Promise<Result<{ readonly sessionId: string; readonly userId: string } | null>>;
 }
 
@@ -313,7 +315,7 @@ export function createLoginService(deps: {
         return ok(details({ id, email, displayName }, found.session));
       }),
 
-    logout: (token, trail = NO_TRAIL) =>
+    logout: (token, trail = NO_TRAIL, reason) =>
       deps.uow.transaction(async ({ sessions, audit }) => {
         const ended = await sessions.deleteByToken(hashSessionToken(token));
         // Logging out of nothing changed nothing, so it leaves no row.
@@ -323,7 +325,7 @@ export function createLoginService(deps: {
             action: 'logout',
             targetType: 'session',
             targetId: ended.sessionId,
-            summary: {},
+            summary: reason === undefined ? {} : { reason },
           });
         }
         return ok(ended);
