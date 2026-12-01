@@ -1,6 +1,7 @@
 import { useState, type JSX } from 'react';
 import type { Attempt, Step, StepStatus } from '@relay/contract';
 import { Duration } from './duration.js';
+import { NodeTypeIcon } from './node-type-icon.js';
 import { StatusChip } from './status-chip.js';
 
 /** The bar's fill per step status; the status chip in the row says the same in text. */
@@ -154,7 +155,9 @@ export function RunWaterfall(props: {
               </th>
               <td>
                 <span className="font-mono text-xs">{step.node_id}</span>{' '}
-                <span className="text-fg-muted">{step.type}</span>
+                <span className="text-fg-muted">
+                  <NodeTypeIcon type={step.type} />
+                </span>
               </td>
               <td>
                 <StatusChip status={step.status} />
