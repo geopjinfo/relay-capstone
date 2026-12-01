@@ -121,16 +121,6 @@ export const ValidateResponse = z.strictObject({
 });
 export type ValidateResponse = z.infer<typeof ValidateResponse>;
 
-/**
- * `GET /catalog` (REQ-222): the catalogs the api validates against, as their files hold them. `pack`
- * is `pack/data/node_catalog.json` as read; `extension` is null unless RELAY_EXT_CATALOG is on.
- */
-export const CatalogResponse = z.strictObject({
-  pack: JsonObject,
-  extension: JsonObject.nullable(),
-});
-export type CatalogResponse = z.infer<typeof CatalogResponse>;
-
 /** `GET /workflows/{id}`, create, update and publish. `definition.trigger.secret` is redacted. */
 export const Workflow = WorkflowSummary.extend({
   definition: RedactedDefinition,

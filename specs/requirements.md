@@ -1226,3 +1226,14 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Database spans: with tracing on, every statement run under a live span (a request, a claim's work after the claim, an attempt) is a client span under it, named `<operation> <table>` (`SELECT runs`, `COMMIT`), with `db.system.name`, `db.operation.name` and `db.collection.name`. Never the SQL text or a parameter. A failed statement records its SQLSTATE as `db.response.status_code` and `error.type`, never the message. A statement with no live span, such as the worker's idle poll or the event stream's shared tail, opens no span (D-331).
 - Outbound calls: every HTTP call made inside a span, `http_request` and `notify` through the SSRF guard and the model call alike, carries the W3C `traceparent` of its client span (the undici instrumentation, D-122). The run-level `X-Relay-Trace-Id` header to the gateway is REQ-425's.
 - Tracing stays off by default, and off it changes nothing: no wrapper around the database, no header, no span. Graded behaviour is unchanged.
+
+## v2 G7b no-code builder
+
+### REQ-311 Catalog endpoint with derived schemas and UI overlay (v2 Must, G7b)
+- Under `RELAY_PROFILE=production`, `GET /catalog` keeps `pack` byte for byte as the file parses and `extension` as REQ-222 says, and adds `version`, `nodes[]` and `triggers[]` (pack entries first, then the extension's, in catalog order).
+- Each node entry has `type`, `source`, `description`, `side_effect`, `requires_approval`, `branches`, `params_schema`, `templatable`, `output_schema`, `output_schema_param` and `ui`; each trigger entry has `type`, `source`, `description`, `config_schema` and `ui`.
+- `params_schema` is draft 2020-12 with standard keywords only (it compiles under strict Ajv). Reading type, required, enum, templatable and description back from it gives every pack param exactly. Ajv on it accepts a param value exactly when publish's param check does, and every seed's params and trigger config validate against it.
+- `output_schema` types every field the catalog's `output` lists; a node whose output its own param defines (`ai`) has `output_schema: null` and `output_schema_param: "output_schema"`.
+- `ui` comes from an api-owned overlay with a name, description, icon, category and a label for every param or config key; it names no key the catalog lacks, and option labels cover exactly a param's enum. An extension type with no overlay entry gets `ui: null`.
+- `version` is `sha256:` over the files and the overlay, so it changes when any of them does.
+- Under `RELAY_PROFILE=graded` the route stays unregistered and `openapi.json` doesn't change.
