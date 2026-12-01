@@ -51,6 +51,14 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api', 'worker'],
   },
   {
+    name: 'RELAY_AI_STRUCTURED_OUTPUT',
+    description:
+      'The direct AI provider sends an ai node output_schema as response_format json_schema (REQ-428)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['worker'],
+  },
+  {
     name: 'RELAY_API_KEYS',
     description:
       'Platform routes also accept workspace API keys (rly_live_… / rly_test_…) with scopes (REQ-212)',
@@ -208,6 +216,23 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     defaults: { graded: false, production: true },
     readBy: ['api'],
   },
+  {
+    name: 'RELAY_NOTIFY_WAKE',
+    description:
+      'Workers LISTEN for jobs that become claimable and claim them at once; polling stays as the fallback (REQ-236)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: true },
+    readBy: ['worker'],
+  },
+  {
+    name: 'RELAY_WEBHOOKS',
+    description:
+      'Outbound webhooks: endpoints at /webhooks get signed run events (Standard Webhooks), retried for about three days; needs RELAY_SECRETS for the signing secrets (REQ-237)',
+    graded: 'forced_off',
+    // Off by default: it needs RELAY_SECRETS, which needs an operator's KEK.
+    defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -215,6 +240,7 @@ export const FLAG_NAMES = [
   'NL_COMPILER_ENABLED',
   'OTEL_ENABLED',
   'RELAY_EXT_CATALOG',
+  'RELAY_AI_STRUCTURED_OUTPUT',
   'RELAY_API_KEYS',
   'RELAY_DEMO_TOKEN_DISABLED',
   'RELAY_LOCAL_LOGIN',
@@ -234,6 +260,8 @@ export const FLAG_NAMES = [
   'RELAY_QUEUE_ADMISSION',
   'RELAY_PRIORITY',
   'RELAY_RETENTION',
+  'RELAY_NOTIFY_WAKE',
+  'RELAY_WEBHOOKS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

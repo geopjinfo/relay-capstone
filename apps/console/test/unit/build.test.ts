@@ -80,7 +80,7 @@ describe('console build', () => {
         ? JSON.stringify(root.scripts)
         : '';
     // tsc -b catches the type errors vite build would skip, so it has to come first.
-    expect(build).toMatch(/"build":"tsc -b && pnpm --filter @relay\/console build"/);
+    expect(build).toMatch(/"build":"tsc -b && pnpm --filter @relay\/console build[^"]*"/);
   });
 
   it('REQ-048: builds with base /console/, so the api can serve it there', () => {
@@ -154,6 +154,35 @@ describe('console build', () => {
     // quote, backticks included. React DOM's own one builds <style precedence> resources, which
     // only a rendered <style> element reaches, and the source check below bans that.
     expect(foreignStyleCreates(js)).toEqual([]);
+  });
+
+  it('REQ-249: the graph sets styles only through CSSOM properties, never as an attribute', () => {
+    const js = readdirSync(join(outDir, 'assets'))
+      .filter((f) => f.endsWith('.js'))
+      .map((f) => readFileSync(join(outDir, 'assets', f), 'utf8'))
+      .join('\n');
+    // React Flow and d3 position cards with el.style.x = ..., which style-src 'self' allows; a
+    // style attribute or cssText string is parsed as inline style, which it blocks. These catch
+    // the literal forms; a name computed at run time can't be seen here, which is what the
+    // browser run under the real CSP is for (D-550).
+    expect(js).not.toMatch(/setAttribute(NS)?\((\s*[^,()]+,)?\s*["'`]style["'`]/);
+    expect(js).not.toMatch(/\.attr\(\s*["'`]style["'`]/);
+    expect(js).not.toMatch(/\.cssText\b/);
+    // Markup with a style attribute anywhere in a tag, quoted attributes before it included.
+    expect(js).not.toMatch(/<[a-z][a-z0-9-]*\b[^<>]*?\sstyle\s*=/i);
+    // The graph really is in the build, so the checks above cover it.
+    expect(readdirSync(join(outDir, 'assets')).some((f) => /^builder-.+\.js$/.test(f))).toBe(true);
+  });
+
+  it('REQ-249: the style checks catch the forms they claim to', () => {
+    const attr = /setAttribute(NS)?\((\s*[^,()]+,)?\s*["'`]style["'`]/;
+    const markup = /<[a-z][a-z0-9-]*\b[^<>]*?\sstyle\s*=/i;
+    expect('e.setAttribute("style",v)').toMatch(attr);
+    expect('e.setAttributeNS(null,`style`,v)').toMatch(attr);
+    expect('e.setAttribute("class",v)').not.toMatch(attr);
+    expect('x.innerHTML=\'<div class="a" style="color:red">\'').toMatch(markup);
+    expect('`<div class="${c}" style="x">`').toMatch(markup);
+    expect('`<div class="graph-card">`').not.toMatch(markup);
   });
 
   it('REQ-083: assets ship as files, never as data: URIs or from another origin', () => {

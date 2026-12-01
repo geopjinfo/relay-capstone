@@ -37,6 +37,10 @@ export const WORKER_ENV_SCHEMA = z
     RELAY_PROFILE: z.string().optional(),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
     DATABASE_URL: url.refine((v) => /^postgres(ql)?:\/\//.test(v), 'must be a postgres: URL'),
+    // REQ-236: LISTEN needs a session, so behind a transaction-mode pooler point this at Postgres.
+    DATABASE_LISTEN_URL: url
+      .refine((v) => /^postgres(ql)?:\/\//.test(v), 'must be a postgres: URL')
+      .optional(),
     DATABASE_POOL_MAX: int(1, 50).default(10),
     DATABASE_STATEMENT_TIMEOUT_MS: int().default(5_000),
     DATABASE_IDLE_TX_TIMEOUT_MS: int().default(15_000),
@@ -164,6 +168,8 @@ export interface WorkerConfig {
     readonly timeoutMs: number;
     readonly maxTokens: number;
     readonly maxResponseBytes: number;
+    /** RELAY_AI_STRUCTURED_OUTPUT: send output_schema as response_format (REQ-428). */
+    readonly structuredOutput: boolean;
   };
   readonly otel: {
     readonly enabled: boolean;
@@ -179,6 +185,11 @@ export interface WorkerConfig {
   readonly secrets: LocalKeks | null;
   /** RELAY_ENFORCE_LIMITS: AI steps get the run's remaining max_ai_tokens (REQ-234). */
   readonly enforceLimits: boolean;
+  /** RELAY_NOTIFY_WAKE on: the LISTEN session's connection (REQ-236); null polls only. */
+  readonly notifyWake: {
+    readonly connectionString: string;
+    readonly applicationName: string;
+  } | null;
 }
 
 export class ConfigError extends Error {
@@ -212,7 +223,27 @@ export function loadWorkerConfig(env: Readonly<Record<string, string | undefined
       : parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }))),
     ...(profile.ok ? [] : profile.issues),
     ...(keks !== null && !keks.ok ? keks.issues : []),
+    // Delivery opens each endpoint's sealed signing secret (REQ-237).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_WEBHOOKS') &&
+    !flagOn(profile.flags, 'RELAY_SECRETS')
+      ? [{ path: 'RELAY_WEBHOOKS', message: 'needs RELAY_SECRETS=true' }]
+      : []),
+    // Receivers' URLs are user input: never send to them without the SSRF guard (REQ-268).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_WEBHOOKS') &&
+    !flagOn(profile.flags, 'RELAY_SSRF_GUARD')
+      ? [{ path: 'RELAY_WEBHOOKS', message: 'needs RELAY_SSRF_GUARD=true' }]
+      : []),
     ...(parsed.success ? otlpIssues(parsed.data) : []),
+    // Prism-lite refuses fields it doesn't hold budget for and the mock ignores them, so only the
+    // direct provider may send response_format (REQ-428).
+    ...(parsed.success &&
+    profile.ok &&
+    flagOn(profile.flags, 'RELAY_AI_STRUCTURED_OUTPUT') &&
+    parsed.data.AI_PROVIDER !== 'direct'
+      ? [{ path: 'RELAY_AI_STRUCTURED_OUTPUT', message: 'needs AI_PROVIDER=direct' }]
+      : []),
   ];
   if (!parsed.success || !profile.ok || issues.length > 0) {
     const lines = issues.map((i) => `${i.path}: ${i.message}`);
@@ -229,6 +260,12 @@ export function loadWorkerConfig(env: Readonly<Record<string, string | undefined
     profile: profile.profile,
     flags: profile.flags,
     enforceLimits: flagOn(profile.flags, 'RELAY_ENFORCE_LIMITS'),
+    notifyWake: flagOn(profile.flags, 'RELAY_NOTIFY_WAKE')
+      ? {
+          connectionString: e.DATABASE_LISTEN_URL ?? e.DATABASE_URL,
+          applicationName: `relay-worker-listen:${workerId}`,
+        }
+      : null,
     workerId,
     log: { level: e.LOG_LEVEL, workerId },
     database: {
@@ -270,6 +307,7 @@ export function loadWorkerConfig(env: Readonly<Record<string, string | undefined
       timeoutMs: e.AI_TIMEOUT_MS,
       maxTokens: e.AI_MAX_TOKENS,
       maxResponseBytes: e.UPSTREAM_MAX_RESPONSE_BYTES,
+      structuredOutput: flagOn(profile.flags, 'RELAY_AI_STRUCTURED_OUTPUT'),
     },
     otel: {
       enabled: e.OTEL_ENABLED,

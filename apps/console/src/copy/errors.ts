@@ -1,0 +1,171 @@
+/*
+ * What each run error means for the person reading it (REQ-308): what happened, what is safe,
+ * what to do, and one action. The code and the engine's message go under "Technical details".
+ * Nothing here offers to retry a step: a failed run is re-run as a new run (REQ-230), so the
+ * history of the first one stays as it was.
+ */
+
+/** The one action an error offers: open the failed step, open the workflow, or nothing. */
+export type ErrorAction = 'step' | 'workflow' | 'none';
+
+export interface ErrorEntry {
+  readonly title: string;
+  readonly safe: string;
+  readonly next: string;
+  readonly action: ErrorAction;
+}
+
+// Only steps that change something carry a step key (side effects, D-004); a read has none.
+const KEY_SAFE =
+  'A step that changes something sends its step key on every try, so a service that honours the key acted on it at most once.';
+// Sent and possibly acted on, but the answer was thrown away.
+const SENT_SAFE = `The request was sent, so the service may have acted, but its answer was not used. ${KEY_SAFE}`;
+// The cancel path closes an open send by re-sending it with the key it already stored.
+const IN_FLIGHT = 'A step that was mid-send is finished once more with its stored step key.';
+
+export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
+  max_steps_exceeded: {
+    title: 'The run reached its step cap and stopped.',
+    safe: 'Steps that ran are recorded. No further step ran.',
+    next: 'Look for a loop that never ends, or raise the cap in the workflow if the work is real.',
+    action: 'workflow',
+  },
+  max_reclaims_exceeded: {
+    title: 'The run was picked up after a worker stopped too many times, so Relay stopped it.',
+    safe: `A reclaimed step is sent again with the same step key. ${KEY_SAFE}`,
+    next: 'Check the worker logs for what keeps stopping it, then re-run.',
+    action: 'step',
+  },
+  snapshot_mismatch: {
+    title: 'The workflow version this run started on no longer matches what was stored.',
+    safe: 'No further step ran.',
+    next: 'Re-run it, so it starts on the version published now.',
+    action: 'workflow',
+  },
+  template_unresolved: {
+    title: 'A step referred to data that the run does not have.',
+    safe: 'The step did not run.',
+    next: 'Check the field names the step reads against the trigger input and earlier outputs.',
+    action: 'step',
+  },
+  approval_required: {
+    title: 'A step that needs approval came up without an approved decision before it.',
+    safe: 'The step did not run.',
+    next: 'Add an approval step before it in the workflow.',
+    action: 'workflow',
+  },
+  ai_output_invalid: {
+    title: "The AI's answer didn't match the allowed options, twice.",
+    safe: 'Relay asked once more with the problems listed, then stopped, so nothing acted on a bad answer.',
+    next: 'Look at both answers in the step, then tighten the prompt or the options.',
+    action: 'step',
+  },
+  ai_token_cap: {
+    title: 'The AI step used more tokens than its limit allows.',
+    safe: 'The answer was not used.',
+    next: 'Shorten the input the step sends, or raise its token limit.',
+    action: 'step',
+  },
+  response_too_large: {
+    title: "The service's answer was larger than Relay accepts.",
+    safe: SENT_SAFE,
+    next: 'Ask the service for less data, or point the step at a smaller endpoint.',
+    action: 'step',
+  },
+  upstream_timeout: {
+    title: "The service didn't answer in time, after every retry.",
+    safe: KEY_SAFE,
+    next: 'Check whether the service is up and how long it takes, then re-run.',
+    action: 'step',
+  },
+  upstream_network: {
+    title: "Relay couldn't reach the service, after every retry.",
+    safe: `A dropped connection can happen after the request arrived. ${KEY_SAFE}`,
+    next: 'Check the address and that the service is up, then re-run.',
+    action: 'step',
+  },
+  upstream_http: {
+    title: 'The service answered with an error.',
+    safe: KEY_SAFE,
+    next: "Read the service's answer in the step, fix the cause, then re-run.",
+    action: 'step',
+  },
+  upstream_invalid_response: {
+    title: "The service's answer wasn't in the shape the step expects.",
+    safe: SENT_SAFE,
+    next: "Compare the service's answer in the step with what the step expects.",
+    action: 'step',
+  },
+  invalid_comparison: {
+    title: "A condition compared values that can't be compared.",
+    safe: 'No branch was taken.',
+    next: 'Check the types of both sides of the condition, for example text against a number.',
+    action: 'step',
+  },
+  invalid_url: {
+    title: 'A step built an address that is not a valid URL.',
+    safe: 'Nothing was sent.',
+    next: 'Check the URL and the data filled into it.',
+    action: 'step',
+  },
+  invalid_request: {
+    title: "A step's settings were not valid when the run reached it.",
+    safe: 'The step did not run.',
+    next: "Check the step's settings and the data filled into them.",
+    action: 'step',
+  },
+  destination_blocked: {
+    title: 'A step tried to call an address that this Relay is not allowed to reach.',
+    safe: 'Nothing was sent.',
+    next: 'Use an allowed address, or ask an admin to allow this one.',
+    action: 'workflow',
+  },
+  secret_unavailable: {
+    title: 'A step needed a secret that Relay could not read.',
+    safe: 'Nothing was sent.',
+    next: 'Check that the secret exists and the secret store is reachable, then re-run.',
+    action: 'step',
+  },
+  secret_revoked: {
+    title: 'A step needed a secret that has been revoked.',
+    safe: 'Nothing was sent.',
+    next: 'Add a new version of the secret, then re-run.',
+    action: 'workflow',
+  },
+  approval_rejected: {
+    title: 'Someone rejected the approval, so the run stopped.',
+    safe: 'Steps after the approval did not run. The decision is recorded with who made it.',
+    next: 'Nothing to fix. Start a new run if the request changes.',
+    action: 'none',
+  },
+  cancelled: {
+    title: 'The run was cancelled.',
+    safe: `Steps after the cancel did not run. ${IN_FLIGHT} The cancel is recorded with who made it.`,
+    next: 'Nothing to fix. Start a new run if the work is still needed.',
+    action: 'none',
+  },
+  run_timeout: {
+    title: 'The run went past its time limit, so Relay cancelled it.',
+    safe: `Steps that finished are recorded and no new step started. ${IN_FLIGHT}`,
+    next: 'Find the slow step in the timeline, or raise the timeout in the workflow.',
+    action: 'workflow',
+  },
+  queue_ttl_expired: {
+    title: 'The run waited in the queue longer than it may, so Relay cancelled it.',
+    safe: 'No further step ran.',
+    next: 'Check that workers are running and keeping up, then start a new run.',
+    action: 'none',
+  },
+};
+
+const UNKNOWN: ErrorEntry = {
+  title: 'The run stopped with an error Relay has no description for.',
+  safe: 'No further step ran.',
+  next: 'Open the failed step and read the technical details.',
+  action: 'step',
+};
+
+/** The entry for a run's error code; an unknown code gets a plain fallback. */
+export function explainRunError(code: string): ErrorEntry {
+  return RUN_ERRORS[code] ?? UNKNOWN;
+}

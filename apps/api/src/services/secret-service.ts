@@ -4,11 +4,11 @@ import type {
   SecretSummary,
   SecretVersion,
   UnitOfWork,
-  WorkspaceKey,
 } from '@relay/db';
 import { SecretsUnavailableError, type SecretCipher } from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
 import { recordAudit } from './audit.js';
+import { workspaceDataKey } from './workspace-key.js';
 import { fail, ok, type Result } from './result.js';
 
 /** A version as controllers see it; they never import the db package. */
@@ -19,15 +19,6 @@ export interface SecretRepositories {
   readonly secrets: SecretRepository;
   readonly audit: AuditRepository;
 }
-
-/** What a write did to the workspace key on the way; ids only, never key material. */
-type KeyChange =
-  | { readonly change: 'created'; readonly after: { readonly kek_id: string } }
-  | {
-      readonly change: 'rewrapped';
-      readonly before: { readonly kek_id: string };
-      readonly after: { readonly kek_id: string };
-    };
 
 export interface SecretDetail {
   readonly name: string;
@@ -62,49 +53,7 @@ export function createSecretService(deps: {
   const { cipher, workspaceId: ws } = deps;
   const notFound = (name: string) => fail('not_found', `secret ${name} not found`);
 
-  /** The workspace's data key in the clear, made on first use, rewrapped if its KEK is old. */
-  async function dataKey(
-    secrets: SecretRepository,
-  ): Promise<{ readonly key: Buffer; readonly keyChange: KeyChange | null }> {
-    const stored = await secrets.lockKey();
-    if (stored === null) {
-      const made = await cipher.newKey(ws);
-      let kept: WorkspaceKey;
-      try {
-        kept = await secrets.createKey(made.wrapped);
-      } catch (err) {
-        made.dataKey.fill(0);
-        throw err;
-      }
-      // A concurrent first write won the insert: use its key, not ours.
-      if (kept.wrappedKey.equals(made.wrapped.wrappedKey))
-        return {
-          key: made.dataKey,
-          keyChange: { change: 'created', after: { kek_id: kept.kekId } },
-        };
-      made.dataKey.fill(0);
-      return { key: await cipher.unwrap(ws, kept), keyChange: null };
-    }
-    const key = await cipher.unwrap(ws, stored);
-    // A write after a KEK rotation moves this workspace to the current KEK (RUNBOOK).
-    if (stored.kekId !== cipher.currentKekId) {
-      try {
-        await secrets.rewrapKey(await cipher.rewrap(ws, key));
-      } catch (err) {
-        key.fill(0);
-        throw err;
-      }
-      return {
-        key,
-        keyChange: {
-          change: 'rewrapped',
-          before: { kek_id: stored.kekId },
-          after: { kek_id: cipher.currentKekId },
-        },
-      };
-    }
-    return { key, keyChange: null };
-  }
+  const dataKey = (secrets: SecretRepository) => workspaceDataKey(secrets, cipher, ws);
 
   return {
     async put(name, value, source) {
