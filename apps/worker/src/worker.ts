@@ -16,6 +16,8 @@ export interface WorkerDeps {
 }
 
 export interface RunningWorker {
+  /** A job may be claimable now: claim without waiting out the poll interval (REQ-236). */
+  wake(): void;
   /** Drains: stops claiming, waits up to WORKER_DRAIN_MS, releases the rest. Never ends the pool. */
   stop(): Promise<void>;
 }
@@ -49,6 +51,9 @@ export function startWorker(config: WorkerConfig, deps: WorkerDeps): RunningWork
   );
   let stopped: Promise<void> | undefined;
   return {
+    wake: () => {
+      loop.wake();
+    },
     stop: () => {
       stopped ??= loop.stop(config.runner.drainMs).then(() => {
         deps.logger.info('worker stopped');
