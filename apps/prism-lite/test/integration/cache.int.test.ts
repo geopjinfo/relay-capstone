@@ -22,8 +22,8 @@ afterAll(async () => {
   await db.drop();
 });
 
-const entry = (keyHash: string, keyId: string, content = 'cached'): CachedReply => ({
-  keyHash,
+const entry = (entryHash: string, keyId: string, content = 'cached'): CachedReply => ({
+  entryHash,
   keyId,
   provider: 'alpha',
   model: 'alpha-small',

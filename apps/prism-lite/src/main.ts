@@ -57,7 +57,7 @@ const cachePurge = startSweeper({
   sweep: (limit) => cache.purge(limit),
   everyMs: config.sweepMs,
   batch: SWEEP_BATCH,
-  label: 'purged expired cache entries',
+  label: { done: 'purged expired cache entries', failed: 'cache purge failed' },
   log: logger,
 });
 

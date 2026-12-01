@@ -126,24 +126,31 @@ export function memoryLog(): RequestLog & { readonly rows: RequestRow[] } {
 
 export interface FakeCache extends ResponseCache {
   readonly entries: Map<string, CachedReply>;
-  readonly puts: { keyHash: string; ttlMs: number }[];
+  readonly gets: { entryHash: string; keyId: string }[];
+  readonly puts: { entryHash: string; ttlMs: number }[];
 }
 
-/** An in-memory cache; `fail` makes every put reject, to prove a lost write never fails a reply. */
-export function fakeCache(fail = false): FakeCache {
+/**
+ * An in-memory cache. Lookups go by hash alone, unlike the repository, so a test proves the
+ * gateway's own key scoping. `fail` makes every read or every write reject.
+ */
+export function fakeCache(fail?: 'get' | 'put'): FakeCache {
   const entries = new Map<string, CachedReply>();
+  const gets: FakeCache['gets'] = [];
   const puts: FakeCache['puts'] = [];
   return {
     entries,
+    gets,
     puts,
-    get(keyHash, keyId) {
-      const hit = entries.get(keyHash);
-      return Promise.resolve(hit?.keyId === keyId ? hit : undefined);
+    get(entryHash, keyId) {
+      gets.push({ entryHash, keyId });
+      if (fail === 'get') return Promise.reject(new Error('relation "prism.cache" does not exist'));
+      return Promise.resolve(entries.get(entryHash));
     },
     put(entry, ttlMs) {
-      puts.push({ keyHash: entry.keyHash, ttlMs });
-      if (fail) return Promise.reject(new Error('connection lost'));
-      entries.set(entry.keyHash, entry);
+      puts.push({ entryHash: entry.entryHash, ttlMs });
+      if (fail === 'put') return Promise.reject(new Error('connection lost'));
+      entries.set(entry.entryHash, entry);
       return Promise.resolve();
     },
   };
