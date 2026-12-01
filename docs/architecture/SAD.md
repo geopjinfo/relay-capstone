@@ -800,7 +800,20 @@ REQ-021 and REQ-045 are the secret rule applied to definitions and responses.
 - **How.** `pg_dump -Fc` from the Postgres container to `backups/relay-<UTC timestamp>.dump` on the host, outside the volume. Restore into a fresh volume with `pnpm db:restore <file> --yes`, which drops the volume, starts Postgres alone and runs `pg_restore --no-owner --exit-on-error -d relay` (no `--clean`, because a fresh database has nothing to drop; restoring over an existing one needs `--clean --if-exists`), then `pnpm verify:smoke`.
 - **Handling.** A dump is Secret class (definitions' secrets, unredacted) and holds every personal field. The script creates `backups/` with mode `0700` and each file with `0600`. `backups/` goes in `.gitignore` in the same PR as the script, so a dump can't be committed. Keep the three most recent dumps and delete older ones by hand; delete them all when the demo database is retired.
 
-Backup and restore run `pg_dump` and `pg_restore` through `docker compose exec` ([RUNBOOK.md](../RUNBOOK.md#backup-and-restore)), wrapped by `pnpm db:backup` and `pnpm db:restore` (REQ-205). The backup writes mode 0600 into a 0700 `backups/` directory, refuses an empty dump and checks it with `pg_restore --list`; `backups/` is gitignored. One restore drill runs before the demo and its time to green goes in [EXPERIMENTS.md](../../EXPERIMENTS.md) (PLAYBOOK v1.0 readiness checklist). Point-in-time recovery with WAL archiving is deferred (section 18, "Deliberately not built"). Trigger: a hosted deploy holding data someone else created.
+Backup and restore run `pg_dump` and `pg_restore` through `docker compose exec` ([RUNBOOK.md](../RUNBOOK.md#backup-and-restore)), wrapped by `pnpm db:backup` and `pnpm db:restore` (REQ-205). The backup writes mode 0600 into a 0700 `backups/` directory, refuses an empty dump and checks it with `pg_restore --list`; `backups/` is gitignored. One restore drill runs before the demo and its time to green goes in [EXPERIMENTS.md](../../EXPERIMENTS.md) (PLAYBOOK v1.0 readiness checklist). Point-in-time recovery is built for v2 (REQ-272, [D-405](../../DECISIONS.md)), below.
+
+**Point-in-time recovery (v2, REQ-272, [D-405](../../DECISIONS.md)).** `scripts/db-pitr.sh` (`pnpm db:pitr`) adds physical backups to the dump, with only what the pinned Postgres image and the host already have: no new image or tool.
+
+| Piece | How |
+|---|---|
+| WAL archive | `compose.pitr.yaml`, an overlay the graded stack never loads, turns on `archive_mode` with `archive_timeout = 60`: Postgres copies each finished 16 MB segment, at least once a minute while anything is written, to a `walarchive` volume |
+| Base backup | `pnpm db:pitr base <dir>`: `pg_basebackup -Ft -X fetch` streamed out of the container, so the tar carries the WAL it needs and restores alone. Taken nightly and before every upgrade |
+| Shipping | `pnpm db:pitr wal <dir>`, every minute from cron or a timer, copies segments, backup labels and timeline history files not yet in `<dir>/wal`. `<dir>` is meant to be off-host: a mounted bucket or share (the target is George's choice, proposal in REQ-272) |
+| Encryption | Every file is gzipped, then encrypted on the host before it is written: `openssl enc -aes-256-cbc -pbkdf2` (200,000 iterations) under the passphrase in `RELAY_BACKUP_KEY_FILE`, which must be mode 0600. The base's ciphertext SHA-256 is kept encrypted beside it and checked before anything is decrypted; WAL carries Postgres's own per-record CRCs |
+| Restore | `pnpm db:pitr restore <dir> [--to <time>] --yes`: decrypts and checks everything first, then drops the volume, lays the newest base older than the target down in a one-off container, replays WAL to the target (or the end) and promotes, stops it, and starts the stack. The new timeline's history file waits as `.ready` and ships on the stack's first start |
+| Drill | `pnpm db:pitr drill <dir> [--to <time>]`: the same recovery into a throwaway volume, printing the time recovered to and the run and migration counts; the live stack is not touched |
+
+RPO is the archive interval plus the shipping interval: about two minutes with the defaults. RTO is the decrypt plus the replay: 18 s for a 5 MB base and ten segments, 36 s to a green smoke test in the rollback drill ([EXPERIMENTS.md](../../EXPERIMENTS.md) E-014). A base and its WAL are Secret class like a dump. A physical backup also carries the cluster's roles, so no role step is needed (unlike `db:restore`). Keep at least the last seven nightly bases and the WAL since the oldest; after a restore, take a new base.
 
 ## 8. Run state machine
 
@@ -1894,7 +1907,7 @@ Rollback. Goal: get back to the last good tag without losing runs.
 
 Edge cases:
 
-- If the bad release already ran a contract step (a drop), then the previous image can't run on the schema, because it still reads that column. That's why drops wait a release. The way back then is a restore from the last dump (section 7, Data governance).
+- If the bad release already ran a contract step (a drop), then the previous image can't run on the schema, because it still reads that column. That's why drops wait a release. The way back then is a restore from the base backup taken before the upgrade (`pnpm db:pitr base`, section 7, Point-in-time recovery), which the rollback drill proves against the `v1.0-graded` tag; runs started after it are lost.
 - If runs started on the bad release, then they resume on the old one from their snapshots, because the snapshot is what a run executes (REQ-004).
 
 #### 13.1.7 Security practices
@@ -2429,7 +2442,7 @@ Not graded. Each has a lean or is waiting on George.
 | Coverage floor | None, global, or engine only | `packages/engine` only, 90% lines and branches (section 13) | Engine work | decided ([D-083](../../DECISIONS.md)) | - |
 | Console accessibility target | Basics (REQ-041), or WCAG 2.2 AA with an automated axe pass | WCAG 2.2 AA with `axe-core` (approved in section 15; 5.6, REQ-084) | Console work | built | - |
 | Load-test tooling | An undici script, or `autocannon` | undici script under `scripts/`, no new dependency (section 2) | Before v1.0 | built | - |
-| Backups and restore | None, `pg_dump` plus a restore drill, or point-in-time recovery | `pg_dump` behind `pnpm db:backup` and `pnpm db:restore` (REQ-205) and one drill before the demo; PITR not built (section 7) | Before the demo | built | - |
+| Backups and restore | None, `pg_dump` plus a restore drill, or point-in-time recovery | `pg_dump` behind `pnpm db:backup` and `pnpm db:restore` (REQ-205) and one drill before the demo; v2 adds point-in-time recovery with encrypted base backups and WAL, a restore drill and a rollback drill (REQ-272, section 7) | Before the demo | built | - |
 | Queue admission control | None, or 503 `queue_full` over `MAX_READY_JOBS` | 503 `queue_full` at `RELAY_MAX_READY_JOBS` due ready jobs, production only, so the graded smoke test never trips it (REQ-261, D-400) | v2 G5 | built | - |
 | Idle poll backoff | Fixed 500 ms, or stretch to 2 s after empty polls | Deferred (13.1.4) | After v1.0 | deferred | - |
 | `jobs` fillfactor | Default, or 80 | Default. Heartbeats change the indexed `lease_expires_at`, so they aren't HOT updates and 80 wouldn't help; vacuum tuning deferred (13.1.5) | `packages/db` | built | - |
@@ -2505,7 +2518,6 @@ Production practices we skip on purpose, with what we do instead. Revisit one on
 | Practice | Why not here | Lighter equivalent | Trigger to revisit |
 |---|---|---|---|
 | Kubernetes, Helm, service mesh | Two processes and a database | Docker Compose | Several hosts or teams |
-| Point-in-time recovery with WAL archiving (pgBackRest, wal-g) | No data anyone else owns | `pg_dump` and one restore drill (section 7) | A hosted deploy with real users |
 | Burn-rate alerting, Alertmanager, paging | No production traffic, one owner | SLOs measured in drills; alert rules written, not deployed (sections 2, 12) | A hosted deploy others rely on |
 | On-call rotation | One person | The runbook, and a daily readiness check if hosted | A second maintainer |
 | Signed images, cosign, SLSA L3 | No registry, no consumers of images | SLSA L1 through CI builds; the L2 design is written (13.1.7) | Images pushed for the demo deploy |

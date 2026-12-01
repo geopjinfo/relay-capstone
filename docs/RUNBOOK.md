@@ -590,3 +590,28 @@ Drill on 2026-11-29 (REQ-218): a dump of a database at migration 0005 restored i
 Drill with the scripts on 2026-11-29: a 21 KB dump of 3 runs and 12 steps took 1.3 s; `db:restore` refused without `--yes`, and with it the same counts came back and the smoke test passed (28 passed) 39.7 s after the restore started.
 
 Drill on 2026-11-27: a 32 KB dump of 20 runs, 66 steps and 3 approvals took 0.4 s. The same counts came back after the restore, and from `down -v` to a green smoke test (28 passed) took 23.5 s.
+
+## Point-in-time recovery
+
+A dump restores to the moment it was taken. With WAL archiving you can restore to any second since the oldest base backup you keep (REQ-272, D-405, SAD 7). Everything runs on the pinned Postgres image and the host's `openssl` and `gzip`.
+
+**Set up once.**
+
+1. Make a passphrase file and keep a copy somewhere other than the backups (a password manager): `(umask 077; openssl rand -base64 32 > ~/.relay-backup-key)`. Losing it loses every backup; anyone who has it can read them all. The script refuses a file that group or others can read.
+2. Turn on archiving: add `COMPOSE_FILE=compose.yaml:compose.pitr.yaml` to `.env` (every `docker compose` command then loads the overlay), then `docker compose up -d`. Check: `docker compose exec postgres ls /wal` lists segments within a minute of activity.
+3. Pick the backup directory. Put it off the host: a mounted bucket or network share. A directory on the same disk as the volume protects against mistakes, not against losing the disk.
+4. Schedule, with `RELAY_BACKUP_KEY_FILE` set: `pnpm db:pitr base <dir>` nightly, and `pnpm db:pitr wal <dir>` every minute. For example in crontab: `* * * * * cd /srv/relay && RELAY_BACKUP_KEY_FILE=$HOME/.relay-backup-key pnpm -s db:pitr wal /mnt/backups/relay`.
+5. Run `pnpm db:pitr drill <dir>` weekly at least, and after any change to Postgres or the scripts. It restores into a throwaway container and prints how far it got and how many runs it found.
+
+**Restore.**
+
+- To the latest point: `pnpm db:pitr restore <dir> --yes`.
+- To just before a mistake (a bad bulk action, a wrong migration): `pnpm db:pitr restore <dir> --to '2026-12-01 09:29:00+00' --yes`. Rehearse first with `pnpm db:pitr drill <dir> --to '<same time>'` and check the counts.
+- The restore decrypts and checks everything before it drops the volume, so a wrong key or a damaged base stops it with nothing changed. Then it recovers, starts the stack, and asks for `pnpm verify:smoke`.
+- Afterwards take a new base (`pnpm db:pitr base <dir>`): the restored database is on a new timeline, and later restores start from a base on it.
+
+**Retention.** Keep the last seven nightly bases and every WAL file newer than the oldest of them. Delete older ones by hand, oldest first (`base-*.tar.enc` with its `.sha256.enc`, and `wal/*.enc` whose names sort before the oldest kept base's first segment).
+
+**Rolling back a release.** Take a base right before upgrading (`pnpm db:pitr base <dir>`; it works with or without the overlay). If the new release must go and its migrations can't be undone, check out the previous tag, then `pnpm db:pitr restore <dir> --to '<time just before the upgrade>' --yes` (or no `--to`, with only that base in `<dir>`), and run the old images. Runs started on the new release are lost.
+
+Drill on 2026-12-01 (E-014): a 5 MB base (51 MB before compression) and ten WAL files restored to a chosen second with exactly the 43 runs that existed then, 18 s from the command to a healthy stack, and the smoke test passed. A later drill followed the restored timeline to the live 46 runs. Rollback: a base taken on `v1.0-graded` (9 runs, 2 migrations), an upgrade to main (28 migrations, 3 more runs), then a restore on the v1 images gave back 9 runs and 2 migrations and a green smoke test 36 s after the restore started.

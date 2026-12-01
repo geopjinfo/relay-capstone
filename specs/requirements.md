@@ -1141,6 +1141,15 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - EXPERIMENTS.md E-013 records capacity on two api replicas: 1 and 3 workers at concurrency 1 and 3 workers at concurrency 4 with a 200 ms upstream, the platform ceiling with no upstream latency, and queue admission with triggers at twice the sustained rate. Every run finishes once with no duplicate side effect.
 - The RUNBOOK and SAD 13.1.5 give the sizing rule that follows (worker slots per runs a second) and how to choose `RELAY_MAX_READY_JOBS` from the wait it allows.
 
+### REQ-272 Backups: point-in-time recovery, encrypted, with restore and rollback drills (v2 Must, G5)
+- `compose.pitr.yaml` turns on WAL archiving (`archive_timeout` 60 s) into a `walarchive` volume; the graded compose file is unchanged and never loads it (D-405).
+- `pnpm db:pitr base <dir>` writes a self-contained physical base backup (`pg_basebackup -Ft -X fetch`) and `pnpm db:pitr wal <dir>` copies new WAL segments, backup labels and timeline history files, each once; anything else in the archive is ignored.
+- Every file is compressed and encrypted on the host before it is written (AES-256-CBC, PBKDF2, under `RELAY_BACKUP_KEY_FILE`), mode 0600 in a 0700 directory. The script refuses to run without the key file, or with one that group or others can read. A base that wrote almost nothing fails and leaves nothing.
+- `pnpm db:pitr restore <dir> [--to <time>] --yes` decrypts and checks the newest base taken before the target (its ciphertext SHA-256, kept encrypted beside it) and every WAL file before it drops anything, then recovers to the target, or to the end of the WAL, and starts the stack. Without `--yes`, with a damaged base or the wrong key, it changes nothing. `--to` must be a timestamp.
+- `pnpm db:pitr drill <dir> [--to <time>]` runs the same recovery in a throwaway container and volume and prints the time reached and the run and migration counts, without touching the live stack.
+- Drills recorded in EXPERIMENTS.md E-014: a restore to a chosen second brings back exactly the runs that existed then, a later drill follows the restored timeline, and a rollback from main to the `v1.0-graded` tag restores the pre-upgrade base and passes the smoke test on the v1 images.
+- The off-host target and a scheduled drill in CI need George's choice (a storage service and a CI change); until then `<dir>` is any mounted path and the drill runs by hand.
+
 ### REQ-263 Claim as two ordered probes (v2 Should, G5, GR)
 - The claim takes an expired lease first, oldest expiry first, and only when there is none the due `ready` job with the oldest `run_at`, each through its own partial index in order with `LIMIT 1 FOR UPDATE SKIP LOCKED`, so its cost doesn't grow with the number of due jobs (D-401).
 - Everything else about the claim stays: due jobs only, never a terminal run, only runs whose required features the worker declares, the job row locked before the run, one transaction.
