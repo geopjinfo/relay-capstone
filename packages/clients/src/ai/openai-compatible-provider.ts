@@ -36,8 +36,9 @@ const isList = (v: unknown): v is readonly unknown[] => Array.isArray(v);
 const isSchema = (v: unknown): v is JsonSchema =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
-// Keywords OpenAI's strict mode documents as supported. Anything else (maxLength, oneOf, allOf,
-// patternProperties, ...) makes the schema non-strict rather than risk a 400 on every call.
+// Keywords OpenAI's strict mode takes whatever their value. Anything else (maxLength, oneOf,
+// format and pattern, whose values it only partly supports, ...) makes the schema non-strict
+// rather than risk a 400 on every call.
 const STRICT_KEYWORDS = new Set([
   'type',
   'properties',
@@ -51,8 +52,6 @@ const STRICT_KEYWORDS = new Set([
   '$ref',
   'description',
   'title',
-  'pattern',
-  'format',
   'minimum',
   'maximum',
   'exclusiveMinimum',

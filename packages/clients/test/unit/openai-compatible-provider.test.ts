@@ -332,6 +332,8 @@ describe('OpenAiCompatibleProvider structured output (REQ-428)', () => {
       closed({ a: { oneOf: [closed({ b: str })] } }),
       closed({ a: { allOf: [str] } }),
       closed({ a: { type: 'string', maxLength: 3 } }),
+      closed({ a: { type: 'string', format: 'uri' } }),
+      closed({ a: { type: 'string', pattern: '^(?=a).*' } }),
       closed({ a: { anyOf: [{ type: 'null' }, { type: 'object', properties: {} }] } }),
       { ...closed({ a: { $ref: '#/$defs/x' } }), $defs: { x: { type: 'object' } } },
     ])
