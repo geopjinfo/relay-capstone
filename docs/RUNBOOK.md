@@ -543,6 +543,33 @@ Set it, with `RELAY_PROFILE=production`, in the api's own environment. The repo'
 
 Check it: `curl -sI https://relay.example.com/health` shows `strict-transport-security`, `x-frame-options: DENY` and `content-security-policy: default-src 'none'; frame-ancestors 'none'`. `/docs` answers 401 without a credential. Open it signed in to the console in the same browser, or fetch `/docs/json` with the demo token. Set `RELAY_DOCS_AUTH=false` to make it public again.
 
+## Several api replicas
+
+The api keeps nothing between requests that another replica needs (REQ-262, D-402), so run as many as you like behind one proxy, with no sticky sessions, next to any number of workers. Each replica needs the same environment (database, profile, flags, secrets KEK, OIDC settings) and its own `RELAY_API_PORT` and `API_METRICS_PORT` if they share a host. Migrations run once, from the migrate step, never from a replica.
+
+With the Caddy from the previous section, list every replica and let Caddy skip one that isn't ready:
+
+```
+relay.example.com {
+  reverse_proxy 127.0.0.1:8080 127.0.0.1:8081 {
+    lb_policy round_robin
+    health_uri /ready
+  }
+}
+```
+
+What changes with N replicas:
+
+- **Event streams.** `RELAY_EVENTS_MAX_STREAMS` (500) and the 20 streams per caller are per process, so the deployment holds up to N times each. A client whose replica stops reconnects to another with `Last-Event-ID` and misses nothing within the 10,000-event replay cap; past it the client gets `reset` and refetches.
+- **Bulk actions.** `RELAY_BULK_RATE_PER_SECOND` is per process: divide the rate you want by N.
+- **Scheduler, bulk processor, limits sweeper.** Every replica runs them; claims keep them apart. Nothing to elect or pin.
+- **Rate limits, login lockout, queue admission.** One shared count in Postgres; the numbers you set are deployment-wide.
+- **Auth audit sampling.** Up to 10 rows per kind per minute per replica. `relay_security_events_total` still counts every event.
+- **Database connections and load.** Each replica opens up to `DATABASE_POOL_MAX`; keep N times that plus the workers' pools under Postgres's `max_connections` (see "Database connections exhausted"). Each replica also polls `run_events` while it has streams open, and runs the scheduler, bulk and change-feed polls, so idle database load grows with N.
+- **Metrics.** Scrape every replica's `API_METRICS_PORT`. Sum counters such as `relay_security_events_total` across replicas, but take `max()` of gauges that count the whole database, such as `relay_approvals_pending`, which every replica reports.
+
+To check a new replica: `curl -s http://127.0.0.1:8081/ready` answers 200, and a run triggered through one replica reads back through the other.
+
 ## Backup and restore
 
 The dump is the only backup (SAD section 7, Data governance). `pnpm db:backup [dir]` and `pnpm db:restore <file> --yes` run the steps below (REQ-205). The backup goes to `backups/` by default, which is gitignored, with the directory at mode 0700 and each dump at 0600; the script checks the dump with `pg_restore --list` before it keeps it. The restore refuses to run without `--yes`, because step 2 drops the current database. Keep copies outside the repo checkout and outside the volume.

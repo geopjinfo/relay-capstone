@@ -11,6 +11,7 @@ export type Route =
   | { name: 'runs'; workflowId: string | null }
   | { name: 'run'; runId: string }
   | { name: 'approvals' }
+  | { name: 'audit' }
   | { name: 'not_found'; hash: string };
 
 function decode(segment: string): string | null {
@@ -46,6 +47,9 @@ export function parseHash(hash: string): Route {
     }
     case 'approvals':
       return id === undefined ? { name: 'approvals' } : notFound;
+    case 'settings':
+      // The audit log (REQ-257); its filters are page state, not part of the route.
+      return id === 'audit' ? { name: 'audit' } : notFound;
     case 'sign-in': {
       if (id !== undefined) return notFound;
       const error = new URLSearchParams(query).get('error');
@@ -72,6 +76,8 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
       return `#/runs/${encodeURIComponent(route.runId)}`;
     case 'approvals':
       return '#/approvals';
+    case 'audit':
+      return '#/settings/audit';
     case 'sign_in':
       return route.error === null
         ? '#/sign-in'
