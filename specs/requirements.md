@@ -1180,6 +1180,8 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Under `RELAY_PROFILE=production` the `migrate` step publishes the pack's demo workflows only with `RELAY_SEED_DEMO=true`; graded always seeds, and `NODE_ENV=production` without `RELAY_PROFILE` is refused. A production api or worker whose `DATABASE_URL` has no password, a password equal to its user name or a common default logs a warning at start.
 - Prism-lite never follows a redirect from an upstream provider, so its key is never sent elsewhere; a redirect fails the call as `unavailable`.
 - `db:pitr base` and `wal` refuse a backup passphrase shorter than 32 characters; `restore` and `drill` warn, so an older set still reads.
+- Part two, sign-in strength (D-407): with `RELAY_OIDC_MFA=amr` (the default) an SSO sign-in is refused as `mfa_required` unless the ID token's `amr` claim lists `mfa`, or methods from two of the RFC 8176 factor groups (knowledge, possession, inherence); a missing or malformed `amr` counts as one factor. `RELAY_OIDC_MFA=idp` records that the operator makes the provider enforce MFA for every Relay user and skips the check. The console says in words how to fix `mfa_required`.
+- Every SSO sign-in sends `max_age` (`RELAY_OIDC_MAX_AGE_SECONDS`, by default the absolute session lifetime) and refuses, as `sso_failed`, an ID token with no `auth_time` or one older than that, so a provider session can't outlive a Relay one.
 
 ### REQ-272 Backups: point-in-time recovery, encrypted, with restore and rollback drills (v2 Must, G5)
 - `compose.pitr.yaml` turns on WAL archiving (`archive_timeout` 60 s) into a `walarchive` volume; the graded compose file is unchanged and never loads it (D-405).

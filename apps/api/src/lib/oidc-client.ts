@@ -15,6 +15,10 @@ export interface OidcSettings {
   /** Plain http, allowed by the config only for a loopback issuer (a local or test provider). */
   readonly allowInsecure: boolean;
   readonly timeoutMs: number;
+  /** `amr`: the ID token must show MFA; `idp`: the operator says the provider enforces it. */
+  readonly mfa: 'amr' | 'idp';
+  /** Sent as max_age; openid-client then requires `auth_time` no older than this (REQ-276). */
+  readonly maxAgeSeconds: number;
 }
 
 /** The provider account a callback proved, from the verified ID token. */
@@ -25,6 +29,26 @@ export interface OidcAccount {
   /** True only when the provider says so; an absent claim is unverified. */
   readonly emailVerified: boolean;
   readonly name: string | null;
+  /** The ID token's `amr` shows more than one factor (RFC 8176); see amrProvesMfa. */
+  readonly mfa: boolean;
+}
+
+// RFC 8176 method values by factor. `mfa` alone is the provider saying so.
+const KNOWLEDGE = new Set(['pwd', 'pin', 'kba']);
+const POSSESSION = new Set(['otp', 'hwk', 'swk', 'sc', 'sms', 'tel']);
+const INHERENCE = new Set(['fpt', 'face', 'iris', 'retina', 'vbm']);
+
+/**
+ * Whether an ID token's `amr` shows multi-factor sign-in (REQ-276, ASVS 5.0 6.8.4): `mfa`, or
+ * methods from at least two of knowledge, possession and inherence. Anything else, an absent or
+ * malformed claim included, is not.
+ */
+export function amrProvesMfa(amr: unknown): boolean {
+  if (!Array.isArray(amr)) return false;
+  const methods = amr.filter((m): m is string => typeof m === 'string');
+  if (methods.includes('mfa')) return true;
+  const factors = [KNOWLEDGE, POSSESSION, INHERENCE].filter((f) => methods.some((m) => f.has(m)));
+  return factors.length >= 2;
 }
 
 export interface OidcProvider {
@@ -102,6 +126,8 @@ export function createOidcProvider(s: OidcSettings): OidcProvider {
         code_challenge_method: 'S256',
         state: flow.state,
         nonce: flow.nonce,
+        // The provider must have seen the person within this long, or ask again (ASVS 7.6.1).
+        max_age: String(s.maxAgeSeconds),
       });
       return { url, flow };
     },
@@ -119,6 +145,8 @@ export function createOidcProvider(s: OidcSettings): OidcProvider {
           expectedState: flow.state,
           expectedNonce: flow.nonce,
           idTokenExpected: true,
+          // Requires auth_time in the ID token, no older than max_age.
+          maxAge: s.maxAgeSeconds,
         });
         claims = tokens.claims();
       } catch (err) {
@@ -136,6 +164,7 @@ export function createOidcProvider(s: OidcSettings): OidcProvider {
         email,
         emailVerified: claims['email_verified'] === true,
         name,
+        mfa: amrProvesMfa(claims['amr']),
       };
     },
   };

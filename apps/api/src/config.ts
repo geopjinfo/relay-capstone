@@ -80,6 +80,11 @@ export const API_ENV_SCHEMA = z
     RELAY_OIDC_CLIENT_SECRET: z.string().min(1).optional(),
     RELAY_OIDC_REDIRECT_URL: z.url().optional(),
     RELAY_OIDC_TIMEOUT_MS: int(1_000, 60_000).default(10_000),
+    // How SSO sign-in proves MFA (REQ-276): `amr`, the ID token says so (RFC 8176), or `idp`, the
+    // operator states the provider enforces it for every Relay user.
+    RELAY_OIDC_MFA: z.enum(['amr', 'idp']).default('amr'),
+    // The oldest provider sign-in Relay accepts, sent as max_age; default the session's lifetime.
+    RELAY_OIDC_MAX_AGE_SECONDS: int(60, 2_592_000).optional(),
     // The reverse proxy that ends TLS (REQ-269): IPs or CIDR ranges, comma-separated.
     RELAY_TRUSTED_PROXIES: z
       .string()
@@ -212,6 +217,8 @@ export interface ApiConfig {
     readonly redirectUrl: URL;
     readonly allowInsecure: boolean;
     readonly timeoutMs: number;
+    readonly mfa: 'amr' | 'idp';
+    readonly maxAgeSeconds: number;
   } | null;
   readonly nlCompilerEnabled: boolean;
   /** Set only when the compiler is on. */
@@ -483,6 +490,8 @@ function oidcSettings(e: ApiEnv): NonNullable<ApiConfig['oidc']> {
     redirectUrl: new URL(RELAY_OIDC_REDIRECT_URL),
     allowInsecure: issuer.protocol === 'http:',
     timeoutMs: e.RELAY_OIDC_TIMEOUT_MS,
+    mfa: e.RELAY_OIDC_MFA,
+    maxAgeSeconds: e.RELAY_OIDC_MAX_AGE_SECONDS ?? e.RELAY_SESSION_ABSOLUTE_HOURS * 3_600,
   };
 }
 

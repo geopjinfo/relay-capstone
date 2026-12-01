@@ -1449,6 +1449,8 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `RELAY_OIDC_CLIENT_SECRET` | string, a secret: never logged or echoed in a config error | none | with `RELAY_OIDC_LOGIN` | api | unset |
 | `RELAY_OIDC_REDIRECT_URL` | the api's own https URL (http only on `localhost`, `127.0.0.1` or `[::1]`) with path `/auth/oidc/callback` and no query, as registered at the provider | none | with `RELAY_OIDC_LOGIN` | api | unset |
 | `RELAY_OIDC_TIMEOUT_MS` | int, 1000 to 60000, rounded up to whole seconds: each request to the provider | 10000 | no | api | default |
+| `RELAY_OIDC_MFA` | enum `amr` or `idp`. `amr`: an SSO sign-in is refused (`mfa_required`) unless the ID token's `amr` shows `mfa` or methods from two factors (RFC 8176); `idp`: the operator states the provider enforces MFA for every Relay user (REQ-276, D-407) | `amr` | no | api | default |
+| `RELAY_OIDC_MAX_AGE_SECONDS` | int, 60 to 2,592,000: sent as `max_age`; the ID token must carry an `auth_time` no older | `RELAY_SESSION_ABSOLUTE_HOURS` × 3600 | no | api | default |
 | `RELAY_SSRF_GUARD` | boolean, a v2 (`forced_off`) flag: the worker's SSRF guard on outbound http calls (REQ-268, section 11) | `false` under `graded`, `true` under `production` | no | worker | unset |
 | `RELAY_SSRF_ALLOWLIST` | comma-separated `host:port` pairs (a DNS name, an IPv4 address or a bracketed IPv6 address; port 1 to 65535) the guard lets through as well as the mock world and the forwarder | empty | no | worker | unset |
 | `RELAY_LIVE_EDIT` | boolean, a v2 (`forced_off`) flag: editing a published workflow changes only its draft, and the published version keeps serving until the next publish (REQ-220, section 7) | `false` in both profiles | no | api | unset |

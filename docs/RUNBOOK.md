@@ -389,6 +389,8 @@ RELAY_OIDC_REDIRECT_URL=https://relay.example.com/auth/oidc/callback
 
 The api refuses to start if one is missing, if the issuer or callback isn't https (plain http is allowed only for `localhost`, `127.0.0.1` or `[::1]`, for a provider on the same machine), even under `NODE_ENV=production`, so don't point a public api at a loopback issuer, or if the callback path is not `/auth/oidc/callback`. Local login can stay off; the two flags are independent and share the session settings above.
 
+Relay requires a second factor at the provider (REQ-276). With `RELAY_OIDC_MFA=amr`, the default, the ID token must carry an `amr` claim that lists `mfa`, or methods from two factor groups (for example `pwd` and `otp`, or `hwk` and `pin`); a provider that sends no `amr` gets every sign-in refused as `mfa_required`. Most providers send it once MFA is on (Entra ID, Okta, Keycloak with a second-factor flow, Auth0 with MFA). If yours enforces MFA for every Relay user through its own policy but doesn't send `amr`, set `RELAY_OIDC_MFA=idp`: you then vouch for the second factor, so check the provider's policy covers the Relay client. Relay also sends `max_age` (`RELAY_OIDC_MAX_AGE_SECONDS`, by default `RELAY_SESSION_ABSOLUTE_HOURS` × 3600), so the provider asks again when its own sign-in is older, and refuses a token with no `auth_time` or an older one as `sso_failed`.
+
 There is no sign-up. Create each person first, by email, as an SSO-only user (no password, no TOTP) or as a local user:
 
 ```sh
@@ -403,7 +405,8 @@ The browser lands on the console (`/console/`) signed in, or on its sign-in page
 | `error` | `reason` | What it means |
 |---|---|---|
 | `sso_unavailable` | `unavailable` | Discovery, the token endpoint or the provider's keys didn't answer within `RELAY_OIDC_TIMEOUT_MS`, or answered 5xx; `detail` names the cause. Check the issuer URL and egress to it; the next sign-in retries. Also any failure inside Relay mid-callback, such as a lost database, logged as `oidc sign-in failed` |
-| `sso_failed` | `failed` | No or a stale flow cookie (more than ten minutes at the provider, or cookies blocked), a state, nonce or signature check failed, the code was used twice, the person cancelled at the provider, or they started a second sign-in in another tab, which replaces the first tab's flow. `detail` names the check |
+| `sso_failed` | `failed` | No or a stale flow cookie (more than ten minutes at the provider, or cookies blocked), a state, nonce or signature check failed, the code was used twice, the ID token has no `auth_time` or one older than `RELAY_OIDC_MAX_AGE_SECONDS`, the person cancelled at the provider, or they started a second sign-in in another tab, which replaces the first tab's flow. `detail` names the check |
+| `mfa_required` | `mfa_required` | The ID token's `amr` shows one factor or none. Turn on MFA at the provider for that person, or, if the provider enforces it without sending `amr`, set `RELAY_OIDC_MFA=idp` |
 | `no_account` | `no_account` | The account proved itself but no enabled user matches: no user with that email, the email isn't verified, the user is disabled, the user has local login (link by hand, above), or the user is already linked to another account at this provider |
 
 ## Roles and grants

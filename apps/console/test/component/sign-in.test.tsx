@@ -125,6 +125,13 @@ describe('console sign-in', () => {
     );
   });
 
+  it('REQ-276: an SSO sign-in refused for a missing second factor says how to fix it', async () => {
+    renderSignIn(SIGNED_OUT, '#/sign-in?error=mfa_required');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Your provider signed you in with one factor. Turn on two-step sign-in there, then start again.',
+    );
+  });
+
   it('REQ-211: an unknown error code shows a generic line, never the code itself', async () => {
     renderSignIn(SIGNED_OUT, '#/sign-in?error=%3Cscript%3E');
     expect(await screen.findByRole('alert')).toHaveTextContent(
