@@ -365,15 +365,61 @@ export function loadWorkerConfigFromProcess(): WorkerConfig {
   return loadWorkerConfig(process.env);
 }
 
-/** The `migrate` service reads DATABASE_URL and nothing else (SAD 13 deployment view). */
-export const MIGRATE_ENV_SCHEMA = z.object({ DATABASE_URL: WORKER_ENV_SCHEMA.shape.DATABASE_URL });
+/**
+ * The `migrate` service reads DATABASE_URL, and the profile and RELAY_SEED_DEMO to decide whether
+ * to publish the pack's demo workflows (SAD 13 deployment view). Empty counts as unset, as compose
+ * passes `${VAR:-}` through.
+ */
+const unsetIfEmpty = (v: unknown): unknown => (v === '' ? undefined : v);
+export const MIGRATE_ENV_SCHEMA = z.object({
+  DATABASE_URL: WORKER_ENV_SCHEMA.shape.DATABASE_URL,
+  NODE_ENV: z.preprocess(unsetIfEmpty, z.enum(['development', 'test', 'production']).optional()),
+  RELAY_PROFILE: z.preprocess(unsetIfEmpty, z.enum(['graded', 'production']).optional()),
+  RELAY_SEED_DEMO: z.preprocess(unsetIfEmpty, z.enum(['true', 'false']).optional()),
+});
 
-export function loadMigrateConfigFromProcess(): { readonly databaseUrl: string } {
-  const parsed = MIGRATE_ENV_SCHEMA.safeParse(process.env);
-  if (!parsed.success)
+export interface MigrateConfig {
+  readonly databaseUrl: string;
+  /**
+   * Graded always seeds (the pack's checks need its workflows). Production seeds only with
+   * RELAY_SEED_DEMO=true: the seeds' webhook secrets are public in the pack, so on a real deploy
+   * they would be live hooks anyone can call (REQ-276, ASVS 15.2.3).
+   */
+  readonly seed: boolean;
+}
+
+export function loadMigrateConfig(
+  env: Readonly<Record<string, string | undefined>>,
+): MigrateConfig {
+  const parsed = MIGRATE_ENV_SCHEMA.safeParse(env);
+  if (!parsed.success) {
+    const variables = [...new Set(parsed.error.issues.map((i) => String(i.path[0])))];
     throw new ConfigError(
-      ['DATABASE_URL'],
-      'invalid migrate config\n  DATABASE_URL: must be a postgres: URL',
+      variables,
+      `invalid migrate config\n${variables
+        .map((v) =>
+          v === 'DATABASE_URL'
+            ? '  DATABASE_URL: must be a postgres: URL'
+            : `  ${v}: ${v === 'RELAY_PROFILE' ? 'graded or production' : 'true or false'}`,
+        )
+        .join('\n')}`,
     );
-  return { databaseUrl: parsed.data.DATABASE_URL };
+  }
+  const { DATABASE_URL, NODE_ENV, RELAY_PROFILE, RELAY_SEED_DEMO } = parsed.data;
+  // As the api and worker do (REQ-201): the image sets NODE_ENV=production, and a deploy that
+  // forgets the profile here must not fall back to graded and publish the public-secret seeds.
+  if (NODE_ENV === 'production' && RELAY_PROFILE === undefined) {
+    throw new ConfigError(
+      ['RELAY_PROFILE'],
+      'invalid migrate config\n  RELAY_PROFILE: required with NODE_ENV=production (graded or production)',
+    );
+  }
+  return {
+    databaseUrl: DATABASE_URL,
+    seed: RELAY_PROFILE !== 'production' || RELAY_SEED_DEMO === 'true',
+  };
+}
+
+export function loadMigrateConfigFromProcess(): MigrateConfig {
+  return loadMigrateConfig(process.env);
 }

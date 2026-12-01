@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { loadCatalogs } from '../../../src/catalog/load-catalog.js';
 import { parseDefinition, type WorkflowDefinition } from '../../../src/definition/definition.js';
 import {
+  checkMatchInputParams,
   createMatchInputExecutor,
   MATCH_INPUT_CACHED_CASES,
 } from '../../../src/executors/match-input.js';
@@ -161,6 +162,42 @@ describe('match_input (REQ-623)', () => {
       }),
     ).toEqual([['invalid_param_type', 'nodes.0.params.routing.cases']]);
   });
+  it('REQ-623: the routing check names a bad default, a non-object case and a non-object schema', () => {
+    const paths = (r: Record<string, unknown>) =>
+      checkMatchInputParams(r).map((p) => [p.code, p.path]);
+    expect(
+      paths({
+        cases: [
+          'text',
+          { route: 'b', schema: 'object' },
+          { route: 'c', schema: { type: 'object' } },
+        ],
+        default: 'Not A Route',
+      }),
+    ).toEqual([
+      ['invalid_param_type', 'routing.default'],
+      ['invalid_param_type', 'routing.cases.0'],
+      ['invalid_param_type', 'routing.cases.1.schema'],
+    ]);
+    expect(paths({ cases: [{ route: 'a', schema: { type: 'object' } }], default: 7 })).toEqual([
+      ['invalid_param_type', 'routing.default'],
+    ]);
+  });
+
+  it('REQ-623: a value rendered as JSON text is parsed back; text that is not a JSON object matches nothing', async () => {
+    const executor = createMatchInputExecutor();
+    const run = async (value: unknown) => {
+      const outcome = plan({ text: 'hi' }, { value: '{{trigger.body}}', routing });
+      if (outcome.kind !== 'step') throw new Error(outcome.kind);
+      const planned = { ...outcome.planned, input: { ...outcome.planned.input, value } };
+      return executor.execute(planned, ctx);
+    };
+    await expect(run('{"text":"hi"}')).resolves.toMatchObject({ output: { matched: true } });
+    await expect(run('[1]')).resolves.toMatchObject({ output: { matched: false } });
+    await expect(run('{not json')).resolves.toMatchObject({ output: { matched: false } });
+    await expect(run(42)).resolves.toMatchObject({ output: { matched: false } });
+  });
+
   it('REQ-623: a case schema over 8 KiB is invalid_input_schema, like any rule of the grammar', () => {
     const props = Object.fromEntries(
       Array.from({ length: 99 }, (_, i) => [
@@ -267,5 +304,6 @@ describe('match_input (REQ-623)', () => {
     expect(compiles).toBe(kept + 1);
     await step(1);
     expect(compiles).toBe(kept + 2);
-  });
+    // About 300 Ajv compiles: well under a second alone, past the 5 s default under coverage on a busy runner.
+  }, 30_000);
 });

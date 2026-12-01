@@ -9,6 +9,7 @@ import {
   createUnitOfWork,
   createWorkerPresenceRepository,
   pendingApprovalCount,
+  weakDatabaseCredential,
 } from '@relay/db';
 import { flagOn } from '@relay/contract';
 import { loadCatalogs, type Catalog } from '@relay/engine';
@@ -82,6 +83,12 @@ const catalogs = loadCatalogs(packCatalog, {
 });
 const catalog = catalogs.pack;
 logger.info({ extension_catalog: catalogs.extension?.nodeTypes ?? null }, 'node catalogs loaded');
+// A default database login on a real deploy is one guess away (REQ-276); warn, don't refuse.
+const weakLogin =
+  config.profile === 'production' ? weakDatabaseCredential(config.database.connectionString) : null;
+if (weakLogin !== null) {
+  logger.warn({ reason: weakLogin }, 'DATABASE_URL uses a default or weak login; set your own');
+}
 const pool = createPool(config.database, {
   onIdleClientError: (err) => {
     logger.warn({ err }, 'idle database client lost');

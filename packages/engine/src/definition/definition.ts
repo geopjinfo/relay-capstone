@@ -3,7 +3,9 @@ import { toParseIssues, type ParseIssue } from '../parse-issues.js';
 import {
   INPUT_SCHEMA_MAX_BYTES,
   jsonBytesUpTo,
+  jsonDepthWithin,
   USAGE_EXAMPLE_MAX_BYTES,
+  USAGE_JSON_MAX_DEPTH,
 } from '../schema/json-schema.js';
 
 // Shape only (CODING_STANDARDS §7). Node types, trigger types, required params and
@@ -50,12 +52,14 @@ const paramsSchema = z
 // publish's checks, each with its own code.
 const usageExampleSchema = z.strictObject({
   name: z.string().min(1).max(100),
-  input: paramsSchema.refine(
-    (v) => jsonBytesUpTo(v, USAGE_EXAMPLE_MAX_BYTES) <= USAGE_EXAMPLE_MAX_BYTES,
-    {
+  input: paramsSchema
+    .refine((v) => jsonBytesUpTo(v, USAGE_EXAMPLE_MAX_BYTES) <= USAGE_EXAMPLE_MAX_BYTES, {
       error: `an example input is at most ${String(USAGE_EXAMPLE_MAX_BYTES)} bytes of JSON`,
-    },
-  ),
+      abort: true,
+    })
+    .refine((v) => jsonDepthWithin(v, USAGE_JSON_MAX_DEPTH), {
+      error: `an example input is nested more than ${String(USAGE_JSON_MAX_DEPTH)} levels deep`,
+    }),
 });
 
 const usageSchema = z.strictObject({
@@ -63,6 +67,10 @@ const usageSchema = z.strictObject({
   input_schema: paramsSchema
     .refine((v) => jsonBytesUpTo(v, INPUT_SCHEMA_MAX_BYTES) <= INPUT_SCHEMA_MAX_BYTES, {
       error: `input_schema is at most ${String(INPUT_SCHEMA_MAX_BYTES)} bytes of JSON`,
+      abort: true,
+    })
+    .refine((v) => jsonDepthWithin(v, USAGE_JSON_MAX_DEPTH), {
+      error: `input_schema is nested more than ${String(USAGE_JSON_MAX_DEPTH)} levels deep`,
     })
     .optional(),
   examples: z.array(usageExampleSchema).max(10).optional(),
