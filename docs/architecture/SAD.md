@@ -321,7 +321,7 @@ flowchart LR
 | Workflow list | `GET /workflows`; a signed-in session reads `GET /workflows?limit=50` paged and `GET /stats/workflows` for each workflow's last 24 hours | yes (v1); the v2 list is ours | REQ-001, 023, 250 |
 | Workflow detail (read-only definition, secret redacted) | `GET /workflows/{id}`; a signed-in session adds `GET /stats/workflows?workflowId=...`, `GET /workflows/{id}/versions`, `GET /workflows/{id}/diff`, `POST /workflows/{id}/publish` and `POST /workflows/{id}/versions/{v}/rollback` behind a confirm, and its audit history, `GET /audit-events?targetId=...` | route yes, body shape ours | REQ-021, 023, 221, 250, 257 |
 | Run history | `GET /runs?workflowId=...`; a signed-in session adds `status`, `trigger`, `createdFrom`, `idPrefix` and `GET /stats` facet counts | no, from the suggested surface | REQ-023, 246 |
-| Run detail with step trace | `GET /runs/{runId}` | yes (`status`, `steps[].node_id`, `steps[].status`) | REQ-013, 014, 022, 023 |
+| Run detail with step trace; a signed-in session gets the v2 summary, callouts, waterfall and step inspector (`?step=N`), with Approve and Reject on a waiting gate | `GET /runs/{runId}`; on a waiting gate `GET /approvals/{id}` and its decision | yes (`status`, `steps[].node_id`, `steps[].status`) | REQ-013, 014, 022, 023, 245 |
 | Cancel run (button on run detail) | `POST /runs/{runId}/cancel` | no, semantics in AC §5 | REQ-020 |
 | Pending approvals | `GET /approvals?status=pending` | yes | REQ-016, 023 |
 | Approve / reject | `POST /approvals/{id}/approve`, `POST /approvals/{id}/reject` | approve yes, reject from AC §4 | REQ-016 |

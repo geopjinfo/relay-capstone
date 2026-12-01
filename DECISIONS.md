@@ -1365,6 +1365,21 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** The audit api already filters, verifies and exports (REQ-215b), so the page is filters, a table and a panel over it, with every view linkable. Keeping it to sessions leaves the graded console untouched.
 - **Trade-off:** No prefix or free-text target search. The chain check covers the window, not the filtered events. A token tab, the only way to use the console without a sign-in, can't see the audit log. A filter change remounts the page, as on the runs list (D-394), so focus returns to the page's start.
 
+## D-397 Run detail v2: one poll feeds the page, the step in the URL, SVG bars, a zoom window past 200 steps
+- **Date:** 2026-12-01
+- **Decision:** REQ-245.
+  - **Who sees it.** A signed-in session gets the v2 page, as a lazy chunk; a token tab renders v1's `RunDetailPage` unchanged, so the graded tests' markup and calls hold. `validateSearch` adds an optional `step`, so v1 addresses and navigations without it keep working.
+  - **One read.** The page keeps v1's single `GET /runs/{runId}` poll (2 s until terminal). The inspector reads the selected step from it, so opening a step calls nothing; REQ-227's per-step route stays for the approvals inbox, which has no full run.
+  - **Step in the URL.** `?step=N` (a positive integer) opens the inspector and is not part of the page's key, so picking a step keeps the poll and the page. The inspector's tab is local: links name a step, not a tab, and a new step opens on Overview.
+  - **Bars.** Each bar is an SVG `rect` whose `x` and `width` are percentages of the run's span, so no inline style is needed under the console's `style-src 'self'` CSP and nothing new is loaded. The bars repeat the duration column and are hidden from assistive tech.
+  - **Attempts.** `attempts[]` carries no times, so repeated sends and model calls are sub-rows under their step, not bars.
+  - **Inline decision.** Approve and Reject on a waiting gate read the approval (`GET /approvals/{id}`) and reuse REQ-247's `DecisionDialog` and decision hook, so the confirm, the comment, the 409 handling and the cache invalidation are the inbox's.
+  - **Past 200 steps.** The table renders only the steps overlapping a zoom window, at most 200 plus the open step, so the DOM stays bounded without a virtualisation library. The window is set by two range inputs (start and end, percent of the run) under an overview strip of every step, rather than a drag brush: sliders work by keyboard and touch with no extra code, and a drag can be added on top later.
+  - **Attempt diff.** Any two attempts compare as a flattened JSON diff (three levels deep) of what each did; a model call's text is parsed when it is JSON, so a repair shows the fields it fixed. Messages are left out: they are the prompt, and long.
+  - **Version.** "Ran on vN" needs the run's version, which REQ-374 adds to the run.
+- **Why:** The page answers "what happened and what do I do" in the first screen, every view is a link, and the graded console stays untouched. Reusing the poll and the inbox's decision path keeps one source of truth for each.
+- **Trade-off:** Past 200 steps the reader zooms to see more, and a window holding more than 200 shows its first 200. Attempt sub-rows have no timing. The tab isn't linkable.
+
 ## D-298 Tests share one Postgres, use half the cores, and ci:local prunes after itself
 - **Date:** 2026-11-30
 - **Decision:** `test/harness/postgres-global-setup.ts` starts one Postgres container for the whole Vitest run, shared by every project's global setup through a promise on `globalThis` and stopped when the last project tears down; the template is migrated once. `vitest.config.ts` sets `maxWorkers` to `RELAY_TEST_MAX_WORKERS` or `50%`. `scripts/ci-local.sh` ends by pruning stopped containers, dangling images, unused volumes, build cache older than a day and unreferenced pnpm store packages; `RELAY_CI_PRUNE=0` turns that off. Parallel lanes run one `ci:local` at a time each.

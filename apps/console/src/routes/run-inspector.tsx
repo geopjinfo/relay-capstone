@@ -1,0 +1,153 @@
+import { useEffect, useRef, type JSX } from 'react';
+import type { Run } from '@relay/contract';
+import { hrefFor } from '../app/router.js';
+import { runStepHref } from '../app/run-step.js';
+import { CancelRunButton } from '../components/cancel-run-button.js';
+import { Duration } from '../components/duration.js';
+import { ErrorBanner } from '../components/error-banner.js';
+import { JsonView } from '../components/json-view.js';
+import { Loading } from '../components/loading.js';
+import { RelativeTime } from '../components/relative-time.js';
+import { RunCallouts } from '../components/run-callouts.js';
+import { RunWaterfall } from '../components/run-waterfall.js';
+import { StatusChip } from '../components/status-chip.js';
+import { StepInspector } from '../components/step-inspector.js';
+import { useRun } from '../hooks/use-runs.js';
+
+const TERM = 'text-fg-muted';
+const VALUE = 'm-0';
+
+/** Two rows: what ran and where it stands, then the numbers (REQ-245). */
+function Summary(props: { run: Run; now: number }): JSX.Element {
+  const { run, now } = props;
+  return (
+    <div className="grid gap-2">
+      <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <StatusChip status={run.status} />
+        <a href={hrefFor({ name: 'workflow', workflowId: run.workflow_id })}>{run.workflow_name}</a>
+        <span className="font-mono text-xs text-fg-muted">{run.workflow_id}</span>
+        {run.rerun_of !== undefined && (
+          <span className="text-sm">
+            re-run of <a href={hrefFor({ name: 'run', runId: run.rerun_of })}>{run.rerun_of}</a>
+          </span>
+        )}
+      </p>
+      <dl className="m-0 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+        <div className="flex gap-2">
+          <dt className={TERM}>Trigger</dt>
+          <dd className={VALUE}>{run.trigger_type}</dd>
+        </div>
+        <div className="flex gap-2">
+          <dt className={TERM}>Created</dt>
+          <dd className={VALUE}>
+            <RelativeTime value={run.created_at} now={now} />
+          </dd>
+        </div>
+        <div className="flex gap-2">
+          <dt className={TERM}>Duration</dt>
+          <dd className={VALUE}>
+            <Duration ms={run.duration_ms} />
+          </dd>
+        </div>
+        <div className="flex gap-2">
+          <dt className={TERM}>Steps</dt>
+          <dd className={VALUE}>
+            {run.steps_executed} of {run.max_steps}
+          </dd>
+        </div>
+        <div className="flex gap-2">
+          <dt className={TERM}>AI tokens</dt>
+          <dd className={VALUE}>{run.ai_tokens_used}</dd>
+        </div>
+      </dl>
+    </div>
+  );
+}
+
+/**
+ * The v2 run detail (REQ-245) for a signed-in session: a two-row summary, the run's error or
+ * why it waits (with Approve and Reject on a waiting gate), the steps as a waterfall, and the
+ * step named in the URL in a tabbed inspector. It polls like v1 until the run ends.
+ */
+export function RunInspector(props: { runId: string; step: number | null }): JSX.Element {
+  const { runId } = props;
+  const run = useRun(runId);
+  // The poll's time, so render stays pure and relative times move on with each poll.
+  const now = run.dataUpdatedAt;
+  const stepHref = (seq: number): string => runStepHref(runId, seq);
+  const step =
+    props.step === null ? undefined : run.data?.steps.find((s) => s.step_seq === props.step);
+
+  // Opening a step from the timeline moves focus to the inspector, which sits beside or below.
+  const opened = useRef<number | null>(props.step);
+  useEffect(() => {
+    if (props.step !== null && props.step !== opened.current && step !== undefined) {
+      document.getElementById('step-title')?.focus();
+    }
+    opened.current = props.step;
+  }, [props.step, step]);
+
+  return (
+    <section aria-labelledby="run-title" className="grid gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h1 id="run-title" className="m-0 flex flex-wrap items-baseline gap-2">
+          Run <span className="font-mono text-[0.8em] break-all">{runId}</span>
+        </h1>
+        {run.data !== undefined && <CancelRunButton run={run.data} />}
+      </div>
+      <p aria-live="polite" className="visually-hidden">
+        {run.data !== undefined ? `Run status: ${run.data.status}` : ''}
+      </p>
+      {run.isPending && <Loading />}
+      {run.isError && <ErrorBanner error={run.error} />}
+      {run.data !== undefined && (
+        <>
+          <Summary run={run.data} now={now} />
+          <RunCallouts run={run.data} now={now} stepHref={stepHref} />
+          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_28rem]">
+            <div className="grid min-w-0 content-start gap-3">
+              {run.data.steps.length === 0 ? (
+                <p className="m-0 text-fg-muted">No steps yet.</p>
+              ) : (
+                <RunWaterfall
+                  steps={run.data.steps}
+                  runStart={run.data.started_at}
+                  runEnd={run.data.finished_at}
+                  now={now}
+                  selected={props.step}
+                  stepHref={stepHref}
+                />
+              )}
+              <details>
+                <summary>Trigger input</summary>
+                <JsonView value={run.data.input} label="Trigger input" />
+              </details>
+              {/* The version this run executes, which can differ from the workflow's current one (REQ-004). */}
+              <details>
+                <summary>Definition snapshot</summary>
+                <JsonView value={run.data.definition} label="Definition snapshot" />
+              </details>
+            </div>
+            {props.step !== null &&
+              (step === undefined ? (
+                <p className="m-0 text-sm text-fg-muted">
+                  Step {props.step} isn&apos;t in this run yet.{' '}
+                  <a href={runStepHref(runId, null)}>Close</a>
+                </p>
+              ) : (
+                <div className="grid content-start gap-2">
+                  <StepInspector key={step.step_seq} step={step} definition={run.data.definition} />
+                  <a href={runStepHref(runId, null)} className="text-sm">
+                    Close step {step.step_seq}
+                  </a>
+                </div>
+              ))}
+            {props.step === null && run.data.steps.length > 0 && (
+              <p className="m-0 text-sm text-fg-muted">Pick a step to inspect it.</p>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
