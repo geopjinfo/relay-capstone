@@ -871,18 +871,25 @@ Nothing runs in the handler (REQ-006). The same POST twice makes two runs; that'
 ### 9b. Claim, execute, checkpoint
 
 ```sql
--- claim (packages/db)
-WITH next AS (
-  SELECT j.run_id, (j.state = 'leased') AS reclaimed
-  FROM jobs j JOIN runs r ON r.id = j.run_id
-  WHERE j.run_at <= now()                                   -- only due jobs
-    AND r.status NOT IN ('succeeded', 'failed', 'cancelled')
-    AND (j.state = 'ready' OR (j.state = 'leased' AND j.lease_expires_at < now()))
-    AND r.required_features <@ $3::text[]                   -- only runs this worker can run (REQ-223b)
+-- claim (packages/db): two ordered probes (REQ-263, D-401)
+WITH expired AS (                                           -- a crashed worker's lease first
+  SELECT j.run_id, true AS reclaimed
+  FROM jobs j
+  WHERE j.state = 'leased' AND j.lease_expires_at < now() AND j.run_at <= now()
+    AND (SELECT r.status NOT IN ('succeeded', 'failed', 'cancelled')
+                AND r.required_features <@ $3::text[]       -- only runs this worker can run (REQ-223b)
+           FROM runs r WHERE r.id = j.run_id)
+  ORDER BY j.lease_expires_at
+  LIMIT 1 FOR UPDATE OF j SKIP LOCKED                       -- locks the job row only: jobs first
+), ready AS (                                               -- else the oldest due ready job
+  SELECT j.run_id, false AS reclaimed
+  FROM jobs j
+  WHERE NOT EXISTS (SELECT 1 FROM expired)
+    AND j.state = 'ready' AND j.run_at <= now()             -- only due jobs
+    AND (SELECT ... same run check ... FROM runs r WHERE r.id = j.run_id)
   ORDER BY j.run_at
-  FOR UPDATE OF j SKIP LOCKED                               -- locks the job row only: jobs first
-  LIMIT 1
-)
+  LIMIT 1 FOR UPDATE OF j SKIP LOCKED
+), next AS (SELECT * FROM expired UNION ALL SELECT * FROM ready)
 UPDATE jobs j
 SET state = 'leased', lease_owner = $1, lease_expires_at = now() + $2 * interval '1 millisecond',
     lease_version = j.lease_version + 1, claims = j.claims + 1, updated_at = now()
@@ -894,7 +901,7 @@ RETURNING j.run_id, j.lease_version, next.reclaimed;
 --  WHERE id = $run_id RETURNING reclaim_count;
 ```
 
-`claimNext` is one transaction in `JobRepository`. The claim takes only due jobs (`run_at <= now()`) whose run isn't terminal, and an expired lease counts as claimable, so recovery is the normal claim (crash-only design). The run filter is `NOT IN` the terminal statuses rather than `IN ('queued', 'running')`, because an approved run is still `waiting_approval` when its job goes `ready`; the claim is what moves it to `running`. The job state and due time do the real filtering: a `parked` or `done` job is never claimed. The `SELECT` locks only the job row; the `runs` join is a plain read. The same transaction then updates the run: status `running`, and, when `reclaimed` is true, `reclaim_count + 1`; then, on every claim whether or not it bumped, the reclaim cap is applied to the current count (9g), because a poison release bumps the count itself and the next claim of that `ready` job is not a reclaim. Lock order stays jobs, then runs. All times come from the database clock (`now()`), never the worker's.
+`claimNext` is one transaction in `JobRepository`. The claim takes only due jobs (`run_at <= now()`) whose run isn't terminal, and an expired lease counts as claimable, so recovery is the normal claim (crash-only design). The run filter is `NOT IN` the terminal statuses rather than `IN ('queued', 'running')`, because an approved run is still `waiting_approval` when its job goes `ready`; the claim is what moves it to `running`. The job state and due time do the real filtering: a `parked` or `done` job is never claimed. The `SELECT` locks only the job row; the `runs` check is a plain read. Each probe walks its own partial index in order and stops at the first job it can lock, so the claim costs the same at 50 due jobs as at 50,000 (E-012). The run check is a per-row scalar subquery rather than a join because, as a join, the planner assumed most due jobs belong to terminal runs and sorted every due job or scanned `runs` (D-401). The same transaction then updates the run: status `running`, and, when `reclaimed` is true, `reclaim_count + 1`; then, on every claim whether or not it bumped, the reclaim cap is applied to the current count (9g), because a poison release bumps the count itself and the next claim of that `ready` job is not a reclaim. Lock order stays jobs, then runs. All times come from the database clock (`now()`), never the worker's.
 
 Rolling-deploy guard (v2, REQ-223b, [D-313](../../DECISIONS.md)): a run records in `runs.required_features` the engine features it needs (today only `secret_refs`, for a run with pinned secrets), set by `createQueued` from what the trigger pinned. The claim passes the features this worker declares as `$3` and skips a run that needs one it lacks, so a worker without the code or the config never starts a run it can't finish. A run that needs nothing (`'{}'`) is claimed by every worker, so every v1-shaped run and every graded run keeps the v1 claim. Under the production profile each worker keeps a row in `worker_presence` (owner, claim protocol, declared features, `seen_at` refreshed every 15 s, deleted on a clean stop). Before the api starts with a flag whose runs need a feature, it calls `relay_workers_lacking(feature, 60)`, which names every live worker that doesn't declare it: a fresh presence row without it, or an unexpired lease held by an owner with no fresh row (a worker from before the guard, which never announces). Any name refuses the start.
 

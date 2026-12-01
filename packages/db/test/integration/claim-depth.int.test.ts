@@ -1,0 +1,172 @@
+import { Kysely, PostgresDialect, type CompiledQuery } from 'kysely';
+import type pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createPool, createRepositories, type Database } from '@relay/db';
+import { insertWorkflow } from '../../../../test/harness/builders.js';
+import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
+
+// REQ-263 (E-004 "Watch", D-401): with a deep due backlog the claim still reads one index entry
+// per probe, in order, instead of visiting and sorting every due job. 5,000 due jobs made the
+// single-OR claim 16 ms (EXPERIMENTS.md E-012); the budget is the SAD section 2 10 ms.
+const DUE_JOBS = 5_000;
+const CLAIM_BUDGET_MS = 10;
+const SEED_TIMEOUT_MS = 60_000;
+
+let db: TestDatabase;
+let pool: pg.Pool;
+let wf: string;
+
+interface PlanNode {
+  readonly 'Node Type': string;
+  readonly 'Relation Name'?: string;
+  readonly 'Index Name'?: string;
+  readonly 'Actual Rows'?: number;
+  readonly 'Actual Loops'?: number;
+  readonly Plans?: readonly PlanNode[];
+}
+interface ExplainResult {
+  readonly Plan: PlanNode;
+  readonly 'Execution Time': number;
+}
+
+const nodes = (n: PlanNode): PlanNode[] => [n, ...(n.Plans ?? []).flatMap(nodes)];
+
+class RolledBack extends Error {}
+
+/** The claim's statement as the repository sends it, captured in a rolled-back transaction. */
+async function claimSql(): Promise<CompiledQuery> {
+  const seen: CompiledQuery[] = [];
+  const kdb = new Kysely<Database>({
+    dialect: new PostgresDialect({ pool }),
+    log: (event) => {
+      if (event.level === 'query') seen.push(event.query);
+    },
+  });
+  await kdb
+    .transaction()
+    .execute(async (trx) => {
+      await createRepositories(trx).jobs.claimNext('w-depth', 20_000);
+      throw new RolledBack();
+    })
+    .catch((err: unknown) => {
+      if (!(err instanceof RolledBack)) throw err;
+    });
+  const claim = seen.find((q) => q.sql.includes('SKIP LOCKED'));
+  if (claim === undefined) throw new Error('claimNext sent no SKIP LOCKED statement');
+  return claim;
+}
+
+async function explain(query: CompiledQuery): Promise<ExplainResult> {
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+    const res = await client.query<{ 'QUERY PLAN': readonly ExplainResult[] }>(
+      `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${query.sql}`,
+      [...query.parameters],
+    );
+    const plan = res.rows[0]?.['QUERY PLAN'][0];
+    if (plan === undefined) throw new Error('EXPLAIN returned no plan');
+    return plan;
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+}
+
+/** Claims through the repository and commits, as a worker would. */
+async function claim(): Promise<{ runId: string; reclaimed: boolean } | null> {
+  const kdb = new Kysely<Database>({ dialect: new PostgresDialect({ pool }) });
+  return kdb.transaction().execute(async (trx) => {
+    const c = await createRepositories(trx).jobs.claimNext('w-depth', 20_000);
+    return c === null ? null : { runId: c.lease.runId, reclaimed: c.lease.reclaimed };
+  });
+}
+
+beforeAll(async () => {
+  db = await createTestDatabase();
+  pool = createPool(
+    {
+      connectionString: db.url,
+      max: 2,
+      applicationName: 'relay-worker:test',
+      statementTimeoutMs: 5_000,
+      idleInTransactionTimeoutMs: 15_000,
+    },
+    { onIdleClientError: () => undefined },
+  );
+  wf = await insertWorkflow(db.pool);
+  // A deep backlog: due jobs a second to a minute old, the oldest named so the test can find it.
+  await db.pool.query(
+    `INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, trace_id)
+     SELECT 'run_due_' || lpad(g::text, 5, '0'), w.id, w.definition, 'queued', 'manual', md5(g::text)
+       FROM generate_series(1, $1) g, workflows w WHERE w.id = $2`,
+    [DUE_JOBS, wf],
+  );
+  await db.pool.query(
+    `INSERT INTO jobs (run_id, state, run_at)
+     SELECT id, 'ready', now() - interval '1 second'
+                         - (($1 - substr(id, 9)::int) * interval '10 milliseconds')
+       FROM runs WHERE id LIKE 'run_due_%'`,
+    [DUE_JOBS],
+  );
+  // A terminal run whose job is still ready sorts first and must be walked past.
+  await db.pool.query(
+    `INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, trace_id,
+                       finished_at)
+     SELECT 'run_ended', w.id, w.definition, 'cancelled', 'manual', md5('ended'), now()
+       FROM workflows w WHERE w.id = $1`,
+    [wf],
+  );
+  await db.pool.query(
+    `INSERT INTO jobs (run_id, state, run_at) VALUES ('run_ended', 'ready', now() - interval '1 hour')`,
+  );
+  // One crashed worker's lease, expired, on a run made due after every ready job.
+  await db.pool.query(
+    `INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, trace_id,
+                       started_at)
+     SELECT 'run_crashed', w.id, w.definition, 'running', 'manual', md5('crashed'), now()
+       FROM workflows w WHERE w.id = $1`,
+    [wf],
+  );
+  await db.pool.query(
+    `INSERT INTO jobs (run_id, state, run_at, lease_owner, lease_expires_at, lease_version, claims)
+     VALUES ('run_crashed', 'leased', now() - interval '500 milliseconds', 'w-dead',
+             now() - interval '1 second', 1, 1)`,
+  );
+  await db.pool.query('VACUUM ANALYZE jobs');
+  await db.pool.query('ANALYZE runs');
+}, SEED_TIMEOUT_MS);
+afterAll(async () => {
+  await pool.end();
+  await db.drop();
+});
+
+describe('claim at a deep backlog (REQ-263)', () => {
+  it('REQ-263: the claim probes each partial index in order and stops at one row: no sort, no sequential scan, under 10 ms', async () => {
+    const plan = await explain(await claimSql());
+    const all = nodes(plan.Plan);
+    expect(all.filter((n) => n['Node Type'] === 'Seq Scan')).toEqual([]);
+    expect(all.filter((n) => n['Node Type'] === 'Sort')).toEqual([]);
+    const indexScans = all.filter((n) => /Index Scan/.test(n['Node Type']));
+    const ready = indexScans.find((n) => n['Index Name'] === 'jobs_ready_run_at_idx');
+    const leased = indexScans.find((n) => n['Index Name'] === 'jobs_leased_expiry_idx');
+    expect(ready?.['Node Type']).toBe('Index Scan');
+    expect(leased?.['Node Type']).toBe('Index Scan');
+    // The expired lease answers the claim, so the ready probe never reads the backlog.
+    expect(ready?.['Actual Rows'] ?? 0).toBeLessThanOrEqual(2);
+    expect(plan['Execution Time']).toBeLessThan(CLAIM_BUDGET_MS);
+  });
+
+  it('REQ-263: an expired lease is claimed first, then due ready jobs oldest first, past a terminal run', async () => {
+    expect(await claim()).toEqual({ runId: 'run_crashed', reclaimed: true });
+    // With no expired lease left, the ready probe alone answers: still no sort and under budget.
+    const plan = await explain(await claimSql());
+    const all = nodes(plan.Plan);
+    expect(all.filter((n) => n['Node Type'] === 'Sort' || n['Node Type'] === 'Seq Scan')).toEqual(
+      [],
+    );
+    expect(plan['Execution Time']).toBeLessThan(CLAIM_BUDGET_MS);
+    expect(await claim()).toEqual({ runId: 'run_due_00001', reclaimed: false });
+    expect(await claim()).toEqual({ runId: 'run_due_00002', reclaimed: false });
+  });
+});
