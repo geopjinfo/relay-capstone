@@ -102,6 +102,7 @@ describe('route scopes', () => {
       'POST /workflows/compile': 'workflows:write',
       'POST /workflows/validate': 'workflows:read',
       'GET /catalog': 'workflows:read',
+      'GET /catalog/workflows': 'workflows:read',
       'GET /workflows': 'workflows:read',
       'GET /workflows/:workflowId': 'workflows:read',
       'POST /workflows': 'workflows:write',
