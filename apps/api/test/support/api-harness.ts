@@ -126,6 +126,7 @@ export async function startApi(
     ...(opts.eventStream === undefined ? {} : { eventStream: opts.eventStream }),
     ...(opts.compile === undefined ? {} : { compile: opts.compile }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
+    ...(config.oidc === null ? {} : { oidcRequireMfa: config.oidc.mfa === 'amr' }),
     ...(config.secrets === null
       ? {}
       : {

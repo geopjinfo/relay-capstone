@@ -336,6 +336,38 @@ describe('api config', () => {
     ).not.toContain('sekret-value');
   });
 
+  it('REQ-276: SSO requires MFA in the ID token unless the operator vouches for the provider, and max_age defaults to the session lifetime', () => {
+    const OIDC = {
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      NODE_ENV: 'production',
+      RELAY_PROFILE: 'production',
+      RELAY_OIDC_LOGIN: 'true',
+      RELAY_OIDC_ISSUER: 'https://idp.example.com/tenant',
+      RELAY_OIDC_CLIENT_ID: 'relay',
+      RELAY_OIDC_CLIENT_SECRET: 'not-a-real-secret',
+      RELAY_OIDC_REDIRECT_URL: 'https://relay.example.com/auth/oidc/callback',
+    };
+    expect(loadApiConfig(OIDC).oidc).toMatchObject({ mfa: 'amr', maxAgeSeconds: 12 * 3_600 });
+    expect(loadApiConfig({ ...OIDC, RELAY_OIDC_MAX_AGE_SECONDS: '' }).oidc?.maxAgeSeconds).toBe(
+      12 * 3_600,
+    );
+    expect(loadApiConfig({ ...OIDC, RELAY_SESSION_ABSOLUTE_HOURS: '4' }).oidc?.maxAgeSeconds).toBe(
+      4 * 3_600,
+    );
+    expect(
+      loadApiConfig({ ...OIDC, RELAY_OIDC_MFA: 'idp', RELAY_OIDC_MAX_AGE_SECONDS: '60' }).oidc,
+    ).toMatchObject({ mfa: 'idp', maxAgeSeconds: 60 });
+    expect(
+      loadApiConfig({ ...OIDC, RELAY_OIDC_MAX_AGE_SECONDS: '2592000' }).oidc?.maxAgeSeconds,
+    ).toBe(2_592_000);
+    for (const bad of ['59', '2592001', 'soon']) {
+      expect(errorFor({ ...OIDC, RELAY_OIDC_MAX_AGE_SECONDS: bad }).variables, bad).toEqual([
+        'RELAY_OIDC_MAX_AGE_SECONDS',
+      ]);
+    }
+    expect(errorFor({ ...OIDC, RELAY_OIDC_MFA: 'none' }).variables).toEqual(['RELAY_OIDC_MFA']);
+  });
   it('REQ-269: trusted proxies are IPs or CIDR ranges, and graded refuses them', () => {
     expect(
       loadApiConfig({

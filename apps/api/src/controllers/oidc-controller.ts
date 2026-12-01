@@ -33,6 +33,7 @@ const ERROR_PARAM: Record<OidcFailureReason, SignInError> = {
   unavailable: 'sso_unavailable',
   failed: 'sso_failed',
   no_account: 'no_account',
+  mfa_required: 'mfa_required',
 };
 
 const NO_STORE = { 'cache-control': 'no-store' };

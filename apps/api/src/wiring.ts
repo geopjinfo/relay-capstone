@@ -177,6 +177,8 @@ export interface Wiring {
   readonly passwords?: PasswordHasher;
   /** The OIDC provider; main.ts passes it only when RELAY_OIDC_LOGIN is on (REQ-211). */
   readonly oidc?: OidcProvider;
+  /** False only with RELAY_OIDC_MFA=idp (REQ-276); absent requires the ID token to show MFA. */
+  readonly oidcRequireMfa?: boolean;
   /** Seals secrets; main.ts passes it only when RELAY_SECRETS is on (REQ-223). */
   readonly secretCipher?: SecretCipher;
   /** The catalog files as read, for `GET /catalog`; required under the production profile (REQ-222). */
@@ -551,6 +553,7 @@ export function wireApi(w: Wiring): WiredApi {
                   ? createOidcController(
                       createOidcLoginService({
                         provider: w.oidc,
+                        requireMfa: w.oidcRequireMfa ?? true,
                         uow: loginUow,
                         lifetimes,
                         log: w.logger,
