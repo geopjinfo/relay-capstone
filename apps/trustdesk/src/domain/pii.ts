@@ -7,9 +7,10 @@ import type { TicketContext } from '../services/ports.js';
 const EMAIL =
   /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})/g;
 const CARD = /(?<![\w])(?:\d[ -]?){12,18}\d(?![\w])/g;
-// Groups of digits joined by one space, dash or dot, the first maybe `+cc` or `(+cc)`, later
+// Groups of digits joined by one space, dash or dot (or two spaces), the first maybe `+cc` or `(+cc)`, later
 // ones maybe `(area)`. A run can hold several numbers; `phoneSpans` splits it.
-const DIGIT_RUN = /(?<![\w+.@-])(?:\(\+?\d{1,4}\)|\+?\d+)(?:[ .-](?:\(\d{1,5}\)|\d+))*/g;
+const DIGIT_RUN =
+  /(?:(?<![\w+.@-])(?:\(\+?\d{1,4}\)|\+?\d+)|(?<![A-Za-z_+.@-])\+\d+)(?:(?:[ .-]| {2})?\(\d{1,5}\)|(?:[ .-]| {2})\d+|(?<=\))\d+)*/g;
 const GROUP = /\(?(\+?)(\d+)\)?/g;
 
 export const CARD_REMOVED = '[card number removed]';
@@ -93,7 +94,8 @@ function phonesIn(g: readonly Group[]): { start: number; end: number }[] {
       const gj = g[j];
       if (gj === undefined || (j > i && isDateAt(g, j))) break;
       total += gj.digits.length;
-      if (!(j === i && first.plus)) national += gj.digits.length;
+      // `+919845011203` is one group: up to 3 of its digits are the country code.
+      national += j === i && first.plus ? Math.max(0, gj.digits.length - 3) : gj.digits.length;
       if (total > 15) break;
       if (first.plus ? national >= 7 : total >= 10) {
         end = j;
