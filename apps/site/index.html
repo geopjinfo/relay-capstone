@@ -26,6 +26,128 @@
           For operations teams who want AI to do real work without losing control of it.
         </p>
       </section>
+
+      <section class="proof" aria-labelledby="proof-title">
+        <h2 id="proof-title">What each part of that promise means</h2>
+        <ol class="proof-list">
+          <li class="proof-item" id="proof-finishes">
+            <h3>Every run finishes</h3>
+            <p>
+              Each step is saved before and after it runs. If a worker stops, another one picks the
+              run up at the step it reached and retries what failed.
+            </p>
+            <figure>
+              <div
+                class="specimen"
+                role="img"
+                aria-label="Run timeline: steps 1 and 2 succeeded, step 3 resumed after a restart and succeeded"
+              >
+                <span class="row"
+                  ><span class="mono">1</span> classify <span class="chip ok">Succeeded</span></span
+                >
+                <span class="row"
+                  ><span class="mono">2</span> lookup <span class="chip ok">Succeeded</span></span
+                >
+                <span class="row"
+                  ><span class="mono">3</span> fulfil <span class="chip ok">Succeeded</span></span
+                >
+                <span class="note">Resumed after restart at step 3</span>
+              </div>
+              <figcaption>The run timeline</figcaption>
+            </figure>
+          </li>
+          <li class="proof-item" id="proof-once">
+            <h3>Without repeating a step</h3>
+            <p>
+              A step that changes something carries its step key,
+              <code>{run_id}:{step_seq}</code>, on every try. A service that honours the key acted
+              on it at most once, so a restart doesn't place the same order twice.
+            </p>
+            <figure>
+              <div
+                class="specimen"
+                role="img"
+                aria-label="Step inspector: step key run_8f2c:3, sent once to a service that honours the key"
+              >
+                <span class="row"
+                  ><span class="label">Step key</span> <span class="mono">run_8f2c:3</span></span
+                >
+                <span class="row"
+                  ><span class="label">Attempts</span> <span class="mono">2</span></span
+                >
+                <span class="note">Sent once: the service honours the step key</span>
+              </div>
+              <figcaption>The step inspector</figcaption>
+            </figure>
+          </li>
+          <li class="proof-item" id="proof-decide">
+            <h3>You decide</h3>
+            <p>
+              An approval step stops the run until someone approves or rejects it. The decision is
+              recorded with who made it, when, and what they saw.
+            </p>
+            <figure>
+              <div
+                class="specimen"
+                role="img"
+                aria-label="Approval card: expense of 1,240 waiting for a decision, with Approve and continue and Reject and stop run"
+              >
+                <span class="row"><span class="chip wait">Waiting for a decision</span></span>
+                <span class="row">Expense 1,240.00 for travel</span>
+                <span class="row"
+                  ><span class="btn primary">Approve and continue</span>
+                  <span class="btn">Reject and stop run</span></span
+                >
+              </div>
+              <figcaption>The approval card</figcaption>
+            </figure>
+          </li>
+          <li class="proof-item" id="proof-ai">
+            <h3>The AI stays in bounds</h3>
+            <p>
+              An AI step can only pick from the options you set. Its answer is checked against a
+              schema; a bad answer gets one more try with the problems listed, then the step fails
+              instead of acting on it.
+            </p>
+            <figure>
+              <div
+                class="specimen"
+                role="img"
+                aria-label="AI step: chose escalate from 3 allowed options"
+              >
+                <span class="row"
+                  ><span class="label">Allowed</span>
+                  <span class="mono">approve · escalate · reject</span></span
+                >
+                <span class="note"
+                  >Chose <span class="mono">escalate</span> from 3 allowed options</span
+                >
+              </div>
+              <figcaption>The AI step</figcaption>
+            </figure>
+          </li>
+          <li class="proof-item" id="proof-show">
+            <h3>You can show how</h3>
+            <p>
+              Every run keeps its full trace: each step's input, output, attempts and timing. Share
+              the run link or download the trace for an audit.
+            </p>
+            <figure>
+              <div
+                class="specimen"
+                role="img"
+                aria-label="Run actions: copy run link and download trace as JSON"
+              >
+                <span class="row"
+                  ><span class="btn">Copy run link</span>
+                  <span class="btn">Download trace (JSON)</span></span
+                >
+              </div>
+              <figcaption>The trace export</figcaption>
+            </figure>
+          </li>
+        </ol>
+      </section>
     </main>
     <footer class="foot">
       <p>Relay is open source under the Apache-2.0 licence.</p>

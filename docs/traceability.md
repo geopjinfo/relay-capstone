@@ -267,6 +267,7 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 | REQ-350 | Motion primitives on `motion` | v2 Must | Console | v2 G7e, D-578, ADR-0005 | SAD 5.6 Design tokens | apps/console motion/animate.ts, motion/use-motion.ts, motion/reduced.ts, motion/tokens.ts | unit, component | apps/console/test/unit/motion/animate.test.ts, apps/console/test/component/use-motion.test.tsx | none | done |
 | REQ-349 | Motion CSP and import guard | v2 Must | Console | v2 G7e, D-579, ADR-0005 | SAD 5.6 Design tokens | eslint.config.js, apps/console test/fixtures/motion-smoke | lint, browser | test/unit/tooling/lint-motion.test.ts, test/browser/motion-csp.browser.test.ts | none | done |
 | REQ-390 | Site app and hosting | v2 Must | Site | v2 G7h, D-580 | SAD 5.6 Design tokens | apps/site, compose.yaml (profile site) | unit | apps/site/test/unit/site.test.ts | none | done |
+| REQ-393 | Proof points | v2 Must | Site | v2 G7h, D-581, ADR-0003 | SAD 5.6 Design tokens | apps/site/index.html, apps/site/src/site.css | unit | apps/site/test/unit/proof.test.ts | none | done |
 
 ## 4. Reverse map: what gets graded or checked, and which REQs it proves
 

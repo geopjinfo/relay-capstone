@@ -1319,6 +1319,12 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - `apps/site/Dockerfile` builds it and serves it with Caddy from pinned images (version and digest). The Caddyfile sends the console's strict CSP (`CONSOLE_CSP_STRICT`), `nosniff`, `Referrer-Policy: no-referrer`, a closed `Permissions-Policy` and COOP, drops the `Server` header, sets no cookie, has no admin endpoint, and caches hashed assets for a year.
 - `docker compose --profile site up` runs it on `127.0.0.1:8085` under the same read-only, no-capability settings as the other images; core `docker compose up` doesn't start it.
 
+### REQ-393 Proof points (v2 Must, G7h)
+- Below the hero, the page lists the five parts of the brand promise in ADR-0003's order: Every run finishes, Without repeating a step, You decide, The AI stays in bounds, You can show how.
+- Each part says the product fact in a sentence or two and shows the console screen that proves it (the run timeline, the step inspector, the approval card, the AI step, the trace export), using the console's own words ("Resumed after restart at step 3", "Approve and continue", "Chose `escalate` from 3 allowed options").
+- Until the captured screenshots land (REQ-398), each screen is a drawn stand-in in HTML and CSS with a text description, so it needs no image and no script.
+- Every sentence on the page passes the REQ-307 claims check; "once" appears only as "a service that honours the key acted on it at most once".
+
 ## v2 integration and input routing
 
 How callers find, feed and integrate with workflows: a usage contract on each workflow, deterministic input routing, integration examples and real email delivery (D-360).
