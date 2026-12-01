@@ -4,6 +4,7 @@ import { parseDefinition, type WorkflowDefinition } from '../../../src/definitio
 import { loadSeedWorkflows } from '../../../src/definition/seed-workflows.js';
 import { lintDefinition } from '../../../src/validate/lint-definition.js';
 import { validateDefinition } from '../../../src/validate/validate-definition.js';
+import { approvalWitness } from '../../../src/validate/graph.js';
 import { readPackJson } from '../../support/pack-data.js';
 
 const catalog = loadCatalog(readPackJson('node_catalog.json'));
@@ -84,5 +85,224 @@ describe('lint (REQ-573, D-382)', () => {
     for (const seed of loadSeedWorkflows(readPackJson('seed_workflows.json'))) {
       expect(lintDefinition(seed), seed.id).toEqual([]);
     }
+  });
+});
+
+function def(nodes: unknown[], extra: Record<string, unknown> = {}): WorkflowDefinition {
+  const result = parseDefinition({
+    id: 'wf_lint312',
+    name: 'Lint',
+    trigger: { type: 'manual' },
+    entry: 'a',
+    limits: { max_steps: 20 },
+    nodes,
+    ...extra,
+  });
+  if (!result.ok) throw new Error(`fixture does not parse: ${JSON.stringify(result.issues)}`);
+  return result.definition;
+}
+
+const AI_SCHEMA = {
+  type: 'object',
+  properties: { category: { type: 'string', enum: ['refund', 'question'] } },
+  required: ['category'],
+  additionalProperties: false,
+};
+const codes = (d: WorkflowDefinition, outputFields?: ReadonlyMap<string, readonly string[]>) =>
+  lintDefinition(d, { catalog, ...(outputFields === undefined ? {} : { outputFields }) }).map(
+    (f) => [f.code, f.path, f.nodeId],
+  );
+
+describe('lint for the builder (REQ-312, D-532)', () => {
+  it('REQ-312: a template reading a node that never runs first, or runs first on some paths only', () => {
+    const d = def([
+      {
+        id: 'a',
+        type: 'condition',
+        params: { left: '{{trigger.body.x}}', op: 'equals', right: '1' },
+        on_true: 'b',
+        on_false: 'c',
+      },
+      { id: 'b', type: 'notify', params: { channel: 'chat', to: '#x', message: 'b' }, next: 'c' },
+      {
+        id: 'c',
+        type: 'notify',
+        params: {
+          channel: 'chat',
+          to: '#x',
+          message:
+            '{{nodes.b.output.delivered}} {{nodes.d.output.delivered}} {{nodes.a.output.result}}',
+        },
+        next: 'd',
+      },
+      { id: 'd', type: 'notify', params: { channel: 'chat', to: '#x', message: 'd' }, next: null },
+    ]);
+    expect(codes(d)).toEqual([
+      ['template_some_paths', 'nodes.2.params.message', 'c'],
+      ['template_unresolvable', 'nodes.2.params.message', 'c'],
+    ]);
+  });
+
+  it('REQ-312: a loop reading its own last output is only on some paths', () => {
+    const d = def([
+      {
+        id: 'a',
+        type: 'notify',
+        params: { channel: 'chat', to: '#x', message: '{{nodes.a.output.delivered}}' },
+        next: 'a',
+      },
+    ]);
+    expect(codes(d).map((c) => c[0])).toContain('template_some_paths');
+  });
+
+  it('REQ-312: a template naming an output field the source never answers with', () => {
+    const d = def([
+      { id: 'a', type: 'ai', params: { prompt: 'p', output_schema: AI_SCHEMA }, next: 'b' },
+      {
+        id: 'b',
+        type: 'notify',
+        params: {
+          channel: 'chat',
+          to: '#x',
+          message: '{{nodes.a.output.categry}} {{nodes.a.output.category}}',
+        },
+        next: 'c',
+      },
+      {
+        id: 'c',
+        type: 'notify',
+        params: {
+          channel: 'chat',
+          to: '#x',
+          message: '{{nodes.b.output.sent}} {{nodes.b.output.delivered}}',
+        },
+        next: null,
+      },
+    ]);
+    expect(codes(d)).toEqual([['template_unknown_field', 'nodes.1.params.message', 'b']]);
+    const outputs = new Map([['notify', ['delivered', 'notification_id']]]);
+    expect(codes(d, outputs)).toEqual([
+      ['template_unknown_field', 'nodes.1.params.message', 'b'],
+      ['template_unknown_field', 'nodes.2.params.message', 'c'],
+    ]);
+  });
+
+  it('REQ-312: approval_context_missing when the sensitive step uses data the approver never sees', () => {
+    const nodes = (message: string) => [
+      { id: 'a', type: 'approval', params: { message }, next: 'b' },
+      {
+        id: 'b',
+        type: 'order_action',
+        params: { action: 'refund', order_id: '{{trigger.body.order_id}}' },
+        next: null,
+      },
+    ];
+    expect(codes(def(nodes('Refund please')))).toEqual([
+      ['approval_context_missing', 'nodes.1.params.order_id', 'b'],
+    ]);
+    expect(codes(def(nodes('Refund order {{ trigger.body.order_id }}?')))).toEqual([]);
+    // A literal order id needs nothing shown.
+    const literal = def([
+      { id: 'a', type: 'approval', params: { message: 'ok?' }, next: 'b' },
+      {
+        id: 'b',
+        type: 'order_action',
+        params: { action: 'refund', order_id: 'ord_1' },
+        next: null,
+      },
+    ]);
+    expect(codes(literal)).toEqual([]);
+  });
+
+  it('REQ-312: condition_not_numeric for a literal or an AI choice that is never a number', () => {
+    const d = def([
+      { id: 'a', type: 'ai', params: { prompt: 'p', output_schema: AI_SCHEMA }, next: 'b' },
+      {
+        id: 'b',
+        type: 'condition',
+        params: { left: '{{nodes.a.output.category}}', op: 'greater_than', right: 'ten' },
+        on_true: 'c',
+        on_false: 'c',
+      },
+      {
+        id: 'c',
+        type: 'condition',
+        params: { left: '{{trigger.body.amount}}', op: 'less_than', right: '100.5' },
+        on_true: null,
+        on_false: null,
+      },
+    ]);
+    expect(codes(d)).toEqual([
+      ['condition_not_numeric', 'nodes.1.params.left', 'b'],
+      ['condition_not_numeric', 'nodes.1.params.right', 'b'],
+    ]);
+  });
+
+  it('REQ-312: unreachable_node and step_cap_too_low', () => {
+    const d = def(
+      [
+        { id: 'a', type: 'delay', params: { seconds: 0 }, next: 'b' },
+        { id: 'b', type: 'delay', params: { seconds: 0 }, next: 'c' },
+        { id: 'c', type: 'delay', params: { seconds: 0 }, next: null },
+        { id: 'z', type: 'delay', params: { seconds: 0 }, next: 'a' },
+      ],
+      { limits: { max_steps: 2 } },
+    );
+    expect(lintDefinition(d, { catalog }).map((f) => [f.code, f.path, f.nodeId])).toEqual([
+      ['unreachable_node', 'nodes.3', 'z'],
+      ['step_cap_too_low', 'limits.max_steps', null],
+    ]);
+    const ok = def(d.nodes.slice(0, 3), { limits: { max_steps: 3 } });
+    expect(lintDefinition(ok, { catalog })).toEqual([]);
+  });
+
+  it('REQ-312: publish never runs the new lint, and the seeds stay clean with the catalog', () => {
+    const d = def([
+      { id: 'a', type: 'approval', params: { message: 'go?' }, next: 'b' },
+      {
+        id: 'b',
+        type: 'order_action',
+        params: { action: 'refund', order_id: '{{trigger.body.id}}' },
+        next: null,
+      },
+      { id: 'z', type: 'delay', params: { seconds: 1 }, next: null },
+    ]);
+    const published = validateDefinition(d, catalog);
+    expect(published.ok).toBe(true);
+    expect(lintDefinition(d, { catalog }).length).toBe(2);
+    for (const code of ['approval_context_missing', 'unreachable_node']) {
+      expect(JSON.stringify(published)).not.toContain(code);
+    }
+    for (const seed of loadSeedWorkflows(readPackJson('seed_workflows.json'))) {
+      expect(lintDefinition(seed, { catalog }), seed.id).toEqual([]);
+    }
+  });
+});
+
+describe('approval witness paths (REQ-312)', () => {
+  it('REQ-312: each approval warning publish gives has a shortest path of node ids', () => {
+    const d = def([
+      {
+        id: 'a',
+        type: 'condition',
+        params: { left: '1', op: 'equals', right: '1' },
+        on_true: 'g',
+        on_false: 'r1',
+      },
+      { id: 'g', type: 'approval', params: { message: 'm' }, next: 'r1' },
+      { id: 'r1', type: 'order_action', params: { action: 'refund', order_id: 'o' }, next: 'r2' },
+      { id: 'r2', type: 'order_action', params: { action: 'refund', order_id: 'o' }, next: null },
+    ]);
+    const published = validateDefinition(d, catalog);
+    const warned = published.warnings.filter((w) => w.code.startsWith('approval_'));
+    expect(warned.map((w) => [w.code, w.path])).toEqual([
+      ['approval_path_missing', 'nodes.2'],
+      ['approval_path_missing', 'nodes.3'],
+      ['approval_already_used', 'nodes.3'],
+    ]);
+    expect(approvalWitness(d, catalog, 'approval_path_missing', 2)).toEqual(['a', 'r1']);
+    expect(approvalWitness(d, catalog, 'approval_path_missing', 3)).toEqual(['a', 'r1', 'r2']);
+    expect(approvalWitness(d, catalog, 'approval_already_used', 3)).toEqual(['a', 'g', 'r1', 'r2']);
+    expect(approvalWitness(d, catalog, 'approval_already_used', 2)).toBeNull();
   });
 });

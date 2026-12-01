@@ -26865,21 +26865,34 @@ export interface paths {
             'application/json': {
               errors: {
                 code: string;
+                /** @description The param, edge or config key the path names; null when it names a whole node */
+                field: string | null;
                 message: string;
+                /** @description The id of the node the path points into; null for trigger, entry and limits */
+                node_id: string | null;
                 path: string;
               }[];
               lint: {
-                /** @description templated_url_origin */
+                /** @description templated_url_origin, template_unresolvable, template_some_paths, template_unknown_field, approval_context_missing, condition_not_numeric, unreachable_node or step_cap_too_low */
                 code: string;
+                /** @description The param, edge or config key the path names; null when it names a whole node */
+                field: string | null;
                 message: string;
-                node_id: string;
+                /** @description The id of the node the path points into; null for trigger, entry and limits */
+                node_id: string | null;
                 path: string;
               }[];
               valid: boolean;
               warnings: {
                 code: string;
+                /** @description The param, edge or config key the path names; null when it names a whole node */
+                field: string | null;
                 message: string;
+                /** @description The id of the node the path points into; null for trigger, entry and limits */
+                node_id: string | null;
                 path: string;
+                /** @description approval_path_missing and approval_already_used: the shortest such run, entry first */
+                path_node_ids?: string[];
               }[];
             };
           };

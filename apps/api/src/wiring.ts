@@ -98,6 +98,8 @@ import { createStatsService } from './services/stats-service.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
 import { createTriggerService } from './services/trigger-service.js';
 import { createWorkflowService } from './services/workflow-service.js';
+import { deriveCatalog, outputFieldsOf } from './lib/catalog-schema.js';
+import { CATALOG_UI } from './lib/catalog-ui.js';
 import { createVersionController } from './controllers/version-controller.js';
 import { versionRoutes } from './routes/version-routes.js';
 import { createScheduleController } from './controllers/schedule-controller.js';
@@ -339,6 +341,13 @@ export function wireApi(w: Wiring): WiredApi {
     schedules: flagOn(flags.flags, 'RELAY_SCHEDULES'),
     enforceLimits: flagOn(flags.flags, 'RELAY_ENFORCE_LIMITS'),
     priority: priorityOn,
+    ...(w.catalogFiles === undefined
+      ? {}
+      : {
+          outputFields: outputFieldsOf(
+            deriveCatalog(w.catalogFiles.pack, w.catalogFiles.extension, CATALOG_UI),
+          ),
+        }),
   });
   // Production only, so the graded hook and logs stay exactly v1's (REQ-216).
   const securityEvents =
