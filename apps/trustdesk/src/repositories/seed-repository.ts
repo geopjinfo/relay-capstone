@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type pg from 'pg';
 import type { Dataset } from '../domain/dataset.js';
+import { chunkKbDocument } from '../domain/kb.js';
 
 export interface SeedCounts {
   readonly customers: number;
@@ -8,6 +9,7 @@ export interface SeedCounts {
   readonly tickets: number;
   readonly tools: number;
   readonly kb_documents: number;
+  readonly kb_chunks: number;
   readonly eval_cases: number;
 }
 
@@ -33,6 +35,7 @@ const sha256 = (text: string): string => createHash('sha256').update(text).diges
  * names where the dataset came from; a database seeded from one source refuses another.
  */
 export async function seedDataset(pool: pg.Pool, ds: Dataset, source: string): Promise<SeedCounts> {
+  const chunks = ds.kb.flatMap(chunkKbDocument);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -150,6 +153,20 @@ export async function seedDataset(pool: pg.Pool, ds: Dataset, source: string): P
              THEN trustdesk.kb_documents.ingested_at ELSE now() END`,
         [d.doc_id, d.title, d.audience, d.version, d.content, d.source_path, sha256(d.content)],
       );
+    // Chunks are derived from the documents, so they're replaced, not upserted: an edited or
+    // shortened document must not leave an old section searchable.
+    await client.query('DELETE FROM trustdesk.kb_chunks');
+    await client.query(
+      `INSERT INTO trustdesk.kb_chunks (chunk_id, doc_id, seq, heading, text)
+       SELECT * FROM unnest($1::text[], $2::text[], $3::int[], $4::text[], $5::text[])`,
+      [
+        chunks.map((c) => c.chunk_id),
+        chunks.map((c) => c.doc_id),
+        chunks.map((c) => c.seq),
+        chunks.map((c) => c.heading),
+        chunks.map((c) => c.text),
+      ],
+    );
     for (const e of ds.evalCases)
       await client.query(
         `INSERT INTO trustdesk.eval_cases (case_id, ticket_id, input, expected)
@@ -170,6 +187,7 @@ export async function seedDataset(pool: pg.Pool, ds: Dataset, source: string): P
     tickets: ds.tickets.length,
     tools: ds.tools.length,
     kb_documents: ds.kb.length,
+    kb_chunks: chunks.length,
     eval_cases: ds.evalCases.length,
   };
 }

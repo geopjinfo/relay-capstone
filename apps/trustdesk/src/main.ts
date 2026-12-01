@@ -1,7 +1,10 @@
 import pg from 'pg';
 import { buildApp } from './app.js';
 import { createRelayAuthClient } from './clients/relay-auth-client.js';
+import { createKbController } from './controllers/kb-controller.js';
 import { createTicketController } from './controllers/ticket-controller.js';
+import { createKbRepository } from './repositories/kb-repository.js';
+import { createKbService } from './services/kb-service.js';
 import { createTicketRepository } from './repositories/ticket-repository.js';
 import { createAuthService } from './services/auth-service.js';
 import { createTicketService } from './services/ticket-service.js';
@@ -43,6 +46,7 @@ const app = buildApp({
   logger,
   version: VERSION,
   tickets: createTicketController(auth, tickets),
+  kb: createKbController(auth, createKbService(createKbRepository(pool))),
 });
 
 let draining = false;

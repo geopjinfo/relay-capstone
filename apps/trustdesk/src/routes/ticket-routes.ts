@@ -3,9 +3,9 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { TicketController } from '../controllers/ticket-controller.js';
 import { Customer, Order, Ticket } from '../domain/dataset.js';
+import { errors } from './errors.js';
+import { protectedRoutes } from './protected.js';
 
-const ErrorBody = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
-const errors = { 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 503: ErrorBody };
 const TicketId = z.string().regex(/^tkt_[1-9]\d*$/);
 const Summary = Ticket.omit({ body: true });
 const Params = z.object({ ticketId: TicketId });
@@ -13,17 +13,14 @@ const Params = z.object({ ticketId: TicketId });
 const MaskedCustomer = Customer.extend({ email: z.string(), phone: z.string().optional() });
 const auth = { security: [{ bearer: [] }] };
 
-/** Registers the ticket routes in their own scope, with auth before any validation. */
 export function ticketRoutes(app: FastifyInstance, controller: TicketController): void {
-  void app.register((scope: FastifyInstance, _opts, done) => {
-    scope.addHook('onRequest', async (req, reply) => {
-      const refused = await controller.authorize(req.headers.authorization);
-      if (refused !== undefined) return reply.code(refused.status).send(refused.body);
-      return undefined;
-    });
-    routes(scope, controller);
-    done();
-  });
+  protectedRoutes(
+    app,
+    (h) => controller.authorize(h),
+    (scope) => {
+      routes(scope, controller);
+    },
+  );
 }
 
 function routes(app: FastifyInstance, controller: TicketController): void {

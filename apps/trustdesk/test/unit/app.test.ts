@@ -4,6 +4,7 @@ import { pino } from 'pino';
 import { format, resolveConfig } from 'prettier';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/app.js';
+import type { KbController } from '../../src/controllers/kb-controller.js';
 import type { TicketController } from '../../src/controllers/ticket-controller.js';
 
 const SNAPSHOT = new URL('../../openapi.json', import.meta.url);
@@ -21,8 +22,13 @@ const tickets: TicketController = {
   context: () => Promise.resolve(denied),
 };
 
+const kb: KbController = {
+  authorize: () => Promise.resolve(denied),
+  search: () => Promise.resolve(denied),
+};
+
 function app() {
-  const a = buildApp({ logger: silent, version: '0.0.0', tickets });
+  const a = buildApp({ logger: silent, version: '0.0.0', tickets, kb });
   apps.push(a);
   return a;
 }
