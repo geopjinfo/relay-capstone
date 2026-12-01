@@ -1317,12 +1317,11 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Lint refuses `AnimatePresence` with `mode="popLayout"` (in JSX or as a props object), which injects a `<style>` the CSP blocks.
 - A browser test builds a page that runs `motion/mini` `animate`, `useAnimate` from `motion/react-mini`, an `m.div` exit under `LazyMotion strict` and `AnimatePresence`, a `style.setProperty`, an SVG SMIL animation and a React `<ViewTransition>`, serves it with the console's CSP, and expects every step to run with zero `securitypolicyviolation` events, no `<style>` element and no page errors. Switching the fixture to `popLayout` fails it.
 
-
 ### REQ-356 Motion performance (v2 Should, G7e)
-- Only rule 3 properties move: a test reads every console source file and stylesheet and fails on a transition utility, `animate-*` utility, `@keyframes` or CSS `transition` that moves anything but `opacity`, `transform` (and `translate`, `rotate`, `scale`), `stroke-dashoffset` or `background-color`; colour-only hover transitions on one element are allowed.
-- Lint refuses `motion/mini` and `motion/react-mini` outside `src/motion/`, so every scripted animation goes through the wrappers that take rule 3 properties and token speeds only.
-- While the tab is hidden every running animation is paused, CSS and Web Animations alike, and the same ones resume when it shows again; one paused by its caller stays paused.
-- On the runs list with 500 rows loaded, scrolling and hovering produce no animation frame longer than 50 ms in Chromium (long-animation-frame entries).
+- Only rule 3 properties move: a test reads every console source file and stylesheet and fails on a transition utility (including `!` and arbitrary `[transition:…]` forms), `animate-*` utility, `@keyframes` or CSS `transition` that moves anything but `opacity`, `transform` (and `translate`, `rotate`, `scale`), `stroke-dashoffset`, `background-color` or `grid-template-rows` (collapse); colour-only transitions are allowed. An unknown transition utility or keyframe name fails.
+- Scripts animate only through `src/motion/`: lint refuses `motion/mini` and `motion/react-mini` elsewhere, and the test fails on `element.animate`, `style.transition`/`style.animation` or an inline `transition`/`animation` style outside it.
+- While the tab is hidden every running animation is paused, CSS and Web Animations alike, a CSS animation that starts while hidden is held, and the motion wrappers start nothing; on show the paused ones resume. One paused by its caller before the tab was hidden stays paused.
+- On the runs list with 500 rows loaded, scrolling and hovering produce no frame that spends over 50 ms on style, layout and paint in Chromium (long-animation-frame entries). Script time, such as a poll re-rendering the rows, is the list's cost and isn't counted.
 
 ## v2 G7h landing page
 

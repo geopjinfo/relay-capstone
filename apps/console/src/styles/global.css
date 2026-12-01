@@ -356,6 +356,13 @@
   }
 }
 
+/* A hidden tab holds every CSS animation, even one that starts while hidden (REQ-356). */
+:root[data-visibility='hidden'] *,
+:root[data-visibility='hidden'] *::before,
+:root[data-visibility='hidden'] *::after {
+  animation-play-state: paused;
+}
+
 /* The dimmed page behind a modal dialog (REQ-303). */
 @utility scrim {
   background: var(--scrim);

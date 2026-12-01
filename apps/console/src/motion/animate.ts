@@ -1,6 +1,7 @@
 import { animate as miniAnimate } from 'motion/mini';
 import { prefersReducedMotion } from './reduced.js';
 import { exitDuration, MOTION } from './tokens.js';
+import { tabHidden } from './visibility.js';
 
 /*
  * Tier 1 of ADR-0005: `motion/mini`, which runs on the Web Animations API and sets no style
@@ -56,7 +57,7 @@ export const FINISHED: MotionHandle = {
 
 /** Animates one element, or does nothing and reports finished when motion is cut. */
 export function animate(target: Element, frames: Frames, options: MotionOptions): MotionHandle {
-  if (prefersReducedMotion()) return FINISHED;
+  if (tabHidden() || prefersReducedMotion()) return FINISHED;
   const controls = miniAnimate(target, frames, optionsFor(options));
   return {
     finished: Promise.resolve(controls).then(() => undefined),
