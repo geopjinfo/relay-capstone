@@ -1397,8 +1397,9 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 
 | Variable | Zod type and constraint | Default | Required | Read by | Compose value |
 |---|---|---|---|---|---|
-| `NODE_ENV` | enum `development`, `test`, `production` | `development` | no | api, worker | `production` (the image sets it, 13.1.6) |
-| `RELAY_PROFILE` | string, checked by the flag registry as `graded` or `production`. Required when `NODE_ENV=production`; unset elsewhere means `graded`. Under `graded` a v2 (`forced_off`) flag set on is a startup error. Flags and their per-profile defaults live in one registry, `packages/contract/src/flags.ts`, and the api shows its resolved view on `GET /ops/flags`; the worker logs its own at start (REQ-201, D-271) | `graded` outside production; none in production | with `NODE_ENV=production` | api, worker | `${RELAY_PROFILE:-graded}` |
+| `NODE_ENV` | enum `development`, `test`, `production` | `development` | no | api, worker, migrate | `production` (the image sets it, 13.1.6) |
+| `RELAY_PROFILE` | string, checked by the flag registry as `graded` or `production`. Required when `NODE_ENV=production`; unset elsewhere means `graded`. Under `graded` a v2 (`forced_off`) flag set on is a startup error. Flags and their per-profile defaults live in one registry, `packages/contract/src/flags.ts`, and the api shows its resolved view on `GET /ops/flags`; the worker logs its own at start (REQ-201, D-271). The migrate step reads it too, only to decide whether to seed, and refuses `NODE_ENV=production` without it (REQ-276) | `graded` outside production; none in production | with `NODE_ENV=production` | api, worker, migrate | `${RELAY_PROFILE:-graded}` |
+| `RELAY_SEED_DEMO` | `true` or `false`; empty is unset. Under `production`, `true` makes migrate publish the pack's demo workflows, whose webhook secrets are public; graded always seeds (REQ-276, D-406) | unset (no seeds under production) | no | migrate | `${RELAY_SEED_DEMO:-}` |
 | `LOG_LEVEL` | enum `fatal`, `error`, `warn`, `info`, `debug`, `trace` | `info` | no | api, worker | `info` |
 | `DATABASE_URL` | url, scheme `postgres:` or `postgresql:`. Never defaulted (CODING_STANDARDS section 2) | none | yes | api, worker, migrate | `postgres://relay:relay@postgres:5432/relay` |
 | `DATABASE_POOL_MAX` | int, 1 to 50. The worker refuses a value below `WORKER_CONCURRENCY + 1` (13.1.5) | 10 | no | api, worker | api 10, worker 2 |
@@ -1549,7 +1550,7 @@ flowchart TB
 |---|---|---|
 | `api` | `DATABASE_URL`, `RELAY_DEMO_TOKEN`, OTel settings; `AI_*` only with the NL compiler on | `MOCK_WORLD_URL` |
 | `worker` | `DATABASE_URL`, `MOCK_WORLD_URL`, `AI_*`, lease and retry settings, OTel settings | `RELAY_DEMO_TOKEN` |
-| `migrate` | `DATABASE_URL` | Everything else |
+| `migrate` | `DATABASE_URL`; `RELAY_PROFILE` and `RELAY_SEED_DEMO`, which only decide whether the demo seeds load | Everything else |
 | `postgres` | Its own user and password | Any app secret |
 
 **Several api replicas (v2, REQ-262, [D-402](../../DECISIONS.md)).** The api is stateless between requests: run any number of identical replicas behind a load balancer, with no session affinity, next to any number of workers. `replicas.int.test.ts` sends each step of a sequence to the other of two replicas, and `replicas.e2e.test.ts` runs two apis and three workers through approvals with `duplication_check.py`. Both run the replicas in one Node process, so they prove the shared database state; module-level state is kept out by review (today it is only constants and per-request WeakMaps). Where each piece of state lives:
