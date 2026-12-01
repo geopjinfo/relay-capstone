@@ -195,11 +195,14 @@
           <div class="audience" id="for-developers">
             <h3>For developers</h3>
             <ul>
-              <li>A REST API with an OpenAPI document and a typed TypeScript client.</li>
+              <li>
+                A REST API with an OpenAPI document, and a typed TypeScript client for the
+                production profile.
+              </li>
               <li>A CLI to validate, publish and trigger workflows and tail their runs.</li>
               <li>
-                Webhook triggers with a shared secret, or signed with HMAC-SHA256 to the Standard
-                Webhooks format.
+                Webhook triggers with a shared secret, or, under the production profile, signed with
+                HMAC-SHA256 to the Standard Webhooks format.
               </li>
               <li>OpenTelemetry traces and Prometheus metrics for every run and step.</li>
               <li>

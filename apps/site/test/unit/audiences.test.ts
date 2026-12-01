@@ -38,6 +38,10 @@ describe('two audiences (REQ-396)', () => {
     for (const term of ['API', 'CLI', 'HMAC-SHA256', 'OpenTelemetry', 'Postgres is the only']) {
       expect(all).toContain(term);
     }
+    // Signing and the typed client exist only under the production profile, and say so.
+    for (const point of dev.points.filter((p) => /HMAC|typed TypeScript client/.test(p))) {
+      expect(point).toMatch(/production profile/);
+    }
   });
 
   it('REQ-396: the two sit side by side from tablet width and stack on a phone', () => {
