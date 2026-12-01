@@ -22,6 +22,7 @@ import {
   createUserRepository,
   createLoginThrottleRepository,
   createRateLimitRepository,
+  createPurgeRepository,
   type LoginThrottlePolicy,
   type TriggerType,
 } from '@relay/db';
@@ -104,6 +105,13 @@ import { scheduleRoutes } from './routes/schedule-routes.js';
 import { createRerunController } from './controllers/rerun-controller.js';
 import { rerunRoutes } from './routes/rerun-routes.js';
 import { bulkActionRoutes } from './routes/bulk-action-routes.js';
+import { createRetentionController } from './controllers/retention-controller.js';
+import { retentionRoutes } from './routes/retention-routes.js';
+import {
+  createRetentionJob,
+  createRetentionService,
+  type RetentionJob,
+} from './services/retention-service.js';
 import { createBulkActionController } from './controllers/bulk-action-controller.js';
 import {
   createBulkActionService,
@@ -164,6 +172,8 @@ export interface Wiring {
   readonly eventStream?: Partial<EventStreamTuning>;
   /** Bulk cancel and re-run (REQ-232), production only; the config's defaults when absent. */
   readonly bulk?: { readonly maxRuns: number; readonly ratePerSecond: number } | null;
+  /** Whether the retention job has its purge login (REQ-267); a retention can be set only then. */
+  readonly retentionPurge?: boolean;
 }
 
 /** Queue admission's default cap (REQ-261, D-400), as RELAY_MAX_READY_JOBS defaults. */
@@ -243,6 +253,37 @@ export function wireLimitsSweeper(w: {
     everyMs: w.limits.sweepMs,
     batch: 100,
     log: w.logger,
+  });
+}
+
+/**
+ * The retention job (REQ-267, D-328): reads the setting and audits through the api's own scoped
+ * unit of work, and deletes through the purge role's pool. main.ts starts it only when
+ * `config.retention` is set, which needs the production profile and RELAY_RETENTION on.
+ */
+export function wireRetentionJob(w: {
+  readonly db: Kysely<Database>;
+  readonly purgeDb: Kysely<Database>;
+  readonly logger: Logger;
+  readonly metrics?: Pick<ApiMetrics, 'runsPurged'>;
+  readonly retention: { readonly batch: number; readonly everyMs: number };
+}): RetentionJob {
+  return createRetentionJob({
+    apiUow: createUnitOfWork(
+      w.db,
+      (ex) => createRepositories(ex, DEFAULT_SCOPE),
+      apiHooks(w.logger),
+    ),
+    // No relay.workspace_id here: the purge role's policies don't read it (0006), so the
+    // repository's own workspace filter is what keeps a purge to its workspace (D-328).
+    purgeUow: createUnitOfWork(w.purgeDb, (ex) => ({
+      purge: createPurgeRepository(ex, DEFAULT_SCOPE),
+    })),
+    workspaceId: DEFAULT_SCOPE.workspaceId,
+    batch: w.retention.batch,
+    everyMs: w.retention.everyMs,
+    log: w.logger,
+    ...(w.metrics === undefined ? {} : { metrics: w.metrics }),
   });
 }
 
@@ -552,6 +593,20 @@ export function wireApi(w: Wiring): WiredApi {
             ),
           ),
           ...(schedules === undefined ? [] : [scheduleRoutes(createScheduleController(schedules))]),
+          // Run retention (REQ-267, D-328): production with RELAY_RETENTION on.
+          ...(flagOn(flags.flags, 'RELAY_RETENTION')
+            ? [
+                retentionRoutes(
+                  createRetentionController(
+                    createRetentionService({
+                      uow,
+                      workspaceId: DEFAULT_SCOPE.workspaceId,
+                      purgeConfigured: w.retentionPurge ?? false,
+                    }),
+                  ),
+                ),
+              ]
+            : []),
         ]
       : [];
   return {

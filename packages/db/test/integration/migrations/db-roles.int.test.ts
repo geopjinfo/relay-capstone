@@ -104,6 +104,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workflows: ['INSERT', 'SELECT', 'UPDATE'],
     workspace_keys: ['INSERT', 'SELECT', 'UPDATE'],
     workspace_memberships: ['SELECT'],
+    // Run retention per workspace (REQ-267): set by admins, never deleted.
+    workspace_retention: ['INSERT', 'SELECT', 'UPDATE'],
     workspaces: ['SELECT'],
   },
   relay_worker: {
@@ -131,6 +133,18 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
 };
 
 describe('database roles', () => {
+  it('REQ-218, REQ-267: only the purge role may run the retention functions, which lock and read for it', async () => {
+    const res = await db.pool.query<{ role: string; fn: string; ok: boolean }>(
+      `SELECT r AS role, f AS fn, has_function_privilege(r, f, 'EXECUTE') AS ok
+       FROM unnest($1::text[]) r,
+            unnest(ARRAY['relay_purge_lock(text, text[])', 'relay_runs_with_pending_events(text, text[])']) f
+       ORDER BY 1, 2`,
+      [[...ROLES]],
+    );
+    for (const row of res.rows)
+      expect(row.ok, `${row.role} ${row.fn}`).toBe(row.role === 'relay_purge');
+  });
+
   it('REQ-218: each runtime role holds exactly its listed table privileges, and none is a login role', async () => {
     for (const role of ROLES) {
       const res = await db.pool.query<{ table_name: string; privilege_type: string }>(

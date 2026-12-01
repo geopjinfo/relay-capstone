@@ -183,6 +183,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
   },
   {
+    name: 'RELAY_RETENTION',
+    description:
+      'Run retention per workspace: an admin sets how many days a finished run is kept, and the api purges older ones in batches (REQ-267)',
+    graded: 'forced_off',
+    // On by default: with no retention set, which is the default, nothing is purged (D-123).
+    defaults: { graded: false, production: true },
+    readBy: ['api'],
+  },
+  {
     name: 'RELAY_NOTIFY_WAKE',
     description:
       'Workers LISTEN for jobs that become claimable and claim them at once; polling stays as the fallback (REQ-236)',
@@ -213,6 +222,7 @@ export const FLAG_NAMES = [
   'RELAY_ENFORCE_LIMITS',
   'RELAY_EVENT_STREAM',
   'RELAY_QUEUE_ADMISSION',
+  'RELAY_RETENTION',
   'RELAY_NOTIFY_WAKE',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];

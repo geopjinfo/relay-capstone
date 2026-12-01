@@ -149,6 +149,34 @@ describe('api config', () => {
     ]);
   });
 
+  it('REQ-267: the retention job is configured only with RELAY_RETENTION, and deletes only through DATABASE_PURGE_URL', () => {
+    expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).retention).toBeNull();
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_RETENTION: 'true' }).variables,
+    ).toEqual(['RELAY_RETENTION']);
+    const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
+    // No fallback to DATABASE_URL: the api's own login never deletes runs (REQ-218).
+    expect(loadApiConfig(prod).retention).toEqual({
+      batch: 500,
+      everyMs: 3_600_000,
+      purgeDatabase: null,
+    });
+    const own = 'postgres://purge:p@db:5432/relay';
+    expect(
+      loadApiConfig({ ...prod, DATABASE_PURGE_URL: own, RELAY_PURGE_BATCH: '50' }).retention,
+    ).toMatchObject({
+      batch: 50,
+      purgeDatabase: { connectionString: own, max: 2, applicationName: 'relay-purge' },
+    });
+    expect(loadApiConfig({ ...prod, RELAY_RETENTION: 'false' }).retention).toBeNull();
+    expect(errorFor({ ...prod, RELAY_PURGE_EVERY_SECONDS: '59' }).variables).toEqual([
+      'RELAY_PURGE_EVERY_SECONDS',
+    ]);
+    expect(errorFor({ ...prod, DATABASE_PURGE_URL: 'mysql://x/y' }).variables).toEqual([
+      'DATABASE_PURGE_URL',
+    ]);
+  });
+
   it('REQ-260: rate limits exist only with RELAY_RATE_LIMITS, on by default under production', () => {
     expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).rateLimits).toBeNull();
     const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };

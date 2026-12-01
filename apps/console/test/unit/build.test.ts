@@ -43,9 +43,11 @@ describe('console build', () => {
 
   it('REQ-042: vite build emits the console', () => {
     const vite = join(consoleDir, 'node_modules', 'vite', 'bin', 'vite.js');
+    // Vitest sets NODE_ENV=test, which would give React's development build; ship what ships.
     execFileSync(process.execPath, [vite, 'build', '--outDir', outDir, '--emptyOutDir'], {
       cwd: consoleDir,
       stdio: 'pipe',
+      env: { ...process.env, NODE_ENV: 'production' },
     });
     const html = readFileSync(join(outDir, 'index.html'), 'utf8');
     expect(html).toMatch(/<script type="module"[^>]+src="\/console\/assets\/[^"]+\.js"/);
@@ -215,6 +217,10 @@ describe('console build', () => {
   it('REQ-088, REQ-244: the console build keeps its bundle budget', () => {
     const { failures, initialBytes } = checkBundle(outDir);
     expect(failures).toEqual([]);
+    // The production build: React's development one carries jsxDEV calls and is far larger.
+    const js = readdirSync(join(outDir, 'assets')).filter((f) => f.endsWith('.js'));
+    for (const f of js)
+      expect(readFileSync(join(outDir, 'assets', f), 'utf8')).not.toMatch(/jsxDEV/);
     expect(initialBytes).toBeGreaterThan(0);
   });
 

@@ -291,8 +291,12 @@ describe('audit reader after retention', () => {
     };
     await w.append(event({ action: 'old_month' }));
     await sealNow();
-    await w.append(event({ action: 'kept_a' }));
-    await w.append(event({ action: 'kept_b' }));
+    // One transaction, one tx_id: a seal can't split them, so they are always seal 2.
+    await kdb.transaction().execute(async (trx) => {
+      const t = createAuditRepository(trx);
+      await t.append(event({ action: 'kept_a' }));
+      await t.append(event({ action: 'kept_b' }));
+    });
     await sealNow();
     expect(await r.verify({}, 100_000)).toMatchObject({ status: 'verified', sealsRetired: 0 });
 
@@ -394,8 +398,12 @@ describe('audit reader across a dropped month boundary', () => {
     await w.append(event({ action: 'last_month' }));
     await sealNow();
     // Seal 2 spans midnight: its first row was in the dropped month, its second is kept.
-    await w.append(event({ action: 'span_old' }));
-    await w.append(event({ action: 'span_new' }));
+    // One transaction, one tx_id: a seal can't split them, so they are always seal 2.
+    await kdb.transaction().execute(async (trx) => {
+      const t = createAuditRepository(trx);
+      await t.append(event({ action: 'span_old' }));
+      await t.append(event({ action: 'span_new' }));
+    });
     await sealNow();
     await edge.pool.query(
       `UPDATE audit_seals SET sealed_at = now() - interval '40 days' WHERE seq = 1`,

@@ -104,6 +104,14 @@ export const API_ENV_SCHEMA = z
     // match, and how many runs one api process works per second across every bulk action.
     RELAY_BULK_MAX_RUNS: int(1, 10_000).default(1_000),
     RELAY_BULK_RATE_PER_SECOND: int(1, 200).default(10),
+    // Run retention (REQ-267, D-328); read only with RELAY_RETENTION on. Runs per purge batch
+    // (one transaction each), how often the job looks, and the relay_purge login it deletes as.
+    RELAY_PURGE_BATCH: int(1, 5_000).default(500),
+    RELAY_PURGE_EVERY_SECONDS: int(60, 86_400).default(3_600),
+    DATABASE_PURGE_URL: z
+      .url()
+      .refine((v) => /^postgres(ql)?:\/\//.test(v), 'must be a postgres: URL')
+      .optional(),
     OTEL_ENABLED: bool.default(false),
     OTEL_EXPORTER_OTLP_ENDPOINT: z.url().default('http://localhost:4318'),
   })
@@ -212,6 +220,18 @@ export interface ApiConfig {
   readonly limits: { readonly queueTtlSeconds: number; readonly sweepMs: number } | null;
   /** Queue admission (REQ-261); null unless RELAY_QUEUE_ADMISSION is on, so always under graded. */
   readonly maxReadyJobs: number | null;
+  /** Run retention (REQ-267); null unless RELAY_RETENTION is on. */
+  readonly retention: {
+    readonly batch: number;
+    readonly everyMs: number;
+    /**
+     * The purge job's pool, through DATABASE_PURGE_URL, a login in the relay_purge role (REQ-218).
+     * Null without it: no job runs and a retention can't be set, only cleared (D-328). There is no
+     * fallback to DATABASE_URL, since letting the api's login act as relay_purge would hand every
+     * api session the purge role's deletes.
+     */
+    readonly purgeDatabase: DatabasePoolConfig | null;
+  } | null;
   /** Bulk cancel and re-run (REQ-232); null under graded, which has no bulk routes. */
   readonly bulk: { readonly maxRuns: number; readonly ratePerSecond: number } | null;
   readonly otel: { readonly enabled: boolean; readonly endpoint: string };
@@ -339,6 +359,24 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
         }
       : null,
     maxReadyJobs: flagOn(profile.flags, 'RELAY_QUEUE_ADMISSION') ? e.RELAY_MAX_READY_JOBS : null,
+    retention: flagOn(profile.flags, 'RELAY_RETENTION')
+      ? {
+          batch: e.RELAY_PURGE_BATCH,
+          everyMs: e.RELAY_PURGE_EVERY_SECONDS * 1_000,
+          purgeDatabase:
+            e.DATABASE_PURGE_URL === undefined
+              ? null
+              : {
+                  connectionString: e.DATABASE_PURGE_URL,
+                  // The job runs one batch at a time.
+                  max: 2,
+                  applicationName: 'relay-purge',
+                  statementTimeoutMs: e.DATABASE_STATEMENT_TIMEOUT_MS,
+                  idleInTransactionTimeoutMs: e.DATABASE_IDLE_TX_TIMEOUT_MS,
+                  lockTimeoutMs: e.DATABASE_LOCK_TIMEOUT_MS,
+                },
+        }
+      : null,
     bulk:
       profile.profile === 'production'
         ? { maxRuns: e.RELAY_BULK_MAX_RUNS, ratePerSecond: e.RELAY_BULK_RATE_PER_SECOND }

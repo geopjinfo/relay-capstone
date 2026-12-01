@@ -1102,6 +1102,18 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - A route whose page needs a lazy group loads it with `lazyRouteComponent` and shows the skeleton while it loads. The v1 pages stay in the first load, because they render on the first paint.
 - Raising a budget needs a D-entry with the measurements.
 
+## v2 G4b console screens
+
+### REQ-246 Runs list (v2 Must, G4b)
+- A signed-in session gets the v2 list (D-394), loaded as its own chunk on first use. A token tab keeps v1's list, its markup and its calls exactly, as the graded tests pin them.
+- Filters, all in the URL so a link reopens the same list: status (`status`, any of the six run statuses, comma-separated in the facet's order), trigger (`trigger`: manual, webhook or schedule), created in the last hour, 24 hours, 7 days or 30 days (`range`), run id prefix (`q`, the api's `idPrefix` rule) and sort (`sort`). The list call sends them as REQ-225's `status`, `trigger`, `createdFrom` and `idPrefix`; a value the console doesn't know is dropped, not sent.
+- With a time range and no workflow filter, each status and trigger option shows its count from `GET /stats` for that window, refreshed every 30 s. The count ignores the other facets and is part of the option's accessible name ("failed, 3"). Scheduled runs have no count, because `/stats` counts only manual and webhook triggers. With no range, with one workflow (the stats cover every workflow), or when the counts call fails, counts are left out and the panel says why.
+- An id with characters the api refuses shows an inline error and sends nothing.
+- Sort is newest first, the api's order, or longest first, which sorts the loaded runs by duration and says so in the table's caption. Changing the sort keeps the loaded pages and the time window.
+- Saved views name the current filters and list them as links; they live in this browser's localStorage (`relay.views.runs`, at most 20, one per name; anything else stored there is skipped). Nothing filtered means nothing to save; Clear filters keeps the workflow and the sort.
+- Dense rows: run id (shortened, with copy), workflow name and id, status with the error code, trigger, created time and duration. Under 768 px each row is a card with its column names. Load more and polling work as in v1 for the filtered list.
+- No match shows a named empty state whose action clears the filters. The "has a step retrying" facet comes with REQ-369.
+
 ## v2 G5 scale and operations
 
 ### REQ-260 Postgres rate limiter (v2 Must, G5)
@@ -1114,9 +1126,25 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - A database failure in a check answers 503 `database_unavailable`.
 - Under `RELAY_PROFILE=graded`, or with the flag off, nothing changes: no limit, no table writes, no new metric and no 429 in the document. The error catalogue's `rate_limited` line, in every profile's document, names these limits.
 
+### REQ-263 Claim as two ordered probes (v2 Should, G5, GR)
+- The claim takes an expired lease first, oldest expiry first, and only when there is none the due `ready` job with the oldest `run_at`, each through its own partial index in order with `LIMIT 1 FOR UPDATE SKIP LOCKED`, so its cost doesn't grow with the number of due jobs (D-401).
+- Everything else about the claim stays: due jobs only, never a terminal run, only runs whose required features the worker declares, the job row locked before the run, one transaction.
+- Measured before and after in EXPERIMENTS.md E-012: at 5,000 due jobs the claim went from 16 ms to 0.2 ms. A test with 5,000 due jobs asserts no sort, no sequential scan, both partial indexes as index scans, and the 10 ms budget.
+- Graded behaviour is unchanged, apart from an expired lease now coming before an older ready job.
+
 ### REQ-261 Queue admission (v2 Should, G5)
 - The v2 flag `RELAY_QUEUE_ADMISSION` (refused under `graded`, on by default under `production`) bounds the backlog. A manual trigger, a webhook or a re-run that would start a new run is refused while `RELAY_MAX_READY_JOBS` (default 10,000, 1 to 1,000,000) or more jobs are `ready` and due, that is, waiting for a worker (D-400).
 - The refusal is 503 `queue_full` "N or more runs are already waiting for a worker; retry later" with `Retry-After: 30`. It starts no run, writes no audit row and claims no Idempotency-Key, and `relay_queue_full_total{trigger_type}` counts it.
 - Parked runs (approvals, delays), leased runs and runs not yet due are not backlog. The count reads at most the cap's worth of the partial ready index.
 - The check comes after the workflow, secret and signature checks, so a client error still answers first. An Idempotency-Key or webhook-id replay returns its earlier run at any depth. A scheduled fire is never refused. A bulk re-run item refused this way is tried again later, like a transient failure, before it is recorded as failed.
 - Under `RELAY_PROFILE=graded`, or with the flag off, nothing changes: no count, no refusal, no new metric. The error catalogue's `queue_full` line appears in every profile's document.
+
+### REQ-267 Run retention per workspace (v2 Must, G5, GR)
+- Part one, built: a workspace's run retention and the batched purge. Part two, planned: erasure by run and by subject (D-328).
+- The v2 flag `RELAY_RETENTION` (refused under `graded`, on by default under `production`) adds `GET` and `PUT /settings/retention`, `{ "run_retention_days": <1 to 3650> | null }`. Null, the default, keeps every run, which is v1's rule (D-123). Only an admin or owner session, or the demo token, may read or set it; no API key can, whatever its scopes (action `data:manage`). A body out of range, not an integer or with another field is 400. Without a purge login (below), a number is refused with 409 `retention_unavailable`, since it would never be applied; null is still accepted. Each `PUT` appends a `data`/`retention_changed` audit row with the value before and after.
+- With a retention set, the api deletes the workspace's finished runs (`succeeded`, `failed` or `cancelled`) whose `finished_at` is older than that many days, oldest first, every `RELAY_PURGE_EVERY_SECONDS` (default 3600), at most `RELAY_PURGE_BATCH` (default 500) per transaction, up to 20 batches a pass. Each run's steps, approvals, job row and trigger idempotency keys go with it by cascade; a re-run of it keeps its own history and loses only the link (`rerun_of` set to null).
+- Each batch locks the job rows first, then the runs, both `FOR UPDATE SKIP LOCKED` (the D-067 order), and checks the terminal status again under the run's lock. A run that a worker, a cancel or a bulk action holds is left for a later pass, never waited on. So is a run with a live re-run, checked again after the lock (a re-run holds its original until it commits), and a run with a change feed event that a consumer hasn't passed yet (REQ-235), so no webhook or stream describes a run that is gone.
+- The purge connects as the `relay_purge` role (REQ-218), through `DATABASE_PURGE_URL`, a login in that role. There is no fallback to `DATABASE_URL`: without the purge login no job runs and the api logs an error at start. The api's own role still deletes no run. Two owner functions take the row locks and read the outbox for it, so the purge role needs no UPDATE and no outbox grant.
+- Each batch that deleted runs appends a `data`/`purge_batch` audit row (actor `system`) with the retention, the count deleted and the count held. Audit events are never deleted by run retention; they keep their own rule, whole sealed monthly partitions (REQ-215b). `relay_runs_purged_total` counts deleted runs.
+- Migration `0028_retention.sql` adds `workspace_retention` (row-level security as REQ-219), the index `runs_finished_idx` and the two functions.
+- Under `RELAY_PROFILE=graded`, or with the flag off, nothing changes: no route, no job, no new metric, and the graded OpenAPI document is v1's.

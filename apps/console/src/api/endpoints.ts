@@ -5,6 +5,7 @@ import type {
   DecisionResponse,
   Run,
   RunList,
+  Stats,
   Workflow,
   WorkflowList,
 } from '@relay/contract';
@@ -32,6 +33,11 @@ export async function getWorkflow(
 export interface RunListParams {
   workflowId: string | null;
   cursor: string | null;
+  /** v2 filters (REQ-225, REQ-246); absent or empty ones aren't sent, so v1 calls are unchanged. */
+  status?: readonly string[];
+  trigger?: string | null;
+  createdFrom?: string | null;
+  idPrefix?: string | null;
 }
 
 export async function listRuns(
@@ -41,6 +47,13 @@ export async function listRuns(
 ): Promise<RunList> {
   const query = new URLSearchParams();
   if (params.workflowId !== null) query.set('workflowId', params.workflowId);
+  if (params.status !== undefined && params.status.length > 0) {
+    query.set('status', params.status.join(','));
+  }
+  for (const key of ['trigger', 'createdFrom', 'idPrefix'] as const) {
+    const value = params[key] ?? null;
+    if (value !== null) query.set(key, value);
+  }
   if (params.cursor !== null) query.set('cursor', params.cursor);
   const qs = query.toString();
   return (
@@ -86,4 +99,14 @@ export async function cancelRun(
 /** The api's profile and flags (REQ-201); the shell shows the profile as its environment badge. */
 export async function getFlags(client: ApiClient, signal?: AbortSignal): Promise<FlagsResponse> {
   return (await client.request<FlagsResponse>('/ops/flags', signal ? { signal } : {})).body;
+}
+
+/** Run counts for a created-time window (REQ-226): the runs list's facet counts (REQ-246). */
+export async function getStats(
+  client: ApiClient,
+  from: string,
+  signal?: AbortSignal,
+): Promise<Stats> {
+  const qs = new URLSearchParams({ from }).toString();
+  return (await client.request<Stats>(`/stats?${qs}`, signal ? { signal } : {})).body;
 }

@@ -484,7 +484,9 @@ export function createTriggerService(deps: {
   /** One re-run attempt in the caller's transaction; `changed` comes back for it to retry. */
   const rerunIn: TriggerService['rerunIn'] = async (repos, sourceRunId, options, log, source) => {
     if (repos.runs.load === undefined) throw new Error('run loads are not wired');
-    const original = await repos.runs.load(sourceRunId);
+    // Held against a retention purge until commit, so the new run's link can't point at a
+    // run deleted under it (D-328).
+    const original = await repos.runs.load(sourceRunId, { keyShare: true });
     if (original === null) return fail('not_found', `Run ${sourceRunId} not found`);
     if (!FINISHED.has(original.status)) {
       return fail(
