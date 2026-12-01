@@ -53,6 +53,7 @@ export const SUCCESS_STATUS = {
   listAuditEvents: 200,
   verifyAudit: 200,
   exportAudit: 200,
+  simulate: 200,
   getApiKey: 200,
   revokeApiKey: 200,
   putSecret: 201,

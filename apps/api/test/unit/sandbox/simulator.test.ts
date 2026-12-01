@@ -1,0 +1,195 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { WorkflowDefinition as DefinitionSchema } from '@relay/contract';
+import { loadCatalog, type WorkflowDefinition } from '@relay/engine';
+import {
+  DEFAULT_BUDGET,
+  SIMULATED_WORLD_URL,
+  simulate,
+  type SimulationEvent,
+  type SimulationInput,
+} from '../../../src/sandbox/simulator.js';
+
+const readPack = (name: string): unknown =>
+  JSON.parse(readFileSync(new URL(`../../../../../pack/data/${name}`, import.meta.url), 'utf8'));
+
+const catalog = loadCatalog(readPack('node_catalog.json'));
+
+function seed(id: string): WorkflowDefinition {
+  const file = readPack('seed_workflows.json');
+  if (typeof file !== 'object' || file === null || !('workflows' in file)) throw new Error('seeds');
+  const list: unknown = file.workflows;
+  if (!Array.isArray(list)) throw new Error('seeds');
+  const found: unknown = list.find(
+    (w: unknown) => typeof w === 'object' && w !== null && 'id' in w && w.id === id,
+  );
+  if (found === undefined) throw new Error(`no seed ${id}`);
+  return DefinitionSchema.parse(found);
+}
+
+const TICKET = { message: 'Please refund me', order_id: 'ord_1001', customer_email: 'a@b.test' };
+
+const run = (definition: WorkflowDefinition, extra: Partial<SimulationInput> = {}) =>
+  simulate(catalog, { definition, triggerBody: TICKET, ...extra });
+
+const steps = (events: readonly SimulationEvent[]) =>
+  events.filter((e): e is Extract<SimulationEvent, { type: 'step' }> => e.type === 'step');
+const endOf = (events: readonly SimulationEvent[]) => {
+  const last = events.at(-1);
+  if (last?.type !== 'end') throw new Error('the last event is not an end event');
+  return last;
+};
+
+describe('simulate (REQ-333)', () => {
+  it('REQ-333: runs the triage seed on fakes, through the gate to the refund, and records each send', async () => {
+    const events = await run(seed('wf_support_triage'), {
+      ai: {
+        classify: {
+          answer: { category: 'refund_request', priority: 'high', summary: 'wants a refund' },
+        },
+      },
+    });
+    expect(steps(events).map((s) => [s.node_id, s.status])).toEqual([
+      ['classify', 'succeeded'],
+      ['route', 'succeeded'],
+      ['refund_gate', 'succeeded'],
+      ['issue_refund', 'succeeded'],
+      ['notify_customer', 'succeeded'],
+    ]);
+    const asked = events.find((e) => e.type === 'approval');
+    expect(asked).toMatchObject({ node_id: 'refund_gate', decision: 'approve' });
+    expect(asked?.message).toContain('ord_1001');
+    const refund = steps(events).find((s) => s.node_id === 'issue_refund');
+    expect(refund?.sent).toHaveLength(1);
+    expect(refund?.sent[0]?.url.startsWith(SIMULATED_WORLD_URL)).toBe(true);
+    // The worker's key shape, so a builder sees the key a real run would send.
+    expect(refund?.sent[0]?.idempotencyKey).toBe('sim:4');
+    expect(endOf(events)).toMatchObject({ status: 'succeeded', steps_executed: 5 });
+  });
+
+  it('REQ-333: without a fixture the model answers from output_schema, so the AI step passes Ajv', async () => {
+    const events = await run(seed('wf_support_triage'));
+    const classify = steps(events)[0];
+    expect(classify?.output).toEqual({
+      category: 'refund_request',
+      priority: 'low',
+      summary: 'example',
+    });
+    expect(classify?.ai_calls).toHaveLength(1);
+  });
+
+  it('REQ-333: a first answer that is not JSON drives the repair retry, as a real run would', async () => {
+    const events = await run(seed('wf_support_triage'), {
+      ai: { classify: { malformed_once: true } },
+    });
+    const classify = steps(events)[0];
+    expect(classify?.status).toBe('succeeded');
+    expect(classify?.ai_calls).toHaveLength(2);
+  });
+
+  it('REQ-333: a scripted reject ends cancelled before the side effect', async () => {
+    const events = await run(seed('wf_support_triage'), { approvals: { refund_gate: 'reject' } });
+    expect(steps(events).map((s) => s.node_id)).not.toContain('issue_refund');
+    expect(endOf(events)).toMatchObject({ status: 'cancelled', node_id: 'refund_gate' });
+  });
+
+  it('REQ-333: a 503 retries on the virtual clock with the worker policy, then fails', async () => {
+    const events = await run(seed('wf_runaway'), { http: { check_order: { status: 503 } } });
+    const tries = steps(events).filter((s) => s.node_id === 'check_order');
+    expect(tries.map((s) => s.status)).toEqual([
+      'retry',
+      'retry',
+      'retry',
+      'retry',
+      'retry',
+      'failed',
+    ]);
+    expect(tries.map((s) => s.attempt)).toEqual([1, 2, 3, 4, 5, 6]);
+    // Backoff waits move the virtual clock only; the test itself takes milliseconds.
+    expect(tries.at(-1)?.at_ms).toBeGreaterThan(30_000);
+    expect(endOf(events)).toMatchObject({ status: 'failed', node_id: 'check_order' });
+  });
+
+  it('REQ-333: a 404 is permanent, so it fails on the first attempt', async () => {
+    const events = await run(seed('wf_runaway'), { http: { check_order: { status: 404 } } });
+    expect(steps(events).map((s) => s.status)).toEqual(['failed']);
+  });
+
+  it('REQ-333: the runaway seed hits its step cap and the end names it', async () => {
+    const events = await run(seed('wf_runaway'), {
+      http: { check_order: { status: 200, body: { status: 'processing' } } },
+    });
+    const end = endOf(events);
+    expect(end.status).toBe('failed');
+    expect(end.error?.message).toMatch(/max_steps|cap/i);
+    expect(
+      steps(events)
+        .filter((s) => s.node_type === 'delay')
+        .every((s) => s.status !== 'failed'),
+    ).toBe(true);
+  });
+
+  it('REQ-333: a pin replaces a step, but a pin on a condition is ignored', async () => {
+    const events = await run(seed('wf_support_triage'), {
+      pins: {
+        classify: { category: 'question', priority: 'low', summary: 'pinned' },
+        route: { anything: true },
+      },
+    });
+    const [classify, route] = steps(events);
+    expect(classify).toMatchObject({ pinned: true, sent: [] });
+    expect(classify?.ai_calls).toBeUndefined();
+    expect(route?.pinned).toBeUndefined();
+    expect(route?.next).toBe('notify_support');
+    expect(endOf(events).status).toBe('succeeded');
+  });
+
+  it('REQ-333: stop_after ends right after that node', async () => {
+    const events = await run(seed('wf_support_triage'), { stopAfter: 'route' });
+    expect(steps(events).map((s) => s.node_id)).toEqual(['classify', 'route']);
+    expect(endOf(events)).toMatchObject({ status: 'stopped', node_id: 'route' });
+  });
+
+  it('REQ-333: the budget stops a long simulation and still ends with an end event', async () => {
+    const events = await simulate(
+      catalog,
+      {
+        definition: seed('wf_runaway'),
+        triggerBody: {},
+        http: { check_order: { status: 200, body: { status: 'processing' } } },
+      },
+      { ...DEFAULT_BUDGET, maxEvents: 4 },
+    );
+    expect(events.length).toBeLessThanOrEqual(4);
+    expect(endOf(events).status).toBe('budget_exceeded');
+  });
+
+  it('REQ-333: a secret reference is shown as the reference, never resolved', async () => {
+    const definition: WorkflowDefinition = {
+      id: 'wf_sim_secret',
+      name: 'secret',
+      trigger: { type: 'manual' },
+      entry: 'call',
+      limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
+      nodes: [
+        {
+          id: 'call',
+          type: 'http_request',
+          params: {
+            method: 'POST',
+            url: 'https://api.example.test/x',
+            headers: { Authorization: { $secret: 'API_TOKEN' } },
+            body: { a: 1 },
+          },
+          next: null,
+        },
+      ],
+    };
+    const events = await run(definition);
+    const [call] = steps(events);
+    expect(call?.sent[0]?.headers).toEqual({ Authorization: '[secret API_TOKEN]' });
+    // The step input keeps the reference as written in the definition.
+    expect(call?.input).toMatchObject({ headers: { Authorization: { $secret: 'API_TOKEN' } } });
+    expect(endOf(events).status).toBe('succeeded');
+  });
+});

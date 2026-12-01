@@ -1,0 +1,71 @@
+import { z } from 'zod';
+import { JsonObject } from './common.js';
+import { WorkflowDefinition } from './workflows.js';
+
+const NodeKey = z.string().min(1).max(200);
+const fixtures = <T extends z.ZodType>(value: T) =>
+  z
+    .record(NodeKey, value)
+    .refine((r) => Object.keys(r).length <= 200, { error: 'at most 200 entries' })
+    .optional();
+
+/**
+ * `POST /sandbox/simulate` (REQ-333): runs a definition on the engine's own code with fakes and
+ * returns what would happen. Nothing is stored and nothing is sent anywhere.
+ */
+export const SimulateRequest = z.strictObject({
+  definition: WorkflowDefinition,
+  /** What the trigger would receive; `{}` when left out. */
+  trigger: z.strictObject({ body: JsonObject }).optional(),
+  /** Per AI node: the answer the simulated model gives, or a first answer that isn't JSON. */
+  ai: fixtures(
+    z.strictObject({ answer: z.unknown().optional(), malformed_once: z.boolean().optional() }),
+  ),
+  /** Per http_request node: the simulated upstream's answer; 200 `{}` when left out. */
+  http: fixtures(
+    z.strictObject({ status: z.int().min(100).max(599), body: z.unknown().optional() }),
+  ),
+  /** Per approval node; approve when left out. */
+  approvals: fixtures(z.enum(['approve', 'reject'])),
+  /** Per node: an output used instead of running it (a pin). Ignored on condition, delay and approval. */
+  pins: fixtures(JsonObject),
+  /** Stop after this node succeeds ("test up to here"). */
+  stop_after: NodeKey.optional(),
+});
+export type SimulateRequest = z.infer<typeof SimulateRequest>;
+
+/** One line of the NDJSON answer. The last line is always `type: "end"`. */
+export const SimulationEvent = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('step'),
+    seq: z.int(),
+    node_id: z.string(),
+    node_type: z.string(),
+    attempt: z.int(),
+    status: z.enum(['succeeded', 'failed', 'retry', 'waiting']),
+    input: z.unknown(),
+    output: z.unknown().optional(),
+    error: z.object({ code: z.string(), message: z.string() }).optional(),
+    next: z.string().nullable().optional(),
+    pinned: z.boolean().optional(),
+    sent: z.array(z.unknown()),
+    ai_calls: z.array(z.unknown()).optional(),
+    at_ms: z.number(),
+  }),
+  z.object({
+    type: z.literal('approval'),
+    node_id: z.string(),
+    message: z.string(),
+    decision: z.enum(['approve', 'reject']),
+    at_ms: z.number(),
+  }),
+  z.object({
+    type: z.literal('end'),
+    status: z.enum(['succeeded', 'failed', 'cancelled', 'stopped', 'budget_exceeded']),
+    node_id: z.string().optional(),
+    error: z.object({ code: z.string(), message: z.string() }).optional(),
+    steps_executed: z.int(),
+    at_ms: z.number(),
+  }),
+]);
+export type SimulationEvent = z.infer<typeof SimulationEvent>;
