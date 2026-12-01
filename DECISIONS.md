@@ -1329,6 +1329,12 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - Without recursive dependencies, a package only the builder uses but the group doesn't name (such as React Flow's d3 and zustand dependencies) lands in an unnamed lazy chunk. It stays out of the first load but doesn't count toward the builder's own 200 KB. REQ-249 and REQ-315 add those packages' entries when they bring them.
   - Gzip level is Node's default, a little above what `gzip -9` reports (verification report): the budget is checked conservatively.
 
+## D-395 Audit verify retires a leading seal only after a month was dropped, and only when its first row is gone
+- **Date:** 2026-12-01
+- **Decision:** REQ-215b fix. A leading seal written before a day into the oldest attached audit partition is retired (linked, not rehashed) only when two more things hold. First, some seal was written before that partition's month, which shows an older month existed and retention could have dropped it. Second, the seal's first row is missing, because retention removes whole months, so it takes a seal's oldest rows. Otherwise its missing rows are `rows_missing`.
+- **Why:** On 2026-12-01, the first day of the test database's only month, every seal was "within a day of the oldest kept month", so deleted rows passed as retired and two REQ-215b tests failed on main for every lane. A real deployment hit the same hole on the first day of each month after a drop, for seals written that day.
+- **Trade-off:** A month whose events were all sealed only in the following month, with no seal written inside it, leaves no evidence of having existed. Its loss reads as `rows_missing` rather than retired, which errs towards reporting a break.
+
 ## D-298 Tests share one Postgres, use half the cores, and ci:local prunes after itself
 - **Date:** 2026-11-30
 - **Decision:** `test/harness/postgres-global-setup.ts` starts one Postgres container for the whole Vitest run, shared by every project's global setup through a promise on `globalThis` and stopped when the last project tears down; the template is migrated once. `vitest.config.ts` sets `maxWorkers` to `RELAY_TEST_MAX_WORKERS` or `50%`. `scripts/ci-local.sh` ends by pruning stopped containers, dangling images, unused volumes, build cache older than a day and unreferenced pnpm store packages; `RELAY_CI_PRUNE=0` turns that off. Parallel lanes run one `ci:local` at a time each.
