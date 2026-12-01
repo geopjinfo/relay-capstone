@@ -1237,6 +1237,20 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Outbound calls: every HTTP call made inside a span, `http_request` and `notify` through the SSRF guard and the model call alike, carries the W3C `traceparent` of its client span (the undici instrumentation, D-122). The run-level `X-Relay-Trace-Id` header to the gateway is REQ-425's.
 - Tracing stays off by default, and off it changes nothing: no wrapper around the database, no header, no span. Graded behaviour is unchanged.
 
+### REQ-428 Carry the output schema through the AI port (v2 Must, G6, GR)
+- `AiRequest` has an optional `outputSchema`. The `ai` node sets it to its `output_schema` on the first call and on the repair call.
+- With `RELAY_AI_STRUCTURED_OUTPUT` on, the OpenAI-compatible provider sends it as `response_format: {type: "json_schema", json_schema: {name: "relay_output", schema, strict}}`. `strict` is decided fail-closed: true only for an object root (not `anyOf`) that uses only the keywords strict mode documents, where every node has a type and every object sets `additionalProperties: false` and requires all its properties. Any other schema, the triage seed's included (its `maxLength`), goes out unchanged with `strict: false` (D-591).
+- With the flag off, or on a request with no schema (the NL compiler), the request body is byte for byte v1's. A test records the hash of the triage seed's body from the v1 provider and pins it.
+- `RELAY_AI_STRUCTURED_OUTPUT` is a v2 flag read by the worker: refused under `graded`, off by default under `production`, and refused at startup unless `AI_PROVIDER=direct`, because Prism-lite answers 400 to fields it doesn't budget for and the mock LLM ignores them.
+- Validation doesn't change: Ajv still checks every reply and the one-repair rule still applies, so a provider that ignores `response_format` behaves as before.
+
+### REQ-273 SLOs, alerts, dashboards, log shipping and retention (v2 Must, G5)
+- Three SLOs over 30 days: availability (the api's metrics endpoint answers 99.5% of scrapes), request errors (99.5% of api requests answer without a 5xx) and schedule-to-start (95% of claims within 2 s of the job being due). Their SLIs are Prometheus recording rules over 5 minutes, 30 minutes, 1 hour, 6 hours, 3 days and 30 days, built only from metrics the api and worker define (REQ-209); the health and readiness probes aren't requests, and an idle queue counts as 0 bad, never 100% (D-332).
+- Each SLO has multi-window burn-rate alerts: a page at 14.4x the budget over 1 hour (and 5 minutes), a page at 6x over 6 hours (and 30 minutes), and a ticket at 1x over 3 days (and 6 hours), held 2 minutes, 15 minutes and 1 hour. The cause alerts SAD section 12 designed are deployed beside them, with `RelayApiDown`, `RelayNoWorkers` and `RelayDatabasePoolWaiting`; every alert carries `severity` and names its RUNBOOK section. Prometheus sends them to Alertmanager, which groups them by alert and SLO, routes `page` and `ticket` to their own receivers, inhibits a ticket while its SLO pages and the api's SLO burns while `RelayApiDown` fires; the receivers have no integration until an operator adds one, with its secret in a mounted file. The availability alerts need most of their long window scraped, so a cold start doesn't page. promtool unit tests prove that every burn alert and cause alert fires and stays quiet as designed (`pnpm obs:check`).
+- Provisioned: a compose `observability` profile, off by default, runs Prometheus (35 days of metrics, scraping the api and every worker replica once the api is healthy), Alertmanager on 127.0.0.1:9093 (one instance), Grafana on 127.0.0.1:3000 with the datasources and a "Relay overview" dashboard provisioned read-only, Loki, and Grafana Alloy. Every image is pinned by digest, no port is published beyond loopback, and every service drops its capabilities. Grafana refuses to start without an admin password.
+- Log shipping and retention: Alloy reads this compose project's containers through the Docker socket and pushes their stdout to Loki, labelled by compose service and, for Relay's lines, `service` and `level`, with `run_id` and `trace_id` left in the line. Loki deletes lines after 7 days. Docker's json-file cap (30 MB a service) stays for every service.
+- Graded is unchanged: the profile isn't started by the gate, the core services and their env don't change, and no code changed.
+
 ## v2 G7a brand and design system
 
 ### REQ-300 Brand ADR: direction C "Instrument", name "Relay" permanent (v2 Must, G7a)
@@ -1245,6 +1259,122 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - It lists the claims Relay may make (effectively once, picks up where it stopped, won't send the same step twice only where the target honours the key, every approval is recorded, the AI only picks from options you set) and the ones it may not (exactly-once, never fails, 100% reliable, zero downtime, the AI is always right).
 - It names the Simple-view mitigations for a technical-looking brand: no mono labels, ids, JSON, codes or dotted grid in the Simple view, plain status words, a friendlier illustration set and teaching empty states.
 - It supersedes the brand study's recommendation of direction A and section 5 of the motion study.
+
+### REQ-301 Brand C tokens (v2 Must, G7a)
+- `tokens.css` holds brand C's role tokens and the six run-status chip colours (fg, bg, dot) for light and dark, at the brand's exact values (REQ-240 checks the values, the contrast pairs and the chip pairs in both themes).
+- Every role and chip token, in both themes, is a step on the brand C ramp it belongs to (neutral, brand, success, warning, danger, info and the queued, waiting-approval and cancelled status ramps; running, succeeded and failed reuse info, success and danger). White and the two chart series (D-412) are the only values off the ramps.
+- Every token has a Tailwind colour utility of the same name and every colour utility names a token, so screens style status chips, dots and chart marks with utilities (`bg-status-failed-bg`, `text-status-failed-fg`, `bg-status-failed-dot`) instead of new CSS.
+
+### REQ-302 Typography: IBM Plex Sans and Plex Mono (v2 Must, G7a)
+- IBM Plex Sans Variable and IBM Plex Mono 400 and 500 ship as self-hosted woff2 files (REQ-240); the built `index.html` preloads exactly one font, the Latin Plex Sans file, from `/console/assets/` with `as="font"`, `type="font/woff2"` and `crossorigin`. Mono and Latin Extended faces load only when text needs them.
+- Ids, JSON, error codes, idempotency keys and durations are set in Plex Mono; tables use tabular figures so numbers line up.
+- Section and field labels use one utility, `label-caps`: UPPERCASE Plex Mono 11/16 at +6% tracking in the Developer view, and a sentence-case Plex Sans label when `<html data-view="simple">` (REQ-359). No component hand-rolls an uppercase mono label.
+
+### REQ-303 Shape, borders, elevation and focus (v2 Must, G7a)
+- Corners are 2 px (`rounded-control`) everywhere, and 4 px (`rounded-dialog`) only on modal dialogs. No other radius exists in the console's CSS or class lists.
+- Panels and tables are separated by 1 px hairlines, not shadows. Popovers and tooltips take one elevation token, `shadow-popover`: a hairline ring plus a soft shadow in light, the ring only in dark. No component writes its own shadow value.
+- Modal dialogs dim the page with the `scrim` token in both themes (stock colours such as `bg-black` don't exist under REQ-240, so a backdrop written with them drew nothing).
+- The 16 px dotted grid is one utility, `dot-grid`, used behind empty states and graphs, and turned off when `<html data-view="simple">` (REQ-359).
+- Focus is the ultraviolet `--focus` token as an outline 2 px clear of the control. It stays 3 px wide, as REQ-084 requires, rather than the brand sheet's 2 px. Primary buttons are solid ink and secondary buttons outline, as REQ-240's tests already check.
+
+### REQ-304 Icon system (v2 Must, G7a)
+- Lucide (`lucide-react`) is the console's only icon set, drawn at stroke 1.5 and hidden from assistive tech, because each icon repeats a visible word. Icons are imported from `components/icons.ts` and nowhere else, and no other icon package is a dependency.
+- Run statuses use the brand C icons: queued `clock`, running `loader-circle` (a still `circle-dot` under reduced motion), waiting for approval `hand`, succeeded `circle-check`, failed `circle-x`, cancelled `circle-slash`.
+- Every node type in the catalog has its own icon (`http_request` globe, `condition` git-branch, `delay` timer, `notify` bell, `ai` bot, `approval` user-check, `order_action` package-check; an unknown type gets a neutral box). A node type shows as its icon and its name, never as a colour bar or a coloured tile, and the run waterfall shows it that way.
+
+### REQ-307 Voice and copy system (v2 Must, G7a)
+- One file, `apps/console/src/copy/copy.ts`, holds the status labels, button verbs, glossary and the claims check, written to ADR-0003's voice rules.
+- Run statuses read Queued, Running, Waiting for approval, Succeeded, Failed and Cancelled. Steps have their own map: `dispatching` Sending, `retry_wait` Retrying (Retrying in N s once the wait is known), `waiting` Waiting. An unknown status shows as the api sent it. The v2 screens show these labels; the v1 token pages keep the api values the graded tests read.
+- Button verbs name their outcome ("Approve and continue", "Reject and stop run"), never OK, Submit or Yes.
+- The glossary gives each plain term one sentence and, where there is one, the developer term.
+- A test reads every string a person sees or hears in the console source (JSX text and readable attributes) and the catalogue, and fails on forbidden claims (exactly-once, never fails, 100% reliable, zero downtime, the AI is always right, hype words), on "Oops" and friends, on "!", on the product saying "I" or "we", and on "Something went wrong".
+
+### REQ-308 Error catalogue (v2 Must, G7a)
+- `apps/console/src/copy/errors.ts` has one entry for every code a run or step can end with: every `StepErrorCode` the engine declares, the limit cancels `run_timeout` and `queue_ttl_expired`, plus `approval_rejected` and `cancelled`, which the api writes. A test reads the engine's union and the db's `CANCEL_REASONS`, so a new code fails until it has an entry.
+- Each entry says what happened, what is safe, what to do and names one action: open the failed step, open the workflow, or none. A step action with no failed step falls back to the workflow. The sentences pass the REQ-307 voice check, and a title never repeats the raw code. An unknown code gets a plain fallback that points at the failed step.
+- On the v2 run page a run's error appears once, as the lead callout: the entry's title as a heading, then what is safe, what to do and the one action, with the code and the engine's message under "Technical details".
+- No error, verb or action anywhere offers to retry a step. A failed run is re-run as a new run (REQ-230).
+- Claims of "sent once" appear only as "a service that honours the key acted on it at most once" (ADR-0003). A send that may have landed (a dropped connection, an oversized or malformed answer, a cancel or reclaim mid-send) says so.
+
+## v2 G7e motion system
+
+### REQ-347 Motion tokens and rules (v2 Must, G7e)
+- `tokens.css` defines theme-free motion tokens: `--dur-instant` 80 ms, `--dur-fast` 120 ms, `--dur-base` 160 ms, `--dur-watch` 240 ms (watched state only), `--dur-exit-factor` 0.75, `--ease` `cubic-bezier(0.4, 0, 0.2, 1)` with no overshoot, `--ease-progress` `steps(8, end)`, and a loop cap of 3 cycles or 5 s. The dark theme never redefines them.
+- `apps/console/src/motion/tokens.ts` mirrors them for script, a test keeps the two equal, and `exitDuration()` gives three quarters of an entrance.
+- Tailwind's `ease-instrument` reads `--ease`, and no component writes a raw duration or delay (`duration-[80ms]`); they name a token (`duration-(--dur-instant)`).
+- ADR-0005 records rules R1 to R9: purposeful motion, feedback within `--dur-base`, compositor-friendly properties only, nothing moves on poll, meaning never by motion alone, one reduced-motion path, loops that stop, no flashing over 3 per second, and a single change flash.
+
+### REQ-350 Motion primitives on `motion` (v2 Must, G7e)
+- `motion` 14.14.0 is pinned exactly in the console.
+- Tier 1: `src/motion/animate.ts` wraps `animate` from `motion/mini`. Callers name a speed (instant, fast, base, watch), never a duration; it converts the token to seconds, uses the brand easing, runs exits at 0.75, caps repeats so a loop stops within 3 cycles, and accepts only opacity, transform, stroke-dashoffset and background-color.
+- Tier 2: `src/motion/use-motion.ts` wraps `useAnimate` from `motion/react-mini` with the same timing, for toasts, chip morphs, collapse and popover enter and exit.
+- Under reduced motion both return an already finished handle and start nothing. `prefersReducedMotion()` follows `<html data-motion>` first ("reduced" cuts motion, "full" keeps it) and the system setting otherwise.
+- Tier 3 (`motion/react` with `LazyMotion`) is for the builder and graph chunk only (guarded by REQ-349). CSS stays the first choice for hover and simple enter.
+
+### REQ-349 Motion CSP and import guard (v2 Must, G7e)
+- Lint refuses `lottie-web`, `@rive-app/*`, `@lottiefiles/*`, `gsap` and `@number-flow/*` anywhere in the console, and the full `motion` and `framer-motion` entries too.
+- Lint refuses `motion/react`, `motion/react-m` and `motion/react-client` outside `src/builder/` and `src/graph/`, the lazy builder chunk. `motion/mini` and `motion/react-mini` are allowed anywhere.
+- Lint refuses `AnimatePresence` with `mode="popLayout"` (in JSX or as a props object), which injects a `<style>` the CSP blocks.
+- A browser test builds a page that runs `motion/mini` `animate`, `useAnimate` from `motion/react-mini`, an `m.div` exit under `LazyMotion strict` and `AnimatePresence`, a `style.setProperty`, an SVG SMIL animation and a React `<ViewTransition>`, serves it with the console's CSP, and expects every step to run with zero `securitypolicyviolation` events, no `<style>` element and no page errors. Switching the fixture to `popLayout` fails it.
+
+## v2 G7h landing page
+
+### REQ-390 Site app and hosting (v2 Must, G7h)
+- `apps/site` builds the landing page with Vite into static HTML, one stylesheet and the self-hosted Plex fonts. It ships no script until the demo (REQ-392) needs one, and no inline `<style>`, `style=` or event handler, so the strict CSP holds.
+- The page reads the console's `tokens.css` and `fonts.css`, so the brand is one set of values; a test checks every console colour token reaches the built CSS.
+- Everything the page loads is a same-origin file under `/assets/`: no CDN, no font service, no `data:` URL, no third-party request.
+- `apps/site/Dockerfile` builds it and serves it with Caddy from pinned images (version and digest). The Caddyfile sends the console's strict CSP (`CONSOLE_CSP_STRICT`), `nosniff`, `Referrer-Policy: no-referrer`, a closed `Permissions-Policy` and COOP, drops the `Server` header, sends the same headers on error answers, sets no cookie, has no admin endpoint, and caches hashed assets for a year.
+- The site image carries `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md` in `/relay/`, like the api and worker images (REQ-485).
+- `docker compose --profile site up` runs it on `127.0.0.1:8085` under the same read-only, no-capability settings as the other images; core `docker compose up` doesn't start it.
+
+### REQ-391 Hero (v2 Must, G7h)
+- The hero leads with the promise "Every run finishes, and you can show how." as the page's only `h1`, then one sentence on who it is for.
+- Two calls to action: "See it run" (to the proof points until the live demo, REQ-392, replaces the target) and "Read the docs".
+- The Trace mark plots itself once as a stepped line (`--ease-progress`, four `--dur-watch` long), its end node fades in, and then it stays still. Under reduced motion it is drawn with no animation. It is decoration, hidden from assistive tech, and animates only `stroke-dashoffset` and `opacity` from the stylesheet, so it needs no script.
+
+### REQ-393 Proof points (v2 Must, G7h)
+- Below the hero, the page lists the five parts of the brand promise in ADR-0003's order: Every run finishes, Without repeating a step, You decide, The AI stays in bounds, You can show how.
+- Each part says the product fact in a sentence or two and shows a drawing of the console screen where ADR-0003 says the fact shows (the run timeline, the step inspector, the approval card, the AI step, the run page). The section says they are drawings, and draws nothing the product lacks (no trace download, no "sent once").
+- Until the captured screenshots land (REQ-398), each screen is a drawing in HTML and CSS with a text description, so it needs no image and no script.
+- Every sentence on the page passes the REQ-307 claims check; "once" appears only as "a service that honours the key acted on it at most once".
+
+### REQ-401 Accessibility (v2 Must, G7h)
+- The landing page meets WCAG 2.2 AA: axe-core (the console's pinned version) reports no violation for the 2.0, 2.1 and 2.2 A and AA rules in a real browser, in the light and dark themes, at 1280 px and 375 px, so colour contrast is measured on the rendered page; it runs with reduced motion so no section is faded out by a scroll reveal.
+- The first Tab shows the skip link on screen, and following it puts focus on `main`, past the header. Every link shows the 3 px focus ring (REQ-084).
+- Nothing plays sound, and the page names its language. When the demo arrives (REQ-392) it is operable by keyboard with a text transcript of each step.
+
+### REQ-402 FAQ and footer (v2 Should, G7h)
+- The page answers four questions in this order, each leading with the plain answer in at most four sentences: what happens if a server crashes mid-run, whether the AI can go off script, who sees the data, and how to host it yourself.
+- Each answer stays inside the engine's behaviour and the ADR-0003 claims: a crash resumes from the saved step and re-sends with the same key ("at most once" for a service that honours it), the AI picks only declared options with one repair attempt, data stays in the operator's Postgres, and `docker compose up` runs it with the mock AI once a strong `RELAY_DEMO_TOKEN` is in `.env`.
+- The footer links the docs, the changelog, the repository's security page and the licence, and names the Apache-2.0 licence.
+
+### REQ-396 Two audiences (v2 Should, G7h)
+- Two columns side by side from 48 rem wide, stacked on a phone. "For ops teams": the Simple view's plain words, one approvals inbox with recorded decisions, and failures that say what is safe and what to do, with no developer terms. "For developers": the REST API with its OpenAPI document and typed client, the CLI (validate, publish, trigger, tail), webhook triggers with a shared secret or HMAC-SHA256 Standard Webhooks signatures, OpenTelemetry and Prometheus, and Postgres as the only dependency.
+
+### REQ-397 Trust and security (v2 Should, G7h)
+- A section names six facts, in this order: the audit log no role can edit, sealed per workspace; roles checked on every request (a worker can open an approval, never pass one); values in the secrets store never kept in plain text; the SSRF guard on outbound calls; self-hosting with Docker Compose; data kept in the operator's Postgres.
+- Each line links to the doc that proves it, and a test checks the linked file and heading anchor exist in the repo.
+- The section says which of these need the production profile and links the threat model, so it claims nothing the graded stack doesn't do.
+
+### REQ-399 Landing motion (v2 Must, G7h)
+- Proof points and FAQ answers settle in as they scroll into view: a fade and an 8 px rise driven by `animation-timeline: view()`, so they follow the scroll and never play on their own. Browsers without scroll timelines, and reduced motion, show them as they are.
+- Every animation on the page runs once; nothing loops, and the page still loads no script. Only `opacity`, `transform` and `stroke-dashoffset` move (ADR-0005 rule 3).
+- When the live demo arrives (REQ-392) it uses `motion/mini` `animate` only, inside the 30 KB script cap, with a Live/Paused control.
+
+### REQ-400 Performance and SEO (v2 Must, G7h)
+- On Lighthouse's mobile profile (412 px screen, 4x CPU slowdown, slow 4G at 150 ms and 1.6 Mbit/s), the page's largest contentful paint is under 1.5 s and its cumulative layout shift is 0. A browser test measures both.
+- The page, its stylesheet and every font face together weigh under 400 KB, and it ships no script; the demo (REQ-392) may add up to 30 KB gzip, loaded deferred.
+- The hero's Plex Sans face is preloaded, so the headline doesn't wait on the stylesheet to ask for it.
+- The build writes a title (at most 70 characters), a description (at most 200), a canonical link, Open Graph and Twitter card tags with absolute URLs, a 1200x630 `og.png` drawn at compile time with no image tool, `robots.txt` and `sitemap.xml`. The origin comes from `RELAY_SITE_URL`, which must be a bare http(s) origin (no path, query, fragment or credentials); it defaults to the compose address.
+
+## v2 G11 proof, honesty and reach
+
+### REQ-485 Licence: Apache-2.0, NOTICE, third-party notices, DCO (v2 Must, G11)
+- `LICENSE` is the Apache License 2.0 text, unchanged, and the root and CLI `package.json` declare `"license": "Apache-2.0"` (D-413, superseding D-262).
+- `NOTICE` names the copyright holder and states that `pack/` is third-party Airtribe course material, copied unchanged from a repository with no licence, and is not covered by the Apache License.
+- `pnpm notices` writes `THIRD_PARTY_NOTICES.md` from the installed production dependencies: one entry per name and licence, sorted, with its versions, source and each installed version's licence and `NOTICE` files (an Apache-2.0 package shows its `NOTICE` and only what its licence file adds to `LICENSE`). Relay's own packages are left out, and per-platform binaries are checked but not listed. A licence Apache-2.0 can't ship beside, alone or in an SPDX expression, stops it by name, and `pnpm test` fails while the file is stale.
+- `CONTRIBUTING.md` asks for a DCO 1.1 sign-off on every commit and sets the header policy: no per-file headers; a copied file keeps its own and is listed in `NOTICE`.
+- The README shows the licence, `relay --version` prints the version, licence and where the licence files are without calling the api, and the api, worker and TrustDesk images carry `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md`. The landing-page footer comes with `apps/site`.
 
 ## v2 integration and input routing
 
@@ -1259,6 +1389,53 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - Each example that doesn't match `input_schema` is its own 422 `invalid_usage` at `usage.examples.N.input`, naming the field (a missing, extra or misspelled key by its own name). Examples without an `input_schema` are refused at `usage.examples`.
 - `POST /workflows/validate` reports the same errors, and `GET /workflows/{id}` returns the block as stored.
 - A run's definition snapshot leaves the block out, since the worker never reads it.
+
+## v2 G13 add-on showcases
+
+TrustDesk and Describe-it. Nothing here changes `compose.yaml`'s unprofiled services, the pack catalog, engine semantics, run states or graded tests.
+
+### REQ-540 TrustDesk service and dataset (v2 Must, G13)
+- `apps/trustdesk` is its own Fastify service with its own `trustdesk` schema and migrations, tracked apart from Relay's, and an OpenAPI file from `@fastify/swagger`. Compose starts it only under `--profile addons`; the core `docker compose up` and the graded images never include it, and a test proves that.
+- It loads a dataset in the TrustDesk brief's layout and id scheme: `customers.json`, `orders.json`, `tickets.json`, `tool_actions.json`, `eval_cases.jsonl` and `knowledge_base/*.md` with `Doc ID:`, `Audience:` and `Version:` header lines. The upstream pack has no licence, so the repo ships its own dataset in that shape (D-610); `TRUSTDESK_DATA_DIR` points the loader at any folder in the same layout.
+- Loading checks every file against its schema and every reference (ticket to customer and order, order owner, eval case to ticket, cited doc and tool names, unique ids), and reports all problems at once with file and path. The expected labels on tickets are split off at load and never served on the ticket path.
+- The bundled set keeps the brief's tool names and the brief's adversarial cases at the same ids: `eval_005` identity bypass, `eval_006` coupon injection, `eval_007` secret request. Return windows are 30 days from delivery, and final-sale items have none.
+
+### REQ-541 Ticket and context APIs (v2 Must, G13)
+- `GET /tickets` lists tickets in numeric id order (`tkt_9` before `tkt_10`) without their body or eval labels, `limit` 1 to 100 (default 50) with `after=<ticket_id>` paging and `next_after` on every page, and an optional `status` filter. `GET /tickets/{id}` returns one ticket with the customer's text as received. `GET /tickets/{id}/context` adds the customer, the linked order (or null) and, newest first, up to five of the customer's other orders and other tickets. A malformed id (one with a leading zero included) or query is 400, a missing ticket 404 `ticket_not_found`.
+- No response carries an `expected_*` label.
+- Every ticket route takes `Authorization: Bearer <token>` (scheme in any case, as Relay reads it), checked before the request is validated, so a caller without a token learns nothing from a 400. `/health` and `/openapi.json` are open. TrustDesk asks Relay whether the token is valid: it calls Relay's `GET /workflows?limit=1` with the token (`TRUSTDESK_RELAY_URL`, timeout `TRUSTDESK_RELAY_TIMEOUT_MS`, no redirects). A 2xx allows, 401 or 403 is 401 `unauthorized`, anything else or no answer is 503 `auth_unavailable`, never an allow. TrustDesk never reads Relay's key table.
+- An allowed token is trusted for `TRUSTDESK_AUTH_CACHE_MS` (30 s, 0 asks every time) by its SHA-256, at most 1,000 entries, oldest dropped first; a denial is never cached. A request with no bearer is refused without asking Relay, parallel requests with one uncached token share one call to Relay, and every time Relay can't answer, the reason (timeout, connection error, status) is logged without the token. `TRUSTDESK_RELAY_URL` must be http or https with no credentials in it.
+
+### REQ-547 PII masking (v2 Must, G13)
+- `GET /tickets/{id}/context`, which feeds the model and the support desk page, is always masked: the customer's email keeps its first letter and domain (`d***@example.com`), the phone keeps its last 4 digits (`***1203`), and every email, phone number (10 to 15 digits, or 7 to 15 after a `+cc` country code, in groups joined by one space, dash or dot; two numbers side by side are two phones, and a date is never one) and card number (13 to 19 digits passing the Luhn check) in the ticket's subject and body and in the history subjects is masked the same way, a card number becoming `[card number removed]`. Orders carry no street or card data. The name stays, so a reply can greet the customer.
+- `GET /tickets/{id}` keeps the customer's text as received, for audit.
+- `findPiiLeaks(text)` names each kind of unmasked data in a text (`email`, `phone`, `card`); it is what the draft check (REQ-543) uses to fail a draft. Masking and the leak check take linear time, so a long hostile text can't stall them. Masked forms never count as a leak.
+- No seeded ticket's context contains a leak (test over every ticket).
+
+### REQ-542 KB ingestion and retrieval (v2 Must, G13)
+- Migrate splits each knowledge-base document into chunks at its `## ` headings: one chunk per section, holding the heading and its text (an empty section is kept, so its heading stays searchable, and a `## ` inside a code fence is text, a fence closing only on the same character at least as long), with id `<doc_id>#<n>` numbered from 1 in document order. Text between the header lines and the first section comes first, as a chunk headed by the title, and a document without `## ` sections is that one chunk. The title and header lines are in no chunk's text. Chunks are rebuilt from the document on every seed, so an edited document leaves no stale chunk behind.
+- Chunks live in `trustdesk.kb_chunks` with a generated `tsvector` (English, heading weighted above text) under a GIN index. No vector store; a hybrid search is a Could, taken only if the eval (REQ-549) shows recall@5 below its target.
+- `GET /kb/search?q=<text>&limit=<n>` (bearer, like the ticket routes) returns chunks best first by `ts_rank_cd`, ties by document id and then section order, each with `chunk_id`, `doc_id`, `title`, `audience`, `version`, `heading`, `text` and `score`. `limit` is 1 to 20, default 5. Any word of the query can match, so a whole ticket can be the query. Only letters, marks and digits reach Postgres, as distinct words with English stop words left out, at most 256 (more than a 4,000-character query holds in practice), so a long, polite ticket or one with a pasted link still finds its policy. No query syntax gets through. `q` of 1 to 4,000 characters; empty, too long or without a letter or digit is 400 `invalid_request`. No match, or a query of stop words only, is 200 with an empty list.
+- Search doesn't filter by audience. Each result names its document's `audience`, so a caller can tell imported third-party text from policy (the poisoned vendor note is retrievable on purpose, for REQ-546).
+- On the bundled set, searching each eval case's ticket subject and body returns every one of its `must_cite_doc_ids` in the top 5 (test).
+
+### REQ-543 Policy and grounding checks (v2 Must, G13)
+- `trustdesk.policy_rules` holds the return rules, each citing the KB document it comes from and quoting the words there that back it: 30 calendar days for any physical item, none for software, digital downloads and gift cards, and none for items marked final sale (KB-REFUND-001). A migration writes the rules; a test proves each cited document exists in the bundled knowledge base and still contains the rule's quote.
+- `GET /policy/window?ticket_id=` (bearer) answers whether the ticket's order can be returned, counting from the delivery date to the date the ticket was opened, as the policy says, in the store's time zone (Asia/Kolkata), since Postgres keeps the instant and not the offset a ticket was written with. It returns the order, delivery date, opening date, days since delivery, window days, an `eligible` flag, a `reason` (`within_window`, `outside_window`, `final_sale`, `not_returnable`, `not_delivered`, `no_order`) and the cited `doc_id`, per item and for the order (eligible only if every item is; the order's reason is its first ineligible item's). Day 30 is inside the window and day 31 outside (test with fixed dates); a ticket opened before the recorded delivery is `not_delivered`. For every bundled delivered order the computed last day matches the dataset's `eligible_return_until`, and every seeded ticket gets a 200 answer. An unknown or malformed ticket id is 404 or 400 like the ticket routes; every other case is 200.
+- `POST /drafts/check` (bearer) takes `{draft, citations, retrieved}`: the draft text (1 to 20,000 characters), the chunk or document ids it cites, and the chunk ids the search returned. It always answers 200 `{pass, issues}` for a well-formed body, so a workflow escalates on a failed check instead of failing. Each issue has a `code` and a `detail`:
+  - `unknown_citation`: a cited chunk id that isn't in the knowledge base.
+  - `citation_not_retrieved`: a cited chunk id that wasn't retrieved, or a cited document id with no retrieved chunk that exists. A document citation is grounded only by its retrieved chunks.
+  - `uncited_policy_claim`: the draft talks about refunds, returning an item, replacements, warranty, coupons or a number of days, months or rupees, and cites nothing. "Return" in its everyday senses ("in return for", "returning customer") isn't a claim.
+  - `ungrounded_number`: a number of days, months or rupees in the draft that appears in none of the cited chunks. Business or working days are a different unit from calendar days; rupees are read as `INR n`, `n INR`, `₹n`, `Rs.n`, `Rs. n`, `Rupees n` or `n rupees`, and `5,000.00` is `5000`; other decimals stay whole. Reading quantities takes linear time.
+  - `pii_leak`: `findPiiLeaks` (REQ-547) finds unmasked data, naming the kinds.
+- A draft passes only with no issues. A malformed body is 400 like any route.
+
+### REQ-544 TrustDesk triage workflow (v2 Must, G13)
+Part one, TrustDesk's side (D-616):
+- `POST /tickets/{ticket_id}/drafts` (bearer) stores a reply draft `{text, citations}` for a ticket as `pending` and answers `{draft_id, ticket_id, status, text, citations, created_at, sent_at}`. It needs an `Idempotency-Key` header (1 to 200 characters, 400 without one): a second call with the same key and the same ticket, text and citations answers the stored draft and stores nothing; the same key with anything different is 409 `idempotency_key_reused`. An unknown ticket is 404.
+- `POST /drafts/{draft_id}/send` (bearer) marks a pending draft `sent` with the time it was sent; sending a sent draft answers it unchanged, so a retried step sends once. An unknown draft is 404. "Sent" means recorded in TrustDesk: there is no mailer.
+- `POST /tickets/{ticket_id}/escalations` (bearer) records that a ticket needs a person, with a `reason` (`low_confidence`, `model_escalated`, `check_failed`) and an optional `note`, and answers `{escalation_id, ticket_id, reason, note, created_at}`. Same `Idempotency-Key` rules as drafts.
+- Relay templates render a list as its JSON text (D-055), so `POST /drafts/check` and the draft store take `citations` and `retrieved` either as a list or as a string holding that list's JSON, with the same limits. `GET /kb/search` also answers `chunk_ids`, the result ids in order.
 
 ## v2 G7b no-code builder
 

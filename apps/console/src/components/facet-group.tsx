@@ -32,9 +32,7 @@ export function FacetGroup<T extends string>(props: {
   };
   return (
     <fieldset className="m-0 min-w-0 border-0 p-0">
-      <legend className="mb-1 font-mono text-[11px] tracking-[0.06em] text-fg-muted uppercase">
-        {props.legend}
-      </legend>
+      <legend className="mb-1 label-caps text-fg-muted">{props.legend}</legend>
       {single && props.anyLabel !== undefined && (
         <label className={OPTION}>
           <input
