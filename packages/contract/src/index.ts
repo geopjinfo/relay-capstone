@@ -199,3 +199,25 @@ export {
 } from './stats.js';
 export { Schedule } from './schedules.js';
 export { SimulateRequest, SimulationEvent } from './sandbox.js';
+export {
+  BuilderDraft,
+  BuilderDraftRequest,
+  BuilderDraftResponse,
+  BuilderView,
+  WorkflowUi,
+  WorkflowUiGroup,
+  WorkflowUiNode,
+  WorkflowUiNote,
+  WorkflowUiRequest,
+  WorkflowUiResponse,
+} from './builder.js';
+export {
+  PinParams,
+  PinRequest,
+  Sample,
+  SampleCreateRequest,
+  SampleList,
+  SampleParams,
+  SampleSummary,
+  SampleUpdateRequest,
+} from './samples.js';

@@ -355,6 +355,46 @@ export interface SchedulesTable {
   updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
 }
 
+/** Builder metadata keyed by node id (REQ-313); version 0 is the editor's copy. */
+export interface WorkflowUiTable {
+  workspace_id: string;
+  workflow_id: string;
+  version: Defaulted<number>;
+  ui: Json;
+  revision: ColumnType<string, string | number | undefined, string | number>;
+  updated_by: ColumnType<string | null, string | null | undefined, string | null>;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
+/** The builder's autosave copy of a workflow (REQ-314, D-534); only a commit makes it real. */
+export interface WorkflowBuilderDraftsTable {
+  workspace_id: string;
+  workflow_id: string;
+  definition: Json;
+  ui: Json;
+  revision: ColumnType<string, string | number | undefined, string | number>;
+  base_sha256: string;
+  updated_by: ColumnType<string | null, string | null | undefined, string | null>;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
+/** Builder test data (REQ-334, D-535): trigger samples and pinned step outputs; never run. */
+export interface WorkflowSamplesTable {
+  workspace_id: string;
+  workflow_id: string;
+  id: string;
+  kind: 'trigger' | 'pin';
+  node_id: string | null;
+  name: string;
+  data: Json;
+  contains_personal_data: Defaulted<boolean>;
+  source_run_id: string | null;
+  created_by: string | null;
+  created_at: ColumnType<Date, Date | string | undefined, Date | string>;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+  expires_at: ColumnType<Date, Date | string, Date | string>;
+}
+
 /** One row per live worker process and what it declares (REQ-223b, D-313). */
 export interface WorkerPresenceTable {
   owner: string;
@@ -438,6 +478,9 @@ export interface Database {
   login_throttle: LoginThrottleTable;
   worker_presence: WorkerPresenceTable;
   schedules: SchedulesTable;
+  workflow_ui: WorkflowUiTable;
+  workflow_builder_drafts: WorkflowBuilderDraftsTable;
+  workflow_samples: WorkflowSamplesTable;
   rate_limit_buckets: RateLimitBucketsTable;
   bulk_actions: BulkActionsTable;
   bulk_action_runs: BulkActionRunsTable;

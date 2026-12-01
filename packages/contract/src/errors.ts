@@ -40,6 +40,8 @@ export const API_ERROR_CODES = [
   'approval_already_decided',
   'run_already_terminal',
   'run_not_finished',
+  'revision_conflict',
+  'sample_limit_reached',
   'bulk_action_active',
   'bulk_count_changed',
   'retention_unavailable',

@@ -1328,3 +1328,42 @@ TrustDesk and Describe-it. Nothing here changes `compose.yaml`'s unprofiled serv
   - `ungrounded_number`: a number of days, months or rupees in the draft that appears in none of the cited chunks. Business or working days are a different unit from calendar days; rupees are read as `INR n`, `n INR`, `₹n`, `Rs.n`, `Rs. n`, `Rupees n` or `n rupees`, and `5,000.00` is `5000`; other decimals stay whole. Reading quantities takes linear time.
   - `pii_leak`: `findPiiLeaks` (REQ-547) finds unmasked data, naming the kinds.
 - A draft passes only with no issues. A malformed body is 400 like any route.
+
+## v2 G7b no-code builder
+
+### REQ-310 Builder ADR (v2 Must, G7b)
+- `docs/adr/0004-no-code-builder.md` records that authoring is visual and form-first, with the JSON editor as a hidden per-user Developer view, which replaces REQ-255's order where the JSON editor came first.
+- It records that the pack definition shape doesn't change: positions, names, notes, branch labels and composer parts live in a `workflow_ui` sidecar, autosave in `workflow_builder_drafts` and samples in `workflow_samples`, all keyed by node id and never read by the worker or put in a run snapshot.
+- It records that the server is the only validator (derived schemas on `GET /catalog`, node ids and lint on `POST /workflows/validate`) and that the console runs no schema engine.
+- It records that testing uses an in-process simulator with fake ports and no engine source changes, unflagged in every profile (D-S), while the other builder routes are production only.
+- It records the CSP plan: CSSOM geometry writes from the `style` prop allowed only under `apps/console/src/builder/`; `style=""` markup, `setAttribute('style')`, `cssText`, custom-property writes, created `<style>` elements, `eval` and blob workers banned; and the build and browser checks that hold it.
+- CODING_STANDARDS section 12 and the decision log point to it (D-530).
+
+### REQ-313 Builder layout sidecar (v2 Must, G7b)
+- Migration `0032_workflow_ui` adds `workflow_ui` (`workspace_id`, `workflow_id`, `version`, `ui`, `revision`, `updated_by`, `updated_at`) with an FK to the workflow that cascades, RLS on `workspace_id`, and select, insert and update for the api role only.
+- Under `RELAY_PROFILE=production`, `GET /workflows/{id}/builder` returns `{workflow, ui, revision, updated_at}`; with nothing stored, `ui` is empty and `revision` is 0.
+- `PUT /workflows/{id}/builder/ui` with body `{ui}` and `If-Match: <revision>` saves and returns the next revision; a revision that is no longer current is 409 `revision_conflict`, and of two saves of the same revision exactly one lands.
+- A missing or malformed `If-Match`, or a layout outside the strict `WorkflowUi` shape (unknown keys, `schema` other than 1), is 400 `invalid_request` and stores nothing.
+- A read leaves out layout for node ids the definition no longer has, and a note pinned to one comes back unpinned.
+- A save never changes the definition, and `POST /workflows` with a `ui` key is still a 400.
+- An unknown workflow is 404 on both routes, and the graded profile has neither route.
+
+### REQ-314 Builder drafts and autosave (v2 Must, G7b)
+- Migration `0033_workflow_builder_drafts` adds one draft row per workflow (`definition`, `ui`, `revision`, `base_sha256`, `updated_by`, `updated_at`), FK to the workflow that cascades, RLS on `workspace_id`, and select, insert, update and delete for the api role only.
+- Under `RELAY_PROFILE=production`, `PUT /workflows/{id}/builder/draft` with `{definition, ui}` and `If-Match: <revision>` (0 to start) autosaves; the definition only has to be a JSON object of at most 1 MiB, as `PUT /workflows/{id}` takes (413 `payload_too_large` otherwise). It never changes `workflows.definition`, the status or a version, so a published workflow's hooks keep answering 202.
+- A revision that is no longer current is 409 `revision_conflict`, and of two saves of the same revision exactly one lands.
+- `GET /workflows/{id}/builder/draft` returns `{draft, commit_unpublishes}`, with the trigger secret and credential headers redacted as on `GET /workflows/{id}`; saving `[Redacted]` back keeps the value the previous draft held there only under `restoreRedacted`'s rule (same node id, type, method and URL; credential header names, case-insensitive), so a token never follows an edited URL.
+- `draft.stale` is true once the stored definition differs from the one the draft started from; a publish alone doesn't change it.
+- `POST /workflows/{id}/builder/draft/commit` with `If-Match` writes the definition through `PUT /workflows/{id}`'s path (D-024, or REQ-220 under `RELAY_LIVE_EDIT`; redaction placeholders restored; audit) and the layout into the sidecar in one transaction, then deletes the draft. A layout keyed by renamed node ids lands with the definition that renames them.
+- Commit refuses a draft that isn't a definition yet (400 `invalid_request`, nothing written) and a stale one (409 `workflow_changed`, nothing written). `commit_unpublishes` says ahead of time whether commit takes a published workflow back to draft.
+- `DELETE /workflows/{id}/builder/draft` with `If-Match` discards it (204), and a stale revision is 409.
+- An unknown workflow is 404, and the graded profile has none of these routes.
+
+### REQ-334 Samples and pins store (v2 Must, G7b)
+- Migration `0034_workflow_samples` adds `workflow_samples` (`id`, `kind` trigger or pin, `node_id` for a pin only, `name`, `data`, `contains_personal_data`, `source_run_id`, `created_by`, timestamps, `expires_at`), FK to the workflow that cascades, at most one pin per step, RLS on `workspace_id`, and select, insert, update and delete for the api role only; the worker has no grant.
+- Under `RELAY_PROFILE=production`, `GET /workflows/{id}/samples` lists live samples and pins without their data; `POST` adds a named trigger sample (201); `GET /workflows/{id}/samples/{sampleId}` reads one sample or pin with its data; `PUT` and `DELETE` on that path replace and remove a trigger sample only. Reading a sample's data takes `runs:read`, as reading the run it may copy does; the list takes `workflows:read`.
+- `PUT /workflows/{id}/pins/{nodeId}` sets a step's one pinned output, replacing any earlier one, and `DELETE` removes it. Nothing that runs reads pins.
+- Each sample lives 30 days after its last save; expired ones are left out of every read, can't be replaced or deleted, and are deleted on the workflow's next sample or pin write of any kind.
+- "Use input from a past run": the editor reads the run through `GET /runs/{id}` (`runs:read`) and posts its input with `source_run_id`, which must name a run of the same workflow (400 `invalid_request` otherwise); such a sample is always marked as personal data.
+- A workflow holds at most 50 live samples and pins (409 `sample_limit_reached`); a name is 1 to 120 characters; data is a JSON object of at most 256 KiB (400), and the route refuses a body over 320 KiB (413).
+- An unknown workflow is 404, and the graded profile has none of these routes.
