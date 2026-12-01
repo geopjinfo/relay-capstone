@@ -115,6 +115,31 @@ describe('observability config (REQ-273)', () => {
     expect(used.filter((u) => !uids.has(u))).toEqual([]);
   });
 
+  it('REQ-273: Prometheus sends alerts to Alertmanager, which routes by severity and keeps secrets out', () => {
+    const prom = read('ops/observability/prometheus/prometheus.yml');
+    expect(prom).toMatch(
+      /alerting:\s+alertmanagers:\s+- static_configs:\s+- targets: \["alertmanager:9093"\]/,
+    );
+    const am = read('ops/observability/alertmanager/alertmanager.yml');
+    // Every severity an alert carries has a route to its own receiver, and both receivers exist.
+    const alerts = read('ops/observability/prometheus/rules/relay-alerts.rules.yml');
+    const severities = new Set([...alerts.matchAll(/severity: (\w+)/g)].map((m) => m[1] ?? ''));
+    expect([...severities].sort()).toEqual(['page', 'ticket']);
+    for (const severity of severities) {
+      expect(am).toContain(`- matchers: ['severity="${severity}"']\n      receiver: ${severity}`);
+      expect(am).toMatch(new RegExp(`^  - name: ${severity}$`, 'm'));
+    }
+    // A page inhibits its SLO's ticket; integrations, when added, read secrets from files.
+    expect(am).toMatch(
+      /source_matchers: \['severity="page"'\]\s+target_matchers: \['severity="ticket"'\]\s+equal: \[slo\]/,
+    );
+    const config = am
+      .split('\n')
+      .filter((l) => !l.trimStart().startsWith('#'))
+      .join('\n');
+    expect(config).not.toMatch(/https?:\/\/|api_key:|password:|_url:/);
+  });
+
   it('REQ-273: logs are kept 7 days in Loki, and ids never become labels', () => {
     const loki = read('ops/observability/loki/loki.yml');
     expect(loki).toMatch(/retention_period: 168h/);

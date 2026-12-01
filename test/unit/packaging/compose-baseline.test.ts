@@ -154,7 +154,7 @@ describe('compose baseline', () => {
   });
 
   it('REQ-273: the observability stack runs only under its own profile, without privileges, and keeps 35 days of metrics', () => {
-    const stack = ['prometheus', 'loki', 'alloy', 'grafana'];
+    const stack = ['prometheus', 'alertmanager', 'loki', 'alloy', 'grafana'];
     for (const name of stack) {
       const raw = config.services[name]?.raw ?? {};
       expect(config.services[name]?.profiles).toEqual(['observability']);
@@ -174,6 +174,10 @@ describe('compose baseline', () => {
       /\[ -n "\$\$GF_SECURITY_ADMIN_PASSWORD" \] \|\| \{.*exit 1; \}; exec \/run\.sh/,
     );
     expect(list(config.services['alloy']?.raw['command'])).toContain('--disable-reporting');
+    // Alertmanager is one instance: its gossip listener is off, so no cluster port opens.
+    expect(list(config.services['alertmanager']?.raw['command'])).toContain(
+      '--cluster.listen-address=',
+    );
     // Nothing in the default set changes: every other service is as it was, or another profile's.
     const defaults = services.filter(([, s]) => s.profiles.length === 0).map(([n]) => n);
     expect(defaults.filter((n) => stack.includes(n))).toEqual([]);

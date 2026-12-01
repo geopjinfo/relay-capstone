@@ -4,6 +4,12 @@ global:
   scrape_interval: 15s
   evaluation_interval: 30s
 
+# Firing alerts go to Alertmanager, which groups, inhibits and routes them (D-332).
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
 rule_files:
   - /etc/prometheus/rules/*.rules.yml
 

@@ -1370,7 +1370,7 @@ Also built: `relay_db_pool_connections{state}` (13.1.5) and `relay_runner_errors
 | `info` | Lifecycle event | Run queued; step committed; run ended; approval decided; worker started or drained |
 | `debug` | Detail for a developer | Payloads, resolved inputs, prompts and raw model text; SQL timings |
 
-**Alert rules (built, REQ-273, [D-332](../../DECISIONS.md)).** The compose `observability` profile runs Prometheus with the rules in `ops/observability/prometheus/rules/`: SLI recording rules for the three SLOs of section 2 over 5 minutes to 30 days, a page and a ticket per SLO on the multi-window burn rates (14.4x over 1 hour and 5 minutes, 6x over 6 hours and 30 minutes, 1x over 3 days and 6 hours), and these cause alerts. `pnpm obs:check` runs promtool's checks and rule unit tests. No Alertmanager: alerts show in Prometheus and Grafana, and routing them to a pager waits for someone to page.
+**Alert rules (built, REQ-273, [D-332](../../DECISIONS.md)).** The compose `observability` profile runs Prometheus with the rules in `ops/observability/prometheus/rules/`: SLI recording rules for the three SLOs of section 2 over 5 minutes to 30 days, a page and a ticket per SLO on the multi-window burn rates (14.4x over 1 hour and 5 minutes, 6x over 6 hours and 30 minutes, 1x over 3 days and 6 hours), and these cause alerts. `pnpm obs:check` runs promtool's checks and rule unit tests and amtool's config and routing checks. Alertmanager (127.0.0.1:9093, one instance, its gossip port off) groups the alerts by alert and SLO, routes pages and tickets to their own receivers, and inhibits a ticket while its SLO pages and the availability and request-error burns while `RelayApiDown` fires. Both receivers start with no integration, so nothing is sent until an operator adds one, with its secret read from a mounted file (RUNBOOK "Alert routing").
 
 | Alert | Condition |
 |---|---|
@@ -2300,7 +2300,7 @@ Each was a **candidate, needs decision**. Rows whose lean starts with **Approved
 | @stryker-mutator/core and its Vitest runner | One recorded mutation run (section 13) | Deferred | Never a CI gate |
 | CycloneDX generator (`@cyclonedx/cyclonedx-npm`) or syft | SBOM at tag time (13.1.7) | Deferred | Until tags carry artifacts |
 | actions/attest-build-provenance, cosign | Build provenance and image signing (13.1.7) | Deferred | Until images go to a registry |
-| Prometheus, Grafana, Loki and Grafana Alloy images | SLOs, alerts, dashboards and log shipping under `--profile observability` (section 12) | Built (REQ-273, D-332, D-333), pinned by digest | `curl /metrics` plus the runbook SQL |
+| Prometheus, Alertmanager, Grafana, Loki and Grafana Alloy images | SLOs, alert routing, dashboards and log shipping under `--profile observability` (section 12) | Built (REQ-273, D-332, D-333), pinned by digest | `curl /metrics` plus the runbook SQL |
 | ossf/scorecard-action | Supply-chain score (13.1.7) | After the repo is public; needs George's approval | Manual checklist |
 | pnpm 9 to 10 upgrade | Dependency build scripts blocked by default, `minimumReleaseAge` (13.1.7) | Separate version-bump request | `onlyBuiltDependencies` on pnpm 9 |
 | Jaeger v2 image | Supported tracing backend (section 13) | Yes; needs George's approval | Keep v1 knowing it's out of support |
@@ -2520,7 +2520,7 @@ Production practices we skip on purpose, with what we do instead. Revisit one on
 | Practice | Why not here | Lighter equivalent | Trigger to revisit |
 |---|---|---|---|
 | Kubernetes, Helm, service mesh | Two processes and a database | Docker Compose | Several hosts or teams |
-| Alertmanager and paging | No production traffic, one owner | Burn-rate and cause alerts fire in Prometheus and show in Grafana (REQ-273); nothing routes them | A hosted deploy others rely on |
+| A paging integration | No production traffic, one owner | Alertmanager groups, inhibits and routes every alert (REQ-273), but its receivers send nowhere yet | Someone is on call for a deploy others rely on |
 | On-call rotation | One person | The runbook, and a daily readiness check if hosted | A second maintainer |
 | Signed images, cosign, SLSA L3 | No registry, no consumers of images | SLSA L1 through CI builds; the L2 design is written (13.1.7) | Images pushed for the demo deploy |
 | Devcontainer | Testcontainers inside it needs Docker-in-Docker; one developer | `.node-version` and corepack; a `scripts/doctor.sh` is designed, not built (PLAYBOOK section 14) | A second contributor on a different OS |

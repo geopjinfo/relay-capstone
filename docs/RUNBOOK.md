@@ -513,6 +513,7 @@ Start it beside the core stack (set `GRAFANA_ADMIN_PASSWORD` in `.env` first, or
 docker compose --profile observability up -d
 open http://localhost:3000/d/relay-overview   # Grafana: SLOs, burn rates, api, queue, logs
 open http://localhost:9090/alerts             # Prometheus: every rule and its state
+open http://localhost:9093                    # Alertmanager: what fires, grouped, and what's inhibited
 ```
 
 Each SLO has three burn-rate alerts (`Relay<Slo>BudgetBurn`, label `window`): a page when the last hour burns the budget 14.4 times too fast (and the last 5 minutes still do), a page at 6 times over 6 hours (and 30 minutes), and a ticket at the budget's own pace over 3 days (and 6 hours). At 14.4x the month's budget goes in about two days, at 6x in five; a ticket means it runs out before the month ends. The availability alerts wait until most of their long window has been scraped (30 minutes for the 1 h page, 3 hours for the 6 h page, a day for the ticket), so a freshly started Prometheus or a booting api doesn't page; Prometheus also starts scraping only once the api is healthy. What to do:
@@ -522,6 +523,27 @@ Each SLO has three burn-rate alerts (`Relay<Slo>BudgetBurn`, label `window`): a 
 - **Schedule-to-start.** Workers are short or slow: see Queue backlog. `RelayWorkersShort` (p95 over 5 s) and `RelayQueueBackingUp` usually fire beside it.
 
 The cause alerts each name their own section: `RelayNoWorkers` and `RelayApiDown` (page), `RelayReclaimStorm` (page, Lease churn), `RelayQueueBackingUp` and `RelayWorkersShort` (Queue backlog), `RelayRunsFailing` (Runs failing), `RelayModelOutputBreaking` (AI steps failing), `RelayDatabasePoolWaiting` (Database connections exhausted). Alerts show in Prometheus and Grafana; nothing routes them to a pager yet (no Alertmanager, D-332). The rules live in `ops/observability/prometheus/rules/`; after changing them run `pnpm obs:check` (promtool's config check and rule unit tests, Loki's and Alloy's validators), then `docker compose kill -s HUP prometheus` to reload.
+
+### Alert routing
+
+Prometheus sends every firing alert to Alertmanager (REQ-273, D-332), which groups them by alert and SLO and routes `severity: page` to the `page` receiver and everything else to `ticket`. A page on an SLO inhibits that SLO's ticket, and `RelayApiDown` inhibits the availability and request-error burns, so one outage is one notification. Both receivers start with no integration: nothing is sent anywhere until you add one.
+
+To page someone, add an integration to the `page` receiver in `ops/observability/alertmanager/alertmanager.yml`, keeping its secret in a file, and mount that file read-only:
+
+```yaml
+receivers:
+  - name: page
+    webhook_configs:
+      - url_file: /etc/alertmanager/secrets/page-webhook-url
+        send_resolved: true
+```
+
+```yaml
+# compose.yaml, under alertmanager.volumes
+- ./secrets/page-webhook-url:/etc/alertmanager/secrets/page-webhook-url:ro
+```
+
+Then run `pnpm obs:check` (amtool checks the config and the routes) and `docker compose --profile observability up -d alertmanager`. To silence an alert during planned work, use the Silences page at 127.0.0.1:9093 with an end time; a silence outlives a restart because it's kept in the `alertmanager-data` volume.
 
 **Logs.** Alloy ships every service's stdout in this compose project to Loki, labelled `compose_service` for every container and, for Relay's own lines, `service` and `level` (Loki adds its own `service_name`); ids stay in the line. Find a run's lines with `{service=~"relay-.*"} | json | run_id="run_..."`, or every line of a trace with `| json | trace_id="..."`. Loki deletes lines older than 7 days (`retention_period` in `ops/observability/loki/loki.yml`). Without the profile, Docker's own json-file logs stay capped at 30 MB a service (3 files of 10 MB). Prometheus keeps 35 days of metrics, enough for the 30-day SLO windows.
 

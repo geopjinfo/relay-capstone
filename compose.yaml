@@ -214,8 +214,9 @@ services:
     logging: *logging
 
   # Observability profile (REQ-273, D-332, D-333): `docker compose --profile observability up`.
-  # Off by default; graded never starts it. Prometheus (rules and SLOs), Grafana on 3000 with
-  # the provisioned dashboard, and Alloy shipping every service's stdout into Loki for 7 days.
+  # Off by default; graded never starts it. Prometheus (rules and SLOs), Alertmanager on 9093
+  # grouping and routing its alerts, Grafana on 3000 with the provisioned dashboard, and Alloy
+  # shipping every service's stdout into Loki for 7 days.
   # Each drops every capability and can't gain privileges.
   prometheus:
     image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
@@ -233,6 +234,23 @@ services:
     # Scrapes start once the api serves, so a cold start isn't counted as downtime.
     depends_on:
       api: { condition: service_healthy }
+      alertmanager: { condition: service_started }
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.0@sha256:e638797febd034838eca8b98cdbd46f951e9bf7f178777aa8669167406a9946c
+    profiles: ["observability"]
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      # One instance: no gossip port to open or peers to find.
+      - --cluster.listen-address=
+    volumes:
+      - ./ops/observability/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    ports: ["127.0.0.1:9093:9093"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     logging: *logging
@@ -302,4 +320,5 @@ volumes:
   pgdata:
   prometheus-data:
   loki-data:
+  alertmanager-data:
   alloy-data:
