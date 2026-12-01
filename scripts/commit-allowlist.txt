@@ -30,6 +30,8 @@ playwright.config.*
 .dependency-cruiser.*
 docker-compose.yml
 compose.yaml
+# Observability stack config for the compose observability profile (REQ-273)
+ops/observability/*
 compose.pitr.yaml
 Dockerfile
 *.Dockerfile

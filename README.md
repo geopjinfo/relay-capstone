@@ -236,6 +236,7 @@ Local Docker Compose. Ports are published on `127.0.0.1` only, and every image i
 | `api` | core | 8080 | REST, webhook, console under `/console/`, `/docs` |
 | `worker` | core | internal metrics only | Runs the steps; scale with `--scale worker=2` |
 | `jaeger` | addons | 16686, 4318 | Tracing UI and OTLP, with `OTEL_ENABLED=true`; a captured trace and the worker's metrics are in the [verification report](docs/verification-report.md#observability-snapshot) |
+| `prometheus`, `grafana`, `loki`, `alloy` | observability | 9090, 3000 | SLOs, burn-rate alerts, the "Relay overview" dashboard and 7 days of shipped logs (REQ-273); set `GRAFANA_ADMIN_PASSWORD` first ([RUNBOOK](docs/RUNBOOK.md#slos-and-alerts)) |
 
 The full diagram and which env each container gets are in [SAD.md section 13](docs/architecture/SAD.md#deployment-view).
 

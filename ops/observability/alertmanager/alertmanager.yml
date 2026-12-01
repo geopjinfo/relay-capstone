@@ -1,0 +1,41 @@
+# Relay's Alertmanager (REQ-273, D-332), started by `docker compose --profile observability up`.
+# Prometheus sends every firing alert here. Pages and tickets go to separate receivers, and both
+# start with no integration: nobody is on call for this deployment yet, so alerts group,
+# inhibit and show in the UI (127.0.0.1:9093) without being sent anywhere.
+#
+# To page someone, add an integration to a receiver and keep its secret out of this file, for
+# example a webhook whose URL is read from a mounted file:
+#
+#   - name: page
+#     webhook_configs:
+#       - url_file: /etc/alertmanager/secrets/page-webhook-url
+#         send_resolved: true
+#
+# then mount that file read-only in compose.yaml. RUNBOOK "Alert routing" has the steps.
+route:
+  receiver: ticket
+  # One notification per alert and SLO, so the three burn windows of one SLO arrive together.
+  group_by: [alertname, slo]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 12h
+  routes:
+    - matchers: ['severity="page"']
+      receiver: page
+      group_wait: 10s
+      repeat_interval: 1h
+    - matchers: ['severity="ticket"']
+      receiver: ticket
+
+receivers:
+  - name: page
+  - name: ticket
+
+inhibit_rules:
+  # A page on an SLO says everything its ticket would.
+  - source_matchers: ['severity="page"']
+    target_matchers: ['severity="ticket"']
+    equal: [slo]
+  # With the api down, its availability and request-error burns are the same incident.
+  - source_matchers: ['alertname="RelayApiDown"']
+    target_matchers: ['slo=~"availability|requests"']
