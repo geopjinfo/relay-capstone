@@ -23,6 +23,7 @@ import { toOverviewRange } from './overview-range.js';
 import { parseRunFilter, runFilterSearch, type RunsSearchText } from './run-filter.js';
 import { parseStepSeq, type RunSearchText } from './run-step.js';
 import { Loading } from '../components/loading.js';
+import { PAGE_TRANSITION } from '../motion/transitions.js';
 import { parseSearch, stringifySearch } from './search.js';
 import { Shell } from './shell.js';
 import { useSignedIn } from './use-signed-in.js';
@@ -344,6 +345,8 @@ export function createConsoleRouter(history: RouterHistory = createHashHistory()
     // A new page opens at the top; back and forward return to where that page was left, as
     // the browser did for v1's hash links. Positions are kept per history entry.
     scrollRestoration: true,
+    // A new page fades in and an opened run's id moves into its heading (REQ-351).
+    defaultViewTransition: PAGE_TRANSITION,
   });
   // Matched now, not after the first load, so the first render already shows the page: no
   // route has a loader, so each match is complete as soon as it's matched. Graded tests read

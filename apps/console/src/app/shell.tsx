@@ -9,6 +9,7 @@ import { Button } from '../components/button.js';
 import { PageErrorBoundary } from '../components/error-boundary.js';
 import { useProfile } from '../hooks/use-profile.js';
 import { useToken } from '../hooks/use-token.js';
+import { clearRunLink, nameRunLink } from '../motion/transitions.js';
 import { SignInPage } from '../routes/sign-in-page.js';
 import { TokenPage } from '../routes/token-page.js';
 import { useCurrentRoute } from './current-route.js';
@@ -77,6 +78,15 @@ export function Shell(): JSX.Element {
     const outside = session.status === 'signed_out' ? 'Sign in · Relay' : 'API token · Relay';
     document.title = inConsole ? titleFor(route) : outside;
   }, [inConsole, route, session.status]);
+  // The clicked run link carries the run's id into the run page's heading (REQ-351).
+  useEffect(() => {
+    document.addEventListener('click', nameRunLink, true);
+    const unsubscribe = router.subscribe('onResolved', clearRunLink);
+    return () => {
+      document.removeEventListener('click', nameRunLink, true);
+      unsubscribe();
+    };
+  }, [router]);
   useEffect(() => {
     if (inConsole && route.name === 'sign_in') {
       // A session lands on its overview (REQ-248); a token tab on v1's list.
