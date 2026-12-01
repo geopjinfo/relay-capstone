@@ -191,3 +191,28 @@ describe('worker config', () => {
     expect(c.ssrf.allow).toEqual(['8.0.0.5:80', 'fd00::5:8443', 'localhost:9210']);
   });
 });
+
+describe('worker OTLP export config (REQ-274)', () => {
+  it('REQ-274: carries the export headers, timeout and sampler to tracing', () => {
+    const c = loadWorkerConfig({
+      ...BASE,
+      OTEL_EXPORTER_OTLP_HEADERS: 'authorization=Bearer%20k_throwaway',
+      OTEL_EXPORTER_OTLP_TIMEOUT: '3000',
+    });
+    expect(c.otel.export).toEqual({
+      headers: { authorization: 'Bearer k_throwaway' },
+      timeoutMs: 3_000,
+      sampler: 'parentbased_always_on',
+      samplerArg: null,
+    });
+  });
+
+  it('REQ-274: a bad export variable stops the boot, naming it and never quoting the value', () => {
+    const err = errorFor({ ...BASE, OTEL_EXPORTER_OTLP_HEADERS: 'k_throwaway' });
+    expect(err.variables).toEqual(['OTEL_EXPORTER_OTLP_HEADERS']);
+    expect(err.message).not.toContain('k_throwaway');
+    expect(errorFor({ ...BASE, OTEL_TRACES_SAMPLER: 'xray' }).variables).toEqual([
+      'OTEL_TRACES_SAMPLER',
+    ]);
+  });
+});
