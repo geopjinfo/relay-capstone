@@ -3,6 +3,7 @@ import type { Run, Step } from '@relay/contract';
 import type { Decision } from '../api/endpoints.js';
 import { useApproval, useInboxDecision } from '../hooks/use-approval-inbox.js';
 import type { DecisionOutcome } from '../hooks/use-approvals.js';
+import { explainRunError } from '../copy/errors.js';
 import { Button } from './button.js';
 import { DecisionDialog, type DecisionRequest } from './decision-dialog.js';
 import { ErrorBanner } from './error-banner.js';
@@ -129,24 +130,7 @@ function Callout(props: {
   const steps = [...run.steps].sort((a, b) => b.step_seq - a.step_seq);
   if (run.error !== null) {
     const failed = steps.find((s) => s.node_id === run.error?.node_id && s.status === 'failed');
-    return (
-      <div
-        role="note"
-        aria-label="Run error"
-        className={`${NOTE} border-danger-solid bg-danger-subtle`}
-      >
-        <p className="m-0">
-          <span className="font-mono">{run.error.code}</span>: {run.error.message}
-        </p>
-        {failed !== undefined && (
-          <p className="m-0">
-            <a href={props.stepHref(failed.step_seq)}>
-              Show step {failed.step_seq} ({failed.node_id})
-            </a>
-          </p>
-        )}
-      </div>
-    );
+    return <RunErrorHero run={run} error={run.error} failed={failed} stepHref={props.stepHref} />;
   }
   const gate = steps.find((s) => s.status === 'waiting' && s.approval_id !== null);
   if (run.status === 'waiting_approval' && gate !== undefined && gate.approval_id !== null) {
@@ -189,4 +173,47 @@ function Callout(props: {
     );
   }
   return null;
+}
+
+/**
+ * A failed or stopped run's error, once, as the page's lead (REQ-308): what happened, what is
+ * safe, what to do and one action, with the code and the engine's message under Technical
+ * details. No "retry step": a run is re-run as a new run from the run's actions (REQ-230).
+ */
+function RunErrorHero(props: {
+  run: Run;
+  error: NonNullable<Run['error']>;
+  failed: Step | undefined;
+  stepHref: (stepSeq: number) => string;
+}): JSX.Element {
+  const { error, failed } = props;
+  const entry = explainRunError(error.code);
+  let action: JSX.Element | null = null;
+  if (entry.action === 'step' && failed !== undefined) {
+    action = (
+      <a href={props.stepHref(failed.step_seq)}>
+        Show step {failed.step_seq} ({failed.node_id})
+      </a>
+    );
+  } else if (entry.action === 'workflow') {
+    action = <a href={`#/workflows/${encodeURIComponent(props.run.workflow_id)}`}>Open workflow</a>;
+  }
+  return (
+    <div
+      role="note"
+      aria-label="Run error"
+      className={`${NOTE} border-danger-solid bg-danger-subtle`}
+    >
+      <h2 className="m-0 text-base">{entry.title}</h2>
+      <p className="m-0">{entry.safe}</p>
+      <p className="m-0">{entry.next}</p>
+      {action !== null && <p className="m-0">{action}</p>}
+      <details>
+        <summary>Technical details</summary>
+        <p className="m-0 mt-1">
+          <span className="font-mono">{error.code}</span>: {error.message}
+        </p>
+      </details>
+    </div>
+  );
 }
