@@ -42,8 +42,13 @@ afterAll(async () => {
 
 async function open(scheme: 'light' | 'dark', width = 1280): Promise<Page> {
   if (browser === undefined || site === undefined) throw new Error('not started');
-  // CDP evaluation isn't subject to the page CSP, so axe runs without loosening it.
-  const page = await browser.newPage({ colorScheme: scheme, viewport: { width, height: 900 } });
+  // CDP evaluation isn't subject to the page CSP, so axe runs without loosening it. Reduced
+  // motion shows every section at full opacity, so axe measures all of it, not just the fold.
+  const page = await browser.newPage({
+    colorScheme: scheme,
+    reducedMotion: 'reduce',
+    viewport: { width, height: 900 },
+  });
   await page.goto(site.url);
   await page.evaluate(() => document.fonts.ready);
   return page;
@@ -83,16 +88,20 @@ describe('landing page accessibility (REQ-401)', () => {
     expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
     await page.keyboard.press('Enter');
     expect(new URL(page.url()).hash).toBe('#main');
-    await page.keyboard.press('Tab');
-    // Focus carries on from main, so the header's links are behind it, not next.
-    expect(
-      await page.evaluate(() => {
-        const el = document.activeElement;
-        const main = document.querySelector('main');
-        if (el === null || main === null) return false;
-        return el.closest('header') === null && el !== document.querySelector('a.skip');
-      }),
-    ).toBe(true);
+    // main takes focus itself, so the next Tab starts inside it, past the header.
+    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('MAIN');
+    await page.close();
+  }, 60_000);
+
+  it('REQ-401: axe sees every section, with nothing faded out', async () => {
+    const page = await open('light');
+    const faded = await page.evaluate(
+      () =>
+        [...document.querySelectorAll('main *')].filter(
+          (el) => Number.parseFloat(getComputedStyle(el).opacity) < 1,
+        ).length,
+    );
+    expect(faded).toBe(0);
     await page.close();
   }, 60_000);
 
