@@ -53,31 +53,46 @@ describe('KB chunking', () => {
     ]);
   });
 
-  it('REQ-542: an empty section is dropped and ### stays inside its section', () => {
+  it('REQ-542: an empty section is kept, ### stays inside its section, and fenced ## is text', () => {
     const chunks = chunkKbDocument(
-      doc(`${HEAD}\n## Empty\n\n## Window\n\n### Detail\n\nThirty days.\n`),
+      doc(
+        `${HEAD}\n## Empty\n\n## Window\n\n### Detail\n\nThirty days.\n\n\`\`\`\n## not a heading\n\`\`\`\n`,
+      ),
     );
     expect(chunks.map((c) => [c.chunk_id, c.heading, c.text])).toEqual([
-      ['KB-REFUND-001#1', 'Window', '### Detail\n\nThirty days.'],
+      ['KB-REFUND-001#1', 'Empty', ''],
+      ['KB-REFUND-001#2', 'Window', '### Detail\n\nThirty days.\n\n```\n## not a heading\n```'],
     ]);
   });
 });
 
 describe('KB search words', () => {
-  it('REQ-542: keeps letters and digits only, lower-cased, distinct, at most 32', () => {
+  it('REQ-542: keeps letters, marks and digits only, lower-cased, distinct, no stop words', () => {
     expect(searchWords("Refund? it's 'damaged' & late | !x <-> REFUND")).toEqual([
       'refund',
-      'it',
       's',
       'damaged',
       'late',
       'x',
     ]);
     expect(searchWords('!!! ???')).toEqual([]);
+    expect(searchWords('Rückerstattung naïve 退款 नमस्ते')).toEqual([
+      'rückerstattung',
+      'naïve',
+      '退款',
+      'नमस्ते',
+    ]);
+    expect(searchWords('cafe\u0301')).toEqual(['café']);
+  });
+
+  it('REQ-542: past 32 words the longest are kept, so a polite opening cannot crowd out the subject', () => {
     expect(
       searchWords(Array.from({ length: 40 }, (_, i) => `w${String(i)}`).join(' ')),
     ).toHaveLength(32);
-    expect(searchWords('Rückerstattung naïve 退款')).toEqual(['rückerstattung', 'naïve', '退款']);
+    const intro = Array.from({ length: 40 }, (_, i) => `ok${String(i)}`).join(' ');
+    const words = searchWords(`Hi team, I hope you are well. ${intro} My parcel tracking stalled.`);
+    expect(words).toHaveLength(32);
+    expect(words).toEqual(expect.arrayContaining(['parcel', 'tracking', 'stalled']));
   });
 
   it('REQ-542: drops the word "or", which would otherwise be read as an operator', () => {

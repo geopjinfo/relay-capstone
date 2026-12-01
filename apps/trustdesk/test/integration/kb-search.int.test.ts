@@ -6,6 +6,7 @@ import { buildApp } from '../../src/app.js';
 import { createKbController } from '../../src/controllers/kb-controller.js';
 import { readDataset } from '../../src/data/dataset-files.js';
 import { migrateTrustdesk } from '../../src/migrate.js';
+import { seedDataset } from '../../src/repositories/seed-repository.js';
 import { createKbRepository } from '../../src/repositories/kb-repository.js';
 import { createAuthService } from '../../src/services/auth-service.js';
 import { createKbService } from '../../src/services/kb-service.js';
@@ -115,10 +116,12 @@ describe('KB search', () => {
     expect(await hits('refund return shipping coupon warranty account', 20)).not.toHaveLength(0);
     expect((await hits('refund return shipping coupon warranty account', 1)).length).toBe(1);
     const all = await hits('refund return shipping coupon warranty account billing', 20);
+    const seq = (h: Hit): number => Number(h.chunk_id.split('#')[1]);
     for (let i = 1; i < all.length; i += 1) {
       const [a, b] = [all[i - 1], all[i]];
-      if (a !== undefined && b !== undefined && a.score === b.score)
-        expect(a.chunk_id < b.chunk_id).toBe(true);
+      if (a === undefined || b === undefined || a.score !== b.score) continue;
+      const inOrder = a.doc_id < b.doc_id || (a.doc_id === b.doc_id && seq(a) < seq(b));
+      expect(inOrder, `${a.chunk_id} before ${b.chunk_id}`).toBe(true);
     }
     for (const q of [
       'q=refund&limit=0',
@@ -152,15 +155,39 @@ describe('KB search', () => {
     expect(missed).toEqual([]);
   });
 
-  it('REQ-542: a re-seed after a document changes leaves no stale chunk', async () => {
-    await pool.query(
-      `INSERT INTO trustdesk.kb_chunks (chunk_id, doc_id, seq, heading, text)
-       VALUES ('KB-REFUND-001#99', 'KB-REFUND-001', 99, 'Old', 'stale')`,
+  it('REQ-542: a long, polite ticket still finds its policy', async () => {
+    const intro =
+      'Hello team, I hope you are all keeping well this week. I have been a loyal customer for ' +
+      'many years and always recommend your store to friends and family members. I am writing ' +
+      'today because something has come up that I would really appreciate some help with, and ' +
+      'I am sure you can sort it out quickly as always. ';
+    const top = (
+      await hits(`${intro}My parcel tracking has not updated in seven business days.`)
+    ).map((r) => r.doc_id);
+    expect(top).toContain('KB-SHIPPING-001');
+  });
+
+  it('REQ-542: a re-seed after a document is shortened leaves no stale chunk', async () => {
+    const ds = await readDataset();
+    const cut = (text: string): string =>
+      text.slice(0, text.indexOf('\n## ', text.indexOf('## ') + 3));
+    const shortened = {
+      ...ds,
+      kb: ds.kb.map((d) => (d.doc_id === 'KB-REFUND-001' ? { ...d, content: cut(d.content) } : d)),
+    };
+    const count = async (): Promise<number | undefined> =>
+      (
+        await pool.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM trustdesk.kb_chunks WHERE doc_id = 'KB-REFUND-001'`,
+        )
+      ).rows[0]?.n;
+    const before = await count();
+    await seedDataset(pool, shortened, 'bundled');
+    expect(await count()).toBe(1);
+    expect((await hits('software licences final sale')).map((r) => r.doc_id)).not.toContain(
+      'KB-REFUND-001',
     );
-    await migrateTrustdesk({ databaseUrl: db.url });
-    const { rows } = await pool.query(
-      `SELECT 1 FROM trustdesk.kb_chunks WHERE chunk_id = 'KB-REFUND-001#99'`,
-    );
-    expect(rows).toEqual([]);
+    await seedDataset(pool, ds, 'bundled');
+    expect(await count()).toBe(before);
   });
 });

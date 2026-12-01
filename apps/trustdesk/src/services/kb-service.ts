@@ -9,10 +9,10 @@ export interface KbService {
 export function createKbService(kb: KbRepository): KbService {
   return {
     async search(query, limit) {
-      const words = searchWords(query);
-      if (words.length === 0)
+      if (!/[\p{L}\p{N}]/u.test(query))
         throw new TrustdeskError('invalid_request', 'the query has no letters or digits');
-      return kb.search(words, limit);
+      // Only stop words is a real query that matches nothing, not a bad request.
+      return kb.search(searchWords(query), limit);
     },
   };
 }

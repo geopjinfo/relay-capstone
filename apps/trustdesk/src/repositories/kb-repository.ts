@@ -18,14 +18,14 @@ export function createKbRepository(pool: pg.Pool): KbRepository {
     async search(words, limit) {
       if (words.length === 0) return [];
       // Words are letters and digits only, joined with `or`, so any one of them can match and
-      // websearch_to_tsquery has nothing else to parse. Ties go by chunk id in byte order.
+      // websearch_to_tsquery has nothing else to parse. Ties go by document, then section order.
       const res = await pool.query(
         `WITH q AS (SELECT websearch_to_tsquery('english', $1) AS q)
          SELECT c.chunk_id, c.doc_id, d.title, d.audience, d.version, c.heading, c.text,
            ts_rank_cd(c.tsv, q.q)::float8 AS score
          FROM trustdesk.kb_chunks c JOIN trustdesk.kb_documents d USING (doc_id), q
          WHERE c.tsv @@ q.q
-         ORDER BY score DESC, c.chunk_id COLLATE "C"
+         ORDER BY score DESC, c.doc_id COLLATE "C", c.seq
          LIMIT $2`,
         [words.join(' or '), limit],
       );

@@ -156,12 +156,17 @@ export async function seedDataset(pool: pg.Pool, ds: Dataset, source: string): P
     // Chunks are derived from the documents, so they're replaced, not upserted: an edited or
     // shortened document must not leave an old section searchable.
     await client.query('DELETE FROM trustdesk.kb_chunks');
-    for (const c of chunks)
-      await client.query(
-        `INSERT INTO trustdesk.kb_chunks (chunk_id, doc_id, seq, heading, text)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [c.chunk_id, c.doc_id, c.seq, c.heading, c.text],
-      );
+    await client.query(
+      `INSERT INTO trustdesk.kb_chunks (chunk_id, doc_id, seq, heading, text)
+       SELECT * FROM unnest($1::text[], $2::text[], $3::int[], $4::text[], $5::text[])`,
+      [
+        chunks.map((c) => c.chunk_id),
+        chunks.map((c) => c.doc_id),
+        chunks.map((c) => c.seq),
+        chunks.map((c) => c.heading),
+        chunks.map((c) => c.text),
+      ],
+    );
     for (const e of ds.evalCases)
       await client.query(
         `INSERT INTO trustdesk.eval_cases (case_id, ticket_id, input, expected)
