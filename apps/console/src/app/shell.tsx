@@ -9,7 +9,7 @@ import { Button } from '../components/button.js';
 import { PageErrorBoundary } from '../components/error-boundary.js';
 import { useProfile } from '../hooks/use-profile.js';
 import { useToken } from '../hooks/use-token.js';
-import { clearRunLink, nameRunLink } from '../motion/transitions.js';
+import { clearRunLink, handleSkippedTransitions, nameRunLink } from '../motion/transitions.js';
 import { SignInPage } from '../routes/sign-in-page.js';
 import { TokenPage } from '../routes/token-page.js';
 import { useCurrentRoute } from './current-route.js';
@@ -82,9 +82,11 @@ export function Shell(): JSX.Element {
   useEffect(() => {
     document.addEventListener('click', nameRunLink, true);
     const unsubscribe = router.subscribe('onResolved', clearRunLink);
+    const restore = handleSkippedTransitions();
     return () => {
       document.removeEventListener('click', nameRunLink, true);
       unsubscribe();
+      restore();
     };
   }, [router]);
   useEffect(() => {

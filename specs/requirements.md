@@ -1315,6 +1315,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Opening a run from its row in either runs list carries the run's id from the row link into the run page's heading as one shared element, within `--dur-base`. Only the clicked link and the heading carry the name, so the transition never sees a duplicate.
 - The router starts the view transition (`defaultViewTransition`), and only when the path changes: a first load, a search or filter change and back to the same page don't animate. React's `<ViewTransition>` is not used, because router state reaches React through `useSyncExternalStore`, which always renders synchronously and never starts one; a browser spike showed zero transitions with it.
 - Polling never starts a view transition: polls update TanStack Query, never the router.
+- A navigation that starts while a transition is still running skips the older one without a page error; any other view-transition failure still surfaces.
 - Under reduced motion (the system setting, or `data-motion="reduced"` on `<html>`) every view-transition animation is dropped, so the page swaps at once; `data-motion="full"` keeps them.
 - Everything runs under the console CSP: the link's name is set through the CSSOM, never a `style` attribute.
 

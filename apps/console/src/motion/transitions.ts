@@ -36,3 +36,31 @@ export function clearRunLink(): void {
   named?.style.removeProperty('view-transition-name');
   named = null;
 }
+
+/**
+ * A navigation that starts while the last one is still animating skips the older transition,
+ * which rejects its `ready` promise with an AbortError nobody awaits. That skip is expected;
+ * any other rejection (a duplicate name, say) still surfaces as an unhandled rejection.
+ */
+export function handleSkip(transition: Pick<ViewTransition, 'ready' | 'finished'>): void {
+  const rethrowUnlessSkipped = (error: unknown): void => {
+    if (error instanceof DOMException && error.name === 'AbortError') return;
+    throw error;
+  };
+  transition.ready.catch(rethrowUnlessSkipped);
+  transition.finished.catch(rethrowUnlessSkipped);
+}
+
+/** Applies `handleSkip` to every view transition the page starts, until the returned undo. */
+export function handleSkippedTransitions(): () => void {
+  if (typeof document.startViewTransition !== 'function') return () => undefined;
+  const start = document.startViewTransition.bind(document);
+  document.startViewTransition = (arg?: Parameters<Document['startViewTransition']>[0]) => {
+    const transition = start(arg);
+    handleSkip(transition);
+    return transition;
+  };
+  return () => {
+    document.startViewTransition = start;
+  };
+}
