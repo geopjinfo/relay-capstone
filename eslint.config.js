@@ -44,7 +44,14 @@ const BASE = [
   ban(['**/packages/**', '**/apps/**'], 'Import another workspace by its @relay name.'),
   ban(['**/examples/**', '**/test/**'], 'src never imports examples or tests.'),
   ban(
-    ['@relay/api', '@relay/worker', '@relay/console', '@relay/mcp-server', '@relay/prism-lite'],
+    [
+      '@relay/api',
+      '@relay/worker',
+      '@relay/console',
+      '@relay/mcp-server',
+      '@relay/prism-lite',
+      '@relay/trustdesk',
+    ],
     'Apps are not libraries.',
   ),
 ];
@@ -137,6 +144,15 @@ const ROWS = {
       ban(
         ['@relay/engine', '@relay/db', '@relay/clients'],
         'Prism-lite stands alone (addons.md §3).',
+      ),
+    ],
+    layered: true,
+  },
+  'apps/trustdesk': {
+    bans: [
+      ban(
+        ['@relay/engine', '@relay/db', '@relay/clients'],
+        'TrustDesk talks to Relay over HTTP only (REQ-541).',
       ),
     ],
     layered: true,

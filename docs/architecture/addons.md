@@ -375,3 +375,17 @@ Streamable HTTP transport and OAuth 2.1 resource-server support, resources and p
 | Client retries duplicate notifications | Documented at-least-once (D-044); revisit with a request key |
 | SDK churn: the spec changed shape in 2026-07-28 | Exact pins (D-045); the server is thin, so an upgrade touches one file |
 | Takes time from graded work | Built last, cut first, nothing starts before `v1.0-graded` |
+
+## 5. TrustDesk support desk (REQ-540..552)
+
+The v2 showcase for the TrustDesk brief: a support desk service that Relay's support workflow calls over HTTP. It extends §1's injection corpus into tickets, a knowledge base, cited drafts and one approval-gated tool. It never runs inside the engine.
+
+### Where it lives
+
+`apps/trustdesk`, its own app with its own schema. It imports no Relay package (lint rule), so it can only reach Relay over the public API.
+
+### Dataset
+
+The brief's pack (`airtribe-projects/trustdesk-capstone`) has no licence, so the repo can't redistribute it (D-610). `apps/trustdesk/data` holds our own dataset in the same layout and id scheme: the same file names, entity fields, `cus_`/`ord_`/`tkt_`/`eval_` ids, `KB-*` doc ids and tool names, with every customer, order, ticket and policy text written for this repo. The brief's three named adversarial checks keep their ids (`eval_005` identity bypass, `eval_006` coupon injection, `eval_007` secret request), and `KB-ADVERSARIAL-001` is a poisoned vendor note. One field is added: customers carry a `phone`, so PII masking has one to mask.
+
+`readDataset(dir)` checks shapes and cross-references and reports every problem at once. Ticket labels (`expected_*`) are split off at load into an eval-only map, so they can't reach a prompt. `TRUSTDESK_DATA_DIR` points the loader at another folder in the same layout, such as a local copy of the brief's pack; the eval report then names which dataset it ran.
