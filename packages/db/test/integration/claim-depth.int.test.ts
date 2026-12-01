@@ -152,13 +152,17 @@ describe('claim at a deep backlog (REQ-263)', () => {
     const leased = indexScans.find((n) => n['Index Name'] === 'jobs_leased_expiry_idx');
     expect(ready?.['Node Type']).toBe('Index Scan');
     expect(leased?.['Node Type']).toBe('Index Scan');
-    // The expired lease answers the claim, so the ready probe never reads the backlog.
-    expect(ready?.['Actual Rows'] ?? 0).toBeLessThanOrEqual(2);
+    // The expired lease answers the claim, so the ready probe never runs: it would lock, and the
+    // update would lease, a second job (D-401).
+    expect(ready?.['Actual Loops']).toBe(0);
     expect(plan['Execution Time']).toBeLessThan(CLAIM_BUDGET_MS);
   });
 
   it('REQ-263: an expired lease is claimed first, then due ready jobs oldest first, past a terminal run', async () => {
     expect(await claim()).toEqual({ runId: 'run_crashed', reclaimed: true });
+    // One claim leases one job.
+    const held = await db.pool.query(`SELECT run_id FROM jobs WHERE lease_owner = 'w-depth'`);
+    expect(held.rows).toEqual([{ run_id: 'run_crashed' }]);
     // With no expired lease left, the ready probe alone answers: still no sort and under budget.
     const plan = await explain(await claimSql());
     const all = nodes(plan.Plan);
@@ -168,5 +172,47 @@ describe('claim at a deep backlog (REQ-263)', () => {
     expect(plan['Execution Time']).toBeLessThan(CLAIM_BUDGET_MS);
     expect(await claim()).toEqual({ runId: 'run_due_00001', reclaimed: false });
     expect(await claim()).toEqual({ runId: 'run_due_00002', reclaimed: false });
+  });
+
+  it('REQ-263: an expired lease on a terminal run, or one a worker held, is passed over for ready work', async () => {
+    // A terminal run's expired lease is never taken.
+    await db.pool.query(
+      `INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, trace_id,
+                         finished_at)
+       SELECT 'run_ended_leased', w.id, w.definition, 'failed', 'manual', md5('el'), now()
+         FROM workflows w WHERE w.id = $1`,
+      [wf],
+    );
+    await db.pool.query(
+      `INSERT INTO jobs (run_id, state, run_at, lease_owner, lease_expires_at, lease_version)
+       VALUES ('run_ended_leased', 'leased', now() - interval '1 hour', 'w-dead',
+               now() - interval '1 hour', 1)`,
+    );
+    // A live run's expired lease that another worker is claiming right now (row locked).
+    await db.pool.query(
+      `INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, trace_id,
+                         started_at)
+       SELECT 'run_contended', w.id, w.definition, 'running', 'manual', md5('ct'), now()
+         FROM workflows w WHERE w.id = $1`,
+      [wf],
+    );
+    await db.pool.query(
+      `INSERT INTO jobs (run_id, state, run_at, lease_owner, lease_expires_at, lease_version)
+       VALUES ('run_contended', 'leased', now() - interval '1 hour', 'w-dead',
+               now() - interval '1 hour', 1)`,
+    );
+    const other = await db.pool.connect();
+    try {
+      await other.query('BEGIN');
+      await other.query(`SELECT 1 FROM jobs WHERE run_id = 'run_contended' FOR UPDATE`);
+      // SKIP LOCKED: the expired probe finds nothing it can take, so the ready probe answers.
+      expect(await claim()).toEqual({ runId: 'run_due_00003', reclaimed: false });
+    } finally {
+      await other.query('ROLLBACK');
+      other.release();
+    }
+    // Released, the live run's expired lease goes first; the terminal one never does.
+    expect(await claim()).toEqual({ runId: 'run_contended', reclaimed: true });
+    expect(await claim()).toEqual({ runId: 'run_due_00004', reclaimed: false });
   });
 });

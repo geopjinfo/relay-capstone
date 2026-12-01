@@ -873,7 +873,8 @@ Nothing runs in the handler (REQ-006). The same POST twice makes two runs; that'
 ```sql
 -- claim (packages/db): two ordered probes (REQ-263, D-401)
 WITH expired AS (                                           -- a crashed worker's lease first
-  SELECT j.run_id, true AS reclaimed
+  SELECT j.run_id, true AS reclaimed,                       -- waited_ms: since the lease expired
+         greatest(0, extract(epoch FROM now() - j.lease_expires_at) * 1000) AS waited_ms
   FROM jobs j
   WHERE j.state = 'leased' AND j.lease_expires_at < now() AND j.run_at <= now()
     AND (SELECT r.status NOT IN ('succeeded', 'failed', 'cancelled')
@@ -882,7 +883,8 @@ WITH expired AS (                                           -- a crashed worker'
   ORDER BY j.lease_expires_at
   LIMIT 1 FOR UPDATE OF j SKIP LOCKED                       -- locks the job row only: jobs first
 ), ready AS (                                               -- else the oldest due ready job
-  SELECT j.run_id, false AS reclaimed
+  SELECT j.run_id, false AS reclaimed,                      -- waited_ms: since it fell due
+         greatest(0, extract(epoch FROM now() - j.run_at) * 1000) AS waited_ms
   FROM jobs j
   WHERE NOT EXISTS (SELECT 1 FROM expired)
     AND j.state = 'ready' AND j.run_at <= now()             -- only due jobs
@@ -894,7 +896,7 @@ UPDATE jobs j
 SET state = 'leased', lease_owner = $1, lease_expires_at = now() + $2 * interval '1 millisecond',
     lease_version = j.lease_version + 1, claims = j.claims + 1, updated_at = now()
 FROM next WHERE j.run_id = next.run_id
-RETURNING j.run_id, j.lease_version, next.reclaimed;
+RETURNING j.run_id, j.lease_version, next.reclaimed, j.last_error, next.waited_ms;
 -- same transaction, after the job row is locked (jobs, then runs):
 -- UPDATE runs SET status = 'running', started_at = coalesce(started_at, now()),
 --        reclaim_count = reclaim_count + (CASE WHEN $reclaimed THEN 1 ELSE 0 END)
@@ -1792,7 +1794,7 @@ Honest scale: the capstone runs one api and one worker by default, a few dozen r
 - The budget: api processes × api pool + workers × (concurrency + 1) + one for `migrate` + Prism-lite's pool (addons only) + room for `psql` must stay under Postgres `max_connections`, which defaults to 100, minus `superuser_reserved_connections` (3 by default). Core compose with the defaults uses about a dozen.
 - A `relay_db_pool_connections{state}` gauge (`total`, `idle`, `waiting`) from the pool's counters. A non-zero `waiting` is the first sign the pool is too small.
 
-**Indexes.** The claim is served by the partial indexes already in section 7: `jobs (run_at) WHERE state = 'ready'` and `jobs (lease_expires_at) WHERE state = 'leased'`. Its OR across the two states can use both, then sorts the few due rows by `run_at`. Confirm that with `EXPLAIN` in the job repository's integration test once the schema exists, instead of guessing. Also in section 7: `runs (workflow_id, created_at desc)`, `runs (status)`, the partial pending index on `approvals`, and `steps (run_id, step_seq)`. Missing: unfiltered `GET /runs` lists newest first and the lean pagination uses a `created_at` cursor, which nothing indexed. Decided (D-171): `runs (created_at desc, id desc)`, so the keyset row comparison is an index condition and the order needs no sort.
+**Indexes.** The claim is served by the partial indexes already in section 7: `jobs (run_at) WHERE state = 'ready'` and `jobs (lease_expires_at) WHERE state = 'leased'`. The claim probes them as two ordered index scans, an expired lease first, then the oldest due ready job, each stopping at the first row it can lock (REQ-263, D-401), so nothing is sorted however many jobs are due. `query-plans.int.test.ts` and `claim-depth.int.test.ts` check the plans with `EXPLAIN`. Also in section 7: `runs (workflow_id, created_at desc)`, `runs (status)`, the partial pending index on `approvals`, and `steps (run_id, step_seq)`. Missing: unfiltered `GET /runs` lists newest first and the lean pagination uses a `created_at` cursor, which nothing indexed. Decided (D-171): `runs (created_at desc, id desc)`, so the keyset row comparison is an index condition and the order needs no sort.
 
 **Data growth.** Every run keeps its snapshot, every step its resolved input and output, and `ai` steps keep the prompt and raw model text in `attempts`. Nothing is purged. Retention is decided for v1.0 ([D-123](../../DECISIONS.md)): keep everything. Designed for later: a purge command that deletes terminal runs older than N days in batches, with their steps, approvals and job rows, and never touches a run that isn't terminal. Run ids are random UUIDs, so a purge can't make an id repeat (section 7). Not for v1.0. The retention rule and where personal data sits are in section 7, Data governance.
 
