@@ -160,7 +160,7 @@ export function RunWaterfall(props: {
                 </span>
               </td>
               <td>
-                <StatusChip status={step.status} />
+                <StatusChip status={step.status} labelled />
                 {step.attempt > 1 && (
                   <span className="ml-1 text-xs text-fg-muted">attempt {step.attempt}</span>
                 )}

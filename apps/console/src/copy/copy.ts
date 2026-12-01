@@ -1,0 +1,163 @@
+import type { ApprovalStatus, RunStatus, StepStatus, WorkflowStatus } from '@relay/contract';
+
+/*
+ * The console's words in one place (REQ-307): status labels, button verbs and the glossary,
+ * written to the voice rules in ADR-0003. Lead with the state, then the next action; name the
+ * actor; numbers over adjectives; sentence case; no exclamation marks; the product never says
+ * "I" or "we". `test/unit/copy.test.ts` checks every UI string against CLAIMS_CHECK.
+ */
+
+export const RUN_LABELS: Readonly<Record<RunStatus, string>> = {
+  queued: 'Queued',
+  running: 'Running',
+  waiting_approval: 'Waiting for approval',
+  succeeded: 'Succeeded',
+  failed: 'Failed',
+  cancelled: 'Cancelled',
+};
+
+export const STEP_LABELS: Readonly<Record<StepStatus, string>> = {
+  dispatching: 'Sending',
+  retry_wait: 'Retrying',
+  waiting: 'Waiting',
+  succeeded: 'Succeeded',
+  failed: 'Failed',
+  cancelled: 'Cancelled',
+};
+
+export const APPROVAL_LABELS: Readonly<Record<ApprovalStatus, string>> = {
+  pending: 'Waiting for a decision',
+  approved: 'Approved',
+  rejected: 'Rejected',
+  closed: 'Closed',
+};
+
+export const WORKFLOW_LABELS: Readonly<Record<WorkflowStatus, string>> = {
+  draft: 'Draft',
+  published: 'Published',
+};
+
+const LABELS: Readonly<Record<string, string>> = {
+  ...APPROVAL_LABELS,
+  ...WORKFLOW_LABELS,
+  ...STEP_LABELS,
+  ...RUN_LABELS,
+};
+
+/**
+ * The label for any run, step, approval or workflow status. A step waiting to retry says when
+ * ("Retrying in 30 s") once the wait is known. An unknown status shows as it came, so a new
+ * api value is still readable.
+ */
+export function statusLabel(status: string, retryInSeconds?: number): string {
+  if (status === 'retry_wait' && retryInSeconds !== undefined) {
+    return `Retrying in ${String(Math.max(0, Math.ceil(retryInSeconds)))} s`;
+  }
+  return LABELS[status] ?? status;
+}
+
+/** Button verbs: each names its outcome, never "OK", "Submit" or "Yes". */
+export const VERBS = {
+  approve: 'Approve and continue',
+  reject: 'Reject and stop run',
+  cancelRun: 'Cancel run',
+  rerun: 'Re-run',
+  runNow: 'Run now',
+  publish: 'Publish',
+  rollBack: 'Roll back',
+  copy: 'Copy',
+  retryLoad: 'Try again',
+  keepEditing: 'Keep editing',
+} as const;
+
+export interface GlossaryEntry {
+  /** The plain word the Simple view uses. */
+  readonly term: string;
+  /** One sentence, for the "?" popover (REQ-364). */
+  readonly plain: string;
+  /** The developer term, shown in mono in the Developer view. */
+  readonly developer?: string;
+}
+
+export const GLOSSARY: readonly GlossaryEntry[] = [
+  {
+    term: 'Workflow',
+    plain: 'A set of steps that run in order each time something starts it.',
+    developer: 'definition',
+  },
+  {
+    term: 'Run',
+    plain: 'One go through a workflow, from the trigger to the last step.',
+    developer: 'run_id',
+  },
+  {
+    term: 'Step',
+    plain: 'One action in a run, such as calling a service or asking for approval.',
+    developer: 'step_seq',
+  },
+  {
+    term: 'Trigger',
+    plain: 'What starts a run: a webhook call, a schedule or someone pressing Run now.',
+  },
+  {
+    term: 'Approval',
+    plain: 'A step that waits for a person to approve or reject before the run goes on.',
+  },
+  {
+    term: 'Retry',
+    plain: 'Relay tries a failed call again after a wait, up to the limit the step sets.',
+  },
+  {
+    term: 'Step key',
+    plain:
+      'A key sent with each outside call, so a service that honours it acts on the call once, even after a crash.',
+    developer: 'idempotency key {run_id}:{step_seq}',
+  },
+  {
+    term: 'Effectively once',
+    plain:
+      'A step whose service honours its key takes effect once, even if Relay has to send it again after a restart.',
+  },
+  {
+    term: 'Checkpoint',
+    plain: 'Relay saves each step as it finishes, so a run picks up where it stopped.',
+  },
+  {
+    term: 'Step cap',
+    plain: 'The most steps one run may take. A run that reaches it stops and fails.',
+  },
+  {
+    term: 'AI step',
+    plain: 'A step where the AI picks one of the options you defined, checked before it is used.',
+    developer: 'output_schema',
+  },
+];
+
+/*
+ * Words the product never shows (ADR-0003): overclaims, alarm words and the product speaking
+ * as "we". Each pattern is matched against every user-facing string, case-insensitively.
+ */
+export const CLAIMS_CHECK: readonly { pattern: RegExp; why: string }[] = [
+  { pattern: /exactly[- ]once/i, why: 'Relay is effectively once, not exactly once' },
+  { pattern: /never fails?/i, why: 'overclaim' },
+  { pattern: /100\s?% reliable/i, why: 'overclaim' },
+  { pattern: /zero downtime/i, why: 'overclaim' },
+  { pattern: /always right/i, why: 'overclaim about the AI' },
+  { pattern: /\b(invincible|magic(al)?|seamless(ly)?)\b/i, why: 'hype' },
+  { pattern: /\b(oops|uh-oh|whoops)\b/i, why: 'tone: say what happened instead' },
+  { pattern: /!/, why: 'no exclamation marks' },
+  // "us" only as a word on its own, so "us-east-1" passes.
+  {
+    pattern: /\b(we|we're|we've|our)\b|(?<![\w-])us(?![\w-])/i,
+    why: 'the product talks to "you", never as "we"',
+  },
+  { pattern: /\b(I|I'm|I've)\b/, why: 'the product never says "I"' },
+  // Yes and No stay legal as table values; a button is checked by its verb shape (VERBS).
+  { pattern: /^(ok|submit)$/i, why: 'buttons are verbs that name the outcome' },
+  { pattern: /something went wrong/i, why: 'say what happened' },
+];
+
+/** The rules a string breaks; empty when it passes. */
+export function claimProblems(text: string): string[] {
+  return CLAIMS_CHECK.filter((c) => c.pattern.test(text.trim())).map((c) => c.why);
+}

@@ -67,6 +67,14 @@ describe('profile and flag registry', () => {
             'Loads the extension node catalog beside the pack catalog, never merged into it (REQ-207)',
         },
         {
+          name: 'RELAY_AI_STRUCTURED_OUTPUT',
+          value: false,
+          source: 'default',
+          graded: 'forced_off',
+          description: FLAG_REGISTRY.find((f) => f.name === 'RELAY_AI_STRUCTURED_OUTPUT')
+            ?.description,
+        },
+        {
           name: 'RELAY_SSRF_GUARD',
           value: false,
           source: 'default',
@@ -268,5 +276,16 @@ describe('profile and flag registry', () => {
     });
     const on = resolveProfile({ RELAY_PROFILE: 'production', RELAY_LIVE_EDIT: 'true' }, 'api');
     expect(on.ok && flagOn(on.flags, 'RELAY_LIVE_EDIT')).toBe(true);
+  });
+
+  it('REQ-428: RELAY_AI_STRUCTURED_OUTPUT is a worker-only v2 flag, off in both profiles', () => {
+    expect(FLAG_REGISTRY.find((f) => f.name === 'RELAY_AI_STRUCTURED_OUTPUT')).toMatchObject({
+      graded: 'forced_off',
+      defaults: { graded: false, production: false },
+      readBy: ['worker'],
+    });
+    expect(resolveProfile({ RELAY_AI_STRUCTURED_OUTPUT: 'true' }, 'worker').ok).toBe(false);
+    const api = resolveProfile({ RELAY_PROFILE: 'production' }, 'api');
+    expect(api.ok && api.flags.some((f) => f.name === 'RELAY_AI_STRUCTURED_OUTPUT')).toBe(false);
   });
 });
