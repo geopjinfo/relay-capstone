@@ -13,6 +13,11 @@ import { RunsPage } from '../routes/runs-page.js';
 import { WorkflowDetailPage } from '../routes/workflow-detail-page.js';
 import { WorkflowsPage } from '../routes/workflows-page.js';
 import { hrefFor } from './router.js';
+import {
+  approvalFilterSearch,
+  parseApprovalFilter,
+  type ApprovalsSearchText,
+} from './approval-filter.js';
 import { auditFilterSearch, parseAuditFilter, type AuditSearchText } from './audit-filter.js';
 import { parseRunFilter, runFilterSearch, type RunsSearchText } from './run-filter.js';
 import { Loading } from '../components/loading.js';
@@ -21,12 +26,17 @@ import { Shell } from './shell.js';
 import { useSignedIn } from './use-signed-in.js';
 
 /**
- * The v2 runs list loads on first use (REQ-244, D-394): only signed-in sessions render it, so
+ * The v2 pages load on first use (REQ-244, D-394): only signed-in sessions render them, so
  * token tabs and the first load keep v1's size.
  */
 const AuditPage = lazy(async () => {
   const module = await import('../routes/audit-page.js');
   return { default: module.AuditPage };
+});
+
+const ApprovalsInbox = lazy(async () => {
+  const module = await import('../routes/approvals-inbox.js');
+  return { default: module.ApprovalsInbox };
 });
 
 const RunsExplorer = lazy(async () => {
@@ -137,10 +147,43 @@ const runRoute = createRoute({
   },
 });
 
+/**
+ * `#/approvals?…`: a token tab gets v1's pending table, its markup and calls unchanged; a
+ * signed-in session gets the two-pane inbox (REQ-247), its tab, facet and open approval in the
+ * URL.
+ */
+export type ApprovalsSearch = ApprovalsSearchText;
+
 const approvalsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'approvals',
-  component: ApprovalsPage,
+  validateSearch: (search: Record<string, unknown>): ApprovalsSearch => {
+    return {
+      tab: text(search['tab']),
+      decision: text(search['decision']),
+      approval: text(search['approval']),
+    };
+  },
+  component: function ApprovalsRoute(): JSX.Element {
+    const search = approvalsRoute.useSearch();
+    const navigate = approvalsRoute.useNavigate();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <ApprovalsPage />;
+    const filter = parseApprovalFilter(search);
+    // Opening an approval doesn't refetch: the list is keyed by its tab and facet only.
+    const listKey = stringifySearch({ ...approvalFilterSearch({ ...filter, approval: null }) });
+    return (
+      <Suspense fallback={<Loading />}>
+        <ApprovalsInbox
+          key={listKey}
+          filter={filter}
+          onChange={(next) => {
+            void navigate({ search: approvalFilterSearch(next) });
+          }}
+        />
+      </Suspense>
+    );
+  },
 });
 
 /** `#/settings/audit?…`: the audit log (REQ-257), its filters and open event in the URL. */

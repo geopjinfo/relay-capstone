@@ -67,7 +67,7 @@ function ApprovalRow(props: {
   );
 }
 
-function outcomeText(outcome: DecisionOutcome): string | null {
+export function outcomeText(outcome: DecisionOutcome): string | null {
   switch (outcome.kind) {
     case 'decided': {
       if (outcome.decision === 'reject') {
