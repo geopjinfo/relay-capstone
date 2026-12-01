@@ -238,3 +238,82 @@ code {
   padding: 0;
   list-style: none;
 }
+
+.cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 2rem 0 0;
+}
+
+.btn-link {
+  display: inline-block;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 2px;
+  color: var(--fg);
+  text-decoration: none;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.btn-link:hover {
+  background: var(--hover);
+}
+
+.btn-link.primary {
+  color: var(--on-primary);
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.btn-link.primary:hover {
+  background: var(--primary-hover);
+}
+
+/*
+ * The Trace mark plots itself once, in eight steps like a pen (ADR-0005 --ease-progress), then
+ * stays still. Under reduced motion it is simply drawn.
+ */
+.trace {
+  display: block;
+  margin-bottom: 1.5rem;
+}
+
+.trace path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 4;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: plot calc(var(--dur-watch) * 4) var(--ease-progress) 1 both;
+}
+
+.trace-end {
+  fill: var(--accent);
+  animation: arrive var(--dur-fast) var(--ease) calc(var(--dur-watch) * 4) 1 both;
+}
+
+@keyframes plot {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trace path,
+  .trace-end {
+    animation: none;
+  }
+}

@@ -1319,6 +1319,11 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - `apps/site/Dockerfile` builds it and serves it with Caddy from pinned images (version and digest). The Caddyfile sends the console's strict CSP (`CONSOLE_CSP_STRICT`), `nosniff`, `Referrer-Policy: no-referrer`, a closed `Permissions-Policy` and COOP, drops the `Server` header, sets no cookie, has no admin endpoint, and caches hashed assets for a year.
 - `docker compose --profile site up` runs it on `127.0.0.1:8085` under the same read-only, no-capability settings as the other images; core `docker compose up` doesn't start it.
 
+### REQ-391 Hero (v2 Must, G7h)
+- The hero leads with the promise "Every run finishes, and you can show how." as the page's only `h1`, then one sentence on who it is for.
+- Two calls to action: "See it run" (to the proof points until the live demo, REQ-392, replaces the target) and "Read the docs".
+- The Trace mark plots itself once as a stepped line (`--ease-progress`, four `--dur-watch` long), its end node fades in, and then it stays still. Under reduced motion it is drawn with no animation. It is decoration, hidden from assistive tech, and animates only `stroke-dashoffset` and `opacity` from the stylesheet, so it needs no script.
+
 ### REQ-393 Proof points (v2 Must, G7h)
 - Below the hero, the page lists the five parts of the brand promise in ADR-0003's order: Every run finishes, Without repeating a step, You decide, The AI stays in bounds, You can show how.
 - Each part says the product fact in a sentence or two and shows the console screen that proves it (the run timeline, the step inspector, the approval card, the AI step, the trace export), using the console's own words ("Resumed after restart at step 3", "Approve and continue", "Chose `escalate` from 3 allowed options").

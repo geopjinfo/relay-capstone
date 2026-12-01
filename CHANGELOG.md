@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Landing page hero (REQ-391, D-585): the promise, who it is for, See it run and Read the docs, and the Trace mark plotting itself once in eight steps (drawn at once under reduced motion).
 - Landing page accessibility checks (REQ-401, D-584): axe in Chromium finds no WCAG 2.2 AA issue in light or dark at desktop and phone widths; keyboard tests for the skip link and focus ring.
 - Landing page performance and SEO (REQ-400, D-583): canonical, Open Graph and Twitter tags, `robots.txt`, `sitemap.xml` and a 1200x630 preview card generated at build from `RELAY_SITE_URL`, a preloaded hero font, and a throttled-phone browser test holding LCP under 1.5 s and layout shift at 0.
 - Landing page FAQ and footer (REQ-402, D-582): plain answers on crashes, the AI's limits, where data lives and self-hosting, and a footer with docs, changelog, security and licence links.

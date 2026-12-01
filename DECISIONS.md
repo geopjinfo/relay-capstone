@@ -1796,3 +1796,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-401. `test/browser/site-a11y.browser.test.ts` serves the built page with its CSP (`test/browser/support/site-server.ts`, shared with the performance test), loads `axe-core` from the console package's pinned copy through `createRequire`, and runs it through Playwright's evaluation in light and dark at 1280 px and 375 px. Keyboard checks cover the skip link and the focus ring on every link.
 - **Why:** contrast is the rule a static page most often breaks, and jsdom can't measure it; a real browser can. Reusing the console's pin adds no dependency. Playwright's evaluation isn't subject to the page's CSP, so the test runs axe without loosening the policy it serves.
 - **Trade-off:** axe catches about half of WCAG issues; the keyboard pass on the demo (REQ-391) is still done by hand before recording.
+
+## D-585 The hero's Trace mark animates in CSS, once, and See it run points at the proof points for now
+- **Date:** 2026-12-01
+- **Decision:** REQ-391. The mark is an inline SVG path with `pathLength="1"`, plotted by a CSS `stroke-dashoffset` animation on `--ease-progress` over four `--dur-watch` (960 ms), run once with `both` fill, then the end node fades in over `--dur-fast`. `prefers-reduced-motion: reduce` turns both off. "See it run" links to the proof points heading until the demo (REQ-392) exists.
+- **Why:** a one-shot plot is the brand's motion in its plainest form, and CSS keeps the page at zero script (REQ-400); ADR-0005 keeps `motion/mini` for the demo. Linking See it run to the proof points keeps the button honest today: it shows the run timeline and the rest of the proof.
+- **Trade-off:** the mark is the stepped line from the Open Graph card, not the final logo; REQ-305 replaces the path when the logo is drawn.
