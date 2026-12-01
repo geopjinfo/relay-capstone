@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { compile } from 'tailwindcss';
@@ -522,5 +522,66 @@ describe('brand C tokens (REQ-301)', () => {
     );
     for (const [utility, name] of themed) expect(`--${utility}`).toBe(name);
     expect([...themed.values()].sort()).toEqual([...LIGHT.keys()].sort());
+  });
+});
+
+describe('brand C typography (REQ-302)', () => {
+  async function compiled(classes: string[]): Promise<string> {
+    const entry = join(consoleDir, 'src/styles/global.css');
+    const require = createRequire(join(consoleDir, 'package.json'));
+    const compiler = await compile(readFileSync(entry, 'utf8'), {
+      base: dirname(entry),
+      loadStylesheet: (id: string, base: string) => {
+        const path =
+          id === 'tailwindcss' ? require.resolve('tailwindcss/index.css') : join(base, id);
+        return Promise.resolve({ path, base: dirname(path), content: readFileSync(path, 'utf8') });
+      },
+    });
+    return compiler.build(classes);
+  }
+
+  it('REQ-302: numbers in tables use tabular figures, so columns line up', () => {
+    const table = baseRules().find((r) => r.selector.split(',').some((s) => s.trim() === 'table'));
+    expect(table?.body).toMatch(/font-variant-numeric:\s*tabular-nums/);
+  });
+
+  it('REQ-302: label-caps is an UPPERCASE 11/16 mono label in the Developer view', async () => {
+    const css = await compiled(['label-caps']);
+    const rule = /\.label-caps\s*\{([\s\S]*?)\n\s*\}/.exec(css)?.[1] ?? '';
+    expect(rule).toMatch(/font-family:\s*var\(--font-mono\)/);
+    expect(rule).toMatch(/font-size:\s*11px/);
+    expect(rule).toMatch(/line-height:\s*16px/);
+    expect(rule).toMatch(/letter-spacing:\s*0\.06em/);
+    expect(rule).toMatch(/text-transform:\s*uppercase/);
+  });
+
+  it('REQ-302: label-caps turns into a sentence-case sans label in the Simple view', async () => {
+    const css = await compiled(['label-caps']);
+    // Tailwind leaves the rule nested here; the Vite build flattens it to the same selector.
+    const simple = /:root\[data-view=["']?simple["']?\]\s+(?:&|\.label-caps)\s*\{([^}]*)\}/.exec(
+      css,
+    );
+    expect(simple).not.toBeNull();
+    const body = simple?.[1] ?? '';
+    expect(body).toMatch(/font-family:\s*var\(--font-sans\)/);
+    expect(body).toMatch(/text-transform:\s*none/);
+    expect(body).toMatch(/letter-spacing:\s*0/);
+  });
+
+  it('REQ-302: no component spells out an uppercase mono label instead of label-caps', () => {
+    const files = ['components', 'routes'].flatMap((dir) =>
+      readdirSync(join(consoleDir, 'src', dir))
+        .filter((f) => f.endsWith('.tsx') || f.endsWith('.ts'))
+        .map((f) => join(consoleDir, 'src', dir, f)),
+    );
+    expect(files.length).toBeGreaterThan(10);
+    for (const file of files) {
+      const source = readFileSync(file, 'utf8');
+      for (const m of source.matchAll(/(['"`])([^'"`]*)\1/g)) {
+        const classes = (m[2] ?? '').split(/\s+/);
+        const handRolled = classes.includes('uppercase') && classes.includes('font-mono');
+        expect(handRolled, `${file}: ${m[2] ?? ''}`).toBe(false);
+      }
+    }
   });
 });

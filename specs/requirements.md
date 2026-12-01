@@ -1270,3 +1270,8 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - `tokens.css` holds brand C's role tokens and the six run-status chip colours (fg, bg, dot) for light and dark, at the brand's exact values (REQ-240 checks the values, the contrast pairs and the chip pairs in both themes).
 - Every role and chip token, in both themes, is a step on the brand C ramp it belongs to (neutral, brand, success, warning, danger, info and the queued, waiting-approval and cancelled status ramps; running, succeeded and failed reuse info, success and danger). White and the two chart series (D-412) are the only values off the ramps.
 - Every token has a Tailwind colour utility of the same name and every colour utility names a token, so screens style status chips, dots and chart marks with utilities (`bg-status-failed-bg`, `text-status-failed-fg`, `bg-status-failed-dot`) instead of new CSS.
+
+### REQ-302 Typography: IBM Plex Sans and Plex Mono (v2 Must, G7a)
+- IBM Plex Sans Variable and IBM Plex Mono 400 and 500 ship as self-hosted woff2 files (REQ-240); the built `index.html` preloads exactly one font, the Latin Plex Sans file, from `/console/assets/` with `as="font"`, `type="font/woff2"` and `crossorigin`. Mono and Latin Extended faces load only when text needs them.
+- Ids, JSON, error codes, idempotency keys and durations are set in Plex Mono; tables use tabular figures so numbers line up.
+- Section and field labels use one utility, `label-caps`: UPPERCASE Plex Mono 11/16 at +6% tracking in the Developer view, and a sentence-case Plex Sans label when `<html data-view="simple">` (REQ-359). No component hand-rolls an uppercase mono label.
