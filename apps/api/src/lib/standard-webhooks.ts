@@ -1,4 +1,7 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
+import { sign, signingKey } from '@relay/clients';
+
+export { sign, signingKey };
 
 /**
  * Standard Webhooks verification (REQ-224, D-312; standardwebhooks.com). The sender signs
@@ -25,21 +28,6 @@ export type SignatureCheck =
 // Visible ASCII; ids are opaque, but they end up as a trigger key, which has the same rule.
 const ID_SHAPE = /^[\x21-\x7e]{1,200}$/;
 const TIMESTAMP_SHAPE = /^\d{1,12}$/;
-const SECRET_PREFIX = 'whsec_';
-
-/** The key bytes of a `whsec_` secret; null when it isn't one (24 to 64 bytes, per the spec). */
-export function signingKey(secret: string): Buffer | null {
-  if (!secret.startsWith(SECRET_PREFIX)) return null;
-  const encoded = secret.slice(SECRET_PREFIX.length);
-  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return null;
-  const key = Buffer.from(encoded, 'base64');
-  return key.length >= 24 && key.length <= 64 ? key : null;
-}
-
-export function sign(key: Buffer, id: string, timestamp: string, rawBody: string): string {
-  return createHmac('sha256', key).update(`${id}.${timestamp}.${rawBody}`).digest('base64');
-}
-
 /**
  * Whether any `v1` signature in the header matches any key. Each comparison is constant time;
  * which key matched is not reported, so an answer says nothing about rotation state.

@@ -209,3 +209,23 @@ export {
   WorkflowStatsRow,
 } from './stats.js';
 export { Schedule } from './schedules.js';
+export {
+  CreateWebhookRequest,
+  eventTypeOf,
+  UpdateWebhookRequest,
+  Webhook,
+  WEBHOOK_DELIVERY_ID_PATTERN,
+  WEBHOOK_DELIVERY_STATES,
+  WEBHOOK_EVENT_TYPES,
+  WEBHOOK_ID_PATTERN,
+  WebhookDeliveriesQuery,
+  WebhookDelivery,
+  WebhookDeliveryList,
+  WebhookDeliveryParams,
+  WebhookEventType,
+  WebhookList,
+  WebhookParams,
+  WebhookPayload,
+  WebhookUrl,
+  WebhookWithSecret,
+} from './webhooks.js';
