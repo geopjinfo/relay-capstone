@@ -152,6 +152,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
   },
   {
+    name: 'RELAY_WORKFLOW_USAGE',
+    description:
+      'A workflow definition may carry a usage block (when_to_use, input_schema, examples, returns) for callers, checked at publish (REQ-620)',
+    graded: 'forced_off',
+    // Metadata only until a trigger checks input against it (REQ-622), so on by default in production.
+    defaults: { graded: false, production: true },
+    readBy: ['api'],
+  },
+  {
     name: 'RELAY_RATE_LIMITS',
     description:
       'Fixed-window request limits in Postgres: /hooks per client address and per workflow, platform routes per API key; over the limit is 429 rate_limited (REQ-260)',
@@ -220,6 +229,7 @@ export const FLAG_NAMES = [
   'RELAY_NO_SELF_APPROVAL',
   'RELAY_SECURITY_HEADERS',
   'RELAY_DOCS_AUTH',
+  'RELAY_WORKFLOW_USAGE',
   'RELAY_RATE_LIMITS',
   'RELAY_ENFORCE_LIMITS',
   'RELAY_EVENT_STREAM',

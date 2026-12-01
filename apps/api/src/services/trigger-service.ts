@@ -142,6 +142,18 @@ function checkWebhook(
   return null;
 }
 
+/**
+ * The definition a run executes. The usage block (REQ-620) is for callers, and the worker never
+ * reads it, so it stays out: a worker from before REQ-620 parses the snapshot strictly and
+ * would refuse the run during a rolling deploy.
+ */
+function runSnapshot(def: TriggerTarget['definition']): TriggerTarget['definition'] {
+  if (def.usage === undefined) return def;
+  const rest = { ...def };
+  delete rest.usage;
+  return rest;
+}
+
 /** Queue admission's cap and the Retry-After a refusal carries (REQ-261). */
 export interface QueueAdmission {
   readonly maxReadyJobs: number;
@@ -368,7 +380,7 @@ export function createTriggerService(deps: {
     const created = await repos.runs.createQueued({
       runId: id,
       workflowId: wf.id,
-      snapshot: wf.definition,
+      snapshot: runSnapshot(wf.definition),
       workflowVersion: wf.version,
       triggerType,
       input,
