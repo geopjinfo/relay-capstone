@@ -108,6 +108,11 @@ This table and the diagram below are the C4 system context (level 1).
 | Operator | console, api, `/metrics`, logs | Reads runs and traces, cancels runs | Authenticated |
 | Mock world (port 9210) | Called by the worker | HTTP with `Idempotency-Key` | Responses untrusted |
 | AI provider | Called by the worker | OpenAI-compatible HTTP: mock LLM (9001), a real pinned model, or Prism-lite (8090, add-on) | Output untrusted |
+| Any URL a workflow names (v2) | Called by the worker's `http_request` and `notify` | HTTPS or HTTP through the SSRF guard (REQ-268); no private ranges | Responses untrusted |
+| OIDC provider (v2) | Called by the api; the browser is redirected to it | HTTPS: discovery, JWKS, token endpoint (REQ-211) | Trusted for identity; ID tokens verified |
+| Reverse proxy (v2) | In front of the api | Ends TLS; forwards to the api's private port (REQ-269) | Trusted, listed in `RELAY_TRUSTED_PROXIES` |
+| Postgres | api, worker, migrate, purge and operator tools | Each with its own login and role (REQ-218); TLS when it is on another host (RUNBOOK) | Trusted store |
+| Backup host (v2) | Receives `db:pitr` output | Files encrypted on the database host before they leave it (REQ-272) | Holds only ciphertext |
 
 ```mermaid
 flowchart LR
@@ -118,6 +123,8 @@ flowchart LR
   relay -->|Idempotency-Key, timeout| world[Mock world :9210<br/>email, chat, orders, shipments, ledger]
   relay -->|chat completions, timeout| ai[AI provider<br/>mock LLM :9001, real model,<br/>or Prism-lite :8090]
   relay -.->|OTLP, off by default| jaeger[Jaeger :16686]
+  relay -->|SSRF-guarded HTTP, v2| urls[URLs workflows name]
+  relay -->|discovery, JWKS, token, v2| idp[OIDC provider]
 ```
 
 ### Quality goals, ranked
@@ -772,6 +779,17 @@ Every run status change writes one `run_events` row from a `BEFORE INSERT OR UPD
 
 REQ-021 and REQ-045 are the secret rule applied to definitions and responses.
 
+**v2 additions (REQ-276).** What the production profile adds, with how each is protected at rest and in integrity. No regulation is in scope for a self-hosted single-tenant deploy; one that holds personal data of people in the EU applies GDPR itself, which the erasure route (REQ-267) and retention support.
+
+| Class | What | At rest | Integrity and access |
+|---|---|---|---|
+| Secret | Password hashes, TOTP secrets, session and API key hashes | argon2id; TOTP sealed under the KEK (D-409); tokens only as SHA-256 | Readable by the api role, never returned by a route; changing a TOTP secret's form needs the owner |
+| Secret | Secrets store values, webhook signing secrets, workspace data keys | AES-256-GCM under per-workspace keys wrapped by the KEK | Write-only through `/secrets`; opened only by the worker at step time |
+| Secret | KEK, backup passphrase, OIDC client secret, `AI_API_KEY`, database passwords | Env or `_FILE` mounts on the hosts, never in the database | The operator's (section 11.1) |
+| Personal | Users' email and display name, session user agent, provider `sub` | Postgres; the volume's disk encryption is the operator's | Behind sign-in and roles; erasure removes a run's data, user removal cascades |
+| Personal | Audit rows (actor ids, `account_ref`, request ids) | Postgres, sealed in a hash chain | Read by owners and admins only; never edited (REQ-215) |
+| Operational | Rate-limit buckets (SHA-256 of the scope and address), login throttle (SHA-256 of the email) | UNLOGGED tables, so a crash empties them | The api role only |
+
 **Where personal data lands.** The seeds and sample payloads use `example.com` addresses, but the design assumes real ones could arrive.
 
 | Location | What lands there | Who can read it |
@@ -1324,10 +1342,68 @@ One gap we don't control, in the provided mock world: it checks its key cache be
 - **Secrets store (v2, REQ-223).** With `RELAY_SECRETS` on (off by default, refused under `graded`), `/secrets` stores per-workspace values, write-only ([D-310](../../DECISIONS.md)). Envelope encryption on `node:crypto`: one random data key per workspace, kept in `workspace_keys` only wrapped by the KEK (AES-256-GCM, with the KEK's id), and each version in `secrets` sealed under that key with AES-256-GCM and the workspace, name and version as additional data. The KEK comes from `RELAY_SECRETS_KEK` or a file; `RELAY_SECRETS_KEK_PREVIOUS` and `secrets-rewrap` rotate it without re-encrypting a value. The engine's `SecretCipher` port is the KMS seam. Both tables are held to the workspace by RLS, the api can't delete from them and the worker can only read them. Only admins and owners manage secrets, never an API key. A definition references a secret as `{"$secret": "NAME"}`, only as an `http_request` header value or in its body, never a URL, and only in a node whose `url` has a literal scheme and host ([D-311](../../DECISIONS.md)). A trigger pins each referenced name's current version in `runs.secret_pins` in the transaction that inserts the run (422 `secret_missing` when one has none); the worker opens the pinned versions just before the call and puts the values into that in-memory input only, at the sites the definition wrote, so a reference a template rendered from trigger data stays data. `resolved_input` and the trace keep the reference. A revoked or missing pin fails the step permanently (`secret_revoked`); a KEK or key service outage is a transient `secret_unavailable`, never `snapshot_mismatch`.
 - **Webhook signing (v2, REQ-224).** With `RELAY_SECRETS` on, a webhook trigger can name `signing_secret`; `/hooks/{id}` then checks a Standard Webhooks signature over the raw body after `X-Relay-Secret`, against the two newest active versions of that secret, with a 5-minute timestamp tolerance, and `dedupe: true` replays a repeated verified `webhook-id` through the trigger key table ([D-312](../../DECISIONS.md)). A signed trigger is never accepted unsigned.
 - **Outbound requests and the SSRF guard (v2, REQ-268).** `http_request` can call any URL in a published definition, a server-side request forgery surface once authors aren't all trusted. Under `RELAY_PROFILE=production` the worker's `RELAY_SSRF_GUARD` (on by default there, refused under `graded`) sends every `http_request`, `notify` and `order_action` call through one undici dispatcher that checks each new connection ([D-315](../../DECISIONS.md)). It resolves the host itself and refuses the name when any answer is private, loopback, link-local (169.254.0.0/16, cloud metadata), CGNAT, multicast, documentation or otherwise reserved, in IPv4 or IPv6; IPv4-mapped and NAT64 addresses are judged by the IPv4 inside them, and 6to4 and Teredo are refused whole. The socket then connects to the addresses it checked, so a second DNS answer (rebinding) can't move it. An IP literal is checked as written. The allowlist is exact `host:port`: the `MOCK_WORLD_URL` host and port, `localhost:9210` when the D-175 forwarder runs (two seeds hard-code `http://localhost:9210` and `pack/` can't change; `127.0.0.1:9210` and `localhost.:9210` are still checked), and the operator's `RELAY_SSRF_ALLOWLIST`, each entry stored as the URL parser spells it. A refused call fails the step permanently with `destination_blocked` before a byte is sent, so it has no `http_call` record; the message names the URL's host, never the resolved address. Redirects are never followed (undici's `request` follows none), and `Idempotency-Key` goes out unchanged. The AI provider's base URL is operator config, so its client is not guarded. Under `graded` nothing changes. A related gap: the path-only resolver substitutes raw strings, so a templated value with `/`, `?` or `&` in it (an `order_id` from a webhook body, say) can reshape the URL of an `http_request` or `order_action`. D-059 closes it: such values are percent-encoded when they land after the authority, so they can't add a segment, query or fragment, and a value of `.` or `..` is refused, so they can't remove one either.
-- **Body limits.** Fastify's default body limit (1 MiB) stays unless we decide otherwise.
+- **Body limits.** 1 MiB on the pack routes (Fastify's default), and smaller per-route limits under production (REQ-269, `apps/api/src/routes/body-limits.ts`); the table in section 13.1.9 lists them.
 - **Response headers.** `nosniff` and `no-referrer` on every response, and a strict CSP on `/console/`, set in one `onSend` hook. The table and the checks are in 5.9.
-- **Rate limits (not built).** `POST /hooks/{id}` is the one route reachable with only a per-workflow secret, so it's the first candidate for a per-IP limit with `@fastify/rate-limit` (needs George's OK). Whether other routes get one is open in section 17. A rejected request gets 429 in the contract error shape.
+- **Rate limits.** Built in REQ-260 (above, without a new dependency) for hooks per address and per workflow and for API keys, and in REQ-216 per sign-in account. Signed-in sessions and the demo token are not rate limited, and sign-in has no per-address limit; both are written exceptions in the ASVS report ([asvs-l2-report.md](../asvs-l2-report.md)).
 - **Threat model.** The STRIDE model (assets, trust boundaries, threats per boundary, abuse cases and residual risk) is [threat-model.md](threat-model.md) (REQ-208). The OWASP API Top 10 mapping and the dependency policy are in 13.1.7.
+
+
+### 11.1 ASVS Level 2 reference
+
+The ASVS 5.0 Level 1 and Level 2 self-assessment is [asvs-l2-report.md](../asvs-l2-report.md) (REQ-276). The tables below are the reference it points to: what the assessment asks a design to state, in one place.
+
+**Authentication pathways.** Every way in, and how strong it is, under `RELAY_PROFILE=production`.
+
+| Pathway | Who | Factors | Where it is refused or limited |
+|---|---|---|---|
+| Local sign-in (`POST /auth/login`) | A person created by `user-create` | Password (argon2id) and TOTP | `RELAY_LOCAL_LOGIN` off by default; lockout and per-account limit (REQ-216) |
+| SSO (`/auth/oidc/*`) | A person the provider proves | The provider's, with a second factor shown in `amr` or vouched for by the operator (`RELAY_OIDC_MFA`, D-407) | `RELAY_OIDC_LOGIN` off by default; `max_age` with `auth_time` |
+| Session cookie | A signed-in person | Inherits the sign-in | Idle and absolute lifetimes; ended on the next sign-in in that browser (D-406) |
+| API key | A machine | One bearer secret with scopes | `RELAY_API_KEYS`; no key can manage keys; per-key rate limit |
+| Demo token | The operator | One shared bearer secret with every power | Off by default under production since D-408; graded only otherwise |
+| Webhook secret or signature | A sender | One per-workflow secret, or a Standard Webhooks HMAC | Per-address and per-workflow rate limits |
+| Owner database login | The operator | The Postgres password | Never exposed by the api; used by the operator tools only |
+
+**Field-level rules.** Beyond the route permissions (REQ-213):
+
+- A workflow's `trigger.secret` is written by whoever may write the workflow (editors, keys with `workflows:write`) and is never read back: responses redact it (REQ-045) and logs never carry it.
+- Secrets store values and webhook signing secrets are write-only through `/secrets`, which only admins and owners reach and no API key can (`secrets:manage`); the worker opens a value only at step time.
+- An approval's `decided_by_user_id`, `decided_via`, `decided_role` and `decided_at`, and a run's `triggered_by_user_id`, come from the caller's credential on the server, never from the body (REQ-214).
+- Request bodies are strict schemas, so an unknown field is a 400 rather than ignored or stored.
+
+**Cryptographic inventory.**
+
+| What | Algorithm and size | Key or secret, and where it lives | Protects |
+|---|---|---|---|
+| Passwords | argon2id, library defaults (19 MiB, t=2, p=1) | None; PHC string in `user_credentials` | Local sign-in |
+| TOTP | RFC 6238, HMAC-SHA1, 6 digits, 30 s, one step of drift | 20-byte secret, sealed under the KEK with AES-256-GCM when `RELAY_SECRETS` is on (D-409), raw otherwise | Second factor |
+| Session tokens | 32 random bytes; SHA-256 stored | Cookie only in the browser | Sessions |
+| API keys | 30 base62 characters from the CSPRNG and a CRC-32 check; SHA-256 stored | The caller | Machine access |
+| Demo token, webhook secrets | Compared as SHA-256 digests with `timingSafeEqual` | Env; the definition | Bearer and hook access |
+| Webhook signatures | HMAC-SHA256 (Standard Webhooks) | Signing secret in the secrets store | Hook integrity |
+| Secrets store | AES-256-GCM per value under a per-workspace data key, wrapped by the KEK (AES-256-GCM) | `RELAY_SECRETS_KEK` (or `_FILE`) in the api and worker env | Workflow secrets |
+| Audit seals | SHA-256 hash chain (REQ-215) | None | Audit integrity |
+| Backups | AES-256-CBC with PBKDF2-SHA256, 10,000 iterations, gzip; SHA-256 of the ciphertext | `RELAY_BACKUP_KEY_FILE` on the backup host, at least 32 characters | Bases and WAL off the database host |
+| TLS | Whatever the reverse proxy negotiates (Caddy: TLS 1.2 and 1.3) | The proxy's certificate | Traffic to the api |
+| OIDC ID tokens | The provider's signing algorithm, checked by openid-client against its JWKS | The provider | SSO |
+
+No algorithm is chosen at run time from input, and nothing uses MD5, SHA-1 for signatures, or ECB.
+
+**Key management.** The operator owns every key: the KEK, the backup passphrase, the demo token where it is on, the OIDC client secret, `AI_API_KEY` and the database passwords. Each comes from the environment or a `_FILE` mount, never from the repository or a log. Rotate the KEK yearly and at once on suspicion (RUNBOOK "Rotate the KEK"; `secrets-rewrap` moves data keys and TOTP secrets), the backup passphrase with the next base backup, and the others on staff change or suspicion by restarting with the new value. On compromise: rotate, revoke what the old key could mint (API keys, sessions with `DELETE FROM sessions`), and read the audit trail for its use. A retired KEK is removed from `RELAY_SECRETS_KEK_PREVIOUS` once `secrets-rewrap` exits 0; a lost KEK makes the secrets store and sealed TOTP secrets unreadable, so keep a copy where the backups are not.
+
+**Patch timeframes.** A known vulnerability in a production dependency or base image is fixed or removed within 7 days when critical, 30 days when high, and in the next release otherwise, or written down as an accepted exception with the reason it isn't reachable. `pnpm audit:prod` fails CI on high and critical (D-408); routine bumps go monthly through the dependency review in section 15.
+
+**Log inventory.**
+
+| Source | What | Format and where | Kept |
+|---|---|---|---|
+| api, worker, migrate, Prism-lite | Requests, steps, claims, security events (`login_failed`, `webhook_rejected`, `rate_limited` and the rest), start-up warnings | JSON lines (pino) to stdout, then the container runtime's log driver | The host's log rotation; ship them off the host for anything longer (RUNBOOK) |
+| `audit_events` | Every administrative and auth action (REQ-215) | Postgres, sealed in a hash chain | Monthly partitions, kept with the database |
+| Postgres | Errors, slow statements per its settings | Container stdout | As above |
+| Reverse proxy | Access log | The proxy's own | The operator's choice |
+| OpenTelemetry | Traces with no payloads | The configured collector | The collector's |
+
+Logs never carry a secret, token, cookie, password, TOTP code or payload above debug (REQ-021). Times are UTC from the host clock, so hosts must run NTP.
 
 ## 12. Observability
 
@@ -2037,7 +2113,7 @@ Every limit in one place, so API4 and LLM10 have a single answer. Each links to 
 
 | Bound | Value | Where | Status |
 |---|---|---|---|
-| Request body | 1 MiB, 413 over it | Section 11, REQ-071 | Fastify default, kept |
+| Request body | 1 MiB on the pack routes; under production 8 KiB (`SMALL_BODY_BYTES`) on small-body routes and 1 KiB on empty-body ones; 413 over it | Section 11, REQ-071, REQ-269 | Built |
 | List page size | `limit` default 50, maximum 200 | 13.1.8, REQ-077 | Built |
 | Steps per run | `min(limits.max_steps, engine ceiling)` | 9g, REQ-019, REQ-058 | Built, ceiling 1000 (D-082) |
 | Attempts per step | `HTTP_MAX_RETRIES + 1`, so 6 | 9b, REQ-054 | Decided (D-012) |
@@ -2051,7 +2127,9 @@ Every limit in one place, so API4 and LLM10 have a single answer. Each links to 
 | Time per statement, idle transaction, api lock wait | 5 s, 15 s, 2 s | 13.1.2, REQ-074 | Built |
 | Reclaims per run | 10 | 9g, REQ-058, REQ-072 | Built |
 | Ready jobs | `RELAY_MAX_READY_JOBS` (10,000) due ready jobs; a new run past it is 503 `queue_full` | 13.1.4, REQ-261, D-400 | Built behind `RELAY_QUEUE_ADMISSION` (production, on by default) |
-| Webhook request rate | Per IP, value not decided | Section 11 | Not built |
+| Webhook request rate | `RELAY_RATE_HOOK_IP` (300) per address and `RELAY_RATE_HOOK_WORKFLOW` (600) accepted per workflow, per `RELAY_RATE_WINDOW_SECONDS` (60) | Section 11, REQ-260 | Built behind `RELAY_RATE_LIMITS` (production, on by default) |
+| API key request rate | `RELAY_RATE_API_KEY` (600) per key per window | Section 11, REQ-260 | Built behind `RELAY_RATE_LIMITS` |
+| Sign-in attempts | `RELAY_LOGIN_MAX_ATTEMPTS` (10) per account per `RELAY_LOGIN_WINDOW_MINUTES` (15); 5 failures lock it for 15 minutes | Section 11, REQ-216 | Built behind `RELAY_LOCAL_LOGIN` |
 
 ## 14. Add-ons
 

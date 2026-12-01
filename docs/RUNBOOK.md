@@ -260,6 +260,14 @@ Production can sign people in to the console with email, password and a TOTP cod
 
 **Passwords.** `user-create` takes 12 to 256 characters and refuses one that contains `relay`, `workflow`, or the person's email name or domain (REQ-276). It doesn't check common or breached-password lists; that stays an accepted exception (REQ-276).
 
+**Accounts and sessions (REQ-276).** Run these as the owner (`docker compose exec postgres psql -U relay relay`):
+
+- **Proofing.** Create a person only once you know who they are through a channel you already trust, such as your company directory or in person. Hand over the enrolment link the same way, never by email to the address being created.
+- **Forgotten password or lost authenticator.** There is no self-service reset yet (planned with REQ-435 and REQ-436). Prove who the person is as at creation, disable the old account (`UPDATE users SET disabled_at = now() WHERE id = '<usr_…>'`), and create a new one with a new password and TOTP enrolment. Emails are unique, disabled accounts included, so use another address, such as a plus address. Don't delete the old account: its approvals and triggered runs would lose who did them, and the delete fails if it created an API key.
+- **Several sessions.** A person may hold any number of sessions, one per browser; signing in again in the same browser ends that browser's previous one. To end them all, run `DELETE FROM sessions WHERE user_id = '<usr_…>'`. Listing and ending their own sessions in the console is planned (REQ-436).
+- **Leaving.** Disabling someone at the OIDC provider stops new sign-ins, not the sessions they already hold, which last up to `RELAY_SESSION_ABSOLUTE_HOURS`. Also run `UPDATE users SET disabled_at = now() WHERE id = '<usr_…>'`, which ends every session at its next request, or delete their sessions as above.
+- **Lockout as an attack.** Anyone who knows an email can keep that account locked by failing 5 times every 15 minutes. That denies sign-in, never grants it. While it lasts, raise `RELAY_LOGIN_MAX_FAILURES`, lift the lock (below), and find the source in the `login_failed` log lines by `account_ref`; a per-address limit at the reverse proxy stops one source.
+
 **Sealed TOTP secrets (REQ-276).** With `RELAY_SECRETS=true` and a KEK, a new local user's TOTP secret is stored sealed under the KEK and bound to the user, so a database read or backup alone can't mint codes. Run `user-create` with the same `RELAY_SECRETS=true` and `RELAY_SECRETS_KEK` (or `_FILE`) as the api, as `docker compose exec api` does, or it stores the secret raw. Without a KEK the api warns at start (`local login stores TOTP secrets unsealed`). To seal secrets made earlier, run `secrets-rewrap` once (below); it seals every raw one. If the api can't open a sealed secret, because the KEK is missing or wrong, sign-in answers 503 `secrets_unavailable` and logs `local sign-in could not open the TOTP secret`, and the attempt doesn't count toward the person's lockout. Check `SELECT totp_kek_id, count(*) FROM user_credentials GROUP BY 1` (NULL is raw).
 
 **Lockout and rate limit (REQ-216).** Each email gets `RELAY_LOGIN_MAX_ATTEMPTS` (10) tries per `RELAY_LOGIN_WINDOW_MINUTES` (15), and `RELAY_LOGIN_MAX_FAILURES` (5) failures in a window lock it for `RELAY_LOGIN_LOCK_MINUTES` (15). A refused try gets 429 `rate_limited` with `Retry-After`. Emails nobody owns are throttled the same way. To lift a lock early, delete the account's row as the owner: `DELETE FROM login_throttle WHERE account_sha256 = sha256(convert_to(lower('person@example.com'), 'UTF8'));`. The table is UNLOGGED, so a Postgres crash forgives every lock.
@@ -568,7 +576,28 @@ Then tell the api which address the proxy connects from, so it believes the prox
 
 Set it, with `RELAY_PROFILE=production`, in the api's own environment. The repo's compose file passes `RELAY_PROFILE` through from `.env` (default `graded`) but not `RELAY_TRUSTED_PROXIES`, and graded refuses `RELAY_TRUSTED_PROXIES`, so a production deploy sets both for the api service in its own compose override or env file. Without the list, every log line and security event shows the proxy's address as the client. Never list a range that untrusted clients can connect from, or they can forge their address; a `/0` range is refused at start.
 
-Check it: `curl -sI https://relay.example.com/health` shows `strict-transport-security`, `x-frame-options: DENY` and `content-security-policy: default-src 'none'; frame-ancestors 'none'`. `/docs` answers 401 without a credential. Open it signed in to the console in the same browser, or fetch `/docs/json` with the demo token. Set `RELAY_DOCS_AUTH=false` to make it public again.
+Check it: `curl -sI https://relay.example.com/health` shows `strict-transport-security`, `x-frame-options: DENY` and `content-security-policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'` and `cache-control: no-store`. `/docs` answers 401 without a credential. Open it signed in to the console in the same browser, or fetch `/docs/json` with the demo token. Set `RELAY_DOCS_AUTH=false` to make it public again.
+
+**Plain HTTP.** Caddy redirects `http://` to `https://` for every path by default. A browser only ever opens the console, so redirect that and refuse the rest, which keeps a client that sent a token over plain HTTP from being redirected with it silently:
+
+```
+{
+  auto_https disable_redirects
+}
+relay.example.com {
+  reverse_proxy 127.0.0.1:8080
+}
+http://relay.example.com {
+  redir /console* https://relay.example.com{uri} 308
+  respond 400
+}
+```
+
+**Postgres on another host.** Everything above is one host, where the api, worker and Postgres talk over loopback or a Docker bridge. When Postgres runs elsewhere, turn TLS on there and add `?sslmode=verify-full&sslrootcert=/run/secrets/pg-ca.crt` to every `DATABASE_URL`, `DATABASE_PURGE_URL` and the owner's URL; node-postgres reads both parameters, so no code changes. Do the same for any other hop that leaves the host: the collector (`OTEL_EXPORTER_OTLP_ENDPOINT` over https) and Prism-lite.
+
+**Outbound traffic.** The SSRF guard refuses private and reserved addresses, but any public host stays reachable from a workflow. To limit that to the services your workflows call, put the worker behind an egress firewall or forward proxy with an allowlist; Relay has no allowlist of its own (an accepted exception, REQ-276).
+
+**Clocks and logs.** Log and audit times come from the host clock, so run NTP (chrony or systemd-timesyncd) on every host. Logs go to the container runtime's driver and stay on the host. To keep them where a host compromise can't edit them, set Docker's `journald` or `syslog` driver and forward to another host, or run a shipper such as Vector or Fluent Bit; that is the operator's service, not Relay's.
 
 ## Several api replicas
 
