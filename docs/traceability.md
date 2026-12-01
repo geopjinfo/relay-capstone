@@ -259,6 +259,7 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 | REQ-620 | Workflow usage contract | v2 Should | Definitions | v2 G2, D-360 | SAD env table | packages/engine definition, validate/validate-definition, schema/json-schema; packages/contract workflows, errors, flags; apps/api services/workflow-service, controllers/error-map, wiring | unit, int | packages/engine/test/unit/validate/usage.test.ts, apps/api/test/integration/routes/workflow-usage.int.test.ts | gate:graded | done |
 | REQ-301 | Brand C tokens | v2 Must | Console | v2 G7a, D-571 | SAD 5.6 Design tokens | apps/console styles/tokens.css, styles/global.css | unit | apps/console/test/unit/styles.test.ts | none | done |
 | REQ-302 | Typography: IBM Plex Sans and Plex Mono | v2 Must | Console | v2 G7a, D-572 | SAD 5.6 Design tokens | apps/console vite.config.ts, styles/global.css, styles/fonts.css, components/empty-state.tsx, components/facet-group.tsx, components/saved-views.tsx | unit | apps/console/test/unit/styles.test.ts, apps/console/test/unit/build.test.ts | none | done |
+| REQ-303 | Shape, borders, elevation and focus | v2 Must | Console | v2 G7a, D-573, ADR-0003 | SAD 5.6 Design tokens | apps/console styles/tokens.css, styles/global.css, components/confirm-dialog.tsx, components/decision-dialog.tsx, components/form-dialog.tsx, components/id-cell.tsx, components/empty-state.tsx | unit | apps/console/test/unit/styles.test.ts | none | done |
 
 ## 4. Reverse map: what gets graded or checked, and which REQs it proves
 

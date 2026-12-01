@@ -1275,3 +1275,10 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - IBM Plex Sans Variable and IBM Plex Mono 400 and 500 ship as self-hosted woff2 files (REQ-240); the built `index.html` preloads exactly one font, the Latin Plex Sans file, from `/console/assets/` with `as="font"`, `type="font/woff2"` and `crossorigin`. Mono and Latin Extended faces load only when text needs them.
 - Ids, JSON, error codes, idempotency keys and durations are set in Plex Mono; tables use tabular figures so numbers line up.
 - Section and field labels use one utility, `label-caps`: UPPERCASE Plex Mono 11/16 at +6% tracking in the Developer view, and a sentence-case Plex Sans label when `<html data-view="simple">` (REQ-359). No component hand-rolls an uppercase mono label.
+
+### REQ-303 Shape, borders, elevation and focus (v2 Must, G7a)
+- Corners are 2 px (`rounded-control`) everywhere, and 4 px (`rounded-dialog`) only on modal dialogs. No other radius exists in the console's CSS or class lists.
+- Panels and tables are separated by 1 px hairlines, not shadows. Popovers and tooltips take one elevation token, `shadow-popover`: a hairline ring plus a soft shadow in light, the ring only in dark. No component writes its own shadow value.
+- Modal dialogs dim the page with the `scrim` token in both themes (stock colours such as `bg-black` don't exist under REQ-240, so a backdrop written with them drew nothing).
+- The 16 px dotted grid is one utility, `dot-grid`, used behind empty states and graphs, and turned off when `<html data-view="simple">` (REQ-359).
+- Focus is the ultraviolet `--focus` token as an outline 2 px clear of the control. It stays 3 px wide, as REQ-084 requires, rather than the brand sheet's 2 px. Primary buttons are solid ink and secondary buttons outline (REQ-240).

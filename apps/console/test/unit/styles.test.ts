@@ -379,7 +379,10 @@ describe('console styles', () => {
     const themed = [...globalCss.matchAll(/--color-[a-z-]+:\s*var\((--[a-z-]+)\)/g)].map(
       (m) => m[1] ?? '',
     );
-    for (const name of [...used, ...themed]) expect(LIGHT.has(name), name).toBe(true);
+    // Colours are hex tokens; elevation and scrim (REQ-303) are tokens with other values.
+    const declared = new Set([...tokensCss.matchAll(/(--[a-z-]+):/g)].map((m) => m[1] ?? ''));
+    for (const name of themed) expect(LIGHT.has(name), name).toBe(true);
+    for (const name of used) expect(declared.has(name), name).toBe(true);
     // Each colour utility a button uses is one of the @theme names above.
     const utilities = new Set(themed.map((t) => t.slice(2)));
     for (const classes of Object.values(BUTTON_VARIANTS)) {
@@ -583,5 +586,87 @@ describe('brand C typography (REQ-302)', () => {
         expect(handRolled, `${file}: ${m[2] ?? ''}`).toBe(false);
       }
     }
+  });
+});
+
+describe('brand C shape, borders, elevation and focus (REQ-303)', () => {
+  /** Every `--name: value;` in the first block `opener` starts, whatever the value. */
+  function declarations(css: string, opener: RegExp): Map<string, string> {
+    const start = opener.exec(css);
+    const from = (start?.index ?? 0) + (start?.[0].length ?? 0);
+    const body = css.slice(from, css.indexOf('}', from));
+    return new Map(
+      [...body.matchAll(/(--[a-z-]+):\s*([^;]+);/g)].map((m) => [m[1] ?? '', (m[2] ?? '').trim()]),
+    );
+  }
+  const light = declarations(tokensCss, /^:root \{/m);
+  const darkSystem = declarations(tokensCss, /:root:not\(\[data-theme='light'\]\) \{/);
+  const darkChosen = declarations(tokensCss, /:root\[data-theme='dark'\] \{/);
+
+  const sourceFiles = ['components', 'routes', 'app'].flatMap((dir) =>
+    readdirSync(join(consoleDir, 'src', dir))
+      .filter((f) => /\.tsx?$/.test(f))
+      .map((f) => join(consoleDir, 'src', dir, f)),
+  );
+  // Comments dropped, so prose like "rounded toward zero" isn't read as a class.
+  const sources = sourceFiles.map((file) => ({
+    file,
+    text: readFileSync(file, 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, ''),
+  }));
+
+  it('REQ-303: corners are 2 px, and 4 px only on dialogs', () => {
+    for (const m of globalCss.matchAll(/border-radius:\s*([^;]+);/g)) {
+      expect(m[1]).toMatch(/^(2px|var\(--radius-(control|dialog)\))$/);
+    }
+    for (const { file, text } of sources) {
+      for (const m of text.matchAll(/\brounded(-[a-z0-9[\]-]+)?\b/g)) {
+        expect(['-control', '-dialog'], `${file}: ${m[0]}`).toContain(m[1]);
+      }
+      // A modal's popup is a dialog; everything else (tooltip, menu, card) stays at 2 px.
+      for (const m of text.matchAll(/Dialog\.Popup\s+className=(?:"([^"]*)"|\{(\w+)\})/g)) {
+        expect(m[1] ?? '', file).toMatch(/\brounded-dialog\b/);
+      }
+      if (/rounded-dialog/.test(text)) expect(text, file).toMatch(/Dialog\.Popup/);
+    }
+  });
+
+  it('REQ-303: popovers have a ring and a soft shadow in light, and a ring only in dark', () => {
+    expect(light.get('--elevation-popover')).toMatch(/^0 0 0 1px var\(--border\), 0 8px 24px /);
+    expect(darkSystem.get('--elevation-popover')).toBe('0 0 0 1px var(--border)');
+    expect(darkChosen.get('--elevation-popover')).toBe(darkSystem.get('--elevation-popover'));
+    expect(globalCss).toMatch(/--shadow-popover:\s*var\(--elevation-popover\);/);
+    // Elevation comes from that token only: no hand-written shadow values in components.
+    for (const { file, text } of sources) expect(text, file).not.toMatch(/shadow-\[/);
+  });
+
+  it('REQ-303: dialogs dim the page with the scrim token, in both themes', () => {
+    for (const map of [light, darkSystem, darkChosen]) {
+      expect(map.get('--scrim')).toMatch(/^rgb\(\d+ \d+ \d+ \/ 0\.\d+\)$/);
+    }
+    // Stock colours are switched off (REQ-240), so a class like bg-black/40 draws nothing.
+    for (const { file, text } of sources) {
+      expect(text, file).not.toMatch(/\bbg-(black|white)\b/);
+      for (const m of text.matchAll(/Dialog\.Backdrop\s+className="([^"]*)"/g)) {
+        expect(m[1], file).toMatch(/\bscrim\b/);
+      }
+    }
+  });
+
+  it('REQ-303: the dotted grid is one utility, and the Simple view turns it off', () => {
+    const rule = /@utility dot-grid \{([\s\S]*?)\n\}/.exec(globalCss)?.[1] ?? '';
+    expect(rule).toMatch(/radial-gradient\(var\(--border\) 1px, transparent 1px\)/);
+    expect(rule).toMatch(/background-size:\s*16px 16px/);
+    expect(rule).toMatch(/:root\[data-view='simple'\] & \{\s*background-image:\s*none;/);
+    for (const { file, text } of sources) expect(text, file).not.toMatch(/radial-gradient/);
+  });
+
+  it('REQ-303: the focus ring is the ultraviolet focus token, outside the control', () => {
+    const focus = baseRules().find((r) => r.selector === ':focus-visible');
+    // 3 px, not the brand sheet's 2 px: REQ-084 already holds the console to 3 px (ADR-0003).
+    expect(focus?.body).toMatch(/outline:\s*3px solid var\(--focus\)/);
+    expect(focus?.body).toMatch(/outline-offset:\s*2px/);
+    expect(LIGHT.get('--focus')).toBe(LIGHT.get('--accent'));
   });
 });

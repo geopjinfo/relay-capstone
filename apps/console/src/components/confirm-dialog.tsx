@@ -30,8 +30,8 @@ export function ConfirmDialog(props: {
       }}
     >
       <AlertDialog.Portal>
-        <AlertDialog.Backdrop className="fixed inset-0 bg-black/40" />
-        <AlertDialog.Popup className="fixed top-1/2 left-1/2 grid w-[28rem] max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 gap-3 rounded-control border border-border-strong bg-surface p-4 text-fg">
+        <AlertDialog.Backdrop className="fixed inset-0 scrim" />
+        <AlertDialog.Popup className="fixed top-1/2 left-1/2 grid w-[28rem] max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 gap-3 rounded-dialog border border-border-strong bg-surface p-4 text-fg">
           {copy !== null && (
             <>
               <AlertDialog.Title className="m-0 text-base">{copy.title}</AlertDialog.Title>

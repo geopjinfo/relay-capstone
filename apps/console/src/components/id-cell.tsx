@@ -16,8 +16,7 @@ export function middleTruncate(id: string): string {
 }
 
 const POPUP =
-  'rounded-control bg-primary px-2 py-1 font-mono text-xs text-on-primary ' +
-  'shadow-[0_0_0_1px_var(--border),0_8px_24px_rgb(10_11_14/0.12)]';
+  'rounded-control bg-primary px-2 py-1 font-mono text-xs text-on-primary ' + 'shadow-popover';
 
 /**
  * An id in mono (REQ-242): shortened in the middle on screen, whole for screen readers, in a
