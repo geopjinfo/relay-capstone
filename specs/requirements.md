@@ -1271,3 +1271,11 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - On the v2 run page a run's error appears once, as the lead callout: the entry's title as a heading, then what is safe, what to do and the one action, with the code and the engine's message under "Technical details".
 - No error, verb or action anywhere offers to retry a step. A failed run is re-run as a new run (REQ-230).
 - Claims of "sent once" appear only as "a service that honours the key acted on it once" (ADR-0003).
+
+## v2 G7e motion system
+
+### REQ-347 Motion tokens and rules (v2 Must, G7e)
+- `tokens.css` defines theme-free motion tokens: `--dur-instant` 80 ms, `--dur-fast` 120 ms, `--dur-base` 160 ms, `--dur-watch` 240 ms (watched state only), `--dur-exit-factor` 0.75, `--ease` `cubic-bezier(0.4, 0, 0.2, 1)` with no overshoot, `--ease-progress` `steps(8, end)`, and a loop cap of 3 cycles or 5 s. The dark theme never redefines them.
+- `apps/console/src/motion/tokens.ts` mirrors them for script, a test keeps the two equal, and `exitDuration()` gives three quarters of an entrance.
+- Tailwind's `ease-instrument` reads `--ease`, and no component writes a raw duration or delay (`duration-[80ms]`); they name a token (`duration-(--dur-instant)`).
+- ADR-0005 records rules R1 to R9: purposeful motion, feedback within `--dur-base`, compositor-friendly properties only, nothing moves on poll, meaning never by motion alone, one reduced-motion path, loops that stop, no flashing over 3 per second, and a single change flash.

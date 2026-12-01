@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Motion tokens (REQ-347, D-577, ADR-0005): 80, 120, 160 and 240 ms, one no-overshoot easing, stepped progress and a 3-cycle or 5 s loop cap in `tokens.css`, mirrored in `src/motion/tokens.ts`; the motion ADR records the nine rules and the `motion` library tiers.
 - Error catalogue (REQ-308, D-576): every run and step error code has a plain entry (what happened, what is safe, what to do, one action), and the v2 run page leads with it, keeping the code and message under "Technical details". Nothing offers to retry a step.
 - Copy catalogue (REQ-307, D-575): `copy/copy.ts` with the brand's status labels, step labels, button verbs and glossary; the v2 screens show "Waiting for approval" rather than `waiting_approval`; a test fails any console string that overclaims ("exactly-once"), says "Oops", "!" or "we".
 - Console icon system (REQ-304, D-574): one icon per node type (`NodeTypeIcon`, shown by icon and name in the run waterfall), the brand C status icons pinned by a test, and a check that Lucide is the only icon set and is imported only through `icons.ts`.
