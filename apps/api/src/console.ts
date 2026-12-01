@@ -19,22 +19,30 @@ export const CONSOLE_DIST = new URL('../../console/dist/', import.meta.url);
 export const CONSOLE_CSP =
   "default-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'";
 
+/** Production (`RELAY_SECURITY_HEADERS`) adds ASVS 5.0 3.4.3's `object-src 'none'` (REQ-276). */
+export const CONSOLE_CSP_STRICT = `${CONSOLE_CSP}; object-src 'none'`;
+
 /**
  * Serves the console build under `/console/` without auth: the files carry no data, and every
  * data call still needs the token (REQ-048). A missing build is one warning and a 404, never a
  * failed boot, so the api runs in dev and tests without it.
  */
-export function registerConsole(app: RelayFastify, dir: string, log: Logger): void {
+export function registerConsole(
+  app: RelayFastify,
+  dir: string,
+  log: Logger,
+  csp: string = CONSOLE_CSP,
+): void {
   if (!existsSync(dir)) {
     log.warn({ dir }, 'console build not found; /console/ will answer 404');
     return;
   }
   app.get('/console', { schema: { hide: true } }, (_req, reply) =>
-    reply.header('content-security-policy', CONSOLE_CSP).redirect('/console/', 301),
+    reply.header('content-security-policy', csp).redirect('/console/', 301),
   );
   void app.register((scope: RelayFastify, _opts, done) => {
     scope.addHook('onSend', (_req, reply, _payload, next) => {
-      void reply.header('content-security-policy', CONSOLE_CSP);
+      void reply.header('content-security-policy', csp);
       next();
     });
     // `send` refuses some paths (an encoded backslash, `//`) with a 403 or 400 error. That is a

@@ -250,6 +250,17 @@ describe('login lockout and rate limit (production, RELAY_LOCAL_LOGIN on)', () =
     expect(last).toMatchObject({ security_event: 'login_throttled', reason: 'too_many_attempts' });
   });
 
+  it('REQ-276: every log line of a demo-token request names the credential, never its value', async () => {
+    const before = t.lines.length;
+    const res = await t.h.app.inject({ method: 'GET', url: '/runs', headers: AUTH });
+    expect(res.statusCode).toBe(200);
+    const mine = t.lines.slice(before).filter((l) => l.includes('request completed'));
+    expect(mine.length).toBeGreaterThan(0);
+    for (const l of mine) expect(l).toContain('"auth":"demo_token"');
+    const token = AUTH.authorization.replace('Bearer ', '');
+    expect(t.lines.join('\n')).not.toContain(token);
+  });
+
   it('REQ-216: bearer, key, session and CSRF failures are security events; the bodies stay v1', async () => {
     const repo = createApiKeyRepository(t.h.db, DEFAULT_SCOPE);
     const minted = mintApiKey('test');
@@ -357,5 +368,7 @@ describe('security events under graded', () => {
     // Not even registered, so a graded scrape carries no HELP or TYPE line for it.
     expect(t.h.metrics.registry.getSingleMetric('relay_security_events_total')).toBeUndefined();
     expect(await t.h.metrics.registry.metrics()).not.toContain('relay_security_events_total');
+    // Graded log lines stay v1's: the demo token isn't named on them (REQ-276 is production only).
+    expect(t.lines.some((l) => l.includes('"auth":"demo_token"'))).toBe(false);
   });
 });
