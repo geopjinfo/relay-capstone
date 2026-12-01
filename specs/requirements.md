@@ -1326,9 +1326,9 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Every sentence on the page passes the REQ-307 claims check; "once" appears only as "a service that honours the key acted on it at most once".
 
 ### REQ-401 Accessibility (v2 Must, G7h)
-- The landing page meets WCAG 2.2 AA: axe-core (the console's pinned version) reports no violation for the 2.0, 2.1 and 2.2 A and AA rules in a real browser, in the light and dark themes, at 1280 px and 375 px, so colour contrast is measured on the rendered page.
-- The first Tab shows the skip link on screen, and following it moves focus past the header. Every link shows the 3 px focus ring (REQ-084).
-- Nothing plays sound, and the page names its language. When the demo arrives (REQ-391) it is operable by keyboard with a text transcript of each step.
+- The landing page meets WCAG 2.2 AA: axe-core (the console's pinned version) reports no violation for the 2.0, 2.1 and 2.2 A and AA rules in a real browser, in the light and dark themes, at 1280 px and 375 px, so colour contrast is measured on the rendered page; it runs with reduced motion so no section is faded out by a scroll reveal.
+- The first Tab shows the skip link on screen, and following it puts focus on `main`, past the header. Every link shows the 3 px focus ring (REQ-084).
+- Nothing plays sound, and the page names its language. When the demo arrives (REQ-392) it is operable by keyboard with a text transcript of each step.
 
 ### REQ-402 FAQ and footer (v2 Should, G7h)
 - The page answers four questions in this order, each leading with the plain answer in at most four sentences: what happens if a server crashes mid-run, whether the AI can go off script, who sees the data, and how to host it yourself.

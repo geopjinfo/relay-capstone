@@ -1797,6 +1797,6 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 
 ## D-584 Landing page accessibility runs axe in Chromium, in both themes, from the console's pin
 - **Date:** 2026-12-01
-- **Decision:** REQ-401. `test/browser/site-a11y.browser.test.ts` serves the built page with its CSP (`test/browser/support/site-server.ts`, shared with the performance test), loads `axe-core` from the console package's pinned copy through `createRequire`, and runs it through Playwright's evaluation in light and dark at 1280 px and 375 px. Keyboard checks cover the skip link and the focus ring on every link.
+- **Decision:** REQ-401. `test/browser/site-a11y.browser.test.ts` serves the built page with its CSP (`test/browser/support/site-server.ts`, shared with the performance test), loads `axe-core` from the console package's pinned copy through `createRequire`, and runs it through Playwright's evaluation in light and dark at 1280 px and 375 px, with reduced motion so scroll reveals leave nothing faded. Keyboard checks cover the skip link and the focus ring on every link.
 - **Why:** contrast is the rule a static page most often breaks, and jsdom can't measure it; a real browser can. Reusing the console's pin adds no dependency. Playwright's evaluation isn't subject to the page's CSP, so the test runs axe without loosening the policy it serves.
-- **Trade-off:** axe catches about half of WCAG issues; the keyboard pass on the demo (REQ-391) is still done by hand before recording.
+- **Trade-off:** axe catches about half of WCAG issues; the keyboard pass on the demo (REQ-392) is still done by hand before recording.
