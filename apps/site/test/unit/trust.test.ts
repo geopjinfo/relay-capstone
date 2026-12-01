@@ -64,5 +64,9 @@ describe('trust and security (REQ-397)', () => {
   it('REQ-397: says which protections need the production profile', () => {
     expect(section.replace(/\s+/g, ' ')).toMatch(/part of the production profile/);
     expect(section).not.toMatch(/never (be )?hacked|unbreakable|bank-grade|military-grade/i);
+    const flat = section.replace(/\s+/g, ' ');
+    // The webhook shared secret lives in the definition, so only the store's values are sealed.
+    expect(flat).toMatch(/Values in the secrets store are never kept in plain text/);
+    expect(flat).not.toMatch(/Every action is written/);
   });
 });

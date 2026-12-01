@@ -176,8 +176,8 @@
         <h2 id="trust-title">Trust and security</h2>
         <ul class="trust-list">
           <li id="trust-audit">
-            Every action is written to an audit log that no role can edit, sealed per workspace in a
-            hash chain you can verify.
+            Sign-ins, publishes, approval decisions, keys and secret changes are written to an audit
+            log that no role can edit, sealed per workspace in a hash chain you can verify.
             <a
               href="https://github.com/geopjinfo/relay-capstone/blob/main/docs/architecture/SAD.md#11-security"
               >How the audit log works</a
@@ -192,8 +192,8 @@
             >
           </li>
           <li id="trust-secrets">
-            Secrets are never stored in plain text: each value is sealed with AES-256-GCM under a
-            wrapped workspace key, and logs redact credentials.
+            Values in the secrets store are never kept in plain text: each one is sealed with
+            AES-256-GCM under a wrapped workspace key, and logs redact credentials.
             <a
               href="https://github.com/geopjinfo/relay-capstone/blob/main/docs/architecture/SAD.md#11-security"
               >How secrets are stored</a

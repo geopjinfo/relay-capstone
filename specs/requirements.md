@@ -1341,7 +1341,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The footer links the docs, the changelog, the repository's security page and the licence, and names the Apache-2.0 licence.
 
 ### REQ-397 Trust and security (v2 Should, G7h)
-- A section names six facts, in this order: the audit log no role can edit, sealed per workspace; roles checked on every request (a worker can open an approval, never pass one); secrets never stored in plain text; the SSRF guard on outbound calls; self-hosting with Docker Compose; data kept in the operator's Postgres.
+- A section names six facts, in this order: the audit log no role can edit, sealed per workspace; roles checked on every request (a worker can open an approval, never pass one); values in the secrets store never kept in plain text; the SSRF guard on outbound calls; self-hosting with Docker Compose; data kept in the operator's Postgres.
 - Each line links to the doc that proves it, and a test checks the linked file and heading anchor exist in the repo.
 - The section says which of these need the production profile and links the threat model, so it claims nothing the graded stack doesn't do.
 
