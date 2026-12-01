@@ -1311,6 +1311,12 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Under reduced motion both return an already finished handle and start nothing. `prefersReducedMotion()` follows `<html data-motion>` first ("reduced" cuts motion, "full" keeps it) and the system setting otherwise.
 - Tier 3 (`motion/react` with `LazyMotion`) is for the builder and graph chunk only (guarded by REQ-349). CSS stays the first choice for hover and simple enter.
 
+### REQ-349 Motion CSP and import guard (v2 Must, G7e)
+- Lint refuses `lottie-web`, `@rive-app/*`, `@lottiefiles/*`, `gsap` and `@number-flow/*` anywhere in the console, and the full `motion` and `framer-motion` entries too.
+- Lint refuses `motion/react`, `motion/react-m` and `motion/react-client` outside `src/builder/` and `src/graph/`, the lazy builder chunk. `motion/mini` and `motion/react-mini` are allowed anywhere.
+- Lint refuses `AnimatePresence` with `mode="popLayout"` (in JSX or as a props object), which injects a `<style>` the CSP blocks.
+- A browser test builds a page that runs `motion/mini` `animate`, `useAnimate` from `motion/react-mini`, an `m.div` exit under `LazyMotion strict` and `AnimatePresence`, a `style.setProperty`, an SVG SMIL animation and a React `<ViewTransition>`, serves it with the console's CSP, and expects every step to run with zero `securitypolicyviolation` events, no `<style>` element and no page errors. Switching the fixture to `popLayout` fails it.
+
 ## v2 G11 proof, honesty and reach
 
 ### REQ-485 Licence: Apache-2.0, NOTICE, third-party notices, DCO (v2 Must, G11)
