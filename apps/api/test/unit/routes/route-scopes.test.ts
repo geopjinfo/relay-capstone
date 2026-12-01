@@ -89,6 +89,7 @@ describe('route scopes', () => {
       RELAY_PROFILE: 'production',
       RELAY_SECRETS: 'true',
       RELAY_SECRETS_KEK: Buffer.alloc(32, 1).toString('base64'),
+      RELAY_WEBHOOKS: 'true',
     });
     await api.close();
     expect(api.routes).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
@@ -151,6 +152,14 @@ describe('route scopes', () => {
       'GET /secrets': 'no_key',
       'GET /secrets/:name': 'no_key',
       'POST /secrets/:name/versions/:version/revoke': 'no_key',
+      'POST /webhooks': 'no_key',
+      'GET /webhooks': 'no_key',
+      'GET /webhooks/:webhookId': 'no_key',
+      'PATCH /webhooks/:webhookId': 'no_key',
+      'DELETE /webhooks/:webhookId': 'no_key',
+      'POST /webhooks/:webhookId/rotate-secret': 'no_key',
+      'GET /webhooks/:webhookId/deliveries': 'no_key',
+      'POST /webhooks/:webhookId/deliveries/:deliveryId/redeliver': 'no_key',
       'GET /audit-events': 'no_key',
       'GET /audit-events/verify': 'no_key',
       'GET /audit-events/export': 'no_key',
@@ -197,7 +206,7 @@ describe('route scopes', () => {
     expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('database_unavailable');
   });
 
-  it('REQ-212, REQ-223, REQ-215b, REQ-267: no key can call a key management, secrets, audit or retention route', () => {
+  it('REQ-212, REQ-223, REQ-215b, REQ-237, REQ-267: no key can call a key management, secrets, audit, webhook or retention route', () => {
     expect(
       Object.entries(ROUTE_SCOPES)
         .filter(([, scope]) => scope === NO_KEY)
@@ -216,6 +225,14 @@ describe('route scopes', () => {
         'GET /audit-events',
         'GET /audit-events/verify',
         'GET /audit-events/export',
+        'POST /webhooks',
+        'GET /webhooks',
+        'GET /webhooks/:webhookId',
+        'PATCH /webhooks/:webhookId',
+        'DELETE /webhooks/:webhookId',
+        'POST /webhooks/:webhookId/rotate-secret',
+        'GET /webhooks/:webhookId/deliveries',
+        'POST /webhooks/:webhookId/deliveries/:deliveryId/redeliver',
         'GET /settings/retention',
         'PUT /settings/retention',
         'POST /runs/:runId/erase',

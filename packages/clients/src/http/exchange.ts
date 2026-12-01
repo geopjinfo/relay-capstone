@@ -18,6 +18,8 @@ export interface ExchangeRequest {
   readonly url: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly json?: unknown;
+  /** A JSON body already serialised, sent byte for byte (a signed body must not be re-encoded). */
+  readonly rawJson?: string;
 }
 
 export interface ExchangeResponse {
@@ -171,12 +173,15 @@ export async function exchange(
   // Content-Type replaces the default instead of going out as a second header.
   const headers: Record<string, string> = { accept: 'application/json' };
   for (const [k, v] of Object.entries(req.headers)) headers[k.toLowerCase()] = v;
-  if (req.json !== undefined) headers['content-type'] = 'application/json';
+  if (req.json !== undefined || req.rawJson !== undefined) {
+    headers['content-type'] = 'application/json';
+  }
+  const body = req.rawJson ?? (req.json === undefined ? undefined : JSON.stringify(req.json));
   try {
     const res = await request(req.url, {
       method: req.method,
       headers,
-      ...(req.json === undefined ? {} : { body: JSON.stringify(req.json) }),
+      ...(body === undefined ? {} : { body }),
       signal,
       ...(opts.dispatcher === undefined ? {} : { dispatcher: opts.dispatcher }),
     });
