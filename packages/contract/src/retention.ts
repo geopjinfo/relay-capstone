@@ -14,3 +14,58 @@ export const RetentionSettings = z.strictObject({
 });
 
 export type RetentionSettings = z.infer<typeof RetentionSettings>;
+
+/**
+ * `POST /runs/{runId}/erase` (REQ-267 part two, production profile): deletes one finished run
+ * now, with its steps and approvals, whatever the retention. `confirm` must be true.
+ */
+export const EraseRunRequest = z.strictObject({
+  confirm: z.literal(true).describe('Must be true: the run and its data are gone for good'),
+});
+export type EraseRunRequest = z.infer<typeof EraseRunRequest>;
+
+export const EraseRunResponse = z.strictObject({
+  run_id: z.string(),
+  erased: z.literal(true),
+});
+export type EraseRunResponse = z.infer<typeof EraseRunResponse>;
+
+/**
+ * `POST /data/erasure` (REQ-267 part two, production profile): erases the finished runs whose
+ * stored data mentions `subject` (an email address, a customer id), matched case-insensitively
+ * as a substring. One call erases up to one batch; repeat while `more` is true or `held` or
+ * `live` is above zero. The subject itself is never stored or logged.
+ */
+export const SubjectErasureRequest = z.strictObject({
+  subject: z
+    .string()
+    .trim()
+    .min(3)
+    .max(320)
+    // Matched against stored JSON text, where a quote, a backslash or a control character
+    // would be escaped and never match.
+    .refine((v) => {
+      for (let i = 0; i < v.length; i += 1) {
+        const c = v.charCodeAt(i);
+        if (c < 0x20 || c === 0x22 || c === 0x5c) return false;
+      }
+      return true;
+    }, 'no quotes, backslashes or control characters')
+    .describe('Text that identifies the person, such as an email address; at least 3 characters'),
+  confirm: z.literal(true).describe('Must be true: the matching runs are gone for good'),
+});
+export type SubjectErasureRequest = z.infer<typeof SubjectErasureRequest>;
+
+export const SubjectErasureResponse = z.strictObject({
+  erased: z.int().min(0).describe('Finished runs deleted by this call'),
+  held: z
+    .int()
+    .min(0)
+    .describe('Finished matching runs another transaction held; call again to erase them'),
+  live: z
+    .int()
+    .min(0)
+    .describe('Matching runs not finished yet, so not erased; call again once they end'),
+  more: z.boolean().describe('The batch was full, so more matching runs may remain'),
+});
+export type SubjectErasureResponse = z.infer<typeof SubjectErasureResponse>;

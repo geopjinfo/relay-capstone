@@ -83,7 +83,7 @@ export interface RetentionJobOptions {
   /** The api's own unit of work: reads the setting and appends the audit rows. */
   readonly apiUow: UnitOfWork<RetentionRepos>;
   /** The purge role's unit of work (REQ-218): the only one that may delete runs. */
-  readonly purgeUow: UnitOfWork<{ readonly purge: PurgeRepository }>;
+  readonly purgeUow: UnitOfWork<{ readonly purge: Pick<PurgeRepository, 'purgeBatch'> }>;
   readonly workspaceId: string;
   /** Runs per batch, one transaction each. */
   readonly batch: number;
