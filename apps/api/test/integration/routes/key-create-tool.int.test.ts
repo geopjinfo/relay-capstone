@@ -58,6 +58,7 @@ describe('production without the demo token (REQ-276)', () => {
       'workflows:read,runs:read',
     ]);
     expect(made.code, made.stderr).toBe(0);
+    expect(made.stderr).toContain('a test key');
     const key = /^\s+(rly_test_\S+)$/m.exec(made.stdout)?.[1];
     expect(key).toBeDefined();
     const list = await h.app.inject({
@@ -90,6 +91,9 @@ describe('production without the demo token (REQ-276)', () => {
     const bad = await keyCreate(h.tdb.url, ['--name', 'x', '--scope', 'keys:write']);
     expect(bad.code).toBe(2);
     expect(bad.stderr).toContain('usage: key-create');
+    const unknown = await keyCreate(h.tdb.url, ['--name', 'x', '--scope', 'runs:read', '--admin']);
+    expect(unknown.code).toBe(2);
+    expect(unknown.stderr).toContain('usage: key-create');
     const count = await h.db
       .selectFrom('api_keys')
       .select((eb) => eb.fn.countAll<string>().as('n'))

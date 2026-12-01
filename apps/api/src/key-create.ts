@@ -19,20 +19,30 @@ import { createApiKeyService } from './services/api-key-service.js';
 // make its first key. Run it with the owner's DATABASE_URL, as user-create. The key is printed
 // once, to stdout; the audit row names the system on the cli channel, never the key.
 
+function readArgs(): ReturnType<typeof parseKeyCreateArgs> {
+  try {
+    const { values } = parseArgs({
+      options: {
+        name: { type: 'string' },
+        scope: { type: 'string', multiple: true },
+        'expires-in-days': { type: 'string' },
+      },
+      strict: true,
+    });
+    return parseKeyCreateArgs(values);
+  } catch {
+    // An unknown or valueless flag; parseArgs' message may echo it, so it isn't repeated.
+    return { ok: false, error: 'unknown or incomplete option' };
+  }
+}
+
 async function run(): Promise<number> {
-  const { values } = parseArgs({
-    options: {
-      name: { type: 'string' },
-      scope: { type: 'string', multiple: true },
-      'expires-in-days': { type: 'string' },
-    },
-    strict: true,
-  });
-  const parsed = parseKeyCreateArgs(values);
+  const parsed = readArgs();
   if (!parsed.ok) {
     process.stderr.write(`key-create: ${parsed.error}\n${KEY_CREATE_USAGE}\n`);
     return 2;
   }
+  const keyEnv = apiKeyEnvFor(keyToolNodeEnvFromProcess());
   const pool = createPool(
     {
       connectionString: userToolDatabaseUrlFromProcess(),
@@ -51,7 +61,7 @@ async function run(): Promise<number> {
         audit: createAuditRepository(ex, { workspaceId: DEFAULT_WORKSPACE_ID }),
       })),
       // The prefix the api will accept: rly_live_ under NODE_ENV=production, as the images run.
-      env: apiKeyEnvFor(keyToolNodeEnvFromProcess()),
+      env: keyEnv,
     });
     const { name, scopes, expiresInDays } = parsed.args;
     const made = await service.create(
@@ -67,6 +77,12 @@ async function run(): Promise<number> {
       process.stderr.write(`key-create: ${made.error.message}\n`);
       return 1;
     }
+    // A production api accepts only live keys, so say which kind this is.
+    process.stderr.write(
+      keyEnv === 'live'
+        ? 'key-create: a live key, for an api under NODE_ENV=production.\n'
+        : 'key-create: a test key; a production api refuses it (set NODE_ENV=production).\n',
+    );
     process.stdout.write(
       [
         `Created ${made.value.record.id} (${scopes.join(', ')}).`,

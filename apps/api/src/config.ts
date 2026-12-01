@@ -539,8 +539,11 @@ export function userToolDatabaseUrlFromProcess(): string {
 }
 
 /** The key tool's NODE_ENV, which picks the key prefix the api will accept (REQ-276). */
-export function keyToolNodeEnvFromProcess(): string {
-  return process.env['NODE_ENV'] ?? 'development';
+export function keyToolNodeEnvFromProcess(): 'development' | 'test' | 'production' {
+  const parsed = API_ENV_SCHEMA.shape.NODE_ENV.safeParse(process.env['NODE_ENV']);
+  if (!parsed.success)
+    throw new ConfigError(['NODE_ENV'], 'NODE_ENV: must be development, test or production');
+  return parsed.data;
 }
 
 /** The KEKs for the rewrap tool, from the same variables the api reads. */

@@ -87,7 +87,7 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
   - Main 3d0098e plus the scenario. Rows A to E came from the first cut of the script, before it reported `kept_up` and the sustained rate, so those two columns apply the same rule (own runs' schedule-to-start p95 within 2 s) by hand. Rows B and D were then run again with the committed script, which computes them; see below. Built `apps/*/dist`, started as plain Node 22.23 processes: 2 apis (`RELAY_PROFILE=production`, so rate limits and queue admission are on) and 1 or 3 workers (`WORKER_POLL_MS` 500, lease 20 s, `DATABASE_POOL_MAX` concurrency + 2). Postgres 16.16 (`postgres:16-alpine`, defaults apart from `max_connections=200`) in Docker on a published port, and the pack's mock world as a Python process.
   - Each run started from an empty database, freshly migrated and seeded.
   - The load generator ran on the same 4 vCPU, 15 GB RAM Linux host as everything else.
-- **Command:** `RELAY_DEMO_TOKEN=... node scripts/load.mjs --scenario 5 --url http://127.0.0.1:8080,http://127.0.0.1:8081 --stages <rates> --stage-seconds 30 --latency-ms 200`, with the variations in the table.
+- **Command** (since D-408, start the apis with `RELAY_DEMO_TOKEN_DISABLED=false RELAY_ENFORCE_LIMITS=false` to repeat it as run): `RELAY_DEMO_TOKEN=... node scripts/load.mjs --scenario 5 --url http://127.0.0.1:8080,http://127.0.0.1:8081 --stages <rates> --stage-seconds 30 --latency-ms 200`, with the variations in the table.
 - **Result:**
 
   | Run | Workers × concurrency | Upstream latency | Stages offered (runs/s) | Sustained | Peak completed | Schedule-to-start p95 at the last stage kept up, then at the first that wasn't |
