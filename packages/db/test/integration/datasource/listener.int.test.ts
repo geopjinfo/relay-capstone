@@ -56,7 +56,7 @@ async function settled(read: () => number): Promise<number> {
 }
 
 describe('job wake-up listener', () => {
-  it('REQ-236: a job due now notifies at commit; a later, parked or rolled back one does not', async () => {
+  it('REQ-236: a job due now notifies at commit; a later, parked, rolled back or not yet credited one does not', async () => {
     const l = listen('relay-test-listen-a');
     try {
       await vi.waitFor(() => {
@@ -94,6 +94,20 @@ describe('job wake-up listener', () => {
       ]);
       await vi.waitFor(() => {
         expect(l.notes()).toBe(4);
+      });
+      // D-404: due means run_at plus the priority credit, for the wake as for the claim.
+      const credited = await insertQueuedRun(tdb.pool, { workflowId: wf, runAtOffsetMs: 60_000 });
+      await tdb.pool.query(
+        `UPDATE jobs SET priority_ms = 60000, run_at = now() - interval '30 seconds' WHERE run_id = $1`,
+        [credited],
+      );
+      expect(await settled(l.notes)).toBe(4);
+      await tdb.pool.query(
+        `UPDATE jobs SET run_at = now() - interval '60 seconds' WHERE run_id = $1`,
+        [credited],
+      );
+      await vi.waitFor(() => {
+        expect(l.notes()).toBe(5);
       });
     } finally {
       await l.listener.stop();

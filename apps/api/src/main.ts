@@ -161,6 +161,7 @@ const wired = wireApi({
   loginThrottle: config.auth.loginThrottle,
   rateLimits: config.rateLimits,
   maxReadyJobs: config.maxReadyJobs,
+  priorityOffsetMs: config.priorityOffsetMs,
   bulk: config.bulk,
   ...(purgeDb === null ? {} : { purgeDb }),
   ...(config.retention === null ? {} : { purgeBatch: config.retention.batch }),

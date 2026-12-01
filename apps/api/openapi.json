@@ -1215,7 +1215,8 @@
                                 "dedupe": { "type": "boolean" },
                                 "timezone": { "type": "string" },
                                 "overlap": { "type": "string" },
-                                "catch_up": { "type": "string" }
+                                "catch_up": { "type": "string" },
+                                "priority": { "type": "string" }
                               },
                               "required": ["type"],
                               "additionalProperties": false
@@ -2718,7 +2719,8 @@
                       "dedupe": { "type": "boolean" },
                       "timezone": { "type": "string" },
                       "overlap": { "type": "string" },
-                      "catch_up": { "type": "string" }
+                      "catch_up": { "type": "string" },
+                      "priority": { "type": "string" }
                     },
                     "required": ["type"],
                     "additionalProperties": false
@@ -2819,7 +2821,8 @@
                             "dedupe": { "type": "boolean" },
                             "timezone": { "type": "string" },
                             "overlap": { "type": "string" },
-                            "catch_up": { "type": "string" }
+                            "catch_up": { "type": "string" },
+                            "priority": { "type": "string" }
                           },
                           "required": ["type"],
                           "additionalProperties": false
@@ -3771,7 +3774,8 @@
                             "dedupe": { "type": "boolean" },
                             "timezone": { "type": "string" },
                             "overlap": { "type": "string" },
-                            "catch_up": { "type": "string" }
+                            "catch_up": { "type": "string" },
+                            "priority": { "type": "string" }
                           },
                           "required": ["type"],
                           "additionalProperties": false
@@ -4323,7 +4327,8 @@
                       "dedupe": { "type": "boolean" },
                       "timezone": { "type": "string" },
                       "overlap": { "type": "string" },
-                      "catch_up": { "type": "string" }
+                      "catch_up": { "type": "string" },
+                      "priority": { "type": "string" }
                     },
                     "required": ["type"],
                     "additionalProperties": false
@@ -4432,7 +4437,8 @@
                             "dedupe": { "type": "boolean" },
                             "timezone": { "type": "string" },
                             "overlap": { "type": "string" },
-                            "catch_up": { "type": "string" }
+                            "catch_up": { "type": "string" },
+                            "priority": { "type": "string" }
                           },
                           "required": ["type"],
                           "additionalProperties": false
@@ -5397,7 +5403,8 @@
                             "dedupe": { "type": "boolean" },
                             "timezone": { "type": "string" },
                             "overlap": { "type": "string" },
-                            "catch_up": { "type": "string" }
+                            "catch_up": { "type": "string" },
+                            "priority": { "type": "string" }
                           },
                           "required": ["type"],
                           "additionalProperties": false
@@ -10999,7 +11006,8 @@
                                 "dedupe": { "type": "boolean" },
                                 "timezone": { "type": "string" },
                                 "overlap": { "type": "string" },
-                                "catch_up": { "type": "string" }
+                                "catch_up": { "type": "string" },
+                                "priority": { "type": "string" }
                               },
                               "required": ["type"],
                               "additionalProperties": false
@@ -11414,7 +11422,8 @@
                                 "dedupe": { "type": "boolean" },
                                 "timezone": { "type": "string" },
                                 "overlap": { "type": "string" },
-                                "catch_up": { "type": "string" }
+                                "catch_up": { "type": "string" },
+                                "priority": { "type": "string" }
                               },
                               "required": ["type"],
                               "additionalProperties": false

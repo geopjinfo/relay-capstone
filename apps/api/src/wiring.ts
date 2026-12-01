@@ -166,6 +166,11 @@ export interface Wiring {
    * config's, and the default (10,000) applies when absent.
    */
   readonly maxReadyJobs?: number | null;
+  /**
+   * A high-priority run's queue credit in ms (REQ-265), used only with RELAY_PRIORITY on; main.ts
+   * passes the config's, and the default (60 s) applies when absent.
+   */
+  readonly priorityOffsetMs?: number | null;
   /** Request limits (REQ-260), used only with RELAY_RATE_LIMITS on; the defaults when absent. */
   readonly rateLimits?: RateLimitPolicy | null;
   /** argon2id by default; tests may pass a cheaper one. */
@@ -191,6 +196,8 @@ export interface Wiring {
 
 /** Queue admission's default cap (REQ-261, D-400), as RELAY_MAX_READY_JOBS defaults. */
 export const DEFAULT_MAX_READY_JOBS = 10_000;
+/** RELAY_PRIORITY_OFFSET_SECONDS's default, in ms (REQ-265, D-404). */
+export const DEFAULT_PRIORITY_OFFSET_MS = 60_000;
 /** What a queue_full refusal asks the caller to wait: about one worker poll cycle under load. */
 export const QUEUE_FULL_RETRY_AFTER_SECONDS = 30;
 /** RELAY_PURGE_BATCH's default. */
@@ -326,6 +333,7 @@ export function wireApi(w: Wiring): WiredApi {
   const flags = w.flags ?? gradedDefaults();
   const secretsOn = flagOn(flags.flags, 'RELAY_SECRETS');
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
+  const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
   const workflows = createWorkflowService({
     uow,
     catalog: w.catalog,
@@ -335,6 +343,7 @@ export function wireApi(w: Wiring): WiredApi {
     liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
     schedules: flagOn(flags.flags, 'RELAY_SCHEDULES'),
     enforceLimits: flagOn(flags.flags, 'RELAY_ENFORCE_LIMITS'),
+    priority: priorityOn,
   });
   // Production only, so the graded hook and logs stay exactly v1's (REQ-216).
   const securityEvents =
@@ -365,6 +374,7 @@ export function wireApi(w: Wiring): WiredApi {
   const triggerService = createTriggerService({
     uow: triggerUow,
     secrets: secretsOn,
+    ...(priorityOn ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS } : {}),
     ...(w.secretCipher === undefined
       ? {}
       : { cipher: w.secretCipher, workspaceId: DEFAULT_SCOPE.workspaceId }),

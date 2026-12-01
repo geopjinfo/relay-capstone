@@ -12009,6 +12009,7 @@ export interface paths {
                       cron?: string;
                       dedupe?: boolean;
                       overlap?: string;
+                      priority?: string;
                       /** @enum {string} */
                       secret?: '[Redacted]';
                       signing_secret?: string;
@@ -12140,6 +12141,7 @@ export interface paths {
                       cron?: string;
                       dedupe?: boolean;
                       overlap?: string;
+                      priority?: string;
                       /** @enum {string} */
                       secret?: '[Redacted]';
                       signing_secret?: string;
@@ -23304,6 +23306,7 @@ export interface paths {
               cron?: string;
               dedupe?: boolean;
               overlap?: string;
+              priority?: string;
               secret?: string;
               signing_secret?: string;
               timezone?: string;
@@ -23347,6 +23350,7 @@ export interface paths {
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
+                  priority?: string;
                   /** @enum {string} */
                   secret?: '[Redacted]';
                   signing_secret?: string;
@@ -24061,6 +24065,7 @@ export interface paths {
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
+                  priority?: string;
                   /** @enum {string} */
                   secret?: '[Redacted]';
                   signing_secret?: string;
@@ -24473,6 +24478,7 @@ export interface paths {
               cron?: string;
               dedupe?: boolean;
               overlap?: string;
+              priority?: string;
               secret?: string;
               signing_secret?: string;
               timezone?: string;
@@ -24516,6 +24522,7 @@ export interface paths {
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
+                  priority?: string;
                   /** @enum {string} */
                   secret?: '[Redacted]';
                   signing_secret?: string;
@@ -25713,6 +25720,7 @@ export interface paths {
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
+                  priority?: string;
                   /** @enum {string} */
                   secret?: '[Redacted]';
                   signing_secret?: string;
@@ -29220,6 +29228,7 @@ export interface paths {
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
+                  priority?: string;
                   /** @enum {string} */
                   secret?: '[Redacted]';
                   signing_secret?: string;
@@ -29724,6 +29733,7 @@ export interface paths {
                   cron?: string;
                   dedupe?: boolean;
                   overlap?: string;
+                  priority?: string;
                   /** @enum {string} */
                   secret?: '[Redacted]';
                   signing_secret?: string;
@@ -30530,6 +30540,7 @@ export interface paths {
                     cron?: string;
                     dedupe?: boolean;
                     overlap?: string;
+                    priority?: string;
                     /** @enum {string} */
                     secret?: '[Redacted]';
                     signing_secret?: string;
@@ -31309,6 +31320,7 @@ export interface paths {
               cron?: string;
               dedupe?: boolean;
               overlap?: string;
+              priority?: string;
               secret?: string;
               signing_secret?: string;
               timezone?: string;
