@@ -289,6 +289,7 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 | REQ-402 | FAQ and footer | v2 Should | Site | v2 G7h, D-582 | SAD 5.6 Design tokens | apps/site/index.html | unit | apps/site/test/unit/faq.test.ts | none | done |
 | REQ-310 | Builder ADR | v2 Must | Builder | v2 G7b, D-530, ADR-0004 | CODING_STANDARDS 12 | docs/adr/0004-no-code-builder.md | review | none | ADR-0004 (each later builder REQ cites it) | manual |
 | REQ-311 | Catalog endpoint with derived schemas and UI overlay | v2 Must | Builder | v2 G7b, D-531, ADR-0004 | SAD 6 catalog | packages/contract catalog; apps/api lib/catalog-schema, lib/catalog-ui, controllers/catalog-controller, routes/catalog-routes | unit, int | apps/api/test/unit/lib/catalog-schema.test.ts, apps/api/test/unit/lib/catalog-ui.test.ts, apps/api/test/integration/routes/validate-catalog.int.test.ts | none | done |
+| REQ-312 | Validate response with node ids and lint | v2 Must | Builder | v2 G7b, D-532, ADR-0004 | SAD 6 validate | packages/engine validate/lint-definition, validate/graph, templates/resolve; packages/contract workflows; apps/api lib/issue-location, services/workflow-service, controllers/workflow-controller, wiring | unit, int | packages/engine/test/unit/validate/lint-definition.test.ts, apps/api/test/unit/lib/issue-location.test.ts, apps/api/test/integration/routes/validate-catalog.int.test.ts | none | done |
 
 ## 4. Reverse map: what gets graded or checked, and which REQs it proves
 

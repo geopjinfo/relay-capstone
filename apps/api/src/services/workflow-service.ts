@@ -8,6 +8,7 @@ import type {
   WorkflowVersionSummary,
 } from '@relay/db';
 import {
+  approvalWitness,
   nextFireAfter,
   lintDefinition,
   validateDefinition,
@@ -30,9 +31,14 @@ import { decodePageCursor, encodePageCursor } from '../lib/page-cursor.js';
 export type WorkflowView = WorkflowRecord;
 
 /** What publish would answer, from the same validator over the same catalog (REQ-222). */
+export interface ValidationWarningView extends PublishWarning {
+  /** Approval warnings only: the shortest run, as node ids, that reaches the node (REQ-312). */
+  readonly pathNodeIds?: readonly string[];
+}
+
 export interface ValidationView {
   readonly errors: readonly ErrorDetail[];
-  readonly warnings: readonly PublishWarning[];
+  readonly warnings: readonly ValidationWarningView[];
   /** Advice publish never runs (REQ-573, D-382), so it never changes whether the definition is valid. */
   readonly lint: readonly LintFinding[];
 }
@@ -155,8 +161,20 @@ export function createWorkflowService(deps: {
   readonly enforceLimits?: boolean;
   /** RELAY_PRIORITY: a trigger may set `priority` (REQ-265). */
   readonly priority?: boolean;
+  /** Output field names per node type from the catalog (REQ-311), for lint's field check (REQ-312). */
+  readonly outputFields?: ReadonlyMap<string, readonly string[]>;
 }): WorkflowService {
   const { uow, catalog } = deps;
+
+  // Publish's warning says a node is reachable without its approval; the builder also needs
+  // the run that does it, so the canvas can light that path (REQ-312).
+  const withWitness = (def: WorkflowDefinition, w: PublishWarning): ValidationWarningView => {
+    if (w.code !== 'approval_path_missing' && w.code !== 'approval_already_used') return w;
+    const index = /^nodes\.(\d+)$/.exec(w.path)?.[1];
+    if (index === undefined) return w;
+    const path = approvalWitness(def, catalog, w.code, Number(index));
+    return path === null ? w : { ...w, pathNodeIds: path };
+  };
   const options: ValidateOptions = {
     secrets: deps.secrets === true,
     webhookDedupe: deps.webhookDedupe === true,
@@ -328,8 +346,11 @@ export function createWorkflowService(deps: {
       const checked = validateDefinition(definition, catalog, options);
       return {
         errors: checked.ok ? [] : checked.errors.map((e) => ({ ...e })),
-        warnings: checked.warnings,
-        lint: lintDefinition(definition),
+        warnings: checked.warnings.map((w) => withWitness(definition, w)),
+        lint: lintDefinition(definition, {
+          catalog,
+          ...(deps.outputFields === undefined ? {} : { outputFields: deps.outputFields }),
+        }),
       };
     },
 

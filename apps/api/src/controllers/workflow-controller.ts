@@ -9,6 +9,7 @@ import type {
 import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import type { WorkflowService } from '../services/workflow-service.js';
+import { locateIssue } from '../lib/issue-location.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 import { toWorkflow, toWorkflowSummary } from './workflow-mappers.js';
 
@@ -68,12 +69,16 @@ export function createWorkflowController(service: WorkflowService): WorkflowCont
         status: SUCCESS_STATUS.validateWorkflow,
         body: {
           valid: errors.length === 0,
-          errors: [...errors],
-          warnings: warnings.map((w) => ({ ...w })),
+          errors: errors.map((e) => ({ ...e, ...locateIssue(body, e.path) })),
+          warnings: warnings.map(({ pathNodeIds, ...w }) => ({
+            ...w,
+            ...locateIssue(body, w.path),
+            ...(pathNodeIds === undefined ? {} : { path_node_ids: [...pathNodeIds] }),
+          })),
           lint: lint.map((l) => ({
             code: l.code,
             path: l.path,
-            node_id: l.nodeId,
+            ...locateIssue(body, l.path),
             message: l.message,
           })),
         },

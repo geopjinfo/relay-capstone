@@ -168,3 +168,15 @@ export function deriveCatalog(pack: unknown, extension: unknown, ui: CatalogUi):
     nodes: [...nodesOf(pack, 'pack', ui), ...(hasExt ? nodesOf(extension, 'extension', ui) : [])],
   };
 }
+
+/** Output field names per node type, for lint's unknown-field check (REQ-312). */
+export function outputFieldsOf(derived: DerivedCatalog): ReadonlyMap<string, readonly string[]> {
+  const out = new Map<string, readonly string[]>();
+  for (const n of derived.nodes) {
+    const props = n.output_schema?.['properties'];
+    if (typeof props === 'object' && props !== null && !Array.isArray(props)) {
+      out.set(n.type, Object.keys(props));
+    }
+  }
+  return out;
+}
