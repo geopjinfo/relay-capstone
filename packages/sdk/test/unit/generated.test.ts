@@ -17,16 +17,24 @@ async function generated(): Promise<string> {
   return format(HEADER + astToString(ast), { ...options, parser: 'typescript' });
 }
 
+// Generating and formatting the whole production document takes about a second alone, but over
+// the default 5 s on a CI runner busy with the rest of the suite, and it grows with every route.
+const slow = { timeout: 30_000 };
+
 describe('generated client types', () => {
-  it('REQ-228: src/generated/api.ts matches the committed production OpenAPI document', async () => {
-    const text = await generated();
-    if (process.env['UPDATE_OPENAPI'] === '1') {
-      expect(process.env['CI'], 'UPDATE_OPENAPI is for a local run only').toBeUndefined();
-      writeFileSync(OUT, text);
-    }
-    expect(existsSync(OUT), 'run pnpm openapi:update').toBe(true);
-    expect(text, 'the document changed: run pnpm openapi:update and commit it').toBe(
-      readFileSync(OUT, 'utf8'),
-    );
-  });
+  it(
+    'REQ-228: src/generated/api.ts matches the committed production OpenAPI document',
+    slow,
+    async () => {
+      const text = await generated();
+      if (process.env['UPDATE_OPENAPI'] === '1') {
+        expect(process.env['CI'], 'UPDATE_OPENAPI is for a local run only').toBeUndefined();
+        writeFileSync(OUT, text);
+      }
+      expect(existsSync(OUT), 'run pnpm openapi:update').toBe(true);
+      expect(text, 'the document changed: run pnpm openapi:update and commit it').toBe(
+        readFileSync(OUT, 'utf8'),
+      );
+    },
+  );
 });
