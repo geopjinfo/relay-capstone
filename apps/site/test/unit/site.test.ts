@@ -42,9 +42,6 @@ describe('site app (REQ-390)', () => {
 
   it('REQ-390: everything the page loads is a same-origin file, never data: or another host', () => {
     // Links to the docs may leave the site; resources (stylesheets, images, fonts) never do.
-    for (const [, tag] of html.matchAll(/<(link|img|script|source|iframe)\b([^>]*)>/g)) {
-      expect(tag).toBeDefined();
-    }
     for (const m of html.matchAll(
       /<(?:link|img|script|source|iframe)\b[^>]*\s(?:src|href)="([^"]+)"/g,
     )) {
@@ -93,6 +90,20 @@ describe('site app (REQ-390)', () => {
     expect(caddy).toMatch(/file_server/);
     expect(caddy).not.toMatch(/reverse_proxy/);
     expect(caddy).toMatch(/X-Content-Type-Options nosniff/);
+    expect(caddy).toMatch(/Referrer-Policy no-referrer/);
+    expect(caddy).toMatch(/Cross-Origin-Opener-Policy same-origin/);
+    expect(caddy).toMatch(/-Server/);
+    expect(caddy).toMatch(/admin off/);
+    expect(caddy).toMatch(/header @hashed Cache-Control "public, max-age=31536000, immutable"/);
+    // Every feature the page doesn't use is closed, and no retired feature name is sent.
+    const policy = /Permissions-Policy "([^"]+)"/.exec(caddy)?.[1] ?? '';
+    for (const feature of ['camera', 'microphone', 'geolocation', 'payment', 'usb', 'autoplay']) {
+      expect(policy).toContain(`${feature}=()`);
+    }
+    expect(policy).not.toContain('interest-cohort');
+    // Error answers carry the same headers: handle_errors imports the shared set.
+    expect(caddy).toMatch(/handle_errors \{\s*import headers/);
+    expect(caddy).toMatch(/:8080 \{\s*import headers/);
   });
 
   it('REQ-390: compose runs it only with --profile site, from pinned images', () => {

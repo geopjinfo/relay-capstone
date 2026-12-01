@@ -1,6 +1,6 @@
 import { defineConfig, type UserConfig } from 'vite';
 
-// A static page: HTML and one stylesheet, no framework (REQ-390, D-L). Caddy serves dist/ at /.
+// A static page: HTML and one stylesheet, no framework (REQ-390, D-580). Caddy serves dist/ at /.
 export const siteConfig: UserConfig = {
   base: '/',
   // Fonts and tokens come from the console's stylesheets, so the two never drift (D-580).
