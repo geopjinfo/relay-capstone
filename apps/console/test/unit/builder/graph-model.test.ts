@@ -12,7 +12,7 @@ function edge(graph: ReturnType<typeof buildGraph>, source: string, target: stri
 describe('builder graph model', () => {
   it('REQ-249: a trigger card, then one card per node, with next and Yes/No edges', () => {
     const graph = buildGraph(triage);
-    expect(graph.nodes.map((n) => n.id)).toEqual([
+    expect(graph.nodes.filter((n) => n.data.kind !== 'end').map((n) => n.id)).toEqual([
       TRIGGER_ID,
       'classify',
       'route',
@@ -139,5 +139,34 @@ describe('builder graph model', () => {
     expect(names).toContain('classify to missing ghost');
     expect(names).toContain('route to refund_gate, Yes');
     for (const name of names) expect(name).not.toContain('\u0000');
+  });
+
+  it("REQ-315: every path ends at an End pill, a condition's empty branch named", () => {
+    const ends = buildGraph(triage).nodes.filter((n) => n.data.kind === 'end');
+    expect(ends.map((n) => n.data.after)).toEqual(['notify_customer', 'notify_support']);
+    const oneSided = {
+      ...triage,
+      nodes: triage.nodes.map((n) => (n.id === 'route' ? { ...n, on_false: null } : n)),
+    };
+    const graph = buildGraph(oneSided);
+    const pill = graph.nodes.find((n) => n.data.after === 'route, No');
+    expect(pill?.data.label).toBe('End');
+    expect(edge(graph, 'route', pill?.id ?? '')?.label).toBe('No');
+    expect(new Set(graph.edges.map((e) => e.id)).size).toBe(graph.edges.length);
+  });
+
+  it('REQ-315: a loop says the run stops at the step cap, keeping a branch name', () => {
+    expect(edge(buildGraph(runaway), 'hold', 'check_order')?.label).toBe(
+      'Loop: the run stops at 12 steps',
+    );
+    const branchLoop = {
+      ...runaway,
+      nodes: runaway.nodes.map((n) =>
+        n.id === 'is_shipped' ? { ...n, on_false: 'check_order' } : n,
+      ),
+    };
+    expect(edge(buildGraph(branchLoop), 'is_shipped', 'check_order')?.label).toBe(
+      'No: loop, the run stops at 12 steps',
+    );
   });
 });

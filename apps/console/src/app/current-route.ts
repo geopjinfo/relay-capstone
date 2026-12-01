@@ -25,6 +25,8 @@ export function routeOf(
       return { name: 'workflows' };
     case '/workflows/$workflowId':
       return { name: 'workflow', workflowId: params['workflowId'] ?? '' };
+    case '/workflows/$workflowId/builder':
+      return { name: 'builder', workflowId: params['workflowId'] ?? '' };
     case '/runs':
       return { name: 'runs', workflowId: text(search['workflowId']) ?? null };
     case '/runs/$runId':

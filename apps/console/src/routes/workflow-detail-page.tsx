@@ -130,6 +130,11 @@ export function WorkflowDetailPage(props: { workflowId: string }): JSX.Element {
         <>
           <section aria-labelledby="workflow-graph-title" className="grid gap-2">
             <h2 id="workflow-graph-title">Graph</h2>
+            <p className="m-0 text-sm">
+              <a href={hrefFor({ name: 'builder', workflowId: workflow.data.id })}>
+                Open in builder
+              </a>
+            </p>
             <SectionBoundary fallback="The graph couldn't be drawn. The nodes table above lists every node.">
               <Suspense fallback={<Loading />}>
                 <WorkflowGraph definition={masked(workflow.data).definition} />
