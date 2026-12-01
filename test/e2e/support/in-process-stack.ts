@@ -37,10 +37,14 @@ const readPack = (name: string): unknown =>
   JSON.parse(readFileSync(new URL(`../../../pack/data/${name}`, import.meta.url), 'utf8'));
 
 export interface InProcessStack {
-  /** The api's base URL, e.g. http://127.0.0.1:41234. */
+  /** The first api's base URL, e.g. http://127.0.0.1:41234. */
   readonly url: string;
-  /** The worker's `GET /metrics` URL, on its own listener as in production (D-121). */
+  /** Every api's base URL, one per replica, in start order (REQ-262). */
+  readonly urls: readonly string[];
+  /** The first worker's `GET /metrics` URL, on its own listener as in production (D-121). */
   readonly workerMetricsUrl: string;
+  /** Every worker's `GET /metrics` URL, in start order. */
+  readonly workerMetricsUrls: readonly string[];
   stop(): Promise<void>;
 }
 
@@ -66,6 +70,10 @@ export async function startStack(opts: {
   readonly consoleDir?: string;
   /** More worker env, such as RELAY_PROFILE=production for the SSRF guard (REQ-268). */
   readonly workerEnv?: Readonly<Record<string, string>>;
+  /** Api replicas, each with its own pool and listener as separate processes would have; 1 if absent. */
+  readonly apis?: number;
+  /** Workers, each with its own id, pool and metrics listener; 1 if absent. */
+  readonly workers?: number;
 }): Promise<InProcessStack> {
   const config = loadApiConfig({
     NODE_ENV: 'test',
@@ -91,53 +99,90 @@ export async function startStack(opts: {
         seeds: readPack('seed_workflows.json'),
       },
     );
-    const metrics = createApiMetrics({
-      pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
-      approvalsPending: () => pendingApprovalCount(db),
-      log: logger,
-    });
-    const app = buildApi(config, {
-      ...wireApi({
-        db,
-        catalog: loadCatalog(readPack('node_catalog.json')),
-        logger,
-        state: { draining: false },
-        metrics,
-      }),
-      metrics,
-      version: readApiVersion(),
-      ...(opts.consoleDir === undefined ? {} : { consoleDir: opts.consoleDir }),
-    });
-    cleanups.unshift(() => app.close());
-    const url = await app.listen({ host: '127.0.0.1', port: 0 });
-
-    const workerConfig = loadWorkerConfig({
-      NODE_ENV: 'test',
-      LOG_LEVEL: 'error',
-      DATABASE_URL: opts.workerDatabaseUrl ?? opts.databaseUrl,
-      WORKER_ID: 'pack-e2e',
-      WORKER_POLL_MS: '100',
-      WORKER_DRAIN_MS: String(WORKER_DRAIN_MS),
-      WORKER_METRICS_PORT: '0',
-      MOCK_WORLD_URL: opts.mockWorldUrl,
-      AI_MODEL: 'alpha-small',
-      AI_API_KEY: 'mock-key',
-      ...opts.workerEnv,
-    });
-    const worker = composeWorker(workerConfig);
+    // Shut down in the order main.ts would: workers drain, then the apis, then the pools.
+    const workerStops: (() => Promise<unknown>)[] = [];
+    const apiStops: (() => Promise<unknown>)[] = [];
     cleanups.unshift(
-      () => worker.shutdown.stop(),
-      () => worker.shutdown.close(),
+      () => closeAll(workerStops),
+      () => closeAll(apiStops),
     );
-    const metricsServer = await startMetricsServer(
-      worker.metrics.registry,
-      workerConfig.metrics,
-      worker.logger,
-    );
-    cleanups.splice(2, 0, () => metricsServer.close());
+    const urls: string[] = [];
+    for (let i = 0; i < (opts.apis ?? 1); i += 1) {
+      // Every replica but the first has its own pool, as a separate process would.
+      const apiPool =
+        i === 0
+          ? pool
+          : createPool(config.database, {
+              onIdleClientError: (err) => {
+                logger.warn({ err }, 'idle database client failed');
+              },
+            });
+      if (i > 0) cleanups.push(() => apiPool.end());
+      const apiDb = i === 0 ? db : createDb(apiPool);
+      const metrics = createApiMetrics({
+        pool: () => ({
+          total: apiPool.totalCount,
+          idle: apiPool.idleCount,
+          waiting: apiPool.waitingCount,
+        }),
+        approvalsPending: () => pendingApprovalCount(apiDb),
+        log: logger,
+      });
+      const app = buildApi(config, {
+        ...wireApi({
+          db: apiDb,
+          catalog: loadCatalog(readPack('node_catalog.json')),
+          logger,
+          state: { draining: false },
+          metrics,
+        }),
+        metrics,
+        version: readApiVersion(),
+        ...(opts.consoleDir === undefined ? {} : { consoleDir: opts.consoleDir }),
+      });
+      apiStops.push(() => app.close());
+      urls.push(await app.listen({ host: '127.0.0.1', port: 0 }));
+    }
+
+    const workerMetricsUrls: string[] = [];
+    for (let i = 0; i < (opts.workers ?? 1); i += 1) {
+      const workerConfig = loadWorkerConfig({
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'error',
+        DATABASE_URL: opts.workerDatabaseUrl ?? opts.databaseUrl,
+        WORKER_ID: i === 0 ? 'pack-e2e' : `pack-e2e-${String(i + 1)}`,
+        WORKER_POLL_MS: '100',
+        WORKER_DRAIN_MS: String(WORKER_DRAIN_MS),
+        WORKER_METRICS_PORT: '0',
+        MOCK_WORLD_URL: opts.mockWorldUrl,
+        AI_MODEL: 'alpha-small',
+        AI_API_KEY: 'mock-key',
+        ...opts.workerEnv,
+      });
+      const worker = composeWorker(workerConfig);
+      // Stops run in this order: every worker's loop, then every pool, then the listeners.
+      workerStops.unshift(() => worker.shutdown.stop());
+      workerStops.push(() => worker.shutdown.close());
+      const metricsServer = await startMetricsServer(
+        worker.metrics.registry,
+        workerConfig.metrics,
+        worker.logger,
+      );
+      workerStops.push(() => metricsServer.close());
+      workerMetricsUrls.push(
+        `http://${workerConfig.metrics.host}:${String(metricsServer.port)}/metrics`,
+      );
+    }
+    const [url] = urls;
+    const [workerMetricsUrl] = workerMetricsUrls;
+    if (url === undefined || workerMetricsUrl === undefined) {
+      throw new Error('a stack needs at least one api and one worker');
+    }
     return {
       url,
-      workerMetricsUrl: `http://${workerConfig.metrics.host}:${String(metricsServer.port)}/metrics`,
+      urls,
+      workerMetricsUrl,
+      workerMetricsUrls,
       stop: () => closeAll(cleanups),
     };
   } catch (err) {
