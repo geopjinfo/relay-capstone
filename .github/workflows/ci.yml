@@ -45,6 +45,8 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # High or critical advisories in production dependencies fail the check (REQ-276, D-408).
+      - run: pnpm audit:prod
       - run: pnpm lint
       - run: pnpm typecheck
       # tsc emit plus the console's vite build, so a broken bundle fails the PR (REQ-042, D-176).

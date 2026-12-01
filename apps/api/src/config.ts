@@ -51,7 +51,11 @@ export const API_ENV_SCHEMA = z
     // Loopback unless compose sets 0.0.0.0 inside its network; the port is never published.
     METRICS_HOST: z.string().min(1).default('127.0.0.1'),
     API_DRAIN_MS: int().default(8_000),
-    RELAY_DEMO_TOKEN: z.string().min(1),
+    // Required only while the demo token is accepted; production turns it off by default (REQ-276).
+    RELAY_DEMO_TOKEN: z.preprocess(
+      (v) => (typeof v === 'string' && v === '' ? undefined : v),
+      z.string().min(1).optional(),
+    ),
     NL_COMPILER_ENABLED: bool.default(false),
     // The compiler's model, the same variables as the worker's. Always parsed, but required and
     // used only when the flag is on, so the api starts without AI_API_KEY by default (REQ-107).
@@ -170,7 +174,7 @@ export const API_ENV_SCHEMA = z
         message: 'must not be more than RELAY_LOGIN_MAX_ATTEMPTS, or the lockout never triggers',
       });
     }
-    if (env.NODE_ENV === 'development') return;
+    if (env.NODE_ENV === 'development' || env.RELAY_DEMO_TOKEN === undefined) return;
     if (env.RELAY_DEMO_TOKEN === PLACEHOLDER_TOKEN) {
       ctx.addIssue({
         code: 'custom',
@@ -204,7 +208,8 @@ export interface ApiConfig {
   };
   readonly metrics: { readonly host: string; readonly port: number };
   readonly auth: {
-    readonly relayDemoToken: string;
+    /** Null when unset, which only RELAY_DEMO_TOKEN_DISABLED allows. */
+    readonly relayDemoToken: string | null;
     readonly sessionIdleSeconds: number;
     readonly sessionAbsoluteSeconds: number;
     readonly loginThrottle: LoginThrottlePolicy;
@@ -298,11 +303,32 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
       ? []
       : parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }))),
     ...(profile.ok ? [] : profile.issues),
-    // With the demo token off and keys off, no credential could reach a platform route (REQ-212).
+    // With the demo token off and neither keys nor a sign-in on, no credential could reach a
+    // platform route (REQ-212, REQ-276).
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_DEMO_TOKEN_DISABLED') &&
-    !flagOn(profile.flags, 'RELAY_API_KEYS')
-      ? [{ path: 'RELAY_DEMO_TOKEN_DISABLED', message: 'needs RELAY_API_KEYS=true' }]
+    !flagOn(profile.flags, 'RELAY_API_KEYS') &&
+    !flagOn(profile.flags, 'RELAY_LOCAL_LOGIN') &&
+    !flagOn(profile.flags, 'RELAY_OIDC_LOGIN')
+      ? [
+          {
+            path: 'RELAY_DEMO_TOKEN_DISABLED',
+            message:
+              'needs RELAY_API_KEYS, RELAY_LOCAL_LOGIN or RELAY_OIDC_LOGIN on, or nothing could sign in',
+          },
+        ]
+      : []),
+    // While the demo token is accepted it must be set (graded always accepts it).
+    ...(parsed.success &&
+    profile.ok &&
+    !flagOn(profile.flags, 'RELAY_DEMO_TOKEN_DISABLED') &&
+    parsed.data.RELAY_DEMO_TOKEN === undefined
+      ? [
+          {
+            path: 'RELAY_DEMO_TOKEN',
+            message: 'is required unless RELAY_DEMO_TOKEN_DISABLED=true',
+          },
+        ]
       : []),
     // Forwarded headers change the client address v1 logs, so graded refuses them.
     ...(parsed.success &&
@@ -352,7 +378,7 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
     },
     metrics: { host: e.METRICS_HOST, port: e.API_METRICS_PORT },
     auth: {
-      relayDemoToken: e.RELAY_DEMO_TOKEN,
+      relayDemoToken: e.RELAY_DEMO_TOKEN ?? null,
       sessionIdleSeconds: e.RELAY_SESSION_IDLE_MINUTES * 60,
       sessionAbsoluteSeconds: e.RELAY_SESSION_ABSOLUTE_HOURS * 3_600,
       loginThrottle: {
@@ -516,6 +542,14 @@ export function loadUserToolDatabaseUrl(env: Readonly<Record<string, string | un
 /** The user tool's env, read here so the lint rule keeps one place that reads it. */
 export function userToolDatabaseUrlFromProcess(): string {
   return loadUserToolDatabaseUrl(process.env);
+}
+
+/** The key tool's NODE_ENV, which picks the key prefix the api will accept (REQ-276). */
+export function keyToolNodeEnvFromProcess(): 'development' | 'test' | 'production' {
+  const parsed = API_ENV_SCHEMA.shape.NODE_ENV.safeParse(process.env['NODE_ENV']);
+  if (!parsed.success)
+    throw new ConfigError(['NODE_ENV'], 'NODE_ENV: must be development, test or production');
+  return parsed.data;
 }
 
 /** The KEKs for the rewrap tool, from the same variables the api reads. */
