@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { EXIT, runCli, versionLine } from '../../src/cli.js';
+import { EXIT, LICENCE_URL, runCli, versionLine } from '../../src/cli.js';
 import { loadCliConfig } from '../../src/config.js';
 
 interface Call {
@@ -286,11 +286,12 @@ describe('relay CLI', () => {
 
   it('REQ-485: --version prints the version and the Apache-2.0 licence without calling the api', async () => {
     const api = fakeApi({});
-    for (const flag of ['--version', '-v', 'version']) {
+    for (const flag of ['--version', 'version']) {
       const result = await run([flag], api.fetch);
       expect(result.code).toBe(EXIT.ok);
       expect(result.out[0]).toMatch(/^relay \d+\.\d+\.\d+ \(Apache-2\.0\)$/);
-      expect(result.out[1]).toContain('THIRD_PARTY_NOTICES.md');
+      expect(result.out[1]).toContain('Apache License, Version 2.0');
+      expect(result.out[2]).toBe(LICENCE_URL);
     }
     expect(api.calls).toEqual([]);
     expect(versionLine()).toMatch(/\(Apache-2\.0\)$/);

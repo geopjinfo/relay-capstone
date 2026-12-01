@@ -34,6 +34,9 @@ export function versionLine(): string {
   return `relay ${field('version')} (${field('license')})`;
 }
 
+/** Where the licence files live: the CLI package ships only dist/, so it points at the repo. */
+export const LICENCE_URL = 'https://github.com/geopjinfo/relay-capstone#license';
+
 export const USAGE = `Usage: relay <command> [options]
 
 Commands:
@@ -222,11 +225,12 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
     io.out(USAGE);
     return command === undefined ? EXIT.usage : EXIT.ok;
   }
-  if (command === '--version' || command === '-v' || command === 'version') {
+  if (command === '--version' || command === 'version') {
     io.out(versionLine());
     io.out(
-      'Licensed under the Apache License, Version 2.0. Third-party notices: THIRD_PARTY_NOTICES.md',
+      'Licensed under the Apache License, Version 2.0. Licence, NOTICE and third-party notices:',
     );
+    io.out(LICENCE_URL);
     return EXIT.ok;
   }
   const client = createRelayClient({

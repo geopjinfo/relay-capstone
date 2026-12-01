@@ -13,4 +13,8 @@ pack/
 
 Third-party software
   Relay depends on open-source packages under their own licences. They are
-  listed with their licence and source in THIRD_PARTY_NOTICES.md.
+  listed in THIRD_PARTY_NOTICES.md with their licence, source and licence
+  files, and that file reproduces the NOTICE file of each Apache-2.0
+  dependency that has one. Container images built from this repository carry
+  LICENSE, NOTICE and THIRD_PARTY_NOTICES.md, and also contain pack/data, to
+  which the pack/ terms above apply.

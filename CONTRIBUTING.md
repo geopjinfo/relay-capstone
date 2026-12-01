@@ -5,7 +5,7 @@ Thanks for looking. Relay is a portfolio project, so issues and small pull reque
 
 ## Licence of contributions
 
-Relay is licensed under the Apache License, Version 2.0 (see `LICENSE` and `NOTICE`). Section 5 of that licence applies to every contribution: what you submit is licensed under the same terms, with no further conditions.
+Relay is licensed under the Apache License, Version 2.0 (see `LICENSE` and `NOTICE`). Section 5 of that licence applies to every contribution: unless you explicitly say otherwise when you submit it, what you submit is licensed under the same terms, with no further conditions.
 
 `pack/` is third-party course material that Relay does not license (see `NOTICE`). Don't change it; a pull request that edits `pack/` is refused by the hygiene check.
 
@@ -26,7 +26,7 @@ Source files carry no per-file licence header. The licence is declared once, in 
 
 ## Dependencies
 
-A new production dependency must be under a licence Apache-2.0 can ship beside: 0BSD, Apache-2.0, BlueOak-1.0.0, BSD-2-Clause, BSD-3-Clause, CC0-1.0, ISC, MIT, OFL-1.1 (bundled fonts) or Unlicense. After installing it, run `pnpm notices` and commit the regenerated `THIRD_PARTY_NOTICES.md`; `pnpm notices` refuses any other licence by name, and a unit test fails while the file is stale.
+A new production dependency must be under a licence Apache-2.0 can ship beside: 0BSD, Apache-2.0, BlueOak-1.0.0, BSD-2-Clause, BSD-3-Clause, CC0-1.0, ISC, MIT, OFL-1.1 (meant for fonts; a reviewer checks any new use) or Unlicense, or an SPDX `OR` / `AND` expression of them. After installing it, run `pnpm notices` and commit the regenerated `THIRD_PARTY_NOTICES.md`; `pnpm notices` refuses any other licence by name, platform-specific binaries included, and a unit test fails while the file is stale.
 
 ## Before you open a pull request
 
