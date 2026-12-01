@@ -125,6 +125,12 @@ function limitedCount(h: ApiHarness, scope: string): Promise<number | undefined>
   return metric.get().then((m) => m.values.find((v) => v.labels['scope'] === scope)?.value);
 }
 
+function securityCount(h: ApiHarness, event: string): Promise<number> {
+  const metric = h.metrics.registry.getSingleMetric('relay_security_events_total');
+  if (metric === undefined) return Promise.resolve(0);
+  return metric.get().then((m) => m.values.find((v) => v.labels['event'] === event)?.value ?? 0);
+}
+
 describe('rate limits (production)', () => {
   let h: ApiHarness;
   beforeAll(async () => {
@@ -192,6 +198,17 @@ describe('rate limits (production)', () => {
     // A stranger still hears 403, not 429: the limit says nothing to someone without the secret.
     expect((await hook(h, TRIAGE, nextIp(), 'wrong')).statusCode).toBe(403);
     expect(await limitedCount(h, 'hook_workflow')).toBeGreaterThanOrEqual(1);
+  });
+
+  it('REQ-276: a refused webhook secret and every 429 are security events', async () => {
+    const rejected = await securityCount(h, 'webhook_rejected');
+    const limited = await securityCount(h, 'rate_limited');
+    const ip = nextIp();
+    expect((await hook(h, EXPENSE, ip, 'nope')).statusCode).toBe(403);
+    expect(await securityCount(h, 'webhook_rejected')).toBe(rejected + 1);
+    for (let i = 0; i < 2; i++) await hook(h, EXPENSE, ip);
+    expect((await hook(h, EXPENSE, ip)).statusCode).toBe(429);
+    expect(await securityCount(h, 'rate_limited')).toBe(limited + 1);
   });
 
   it('REQ-260: session cookies are not limited', async () => {

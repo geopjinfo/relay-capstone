@@ -38,9 +38,9 @@ function temp(prefix: string): string {
 }
 
 /** A passphrase file; mode 0600 unless told otherwise. */
-function keyFile(mode = 0o600): string {
+function keyFile(mode = 0o600, text = randomBytes(32).toString('base64')): string {
   const file = join(temp('relay-pitr-key-'), 'key');
-  writeFileSync(file, randomBytes(32).toString('base64'));
+  writeFileSync(file, text);
   chmodSync(file, mode);
   return file;
 }
@@ -109,7 +109,7 @@ exit 0
 const files = (dir: string) => readdirSync(dir).filter((f) => f !== '.lock');
 
 describe('db:pitr (REQ-272)', () => {
-  it('REQ-272: refuses to run without a private passphrase file, and touches nothing', () => {
+  it('REQ-272 REQ-276: refuses to run without a private, random passphrase file, and touches nothing', () => {
     const dir = join(temp('relay-pitr-set-'), 'set');
     const none = run(['base', dir], { RELAY_BACKUP_KEY_FILE: '' });
     expect(none.code).toBe(1);
@@ -117,7 +117,11 @@ describe('db:pitr (REQ-272)', () => {
     const open = run(['base', dir], { RELAY_BACKUP_KEY_FILE: keyFile(0o644) });
     expect(open.code).toBe(1);
     expect(open.out).toContain('chmod 600');
-    for (const r of [none, open]) expect(r.calls).toEqual([]);
+    // REQ-276: a typed phrase is too weak for the key derivation's iteration count.
+    const short = run(['base', dir], { RELAY_BACKUP_KEY_FILE: keyFile(0o600, 'correct horse\n') });
+    expect(short.code).toBe(1);
+    expect(short.out).toContain('at least 32 characters');
+    for (const r of [none, open, short]) expect(r.calls).toEqual([]);
   });
 
   it('REQ-272: refuses a --to that is not a timestamp with a zone, and a restore without --yes', () => {

@@ -12,6 +12,9 @@ export const SECURITY_EVENTS = [
   'session_rejected',
   'session_forbidden',
   'csrf_rejected',
+  // A wrong X-Relay-Secret or webhook signature, and any 429 (REQ-276, ASVS 16.3.1 and 16.3.3).
+  'webhook_rejected',
+  'rate_limited',
 ] as const;
 export type SecurityEvent = (typeof SECURITY_EVENTS)[number];
 

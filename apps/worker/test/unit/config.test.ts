@@ -4,6 +4,7 @@ import {
   ConfigError,
   loadWorkerConfig,
   MIGRATE_ENV_SCHEMA,
+  loadMigrateConfig,
   WORKER_ENV_SCHEMA,
 } from '../../src/config.js';
 
@@ -99,9 +100,30 @@ describe('worker config', () => {
       ]);
   });
 
-  it('REQ-067: the migrate step reads only DATABASE_URL', () => {
-    expect(Object.keys(MIGRATE_ENV_SCHEMA.shape)).toEqual(['DATABASE_URL']);
+  it('REQ-067: the migrate step reads only DATABASE_URL and whether to seed', () => {
+    expect(Object.keys(MIGRATE_ENV_SCHEMA.shape)).toEqual([
+      'DATABASE_URL',
+      'RELAY_PROFILE',
+      'RELAY_SEED_DEMO',
+    ]);
     expect(MIGRATE_ENV_SCHEMA.safeParse({ DATABASE_URL: 'mysql://x/y' }).success).toBe(false);
+  });
+
+  it('REQ-276: production publishes the demo seeds only with RELAY_SEED_DEMO=true; graded always does', () => {
+    const url = { DATABASE_URL: 'postgres://u:p@h:5432/d' };
+    expect(loadMigrateConfig(url).seed).toBe(true);
+    expect(loadMigrateConfig({ ...url, RELAY_PROFILE: '', RELAY_SEED_DEMO: '' }).seed).toBe(true);
+    expect(
+      loadMigrateConfig({ ...url, RELAY_PROFILE: 'graded', RELAY_SEED_DEMO: 'false' }).seed,
+    ).toBe(true);
+    expect(loadMigrateConfig({ ...url, RELAY_PROFILE: 'production' }).seed).toBe(false);
+    expect(
+      loadMigrateConfig({ ...url, RELAY_PROFILE: 'production', RELAY_SEED_DEMO: '' }).seed,
+    ).toBe(false);
+    expect(
+      loadMigrateConfig({ ...url, RELAY_PROFILE: 'production', RELAY_SEED_DEMO: 'true' }).seed,
+    ).toBe(true);
+    expect(() => loadMigrateConfig({ ...url, RELAY_SEED_DEMO: 'yes' })).toThrow(/RELAY_SEED_DEMO/);
   });
 
   it('REQ-201: the worker refuses NODE_ENV=production with no RELAY_PROFILE and agrees with the registry on OTEL_ENABLED', () => {

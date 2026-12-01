@@ -179,6 +179,24 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
     expect(logLines.some((l) => l.includes(u.id) && l.includes('"linked":false'))).toBe(true);
   });
 
+  it('REQ-276: an SSO sign-in ends the session the browser already held', async () => {
+    const u = await ssoUser();
+    const first = await signIn({ sub: 'acct-rotate', email: u.email, email_verified: true });
+    const old = pairOf(setCookies(first.headers['set-cookie'])[0] ?? '');
+    const s = await start();
+    const second = await callback(
+      idp.authorize(s.location, { sub: 'acct-rotate', email: u.email, email_verified: true }),
+      `${s.flow}; ${old}`,
+    );
+    expect(second.headers.location).toBe('/console/');
+    const fresh = pairOf(setCookies(second.headers['set-cookie'])[0] ?? '');
+    expect(fresh).not.toBe(old);
+    const gone = await h.app.inject({ method: 'GET', url: '/runs', headers: { cookie: old } });
+    expect(gone.statusCode).toBe(401);
+    const kept = await h.app.inject({ method: 'GET', url: '/runs', headers: { cookie: fresh } });
+    expect(kept.statusCode).toBe(200);
+  });
+
   it('REQ-215: an OIDC sign-in is a success auth row; a refused callback is an anonymous failure row', async () => {
     const rows = () =>
       h.db
