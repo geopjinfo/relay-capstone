@@ -215,4 +215,34 @@ describe('claim at a deep backlog (REQ-263)', () => {
     expect(await claim()).toEqual({ runId: 'run_contended', reclaimed: true });
     expect(await claim()).toEqual({ runId: 'run_due_00004', reclaimed: false });
   });
+
+  it('REQ-265: high runs in a retry wait shorter than their credit are walked past, within budget', async () => {
+    // An outage on a high workflow's upstream: 2,000 high runs back off for 5 s with 60 s of
+    // credit, so their run_at is 55 s in the past, ahead of every normal due job in the index,
+    // but none is due.
+    const waiting = 2_000;
+    await db.pool.query(
+      `INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, trace_id)
+       SELECT 'run_high_' || lpad(g::text, 5, '0'), w.id, w.definition, 'running', 'manual',
+              md5('high' || g)
+         FROM generate_series(1, $1) g, workflows w WHERE w.id = $2`,
+      [waiting, wf],
+    );
+    await db.pool.query(
+      `INSERT INTO jobs (run_id, state, run_at, priority_ms)
+       SELECT id, 'ready', now() - interval '55 seconds', 60000
+         FROM runs WHERE id LIKE 'run_high_%'`,
+    );
+    await db.pool.query('VACUUM ANALYZE jobs');
+    const plan = await explain(await claimSql());
+    const all = nodes(plan.Plan);
+    expect(all.filter((n) => n['Node Type'] === 'Sort' || n['Node Type'] === 'Seq Scan')).toEqual(
+      [],
+    );
+    expect(plan['Execution Time']).toBeLessThan(CLAIM_BUDGET_MS);
+    // None is due yet, so a normal job still answers.
+    const next = await claim();
+    expect(next?.runId).toMatch(/^run_due_/);
+    expect(next?.reclaimed).toBe(false);
+  });
 });

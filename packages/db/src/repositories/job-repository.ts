@@ -30,8 +30,11 @@ export interface LockedJob {
 }
 
 export interface JobRepository {
-  /** The queue entry for a new run: `ready` and due now, in the trigger's transaction. */
-  enqueue(runId: string): Promise<void>;
+  /**
+   * The queue entry for a new run: `ready` and due now, in the trigger's transaction.
+   * `priorityMs` is its priority credit (REQ-265), 0 unless RELAY_PRIORITY.
+   */
+  enqueue(runId: string, priorityMs?: number): Promise<void>;
   /**
    * Claims the next due job with SKIP LOCKED, an expired lease included, and moves its run to
    * `running`, in that lock order (jobs, then runs). Null when nothing is due. Only runs whose
@@ -97,6 +100,14 @@ export interface JobRepository {
  * a sequential scan of `runs`, or sort every due job, at a few hundred due jobs (D-401). Per row
  * this is one `runs_pkey` lookup, and the probe stops at the first job that passes.
  */
+/**
+ * Priority as a run_at offset (REQ-265, D-404): a job with `priority_ms` of credit has its run_at
+ * that much earlier, so it sorts ahead of older work in the ready index, but it is due only once
+ * run_at plus the credit has passed. Every job without credit (all of them unless RELAY_PRIORITY
+ * is on) has 0, so this is the plain `run_at <= now()` the index range already applies.
+ */
+const dueWithCredit = sql<boolean>`run_at + priority_ms * interval '1 millisecond' <= now()`;
+
 const claimableRun = (features: readonly string[]) => sql<boolean>`(
   SELECT r.status NOT IN ('succeeded', 'failed', 'cancelled')
          AND r.required_features <@ ${features}::text[]
@@ -136,7 +147,8 @@ export function createJobRepository(
       .set({
         state,
         ...(lastError === undefined ? {} : { last_error: lastError }),
-        run_at: sql<Date>`now() + ${delayMs} * interval '1 millisecond'`,
+        // A run's priority credit (REQ-265) moves run_at earlier, never when it becomes due.
+        run_at: sql<Date>`now() + ${delayMs} * interval '1 millisecond' - priority_ms * interval '1 millisecond'`,
         lease_owner: null,
         lease_expires_at: null,
         updated_at: sql<Date>`now()`,
@@ -146,8 +158,16 @@ export function createJobRepository(
   }
 
   return {
-    async enqueue(runId) {
-      await db.insertInto('jobs').values({ run_id: runId, state: 'ready' }).execute();
+    async enqueue(runId, priorityMs = 0) {
+      await db
+        .insertInto('jobs')
+        .values({
+          run_id: runId,
+          state: 'ready',
+          priority_ms: priorityMs,
+          run_at: sql<Date>`now() - ${priorityMs} * interval '1 millisecond'`,
+        })
+        .execute();
     },
 
     async claimNext(owner, leaseMs, features = []) {
@@ -179,10 +199,12 @@ export function createJobRepository(
              FOR UPDATE OF j SKIP LOCKED
         ), ready AS (
           SELECT j.run_id, false AS reclaimed,
-                 greatest(0, extract(epoch FROM now() - j.run_at) * 1000)::float8 AS waited_ms
+                 greatest(0, extract(epoch FROM now() - j.run_at) * 1000 - j.priority_ms)::float8
+                   AS waited_ms
             FROM jobs j
            WHERE NOT EXISTS (SELECT 1 FROM expired)
              AND j.state = 'ready' AND j.run_at <= now()
+             AND ${dueWithCredit}
              AND ${claimableRun(feats)}
            ORDER BY j.run_at
            LIMIT 1
@@ -256,6 +278,7 @@ export function createJobRepository(
             .select(sql<number>`1`.as('one'))
             .where(sql<boolean>`state = 'ready'`)
             .where('run_at', '<=', sql<Date>`now()`)
+            .where(dueWithCredit)
             .$if(ws !== undefined, (q) => q.where('workspace_id', '=', ws ?? ''))
             .limit(cap)
             .as('due'),
@@ -292,7 +315,7 @@ export function createJobRepository(
         .updateTable('jobs')
         .set({
           state: 'ready',
-          run_at: sql<Date>`now()`,
+          run_at: sql<Date>`now() - priority_ms * interval '1 millisecond'`,
           lease_version: sql<string>`lease_version + 1`,
           updated_at: sql<Date>`now()`,
         })
@@ -319,7 +342,10 @@ export function createJobRepository(
     async makeDueNow(runId) {
       const res = await db
         .updateTable('jobs')
-        .set({ run_at: sql<Date>`now()`, updated_at: sql<Date>`now()` })
+        .set({
+          run_at: sql<Date>`now() - priority_ms * interval '1 millisecond'`,
+          updated_at: sql<Date>`now()`,
+        })
         .where('run_id', '=', runId)
         .where('state', '=', 'ready')
         .executeTakeFirst();

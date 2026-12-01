@@ -35,7 +35,7 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 3. Is any worker running? `docker compose ps worker`.
 
 **Act.**
-- If the job is `ready` with `run_at` in the future, then it's a delay or a retry wait, and it's working as designed: it runs at `run_at`.
+- If the job is `ready` with `run_at + priority_ms` in the future, then it's a delay or a retry wait, and it's working as designed: it runs then. `run_at` alone is the due time only when `priority_ms` is 0; a high-priority run's `run_at` is its credit earlier (REQ-265).
 - If the job is `ready` and due but nothing claims it, then no worker is running or polling. Start one: `docker compose up -d worker`.
 - If the job is `leased` and `lease_expires_at` has passed, then the worker died; the next poll of any worker reclaims it. If none does within one poll interval, check the worker is up.
 - If `jobs.last_error` is set, then the worker hit a bug on this run (poison-run rule, SAD 9g). Read the error, open a `fix/` task, and leave the run: the reclaim cap ends it `failed` with that error.
@@ -61,14 +61,15 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 **You see.** `relay_queue_depth{state="ready"}` rising, or `relay_step_schedule_to_start_seconds` p95 over 5 s.
 
 **Check.**
-1. Due work: `SELECT count(*) FROM jobs WHERE state = 'ready' AND run_at <= now();`
+1. Due work: `SELECT count(*) FROM jobs WHERE state = 'ready' AND run_at + priority_ms * interval '1 millisecond' <= now();`
 2. Held work: `SELECT lease_owner, count(*) FROM jobs WHERE state = 'leased' GROUP BY 1;`
 3. The pool gauge `relay_db_pool_connections{state="waiting"}`.
 
 **Act.**
 - If `waiting` is 0 and every worker is busy, then add workers or raise `WORKER_CONCURRENCY`, and check the connection budget first (SAD 13.1.5).
 - If `waiting` is above 0, then the pool or the database is the limit, not the worker count. See "Database connections exhausted".
-- If the backlog is a flood of webhook runs from one caller, then that's the open admission-control gap (SAD 13.1.4). Cancel the unwanted runs; the `/hooks` rate limit is a proposal.
+- If the backlog is a flood of webhook runs from one caller, then under production the `/hooks` rate limits ("Rate limits") and queue admission ("Queue admission") bound it; cancel the unwanted runs. Under graded neither is on.
+- To size workers for a target rate: slots (workers × `WORKER_CONCURRENCY`) = runs a second × (upstream calls per run × upstream latency + about 30 ms) (E-013, measured at one call per run). Above that rate the backlog grows without end. The rule holds up to the box's own ceiling, about 140 to 150 runs a second on 4 vCPU in E-013; past that, add hosts, not slots.
 
 ## Mock world down
 
@@ -502,14 +503,21 @@ The ids are hashed, so a row doesn't name the address, workflow or key. To check
 
 Under `RELAY_PROFILE=production`, `RELAY_QUEUE_ADMISSION` is on by default (REQ-261, D-400). While `RELAY_MAX_READY_JOBS` (10,000) or more jobs are `ready` and due, a manual trigger, webhook or re-run gets 503 `queue_full` with `Retry-After: 30` and starts nothing. Idempotency-Key and webhook-id replays still answer, and schedules still fire.
 
-Watch `relay_queue_full_total{trigger_type}`. Any count means workers are behind: check the worker count and the worker's `relay_queue_depth{state="ready"}` (or the query below), then add workers or find what slows them, such as a slow upstream. Lower the cap if schedule-to-start latency at that depth is already too high for you; raise it only if workers drain bursts quickly.
+Watch `relay_queue_full_total{trigger_type}`. Any count means workers are behind: check the worker count and the worker's `relay_queue_depth{state="ready"}` (or the query below), then add workers or find what slows them, such as a slow upstream. Lower the cap if schedule-to-start latency at that depth is already too high for you; raise it only if workers drain bursts quickly. The cap bounds the wait: a run admitted at the cap waits about `RELAY_MAX_READY_JOBS` ÷ the rate workers complete runs, so pick the cap as the longest wait you accept times that rate. In E-013, a cap of 300 against 13.4 runs a second held schedule-to-start p95 at 22.7 s with triggers at twice the sustained rate (24 against 12 runs a second), where without a cap it kept growing.
 
 ```sh
 docker compose exec -T postgres psql -U relay -c \
-  "SELECT count(*) FROM jobs WHERE state = 'ready' AND run_at <= now()"
+  "SELECT count(*) FROM jobs WHERE state = 'ready'
+     AND run_at + priority_ms * interval '1 millisecond' <= now()"
 ```
 
 This counts every workspace; admission counts the caller's own workspace (one today).
+
+## Run priority
+
+Off by default (REQ-265, D-404). Upgrade every worker before turning it on: the api refuses to start with `RELAY_PRIORITY=true` while a live worker lacks the `priority_credit` feature. A high run requires that feature, so an older worker (whose claim ignores the credit) never takes one; if you roll workers back while high runs are queued, those runs wait until an upgraded worker is back. To let some workflows jump a backlog, set `RELAY_PRIORITY=true` (refused under `graded`) and, if you want a head start other than 60 s, `RELAY_PRIORITY_OFFSET_SECONDS` (1 to 86,400). Then add `"priority": "high"` to those workflows' `trigger` and publish them; only runs started after that get the credit. A high run is claimed before normal runs that fell due up to the offset earlier, never before its own delay or retry wait ends.
+
+Priority is a head start, not more capacity. If high runs still wait, the backlog is longer than the offset: add workers (see Queue backlog sizing) rather than raising the offset, because a larger offset lets more high work pass each normal run. To turn it off, unset the flag. Published versions that say `priority` keep running, without credit, but saving or publishing a definition that still has it fails validation until you remove the field. Jobs already queued keep their credit until their run ends.
 
 ## Tracing
 

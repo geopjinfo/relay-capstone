@@ -169,7 +169,7 @@ Targets are measured by the drills and the load test below, not by alerting. The
 
 **Error budget policy (lightweight).** An SLO miss in a drill or a load run is treated like a red test: feature work stops until it's fixed or the target is changed by a D-entry with the measurement attached. Burn-rate alerting is deferred, because there's no traffic to burn a budget. Trigger: a hosted deploy with real users.
 
-**Load-test plan.** A short script on Node's built-in fetch, which is undici (`scripts/load.mjs`, `pnpm load --scenario N`, no new dependency, D-181) drives four fixed scenarios against core compose with `AI_PROVIDER=mock`. `autocannon` is an optional extra, only if we want its latency histograms, and it needs George's OK.
+**Load-test plan.** A short script on Node's built-in fetch, which is undici (`scripts/load.mjs`, `pnpm load --scenario N`, no new dependency, D-181) drives four fixed scenarios against core compose with `AI_PROVIDER=mock`, plus scenario 5, a saturation step test against a slowed upstream (REQ-275, E-013). `autocannon` is an optional extra, only if we want its latency histograms, and it needs George's OK.
 
 1. 20 requests a second of manual triggers of `wf_expense_approval` with `amount_usd: 40` for 2 minutes, with one worker and then two.
 2. Enqueue 500 runs with the worker stopped, then start it. Measure drain time and schedule-to-start.
@@ -657,7 +657,7 @@ erDiagram
 | `node_id`, `node_type` | text | |
 | `status` | text | CHECK in (`dispatching`, `retry_wait`, `waiting`, `succeeded`, `failed`, `cancelled`) |
 | `attempt` | int | Current or final attempt number. Not part of the key |
-| `next_attempt_at` | timestamptz null | **Added**: when a `retry_wait` step may run its next attempt. Written once per failed attempt and copied to `jobs.run_at` |
+| `next_attempt_at` | timestamptz null | **Added**: when a `retry_wait` step may run its next attempt. Written once per failed attempt and copied to `jobs.run_at` (less the job's priority credit, REQ-265) |
 | `resolved_input` | jsonb | Params after templates, secrets redacted |
 | `output`, `error` | jsonb null | `output` is the pack's; `error` **added** so a failed step records its code and message |
 | `attempts` | jsonb null | **Added**: per-attempt detail (AI: resolved prompt, raw text, validation errors, tokens, `finish_reason`, `prompt_version`, `model_requested`, `model_returned`; HTTP: status, replayed flag, duration) so the trace shows both AI attempts (REQ-013). Holds personal data; see Data governance below |
@@ -684,7 +684,8 @@ erDiagram
 |---|---|---|
 | `run_id` | text PK, FK | One row per run, so two workers can't hold the same run |
 | `state` | text | CHECK in (`ready`, `leased`, `parked`, `done`) |
-| `run_at` | timestamptz | When it may be claimed. Delays set this to `resume_at` |
+| `run_at` | timestamptz | Its place in the claim order, and when it may be claimed: delays set this to `resume_at`. With a priority credit it is `priority_ms` earlier, and the job is due at `run_at + priority_ms` (REQ-265) |
+| `priority_ms` | int default 0 | **Added** (REQ-265, D-404): priority credit, 0 to 86,400,000. Non-zero only for a `priority: "high"` run with `RELAY_PRIORITY` on; every `run_at` write subtracts it |
 | `lease_owner` | text null | Worker id (`hostname:pid:random`) |
 | `lease_expires_at` | timestamptz null | Always computed with the database clock |
 | `lease_version` | bigint default 0 | Fencing token (D-003). +1 on every claim |
@@ -889,10 +890,11 @@ WITH expired AS (                                           -- a crashed worker'
   LIMIT 1 FOR UPDATE OF j SKIP LOCKED                       -- locks the job row only: jobs first
 ), ready AS (                                               -- else the oldest due ready job
   SELECT j.run_id, false AS reclaimed,                      -- waited_ms: since it fell due
-         greatest(0, extract(epoch FROM now() - j.run_at) * 1000) AS waited_ms
+         greatest(0, extract(epoch FROM now() - j.run_at) * 1000 - j.priority_ms) AS waited_ms
   FROM jobs j
   WHERE NOT EXISTS (SELECT 1 FROM expired)
-    AND j.state = 'ready' AND j.run_at <= now()             -- only due jobs
+    AND j.state = 'ready' AND j.run_at <= now()             -- the index range
+    AND j.run_at + j.priority_ms * interval '1 millisecond' <= now()  -- only due jobs (REQ-265)
     AND (SELECT ... same run check ... FROM runs r WHERE r.id = j.run_id)
   ORDER BY j.run_at
   LIMIT 1 FOR UPDATE OF j SKIP LOCKED
@@ -909,6 +911,8 @@ RETURNING j.run_id, j.lease_version, next.reclaimed, j.last_error, next.waited_m
 ```
 
 `claimNext` is one transaction in `JobRepository`. The claim takes only due jobs (`run_at <= now()`) whose run isn't terminal, and an expired lease counts as claimable, so recovery is the normal claim (crash-only design). The run filter is `NOT IN` the terminal statuses rather than `IN ('queued', 'running')`, because an approved run is still `waiting_approval` when its job goes `ready`; the claim is what moves it to `running`. The job state and due time do the real filtering: a `parked` or `done` job is never claimed. The `SELECT` locks only the job row; the `runs` check is a plain read. Each probe walks its own partial index in order and stops at the first job it can lock, so the claim costs the same at 50 due jobs as at 50,000 (E-012). The run check is a per-row scalar subquery rather than a join because, as a join, the planner assumed most due jobs belong to terminal runs and sorted every due job or scanned `runs` (D-401). The same transaction then updates the run: status `running`, and, when `reclaimed` is true, `reclaim_count + 1`; then, on every claim whether or not it bumped, the reclaim cap is applied to the current count (9g), because a poison release bumps the count itself and the next claim of that `ready` job is not a reclaim. Lock order stays jobs, then runs. All times come from the database clock (`now()`), never the worker's.
+
+**Priority as a `run_at` offset (v2, REQ-265, D-404).** With `RELAY_PRIORITY` on, a workflow whose trigger says `priority: "high"` enqueues its run's job with `priority_ms` = `RELAY_PRIORITY_OFFSET_SECONDS` × 1000 (default 60 s) of credit. Every write of `run_at` subtracts that credit (`enqueue`, `release` and every other lease end, `markReady` on an approval, `makeDueNow` on a cancel), so the job sorts that much earlier in the ready index, and the claim checks `run_at + priority_ms <= now()` so it never becomes due early: a delay or a retry wait still lasts exactly as long. The credit stays with the job for the whole run. A high run therefore overtakes normal runs that became due up to 60 s before it, and no more. The bound is on order, not time: a normal run is never passed by work that fell due more than the offset after it, so nothing starves, but if many high runs fall due in that window it waits for all of them. The probe walks past high jobs whose `run_at` has passed but whose real due time hasn't (a high run in a delay or retry wait shorter than the offset), one index entry each; `claim-depth.int.test.ts` keeps 2,000 of them within the 10 ms budget. `waited_ms`, and so `relay_step_schedule_to_start_seconds`, leave the credit out, and the admission count (13.1.4) counts due jobs with the same rule. Every job without credit has `priority_ms = 0`, so with the flag off (always, under graded) the claim returns what REQ-263's did, through the same index scans; the extra filter is always true.
 
 Rolling-deploy guard (v2, REQ-223b, [D-313](../../DECISIONS.md)): a run records in `runs.required_features` the engine features it needs (today only `secret_refs`, for a run with pinned secrets), set by `createQueued` from what the trigger pinned. The claim passes the features this worker declares as `$3` and skips a run that needs one it lacks, so a worker without the code or the config never starts a run it can't finish. A run that needs nothing (`'{}'`) is claimed by every worker, so every v1-shaped run and every graded run keeps the v1 claim. Under the production profile each worker keeps a row in `worker_presence` (owner, claim protocol, declared features, `seen_at` refreshed every 15 s, deleted on a clean stop). Before the api starts with a flag whose runs need a feature, it calls `relay_workers_lacking(feature, 60)`, which names every live worker that doesn't declare it: a fresh presence row without it, or an unexpired lease held by an owner with no fresh row (a worker from before the guard, which never announces). Any name refuses the start.
 
@@ -1010,7 +1014,7 @@ sequenceDiagram
     A->>DB: exists?
     A-->>U: 404 not_found, or 409 approval_already_decided
   else 1 row
-    A->>DB: UPDATE jobs SET state='ready', run_at=now() WHERE run_id=$r AND state='parked', COMMIT
+    A->>DB: UPDATE jobs SET state='ready', run_at=now() - credit WHERE run_id=$r AND state='parked', COMMIT
     A-->>U: 200
     W->>DB: claim (run waiting_approval -> running in the claim transaction), gate step succeeded {decision, decided_by}, continue
   end
@@ -1117,7 +1121,7 @@ One exit code for both paths keeps the cap the only place a run dies of repeated
 | Terminal | 409 `run_already_terminal` |
 | `queued`, delayed or waiting to retry (job `ready`, not leased, no `dispatching` row open) | api, under `SELECT ... FOR UPDATE` on the job row: returns 200, run `cancelled`, any open step (`waiting` or `retry_wait`) `cancelled`, job `done`, `lease_version + 1` |
 | `waiting_approval` (job `parked`) | Same, plus the pending approval goes `closed` |
-| Released with a `dispatching` row open (job `ready`, not leased: after a SIGTERM drain abort or a poison-run release) | The call may have landed, so the api takes the flag path even though no lease is held: it sets `cancel_requested_at`, sets the job's `run_at = now()` and returns 202. The next claim re-sends with the stored key (9b, Resume), and its result checkpoint records the attempt and ends the run `cancelled`. The row never goes `cancelled` without that re-send |
+| Released with a `dispatching` row open (job `ready`, not leased: after a SIGTERM drain abort or a poison-run release) | The call may have landed, so the api takes the flag path even though no lease is held: it sets `cancel_requested_at`, sets the job's `run_at = now()` (less its priority credit) and returns 202. The next claim re-sends with the stored key (9b, Resume), and its result checkpoint records the attempt and ends the run `cancelled`. The row never goes `cancelled` without that re-send |
 | Leased by a worker (even if the lease has expired) | api sets `cancel_requested_at` and returns 202. The worker reads the flag right after the fence of its next checkpoint. If the in-flight step already has a result, that checkpoint records it and ends the run `cancelled` with `error.code='cancelled'`; if the flag is there at a fresh `dispatching` checkpoint, nothing is sent and any open row goes `cancelled`. A reclaimed `dispatching` row is re-sent first and then cancelled at its result checkpoint. No further node runs either way |
 
 ```mermaid
@@ -1212,7 +1216,7 @@ sequenceDiagram
 
 The heartbeat is `UPDATE jobs SET lease_expires_at = now() + lease WHERE run_id = $1 AND state = 'leased' AND lease_version = $2`, the same WHERE as the fence, so a released job (retry, delay, approval, SIGTERM) can't be renewed by a stale timer. Releasing the job also stops the heartbeat. Zero rows means the lease is gone: the worker aborts the run's `AbortController` (cancelling any in-flight HTTP call), drops its in-memory state and goes back to claiming. It never retries the write. Retries don't wait in-process: a failed attempt releases the lease and parks the wait in `jobs.run_at` (9b), so the lease only ever covers one attempt: at most `HTTP_TIMEOUT_MS` (5 s), or for an `ai` step with the repair two calls of up to `AI_TIMEOUT_MS` each (30 s). Repair state isn't persisted, so a transient failure on either call retries the whole attempt, first call plus repair. A request in flight when the lease is lost may still land; the new owner re-sends with the same key and the receiver replays it.
 
-On SIGTERM the worker stops claiming, finishes the current step (or, at a drain deadline, aborts it safely; steps and edge cases in 13.1.4), and releases its lease (`JobRepository.release`: job `ready`, `run_at = now()`, lease cleared), so a graceful restart resumes at once and doesn't count as a reclaim. After `kill -9` the run waits up to one lease TTL (20 s, `WORKER_LEASE_MS`) for the lease to lapse, unless it was in a delay, a retry wait or waiting for approval, where no lease is held.
+On SIGTERM the worker stops claiming, finishes the current step (or, at a drain deadline, aborts it safely; steps and edge cases in 13.1.4), and releases its lease (`JobRepository.release`: job `ready`, `run_at = now()` less any priority credit, lease cleared), so a graceful restart resumes at once and doesn't count as a reclaim. After `kill -9` the run waits up to one lease TTL (20 s, `WORKER_LEASE_MS`) for the lease to lapse, unless it was in a delay, a retry wait or waiting for approval, where no lease is held.
 
 **Two workers.** `SKIP LOCKED` hands different jobs to different workers. One job row per run means a run can't be claimed twice while its lease is live. If worker A stalls past its lease (GC pause, laptop sleep), B reclaims with `lease_version + 1`; when A wakes, its next heartbeat or checkpoint updates zero rows and it stops. The two-worker integration test and drill cover it (REQ-007, REQ-104).
 
@@ -1790,12 +1794,13 @@ Stances:
 - **LISTEN/NOTIFY wake-up, polling as the fallback** (section 17). Trigger, approve and every job release would `NOTIFY` in the same transaction, which Postgres delivers at commit; each worker `LISTEN`s on one dedicated connection and claims at once. Polling stays: a notification is lost while the listener's connection is down, and delayed jobs (`run_at` in the future) need the poll anyway. Costs one connection per worker. After v1.0. Section 10 already notes the `pg` driver supports it.
 - **No circuit breaker in core.** Workers already back off per step with persisted, jittered retries, so a down mock world sees a few attempts per run, not a storm. A breaker's state lives in one process, so N workers would each hold a different view of the same upstream. And it would turn a short outage into fast failures that burn attempts, so runs in the `mode: down` drill would fail sooner instead of finishing after the restore (REQ-012). If one is ever needed, it goes in the client for that one upstream, after a D-entry.
 - **Admission control on triggers (v2, REQ-261, D-400).** Under production, `RELAY_QUEUE_ADMISSION` (on by default) refuses a manual trigger, webhook or re-run with 503 `queue_full` and `Retry-After: 30` while `RELAY_MAX_READY_JOBS` (10,000) or more jobs are `ready` and due. The count is a `LIMIT`-capped read of the partial ready index inside the trigger's transaction, after the workflow, secret and signature checks; replays and scheduled fires are never refused. It is per workspace (filtered and held by RLS) and a snapshot, so concurrent triggers can overshoot by their own number. Graded never counts. `relay_queue_full_total{trigger_type}` counts refusals. Per-workflow concurrency limits are out of scope.
+- **Priority under backlog (v2, REQ-265, D-404).** Off by default. With `RELAY_PRIORITY` on, a `priority: "high"` workflow's runs are claimed ahead of normal runs that fell due up to `RELAY_PRIORITY_OFFSET_SECONDS` (60) earlier, through the same index and claim (9b). It is a bounded head start, not a separate queue: under a backlog longer than the offset, high runs still wait behind the oldest work, and a normal run is never passed by work that fell due more than the offset after it. A credited run requires the `priority_credit` engine feature (REQ-223b), which every new worker declares, so an older worker, whose claim ignores the credit and would take a delay or retry early, never claims it; and the api refuses to start with the flag on while a live worker lacks it. Graded refuses the flag, and a definition with `trigger.priority` is invalid while it is off.
 - **Idle poll backoff (designed, deferred).** An idle worker runs the claim query every 500 ms forever. Lighter fix than LISTEN/NOTIFY: after N empty polls in a row, stretch the interval to 2 s, and drop back to `WORKER_POLL_MS` on the first claim. Costs up to 1.5 s of extra schedule-to-start on the first job after a quiet spell, which is why it waits. Trigger: a hosted deploy where idle cost matters, or schedule-to-start measured with room to spare.
 - **No sagas or compensation.** The catalog has no compensating node, so a failed run doesn't undo the side effects before it: a sent email stays sent. The controls sit before the effect instead: the approval gate before `order_action` (D-006, 9d), and idempotent receivers so a retry never doubles an effect (9c). A run that fails after a side effect is left for a person to read in the trace, and this goes in the README's known limitations.
 
 #### 13.1.5 Scalability
 
-Honest scale: the capstone runs one api and one worker by default, a few dozen runs in the demo and drills, two workers in the two-worker test, and 50 parallel requests in the Prism-lite reservation test. Nothing here is load-tested, and no throughput number is claimed. If one is ever quoted, it gets measured first and recorded in [EXPERIMENTS.md](../../EXPERIMENTS.md).
+Honest scale: the capstone runs one api and one worker by default, a few dozen runs in the demo and drills, two workers in the two-worker test, and 50 parallel requests in the Prism-lite reservation test. Throughput is measured, not claimed: E-003 ran the section 2 scenarios, and E-013 (REQ-275, [D-403](../../DECISIONS.md)) found where it stops growing. With a 200 ms upstream each worker slot completes about 4.4 one-call runs a second (13.4 for 3 workers, 53 for 3 workers at concurrency 4, linear in slots). With no upstream latency one 4 vCPU box topped out at 140 to 150 runs a second across two runs, with the CPU under 10% idle from that point. Size with slots = runs a second × (calls per run × upstream latency + about 30 ms), and measure again before quoting any other number.
 
 **One worker** runs at most `WORKER_CONCURRENCY` attempts at once (default 1). Delays, retry waits and approvals hold no worker and no lease, so a 20 s delay or a pending approval costs a row, not a slot. Throughput is bounded by attempt latency.
 
@@ -1807,7 +1812,7 @@ Honest scale: the capstone runs one api and one worker by default, a few dozen r
 | Worker time held by a delay, retry wait or approval | None | 9b, 9f |
 | Longest a lease covers one attempt | `HTTP_TIMEOUT_MS` (5 s), or 2 × `AI_TIMEOUT_MS` (30 s) for an `ai` step with its repair | Section 10 |
 | Rows per run | Up to `max_steps` steps (largest seed cap 50), one job row, one approval per gate passed | Section 7 |
-| Throughput per worker | Not claimed. Measured by load scenario 2 and recorded in EXPERIMENTS.md | Section 2 |
+| Throughput per worker | About 4.4 one-call runs a second per worker slot with a 200 ms upstream, linear in slots; about 140 to 150 runs a second per 4 vCPU box with no upstream latency (E-013, D-403) | Section 2, 13.1.5 |
 
 **N workers.** Start more processes. `SKIP LOCKED` hands each one different jobs: no coordination, no leader, no partitioning. One job row per run plus the fence means a run is never held twice (section 10, REQ-104).
 
@@ -1899,9 +1904,9 @@ The controls are in section 11 and the console's in 5.5 and 5.10. This table map
 | Risk | Relay surface | Control | Gap |
 |---|---|---|---|
 | API1 Broken object level authorization | Every workflow, run and approval by id | Single tenant with one demo token for every persona, as the contract allows. Any token holder can read any object; random ids aren't a control | Accepted and stated. Per-object checks come with role separation (Good To Have) |
-| API2 Broken authentication | Bearer token on platform routes, `X-Relay-Secret` on `/hooks` | sha256 + `timingSafeEqual` helper, distinct 401/403 codes, `change-me` refused outside development, console token in `sessionStorage` (11, 5.5) | No limit on failed attempts; with a 32-byte token (REQ-079) guessing is out of reach. No rate limit on `/hooks` yet (below) |
+| API2 Broken authentication | Bearer token on platform routes, `X-Relay-Secret` on `/hooks` | sha256 + `timingSafeEqual` helper, distinct 401/403 codes, `change-me` refused outside development, console token in `sessionStorage` (11, 5.5) | No limit on failed attempts; with a 32-byte token (REQ-079) guessing is out of reach. Under production, `/hooks` is rate limited per address and per workflow (REQ-260, D-302) |
 | API3 Broken object property level authorization (mass assignment, oversharing) | Request bodies we own; every response | Zod `.strict()` objects on owned bodies, so unknown keys are rejected ([CODING_STANDARDS.md section 7](../CODING_STANDARDS.md#7-validation)). Trigger `input` and webhook bodies stay arbitrary JSON, as the contract needs, and are only ever data (D-008). Response mappers pick fields and redact secrets (REQ-045) | Unknown keys inside a node's `params` (section 17) |
-| API4 Unrestricted resource consumption | Bodies, runs, model calls, lists | 1 MiB body limit (11), step cap and its ceiling (9g), a timeout on every call, capped attempts, `max_tokens`, the upstream response cap, list `limit` maximum 200 (all in 13.1.9) | No rate limit on `/hooks` (not built, needs `@fastify/rate-limit`). Queue admission (`MAX_READY_JOBS`) designed and deferred (13.1.4). Token and wall-clock caps are Good To Have (REQ-103) |
+| API4 Unrestricted resource consumption | Bodies, runs, model calls, lists | 1 MiB body limit (11), step cap and its ceiling (9g), a timeout on every call, capped attempts, `max_tokens`, the upstream response cap, list `limit` maximum 200 (all in 13.1.9) | Under production, `/hooks` and API keys are rate limited in Postgres (REQ-260, D-302) and queue admission refuses new runs above `RELAY_MAX_READY_JOBS` (REQ-261, D-400); graded has neither. Token and wall-clock caps are Good To Have (REQ-103) |
 | API5 Broken function level authorization | Build, operate and approve routes | One token covers all three roles, stated (section 11). The MCP server add-on gets a separate run-scoped token the api refuses on approval routes (REQ-136) | Role separation is Good To Have |
 | API6 Unrestricted access to sensitive business flows | Refunds and replacements through `order_action` | Database gate (D-006) with the most-recent-gate binding (9d), tested by the adversarial corpus | None |
 | API7 Server-side request forgery | `http_request` URLs | Authors are trusted (one token). URLs and targets come from the definition, never from model output (11) | Host allowlist with address-range rules designed and deferred; it must allow `localhost:9210` (section 11). Templated URL values are percent-encoded (D-059). The client never follows redirects |
@@ -2275,7 +2280,7 @@ Each was a **candidate, needs decision**. Rows whose lean starts with **Approved
 | Renovate or Dependabot | Dependency update PRs (13.1.7) | Yes once a GitHub remote exists; needs George's approval | Config file only, no package. Every bump still goes through review |
 | `pnpm audit` in CI | Known-vulnerability check (13.1.7) | Yes; needs George's approval as a CI change | Built into pnpm, no package |
 | vitest-axe or axe-core (or @axe-core/playwright if Playwright is chosen) | Automated accessibility check in component tests (5.6) | **Approved**: axe-core, called directly | Manual keyboard and contrast pass without it |
-| autocannon (core) | Latency histograms in the load test (section 2) | No by default | The undici script covers the four scenarios |
+| autocannon (core) | Latency histograms in the load test (section 2) | No by default | The undici script covers the five scenarios |
 | @stryker-mutator/core and its Vitest runner | One recorded mutation run (section 13) | Deferred | Never a CI gate |
 | CycloneDX generator (`@cyclonedx/cyclonedx-npm`) or syft | SBOM at tag time (13.1.7) | Deferred | Until tags carry artifacts |
 | actions/attest-build-provenance, cosign | Build provenance and image signing (13.1.7) | Deferred | Until images go to a registry |

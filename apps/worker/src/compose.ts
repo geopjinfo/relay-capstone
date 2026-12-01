@@ -72,7 +72,8 @@ export function guardedDispatcher(
 /**
  * What a worker declares (REQ-223b, D-313): a feature only when its code is configured, so a
  * worker with the store off never claims a run that pinned secrets, and the api's start guard
- * sees which workers enforce limits (REQ-234).
+ * sees which workers enforce limits (REQ-234). Every worker's claim honours the priority credit,
+ * so `priority_credit` is always declared (REQ-265).
  */
 export function declaredFeatures(on: {
   readonly secrets: boolean;
@@ -81,6 +82,7 @@ export function declaredFeatures(on: {
   return [
     ...(on.secrets ? (['secret_refs'] as const) : []),
     ...(on.enforceLimits ? (['enforced_limits'] as const) : []),
+    'priority_credit',
   ];
 }
 
