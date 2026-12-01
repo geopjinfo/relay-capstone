@@ -24,7 +24,7 @@ import {
   rollbackWorkflow,
   type VersionRef,
 } from '../api/endpoints.js';
-import { useLive } from '../app/live.js';
+import { POLLED, useLive } from '../app/live.js';
 import { COUNTS_POLL_MS, focusRefetch, pollInterval } from './polling.js';
 import { queryKeys } from './query-keys.js';
 
@@ -86,6 +86,8 @@ export function useWorkflowStats(workflowId: string | null): UseQueryResult<Work
     queryFn: ({ signal }) => getWorkflowStats(client, workflowId, signal),
     refetchInterval: (query) => pollInterval(COUNTS_POLL_MS, live, query.state),
     refetchOnWindowFocus: focusRefetch(live),
+    refetchOnReconnect: focusRefetch(live),
+    meta: POLLED,
     retry: false,
   });
 }

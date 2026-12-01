@@ -40,6 +40,7 @@ export function AnnouncerProvider(props: { children: ReactNode }): JSX.Element {
     const timers = waiting.current;
     return () => {
       for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
     };
   }, []);
   return (
@@ -52,14 +53,16 @@ export function AnnouncerProvider(props: { children: ReactNode }): JSX.Element {
   );
 }
 
-/** The announcer, or a no-op where none is mounted (a token tab keeps v1's own regions). */
+/** The announcer, or a no-op where none is mounted (a token tab, whose v1 pages keep their own). */
 export function useAnnounce(): Announce {
   return use(AnnounceContext) ?? nothing;
 }
 
 /**
  * Announces `message(value)` under `key` whenever `value` changes after the first time it is
- * known. The page already shows the first value, so only changes are said.
+ * known. The page already shows the first value, so only changes are said. Callers pass
+ * undefined until their query has fetched since mount, so a stale cached value shown on
+ * arrival isn't taken as the baseline and its refresh isn't announced as news.
  */
 export function useAnnounceChange<T>(
   key: string,

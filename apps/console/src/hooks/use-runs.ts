@@ -4,7 +4,7 @@ import type { Run, RunList, RunSummary, Stats } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import { ApiError } from '../api/api-fetch.js';
 import { getRun, getStats, listRuns, type RunListParams } from '../api/endpoints.js';
-import { useLive } from '../app/live.js';
+import { POLLED, useLive } from '../app/live.js';
 import {
   COUNTS_POLL_MS,
   focusRefetch,
@@ -41,7 +41,9 @@ export function useRun(runId: string): UseQueryResult<Run> {
         : false,
     refetchOnWindowFocus: (query) =>
       focusRefetch(live) && keepPolling(query.state.data, query.state.error),
-    refetchOnReconnect: (query) => keepPolling(query.state.data, query.state.error),
+    refetchOnReconnect: (query) =>
+      focusRefetch(live) && keepPolling(query.state.data, query.state.error),
+    meta: POLLED,
   });
 }
 
@@ -86,6 +88,8 @@ export function useRunHistory(query: string | null | Omit<RunListParams, 'cursor
     refetchInterval: (query) =>
       pollInterval(LIST_POLL_MS, live, query.state, () => allFinished(query.state.data)),
     refetchOnWindowFocus: focusRefetch(live),
+    refetchOnReconnect: focusRefetch(live),
+    meta: POLLED,
   });
   const [frozen, setFrozen] = useState<Frozen | null>(null);
   const older = useInfiniteQuery({
@@ -147,6 +151,8 @@ export function useRunCounts(from: string | null): UseQueryResult<Stats> {
     enabled: from !== null,
     refetchInterval: (query) => pollInterval(COUNTS_POLL_MS, live, query.state),
     refetchOnWindowFocus: focusRefetch(live),
+    refetchOnReconnect: focusRefetch(live),
+    meta: POLLED,
     retry: false,
   });
 }

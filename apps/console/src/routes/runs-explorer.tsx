@@ -68,7 +68,11 @@ export function RunsExplorer(props: {
   const qInvalid = q !== '' && !ID_PREFIX.test(q);
 
   const { first } = history;
-  useAnnounceChange('runs', first.data?.runs, runListChange);
+  useAnnounceChange(
+    'runs',
+    first.isFetchedAfterMount ? first.data?.runs : undefined,
+    runListChange,
+  );
   const rows = filter.sort === 'longest' ? byDuration(history.rows) : history.rows;
   const byStatus = counts.data?.runs.by_status;
   const byTrigger: Partial<Record<string, number>> | undefined = counts.data?.runs.by_trigger;

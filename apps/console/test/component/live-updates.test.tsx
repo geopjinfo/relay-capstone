@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
 import type { RunList } from '@relay/contract';
 import { useState, type JSX } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ANNOUNCE_GAP_MS, AnnouncerProvider, useAnnounce } from '../../src/app/announcer.js';
-import { json } from '../support/fake-api.js';
+import { apiError, json } from '../support/fake-api.js';
 import { runOf, summaryOf } from '../support/fixtures.js';
 import { renderConsole, renderSignedIn } from '../support/render.js';
 
@@ -53,9 +54,49 @@ describe('live updates', () => {
     fireEvent.click(liveButton());
     expect(liveButton()).toHaveAttribute('aria-pressed', 'true');
     await waitFor(() => {
-      expect(runCalls(calls).length).toBeGreaterThan(paused);
+      expect(runCalls(calls)).toHaveLength(paused + 1);
     });
-    expect(n).toBe(runCalls(calls).length);
+    expect(n).toBe(paused + 1);
+  });
+
+  it('REQ-253a: while paused, regaining the network or the window refetches nothing', async () => {
+    const { calls } = renderSignedIn({
+      hash: '#/runs',
+      routes: { 'GET /runs': () => json(200, { runs: [], next_cursor: null }) },
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Runs' });
+    await waitFor(() => {
+      expect(screen.getByText('Updated just now')).toBeInTheDocument();
+    });
+    fireEvent.click(liveButton());
+    const before = calls.length;
+    await act(async () => {
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+      window.dispatchEvent(new Event('visibilitychange'));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(calls).toHaveLength(before);
+  });
+
+  it("REQ-253a: a poll that fails on the server says Relay can't be reached, once", async () => {
+    let fail = false;
+    const { queryClient } = renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: {
+        'GET /runs/run_1': () =>
+          fail ? apiError(500, 'internal', 'boom') : json(200, runOf('wf_expense_approval')),
+      },
+    });
+    await screen.findByText('No steps yet.');
+    fail = true;
+    await act(async () => {
+      await queryClient.refetchQueries({ type: 'active' });
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('banner')).toHaveTextContent("Can't reach Relay. Retrying.");
+    });
+    expect(announcer()).toHaveTextContent("Can't reach Relay. Retrying.");
   });
 
   it('REQ-253a: a token tab has no live indicator and no shared announcer', async () => {

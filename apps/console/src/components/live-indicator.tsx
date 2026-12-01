@@ -1,5 +1,5 @@
 import { onlineManager, useQueryClient, type QueryCache } from '@tanstack/react-query';
-import { useEffect, useRef, useSyncExternalStore, type JSX } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore, type JSX } from 'react';
 import { ApiError } from '../api/api-fetch.js';
 import { useAnnounce } from '../app/announcer.js';
 import { useLive } from '../app/live.js';
@@ -49,6 +49,13 @@ const LINE: Record<Connection, string> = {
   live: '',
 };
 
+function subscribeOnline(onChange: () => void): () => void {
+  return onlineManager.subscribe(onChange);
+}
+function isOnline(): boolean {
+  return onlineManager.isOnline();
+}
+
 function subscribeSecond(onChange: () => void): () => void {
   const timer = setInterval(onChange, 1000);
   return () => {
@@ -67,14 +74,11 @@ function currentSecond(): number {
 export function LiveIndicator(): JSX.Element | null {
   const live = useLive();
   const cache = useQueryClient().getQueryCache();
-  const snapshot = useSyncExternalStore(
-    (onChange) => cache.subscribe(onChange),
-    () => cacheSnapshot(cache),
-  );
-  const online = useSyncExternalStore(
-    (onChange) => onlineManager.subscribe(onChange),
-    () => onlineManager.isOnline(),
-  );
+  // Stable callbacks, or every render (one a second) would unsubscribe and subscribe again.
+  const subscribeCache = useCallback((onChange: () => void) => cache.subscribe(onChange), [cache]);
+  const readCache = useCallback(() => cacheSnapshot(cache), [cache]);
+  const snapshot = useSyncExternalStore(subscribeCache, readCache);
+  const online = useSyncExternalStore(subscribeOnline, isOnline);
   const now = useSyncExternalStore(subscribeSecond, currentSecond);
   const announce = useAnnounce();
   const [updated, failingFlag] = snapshot.split(':');

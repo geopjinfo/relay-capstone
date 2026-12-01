@@ -3,7 +3,7 @@ import type { ApprovalList, DecisionResponse } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import { ApiError } from '../api/api-fetch.js';
 import { decideApproval, listPendingApprovals, type Decision } from '../api/endpoints.js';
-import { useLive } from '../app/live.js';
+import { POLLED, useLive } from '../app/live.js';
 import { focusRefetch, LIST_POLL_MS, pollInterval } from './polling.js';
 import { queryKeys } from './query-keys.js';
 
@@ -15,6 +15,8 @@ export function usePendingApprovals(): UseQueryResult<ApprovalList> {
     queryFn: ({ signal }) => listPendingApprovals(client, signal),
     refetchInterval: (query) => pollInterval(LIST_POLL_MS, live, query.state),
     refetchOnWindowFocus: focusRefetch(live),
+    refetchOnReconnect: focusRefetch(live),
+    meta: POLLED,
   });
 }
 

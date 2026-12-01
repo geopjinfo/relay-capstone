@@ -74,7 +74,11 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
   const { runId } = props;
   const run = useRun(runId);
   // Said through the shared announcer, at most once per 5 s for this run (REQ-253a).
-  useAnnounceChange(`run:${runId}`, run.data?.status, (status) => `Run status: ${status}`);
+  useAnnounceChange(
+    `run:${runId}`,
+    run.isFetchedAfterMount ? run.data?.status : undefined,
+    (status) => `Run status: ${status}`,
+  );
   // The poll's time, so render stays pure and relative times move on with each poll.
   const now = run.dataUpdatedAt;
   const stepHref = (seq: number): string => runStepHref(runId, seq);
