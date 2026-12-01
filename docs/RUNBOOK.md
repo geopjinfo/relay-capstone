@@ -237,6 +237,33 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS runs_status_created_id_idx ON runs (stat
 
 `GET /events` (production, `RELAY_EVENT_STREAM`) holds a connection open per console tab or client. Behind a reverse proxy, turn off response buffering for it and raise the read timeout above 15 s (the heartbeat): with Caddy nothing is needed; with nginx the api already sends `X-Accel-Buffering: no`. Each api process holds at most `RELAY_EVENTS_MAX_STREAMS` (500); past it a new stream gets 429 with `Retry-After: 5`, and EventSource retries after 3 s. Streams end on shutdown and clients reconnect with `Last-Event-ID`, so a deploy loses nothing. A stream whose credential is revoked ends within 60 s with `event: revoked`.
 
+## Job wake-up
+
+**You see.** With `RELAY_NOTIFY_WAKE` on: `relay_worker_wake_listening` at 0 on a worker, `job wake-up session lost; polling until it is back` in its log, or schedule-to-start p95 back near `WORKER_POLL_MS`. The gauge also reads 0 when the flag is off, so check the `worker profile and flags` line first.
+
+**Why.** Each worker keeps one LISTEN session for `relay_job_ready` (REQ-236, D-338). While it is down the worker still claims on its poll, so runs are only slower to start, never lost. It reconnects with backoff up to 30 s.
+
+**Check.**
+1. Sessions: `SELECT application_name, state, backend_start FROM pg_stat_activity WHERE application_name LIKE 'relay-worker-listen:%';` One row per worker.
+2. Behind PgBouncer or another transaction-mode pooler, LISTEN can't hold its session: set `DATABASE_LISTEN_URL` to a direct Postgres URL for the workers.
+3. Connections: the session counts against `max_connections`, one per worker (SAD 13.1.5).
+
+**Act.**
+- If the sessions are missing and Postgres is up, then check the worker log for the connect error (auth, network, `too many connections`).
+- To fall back to polling only, set `RELAY_NOTIFY_WAKE=false` and restart the workers; nothing else changes.
+- With wake-up working, `WORKER_POLL_MS` can be raised (for example to 2000) to cut idle claim queries; jobs due later (retry backoff, `delay`) and expired leases are then picked up up to that much later.
+
+## Outbound webhooks
+
+`/webhooks` (production, `RELAY_WEBHOOKS` on the api and the workers, which needs `RELAY_SECRETS`) sends run status changes to receivers' URLs (REQ-237, D-339, D-340). Workers send them through the SSRF guard, and refuse to start with `RELAY_SSRF_GUARD=false` and webhooks on, so a receiver on a private address needs its `host:port` in `RELAY_SSRF_ALLOWLIST`. A receiver verifies `webhook-signature` with any Standard Webhooks library and dedupes on `webhook-id`.
+
+- **Add an endpoint:** `POST /webhooks` with `url`, `event_types` (`run.succeeded`, `run.failed`, ...) and optionally `workflow_id`, as an owner or admin (no API key can). Copy `secret` from the answer into the receiver: it is never shown again. Lost it: `POST /webhooks/<id>/rotate-secret`, which also stops the old one at once, so update the receiver straight after.
+- **A receiver got nothing:** `GET /webhooks/<id>` shows `enabled`, and `GET /webhooks/<id>/deliveries?state=dead` what gave up, with `last_status` and `last_error` (`destination_blocked:` is the SSRF guard; allowlist the receiver if it is meant to be internal). `relay_webhook_deliveries_total{outcome="released"}` rising means the workers can't open the workspace key: see Secrets store. Nothing listed at all: check `relay_change_feed_lag_seconds{consumer="webhooks"}` and the section above, since deliveries wait for the feed. An endpoint gets nothing from before it was created.
+- **Send one again:** `POST /webhooks/<id>/deliveries/<delivery_id>/redeliver` puts it back to `pending`, due now, with the same `webhook-id`, so a receiver that already handled it can tell. A 409 `delivery_in_flight` means a worker is sending it right now; try again in a minute.
+- **Auto-disabled:** an endpoint whose every attempt failed for 5 days shows `disabled_reason: "failing"` and counts in `relay_webhook_endpoints_disabled_total`. Fix the receiver, then `PATCH` `{"enabled": true}`; deliveries derived before the disable go out again from where they stopped.
+- **Pause an endpoint:** `PATCH /webhooks/<id>` with `{"enabled": false}`; events while it is off are not queued for it. `{"enabled": true}` also clears an auto-disable.
+- **Turning the flag off:** the `webhooks` cursor then holds change feed retention. Delete its row as the owner (`DELETE FROM run_event_cursors WHERE name = 'webhooks'`) if it stays off.
+
 ## Cancel or reset
 
 - **Cancel one run:** `POST /runs/<run_id>/cancel`. 200 if it wasn't leased, 202 if a worker holds it, 409 if it already ended.

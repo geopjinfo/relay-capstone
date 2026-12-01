@@ -1,0 +1,392 @@
+import { createHmac, randomBytes } from 'node:crypto';
+import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
+import type pg from 'pg';
+import { pino } from 'pino';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  createLocalSecretCipher,
+  createSsrfGuardedAgent,
+  exchange,
+  signedHeaders,
+  signingKey,
+} from '@relay/clients';
+import {
+  createDb,
+  createPool,
+  createSecretReader,
+  createUnitOfWork,
+  createWebhookSendRepository,
+} from '@relay/db';
+import { SecretsUnavailableError, type SecretCipher } from '@relay/engine';
+import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
+import {
+  createWebhookSender,
+  DISABLE_AFTER_SECONDS,
+  RETRY_DELAYS_SECONDS,
+  type WebhookPost,
+  type WebhookSender,
+} from '../../src/services/webhook-sender.js';
+
+// REQ-237 part two, D-340: workers drain due deliveries with a lease, sign them (Standard
+// Webhooks), retry with backoff for about three days, give up as `dead`, and disable an endpoint
+// that has failed for the whole window. Runs as the relay_worker role, so its grants are proven.
+
+const KEK = Buffer.alloc(32, 9);
+const WS = 'ws_default';
+const ENDPOINT = `whk_${'a'.repeat(24)}`;
+const suffix = randomBytes(4).toString('hex');
+const WORKER_LOGIN = `relay_worker_wh_${suffix}`;
+const PASSWORD = randomBytes(12).toString('hex');
+const log = pino({ level: 'silent' });
+
+interface Received {
+  readonly headers: IncomingHttpHeaders;
+  readonly body: string;
+}
+
+let db: TestDatabase;
+let workerPool: pg.Pool;
+let server: Server;
+let base: string;
+let secret: string;
+const received: Received[] = [];
+let answer = 200;
+let hang = false;
+
+function urlAs(login: string): string {
+  const u = new URL(db.url);
+  u.username = login;
+  u.password = PASSWORD;
+  return u.toString();
+}
+
+beforeAll(async () => {
+  db = await createTestDatabase();
+  await db.pool.query(
+    `CREATE ROLE ${WORKER_LOGIN} LOGIN PASSWORD '${PASSWORD}' IN ROLE relay_worker`,
+  );
+  workerPool = createPool(
+    {
+      connectionString: urlAs(WORKER_LOGIN),
+      max: 4,
+      applicationName: 'relay-worker:webhooks',
+      statementTimeoutMs: 5_000,
+      idleInTransactionTimeoutMs: 15_000,
+    },
+    { onIdleClientError: () => undefined },
+  );
+  // The workspace key and the endpoint's sealed secret, as the api writes them.
+  const cipher = createLocalSecretCipher(KEK);
+  const { dataKey, wrapped } = await cipher.newKey(WS);
+  await db.pool.query(
+    'INSERT INTO workspace_keys (workspace_id, kek_id, wrapped_key) VALUES ($1, $2, $3)',
+    [WS, wrapped.kekId, wrapped.wrappedKey],
+  );
+  secret = `whsec_${randomBytes(32).toString('base64')}`;
+  const sealed = cipher.seal(
+    dataKey,
+    { workspaceId: WS, name: `webhook:${ENDPOINT}`, version: 1 },
+    secret,
+  );
+  dataKey.fill(0);
+  server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => chunks.push(c));
+    req.on('end', () => {
+      received.push({ headers: req.headers, body: Buffer.concat(chunks).toString() });
+      if (hang) return;
+      res.statusCode = answer;
+      res.end('ok');
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  if (addr === null || typeof addr === 'string') throw new Error('receiver has no port');
+  base = `http://127.0.0.1:${String(addr.port)}`;
+  await db.pool.query(
+    `INSERT INTO webhook_endpoints (id, workspace_id, url, event_types, secret_ciphertext)
+     VALUES ($1, $2, $3, '{run.succeeded}', $4)`,
+    [ENDPOINT, WS, `${base}/hook?token=t`, sealed],
+  );
+});
+afterAll(async () => {
+  server.closeAllConnections();
+  await new Promise((resolve) => server.close(resolve));
+  await workerPool.end();
+  await db.drop();
+});
+beforeEach(async () => {
+  received.length = 0;
+  answer = 200;
+  hang = false;
+  await db.pool.query('DELETE FROM webhook_deliveries');
+  await db.pool.query(
+    `UPDATE webhook_endpoints SET failing_since = NULL, disabled_at = NULL, disabled_reason = NULL`,
+  );
+});
+
+let n = 0;
+async function delivery(fields: Record<string, unknown> = {}): Promise<string> {
+  n += 1;
+  const id = `msg_${n.toString(16).padStart(24, '0')}`;
+  await db.pool.query(
+    `INSERT INTO webhook_deliveries (id, workspace_id, endpoint_id, event_id, event_type, payload)
+     VALUES ($1, $2, $3, $4, 'run.succeeded', $5)`,
+    [
+      id,
+      WS,
+      ENDPOINT,
+      `1-${String(n)}`,
+      { type: 'run.succeeded', data: { run_id: `run_${String(n)}` } },
+    ],
+  );
+  for (const [k, v] of Object.entries(fields)) {
+    await db.pool.query(`UPDATE webhook_deliveries SET ${k} = $2 WHERE id = $1`, [id, v]);
+  }
+  return id;
+}
+
+async function row(id: string) {
+  const res = await db.pool.query<{
+    state: string;
+    attempts: number;
+    next_attempt_at: Date | number;
+    last_status: number | null;
+    last_error: string | null;
+    delivered_at: Date | null;
+    lease_owner: string | null;
+  }>('SELECT * FROM webhook_deliveries WHERE id = $1', [id]);
+  const r = res.rows[0];
+  if (r === undefined) throw new Error(`no delivery ${id}`);
+  return r;
+}
+
+async function endpoint() {
+  const res = await db.pool.query<{
+    failing_since: Date | null;
+    disabled_reason: string | null;
+  }>('SELECT failing_since, disabled_reason FROM webhook_endpoints WHERE id = $1', [ENDPOINT]);
+  const r = res.rows[0];
+  if (r === undefined) throw new Error('no endpoint');
+  return r;
+}
+
+function sender(
+  opts: {
+    owner?: string;
+    cipher?: SecretCipher;
+    dispatcher?: ReturnType<typeof createSsrfGuardedAgent>;
+    timeoutMs?: number;
+    abort?: AbortController;
+  } = {},
+): WebhookSender {
+  const kdb = createDb(workerPool);
+  return createWebhookSender({
+    uow: createUnitOfWork(kdb, (ex) => ({
+      webhookSends: createWebhookSendRepository(ex),
+      secretReads: createSecretReader(ex),
+    })),
+    cipher: opts.cipher ?? createLocalSecretCipher(KEK),
+    post: async (req: WebhookPost) => {
+      const res = await exchange(
+        { method: 'POST', url: req.url, headers: req.headers, rawJson: req.body },
+        {
+          timeoutMs: opts.timeoutMs ?? 2_000,
+          maxResponseBytes: 65_536,
+          signal: (opts.abort ?? new AbortController()).signal,
+          dispatcher: opts.dispatcher,
+        },
+      );
+      return { status: res.status };
+    },
+    signing: { signingKey, signedHeaders },
+    owner: opts.owner ?? 'worker-a',
+    log,
+    random: () => 0.5,
+    ...(opts.abort === undefined ? {} : { stopping: () => opts.abort?.signal.aborted === true }),
+  });
+}
+
+describe('webhook sender', () => {
+  it('REQ-237: a due delivery is signed per Standard Webhooks, sent once and marked succeeded', async () => {
+    const id = await delivery();
+    expect(await sender().pass()).toBe(1);
+    expect(received).toHaveLength(1);
+    const got = received[0];
+    if (got === undefined) throw new Error('nothing received');
+    expect(got.headers['webhook-id']).toBe(id);
+    expect(got.headers['content-type']).toBe('application/json');
+    expect(JSON.parse(got.body)).toEqual({
+      type: 'run.succeeded',
+      data: { run_id: `run_${String(n)}` },
+    });
+    const ts = String(got.headers['webhook-timestamp']);
+    expect(Math.abs(Number(ts) - Date.now() / 1_000)).toBeLessThan(30);
+    const key = Buffer.from(secret.slice('whsec_'.length), 'base64');
+    const expected = createHmac('sha256', key).update(`${id}.${ts}.${got.body}`).digest('base64');
+    expect(got.headers['webhook-signature']).toBe(`v1,${expected}`);
+    expect(await row(id)).toMatchObject({
+      state: 'succeeded',
+      attempts: 1,
+      last_status: 200,
+      lease_owner: null,
+    });
+    expect((await row(id)).delivered_at).not.toBeNull();
+    // Nothing is due any more.
+    expect(await sender().pass()).toBe(0);
+    expect(received).toHaveLength(1);
+  });
+
+  it('REQ-237: a failed attempt is retried on the backoff schedule and starts the endpoint failure streak; a success ends it', async () => {
+    answer = 503;
+    const id = await delivery();
+    const before = Date.now();
+    await sender().pass();
+    const r = await row(id);
+    expect(r).toMatchObject({ state: 'pending', attempts: 1, last_status: 503, lease_owner: null });
+    expect(r.last_error).toBe('receiver answered HTTP 503');
+    // random 0.5 is no jitter: the first wait is exactly the schedule's 5 s.
+    const wait = Number(r.next_attempt_at) - before;
+    expect(wait).toBeGreaterThanOrEqual(RETRY_DELAYS_SECONDS[0] * 1_000 - 50);
+    expect(wait).toBeLessThan(RETRY_DELAYS_SECONDS[0] * 1_000 + 2_000);
+    expect((await endpoint()).failing_since).not.toBeNull();
+    // Not due yet, so nothing is sent.
+    expect(await sender().pass()).toBe(0);
+
+    answer = 200;
+    await db.pool.query('UPDATE webhook_deliveries SET next_attempt_at = now() WHERE id = $1', [
+      id,
+    ]);
+    await sender().pass();
+    expect(await row(id)).toMatchObject({ state: 'succeeded', attempts: 2, last_error: null });
+    expect((await endpoint()).failing_since).toBeNull();
+  });
+
+  it('REQ-237: the schedule spans about three days, and the attempt after the last wait gives up as dead', async () => {
+    const total = RETRY_DELAYS_SECONDS.reduce((a, b) => a + b, 0);
+    expect(total / 86_400).toBeGreaterThan(2.9);
+    expect(total / 86_400).toBeLessThan(3.5);
+    answer = 500;
+    const id = await delivery({ attempts: RETRY_DELAYS_SECONDS.length });
+    await sender().pass();
+    expect(await row(id)).toMatchObject({
+      state: 'dead',
+      attempts: RETRY_DELAYS_SECONDS.length + 1,
+    });
+  });
+
+  it('REQ-237: an endpoint failing for the whole window is disabled as failing and nothing more is claimed for it', async () => {
+    answer = 500;
+    await db.pool.query(
+      `UPDATE webhook_endpoints SET failing_since = now() - make_interval(secs => $1)`,
+      [DISABLE_AFTER_SECONDS + 60],
+    );
+    const failing = await delivery();
+    await sender().pass();
+    expect(await endpoint()).toMatchObject({ disabled_reason: 'failing' });
+    // Its pending deliveries are parked at the end of the due index, so claims skip them cheaply.
+    expect((await row(failing)).next_attempt_at).toBe(Infinity);
+    const queued = await delivery();
+    expect(await sender().pass()).toBe(0);
+    expect(await row(queued)).toMatchObject({ state: 'pending', attempts: 0 });
+  });
+
+  it('REQ-237: an outcome is fenced on the lease, and two senders never send one delivery twice', async () => {
+    const ids = await Promise.all(Array.from({ length: 12 }, () => delivery()));
+    await Promise.all([sender({ owner: 'worker-a' }).pass(), sender({ owner: 'worker-b' }).pass()]);
+    await Promise.all([sender({ owner: 'worker-a' }).pass(), sender({ owner: 'worker-b' }).pass()]);
+    const sentIds = received.map((r) => r.headers['webhook-id']);
+    expect(new Set(sentIds).size).toBe(sentIds.length);
+    expect([...sentIds].sort()).toEqual([...ids].sort());
+
+    // A worker whose lease another took can't write its outcome over the new holder's.
+    const id = await delivery();
+    const repo = createWebhookSendRepository(createDb(workerPool));
+    expect(await repo.claim('worker-a', 60, 1)).toHaveLength(1);
+    await db.pool.query(`UPDATE webhook_deliveries SET lease_owner = 'worker-b' WHERE id = $1`, [
+      id,
+    ]);
+    expect(await repo.succeeded(id, 'worker-a', 200)).toBe(false);
+    expect(
+      await repo.failed(id, 'worker-a', {
+        status: 500,
+        error: 'x',
+        retryAt: new Date(),
+        disableAfterSeconds: DISABLE_AFTER_SECONDS,
+      }),
+    ).toEqual({ leaseLost: true, endpointDisabled: false });
+    expect(await row(id)).toMatchObject({ state: 'pending', attempts: 0, lease_owner: 'worker-b' });
+  });
+
+  it('REQ-237, REQ-268: through the SSRF guard a loopback receiver is refused and the attempt fails without sending', async () => {
+    const guard = createSsrfGuardedAgent({ allow: [] });
+    try {
+      const id = await delivery();
+      await sender({ dispatcher: guard }).pass();
+      expect(received).toHaveLength(0);
+      const r = await row(id);
+      expect(r).toMatchObject({ state: 'pending', attempts: 1, last_status: null });
+      expect(r.last_error).toMatch(/^destination_blocked: /);
+    } finally {
+      await guard.close();
+    }
+  });
+
+  it('REQ-237: a receiver that never answers times out as a failed attempt', async () => {
+    hang = true;
+    const id = await delivery();
+    await sender({ timeoutMs: 300 }).pass();
+    const r = await row(id);
+    expect(r).toMatchObject({ state: 'pending', attempts: 1, last_status: null });
+    expect(r.last_error).toMatch(/^upstream_timeout: /);
+  });
+
+  it('REQ-237: shutdown aborts a send in flight and gives the delivery back with no attempt counted', async () => {
+    hang = true;
+    const id = await delivery();
+    const abort = new AbortController();
+    const pass = sender({ abort, timeoutMs: 5_000 }).pass();
+    setTimeout(() => {
+      abort.abort();
+    }, 200);
+    const started = Date.now();
+    await pass;
+    expect(Date.now() - started).toBeLessThan(3_000);
+    expect(await row(id)).toMatchObject({ state: 'pending', attempts: 0, lease_owner: null });
+  });
+
+  it("REQ-237: when the workspace key can't be opened, nothing is sent and no attempt is counted", async () => {
+    const real = createLocalSecretCipher(KEK);
+    const down: SecretCipher = {
+      currentKekId: real.currentKekId,
+      newKey: (ws) => real.newKey(ws),
+      unwrap: () => Promise.reject(new SecretsUnavailableError('key service down')),
+      rewrap: (ws, k) => real.rewrap(ws, k),
+      seal: (k, ref, v) => real.seal(k, ref, v),
+      open: (k, ref, s) => real.open(k, ref, s),
+    };
+    const id = await delivery();
+    const before = Date.now();
+    await sender({ cipher: down }).pass();
+    expect(received).toHaveLength(0);
+    const r = await row(id);
+    expect(r).toMatchObject({ state: 'pending', attempts: 0, lease_owner: null });
+    expect(Number(r.next_attempt_at) - before).toBeGreaterThan(50_000);
+  });
+
+  it('REQ-237: retention deletes finished deliveries past the window and keeps pending and recent ones', async () => {
+    const oldDone = await delivery({ state: 'succeeded' });
+    const oldDead = await delivery({ state: 'dead' });
+    const oldPending = await delivery();
+    const recent = await delivery({ state: 'succeeded' });
+    await db.pool.query(
+      `UPDATE webhook_deliveries SET created_at = now() - interval '40 days' WHERE id = ANY($1)`,
+      [[oldDone, oldDead, oldPending]],
+    );
+    expect(await sender().purge(30 * 86_400, 100)).toBe(2);
+    const left = await db.pool.query<{ id: string }>(
+      'SELECT id FROM webhook_deliveries ORDER BY id',
+    );
+    expect(left.rows.map((r) => r.id)).toEqual([oldPending, recent].sort());
+  });
+});

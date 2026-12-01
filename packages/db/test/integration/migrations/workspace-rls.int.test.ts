@@ -43,6 +43,9 @@ const TENANT_TABLES = [
   'workspace_retention',
   // The change feed outbox (REQ-235): policy only, no grant; the api reads it through functions.
   'run_events',
+  // Outbound webhooks (REQ-237).
+  'webhook_endpoints',
+  'webhook_deliveries',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter((t) => t !== 'run_events');
@@ -197,6 +200,18 @@ beforeAll(async () => {
     await db.pool.query(
       `INSERT INTO secrets (workspace_id, name, version, ciphertext) VALUES ($1, 'TOKEN', 1, '\\x00')`,
       [ws],
+    );
+    // A webhook endpoint and one delivery in each workspace (REQ-237).
+    const n = ws === 'ws_default' ? '1' : '2';
+    await db.pool.query(
+      `INSERT INTO webhook_endpoints (id, workspace_id, url, event_types, secret_ciphertext)
+       VALUES ($1, $2, 'https://example.com/hook', '{run.succeeded}', '\\x00')`,
+      [`whk_${n.repeat(24)}`, ws],
+    );
+    await db.pool.query(
+      `INSERT INTO webhook_deliveries (id, workspace_id, endpoint_id, event_id, event_type, payload)
+       VALUES ($1, $2, $3, '1-1', 'run.succeeded', '{}')`,
+      [`msg_${n.repeat(24)}`, ws, `whk_${n.repeat(24)}`],
     );
   }
   // A member of each workspace, each raised on a workflow of their own workspace (REQ-213).
