@@ -9,7 +9,7 @@ const TICKET_COLS = `ticket_id, customer_id, order_id, channel, subject, body,
   to_json(created_at) #>> '{}' AS created_at, status`;
 const SUMMARY_COLS = `ticket_id, customer_id, order_id, channel, subject,
   to_json(created_at) #>> '{}' AS created_at, status`;
-const ORDER_COLS = `order_id, customer_id, status, placed_at::text AS placed_at,
+export const ORDER_COLS = `order_id, customer_id, status, placed_at::text AS placed_at,
   delivered_at::text AS delivered_at, eligible_return_until::text AS eligible_return_until,
   total::float8 AS total, currency, payment_status, tracking_number, items`;
 const CUSTOMER_COLS = `customer_id, name, email, phone, tier, country,
