@@ -86,21 +86,27 @@ const copy = (boxes: ReadonlyMap<string, Box>): Map<string, Box> =>
   new Map([...boxes].map(([id, b]) => [id, { ...b }]));
 
 /**
- * Tries each fork top-down. A mirror also flips every fork nested inside it, so each one is
- * tried on a copy with the nested forks re-settled, and kept only if no fork that already had
- * Yes on the left loses it. So dagre's Yes-left order is never undone.
+ * Tries each fork top-down on a copy. A mirror also flips every fork nested inside it, so the
+ * nested forks are put right again on the copy, greedily and without backtracking, and the
+ * mirror is kept only if no fork that already had Yes on the left loses it. So dagre's Yes-left
+ * order is never undone, and each try costs one pass over the nested forks rather than a
+ * search (a full search was exponential in the nesting depth).
  */
-function settle(forks: readonly Fork[], all: readonly Fork[], boxes: Map<string, Box>): void {
+function settle(forks: readonly Fork[], boxes: Map<string, Box>): void {
   for (const fork of forks) {
     if (yesIsLeft(fork, boxes)) continue;
     const trial = copy(boxes);
     if (!mirror(fork, trial)) continue;
-    const inside = (f: Fork) => f !== fork && (fork.onlyYes.has(f.id) || fork.onlyNo.has(f.id));
-    settle(forks.filter(inside), all, trial);
-    const kept = all.every((f) => !yesIsLeft(f, boxes) || yesIsLeft(f, trial));
+    for (const inner of forks)
+      if (fork.onlyYes.has(inner.id) || fork.onlyNo.has(inner.id))
+        if (!yesIsLeft(inner, trial)) mirror(inner, trial);
+    const kept = forks.every((f) => !yesIsLeft(f, boxes) || yesIsLeft(f, trial));
     if (kept) for (const [id, b] of trial) boxes.set(id, b);
   }
 }
+
+/** Past this many conditions the pass is skipped: each try checks every fork, so it grows as the square. */
+export const MAX_FORKS = 100;
 
 /**
  * Puts each condition's Yes branch left of its No branch (REQ-315), top-down, by mirroring the
@@ -133,7 +139,7 @@ function yesLeft(edges: readonly GraphEdge[], boxes: Map<string, Box>): void {
     forks.push({ id, onlyYes, onlyNo });
   }
   forks.sort((a, b) => (boxes.get(a.id)?.y ?? 0) - (boxes.get(b.id)?.y ?? 0));
-  settle(forks, forks, boxes);
+  if (forks.length <= MAX_FORKS) settle(forks, boxes);
 }
 
 /**
