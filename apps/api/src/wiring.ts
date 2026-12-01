@@ -341,7 +341,8 @@ export function wireApi(w: Wiring): WiredApi {
     schedules: flagOn(flags.flags, 'RELAY_SCHEDULES'),
     enforceLimits: flagOn(flags.flags, 'RELAY_ENFORCE_LIMITS'),
     priority: priorityOn,
-    ...(w.catalogFiles === undefined
+    // Only production serves validate, so graded's start-up never derives the builder catalog.
+    ...(flags.profile !== 'production' || w.catalogFiles === undefined
       ? {}
       : {
           outputFields: outputFieldsOf(

@@ -143,8 +143,8 @@ describe('lint for the builder (REQ-312, D-532)', () => {
     ]);
   });
 
-  it('REQ-312: a loop reading its own last output is only on some paths', () => {
-    const d = def([
+  it('REQ-312: a value that only exists after the step has run once is unresolvable', () => {
+    const self = def([
       {
         id: 'a',
         type: 'notify',
@@ -152,7 +152,61 @@ describe('lint for the builder (REQ-312, D-532)', () => {
         next: 'a',
       },
     ]);
-    expect(codes(d).map((c) => c[0])).toContain('template_some_paths');
+    expect(codes(self).map((c) => c[0])).toContain('template_unresolvable');
+    const loopBack = def([
+      {
+        id: 'a',
+        type: 'notify',
+        params: { channel: 'chat', to: '#x', message: '{{nodes.b.output.delivered}}' },
+        next: 'b',
+      },
+      { id: 'b', type: 'notify', params: { channel: 'chat', to: '#x', message: 'b' }, next: 'a' },
+    ]);
+    expect(codes(loopBack).map((c) => c[0])).toContain('template_unresolvable');
+    // Inside a loop, a value from earlier in the same pass is always there.
+    const pass = def(
+      [
+        { id: 'a', type: 'notify', params: { channel: 'chat', to: '#x', message: 'a' }, next: 'b' },
+        {
+          id: 'b',
+          type: 'notify',
+          params: { channel: 'chat', to: '#x', message: '{{nodes.a.output.delivered}}' },
+          next: 'a',
+        },
+      ],
+      { limits: { max_steps: 5 } },
+    );
+    expect(codes(pass).map((c) => c[0])).toEqual(['step_cap_too_low']);
+  });
+
+  it('REQ-312: approval context counts only approvals a run reaches, once per field', () => {
+    const d = def([
+      {
+        id: 'a',
+        type: 'condition',
+        params: { left: '1', op: 'equals', right: '1' },
+        on_true: 'g1',
+        on_false: 'g2',
+      },
+      { id: 'g1', type: 'approval', params: { message: 'm' }, next: 'r' },
+      { id: 'g2', type: 'approval', params: { message: 'm' }, next: 'r' },
+      {
+        id: 'r',
+        type: 'order_action',
+        params: { action: 'refund', order_id: '{{trigger.body.id}}' },
+        next: null,
+      },
+      { id: 'dead', type: 'approval', params: { message: 'm' }, next: 'r2' },
+      {
+        id: 'r2',
+        type: 'order_action',
+        params: { action: 'refund', order_id: '{{trigger.body.id}}' },
+        next: null,
+      },
+    ]);
+    const found = codes(d).filter((c) => c[0] === 'approval_context_missing');
+    // r once, though two approvals lead to it; r2 only through an approval that never runs.
+    expect(found).toEqual([['approval_context_missing', 'nodes.3.params.order_id', 'r']]);
   });
 
   it('REQ-312: a template naming an output field the source never answers with', () => {

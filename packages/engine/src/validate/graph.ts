@@ -63,6 +63,20 @@ export function reachableFrom(
   return seen;
 }
 
+/** Indexes a run can reach from entry before it first arrives at `avoid` (never `avoid` itself). */
+export function reachableAvoiding(graph: DefinitionGraph, avoid: number): Set<number> {
+  const seen = new Set<number>();
+  if (graph.entry === undefined || graph.entry === avoid) return seen;
+  const queue = [graph.entry];
+  for (let i = 0; i < queue.length; i++) {
+    const n = queue[i];
+    if (n === undefined || n === avoid || seen.has(n)) continue;
+    seen.add(n);
+    queue.push(...(graph.next[n] ?? []));
+  }
+  return seen;
+}
+
 /**
  * Dominators over the nodes reachable from entry (cycles allowed): `X ∈ dom(U)` when every path
  * from entry to U passes X. The iterative set form is fine at workflow sizes.

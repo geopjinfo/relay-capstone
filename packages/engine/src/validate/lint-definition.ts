@@ -3,7 +3,13 @@ import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import { asNumber } from '../executors/condition.js';
 import { literalOrigin } from '../secrets/secret-ref.js';
 import { templateReferences, type TemplateReference } from '../templates/resolve.js';
-import { buildGraph, dominators, fewestStepsToEnd, reachableFrom } from './graph.js';
+import {
+  buildGraph,
+  dominators,
+  fewestStepsToEnd,
+  reachableAvoiding,
+  reachableFrom,
+} from './graph.js';
 
 /**
  * Lint codes (REQ-573, REQ-312, D-382, D-532). Lint is advice for an author: publish never runs it,
@@ -136,6 +142,15 @@ function lintTemplates(
     }
     return s;
   };
+  const avoiding = new Map<number, Set<number>>();
+  const firstVisit = (u: number): Set<number> => {
+    let s = avoiding.get(u);
+    if (s === undefined) {
+      s = reachableAvoiding(graph, u);
+      avoiding.set(u, s);
+    }
+    return s;
+  };
   const seen = new Set<string>();
   for (const { index, param, ref } of uses) {
     if (ref.kind !== 'node' || !reach.has(index)) continue;
@@ -152,7 +167,10 @@ function lintTemplates(
       seen.add(key);
       out.push({ code, path, nodeId: node.id, message });
     };
-    const before = reach.has(source) && reachesAfter(source).has(index);
+    // The source must be able to run before the step's first visit: reached from entry without
+    // passing the step itself. A value only produced after the step has run once (a loop back
+    // to it, or a self-reference) is missing on that first visit, so the step always fails.
+    const before = firstVisit(index).has(source) && reachesAfter(source).has(index);
     if (!before) {
       once(
         'template_unresolvable',
@@ -186,12 +204,15 @@ function nearestGates(def: WorkflowDefinition, target: number): number[] {
   graph.next.forEach((succ, n) => {
     for (const s of succ) preds.set(s, [...(preds.get(s) ?? []), n]);
   });
+  // Only approvals a run can reach count: one that never runs never shows anything.
+  const live =
+    graph.entry === undefined ? new Set<number>() : reachableFrom(graph, graph.entry, true);
   const gates = new Set<number>();
   const seen = new Set<number>();
   const queue = [...(preds.get(target) ?? [])];
   for (let i = 0; i < queue.length; i++) {
     const n = queue[i];
-    if (n === undefined || seen.has(n)) continue;
+    if (n === undefined || seen.has(n) || !live.has(n)) continue;
     seen.add(n);
     if (def.nodes[n]?.type === 'approval') {
       gates.add(n);
@@ -214,6 +235,7 @@ function lintApprovalContext(
     if (!isNodeType(node.type) || !catalog.node(node.type).requiresApproval) return;
     const own = uses.filter((u) => u.index === index);
     if (own.length === 0) return;
+    const reported = new Set<string>();
     for (const gate of nearestGates(def, index)) {
       const gateNode = def.nodes[gate];
       if (gateNode === undefined) continue;
@@ -224,7 +246,6 @@ function lintApprovalContext(
           ),
         ),
       );
-      const reported = new Set<string>();
       for (const { param, ref } of own) {
         if (shown.has(ref.path) || reported.has(`${param}|${ref.path}`)) continue;
         reported.add(`${param}|${ref.path}`);
@@ -297,7 +318,14 @@ function lintReach(def: WorkflowDefinition, out: LintFinding[]): void {
   });
   const fewest = fewestStepsToEnd(graph);
   const cap = def.limits.max_steps;
-  if (fewest !== null && fewest > cap) {
+  if (fewest === null) {
+    out.push({
+      code: 'step_cap_too_low',
+      path: 'limits.max_steps',
+      nodeId: null,
+      message: `no run can reach an end, so every run ends failed at the step cap of ${String(cap)}`,
+    });
+  } else if (fewest > cap) {
     out.push({
       code: 'step_cap_too_low',
       path: 'limits.max_steps',
