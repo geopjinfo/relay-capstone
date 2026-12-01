@@ -1,0 +1,14 @@
+{
+  "name": "@relay/trustdesk",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "files": [
+    "dist",
+    "data",
+    "!dist/**/*.tsbuildinfo"
+  ],
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}

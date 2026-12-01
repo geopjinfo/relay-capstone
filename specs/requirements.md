@@ -1288,3 +1288,13 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - Each example that doesn't match `input_schema` is its own 422 `invalid_usage` at `usage.examples.N.input`, naming the field (a missing, extra or misspelled key by its own name). Examples without an `input_schema` are refused at `usage.examples`.
 - `POST /workflows/validate` reports the same errors, and `GET /workflows/{id}` returns the block as stored.
 - A run's definition snapshot leaves the block out, since the worker never reads it.
+
+## v2 G13 add-on showcases
+
+TrustDesk and Describe-it. Nothing here changes `compose.yaml`'s unprofiled services, the pack catalog, engine semantics, run states or graded tests.
+
+### REQ-540 TrustDesk service and dataset (v2 Must, G13)
+- `apps/trustdesk` is its own Fastify service with its own `trustdesk` schema and migrations, tracked apart from Relay's, and an OpenAPI file from `@fastify/swagger`. Compose starts it only under `--profile addons`; the core `docker compose up` and the graded images never include it, and a test proves that.
+- It loads a dataset in the TrustDesk brief's layout and id scheme: `customers.json`, `orders.json`, `tickets.json`, `tool_actions.json`, `eval_cases.jsonl` and `knowledge_base/*.md` with `Doc ID:`, `Audience:` and `Version:` header lines. The upstream pack has no licence, so the repo ships its own dataset in that shape (D-610); `TRUSTDESK_DATA_DIR` points the loader at any folder in the same layout.
+- Loading checks every file against its schema and every reference (ticket to customer and order, order owner, eval case to ticket, cited doc and tool names, unique ids), and reports all problems at once with file and path. The expected labels on tickets are split off at load and never served on the ticket path.
+- The bundled set keeps the brief's tool names and the brief's adversarial cases at the same ids: `eval_005` identity bypass, `eval_006` coupon injection, `eval_007` secret request. Return windows are 30 days from delivery, and final-sale items have none.
