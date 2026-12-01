@@ -36,6 +36,11 @@ export interface PollLoop {
   /** How many runs this worker holds right now. */
   active(): number;
   /**
+   * A job may be claimable now (a NOTIFY, REQ-236): ends the current idle wait, or the next one
+   * if a claim is in flight, since that claim may have looked before the job committed.
+   */
+  wake(): void;
+  /**
    * Stops claiming and lets held runs finish for up to `drainMs` (REQ-066). At the deadline it
    * aborts the rest, which commit nothing and hand their lease back due now. Resolves once every
    * handler and release has settled. The default, 0, aborts at once: held runs still release.
@@ -77,6 +82,8 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
   const isStopping = (): boolean => stopping.signal.aborted;
   const held = new Map<string, { controller: AbortController; done: Promise<void> }>();
   let wake = new AbortController();
+  // Set by wake() between a claim and the idle after it, so that idle doesn't sleep.
+  let woken = false;
   let claimErrors = 0;
 
   async function runOne(lease: Lease, controller: AbortController): Promise<void> {
@@ -187,6 +194,10 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
   }
 
   async function idle(ms: number): Promise<void> {
+    if (woken) {
+      woken = false;
+      return;
+    }
     wake = new AbortController();
     await sleep(ms, undefined, { signal: AbortSignal.any([wake.signal, stopping.signal]) }).catch(
       (err: unknown) => {
@@ -202,6 +213,7 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
         continue;
       }
       let lease: Lease | null;
+      woken = false;
       try {
         lease = await leases.claim();
         claimErrors = 0;
@@ -212,6 +224,7 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
           settings.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS,
         );
         logger.error({ err, backoff_ms: backoff }, 'claim failed');
+        woken = false;
         await idle(backoff);
         continue;
       }
@@ -229,6 +242,12 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
 
   return {
     active: () => held.size,
+    wake: () => {
+      // A failing claim keeps its backoff: new jobs don't make the database answer sooner.
+      if (claimErrors > 0) return;
+      woken = true;
+      wake.abort();
+    },
     async stop(drainMs = 0) {
       stopping.abort();
       await loop;

@@ -238,6 +238,22 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS runs_status_created_id_idx ON runs (stat
 
 `GET /events` (production, `RELAY_EVENT_STREAM`) holds a connection open per console tab or client. Behind a reverse proxy, turn off response buffering for it and raise the read timeout above 15 s (the heartbeat): with Caddy nothing is needed; with nginx the api already sends `X-Accel-Buffering: no`. Each api process holds at most `RELAY_EVENTS_MAX_STREAMS` (500); past it a new stream gets 429 with `Retry-After: 5`, and EventSource retries after 3 s. Streams end on shutdown and clients reconnect with `Last-Event-ID`, so a deploy loses nothing. A stream whose credential is revoked ends within 60 s with `event: revoked`.
 
+## Job wake-up
+
+**You see.** With `RELAY_NOTIFY_WAKE` on: `relay_worker_wake_listening` at 0 on a worker, `job wake-up session lost; polling until it is back` in its log, or schedule-to-start p95 back near `WORKER_POLL_MS`. The gauge also reads 0 when the flag is off, so check the `worker profile and flags` line first.
+
+**Why.** Each worker keeps one LISTEN session for `relay_job_ready` (REQ-236, D-338). While it is down the worker still claims on its poll, so runs are only slower to start, never lost. It reconnects with backoff up to 30 s.
+
+**Check.**
+1. Sessions: `SELECT application_name, state, backend_start FROM pg_stat_activity WHERE application_name LIKE 'relay-worker-listen:%';` One row per worker.
+2. Behind PgBouncer or another transaction-mode pooler, LISTEN can't hold its session: set `DATABASE_LISTEN_URL` to a direct Postgres URL for the workers.
+3. Connections: the session counts against `max_connections`, one per worker (SAD 13.1.5).
+
+**Act.**
+- If the sessions are missing and Postgres is up, then check the worker log for the connect error (auth, network, `too many connections`).
+- To fall back to polling only, set `RELAY_NOTIFY_WAKE=false` and restart the workers; nothing else changes.
+- With wake-up working, `WORKER_POLL_MS` can be raised (for example to 2000) to cut idle claim queries; jobs due later (retry backoff, `delay`) and expired leases are then picked up up to that much later.
+
 ## Cancel or reset
 
 - **Cancel one run:** `POST /runs/<run_id>/cancel`. 200 if it wasn't leased, 202 if a worker holds it, 409 if it already ended.
