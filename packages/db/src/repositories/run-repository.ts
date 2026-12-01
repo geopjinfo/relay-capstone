@@ -206,7 +206,12 @@ export interface RunRepository {
    * transaction (SAD 9a).
    */
   createQueued(run: NewRun): Promise<CreateRunOutcome>;
-  load(runId: string): Promise<RunState | null>;
+  /**
+   * `keyShare` holds the row against a delete until commit, as a re-run does for its original
+   * (REQ-230): a retention purge then skips it, or, if the purge locked it first, this waits and
+   * finds it gone (REQ-267, D-328).
+   */
+  load(runId: string, opts?: { readonly keyShare?: boolean }): Promise<RunState | null>;
   /** A fenced checkpoint write; a terminal status also sets finished_at. */
   advance(lease: Lease, change: RunChange): Promise<void>;
   /** Read right after the fence, so the flag can't change before commit (SAD 9b). */
@@ -487,13 +492,9 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
       return wf?.status === 'published' ? { kind: 'changed' } : { kind: 'not_published' };
     },
 
-    async load(runId) {
-      const row = await db
-        .selectFrom('runs')
-        .select(COLUMNS)
-        .where('id', '=', runId)
-        .where(runInWorkspace)
-        .executeTakeFirst();
+    async load(runId, opts) {
+      const q = db.selectFrom('runs').select(COLUMNS).where('id', '=', runId).where(runInWorkspace);
+      const row = await (opts?.keyShare === true ? q.forKeyShare() : q).executeTakeFirst();
       return row === undefined ? null : toRunState(row);
     },
 

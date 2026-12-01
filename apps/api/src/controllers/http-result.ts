@@ -32,6 +32,8 @@ export const SUCCESS_STATUS = {
   bulkCreate: 202,
   bulkGet: 200,
   bulkStop: 200,
+  getRetention: 200,
+  putRetention: 200,
   getRun: 200,
   listRuns: 200,
   getStats: 200,

@@ -182,6 +182,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     defaults: { graded: false, production: true },
     readBy: ['api'],
   },
+  {
+    name: 'RELAY_RETENTION',
+    description:
+      'Run retention per workspace: an admin sets how many days a finished run is kept, and the api purges older ones in batches (REQ-267)',
+    graded: 'forced_off',
+    // On by default: with no retention set, which is the default, nothing is purged (D-123).
+    defaults: { graded: false, production: true },
+    readBy: ['api'],
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -205,6 +214,7 @@ export const FLAG_NAMES = [
   'RELAY_ENFORCE_LIMITS',
   'RELAY_EVENT_STREAM',
   'RELAY_QUEUE_ADMISSION',
+  'RELAY_RETENTION',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

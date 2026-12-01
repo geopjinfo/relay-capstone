@@ -37,6 +37,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   run_already_terminal: 409,
   run_not_finished: 409,
   bulk_action_active: 409,
+  retention_unavailable: 409,
   bulk_count_changed: 409,
   feature_disabled: 404,
   rate_limited: 429,
@@ -94,6 +95,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Bulk cancel or re-run while another bulk action of the workspace is still queued or running (production profile)',
   bulk_count_changed:
     'Bulk cancel or re-run whose filter no longer matches expected_count runs; review it again (production profile)',
+  retention_unavailable:
+    'Set retention: the api has no purge login (DATABASE_PURGE_URL), so nothing would be purged; null is still accepted (production profile)',
   approval_already_decided: 'Approve or reject of an approval that is not pending',
   feature_disabled: 'An add-on route whose flag is off (NL_COMPILER_ENABLED)',
   rate_limited:
