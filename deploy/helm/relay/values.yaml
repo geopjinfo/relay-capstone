@@ -21,9 +21,12 @@ secrets:
   # DATABASE_URL as the schema owner, plus anything the migrate step reads (RELAY_SEED_DEMO).
   # Must reach Postgres directly, not through PgBouncer: node-pg-migrate holds a session lock.
   migrate: ""
-  # DATABASE_URL as relay_api_login, RELAY_DEMO_TOKEN or the OIDC and KEK settings, etc.
+  # DATABASE_URL as relay_api_login and RELAY_DEMO_TOKEN (always; 43+ characters), plus the
+  # OIDC, KEK (RELAY_SECRETS_KEK: the chart mounts no files) and purge settings your flags need.
   api: ""
-  # DATABASE_URL as relay_worker_login, AI_* and the rest of the worker's secrets.
+  # DATABASE_URL as relay_worker_login, AI_PROVIDER, AI_MODEL and AI_API_KEY (required even
+  # for the mock provider), and DATABASE_LISTEN_URL straight to Postgres if DATABASE_URL goes
+  # through PgBouncer (the wake-up LISTEN needs a session).
   worker: ""
 
 # The runtime profile for every process (REQ-201). graded is the v1 grading shape.
@@ -45,6 +48,7 @@ api:
   service:
     type: ClusterIP
     port: 80
+  # Rendered only with more than one replica, so a single api never blocks a node drain.
   podDisruptionBudget:
     enabled: true
     minAvailable: 1
@@ -57,6 +61,10 @@ worker:
   # Ignored while KEDA scaling is on; KEDA owns the replica count then.
   replicas: 2
   concurrency: 4
+  # DATABASE_POOL_MAX; empty means concurrency + 1. Each replica opens up to this many, plus
+  # one listen connection: keep replicas x (poolMax + 1) plus the api's pools under Postgres's
+  # max_connections (RUNBOOK "Database connections exhausted").
+  poolMax: null
   env: {}
   metricsPort: 9464
   resources:
@@ -74,6 +82,8 @@ worker:
 
 migrate:
   # Runs before install and before every upgrade; the api and workers roll only after it succeeds.
+  # Give helm a longer --timeout than this deadline (RUNBOOK: --timeout 11m), or helm gives up
+  # at its default 5 minutes and the next attempt deletes a Job that may still be migrating.
   backoffLimit: 1
   activeDeadlineSeconds: 600
   env: {}
@@ -88,10 +98,11 @@ keda:
   minReplicas: 1
   maxReplicas: 10
   pollingInterval: 15
-  # Seconds without load before scaling in; draining a worker takes up to its grace period.
-  cooldownPeriod: 300
+  # How long load must stay low before the HPA removes workers; each then drains.
+  scaleDownStabilizationSeconds: 300
   # An existing Secret whose `connection` key is a postgres:// URL for a login that can read
-  # jobs (relay_worker_login works). Through PgBouncer is fine; this is one read every poll.
+  # jobs (relay_worker_login works). KEDA's driver uses prepared statements, so through
+  # PgBouncer it needs 1.21+ with max_prepared_statements set; a direct URL is simpler.
   secret: ""
   # Jobs per worker replica before KEDA adds one. Defaults to worker.concurrency.
   jobsPerReplica: null

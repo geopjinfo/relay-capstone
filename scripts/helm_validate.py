@@ -78,6 +78,9 @@ def check_pod(name, pod, pinned):
     if pod.get("automountServiceAccountToken") is not False:
         problem(f"{name}: the service account token must not be mounted")
     for c in pod["containers"]:
+        names = [e["name"] for e in c.get("env", [])]
+        if len(names) != len(set(names)):
+            problem(f"{name}/{c['name']}: a variable is set twice")
         cs = c.get("securityContext", {})
         if cs.get("readOnlyRootFilesystem") is not True:
             problem(f"{name}/{c['name']}: root filesystem must be read-only")
@@ -107,7 +110,8 @@ def check_rules(objs, pinned, keda):
             problem("api: liveness must be /health (REQ-046)")
         if env_of(c).get("RELAY_API_HOST") != "0.0.0.0":
             problem("api: must listen beyond loopback")
-        if pod["terminationGracePeriodSeconds"] <= 8 + c["lifecycle"]["preStop"]["sleep"]["seconds"]:
+        pause = c.get("lifecycle", {}).get("preStop", {}).get("sleep", {}).get("seconds", 0)
+        if pod["terminationGracePeriodSeconds"] <= 8 + pause:
             problem("api: grace period must exceed API_DRAIN_MS plus the preStop pause")
     if worker:
         pod = worker["spec"]["template"]["spec"]
@@ -122,6 +126,9 @@ def check_rules(objs, pinned, keda):
             problem("worker: METRICS_HOST must be off loopback for the kubelet's probe")
         if "WORKER_ID" in env_of(c):
             problem("worker: WORKER_ID must stay unset so each pod gets its own (D-414)")
+        concurrency = int(env_of(c)["WORKER_CONCURRENCY"])
+        if int(env_of(c)["DATABASE_POOL_MAX"]) < concurrency + 1:
+            problem("worker: DATABASE_POOL_MAX must be at least WORKER_CONCURRENCY + 1")
         if pod["terminationGracePeriodSeconds"] <= 30:
             problem("worker: grace period must exceed WORKER_DRAIN_MS (30 s)")
         if keda and "replicas" in worker["spec"]:
@@ -131,6 +138,15 @@ def check_rules(objs, pinned, keda):
         if sorted(hooks) != ["pre-install", "pre-upgrade"]:
             problem("migrate: must run before install and before every upgrade")
         pod = migrate["spec"]["template"]["spec"]
+        # A pre-install hook runs before the release's ordinary objects exist.
+        account = pod.get("serviceAccountName")
+        hook_accounts = {
+            o["metadata"]["name"]
+            for o in by_kind(objs, "ServiceAccount")
+            if "helm.sh/hook" in o["metadata"].get("annotations", {})
+        }
+        if account not in (None, "default") and account not in hook_accounts:
+            problem(f"migrate: ServiceAccount {account} doesn't exist yet when the hook runs")
         check_pod("migrate", pod, pinned)
         if pod["containers"][0]["command"] != ["node", "dist/migrate.js"]:
             problem("migrate: must run dist/migrate.js")
@@ -144,10 +160,25 @@ def check_rules(objs, pinned, keda):
                 problem("ScaledObject must target the worker Deployment")
             if so["minReplicaCount"] < 1:
                 problem("ScaledObject must keep a worker for the audit sealer")
-            query = so["triggers"][0]["metadata"]["query"]
-            for part in ("state = 'leased'", "state = 'ready'", "priority_ms"):
+            trigger = so["triggers"][0]
+            # Trigger metadata is a free-form map in the CRD, so a misspelled key would pass it.
+            keys = set(trigger["metadata"])
+            known = {"query", "targetQueryValue", "activationTargetQueryValue"}
+            if trigger["type"] != "postgresql" or not keys <= known or "query" not in keys:
+                problem(f"ScaledObject trigger: want postgresql with {sorted(known)}, got {sorted(keys)}")
+            query = trigger["metadata"].get("query", "")
+            for part in ("state = 'leased'", "state = 'ready'", "run_at <= now()", "priority_ms"):
                 if part not in query:
                     problem(f"ScaledObject query must count {part}")
+            window = (
+                so.get("advanced", {})
+                .get("horizontalPodAutoscalerConfig", {})
+                .get("behavior", {})
+                .get("scaleDown", {})
+                .get("stabilizationWindowSeconds")
+            )
+            if window is None:
+                problem("ScaledObject must set the HPA's scale-down window: cooldownPeriod can't")
     elif scaled:
         problem("KEDA is off, but a ScaledObject was rendered")
     if by_kind(objs, "Secret"):

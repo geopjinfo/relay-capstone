@@ -23,7 +23,8 @@ spec:
         {{- include "relay.selector" (dict "root" . "component" "migrate") | nindent 8 }}
     spec:
       restartPolicy: Never
-      serviceAccountName: {{ include "relay.serviceAccountName" . }}
+      # The default ServiceAccount: a pre-install hook runs before the release's own one exists,
+      # and the step needs no Kubernetes API access, so no token is mounted.
       automountServiceAccountToken: false
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
@@ -39,7 +40,9 @@ spec:
           env:
             - name: RELAY_PROFILE
               value: {{ .Values.profile | quote }}
-            {{- include "relay.env" .Values.migrate.env | nindent 12 }}
+            {{- with .Values.migrate.env }}
+            {{- include "relay.env" (dict "env" . "owned" (list "RELAY_PROFILE")) | nindent 12 }}
+            {{- end }}
           envFrom:
             - secretRef:
                 name: {{ required "secrets.migrate is required: an existing Secret with the owner's DATABASE_URL" .Values.secrets.migrate }}

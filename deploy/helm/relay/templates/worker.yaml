@@ -48,12 +48,18 @@ spec:
               value: {{ .Values.profile | quote }}
             - name: WORKER_CONCURRENCY
               value: {{ .Values.worker.concurrency | quote }}
+            # One connection per slot plus one for claims and beats (SAD 13.1.5); the default
+            # 10 would multiply by every replica KEDA adds.
+            - name: DATABASE_POOL_MAX
+              value: {{ .Values.worker.poolMax | default (add1 (int .Values.worker.concurrency)) | quote }}
             # The kubelet probes the pod IP, so the metrics listener can't stay on loopback.
             - name: METRICS_HOST
               value: "0.0.0.0"
             - name: WORKER_METRICS_PORT
               value: {{ .Values.worker.metricsPort | quote }}
-            {{- include "relay.env" .Values.worker.env | nindent 12 }}
+            {{- with .Values.worker.env }}
+            {{- include "relay.env" (dict "env" . "owned" (list "RELAY_PROFILE" "WORKER_CONCURRENCY" "DATABASE_POOL_MAX" "METRICS_HOST" "WORKER_METRICS_PORT" "WORKER_ID")) | nindent 12 }}
+            {{- end }}
           envFrom:
             - secretRef:
                 name: {{ required "secrets.worker is required: an existing Secret with the worker's DATABASE_URL" .Values.secrets.worker }}

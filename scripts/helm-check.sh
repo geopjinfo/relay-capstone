@@ -27,10 +27,15 @@ render() { # name, kube version, args...
 echo "==> helm template"
 render default 1.30.0
 render pinned-keda 1.35.0 "${pinned[@]}" "${keda[@]}"
+render single-api 1.30.0 --set api.replicas=1,api.preStopSeconds=0,worker.env.LOG_LEVEL=debug
 
 echo "==> schemas and chart rules"
 python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/default.yaml"
 python3 "$repo/scripts/helm_validate.py" 1.35.0 "$out/pinned-keda.yaml" --pinned --keda
+python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/single-api.yaml"
+# One api replica gets no disruption budget, which would block every node drain.
+! grep -q 'name: relay-api$' <(grep -A3 '^kind: PodDisruptionBudget' "$out/single-api.yaml") ||
+  { echo "a single api replica must not get a PodDisruptionBudget" >&2; exit 1; }
 
 echo "==> renders that must fail"
 refuse() { # message, args...
@@ -40,10 +45,16 @@ refuse() { # message, args...
     echo "rendered, but should have failed with: $want" >&2
     exit 1
   fi
+  # Helm's own refusals start with "Error:"; anything else is Docker or the pull failing.
+  grep -q '^Error:' <<<"$got" || { echo "helm did not run: $got" >&2; exit 1; }
   grep -qF "$want" <<<"$got" || { echo "want '$want', got: $got" >&2; exit 1; }
 }
 refuse 'secrets.migrate is required' --set secrets.api=a,secrets.worker=w
 refuse 'secrets.worker is required' --set secrets.migrate=m,secrets.api=a
+refuse 'secrets.api is required' --set secrets.migrate=m,secrets.worker=w
+refuse 'api.port and api.metricsPort must differ' "${base[@]}" --set api.metricsPort=8080
+refuse 'METRICS_HOST is set by the chart' "${base[@]}" --set worker.env.METRICS_HOST=127.0.0.1
+refuse 'keda.maxReplicas must be at least keda.minReplicas' "${base[@]}" "${keda[@]}" --set keda.minReplicas=3,keda.maxReplicas=2
 refuse 'is not sha256:<64 hex>' "${base[@]}" --set image.api.digest=latest
 refuse 'keda.minReplicas must be at least 1' "${base[@]}" "${keda[@]}" --set keda.minReplicas=0
 refuse 'keda.secret is required' "${base[@]}" --set keda.enabled=true

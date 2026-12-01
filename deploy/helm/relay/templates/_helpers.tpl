@@ -42,11 +42,19 @@ app.kubernetes.io/component: {{ .component }}
 {{- end -}}
 {{- end -}}
 
-{{/* Plain env from a map, sorted so a render is stable. */}}
+{{/*
+Plain env from a map, sorted so a render is stable. A key the chart sets itself is refused, so
+a pod never carries one variable twice. Call with (dict "env" <map> "owned" <list>).
+*/}}
 {{- define "relay.env" -}}
-{{- range $k := keys . | sortAlpha }}
+{{- $env := .env -}}
+{{- $owned := .owned -}}
+{{- range $k := keys $env | sortAlpha }}
+{{- if has $k $owned }}
+{{- fail (printf "%s is set by the chart; use its value instead of env" $k) }}
+{{- end }}
 - name: {{ $k }}
-  value: {{ index $ $k | toString | quote }}
+  value: {{ index $env $k | toString | quote }}
 {{- end -}}
 {{- end -}}
 

@@ -52,10 +52,14 @@ describe('Helm chart (REQ-270)', () => {
       /livenessProbe:\n\s+httpGet: \{ path: \/health, port: metrics \}/,
     );
     expect(workerTemplate).not.toContain('readinessProbe');
-    expect(workerTemplate).not.toContain('WORKER_ID');
+    // WORKER_ID is never set, and only named to refuse it in worker.env (D-414).
+    expect(workerTemplate).not.toMatch(/- name: WORKER_ID/);
+    expect(workerTemplate).toMatch(/"owned" \(list [^)]*"WORKER_ID"\)/);
     const job = read('templates/migrate-job.yaml');
     expect(job).toContain('helm.sh/hook: pre-install,pre-upgrade');
     expect(job).toContain('command: ["node", "dist/migrate.js"]');
+    // A pre-install hook runs before the release's ServiceAccount exists.
+    expect(job).not.toContain('serviceAccountName');
   });
 
   it('REQ-270: images can be pinned by digest, secrets come from existing Secrets, and KEDA keeps a worker', () => {
@@ -68,6 +72,11 @@ describe('Helm chart (REQ-270)', () => {
     expect(keda['enabled']).toBe(false);
     expect(num(keda['minReplicas'])).toBeGreaterThanOrEqual(1);
     expect(read('templates/keda.yaml')).toContain('keda.minReplicas must be at least 1');
+    expect(read('templates/keda.yaml')).toContain('stabilizationWindowSeconds');
+    expect(worker['poolMax']).toBeNull();
+    expect(read('templates/worker.yaml')).toContain(
+      'default (add1 (int .Values.worker.concurrency))',
+    );
   });
 
   it('REQ-270: pnpm helm:check runs Helm pinned by digest', () => {
