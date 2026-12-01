@@ -1886,3 +1886,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-396. The landing page's "For ops teams" and "For developers" columns are plain lists side by side from 48 rem. A test fails if the ops column mentions the API, CLI, HMAC, OpenTelemetry or idempotency, and requires the developer column to name each of its five facts.
 - **Why:** ADR-0003's Simple-view rule (developer terms only in the developer layer) applies to the page that introduces the product too. Pinning the vocabulary per column stops the two from blurring as copy is edited.
 - **Trade-off:** the ops column can't borrow a developer term even where it would be clearer; it links to nothing technical.
+
+## D-530 No-code builder architecture
+- **Date:** 2026-12-01
+- **Decision:** REQ-310, [ADR-0004](docs/adr/0004-no-code-builder.md). Visual, form-first authoring over the unchanged pack definition; builder metadata in `workflow_ui`, `workflow_builder_drafts` and `workflow_samples`, keyed by node id and never in a snapshot; the server is the only validator; testing through an in-process simulator with fake ports; builder routes production only, the simulator in every profile (D-S); CSSOM geometry writes allowed only under `apps/console/src/builder/`, style markup banned everywhere.
+- **Why:** the strict definition schema and graded behaviour rule out storing editor state in the definition, Ajv can't run under the console's CSP, and a simulator reuses the engine without writing run rows or making calls.
+- **Trade-off:** editor state sits in two tables beside the definition, so renames and commits must be single transactions; validation needs the api; the graded `openapi.json` gains the simulator route when REQ-333 lands.
