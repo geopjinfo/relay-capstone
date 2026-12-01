@@ -36,6 +36,8 @@
 .graph-edge-taken .react-flow__edge-path {
   stroke: var(--fg);
   stroke-width: 2.5;
+  /* Taken reads solid, even round a loop. */
+  stroke-dasharray: none;
 }
 
 .graph-card {

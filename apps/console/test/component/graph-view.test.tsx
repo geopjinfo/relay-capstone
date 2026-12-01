@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
 import '../support/react-flow.js';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { RunGraph, WorkflowGraph } from '../../src/graph/graph-view.js';
@@ -82,5 +82,82 @@ describe('graph view', () => {
     });
     expect(container.querySelectorAll('.graph-edge-taken')).toHaveLength(4);
     expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('REQ-249: zoom and fit move the view; the wheel scrolls the page and Delete removes nothing', async () => {
+    const { container } = render(
+      <WorkflowGraph definition={workflowFor('wf_support_triage').definition} />,
+    );
+    const region = screen.getByRole('group', { name: 'Workflow graph' });
+    await within(region).findByText('classify');
+    const viewport = element(container, '.react-flow__viewport');
+    const scale = (): number => Number(/scale\(([\d.]+)\)/.exec(viewport.style.transform)?.[1]);
+    await waitFor(() => {
+      expect(scale()).toBeGreaterThan(0);
+    });
+    const user = userEvent.setup();
+    const before = scale();
+    await user.click(within(region).getByRole('button', { name: 'Zoom in' }));
+    await waitFor(() => {
+      expect(scale()).toBeGreaterThan(before);
+    });
+    const zoomed = scale();
+    await user.click(within(region).getByRole('button', { name: 'Fit' }));
+    await waitFor(() => {
+      expect(scale()).not.toBeCloseTo(zoomed, 3);
+    });
+    const fitted = scale();
+    // The wheel isn't the canvas's: the page under it still scrolls.
+    const wheel = new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true });
+    element(container, '.react-flow__pane').dispatchEvent(wheel);
+    expect(wheel.defaultPrevented).toBe(false);
+    expect(scale()).toBeCloseTo(fitted, 3);
+    // Read only: Delete on a focused card leaves it there.
+    const route = element(container, '[data-id="route"]');
+    route.focus();
+    fireEvent.keyDown(route, { key: 'Delete' });
+    fireEvent.keyDown(route, { key: 'Backspace' });
+    expect(container.querySelector('[data-id="route"]')).not.toBeNull();
+    // Its help text says what works here, not how to move or delete it.
+    const help = document.getElementById(route.getAttribute('aria-describedby') ?? '');
+    expect(help).toHaveTextContent('Press Tab to move to the next card.');
+  });
+
+  it('REQ-249: tabbing to a run card off screen brings it into view', async () => {
+    const run = runOf('wf_support_triage', {
+      steps: [
+        stepOf({ step_seq: 1, node_id: 'classify', type: 'ai' }),
+        stepOf({ step_seq: 2, node_id: 'route', type: 'condition' }),
+        stepOf({ step_seq: 3, node_id: 'refund_gate', type: 'approval' }),
+        stepOf({ step_seq: 4, node_id: 'issue_refund', type: 'order_action' }),
+        stepOf({ step_seq: 5, node_id: 'notify_customer', type: 'notify' }),
+      ],
+    });
+    const { container } = render(<RunGraph run={run} selectedStep={null} stepHref={href} />);
+    const region = screen.getByRole('group', { name: 'Run graph' });
+    const last = await within(region).findByRole('link', { name: 'Step 5' });
+    const viewport = element(container, '.react-flow__viewport');
+    const user = userEvent.setup();
+    for (let i = 0; i < 4; i += 1)
+      await user.click(within(region).getByRole('button', { name: 'Zoom in' }));
+    const zoomed = viewport.style.transform;
+    last.focus();
+    await waitFor(() => {
+      expect(viewport.style.transform).not.toBe(zoomed);
+    });
+  });
+
+  it('REQ-249: a condition branch that loops back keeps its Yes or No label', async () => {
+    const base = workflowFor('wf_runaway').definition;
+    const definition = {
+      ...base,
+      nodes: base.nodes.map((n) => (n.id === 'is_shipped' ? { ...n, on_false: 'check_order' } : n)),
+    };
+    const { container } = render(<WorkflowGraph definition={definition} />);
+    await waitFor(() => {
+      expect(container.querySelector('.graph-edge-back')).not.toBeNull();
+    });
+    const back = container.querySelector('.graph-edge-back');
+    expect(back?.textContent).toContain('No');
   });
 });

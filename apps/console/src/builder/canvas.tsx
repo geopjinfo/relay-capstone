@@ -9,6 +9,13 @@ import { StepCard, StepHrefContext } from './step-card.js';
 import { ZoomControls } from './zoom-controls.js';
 
 const NODE_TYPES: NodeTypes = { step: StepCard };
+
+// React Flow's default help says cards can be selected, moved and deleted; here they can't.
+const READ_ONLY_HELP = {
+  'node.a11yDescription.default': 'Press Tab to move to the next card.',
+  'node.a11yDescription.keyboardDisabled': 'Press Tab to move to the next card.',
+  'edge.a11yDescription.default': '',
+};
 const EDGE_TYPES: EdgeTypes = { back: BackEdge };
 
 function ariaFor(label: string, type: string | null, goesTo: string): string {
@@ -69,6 +76,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
           edgesFocusable={false}
           zoomOnScroll={false}
           preventScrolling={false}
+          ariaLabelConfig={READ_ONLY_HELP}
           fitView
           minZoom={0.2}
           maxZoom={1.5}
