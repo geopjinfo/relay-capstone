@@ -44,8 +44,8 @@ export function nameRunLink(event: MouseEvent): void {
   clearRunLink();
   link.style.viewTransitionName = 'run-id';
   named = link;
-  // The router snapshots the old page as soon as the hash changes; if no navigation follows,
-  // the name must not linger into a later one.
+  // If no navigation follows, the name must not linger into a later one. A run page that takes
+  // longer than this to load (a slow chunk) just skips the morph and still fades.
   setTimeout(() => {
     if (named === link) clearRunLink();
   }, 1000);
