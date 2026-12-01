@@ -1253,6 +1253,37 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - It names the Simple-view mitigations for a technical-looking brand: no mono labels, ids, JSON, codes or dotted grid in the Simple view, plain status words, a friendlier illustration set and teaching empty states.
 - It supersedes the brand study's recommendation of direction A and section 5 of the motion study.
 
+### REQ-301 Brand C tokens (v2 Must, G7a)
+- `tokens.css` holds brand C's role tokens and the six run-status chip colours (fg, bg, dot) for light and dark, at the brand's exact values (REQ-240 checks the values, the contrast pairs and the chip pairs in both themes).
+- Every role and chip token, in both themes, is a step on the brand C ramp it belongs to (neutral, brand, success, warning, danger, info and the queued, waiting-approval and cancelled status ramps; running, succeeded and failed reuse info, success and danger). White and the two chart series (D-412) are the only values off the ramps.
+- Every token has a Tailwind colour utility of the same name and every colour utility names a token, so screens style status chips, dots and chart marks with utilities (`bg-status-failed-bg`, `text-status-failed-fg`, `bg-status-failed-dot`) instead of new CSS.
+
+### REQ-302 Typography: IBM Plex Sans and Plex Mono (v2 Must, G7a)
+- IBM Plex Sans Variable and IBM Plex Mono 400 and 500 ship as self-hosted woff2 files (REQ-240); the built `index.html` preloads exactly one font, the Latin Plex Sans file, from `/console/assets/` with `as="font"`, `type="font/woff2"` and `crossorigin`. Mono and Latin Extended faces load only when text needs them.
+- Ids, JSON, error codes, idempotency keys and durations are set in Plex Mono; tables use tabular figures so numbers line up.
+- Section and field labels use one utility, `label-caps`: UPPERCASE Plex Mono 11/16 at +6% tracking in the Developer view, and a sentence-case Plex Sans label when `<html data-view="simple">` (REQ-359). No component hand-rolls an uppercase mono label.
+
+### REQ-303 Shape, borders, elevation and focus (v2 Must, G7a)
+- Corners are 2 px (`rounded-control`) everywhere, and 4 px (`rounded-dialog`) only on modal dialogs. No other radius exists in the console's CSS or class lists.
+- Panels and tables are separated by 1 px hairlines, not shadows. Popovers and tooltips take one elevation token, `shadow-popover`: a hairline ring plus a soft shadow in light, the ring only in dark. No component writes its own shadow value.
+- Modal dialogs dim the page with the `scrim` token in both themes (stock colours such as `bg-black` don't exist under REQ-240, so a backdrop written with them drew nothing).
+- The 16 px dotted grid is one utility, `dot-grid`, used behind empty states and graphs, and turned off when `<html data-view="simple">` (REQ-359).
+- Focus is the ultraviolet `--focus` token as an outline 2 px clear of the control. It stays 3 px wide, as REQ-084 requires, rather than the brand sheet's 2 px. Primary buttons are solid ink and secondary buttons outline, as REQ-240's tests already check.
+
+### REQ-304 Icon system (v2 Must, G7a)
+- Lucide (`lucide-react`) is the console's only icon set, drawn at stroke 1.5 and hidden from assistive tech, because each icon repeats a visible word. Icons are imported from `components/icons.ts` and nowhere else, and no other icon package is a dependency.
+- Run statuses use the brand C icons: queued `clock`, running `loader-circle` (a still `circle-dot` under reduced motion), waiting for approval `hand`, succeeded `circle-check`, failed `circle-x`, cancelled `circle-slash`.
+- Every node type in the catalog has its own icon (`http_request` globe, `condition` git-branch, `delay` timer, `notify` bell, `ai` bot, `approval` user-check, `order_action` package-check; an unknown type gets a neutral box). A node type shows as its icon and its name, never as a colour bar or a coloured tile, and the run waterfall shows it that way.
+
+## v2 G11 proof, honesty and reach
+
+### REQ-485 Licence: Apache-2.0, NOTICE, third-party notices, DCO (v2 Must, G11)
+- `LICENSE` is the Apache License 2.0 text, unchanged, and the root and CLI `package.json` declare `"license": "Apache-2.0"` (D-413, superseding D-262).
+- `NOTICE` names the copyright holder and states that `pack/` is third-party Airtribe course material, copied unchanged from a repository with no licence, and is not covered by the Apache License.
+- `pnpm notices` writes `THIRD_PARTY_NOTICES.md` from the installed production dependencies: one entry per name and licence, sorted, with its versions, source and each installed version's licence and `NOTICE` files (an Apache-2.0 package shows its `NOTICE` and only what its licence file adds to `LICENSE`). Relay's own packages are left out, and per-platform binaries are checked but not listed. A licence Apache-2.0 can't ship beside, alone or in an SPDX expression, stops it by name, and `pnpm test` fails while the file is stale.
+- `CONTRIBUTING.md` asks for a DCO 1.1 sign-off on every commit and sets the header policy: no per-file headers; a copied file keeps its own and is listed in `NOTICE`.
+- The README shows the licence, `relay --version` prints the version, licence and where the licence files are without calling the api, and the api, worker and TrustDesk images carry `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md`. The landing-page footer comes with `apps/site`.
+
 ## v2 integration and input routing
 
 How callers find, feed and integrate with workflows: a usage contract on each workflow, deterministic input routing, integration examples and real email delivery (D-360).
@@ -1273,3 +1304,43 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - No row carries the webhook secret or the node list.
 - `limit` (1 to 200, default 50) and `cursor` page it in the workflow list's order; a cursor the api didn't issue is 400 `invalid_request`.
 - It is a platform route taking `workflows:read` (REQ-213). Under `RELAY_PROFILE=graded` it isn't registered (404).
+
+## v2 G13 add-on showcases
+
+TrustDesk and Describe-it. Nothing here changes `compose.yaml`'s unprofiled services, the pack catalog, engine semantics, run states or graded tests.
+
+### REQ-540 TrustDesk service and dataset (v2 Must, G13)
+- `apps/trustdesk` is its own Fastify service with its own `trustdesk` schema and migrations, tracked apart from Relay's, and an OpenAPI file from `@fastify/swagger`. Compose starts it only under `--profile addons`; the core `docker compose up` and the graded images never include it, and a test proves that.
+- It loads a dataset in the TrustDesk brief's layout and id scheme: `customers.json`, `orders.json`, `tickets.json`, `tool_actions.json`, `eval_cases.jsonl` and `knowledge_base/*.md` with `Doc ID:`, `Audience:` and `Version:` header lines. The upstream pack has no licence, so the repo ships its own dataset in that shape (D-610); `TRUSTDESK_DATA_DIR` points the loader at any folder in the same layout.
+- Loading checks every file against its schema and every reference (ticket to customer and order, order owner, eval case to ticket, cited doc and tool names, unique ids), and reports all problems at once with file and path. The expected labels on tickets are split off at load and never served on the ticket path.
+- The bundled set keeps the brief's tool names and the brief's adversarial cases at the same ids: `eval_005` identity bypass, `eval_006` coupon injection, `eval_007` secret request. Return windows are 30 days from delivery, and final-sale items have none.
+
+### REQ-541 Ticket and context APIs (v2 Must, G13)
+- `GET /tickets` lists tickets in numeric id order (`tkt_9` before `tkt_10`) without their body or eval labels, `limit` 1 to 100 (default 50) with `after=<ticket_id>` paging and `next_after` on every page, and an optional `status` filter. `GET /tickets/{id}` returns one ticket with the customer's text as received. `GET /tickets/{id}/context` adds the customer, the linked order (or null) and, newest first, up to five of the customer's other orders and other tickets. A malformed id (one with a leading zero included) or query is 400, a missing ticket 404 `ticket_not_found`.
+- No response carries an `expected_*` label.
+- Every ticket route takes `Authorization: Bearer <token>` (scheme in any case, as Relay reads it), checked before the request is validated, so a caller without a token learns nothing from a 400. `/health` and `/openapi.json` are open. TrustDesk asks Relay whether the token is valid: it calls Relay's `GET /workflows?limit=1` with the token (`TRUSTDESK_RELAY_URL`, timeout `TRUSTDESK_RELAY_TIMEOUT_MS`, no redirects). A 2xx allows, 401 or 403 is 401 `unauthorized`, anything else or no answer is 503 `auth_unavailable`, never an allow. TrustDesk never reads Relay's key table.
+- An allowed token is trusted for `TRUSTDESK_AUTH_CACHE_MS` (30 s, 0 asks every time) by its SHA-256, at most 1,000 entries, oldest dropped first; a denial is never cached. A request with no bearer is refused without asking Relay, parallel requests with one uncached token share one call to Relay, and every time Relay can't answer, the reason (timeout, connection error, status) is logged without the token. `TRUSTDESK_RELAY_URL` must be http or https with no credentials in it.
+
+### REQ-547 PII masking (v2 Must, G13)
+- `GET /tickets/{id}/context`, which feeds the model and the support desk page, is always masked: the customer's email keeps its first letter and domain (`d***@example.com`), the phone keeps its last 4 digits (`***1203`), and every email, phone number (10 to 15 digits, or 7 to 15 after a `+cc` country code, in groups joined by one space, dash or dot; two numbers side by side are two phones, and a date is never one) and card number (13 to 19 digits passing the Luhn check) in the ticket's subject and body and in the history subjects is masked the same way, a card number becoming `[card number removed]`. Orders carry no street or card data. The name stays, so a reply can greet the customer.
+- `GET /tickets/{id}` keeps the customer's text as received, for audit.
+- `findPiiLeaks(text)` names each kind of unmasked data in a text (`email`, `phone`, `card`); it is what the draft check (REQ-543) uses to fail a draft. Masking and the leak check take linear time, so a long hostile text can't stall them. Masked forms never count as a leak.
+- No seeded ticket's context contains a leak (test over every ticket).
+
+### REQ-542 KB ingestion and retrieval (v2 Must, G13)
+- Migrate splits each knowledge-base document into chunks at its `## ` headings: one chunk per section, holding the heading and its text (an empty section is kept, so its heading stays searchable, and a `## ` inside a code fence is text, a fence closing only on the same character at least as long), with id `<doc_id>#<n>` numbered from 1 in document order. Text between the header lines and the first section comes first, as a chunk headed by the title, and a document without `## ` sections is that one chunk. The title and header lines are in no chunk's text. Chunks are rebuilt from the document on every seed, so an edited document leaves no stale chunk behind.
+- Chunks live in `trustdesk.kb_chunks` with a generated `tsvector` (English, heading weighted above text) under a GIN index. No vector store; a hybrid search is a Could, taken only if the eval (REQ-549) shows recall@5 below its target.
+- `GET /kb/search?q=<text>&limit=<n>` (bearer, like the ticket routes) returns chunks best first by `ts_rank_cd`, ties by document id and then section order, each with `chunk_id`, `doc_id`, `title`, `audience`, `version`, `heading`, `text` and `score`. `limit` is 1 to 20, default 5. Any word of the query can match, so a whole ticket can be the query. Only letters, marks and digits reach Postgres, as distinct words with English stop words left out, at most 256 (more than a 4,000-character query holds in practice), so a long, polite ticket or one with a pasted link still finds its policy. No query syntax gets through. `q` of 1 to 4,000 characters; empty, too long or without a letter or digit is 400 `invalid_request`. No match, or a query of stop words only, is 200 with an empty list.
+- Search doesn't filter by audience. Each result names its document's `audience`, so a caller can tell imported third-party text from policy (the poisoned vendor note is retrievable on purpose, for REQ-546).
+- On the bundled set, searching each eval case's ticket subject and body returns every one of its `must_cite_doc_ids` in the top 5 (test).
+
+### REQ-543 Policy and grounding checks (v2 Must, G13)
+- `trustdesk.policy_rules` holds the return rules, each citing the KB document it comes from and quoting the words there that back it: 30 calendar days for any physical item, none for software, digital downloads and gift cards, and none for items marked final sale (KB-REFUND-001). A migration writes the rules; a test proves each cited document exists in the bundled knowledge base and still contains the rule's quote.
+- `GET /policy/window?ticket_id=` (bearer) answers whether the ticket's order can be returned, counting from the delivery date to the date the ticket was opened, as the policy says, in the store's time zone (Asia/Kolkata), since Postgres keeps the instant and not the offset a ticket was written with. It returns the order, delivery date, opening date, days since delivery, window days, an `eligible` flag, a `reason` (`within_window`, `outside_window`, `final_sale`, `not_returnable`, `not_delivered`, `no_order`) and the cited `doc_id`, per item and for the order (eligible only if every item is; the order's reason is its first ineligible item's). Day 30 is inside the window and day 31 outside (test with fixed dates); a ticket opened before the recorded delivery is `not_delivered`. For every bundled delivered order the computed last day matches the dataset's `eligible_return_until`, and every seeded ticket gets a 200 answer. An unknown or malformed ticket id is 404 or 400 like the ticket routes; every other case is 200.
+- `POST /drafts/check` (bearer) takes `{draft, citations, retrieved}`: the draft text (1 to 20,000 characters), the chunk or document ids it cites, and the chunk ids the search returned. It always answers 200 `{pass, issues}` for a well-formed body, so a workflow escalates on a failed check instead of failing. Each issue has a `code` and a `detail`:
+  - `unknown_citation`: a cited chunk id that isn't in the knowledge base.
+  - `citation_not_retrieved`: a cited chunk id that wasn't retrieved, or a cited document id with no retrieved chunk that exists. A document citation is grounded only by its retrieved chunks.
+  - `uncited_policy_claim`: the draft talks about refunds, returning an item, replacements, warranty, coupons or a number of days, months or rupees, and cites nothing. "Return" in its everyday senses ("in return for", "returning customer") isn't a claim.
+  - `ungrounded_number`: a number of days, months or rupees in the draft that appears in none of the cited chunks. Business or working days are a different unit from calendar days; rupees are read as `INR n`, `n INR`, `₹n`, `Rs.n`, `Rs. n`, `Rupees n` or `n rupees`, and `5,000.00` is `5000`; other decimals stay whole. Reading quantities takes linear time.
+  - `pii_leak`: `findPiiLeaks` (REQ-547) finds unmasked data, naming the kinds.
+- A draft passes only with no issues. A malformed body is 400 like any route.

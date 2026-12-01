@@ -1,11 +1,11 @@
-<!-- doc: vetted 2026-11-29 -->
+<!-- doc: vetted 2026-12-01 -->
 <p align="center">
   <img alt="Relay: durable AI workflows that survive kill -9" src="docs/assets/banner.svg" width="100%">
 </p>
 
 <p align="center">
   <a href="https://github.com/geopjinfo/relay-capstone/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/geopjinfo/relay-capstone/actions/workflows/ci.yml/badge.svg?event=pull_request"></a>
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-7a4ecf?style=flat-square&labelColor=16171a"></a>
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-7a4ecf?style=flat-square&labelColor=16171a"></a>
   <img alt="TypeScript 6.0 strict" src="https://img.shields.io/badge/TypeScript-6.0%20strict-3e4043?style=flat-square&labelColor=16171a&logo=typescript&logoColor=white">
   <img alt="Node.js 22.23" src="https://img.shields.io/badge/Node.js-22.23-3e4043?style=flat-square&labelColor=16171a&logo=nodedotjs&logoColor=white">
   <img alt="pnpm 9.15" src="https://img.shields.io/badge/pnpm-9.15-3e4043?style=flat-square&labelColor=16171a&logo=pnpm&logoColor=white">
@@ -385,7 +385,7 @@ What it proved on core compose ([verification report section 2](docs/verificatio
 
 ## License
 
-MIT, see [LICENSE](LICENSE). `pack/` is the provided starter pack and isn't covered by it.
+Apache License 2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). `pack/` is third-party course material, copied unchanged, and isn't covered by it. Dependencies and their licences are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and [CONTRIBUTING.md](CONTRIBUTING.md) covers sign-off (DCO). `relay --version` prints the licence too.
 
 <br>
 
