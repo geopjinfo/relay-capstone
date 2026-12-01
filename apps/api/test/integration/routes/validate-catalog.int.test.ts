@@ -292,6 +292,11 @@ describe('validate and catalog endpoints', () => {
     expect(body.nodes.every((n) => n.ui !== null)).toBe(true);
   });
 
+  it('REQ-311: graded still has no catalog route', async () => {
+    const res = await graded.app.inject({ method: 'GET', url: '/catalog', headers: AUTH });
+    expect(res.statusCode).toBe(404);
+  });
+
   it('REQ-222: both routes need a credential', async () => {
     const validate = await prod.app.inject({
       method: 'POST',
