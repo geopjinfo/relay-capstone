@@ -561,14 +561,23 @@ describe('brand C typography (REQ-302)', () => {
   it('REQ-302: label-caps turns into a sentence-case sans label in the Simple view', async () => {
     const css = await compiled(['label-caps']);
     // Tailwind leaves the rule nested here; the Vite build flattens it to the same selector.
-    const simple = /:root\[data-view=["']?simple["']?\]\s+(?:&|\.label-caps)\s*\{([^}]*)\}/.exec(
-      css,
-    );
+    const simple =
+      /:where\(:root\[data-view=["']?simple["']?\]\)\s+(?:&|\.label-caps)\s*\{([^}]*)\}/.exec(css);
     expect(simple).not.toBeNull();
     const body = simple?.[1] ?? '';
     expect(body).toMatch(/font-family:\s*var\(--font-sans\)/);
     expect(body).toMatch(/text-transform:\s*none/);
-    expect(body).toMatch(/letter-spacing:\s*0/);
+    expect(body).toMatch(/letter-spacing:\s*0(;|\s*$)/m);
+  });
+
+  it('REQ-302: ids, keys, error codes and durations are set in Plex Mono', () => {
+    const src = (f: string): string => readFileSync(join(consoleDir, 'src/components', f), 'utf8');
+    expect(src('id-cell.tsx')).toMatch(/className="font-mono"/);
+    expect(src('duration.tsx')).toMatch(/font-mono tabular-nums/);
+    expect(src('step-inspector.tsx')).toMatch(/font-mono[^>]*>\{step\.idempotency_key\}/);
+    expect(src('step-inspector.tsx')).toMatch(/"font-mono">\{step\.error\.code\}/);
+    const base = baseRules().find((r) => /\bcode\b/.test(r.selector) && /\bpre\b/.test(r.selector));
+    expect(base?.body).toMatch(/font-family:\s*var\(--font-mono\)/);
   });
 
   it('REQ-302: no component spells out an uppercase mono label instead of label-caps', () => {
@@ -625,7 +634,8 @@ describe('brand C shape, borders, elevation and focus (REQ-303)', () => {
         expect(['-control', '-dialog'], `${file}: ${m[0]}`).toContain(m[1]);
       }
       // A modal's popup is a dialog; everything else (tooltip, menu, card) stays at 2 px.
-      for (const m of text.matchAll(/Dialog\.Popup\s+className=(?:"([^"]*)"|\{(\w+)\})/g)) {
+      // className can follow other props, so take the whole opening tag.
+      for (const m of text.matchAll(/<\w*Dialog\.Popup\b[\s\S]*?className=\{?"([^"]*)"/g)) {
         expect(m[1] ?? '', file).toMatch(/\brounded-dialog\b/);
       }
       if (/rounded-dialog/.test(text)) expect(text, file).toMatch(/Dialog\.Popup/);
@@ -638,7 +648,9 @@ describe('brand C shape, borders, elevation and focus (REQ-303)', () => {
     expect(darkChosen.get('--elevation-popover')).toBe(darkSystem.get('--elevation-popover'));
     expect(globalCss).toMatch(/--shadow-popover:\s*var\(--elevation-popover\);/);
     // Elevation comes from that token only: no hand-written shadow values in components.
-    for (const { file, text } of sources) expect(text, file).not.toMatch(/shadow-\[/);
+    for (const { file, text } of sources) {
+      expect(text, file).not.toMatch(/shadow-\[|\bshadow-(xs|sm|md|lg|xl|2xl|inner)\b/);
+    }
   });
 
   it('REQ-303: dialogs dim the page with the scrim token, in both themes', () => {
@@ -658,7 +670,7 @@ describe('brand C shape, borders, elevation and focus (REQ-303)', () => {
     const rule = /@utility dot-grid \{([\s\S]*?)\n\}/.exec(globalCss)?.[1] ?? '';
     expect(rule).toMatch(/radial-gradient\(var\(--border\) 1px, transparent 1px\)/);
     expect(rule).toMatch(/background-size:\s*16px 16px/);
-    expect(rule).toMatch(/:root\[data-view='simple'\] & \{\s*background-image:\s*none;/);
+    expect(rule).toMatch(/:where\(:root\[data-view='simple'\]\) & \{\s*background-image:\s*none;/);
     for (const { file, text } of sources) expect(text, file).not.toMatch(/radial-gradient/);
   });
 

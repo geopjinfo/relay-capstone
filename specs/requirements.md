@@ -1261,7 +1261,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Panels and tables are separated by 1 px hairlines, not shadows. Popovers and tooltips take one elevation token, `shadow-popover`: a hairline ring plus a soft shadow in light, the ring only in dark. No component writes its own shadow value.
 - Modal dialogs dim the page with the `scrim` token in both themes (stock colours such as `bg-black` don't exist under REQ-240, so a backdrop written with them drew nothing).
 - The 16 px dotted grid is one utility, `dot-grid`, used behind empty states and graphs, and turned off when `<html data-view="simple">` (REQ-359).
-- Focus is the ultraviolet `--focus` token as an outline 2 px clear of the control. It stays 3 px wide, as REQ-084 requires, rather than the brand sheet's 2 px. Primary buttons are solid ink and secondary buttons outline (REQ-240).
+- Focus is the ultraviolet `--focus` token as an outline 2 px clear of the control. It stays 3 px wide, as REQ-084 requires, rather than the brand sheet's 2 px. Primary buttons are solid ink and secondary buttons outline, as REQ-240's tests already check.
 
 ### REQ-304 Icon system (v2 Must, G7a)
 - Lucide (`lucide-react`) is the console's only icon set, drawn at stroke 1.5 and hidden from assistive tech, because each icon repeats a visible word. Icons are imported from `components/icons.ts` and nowhere else, and no other icon package is a dependency.

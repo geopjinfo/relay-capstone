@@ -211,6 +211,18 @@ describe('console build', () => {
     expect(existsSync(join(outDir, 'assets', file))).toBe(true);
   });
 
+  it('REQ-302, REQ-303: the built stylesheet flattens the Simple-view rules and keeps the tokens', () => {
+    const sheet = readdirSync(join(outDir, 'assets'))
+      .filter((f) => f.endsWith('.css'))
+      .map((f) => readFileSync(join(outDir, 'assets', f), 'utf8'))
+      .join('\n');
+    // Browsers that lack CSS nesting need the flat selector, so the build must flatten it.
+    expect(sheet).toMatch(/:where\(:root\[data-view=["']?simple["']?\]\)\s*\.label-caps\s*\{/);
+    expect(sheet).toMatch(/:where\(:root\[data-view=["']?simple["']?\]\)\s*\.dot-grid\s*\{/);
+    expect(sheet).toMatch(/--elevation-popover:/);
+    expect(sheet).toMatch(/--scrim:/);
+  });
+
   it('REQ-240: Tailwind compiles at build time; the bundle carries no Tailwind runtime', () => {
     const sheet = readdirSync(join(outDir, 'assets'))
       .filter((f) => f.endsWith('.css'))
