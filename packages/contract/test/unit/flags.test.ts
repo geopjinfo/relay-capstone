@@ -67,6 +67,14 @@ describe('profile and flag registry', () => {
             'Loads the extension node catalog beside the pack catalog, never merged into it (REQ-207)',
         },
         {
+          name: 'RELAY_AI_STRUCTURED_OUTPUT',
+          value: false,
+          source: 'default',
+          graded: 'forced_off',
+          description: FLAG_REGISTRY.find((f) => f.name === 'RELAY_AI_STRUCTURED_OUTPUT')
+            ?.description,
+        },
+        {
           name: 'RELAY_SSRF_GUARD',
           value: false,
           source: 'default',

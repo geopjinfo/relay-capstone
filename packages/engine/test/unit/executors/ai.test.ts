@@ -324,6 +324,12 @@ describe('ai executor', () => {
       expect(() => aiExecutor({ provider, ...bad })).toThrow(/invalid|must/);
     }
   });
+  it('REQ-428: the first call and the repair both carry the output schema through the AI port', async () => {
+    const provider = new FakeAiProvider({ mode: 'malformed', malformedCalls: 1 });
+    await aiExecutor({ provider, ...config }).execute(aiStep(), ctx);
+    expect(provider.calls).toHaveLength(2);
+    for (const request of provider.calls) expect(request.outputSchema).toEqual(triageSchema);
+  });
 });
 
 describe('ai executor under max_ai_tokens (REQ-234)', () => {

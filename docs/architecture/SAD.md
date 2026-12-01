@@ -521,7 +521,8 @@ export interface NodeExecutor<P = unknown> {
 export interface AiProvider {
   complete(req: AiRequest, signal: AbortSignal): Promise<AiResponse>;
 }
-export interface AiRequest { model: string; messages: ChatMessage[]; temperature: number; maxTokens: number; deadlineMs: number }
+export interface AiRequest { model: string; messages: ChatMessage[]; temperature: number; maxTokens: number; deadlineMs: number; outputSchema?: Record<string, unknown> }
+// outputSchema: the ai node's output_schema (REQ-428); sent as response_format only when the provider's config allows.
 // maxTokens comes from AI_MAX_TOKENS. PROMPT_VERSION is recorded by engine/ai in each attempt, not sent.
 export interface AiResponse {
   text: string;
@@ -565,6 +566,8 @@ export interface ApprovalRepository {
 `AiProvider` has two implementations (D-010): `FakeAiProvider`, in-process for unit, integration, e2e and adversarial tests (injected by the test harness, section 13), with modes `canned`, `malformed`, `injection_echo` and `slow` (D-084), exported only at `@relay/engine/testing`; and `OpenAiCompatibleProvider` in `packages/clients`, one undici client whose base URL, model and key come from config. `AI_PROVIDER` picks the config: `mock` points at the mock LLM on 9001, `direct` at a real pinned model at temperature 0, `prism` at Prism-lite on 8090. There's no test-only `AI_PROVIDER` value: the fake is never selectable from production config.
 
 `OpenAiCompatibleProvider` maps every failure to a class with the `retry` rule: timeouts, connection errors, 5xx, 408 and 429 are transient; any other 4xx (bad key, unknown model, a Prism budget or allowlist rejection) is permanent. On every call it sends the time left on its own `AbortSignal.timeout(AI_TIMEOUT_MS)` as a deadline header (`x-prism-timeout-ms`, remaining minus 250 ms, D-086), which the mock LLM and a direct provider ignore and Prism-lite uses to bound its own attempts. It returns the provider's `finish_reason`. Only Relay retries a model call; a gateway behind it makes one pass and doesn't retry ([addons.md section 3](addons.md#3-prism-lite-gateway-req-120)).
+
+**Structured output (v2, REQ-428, [D-591](../../DECISIONS.md)).** The `ai` node passes its `output_schema` on every call. Under `production` with the worker's `RELAY_AI_STRUCTURED_OUTPUT` on (off by default, refused under `graded`, and only with `AI_PROVIDER=direct`), the provider sends it as `response_format` `json_schema`, named `relay_output`, with `strict` true only when every object closes `additionalProperties` and requires all its properties. Otherwise the request body is v1's, byte for byte, and a test pins its hash. Ajv still checks every reply and the one-repair rule is unchanged, so structured output lowers the repair rate without becoming the control.
 
 **Consumption bounds on outbound calls (REQ-075, REQ-076, REQ-078).** Beyond the timeout:
 

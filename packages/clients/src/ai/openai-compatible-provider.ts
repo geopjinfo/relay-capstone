@@ -22,6 +22,50 @@ export interface OpenAiCompatibleConfig {
   /** UPSTREAM_MAX_RESPONSE_BYTES. */
   readonly maxResponseBytes: number;
   readonly dispatcher?: Dispatcher;
+  /**
+   * RELAY_AI_STRUCTURED_OUTPUT (REQ-428): send a request's output schema as `response_format`.
+   * Off, the body is exactly v1's, which the graded profile depends on.
+   */
+  readonly structuredOutput?: boolean;
+}
+
+type JsonSchema = Readonly<Record<string, unknown>>;
+
+const isList = (v: unknown): v is readonly unknown[] => Array.isArray(v);
+
+const isSchema = (v: unknown): v is JsonSchema =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * Whether OpenAI's strict mode would take the schema as it is: every object closes
+ * `additionalProperties` and requires all of its properties. Anything else goes out with
+ * strict false rather than rewritten, so the model sees the same schema Ajv checks.
+ */
+export function strictCompatible(schema: JsonSchema): boolean {
+  if (schema['type'] === 'object' || 'properties' in schema) {
+    const props = isSchema(schema['properties']) ? schema['properties'] : {};
+    const required = Array.isArray(schema['required']) ? schema['required'] : [];
+    if (schema['additionalProperties'] !== false) return false;
+    if (!Object.keys(props).every((k) => required.includes(k))) return false;
+  }
+  const children: unknown[] = [];
+  for (const key of ['properties', '$defs', 'definitions']) {
+    const group = schema[key];
+    if (isSchema(group)) children.push(...Object.values(group));
+  }
+  if (isSchema(schema['items'])) children.push(schema['items']);
+  for (const key of ['anyOf', 'prefixItems']) {
+    const list = schema[key];
+    if (isList(list)) children.push(...list);
+  }
+  return children.every((c) => !isSchema(c) || strictCompatible(c));
+}
+
+function responseFormat(schema: JsonSchema): Record<string, unknown> {
+  return {
+    type: 'json_schema',
+    json_schema: { name: 'relay_output', schema, strict: strictCompatible(schema) },
+  };
 }
 
 // Only the fields Relay reads; anything else a provider adds is ignored.
@@ -79,6 +123,9 @@ export class OpenAiCompatibleProvider implements AiProvider {
           messages: req.messages,
           temperature: req.temperature,
           max_tokens: req.maxTokens,
+          ...(this.config.structuredOutput === true && req.outputSchema !== undefined
+            ? { response_format: responseFormat(req.outputSchema) }
+            : {}),
         },
       },
       {
