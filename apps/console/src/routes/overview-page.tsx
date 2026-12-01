@@ -194,7 +194,8 @@ function Attention(props: { range: OverviewRange }): JSX.Element {
       {approvals.error !== null && <ErrorBanner error={approvals.error} />}
       {runs.error !== null && <ErrorBanner error={runs.error} />}
       {loading && <Loading />}
-      {!loading && waiting.length === 0 && ended.length === 0 && (
+      {/* Only when both lists answered: a failed one is not an all-clear. */}
+      {approvals.isSuccess && runs.isSuccess && waiting.length === 0 && ended.length === 0 && (
         <p className="m-0 text-sm text-fg-muted">
           Nothing needs attention: no approval is waiting and no run failed or was cancelled in the
           last {OVERVIEW_RANGES[props.range].label}.
@@ -297,7 +298,14 @@ export function OverviewPage(props: { range: OverviewRange }): JSX.Element {
             key={range}
             label={chartLabel}
             bucket={bucket}
-            columns={fillColumns(known.stats.series, known.stats.from, known.now, bucket)}
+            // The last column holds whichever is later, the api's window end or this clock, so
+            // runs a slower client clock hasn't reached yet still have a column.
+            columns={fillColumns(
+              known.stats.series,
+              known.stats.from,
+              Math.max(known.now, Date.parse(known.stats.to) - 1),
+              bucket,
+            )}
           />
         </Suspense>
       )}

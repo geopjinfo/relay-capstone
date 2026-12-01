@@ -318,7 +318,7 @@ flowchart LR
 | Screen | Endpoints | Fixed contract? | REQs |
 |---|---|---|---|
 | Token prompt | none (stores the token, first call proves it) | | REQ-025 |
-| Overview (`#/` for a signed-in session; a token tab's `#/` stays the workflow list) | `GET /stats?from=…&bucket=hour|day` for the range's tiles and chart, `GET /runs` (newest), `GET /runs?status=failed,cancelled&createdFrom=…`, `GET /approvals?status=pending&limit=50` | no, v2 | REQ-226, 248 |
+| Overview (`#/` for a signed-in session; a token tab's `#/` stays the workflow list) | `GET /stats?from=…&bucket=…` (hour or day) for the range's tiles and chart, `GET /runs` (newest), `GET /runs?status=failed,cancelled&createdFrom=…`, `GET /approvals?status=pending&limit=50` | no, v2 | REQ-226, 248 |
 | Workflow list | `GET /workflows`; a signed-in session reads `GET /workflows?limit=50` paged and `GET /stats/workflows` for each workflow's last 24 hours | yes (v1); the v2 list is ours | REQ-001, 023, 250 |
 | Workflow detail (read-only definition, secret redacted) | `GET /workflows/{id}`; a signed-in session adds `GET /stats/workflows?workflowId=...`, `GET /workflows/{id}/versions`, `GET /workflows/{id}/diff`, `POST /workflows/{id}/publish` and `POST /workflows/{id}/versions/{v}/rollback` behind a confirm, and its audit history, `GET /audit-events?targetId=...` | route yes, body shape ours | REQ-021, 023, 221, 250, 257 |
 | Run history | `GET /runs?workflowId=...`; a signed-in session adds `status`, `trigger`, `createdFrom`, `idPrefix` and `GET /stats` facet counts | no, from the suggested surface | REQ-023, 246 |

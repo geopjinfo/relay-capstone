@@ -227,15 +227,20 @@ describe('overview (signed in, REQ-248)', () => {
     const first = columns[0];
     const last = columns[23];
     if (first === undefined || last === undefined) throw new Error('no columns');
-    const tooltip = () => chart.querySelector('[data-tooltip]');
+    const readout = () => document.querySelector('figure [data-tooltip]')?.textContent;
+    expect(readout()).toBe('Point at or focus a column for its numbers.');
     fireEvent.mouseEnter(first);
-    expect(tooltip()?.textContent).toMatch(/13:00 UTC: 10 runs, 2 failed/);
+    expect(readout()).toMatch(/13:00 UTC: 10 runs, 2 failed/);
     fireEvent.mouseLeave(chart);
-    expect(tooltip()).toBeNull();
+    expect(readout()).toBe('Point at or focus a column for its numbers.');
 
     await user.tab();
     while (document.activeElement !== last) await user.tab();
-    expect(tooltip()?.textContent).toMatch(/12:00 UTC: 4 runs/);
+    expect(readout()).toMatch(/12:00 UTC: 4 runs/);
+    // Escape hides the numbers and leaves focus where it was (WCAG 1.4.13).
+    await user.keyboard('{Escape}');
+    expect(readout()).toBe('Point at or focus a column for its numbers.');
+    expect(document.activeElement).toBe(last);
     await user.keyboard('{Home}');
     expect(document.activeElement).toBe(first);
     expect(first.tabIndex).toBe(0);
@@ -298,6 +303,42 @@ describe('overview (signed in, REQ-248)', () => {
     );
     expect(within(tile('Runs')).getByRole('link').getAttribute('href')).toBe('#/runs?range=7d');
     expect(paths(calls)).not.toContain(`GET ${STATS_24H}`);
+  });
+
+  it('REQ-248: 30 days draws 30 daily columns, labelled every fifth day', async () => {
+    const from30 = '2026-11-02T00:00:00.000Z';
+    const { container } = renderSignedIn({
+      hash: '#/?range=30d',
+      routes: routes({
+        [`GET /stats?from=${enc(from30)}&bucket=day`]: () =>
+          json(200, stats({ from: from30, bucket: 'day', series: [] })),
+        [`GET /runs?status=failed%2Ccancelled&createdFrom=${enc(from30)}`]: () =>
+          json(200, runs([])),
+      }),
+    });
+    const chart = await screen.findByRole('list', {
+      name: 'Runs created in the last 30 days, per day',
+    });
+    expect(within(chart).getAllByRole('listitem')).toHaveLength(30);
+    const ticks = [
+      ...container.querySelectorAll('figure [aria-hidden="true"].flex.gap-0\\.5 > span'),
+    ]
+      .map((t) => t.textContent)
+      .filter((t) => t !== '');
+    expect(ticks).toHaveLength(6);
+  });
+
+  it('REQ-248: a list that fails shows its error and never reads as nothing needing attention', async () => {
+    renderSignedIn({
+      hash: '',
+      routes: routes({
+        [`GET ${PENDING}`]: () => apiError(403, 'forbidden', 'Approvals are not readable'),
+        [`GET ${ATTENTION_24H}`]: () => json(200, runs([])),
+      }),
+    });
+    const section = await screen.findByRole('region', { name: 'Needs attention' });
+    expect(await within(section).findByText('Approvals are not readable')).toBeDefined();
+    expect(within(section).queryByText(/Nothing needs attention/)).toBeNull();
   });
 
   it('REQ-248: an unknown range falls back to 24 hours', async () => {

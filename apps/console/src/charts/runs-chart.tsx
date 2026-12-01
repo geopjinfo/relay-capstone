@@ -85,12 +85,13 @@ function Bars(props: { columns: readonly Column[]; max: number }): JSX.Element {
         <pattern
           id={hatch}
           patternUnits="userSpaceOnUse"
-          width="3"
-          height="3"
+          width="4"
+          height="4"
           patternTransform="rotate(45)"
         >
-          <rect className="chart-failed-ink" width="3" height="3" />
-          <line className="chart-hatch-gap" x1="0" y1="0" x2="0" y2="3" strokeWidth="1" />
+          {/* A gap a quarter of the tile wide, centred so the tile's edge never clips it. */}
+          <rect className="chart-failed-ink" width="4" height="4" />
+          <line className="chart-hatch-gap" x1="2" y1="0" x2="2" y2="4" strokeWidth="1.25" />
         </pattern>
       </defs>
       {columns.map((c, i) => {
@@ -141,7 +142,7 @@ function Bars(props: { columns: readonly Column[]; max: number }): JSX.Element {
  * hatched, and every other run above it. Drawn with SVG and HTML rather than a chart library,
  * so it adds no dependency (uPlot was the plan's pick) and scales with its container. Each column is one stop in a roving
  * tab order: arrow keys, Home and End move between them, and the focused or hovered column
- * shows its numbers. The same numbers are in a table below it.
+ * shows its numbers above the plot; Escape hides them. The same numbers are in a table below it.
  */
 export function RunsChart(props: {
   columns: readonly Column[];
@@ -157,6 +158,11 @@ export function RunsChart(props: {
   const current = Math.min(Math.max(active, 0), columns.length - 1);
 
   const move = (e: KeyboardEvent<HTMLElement>, index: number): void => {
+    // Escape hides the numbers without moving focus (WCAG 1.4.13).
+    if (e.key === 'Escape') {
+      setShown(null);
+      return;
+    }
     const next =
       e.key === 'ArrowRight'
         ? Math.min(index + 1, columns.length - 1)
@@ -190,6 +196,17 @@ export function RunsChart(props: {
           Other runs
         </span>
       </figcaption>
+      {/*
+       * The hovered or focused column's numbers, in a line above the plot so they never cover
+       * a bar (WCAG 1.4.13). Screen readers get the same words from the column itself.
+       */}
+      <p aria-hidden="true" data-tooltip="" className="m-0 min-h-5 text-sm tabular-nums">
+        {shown !== null && columns[shown] !== undefined ? (
+          describe(columns[shown], bucket)
+        ) : (
+          <span className="text-fg-muted">Point at or focus a column for its numbers.</span>
+        )}
+      </p>
       <div className="grid grid-cols-[auto_1fr] gap-x-2">
         {/* The y-axis: top, middle when it's a whole number, and zero. */}
         <div
@@ -215,7 +232,7 @@ export function RunsChart(props: {
               <li
                 key={c.start}
                 tabIndex={i === current ? 0 : -1}
-                className="relative min-w-0 flex-1 rounded-control hover:bg-subtle focus-visible:bg-subtle"
+                className="min-w-0 flex-1 rounded-control hover:bg-subtle focus-visible:bg-subtle"
                 onMouseEnter={() => {
                   setShown(i);
                 }}
@@ -231,17 +248,6 @@ export function RunsChart(props: {
                 }}
               >
                 <span className="visually-hidden">{describe(c, bucket)}</span>
-                {shown === i && (
-                  <span
-                    aria-hidden="true"
-                    data-tooltip=""
-                    className={`pointer-events-none absolute top-0 z-10 w-max max-w-64 rounded-control border border-border-strong bg-surface p-2 text-xs text-fg ${
-                      i < columns.length / 2 ? 'left-0' : 'right-0'
-                    }`}
-                  >
-                    {describe(c, bucket)}
-                  </span>
-                )}
               </li>
             ))}
           </ol>
