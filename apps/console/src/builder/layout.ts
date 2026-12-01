@@ -112,7 +112,8 @@ export function layoutGraph(graph: Graph): Graph {
   const g = new dagre.graphlib.Graph();
   g.setGraph({ rankdir: 'TB', nodesep: 40, ranksep: 56 });
   g.setDefaultEdgeLabel(() => ({}));
-  for (const node of graph.nodes) g.setNode(node.id, sizeOf(node.data.kind));
+  // A fresh label per node: dagre writes x and y into it.
+  for (const node of graph.nodes) g.setNode(node.id, { ...sizeOf(node.data.kind) });
   for (const edge of graph.edges) if (edge.data?.back !== true) g.setEdge(edge.source, edge.target);
   dagre.layout(g);
   const boxes = new Map<string, Box>();

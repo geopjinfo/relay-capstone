@@ -1,0 +1,103 @@
+// @vitest-environment jsdom
+import '../support/dom.js';
+import '../support/react-flow.js';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { Canvas } from '../../src/builder/canvas.js';
+import { buildGraph } from '../../src/builder/graph-model.js';
+import { axeViolations } from '../support/axe.js';
+import { json } from '../support/fake-api.js';
+import { workflowFor } from '../support/fixtures.js';
+import { renderConsole, renderSignedIn } from '../support/render.js';
+
+const WF = 'wf_support_triage';
+
+function element(root: ParentNode, selector: string): HTMLElement {
+  const found = root.querySelector(selector);
+  if (!(found instanceof HTMLElement)) throw new Error(`no ${selector}`);
+  return found;
+}
+
+describe('builder canvas', () => {
+  it('REQ-315: the workflow page links to its builder, which draws the definition to edit', async () => {
+    renderSignedIn({
+      hash: `#/workflows/${WF}`,
+      routes: { [`GET /workflows/${WF}`]: () => json(200, workflowFor(WF)) },
+    });
+    const open = await screen.findByRole('link', { name: 'Open in builder' });
+    expect(open).toHaveAttribute('href', `#/workflows/${WF}/builder`);
+    await userEvent.setup().click(open);
+    expect(
+      await screen.findByRole('heading', { level: 1, name: `Builder: ${workflowFor(WF).name}` }),
+    ).toBeInTheDocument();
+    const canvas = await screen.findByRole('group', { name: 'Builder canvas' });
+    expect(await within(canvas).findByText('refund_gate')).toBeInTheDocument();
+    expect(within(canvas).getAllByText('End')).toHaveLength(2);
+    expect(within(canvas).getByRole('button', { name: 'Tidy' })).toBeEnabled();
+    expect(within(canvas).getByRole('img', { name: 'Map of the whole workflow' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Back to the workflow' })).toHaveAttribute(
+      'href',
+      `#/workflows/${WF}`,
+    );
+    expect(document.title).toBe(`Builder: ${WF} · Relay`);
+  });
+
+  it('REQ-315: a token tab gets no builder and makes no call for it', async () => {
+    const { calls } = renderConsole({ hash: `#/workflows/${WF}/builder` });
+    expect(
+      await screen.findByText("The builder needs a signed-in session. A token tab can't open it."),
+    ).toBeInTheDocument();
+    expect(calls.some((c) => c.path.startsWith(`/workflows/${WF}`))).toBe(false);
+  });
+
+  it('REQ-315: a card moved with the keyboard goes back to its place on Tidy', async () => {
+    const { container } = render(
+      <Canvas graph={buildGraph(workflowFor(WF).definition)} label="Builder canvas" mode="edit" />,
+    );
+    await screen.findByText('classify');
+    const card = element(container, '[data-id="classify"]');
+    await waitFor(() => {
+      expect(card.style.transform).not.toBe('');
+    });
+    const home = card.style.transform;
+    card.focus();
+    fireEvent.keyDown(card, { key: 'Enter' });
+    fireEvent.keyDown(card, { key: 'ArrowRight' });
+    await waitFor(() => {
+      expect(element(container, '[data-id="classify"]').style.transform).not.toBe(home);
+    });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Tidy' }));
+    await waitFor(() => {
+      expect(element(container, '[data-id="classify"]').style.transform).toBe(home);
+    });
+    // End pills are markers: not moved, not a tab stop.
+    const pill = element(container, '.react-flow__node:has(.graph-pill)');
+    expect(pill).not.toHaveAttribute('tabindex');
+    expect(pill.className).not.toContain('draggable');
+    const help = document.getElementById(card.getAttribute('aria-describedby') ?? '');
+    expect(help).toHaveTextContent('then the arrow keys to move it');
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('REQ-315: the dotted grid is drawn in Developer view only', async () => {
+    const graph = buildGraph(workflowFor(WF).definition);
+    const { container, unmount } = render(<Canvas graph={graph} label="g" mode="edit" />);
+    await screen.findByText('classify');
+    expect(container.querySelector('.react-flow__background')).toBeNull();
+    unmount();
+    const dev = render(<Canvas graph={graph} label="g" mode="edit" developer />);
+    await screen.findByText('classify');
+    expect(dev.container.querySelector('.react-flow__background')).not.toBeNull();
+  });
+
+  it('REQ-315: the read-only graph has no minimap, no Tidy and no draggable card', async () => {
+    const { container } = render(
+      <Canvas graph={buildGraph(workflowFor(WF).definition)} label="g" />,
+    );
+    await screen.findByText('classify');
+    expect(screen.queryByRole('button', { name: 'Tidy' })).toBeNull();
+    expect(container.querySelector('.react-flow__minimap')).toBeNull();
+    expect(container.querySelector('.react-flow__node.draggable')).toBeNull();
+  });
+});

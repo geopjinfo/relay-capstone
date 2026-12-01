@@ -18,6 +18,23 @@ import { layoutGraph } from './layout.js';
 import { StepCard, StepHrefContext } from './step-card.js';
 
 const NODE_TYPES: NodeTypes = { step: StepCard };
+
+// React Flow's default help says cards can be selected, moved and deleted; here they can't.
+const READ_ONLY_HELP = {
+  'node.a11yDescription.default': 'Press Tab to move to the next card.',
+  'node.a11yDescription.keyboardDisabled': 'Press Tab to move to the next card.',
+  'edge.a11yDescription.default': '',
+};
+
+// In the builder a card can be selected and moved with the arrow keys; nothing is deleted
+// until REQ-316's commands.
+const EDIT_HELP = {
+  'node.a11yDescription.default':
+    'Press Enter or Space to select the card, then the arrow keys to move it. Press Tab to move to the next card.',
+  'node.a11yDescription.keyboardDisabled':
+    'Press Enter or Space to select the card, then the arrow keys to move it. Press Tab to move to the next card.',
+  'edge.a11yDescription.default': '',
+};
 const EDGE_TYPES: EdgeTypes = { back: BackEdge };
 
 function ariaLabelOf(node: StepNode): string {
@@ -25,7 +42,8 @@ function ariaLabelOf(node: StepNode): string {
   if (node.id === TRIGGER_ID) return `${data.label}, starts at ${data.goesTo}`;
   if (data.kind === 'missing') return `Missing node ${data.label}`;
   if (data.kind === 'end') return `End, after ${data.after ?? ''}`;
-  return `${data.label}${data.type === null ? '' : `, ${data.type} step`}, goes to ${data.goesTo}`;
+  const name = `${data.label}${data.type === null ? '' : `, ${data.type} step`}, goes to ${data.goesTo}`;
+  return data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name;
 }
 
 export interface CanvasProps {
@@ -102,6 +120,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
           edgesFocusable={false}
           zoomOnScroll={false}
           preventScrolling={false}
+          ariaLabelConfig={editing ? EDIT_HELP : READ_ONLY_HELP}
           fitView
           minZoom={0.2}
           maxZoom={1.5}

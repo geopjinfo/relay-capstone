@@ -24,10 +24,14 @@ export interface StepCardData extends Record<string, unknown> {
   readonly goesTo: string;
   /** Without a run, undefined; on a run, null until the node is reached. */
   readonly visit?: Visit | null;
-  /** The step open in the run's inspector belongs to this card. */
+  /** The step open in the run's inspector belongs to this card's node. */
   readonly current: boolean;
   /** An End pill's node: the path that ends here. */
   readonly after?: string;
+  /** The open step's number, when it belongs to this card's node. */
+  readonly openSeq?: number;
+  /** A second node with an id already used: publish refuses the definition. */
+  readonly duplicate?: boolean;
 }
 
 export interface GraphEdgeData extends Record<string, unknown> {
@@ -48,8 +52,10 @@ export interface Graph {
   readonly edges: GraphEdge[];
 }
 
+type OverlayStep = Pick<Step, 'step_seq' | 'node_id' | 'status' | 'type' | 'output'>;
+
 export interface RunOverlay {
-  readonly steps: readonly Pick<Step, 'step_seq' | 'node_id' | 'status'>[];
+  readonly steps: readonly OverlayStep[];
   readonly selectedStep: number | null;
 }
 
@@ -139,11 +145,41 @@ function visitsOf(run: RunOverlay): Map<string, Visit> {
   return visits;
 }
 
-function takenOf(run: RunOverlay): Set<string> {
-  const order = [...run.steps].sort((a, b) => a.step_seq - b.step_seq).map((s) => s.node_id);
+/** The branch a condition step took, from its `{ result }` output, when it says. */
+function branchOf(step: OverlayStep): 'Yes' | 'No' | null {
+  if (step.type !== 'condition') return null;
+  const output = step.output;
+  const result =
+    typeof output === 'object' && output !== null && 'result' in output ? output.result : undefined;
+  return result === true ? 'Yes' : result === false ? 'No' : null;
+}
+
+/**
+ * The edges a run took, by edge id: each step to the next, through the branch the condition
+ * chose when two links of one node reach the same target.
+ */
+function takenOf(run: RunOverlay, links: ReadonlyMap<string, readonly Link[]>): Set<string> {
+  const steps = [...run.steps].sort((a, b) => a.step_seq - b.step_seq);
   const taken = new Set<string>();
-  order.forEach((id, i) => taken.add(`${i === 0 ? TRIGGER_ID : (order[i - 1] ?? '')}\u0000${id}`));
+  steps.forEach((step, i) => {
+    const prev = i === 0 ? undefined : steps[i - 1];
+    if (prev === undefined) {
+      taken.add(edgeId(TRIGGER_ID, undefined));
+      return;
+    }
+    const candidates = (links.get(prev.node_id) ?? []).filter((l) => l.target === step.node_id);
+    const branch = branchOf(prev);
+    const chosen =
+      candidates.length > 1 && branch !== null
+        ? candidates.filter((l) => l.label === branch)
+        : candidates;
+    for (const l of chosen) taken.add(edgeId(prev.node_id, l.label));
+  });
   return taken;
+}
+
+function edgeId(source: string, label: Link['label']): string {
+  return `${source}\u0000${label ?? 'next'}`;
 }
 
 /**
@@ -157,24 +193,40 @@ export function buildGraph(definition: WorkflowDefinition, run?: RunOverlay): Gr
     while (ids.has(candidate)) candidate += '_';
     return candidate;
   };
-  const visits = run === undefined ? undefined : visitsOf(run);
-  const taken = run === undefined ? new Set<string>() : takenOf(run);
-  const current = (seq: number | undefined): boolean =>
-    seq !== undefined && run?.selectedStep === seq;
+  // A draft can repeat an id (publish refuses it, D-050): each copy gets its own card, edges
+  // into the id go to the first, and the copies say why they stand apart.
+  const seen = new Map<string, number>();
+  const cards = definition.nodes.map((node) => {
+    const n = seen.get(node.id) ?? 0;
+    seen.set(node.id, n + 1);
+    return {
+      node,
+      cardId: n === 0 ? node.id : `\u0000dup:${node.id}:${String(n)}`,
+      duplicate: n > 0,
+    };
+  });
 
   const out = new Map<string, string[]>();
   const links = new Map<string, Link[]>();
   out.set(TRIGGER_ID, [definition.entry]);
-  for (const node of definition.nodes) {
+  for (const { node, cardId } of cards) {
     const l = linksOf(node);
-    links.set(node.id, l);
+    links.set(cardId, l);
     out.set(
-      node.id,
+      cardId,
       l.map((x) => x.target),
     );
   }
   const back = backEdges(TRIGGER_ID, out);
+  const visits = run === undefined ? undefined : visitsOf(run);
+  const taken = run === undefined ? new Set<string>() : takenOf(run, links);
+  const selectedNode =
+    run?.selectedStep == null
+      ? undefined
+      : run.steps.find((st) => st.step_seq === run.selectedStep)?.node_id;
 
+  const triggerName =
+    TRIGGER_NAMES[definition.trigger.type] ?? `${definition.trigger.type} trigger`;
   const nodes: StepNode[] = [
     {
       id: TRIGGER_ID,
@@ -182,35 +234,44 @@ export function buildGraph(definition: WorkflowDefinition, run?: RunOverlay): Gr
       position: { x: 0, y: 0 },
       data: {
         kind: 'trigger',
-        label: TRIGGER_NAMES[definition.trigger.type] ?? `${definition.trigger.type} trigger`,
+        label: triggerName,
         type: null,
         goesTo: definition.entry,
         current: false,
       },
     },
   ];
-  for (const node of definition.nodes) {
-    const visit = visits === undefined ? undefined : (visits.get(node.id) ?? null);
+  for (const { node, cardId, duplicate } of cards) {
+    const visit =
+      visits === undefined ? undefined : duplicate ? null : (visits.get(node.id) ?? null);
     nodes.push({
-      id: node.id,
+      id: cardId,
       type: 'step',
       position: { x: 0, y: 0 },
       data: {
         kind: 'step',
         label: node.id,
         type: node.type,
-        goesTo: goesTo(links.get(node.id) ?? []),
+        goesTo: goesTo(links.get(cardId) ?? []),
         ...(visit === undefined ? {} : { visit }),
-        current: current(visit?.seq),
+        current: !duplicate && selectedNode === node.id,
+        ...(!duplicate && selectedNode === node.id && run?.selectedStep != null
+          ? { openSeq: run.selectedStep }
+          : {}),
+        ...(duplicate ? { duplicate: true } : {}),
       },
     });
   }
+  const nameOf = (id: string): string =>
+    id === TRIGGER_ID ? triggerName : (nodes.find((n) => n.id === id)?.data.label ?? id);
 
   const edges: GraphEdge[] = [];
   const missing = new Map<string, string>();
   const addEdge = (source: string, link: Link): void => {
     let target = link.target;
+    let targetName = link.target;
     if (!ids.has(target)) {
+      targetName = `missing ${link.target}`;
       const existing = missing.get(target);
       if (existing === undefined) {
         const id = missingId(target);
@@ -224,21 +285,26 @@ export function buildGraph(definition: WorkflowDefinition, run?: RunOverlay): Gr
         target = id;
       } else target = existing;
     }
-    const key = `${source}\u0000${link.target}`;
-    const isBack = back.has(key);
-    const isTaken = taken.has(key);
+    const isBack = back.has(`${source}\u0000${link.target}`);
+    const id = edgeId(source, link.label);
+    const isTaken = taken.has(id);
     // Every pass round a loop is more steps; say where it stops (the step cap, REQ-016).
-    const label = isBack
-      ? `Loop: the run stops at ${String(definition.limits.max_steps)} steps`
-      : link.label;
+    const cap = `the run stops at ${String(definition.limits.max_steps)} steps`;
+    const label = !isBack
+      ? link.label
+      : link.label === undefined
+        ? `Loop: ${cap}`
+        : `${link.label}: loop, ${cap}`;
     edges.push({
-      id: `${source}\u0000${link.label ?? 'next'}`,
+      id,
       source,
       target,
       type: isBack ? 'back' : 'smoothstep',
       markerEnd: { type: MarkerType.ArrowClosed },
       ...(isBack ? { sourceHandle: BACK_OUT, targetHandle: BACK_IN } : {}),
       ...(label === undefined ? {} : { label }),
+      // React Flow's default name would read the internal ids; say it as a person would.
+      ariaLabel: `${nameOf(source)} to ${targetName}${link.label === undefined ? '' : `, ${link.label}`}${isBack ? ', loops back' : ''}`,
       className: ['graph-edge', isBack ? 'graph-edge-back' : '', isTaken ? 'graph-edge-taken' : '']
         .filter((c) => c !== '')
         .join(' '),
@@ -250,11 +316,10 @@ export function buildGraph(definition: WorkflowDefinition, run?: RunOverlay): Gr
     });
   };
   addEdge(TRIGGER_ID, { target: definition.entry });
-  for (const node of definition.nodes)
-    for (const l of links.get(node.id) ?? []) addEdge(node.id, l);
-  for (const node of definition.nodes) {
+  for (const { cardId } of cards) for (const l of links.get(cardId) ?? []) addEdge(cardId, l);
+  for (const { node, cardId } of cards) {
     for (const slot of endSlots(node)) {
-      const id = `\u0000end:${node.id}:${slot.edge}`;
+      const id = `\u0000end:${cardId}:${slot.edge}`;
       nodes.push({
         id,
         type: 'step',
@@ -269,12 +334,13 @@ export function buildGraph(definition: WorkflowDefinition, run?: RunOverlay): Gr
         },
       });
       edges.push({
-        id: `${node.id}\u0000${slot.label ?? 'next'}`,
-        source: node.id,
+        id: edgeId(cardId, slot.label),
+        source: cardId,
         target: id,
         type: 'smoothstep',
         markerEnd: { type: MarkerType.ArrowClosed },
         ...(slot.label === undefined ? {} : { label: slot.label }),
+        ariaLabel: `${node.id} to the end${slot.label === undefined ? '' : `, ${slot.label}`}`,
         className: 'graph-edge graph-edge-end',
         data: {
           back: false,

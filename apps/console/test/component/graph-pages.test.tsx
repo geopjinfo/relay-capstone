@@ -41,12 +41,22 @@ describe('graph view on pages', () => {
     expect(within(graph).getAllByText('Not reached')).toHaveLength(2);
   });
 
-  it('REQ-249: a token tab gets no graph on either page', async () => {
+  it("REQ-249: a token tab's workflow page has no graph", async () => {
     renderConsole({
       hash: `#/workflows/${WF}`,
       routes: { [`GET /workflows/${WF}`]: () => json(200, workflowFor(WF)) },
     });
     await screen.findByRole('heading', { level: 2, name: 'Nodes' });
+    expect(screen.queryByRole('heading', { name: 'Graph' })).toBeNull();
+    expect(document.querySelector('.react-flow')).toBeNull();
+  });
+
+  it("REQ-249: a token tab's run page has no graph either", async () => {
+    renderConsole({
+      hash: '#/runs/run_1',
+      routes: { 'GET /runs/run_1': () => json(200, run) },
+    });
+    await screen.findByRole('table', { name: 'Step trace' });
     expect(screen.queryByRole('heading', { name: 'Graph' })).toBeNull();
     expect(document.querySelector('.react-flow')).toBeNull();
   });
