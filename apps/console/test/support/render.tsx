@@ -40,6 +40,16 @@ export const TEST_SESSION: SessionView = {
   idle_timeout_seconds: 1_800,
 };
 
+/**
+ * A signed-in session lands on the v2 workflows list (REQ-250), which reads a page and the
+ * 24-hour stats; both empty unless a test says otherwise.
+ */
+export const LANDING_ROUTES: Record<string, Responder> = {
+  'GET /workflows?limit=50': () => json(200, { workflows: [], next_cursor: null }),
+  'GET /stats/workflows': () =>
+    json(200, { from: '2026-11-28T10:00:00Z', to: '2026-11-29T10:00:00Z', workflows: [] }),
+};
+
 /** The console on a signed-in session with no token, as main.tsx wires it (v2 pages). */
 export function renderSignedIn(
   options: { hash?: string; routes?: Record<string, Responder> } = {},
@@ -52,6 +62,7 @@ export function renderSignedIn(
     'GET /auth/methods': () => json(200, { local: true, oidc: false }),
     'GET /auth/session': () => json(200, TEST_SESSION),
     'GET /ops/flags': () => json(200, { profile: 'production', flags: [] }),
+    ...LANDING_ROUTES,
     ...options.routes,
   });
   const client = createApiClient({ fetch: fake.fetch, tokens, onSessionEnded: sessions.ended });

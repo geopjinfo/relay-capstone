@@ -13,8 +13,12 @@ import type {
   RunOverview,
   Stats,
   Step,
+  VersionList,
   Workflow,
+  WorkflowDiff,
   WorkflowList,
+  WorkflowPage,
+  WorkflowStats,
 } from '@relay/contract';
 import type { ApiClient, ApiResponse } from './api-fetch.js';
 
@@ -35,6 +39,92 @@ export async function getWorkflow(
 ): Promise<Workflow> {
   return (await client.request<Workflow>(`/workflows/${seg(workflowId)}`, signal ? { signal } : {}))
     .body;
+}
+
+export const WORKFLOW_PAGE_SIZE = 50;
+
+/** One page of workflows, newest first (REQ-225, REQ-250); `limit` asks for the paged reply. */
+export async function listWorkflowPage(
+  client: ApiClient,
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<WorkflowPage> {
+  const query = new URLSearchParams({ limit: String(WORKFLOW_PAGE_SIZE) });
+  if (cursor !== null) query.set('cursor', cursor);
+  return (
+    await client.request<WorkflowPage>(`/workflows?${query.toString()}`, signal ? { signal } : {})
+  ).body;
+}
+
+/**
+ * Per-workflow run stats for the api's default window, the 24 hours before now (REQ-250, D-410);
+ * one workflow when `workflowId` is set.
+ */
+export async function getWorkflowStats(
+  client: ApiClient,
+  workflowId: string | null,
+  signal?: AbortSignal,
+): Promise<WorkflowStats> {
+  const qs = workflowId === null ? '' : `?${new URLSearchParams({ workflowId }).toString()}`;
+  return (await client.request<WorkflowStats>(`/stats/workflows${qs}`, signal ? { signal } : {}))
+    .body;
+}
+
+/** A workflow's published versions, newest first, and which one serves (REQ-221). */
+export async function listVersions(
+  client: ApiClient,
+  workflowId: string,
+  before: number | null,
+  signal?: AbortSignal,
+): Promise<VersionList> {
+  const qs = before === null ? '' : `?before=${String(before)}`;
+  return (
+    await client.request<VersionList>(
+      `/workflows/${seg(workflowId)}/versions${qs}`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
+
+/** A version number, or the stored draft. */
+export type VersionRef = number | 'draft';
+
+/** The structural changes from one version, or the draft, to another (REQ-221). */
+export async function getWorkflowDiff(
+  client: ApiClient,
+  workflowId: string,
+  from: VersionRef,
+  to: VersionRef,
+  signal?: AbortSignal,
+): Promise<WorkflowDiff> {
+  const qs = new URLSearchParams({ from: String(from), to: String(to) }).toString();
+  return (
+    await client.request<WorkflowDiff>(
+      `/workflows/${seg(workflowId)}/diff?${qs}`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
+
+/** Publishes the stored draft as the next version (REQ-030, REQ-220). */
+export async function publishWorkflow(client: ApiClient, workflowId: string): Promise<Workflow> {
+  return (
+    await client.request<Workflow>(`/workflows/${seg(workflowId)}/publish`, { method: 'POST' })
+  ).body;
+}
+
+/** Publishes a version's definition again as the next version (REQ-221). */
+export async function rollbackWorkflow(
+  client: ApiClient,
+  workflowId: string,
+  version: number,
+): Promise<Workflow> {
+  return (
+    await client.request<Workflow>(
+      `/workflows/${seg(workflowId)}/versions/${String(version)}/rollback`,
+      { method: 'POST' },
+    )
+  ).body;
 }
 
 export interface RunListParams {

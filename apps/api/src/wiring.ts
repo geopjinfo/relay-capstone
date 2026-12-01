@@ -63,7 +63,7 @@ import { cancelRoutes } from './routes/cancel-routes.js';
 import { compileRoutes } from './routes/compile-routes.js';
 import { opsFlagsRoutes, opsRoutes } from './routes/ops-routes.js';
 import { runRoutes } from './routes/run-routes.js';
-import { statsRoutes } from './routes/stats-routes.js';
+import { statsRoutes, workflowStatsRoutes } from './routes/stats-routes.js';
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
 import { catalogRoutes } from './routes/catalog-routes.js';
 import { workflowRoutes, workflowValidateRoutes } from './routes/workflow-routes.js';
@@ -568,6 +568,9 @@ export function wireApi(w: Wiring): WiredApi {
     );
   }
   const workflowController = createWorkflowController(workflows);
+  const statsController = createStatsController(
+    createStatsService({ uow, maxWindowDays: STATS_MAX_WINDOW_DAYS }),
+  );
   // Bulk cancel and re-run (REQ-232, D-327): production only. Both the request and the
   // background processor use the trigger unit of work, which pins secrets when the store is on,
   // so a bulk re-run checks exactly what a single one does.
@@ -589,6 +592,7 @@ export function wireApi(w: Wiring): WiredApi {
           workflowValidateRoutes(workflowController),
           catalogRoutes(createCatalogController(w.catalogFiles)),
           versionRoutes(createVersionController(workflows)),
+          workflowStatsRoutes(statsController),
           rerunRoutes(createRerunController(triggerService)),
           bulkActionRoutes(
             createBulkActionController(
@@ -692,9 +696,7 @@ export function wireApi(w: Wiring): WiredApi {
       ),
       cancelRoutes(createCancelController(createCancelService({ uow, ...metricsDep(w.metrics) }))),
       runRoutes(createRunController(createRunService({ uow, pageKey: toRunPageKey }))),
-      statsRoutes(
-        createStatsController(createStatsService({ uow, maxWindowDays: STATS_MAX_WINDOW_DAYS })),
-      ),
+      statsRoutes(statsController),
       ...keyRoutes,
       ...secretsRoutes,
       ...eventRoutesFor(w, uow, production && flagOn(flags.flags, 'RELAY_EVENT_STREAM')),
