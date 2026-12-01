@@ -501,6 +501,56 @@ docker compose exec -T postgres psql -U relay -c \
 
 This counts every workspace; admission counts the caller's own workspace (one today).
 
+## SLOs and alerts
+
+Relay has three 30-day SLOs (REQ-273, D-332), recorded and alerted in Prometheus under the compose `observability` profile:
+
+| SLO | SLI | Target | Error budget |
+|---|---|---|---|
+| Availability | Share of 15 s scrapes the api's metrics endpoint answers (`up{job="relay-api"}`) | 99.5% | about 3.6 hours a month |
+| Request errors | Share of api requests answered without a 5xx | 99.5% | 0.5% of requests |
+| Schedule-to-start | Share of claims within 2 s of the job being due | 95% | 5% of claims |
+
+Start it beside the core stack (set `GRAFANA_ADMIN_PASSWORD` in `.env` first, or Grafana won't start; its user is `admin`). Alloy reads the Docker socket, which gives it control of the host's Docker, so run the profile only on a host where that's acceptable:
+
+```sh
+docker compose --profile observability up -d
+open http://localhost:3000/d/relay-overview   # Grafana: SLOs, burn rates, api, queue, logs
+open http://localhost:9090/alerts             # Prometheus: every rule and its state
+open http://localhost:9093                    # Alertmanager: what fires, grouped, and what's inhibited
+```
+
+Each SLO has three burn-rate alerts (`Relay<Slo>BudgetBurn`, label `window`): a page when the last hour burns the budget 14.4 times too fast (and the last 5 minutes still do), a page at 6 times over 6 hours (and 30 minutes), and a ticket at the budget's own pace over 3 days (and 6 hours). At 14.4x the month's budget goes in about two days, at 6x in five; a ticket means it runs out before the month ends. The availability alerts wait until most of their long window has been scraped (30 minutes for the 1 h page, 3 hours for the 6 h page, a day for the ticket), so a freshly started Prometheus or a booting api doesn't page; Prometheus also starts scraping only once the api is healthy. What to do:
+
+- **Availability.** The api process is down or its metrics port isn't answering. `RelayApiDown` usually fires first. Check `docker compose ps api` and the api's last log lines (`{service="relay-api", level=~"error|fatal"}` in Grafana's Explore, or `docker compose logs api`).
+- **Request errors.** The health and readiness probes aren't counted, so the compose healthcheck can't dilute an outage. Group the 5xx by route on the dashboard's "Requests by status" and "p95 latency by route". 503 `database_busy` or `database_unavailable` points at Postgres (see Postgres down, Database connections exhausted); 503 `queue_full` at Queue admission; a 500 has an `error` log line with the request id.
+- **Schedule-to-start.** Workers are short or slow: see Queue backlog. `RelayWorkersShort` (p95 over 5 s) and `RelayQueueBackingUp` usually fire beside it.
+
+The cause alerts each name their own section: `RelayNoWorkers` and `RelayApiDown` (page), `RelayReclaimStorm` (page, Lease churn), `RelayQueueBackingUp` and `RelayWorkersShort` (Queue backlog), `RelayRunsFailing` (Runs failing), `RelayModelOutputBreaking` (AI steps failing), `RelayDatabasePoolWaiting` (Database connections exhausted). Alerts show in Prometheus and Grafana; nothing routes them to a pager yet (no Alertmanager, D-332). The rules live in `ops/observability/prometheus/rules/`; after changing them run `pnpm obs:check` (promtool's config check and rule unit tests, Loki's and Alloy's validators), then `docker compose kill -s HUP prometheus` to reload.
+
+### Alert routing
+
+Prometheus sends every firing alert to Alertmanager (REQ-273, D-332), which groups them by alert and SLO and routes `severity: page` to the `page` receiver and everything else to `ticket`. A page on an SLO inhibits that SLO's ticket, and `RelayApiDown` inhibits the availability and request-error burns, so one outage is one notification. Both receivers start with no integration: nothing is sent anywhere until you add one.
+
+To page someone, add an integration to the `page` receiver in `ops/observability/alertmanager/alertmanager.yml`, keeping its secret in a file, and mount that file read-only:
+
+```yaml
+receivers:
+  - name: page
+    webhook_configs:
+      - url_file: /etc/alertmanager/secrets/page-webhook-url
+        send_resolved: true
+```
+
+```yaml
+# compose.yaml, under alertmanager.volumes
+- ./secrets/page-webhook-url:/etc/alertmanager/secrets/page-webhook-url:ro
+```
+
+Then run `pnpm obs:check` (amtool checks the config and the routes) and `docker compose --profile observability up -d alertmanager`. To silence an alert during planned work, use the Silences page at 127.0.0.1:9093 with an end time; a silence outlives a restart because it's kept in the `alertmanager-data` volume.
+
+**Logs.** Alloy ships every service's stdout in this compose project to Loki, labelled `compose_service` for every container and, for Relay's own lines, `service` and `level` (Loki adds its own `service_name`); ids stay in the line. Find a run's lines with `{service=~"relay-.*"} | json | run_id="run_..."`, or every line of a trace with `| json | trace_id="..."`. Loki deletes lines older than 7 days (`retention_period` in `ops/observability/loki/loki.yml`). Without the profile, Docker's own json-file logs stay capped at 30 MB a service (3 files of 10 MB). Prometheus keeps 35 days of metrics, enough for the 30-day SLO windows.
+
 ## Run priority
 
 Off by default (REQ-265, D-404). Upgrade every worker before turning it on: the api refuses to start with `RELAY_PRIORITY=true` while a live worker lacks the `priority_credit` feature. A high run requires that feature, so an older worker (whose claim ignores the credit) never takes one; if you roll workers back while high runs are queued, those runs wait until an upgraded worker is back. To let some workflows jump a backlog, set `RELAY_PRIORITY=true` (refused under `graded`) and, if you want a head start other than 60 s, `RELAY_PRIORITY_OFFSET_SECONDS` (1 to 86,400). Then add `"priority": "high"` to those workflows' `trigger` and publish them; only runs started after that get the credit. A high run is claimed before normal runs that fell due up to the offset earlier, never before its own delay or retry wait ends.
