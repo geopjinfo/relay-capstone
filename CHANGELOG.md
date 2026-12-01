@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-29 -->
+<!-- doc: vetted 2026-11-30 -->
 # Changelog
 
 All notable changes are listed here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [SemVer](https://semver.org/).
@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- `send_email` node (REQ-626, D-364), production profile with `RELAY_EXT_CATALOG` on: sends real email through the worker's transport, chosen by `RELAY_EMAIL_TRANSPORT` (`resend` posts to Resend's https api with the step key as `Idempotency-Key`). The sender is the worker's `RELAY_EMAIL_FROM`; the provider key is the node's `credential` secret reference. A bad address fails with `invalid_email`, a refused domain with `recipient_not_allowed`, and a worker without a transport with `email_unavailable`.
 - `match_input` node (REQ-623, D-363), production profile with `RELAY_EXT_CATALOG` on: the first extension node type routes a run on the shape of its input. `routing.cases` pairs a route name with a JSON Schema (the REQ-620 grammar); the first match sets `output.route`, with an optional `default`, and `no_route_matched` otherwise. A run that uses it needs the new worker feature `ext_nodes`, so only workers with the extension catalog claim it, and an api with the extension off answers 409 `node_type_unavailable` instead of queuing such a run.
 - Trigger input check (REQ-622, D-362), production profile only: with `RELAY_WORKFLOW_USAGE` on, a manual trigger or hook for a workflow whose serving version declares `usage.input_schema` refuses a non-matching body with 422 `input_invalid` (the new error code), naming the first bad field as `trigger.body.<field>`, before any run exists. Hooks check the secret first. A refused body leaves its `Idempotency-Key` free.
 - Workflow discovery (REQ-621, D-361), production profile only: `GET /catalog/workflows` lists published workflows from their serving versions with the usage block, the path that starts each one, and whether a run can wait for approval, which side-effect node types it uses and how many AI steps it has. Paged like `GET /workflows`; never carries the secret or the node list.

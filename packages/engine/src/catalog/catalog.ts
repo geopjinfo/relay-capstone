@@ -15,7 +15,7 @@ export type NodeType = (typeof NODE_TYPES)[number];
  * Node types outside the pack that the engine has an executor for (REQ-207, REQ-623). They run
  * only when RELAY_EXT_CATALOG loads the extension catalog, which graded never does.
  */
-export const EXT_NODE_TYPES = ['match_input'] as const;
+export const EXT_NODE_TYPES = ['match_input', 'send_email'] as const;
 export type ExtNodeType = (typeof EXT_NODE_TYPES)[number];
 
 /** A node type the engine can run: a pack type always, an extension type when loaded. */
