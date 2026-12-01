@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, type JSX } from 'react';
 import type { Run } from '@relay/contract';
+import { useAnnounceChange } from '../app/announcer.js';
 import { hrefFor } from '../app/router.js';
 import { runStepHref } from '../app/run-step.js';
 import { Duration } from '../components/duration.js';
@@ -79,6 +80,12 @@ function Summary(props: { run: Run; now: number }): JSX.Element {
 export function RunInspector(props: { runId: string; step: number | null }): JSX.Element {
   const { runId } = props;
   const run = useRun(runId);
+  // Said through the shared announcer, at most once per 5 s for this run (REQ-253a).
+  useAnnounceChange(
+    `run:${runId}`,
+    run.isFetchedAfterMount ? run.data?.status : undefined,
+    (status) => `Run status: ${status}`,
+  );
   // The poll's time, so render stays pure and relative times move on with each poll.
   const now = run.dataUpdatedAt;
   const stepHref = (seq: number): string => runStepHref(runId, seq);
@@ -106,9 +113,6 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
           </div>
         )}
       </div>
-      <p aria-live="polite" className="visually-hidden">
-        {run.data !== undefined ? `Run status: ${run.data.status}` : ''}
-      </p>
       {run.isPending && <Loading />}
       {run.isError && <ErrorBanner error={run.error} />}
       {run.data !== undefined && (
