@@ -36,29 +36,71 @@ const isList = (v: unknown): v is readonly unknown[] => Array.isArray(v);
 const isSchema = (v: unknown): v is JsonSchema =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
+// Keywords OpenAI's strict mode documents as supported. Anything else (maxLength, oneOf, allOf,
+// patternProperties, ...) makes the schema non-strict rather than risk a 400 on every call.
+const STRICT_KEYWORDS = new Set([
+  'type',
+  'properties',
+  'required',
+  'additionalProperties',
+  'items',
+  'enum',
+  'const',
+  'anyOf',
+  '$defs',
+  '$ref',
+  'description',
+  'title',
+  'pattern',
+  'format',
+  'minimum',
+  'maximum',
+  'exclusiveMinimum',
+  'exclusiveMaximum',
+  'multipleOf',
+  'minItems',
+  'maxItems',
+]);
+
+function typesOf(schema: JsonSchema): readonly unknown[] {
+  const t = schema['type'];
+  return isList(t) ? t : t === undefined ? [] : [t];
+}
+
+function strictNode(node: unknown): boolean {
+  // Boolean subschemas and untyped "any value" nodes have no strict form.
+  if (!isSchema(node)) return false;
+  if (!Object.keys(node).every((k) => STRICT_KEYWORDS.has(k))) return false;
+  const types = typesOf(node);
+  const shaped = types.length > 0 || ['enum', 'const', 'anyOf', '$ref'].some((k) => k in node);
+  if (!shaped) return false;
+  if (types.includes('object') || 'properties' in node) {
+    const props = isSchema(node['properties']) ? node['properties'] : {};
+    const required = isList(node['required']) ? node['required'] : [];
+    if (node['additionalProperties'] !== false) return false;
+    if (!Object.keys(props).every((k) => required.includes(k))) return false;
+    if (!Object.values(props).every(strictNode)) return false;
+  }
+  if ('items' in node && !strictNode(node['items'])) return false;
+  const anyOf = node['anyOf'];
+  if (anyOf !== undefined && !(isList(anyOf) && anyOf.length > 0 && anyOf.every(strictNode))) {
+    return false;
+  }
+  const defs = node['$defs'];
+  if (defs !== undefined && !(isSchema(defs) && Object.values(defs).every(strictNode)))
+    return false;
+  return true;
+}
+
 /**
- * Whether OpenAI's strict mode would take the schema as it is: every object closes
- * `additionalProperties` and requires all of its properties. Anything else goes out with
- * strict false rather than rewritten, so the model sees the same schema Ajv checks.
+ * Whether OpenAI's strict mode would take the schema as written: an object root (not anyOf),
+ * only documented keywords, and every object closed with all its properties required. It fails
+ * closed: a schema it isn't sure of goes out with strict false, never rewritten, so the model
+ * sees the same schema Ajv checks.
  */
 export function strictCompatible(schema: JsonSchema): boolean {
-  if (schema['type'] === 'object' || 'properties' in schema) {
-    const props = isSchema(schema['properties']) ? schema['properties'] : {};
-    const required = Array.isArray(schema['required']) ? schema['required'] : [];
-    if (schema['additionalProperties'] !== false) return false;
-    if (!Object.keys(props).every((k) => required.includes(k))) return false;
-  }
-  const children: unknown[] = [];
-  for (const key of ['properties', '$defs', 'definitions']) {
-    const group = schema[key];
-    if (isSchema(group)) children.push(...Object.values(group));
-  }
-  if (isSchema(schema['items'])) children.push(schema['items']);
-  for (const key of ['anyOf', 'prefixItems']) {
-    const list = schema[key];
-    if (isList(list)) children.push(...list);
-  }
-  return children.every((c) => !isSchema(c) || strictCompatible(c));
+  const root = schema['type'];
+  return root === 'object' && strictNode(schema);
 }
 
 function responseFormat(schema: JsonSchema): Record<string, unknown> {

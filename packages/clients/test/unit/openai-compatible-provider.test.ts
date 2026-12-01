@@ -243,8 +243,19 @@ describe('OpenAiCompatibleProvider structured output (REQ-428)', () => {
   });
 
   it('REQ-428: with structured output on, the schema goes out as response_format json_schema, strict when it can be', async () => {
+    // The triage schema without maxLength, which strict mode doesn't document.
+    const strictable = {
+      type: 'object',
+      properties: {
+        category: { type: 'string', enum: ['refund_request', 'complaint', 'question'] },
+        priority: { type: 'string', enum: ['low', 'medium', 'high'] },
+        summary: { type: 'string' },
+      },
+      required: ['category', 'priority', 'summary'],
+      additionalProperties: false,
+    };
     const { pool, ai } = provider(undefined, true);
-    const body = bodyOf(await wireBody(ai, pool, triage));
+    const body = bodyOf(await wireBody(ai, pool, { ...triage, outputSchema: strictable }));
     expect(body).toEqual({
       model: 'mock-llm',
       messages: triage.messages,
@@ -252,7 +263,7 @@ describe('OpenAiCompatibleProvider structured output (REQ-428)', () => {
       max_tokens: 1024,
       response_format: {
         type: 'json_schema',
-        json_schema: { name: 'relay_output', schema, strict: true },
+        json_schema: { name: 'relay_output', schema: strictable, strict: true },
       },
     });
   });
@@ -287,29 +298,43 @@ describe('OpenAiCompatibleProvider structured output (REQ-428)', () => {
     expect(Object.keys(body)).toEqual(['model', 'messages', 'temperature', 'max_tokens']);
   });
 
-  it('REQ-428: strict needs every nested object closed and fully required, through items, anyOf and $defs', () => {
+  it('REQ-428: strict is decided fail-closed: object root, documented keywords, every object closed and fully required', () => {
     const closed = (props: Record<string, unknown>) => ({
       type: 'object',
       properties: props,
       required: Object.keys(props),
       additionalProperties: false,
     });
-    expect(strictCompatible(schema)).toBe(true);
-    expect(strictCompatible({ type: 'string', enum: ['a'] })).toBe(true);
-    expect(strictCompatible(closed({ a: { type: 'array', items: closed({ b: {} }) } }))).toBe(true);
-    // An optional property, an open object, or a bad branch anywhere makes it non-strict.
-    expect(strictCompatible({ ...closed({ a: {} }), required: [] })).toBe(false);
-    expect(strictCompatible({ type: 'object', properties: {} })).toBe(false);
+    const str = { type: 'string' };
+    expect(strictCompatible(closed({ a: str, b: { type: ['string', 'null'] } }))).toBe(true);
+    expect(strictCompatible(closed({ a: { type: 'array', items: closed({ b: str }) } }))).toBe(
+      true,
+    );
     expect(
-      strictCompatible(
-        closed({ a: { anyOf: [{ type: 'null' }, { type: 'object', properties: {} }] } }),
-      ),
-    ).toBe(false);
+      strictCompatible(closed({ a: { anyOf: [{ type: 'null' }, closed({ b: { enum: [1] } })] } })),
+    ).toBe(true);
     expect(
       strictCompatible({
         ...closed({ a: { $ref: '#/$defs/x' } }),
-        $defs: { x: { type: 'object' } },
+        $defs: { x: closed({ y: str }) },
       }),
-    ).toBe(false);
+    ).toBe(true);
+    // The pack's triage schema has maxLength, so it goes out non-strict.
+    expect(strictCompatible(schema)).toBe(false);
+    for (const bad of [
+      { type: 'string', enum: ['a'] },
+      { anyOf: [closed({ a: str })] },
+      { ...closed({ a: str }), required: [] },
+      { type: 'object', properties: {} },
+      closed({ a: {} }),
+      closed({ a: true }),
+      closed({ a: { type: ['object', 'null'] } }),
+      closed({ a: { oneOf: [closed({ b: str })] } }),
+      closed({ a: { allOf: [str] } }),
+      closed({ a: { type: 'string', maxLength: 3 } }),
+      closed({ a: { anyOf: [{ type: 'null' }, { type: 'object', properties: {} }] } }),
+      { ...closed({ a: { $ref: '#/$defs/x' } }), $defs: { x: { type: 'object' } } },
+    ])
+      expect(strictCompatible(bad), JSON.stringify(bad)).toBe(false);
   });
 });
