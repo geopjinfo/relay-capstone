@@ -51,4 +51,4 @@ export type AuthMethods = z.infer<typeof AuthMethods>;
  * Why an OIDC sign-in sent the browser back to the console's sign-in page, as its `error`
  * parameter (REQ-211). The console shows one line for each.
  */
-export type SignInError = 'sso_unavailable' | 'sso_failed' | 'no_account';
+export type SignInError = 'sso_unavailable' | 'sso_failed' | 'no_account' | 'mfa_required';

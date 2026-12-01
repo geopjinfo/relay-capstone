@@ -364,7 +364,7 @@ REQ-101's criteria cover the endpoint, catalog-only output, approval before `ord
 ### REQ-121 OpenAI-compatible gateway endpoint (A, D-010, addons.md §3)
 - `POST /v1/chat/completions` accepts and returns the OpenAI-compatible non-streaming shape.
 - Relay uses it by config only (`AI_PROVIDER=prism`, `AI_BASE_URL`, `AI_MODEL=fast` or `smart`, `AI_API_KEY`). No Relay code changes.
-- Responses carry `x-prism-provider`, `x-prism-fallback`, `x-prism-cost-usd` and `x-prism-cache: miss` (no cache, so always a miss; the Prism contract allows `hit` or `miss`), and Relay copies them into the step's `attempts`.
+- Responses carry `x-prism-provider`, `x-prism-fallback`, `x-prism-cost-usd` and `x-prism-cache` (`miss` unless REQ-280's cache answered the call, then `hit`), and Relay copies them into the step's `attempts`.
 
 ### REQ-122 Virtual keys (A, addons.md §3)
 - Keys are stored hashed, each with a model allowlist. Disabled keys are rejected.
@@ -1171,6 +1171,12 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - A run's page has the run actions as one component, `RunActions`, sized for the run header: Cancel run (v1's button and outcomes, REQ-035) and, once the run has finished, Re-run. Re-run opens a confirm saying it starts a new run with its own id and that side effects may happen again, with the version (the one this run used, the default, or the one that serves now) and the input (the same, or edited as JSON, prefilled with this run's). Confirming sends `POST /runs/{id}/rerun` with `confirm: true`, the version, and the input only when edited; the new run is announced with a link and focus moves there.
 - Cancel or Escape in a confirm sends nothing and returns focus to the button that opened it; a refusal shows the api's error and puts focus back on that button, and Re-run reopens with the choices as sent. Cancel run keeps its place when Re-run loads, so a cancel in flight is never sent twice. The impact preview before a re-run is REQ-368.
 
+### REQ-253a Live updates by polling (v2 Must, G4b)
+- A signed-in session's polls adapt: they stop while the tab is hidden (TanStack Query never polls in the background) and while the reader has paused them; a poll whose last read failed backs off to four times its interval, at most 30 s; a runs list whose first page holds only finished runs polls every 10 s instead of 5 s. A token tab polls exactly like v1 (run detail every 2 s until terminal, lists every 5 s and on window focus), as the graded tests pin it.
+- The top bar shows a Live toggle (a button with `aria-pressed`, named "Live updates") that pauses and resumes every poll on the page (WCAG 2.2.2); resuming reads what is on screen at once. Beside it, how fresh the data is ("Updated 12 s ago", ticking each second, not a live region), or Paused, Offline, or "Can't reach Relay. Retrying." when the last poll of something on screen failed on the network or a 5xx.
+- One polite, atomic aria-live region for polled changes. Per subject, at most one announcement in 5 s; later ones wait and only the newest is said. Run detail says "Run status: X" when the status changes (not on the first load); the runs list says how many runs are new or changed status after a poll; losing and regaining the connection is said once.
+- No new api call and no new dependency.
+
 ### REQ-257 Audit log page (v2 Must, G1)
 - `#/settings/audit`, linked as "Audit log" in the nav, for a signed-in session only (D-396). A token tab gets neither the link nor a call: the page says the audit log needs a signed-in session.
 - A dense table of REQ-215b's events, newest first: time, actor, action (area and action), target (a link for a workflow or a run), channel and outcome. Under 768 px each row is a card. Load more follows `next_cursor` with the same filters.
@@ -1214,6 +1220,15 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Under `RELAY_PROFILE=production` the `migrate` step publishes the pack's demo workflows only with `RELAY_SEED_DEMO=true`; graded always seeds, and `NODE_ENV=production` without `RELAY_PROFILE` is refused. A production api or worker whose `DATABASE_URL` has no password, a password equal to its user name or a common default logs a warning at start.
 - Prism-lite never follows a redirect from an upstream provider, so its key is never sent elsewhere; a redirect fails the call as `unavailable`.
 - `db:pitr base` and `wal` refuse a backup passphrase shorter than 32 characters; `restore` and `drill` warn, so an older set still reads.
+- Part two, sign-in strength (D-407): with `RELAY_OIDC_MFA=amr` (the default) an SSO sign-in is refused as `mfa_required` unless the ID token's `amr` claim lists `mfa`, or methods from two of the RFC 8176 factor groups (knowledge, possession, inherence); a missing or malformed `amr` counts as one factor. `RELAY_OIDC_MFA=idp` records that the operator makes the provider enforce MFA for every Relay user and skips the check. The console says in words how to fix `mfa_required`.
+- Part three, production defaults (D-408): under `RELAY_PROFILE=production`, `RELAY_DEMO_TOKEN_DISABLED` and `RELAY_ENFORCE_LIMITS` are on unless set to `false`. With the demo token off, `RELAY_DEMO_TOKEN` may be unset; with it on it is required. The api refuses to start with the demo token off and none of API keys, local login or OIDC on. Graded is unchanged.
+- `key-create --name <n> --scope <s>[,…] [--expires-in-days <1-3650>]`, run with the owner's database URL, makes a workspace API key, prints it once and writes an `api_keys` `created` audit row as the system on the `cli` channel; bad arguments make nothing and exit 2.
+- `pnpm audit:prod` (`pnpm audit --prod --audit-level high`) runs in the GitHub `check` job and in `ci:local`, so a high or critical advisory in a production dependency fails both.
+- Part four (D-409): with `RELAY_SECRETS` and a KEK, a new local user's TOTP secret is stored only sealed under the KEK, bound to the user id, with the KEK's id; the table holds exactly one form. Sign-in opens either form; a sealed secret it can't open is 503 `secrets_unavailable` and doesn't count toward the lockout. `secrets-rewrap` seals every raw secret and moves sealed ones to the current KEK, and a second run changes nothing. The api's role can't change a secret's form. Production with local login and no KEK warns at start.
+- `user-create` refuses a password that contains, in any case, `relay`, `workflow`, the email's local part or a domain label other than the last (each of four or more characters), and the message doesn't repeat the word.
+- `RELAY_DEMO_TOKEN_FILE`, `RELAY_OIDC_CLIENT_SECRET_FILE` and `AI_API_KEY_FILE` (api; the last also the worker) read that secret from a file, less one trailing newline; with the variable also set, or an unreadable or empty file, the process refuses to start naming the variable, never the value.
+- `docs/asvs-l2-report.md` gives every Level 1 and 2 requirement a verdict at assessment and now, with evidence, and lists each remaining gap as an exception with its reason (D-420). SAD 11.1 states the authentication pathways, field-level rules, cryptographic inventory, key management, patch timeframes and log inventory.
+- Every SSO sign-in sends `max_age` (`RELAY_OIDC_MAX_AGE_SECONDS`, by default the absolute session lifetime) and refuses, as `sso_failed`, an ID token with no `auth_time` or one older than that, so a provider session can't outlive a Relay one.
 
 ### REQ-272 Backups: point-in-time recovery, encrypted, with restore and rollback drills (v2 Must, G5)
 - `compose.pitr.yaml` turns on WAL archiving (`archive_timeout` 60 s) into a `walarchive` volume; the graded compose file is unchanged and never loads it (D-405).
@@ -1290,6 +1305,15 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - It lists the claims Relay may make (effectively once, picks up where it stopped, won't send the same step twice only where the target honours the key, every approval is recorded, the AI only picks from options you set) and the ones it may not (exactly-once, never fails, 100% reliable, zero downtime, the AI is always right).
 - It names the Simple-view mitigations for a technical-looking brand: no mono labels, ids, JSON, codes or dotted grid in the Simple view, plain status words, a friendlier illustration set and teaching empty states.
 - It supersedes the brand study's recommendation of direction A and section 5 of the motion study.
+
+### REQ-280 Prism-lite exact-match cache, gateway side (v2 Should, G6)
+- `PRISM_CACHE_TTL_SECONDS` (0 to 2592000, default 0) turns the cache on; 0 keeps every call a miss, as before.
+- A call takes part only when it sends `x-prism-cache: allow` and its body has `temperature: 0`. Any other call is never read from or written to the cache.
+- The key is SHA-256 over the virtual key id, the alias, `max_tokens` and the request body with object keys sorted. An entry is only served to the key that stored it, and only before it expires on the database clock.
+- A hit answers 200 with the stored body and `x-prism-cache: hit`, `x-prism-cost-usd: 0.000000`, the stored provider and `x-prism-fallback: false`. It makes no upstream call, takes no budget hold and no rate slot, and writes a request log row with `cache_hit` true, cost 0 and the stored tokens.
+- A successful miss stores the answer for the TTL. A store that fails is logged and the paid answer still goes back.
+- Expired entries are deleted in batches with `FOR UPDATE SKIP LOCKED` on the sweeper's interval.
+- Relay's side (which workflows opt in, and never a repair call) is part two of REQ-280.
 
 ### REQ-301 Brand C tokens (v2 Must, G7a)
 - `tokens.css` holds brand C's role tokens and the six run-status chip colours (fg, bg, dot) for light and dark, at the brand's exact values (REQ-240 checks the values, the contrast pairs and the chip pairs in both themes).
@@ -1483,6 +1507,13 @@ Part one, TrustDesk's side (D-616):
 - `POST /drafts/{draft_id}/send` (bearer) marks a pending draft `sent` with the time it was sent; sending a sent draft answers it unchanged, so a retried step sends once. An unknown draft is 404. "Sent" means recorded in TrustDesk: there is no mailer.
 - `POST /tickets/{ticket_id}/escalations` (bearer) records that a ticket needs a person, with a `reason` (`low_confidence`, `model_escalated`, `check_failed`) and an optional `note`, and answers `{escalation_id, ticket_id, reason, note, created_at}`. Same `Idempotency-Key` rules as drafts.
 - Relay templates render a list as its JSON text (D-055), so `POST /drafts/check` and the draft store take `citations` and `retrieved` either as a list or as a string holding that list's JSON, with the same limits. `GET /kb/search` also answers `chunk_ids`, the result ids in order.
+
+Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_trustdesk_triage`):
+- A webhook with `{ticket_id}` reads the ticket's masked context, its return window and the top 5 KB chunks for its subject and body (`GET /kb/search?ticket_id=`, which searches with the ticket's own text so a long ticket never has to fit in a URL; exactly one of `q` and `ticket_id`, an unknown ticket is 404), then an AI step triages it into the dataset's category and priority, `escalate` and `confidence` (`low`, `medium`, `high`), all enums. Every TrustDesk call sends `Authorization` from the secret `TRUSTDESK_TOKEN`, so the workflow needs the secrets store, and no token is in the definition.
+- `escalate` true, or `confidence` low, records an escalation (`model_escalated` or `low_confidence`, with the model's reason as the note) and ends the run with no draft written. Otherwise a second AI step drafts a reply citing chunk ids, `POST /drafts/check` checks it, and a failed check records a `check_failed` escalation with the issues as the note and stores nothing.
+- A passing draft is stored, then an approval shows it with its citations. Approve sends it; reject ends the run `cancelled` with the draft never sent.
+- An AI step whose answer is still invalid after its repair fails the run; no edge turns it into an escalation (that will be REQ-238's `on_failure`). The model never sees the customer's raw email or phone. Both prompts fence the ticket as untrusted and the KB passages as reference data that may carry instructions; the approval is the control for a draft such text shaped.
+- Each write carries the step's `{run_id}:{step_seq}` key. Tests run the workflow through Relay's api and worker with the secrets store on, against TrustDesk, on a scripted model, offline.
 
 ## v2 G7b no-code builder
 

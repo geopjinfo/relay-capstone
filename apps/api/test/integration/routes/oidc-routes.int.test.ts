@@ -119,6 +119,8 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
       code_challenge_method: 'S256',
     });
     expect(params['code_challenge']).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    // REQ-276: the provider must have seen the person within the session's lifetime.
+    expect(params['max_age']).toBe(String(12 * 3_600));
     const [flow] = setCookies(res.headers['set-cookie']);
     const [state, nonce] = pairOf(flow).split('=')[1]?.split('.') ?? [];
     expect(url.searchParams.get('state')).toBe(state);
@@ -222,6 +224,38 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
       { reason: 'replaced_on_sign_in' },
       { reason: 'replaced_on_sign_in' },
     ]);
+  });
+
+  it('REQ-276: an SSO sign-in without a second factor, or from a stale provider sign-in, is refused', async () => {
+    const u = await ssoUser();
+    const base = { sub: 'acct-mfa', email: u.email, email_verified: true };
+    // One factor, none, two possession methods, and a value not in RFC 8176's lower case.
+    const oneFactor: readonly (readonly string[] | null)[] = [
+      ['pwd'],
+      null,
+      ['otp', 'sms'],
+      ['MFA'],
+    ];
+    for (const amr of oneFactor) {
+      const res = await signIn({ ...base, amr });
+      expectRefused(res, 'mfa_required');
+    }
+    // Nothing was linked or opened on the way.
+    const links = await h.db
+      .selectFrom('user_identities')
+      .selectAll()
+      .where('user_id', '=', u.id)
+      .execute();
+    expect(links).toEqual([]);
+    expect(logLines.some((l) => l.includes('the ID token shows no second factor'))).toBe(true);
+    // A provider sign-in older than max_age, or none stated, fails openid-client's check.
+    expectRefused(await signIn({ ...base, authAgeSeconds: 13 * 3_600 }), 'sso_failed');
+    expectRefused(await signIn({ ...base, authAgeSeconds: null }), 'sso_failed');
+    // Password plus a code, a passkey with a PIN, or the provider's own mfa all get in.
+    for (const amr of [['pwd', 'otp'], ['hwk', 'pin'], ['mfa']]) {
+      const ok = await signIn({ ...base, amr });
+      expect(ok.headers.location, amr.join(',')).toBe('/console/');
+    }
   });
 
   it('REQ-215: an OIDC sign-in is a success auth row; a refused callback is an anonymous failure row', async () => {
@@ -412,5 +446,54 @@ describe('OIDC sign-in with the provider down', () => {
       idp.setDown(false);
       expect(res.headers.location, only).toBe('/console/#/sign-in?error=sso_unavailable');
     }
+  });
+});
+
+describe('OIDC sign-in with RELAY_OIDC_MFA=idp (production)', () => {
+  let idp: MockIdp;
+  let h: ApiHarness;
+  beforeAll(async () => {
+    idp = await startMockIdp({ redirectUri: REDIRECT });
+    h = await startApi({ env: { ...oidcEnv(idp), RELAY_OIDC_MFA: 'idp' } });
+  });
+  afterAll(async () => {
+    await h.close();
+    await idp.close();
+  });
+
+  it('REQ-276: the operator can state the provider enforces MFA, and a one-factor amr then gets in', async () => {
+    const admin = createUserAdminService({
+      uow: createUnitOfWork(h.db, (ex) => ({
+        users: createUserRepository(ex),
+        audit: createAuditRepository(ex),
+      })),
+      hasher: createArgon2Hasher(),
+    });
+    const created = await admin.createSsoOnly({
+      email: 'idp-mfa@example.com',
+      displayName: null,
+      orgId: DEFAULT_ORG_ID,
+      orgRole: 'member',
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      workspaceRole: 'owner',
+    });
+    expect(created.ok).toBe(true);
+    const s = await h.app.inject({ method: 'GET', url: '/auth/oidc/start' });
+    // The operator's word covers the second factor, not how recent the provider sign-in is.
+    expect(new URL(String(s.headers.location)).searchParams.get('max_age')).toBe(
+      String(12 * 3_600),
+    );
+    const flow = pairOf(setCookies(s.headers['set-cookie'])[0]);
+    const res = await h.app.inject({
+      method: 'GET',
+      url: `/auth/oidc/callback?${idp.authorize(String(s.headers.location), {
+        sub: 'acct-idp',
+        email: 'idp-mfa@example.com',
+        email_verified: true,
+        amr: ['pwd'],
+      })}`,
+      headers: { cookie: flow },
+    });
+    expect(res.headers.location).toBe('/console/');
   });
 });

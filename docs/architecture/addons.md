@@ -230,7 +230,8 @@ flowchart LR
 | Idempotency | Prism-lite never dedupes on `Idempotency-Key`. If Relay sends its step key, it's a correlation label for the request log only. The AI repair retry reuses `{run_id}:{step_seq}` with a different body, so a dedupe would replay the invalid answer and break D-007 |
 | Response | Passes the upstream `finish_reason` through unchanged, so Relay's trace shows a reply cut off at `length` |
 | Metering | Cost from a small local price table. Request log row per call that passes validation: key, alias, provider, model, status, tokens, cost, fallback flag, latency, `trace_id` (the run's, from the `X-Relay-Trace-Id` header Relay sends) and `otel_trace_id` (from `traceparent`, when tracing is on; SAD 13.1.1) |
-| Headers | `x-prism-provider`, `x-prism-fallback`, `x-prism-cost-usd`, and `x-prism-cache: miss` on every 200; an error reply carries only `Retry-After` when it applies (the cache is cut, so every call is a miss; the Prism contract allows only `hit` or `miss`, prism-capstone `docs/API_CONTRACT.md:74`) |
+| Headers | `x-prism-provider`, `x-prism-fallback`, `x-prism-cost-usd`, and `x-prism-cache` (`hit` or `miss`, the only values the Prism contract allows, prism-capstone `docs/API_CONTRACT.md:74`) on every 200; an error reply carries only `Retry-After` when it applies |
+| Exact-match cache (v2, REQ-280, [D-593](../../DECISIONS.md)) | Off unless `PRISM_CACHE_TTL_SECONDS` is above 0. Even then only a call that sends `x-prism-cache: allow` at `temperature: 0` takes part. The key is SHA-256 over the virtual key id, alias, `max_tokens` and the request body with sorted keys, and an entry is only read back for the key that paid for it. A hit returns the stored answer with `x-prism-cache: hit` and `x-prism-cost-usd: 0.000000`, spends no hold and no rate slot, and logs a row with `cache_hit` true. A miss that succeeds stores the answer; a failed store is logged and the paid answer still goes back. Expired entries are purged in batches of 500 on the sweeper's cadence |
 | Errors | `{error: {code, message}}`: `invalid_request` 400 (naming the fields, not their values), `invalid_api_key` 401, `budget_exhausted` 402, `model_not_allowed` 403, `rate_limited` 429 with `Retry-After`; after the pass `upstream_rejected` 422, `upstream_rate_limited` 429, `upstream_unavailable` 502, `upstream_timeout` and `deadline_exceeded` 504 (D-236) |
 
 Reservation SQL, as designed; the built statements in `meter-repository.ts` follow it, with the reservation insert, the settle (capped at the hold with `LEAST`) and the sweeper written out (D-237). The `INSERT` and `UPDATE` are meant as written; the commented lines after them are pseudo-SQL, with `$id`, `$month`, `$deadline` and `$actual` as placeholders. `$1` is the key id from the authenticated virtual key, never from the request body, so a caller can only spend its own budget. `$2` is the hold in micro-dollars (`bigint`). The month row is created on first use:
@@ -409,7 +410,7 @@ The context route is the only way ticket data reaches a model or the desk page, 
 
 ### Knowledge-base search
 
-Migrate splits each KB document into one chunk per `## ` section (`<doc_id>#<n>`) and replaces all chunks on every seed, so an edited document can't leave an old section searchable. `trustdesk.kb_chunks` holds a generated English `tsvector`, heading weighted above text, under a GIN index (REQ-542). `GET /kb/search?q=&limit=` takes the query's letters, marks and digits only, drops English stop words, keeps up to 256 distinct words joined with `or` for `websearch_to_tsquery`, so any word can match and no query syntax reaches Postgres, and ranks by `ts_rank_cd` with ties by document and section order. Results carry the document's audience; the imported vendor note stays retrievable so the guard (REQ-546) is tested against it. No vector store until the eval shows recall@5 below target (D-614).
+Migrate splits each KB document into one chunk per `## ` section (`<doc_id>#<n>`) and replaces all chunks on every seed, so an edited document can't leave an old section searchable. `trustdesk.kb_chunks` holds a generated English `tsvector`, heading weighted above text, under a GIN index (REQ-542). `GET /kb/search?q=&limit=` (or `?ticket_id=`, which searches with that ticket's own subject and body server-side; only KB chunks come back, so its unmasked text never leaves TrustDesk) takes the query's letters, marks and digits only, drops English stop words, keeps up to 256 distinct words joined with `or` for `websearch_to_tsquery`, so any word can match and no query syntax reaches Postgres, and ranks by `ts_rank_cd` with ties by document and section order. Results carry the document's audience; the imported vendor note stays retrievable so the guard (REQ-546) is tested against it. No vector store until the eval shows recall@5 below target (D-614).
 
 ### Policy and draft checks
 
@@ -418,3 +419,20 @@ Migrate splits each KB document into one chunk per `## ` section (`<doc_id>#<n>`
 ### Drafts, sends and escalations
 
 The workflow's writes land in TrustDesk (REQ-544, D-616). `POST /tickets/{id}/drafts` stores a reply draft as `pending` in `trustdesk.reply_drafts`; `POST /drafts/{id}/send` marks it `sent` once, and a repeat answers it unchanged; `POST /tickets/{id}/escalations` records a reason in `trustdesk.escalations`. Both writes require the `Idempotency-Key` Relay sends on every non-GET step and keep it under a unique constraint, so a retried or reclaimed step writes once and a reused key with a different request is 409. The seed never touches these tables. Relay templates render a list as its JSON text, so `citations` and `retrieved` also accept a string holding the list, and KB search answers `chunk_ids` for the workflow to pass on. "Sent" is a recorded state: TrustDesk has no mailer.
+
+### The triage workflow
+
+`examples/support-triage/trustdesk-workflow.json` (`wf_trustdesk_triage`, REQ-544) is an ordinary workflow: TrustDesk is reached over `http_request`, never from the engine.
+
+```mermaid
+flowchart LR
+  H[webhook ticket_id] --> C[context] --> W[window] --> S[KB search] --> T[AI triage]
+  T -->|escalate| EM[escalation: model_escalated]
+  T -->|confidence low| EL[escalation: low_confidence]
+  T --> D[AI cited draft] --> K[draft check]
+  K -->|fail| EC[escalation: check_failed]
+  K -->|pass| SD[store draft] --> A{approval} -->|approve| SR[send]
+  A -->|reject| X[cancelled, draft unsent]
+```
+
+Every call sends `Authorization` from the secret `TRUSTDESK_TOKEN` (a Relay token, which TrustDesk checks with Relay), so the workflow needs `RELAY_SECRETS` and the definition holds no token. Only the masked context reaches the model. The prompts fence the ticket as untrusted and the KB passages as reference data that can carry instructions (the imported vendor note does), and search takes `ticket_id` so the ticket's text stays in TrustDesk rather than in a URL. Fencing lowers the odds, it doesn't remove them, so the approval before a send is the control. Both AI outputs are enums or checked by TrustDesk: the triage picks from the dataset's categories, and the draft's citations must have been retrieved and its numbers grounded. An AI step still invalid after its repair fails the run; escalating that case waits for REQ-238's `on_failure` trigger rather than an edge. With the SSRF guard on, `trustdesk:8095` goes on `RELAY_SSRF_ALLOWLIST`.
