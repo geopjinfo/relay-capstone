@@ -1,9 +1,13 @@
-import type { AiRequest } from '@relay/engine';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { aiMessages, type AiRequest } from '@relay/engine';
 import { MockAgent } from 'undici';
+import { z } from 'zod';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   DEADLINE_HEADER,
   OpenAiCompatibleProvider,
+  strictCompatible,
 } from '../../src/ai/openai-compatible-provider.js';
 
 const signal = new AbortController().signal;
@@ -26,9 +30,9 @@ const completion = {
   ],
   usage: { prompt_tokens: 42, completion_tokens: 7, total_tokens: 49 },
 };
-let agent: MockAgent;
+let agent: MockAgent | undefined;
 
-function provider(baseUrl = 'http://llm.test/v1/') {
+function provider(baseUrl = 'http://llm.test/v1/', structuredOutput?: boolean) {
   agent = new MockAgent();
   agent.disableNetConnect();
   return {
@@ -38,12 +42,61 @@ function provider(baseUrl = 'http://llm.test/v1/') {
       apiKey: 'test-key-placeholder',
       maxResponseBytes: 64 * 1024,
       dispatcher: agent,
+      ...(structuredOutput === undefined ? {} : { structuredOutput }),
     }),
   };
 }
 
+/** Sends one request and returns the raw body text the provider put on the wire. */
+async function wireBody(
+  ai: OpenAiCompatibleProvider,
+  pool: ReturnType<MockAgent['get']>,
+  req: AiRequest,
+) {
+  let raw = '';
+  pool.intercept({ path: '/v1/chat/completions', method: 'POST' }).reply((opts) => {
+    raw = typeof opts.body === 'string' ? opts.body : '';
+    return { statusCode: 200, data: completion, responseOptions: json };
+  });
+  await ai.complete(req, signal);
+  return raw;
+}
+
+const SeedFile = z.object({
+  workflows: z.array(
+    z.object({
+      id: z.string(),
+      nodes: z.array(
+        z.object({
+          type: z.string(),
+          params: z.object({ output_schema: z.record(z.string(), z.unknown()).optional() }),
+        }),
+      ),
+    }),
+  ),
+});
+
+// The pack's triage node schema, as the graded suite runs it.
+function triageSchema(): Record<string, unknown> {
+  const seeds = SeedFile.parse(
+    JSON.parse(
+      readFileSync(new URL('../../../../pack/data/seed_workflows.json', import.meta.url), 'utf8'),
+    ),
+  );
+  const schema = seeds.workflows
+    .find((w) => w.id === 'wf_support_triage')
+    ?.nodes.find((n) => n.type === 'ai')?.params.output_schema;
+  if (schema === undefined) throw new Error('wf_support_triage has no ai node');
+  return schema;
+}
+
+const bodyOf = (raw: string): Record<string, unknown> =>
+  z.record(z.string(), z.unknown()).parse(JSON.parse(raw));
+
 afterEach(async () => {
-  await agent.close();
+  // A pure-function test opens no agent.
+  await agent?.close();
+  agent = undefined;
 });
 
 describe('OpenAiCompatibleProvider', () => {
@@ -163,5 +216,127 @@ describe('OpenAiCompatibleProvider', () => {
       code: 'upstream_timeout',
       class: 'transient',
     });
+  });
+});
+
+describe('OpenAiCompatibleProvider structured output (REQ-428)', () => {
+  const schema = triageSchema();
+  const triage: AiRequest = {
+    model: 'mock-llm',
+    messages: aiMessages('Classify: my order arrived broken', schema),
+    temperature: 0,
+    maxTokens: 1024,
+    deadlineMs: 15_000,
+    outputSchema: schema,
+  };
+
+  it('REQ-428: with structured output off, the triage request body is byte for byte the v1 body', async () => {
+    const { pool, ai } = provider();
+    const raw = await wireBody(ai, pool, triage);
+    expect(Object.keys(bodyOf(raw))).toEqual(['model', 'messages', 'temperature', 'max_tokens']);
+    // Recorded from the v1 provider on the pack's triage schema; any change to the graded body moves it.
+    expect(createHash('sha256').update(raw).digest('hex')).toBe(
+      '0dab13f952bfde58633da597caecd436edf68bb9e0250015fc50b0097f8e6a3f',
+    );
+    const off = provider(undefined, false);
+    expect(await wireBody(off.ai, off.pool, triage)).toBe(raw);
+  });
+
+  it('REQ-428: with structured output on, the schema goes out as response_format json_schema, strict when it can be', async () => {
+    // The triage schema without maxLength, which strict mode doesn't document.
+    const strictable = {
+      type: 'object',
+      properties: {
+        category: { type: 'string', enum: ['refund_request', 'complaint', 'question'] },
+        priority: { type: 'string', enum: ['low', 'medium', 'high'] },
+        summary: { type: 'string' },
+      },
+      required: ['category', 'priority', 'summary'],
+      additionalProperties: false,
+    };
+    const { pool, ai } = provider(undefined, true);
+    const body = bodyOf(await wireBody(ai, pool, { ...triage, outputSchema: strictable }));
+    expect(body).toEqual({
+      model: 'mock-llm',
+      messages: triage.messages,
+      temperature: 0,
+      max_tokens: 1024,
+      response_format: {
+        type: 'json_schema',
+        json_schema: { name: 'relay_output', schema: strictable, strict: true },
+      },
+    });
+  });
+
+  it('REQ-428: a schema strict mode would refuse is sent with strict false, not rewritten', async () => {
+    const loose = {
+      type: 'object',
+      properties: {
+        tags: { type: 'array', items: { type: 'object', properties: { a: { type: 'string' } } } },
+      },
+      required: ['tags'],
+      additionalProperties: false,
+    };
+    const { pool, ai } = provider(undefined, true);
+    const body = bodyOf(await wireBody(ai, pool, { ...triage, outputSchema: loose }));
+    expect(body['response_format']).toEqual({
+      type: 'json_schema',
+      json_schema: { name: 'relay_output', schema: loose, strict: false },
+    });
+  });
+
+  it('REQ-428: a request without a schema keeps the plain body even with structured output on', async () => {
+    const { pool, ai } = provider(undefined, true);
+    const plain: AiRequest = {
+      model: triage.model,
+      messages: triage.messages,
+      temperature: triage.temperature,
+      maxTokens: triage.maxTokens,
+      deadlineMs: triage.deadlineMs,
+    };
+    const body = bodyOf(await wireBody(ai, pool, plain));
+    expect(Object.keys(body)).toEqual(['model', 'messages', 'temperature', 'max_tokens']);
+  });
+
+  it('REQ-428: strict is decided fail-closed: object root, documented keywords, every object closed and fully required', () => {
+    const closed = (props: Record<string, unknown>) => ({
+      type: 'object',
+      properties: props,
+      required: Object.keys(props),
+      additionalProperties: false,
+    });
+    const str = { type: 'string' };
+    expect(strictCompatible(closed({ a: str, b: { type: ['string', 'null'] } }))).toBe(true);
+    expect(strictCompatible(closed({ a: { type: 'array', items: closed({ b: str }) } }))).toBe(
+      true,
+    );
+    expect(
+      strictCompatible(closed({ a: { anyOf: [{ type: 'null' }, closed({ b: { enum: [1] } })] } })),
+    ).toBe(true);
+    expect(
+      strictCompatible({
+        ...closed({ a: { $ref: '#/$defs/x' } }),
+        $defs: { x: closed({ y: str }) },
+      }),
+    ).toBe(true);
+    // The pack's triage schema has maxLength, so it goes out non-strict.
+    expect(strictCompatible(schema)).toBe(false);
+    for (const bad of [
+      { type: 'string', enum: ['a'] },
+      { anyOf: [closed({ a: str })] },
+      { ...closed({ a: str }), required: [] },
+      { type: 'object', properties: {} },
+      closed({ a: {} }),
+      closed({ a: true }),
+      closed({ a: { type: ['object', 'null'] } }),
+      closed({ a: { oneOf: [closed({ b: str })] } }),
+      closed({ a: { allOf: [str] } }),
+      closed({ a: { type: 'string', maxLength: 3 } }),
+      closed({ a: { type: 'string', format: 'uri' } }),
+      closed({ a: { type: 'string', pattern: '^(?=a).*' } }),
+      closed({ a: { anyOf: [{ type: 'null' }, { type: 'object', properties: {} }] } }),
+      { ...closed({ a: { $ref: '#/$defs/x' } }), $defs: { x: { type: 'object' } } },
+    ])
+      expect(strictCompatible(bad), JSON.stringify(bad)).toBe(false);
   });
 });
