@@ -1,0 +1,125 @@
+# Relay alerts (REQ-273, D-332): the SLO burn-rate alerts over relay-slo.rules.yml, then the
+# cause alerts SAD section 12 designed. Every metric named here is one the code defines; a test
+# checks it. `severity: page` wants a person now, `ticket` within a working day.
+groups:
+  - name: relay-slo-burn
+    rules:
+      - alert: RelayAvailabilityBudgetBurn
+        expr: relay:slo_availability:error_ratio_1h > (14.4 * 0.005) and relay:slo_availability:error_ratio_5m > (14.4 * 0.005)
+        for: 2m
+        labels: { severity: page, slo: availability, window: 1h }
+        annotations:
+          summary: "Availability SLO burning its 30-day budget at 14.4x over 1h"
+          description: "The api is not answering its scrapes; at this rate the month's budget is gone early. RUNBOOK: SLOs and alerts."
+      - alert: RelayAvailabilityBudgetBurn
+        expr: relay:slo_availability:error_ratio_6h > (6 * 0.005) and relay:slo_availability:error_ratio_30m > (6 * 0.005)
+        for: 15m
+        labels: { severity: page, slo: availability, window: 6h }
+        annotations:
+          summary: "Availability SLO burning its 30-day budget at 6x over 6h"
+          description: "The api is not answering its scrapes; at this rate the month's budget is gone early. RUNBOOK: SLOs and alerts."
+      - alert: RelayAvailabilityBudgetBurn
+        expr: relay:slo_availability:error_ratio_3d > (1 * 0.005) and relay:slo_availability:error_ratio_6h > (1 * 0.005)
+        for: 1h
+        labels: { severity: ticket, slo: availability, window: 3d }
+        annotations:
+          summary: "Availability SLO burning its 30-day budget at 1x over 3d"
+          description: "The api is not answering its scrapes; at this rate the month's budget is gone early. RUNBOOK: SLOs and alerts."
+      - alert: RelayRequestErrorBudgetBurn
+        expr: relay:slo_requests:error_ratio_1h > (14.4 * 0.005) and relay:slo_requests:error_ratio_5m > (14.4 * 0.005)
+        for: 2m
+        labels: { severity: page, slo: requests, window: 1h }
+        annotations:
+          summary: "Request errors SLO burning its 30-day budget at 14.4x over 1h"
+          description: "Api requests are answering 5xx; at this rate the month's budget is gone early. RUNBOOK: SLOs and alerts."
+      - alert: RelayRequestErrorBudgetBurn
+        expr: relay:slo_requests:error_ratio_6h > (6 * 0.005) and relay:slo_requests:error_ratio_30m > (6 * 0.005)
+        for: 15m
+        labels: { severity: page, slo: requests, window: 6h }
+        annotations:
+          summary: "Request errors SLO burning its 30-day budget at 6x over 6h"
+          description: "Api requests are answering 5xx; at this rate the month's budget is gone early. RUNBOOK: SLOs and alerts."
+      - alert: RelayRequestErrorBudgetBurn
+        expr: relay:slo_requests:error_ratio_3d > (1 * 0.005) and relay:slo_requests:error_ratio_6h > (1 * 0.005)
+        for: 1h
+        labels: { severity: ticket, slo: requests, window: 3d }
+        annotations:
+          summary: "Request errors SLO burning its 30-day budget at 1x over 3d"
+          description: "Api requests are answering 5xx; at this rate the month's budget is gone early. RUNBOOK: SLOs and alerts."
+      - alert: RelayScheduleToStartBudgetBurn
+        expr: relay:slo_schedule_to_start:error_ratio_1h > (14.4 * 0.05) and relay:slo_schedule_to_start:error_ratio_5m > (14.4 * 0.05)
+        for: 2m
+        labels: { severity: page, slo: schedule_to_start, window: 1h }
+        annotations:
+          summary: "Schedule-to-start SLO burning its 30-day budget at 14.4x over 1h"
+          description: "Runs wait more than 2 s for a worker; at this rate the month's budget is gone early. RUNBOOK: SLOs and alerts."
+      - alert: RelayScheduleToStartBudgetBurn
+        expr: relay:slo_schedule_to_start:error_ratio_6h > (6 * 0.05) and relay:slo_schedule_to_start:error_ratio_30m > (6 * 0.05)
+        for: 15m
+        labels: { severity: page, slo: schedule_to_start, window: 6h }
+        annotations:
+          summary: "Schedule-to-start SLO burning its 30-day budget at 6x over 6h"
+          description: "Runs wait more than 2 s for a worker; at this rate the month's budget is gone early. RUNBOOK: SLOs and alerts."
+      - alert: RelayScheduleToStartBudgetBurn
+        expr: relay:slo_schedule_to_start:error_ratio_3d > (1 * 0.05) and relay:slo_schedule_to_start:error_ratio_6h > (1 * 0.05)
+        for: 1h
+        labels: { severity: ticket, slo: schedule_to_start, window: 3d }
+        annotations:
+          summary: "Schedule-to-start SLO burning its 30-day budget at 1x over 3d"
+          description: "Runs wait more than 2 s for a worker; at this rate the month's budget is gone early. RUNBOOK: SLOs and alerts."
+
+  - name: relay-causes
+    rules:
+      - alert: RelayApiDown
+        expr: up{job="relay-api"} == 0 or absent(up{job="relay-api"})
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: "The api's metrics endpoint has not answered for 2 minutes"
+      - alert: RelayNoWorkers
+        expr: sum(up{job="relay-worker"}) == 0 or absent(up{job="relay-worker"})
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: "No worker has answered a scrape for 2 minutes; nothing is being run"
+      - alert: RelayQueueBackingUp
+        expr: max(deriv(relay_queue_depth{state="ready"}[5m])) > 0 and max(relay_queue_depth{state="ready"}) > 10
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: "Ready jobs have been rising for 5 minutes"
+          description: "RUNBOOK: Queue backlog."
+      - alert: RelayWorkersShort
+        expr: histogram_quantile(0.95, sum by (le) (rate(relay_step_schedule_to_start_seconds_bucket[5m]))) > 5
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: "p95 schedule-to-start is over 5 s"
+          description: "RUNBOOK: Queue backlog."
+      - alert: RelayReclaimStorm
+        expr: sum(increase(relay_lease_reclaims_total[10m])) > 3
+        labels: { severity: page }
+        annotations:
+          summary: "More than 3 lease reclaims in 10 minutes"
+          description: "RUNBOOK: Lease churn (reclaim storm)."
+      - alert: RelayRunsFailing
+        expr: (sum(increase(relay_runs_ended_total{status="failed"}[15m])) or vector(0)) / clamp_min(sum(increase(relay_runs_ended_total[15m])) + (sum(increase(relay_runs_cancelled_by_api_total[15m])) or vector(0)), 1) > 0.2
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: "Over 20% of run endings in 15 minutes were failures"
+          description: "RUNBOOK: Runs failing."
+      - alert: RelayModelOutputBreaking
+        expr: sum(rate(relay_ai_schema_failures_total[15m])) > 2 * sum(rate(relay_ai_schema_failures_total[1h] offset 1h)) and sum(increase(relay_ai_schema_failures_total[15m])) >= 3
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "Model replies failing output_schema at more than double the last hour's rate"
+          description: "RUNBOOK: AI steps failing."
+      - alert: RelayDatabasePoolWaiting
+        expr: max(relay_db_pool_connections{state="waiting"}) > 0
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: "Requests or claims have waited for a database connection for 5 minutes"
+          description: "RUNBOOK: Database connections exhausted."

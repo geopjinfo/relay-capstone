@@ -37,7 +37,7 @@ function toService(v: unknown): Service {
 function composeConfig(): Config {
   const out = execFileSync(
     'docker',
-    ['compose', '--profile', 'addons', 'config', '--format', 'json'],
+    ['compose', '--profile', 'addons', '--profile', 'observability', 'config', '--format', 'json'],
     {
       cwd: repoRoot,
       encoding: 'utf8',
@@ -50,7 +50,8 @@ function composeConfig(): Config {
   };
 }
 
-const PINNED = /^[a-z0-9./-]+:[0-9][\w.-]*@sha256:[0-9a-f]{64}$/;
+// Prometheus and Alloy tag their releases with a leading v (v3.16.0).
+const PINNED = /^[a-z0-9./-]+:v?[0-9][\w.-]*@sha256:[0-9a-f]{64}$/;
 
 describe('compose baseline', () => {
   const config = composeConfig();
@@ -150,5 +151,21 @@ describe('compose baseline', () => {
       env('worker').WORKER_DRAIN_MS ?? WORKER_ENV_SCHEMA.shape.WORKER_DRAIN_MS.parse(undefined),
     );
     expect(Number(grace?.[1]) * 1000).toBeGreaterThan(drainMs);
+  });
+
+  it('REQ-273: the observability stack runs only under its own profile, keeps 35 days of metrics and reads the docker socket read-only', () => {
+    const stack = ['prometheus', 'loki', 'alloy', 'grafana'];
+    for (const name of stack) {
+      expect(config.services[name]?.profiles).toEqual(['observability']);
+    }
+    const command = list(config.services['prometheus']?.raw['command']);
+    expect(command).toContain('--storage.tsdb.retention.time=35d');
+    const sock = list(config.services['alloy']?.raw['volumes'])
+      .map(record)
+      .find((v) => v['source'] === '/var/run/docker.sock');
+    expect(sock?.['read_only']).toBe(true);
+    // Nothing in the default set changes: every other service is as it was, or another profile's.
+    const defaults = services.filter(([, s]) => s.profiles.length === 0).map(([n]) => n);
+    expect(defaults.filter((n) => stack.includes(n))).toEqual([]);
   });
 });

@@ -1,0 +1,55 @@
+# Relay service level objectives (REQ-273, D-332). Each SLO is a 30-day target; its SLI is
+# recorded over the windows the multi-window burn-rate alerts read (Google SRE workbook,
+# chapter 5): page at 14.4x over 1 h (and 5 min) or 6x over 6 h (and 30 min), ticket at 1x over
+# 3 days (and 6 h). The error budget is 1 minus the target.
+#
+# | SLO                | SLI                                                     | Target |
+# | Availability       | share of scrape intervals the api answers (`up`)        | 99.5%  |
+# | Request errors     | share of api requests answered without a 5xx            | 99.5%  |
+# | Schedule-to-start  | share of claims within 2 s of the job being due         | 95%    |
+groups:
+  - name: relay-slo-sli
+    interval: 30s
+    rules:
+      # Availability: 1 for every scrape that failed, so the ratio is the bad share.
+      - record: relay:slo_availability:error_ratio_5m
+        expr: 1 - avg(avg_over_time(up{job="relay-api"}[5m]))
+      - record: relay:slo_availability:error_ratio_30m
+        expr: 1 - avg(avg_over_time(up{job="relay-api"}[30m]))
+      - record: relay:slo_availability:error_ratio_1h
+        expr: 1 - avg(avg_over_time(up{job="relay-api"}[1h]))
+      - record: relay:slo_availability:error_ratio_6h
+        expr: 1 - avg(avg_over_time(up{job="relay-api"}[6h]))
+      - record: relay:slo_availability:error_ratio_3d
+        expr: 1 - avg(avg_over_time(up{job="relay-api"}[3d]))
+      - record: relay:slo_availability:error_ratio_30d
+        expr: 1 - avg(avg_over_time(up{job="relay-api"}[30d]))
+
+      # Request errors: 5xx over every request; `or vector(0)` keeps a quiet api at zero, not empty.
+      - record: relay:slo_requests:error_ratio_5m
+        expr: (sum(rate(http_server_request_duration_seconds_count{job="relay-api",status_code=~"5.."}[5m])) or vector(0)) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job="relay-api"}[5m])), 1e-9)
+      - record: relay:slo_requests:error_ratio_30m
+        expr: (sum(rate(http_server_request_duration_seconds_count{job="relay-api",status_code=~"5.."}[30m])) or vector(0)) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job="relay-api"}[30m])), 1e-9)
+      - record: relay:slo_requests:error_ratio_1h
+        expr: (sum(rate(http_server_request_duration_seconds_count{job="relay-api",status_code=~"5.."}[1h])) or vector(0)) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job="relay-api"}[1h])), 1e-9)
+      - record: relay:slo_requests:error_ratio_6h
+        expr: (sum(rate(http_server_request_duration_seconds_count{job="relay-api",status_code=~"5.."}[6h])) or vector(0)) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job="relay-api"}[6h])), 1e-9)
+      - record: relay:slo_requests:error_ratio_3d
+        expr: (sum(rate(http_server_request_duration_seconds_count{job="relay-api",status_code=~"5.."}[3d])) or vector(0)) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job="relay-api"}[3d])), 1e-9)
+      - record: relay:slo_requests:error_ratio_30d
+        expr: (sum(rate(http_server_request_duration_seconds_count{job="relay-api",status_code=~"5.."}[30d])) or vector(0)) / clamp_min(sum(rate(http_server_request_duration_seconds_count{job="relay-api"}[30d])), 1e-9)
+
+      # Schedule-to-start: claims slower than 2 s (all minus the `le` 2 bucket; Prometheus 3 writes it "2.0") over every claim;
+      # an idle queue is 0, not 100% bad.
+      - record: relay:slo_schedule_to_start:error_ratio_5m
+        expr: (sum(rate(relay_step_schedule_to_start_seconds_count[5m])) - sum(rate(relay_step_schedule_to_start_seconds_bucket{le=~"2(.0)?"}[5m]))) / clamp_min(sum(rate(relay_step_schedule_to_start_seconds_count[5m])), 1e-9)
+      - record: relay:slo_schedule_to_start:error_ratio_30m
+        expr: (sum(rate(relay_step_schedule_to_start_seconds_count[30m])) - sum(rate(relay_step_schedule_to_start_seconds_bucket{le=~"2(.0)?"}[30m]))) / clamp_min(sum(rate(relay_step_schedule_to_start_seconds_count[30m])), 1e-9)
+      - record: relay:slo_schedule_to_start:error_ratio_1h
+        expr: (sum(rate(relay_step_schedule_to_start_seconds_count[1h])) - sum(rate(relay_step_schedule_to_start_seconds_bucket{le=~"2(.0)?"}[1h]))) / clamp_min(sum(rate(relay_step_schedule_to_start_seconds_count[1h])), 1e-9)
+      - record: relay:slo_schedule_to_start:error_ratio_6h
+        expr: (sum(rate(relay_step_schedule_to_start_seconds_count[6h])) - sum(rate(relay_step_schedule_to_start_seconds_bucket{le=~"2(.0)?"}[6h]))) / clamp_min(sum(rate(relay_step_schedule_to_start_seconds_count[6h])), 1e-9)
+      - record: relay:slo_schedule_to_start:error_ratio_3d
+        expr: (sum(rate(relay_step_schedule_to_start_seconds_count[3d])) - sum(rate(relay_step_schedule_to_start_seconds_bucket{le=~"2(.0)?"}[3d]))) / clamp_min(sum(rate(relay_step_schedule_to_start_seconds_count[3d])), 1e-9)
+      - record: relay:slo_schedule_to_start:error_ratio_30d
+        expr: (sum(rate(relay_step_schedule_to_start_seconds_count[30d])) - sum(rate(relay_step_schedule_to_start_seconds_bucket{le=~"2(.0)?"}[30d]))) / clamp_min(sum(rate(relay_step_schedule_to_start_seconds_count[30d])), 1e-9)
