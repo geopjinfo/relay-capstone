@@ -90,6 +90,13 @@ describe('KB search', () => {
     expect(scores).toEqual([...scores].sort((a, b) => b - a));
   });
 
+  it('REQ-544: answers chunk_ids, the result ids in order, for a workflow to pass on', async () => {
+    const res = await search(`q=${encodeURIComponent('refund window damaged')}`);
+    const body = res.json<{ results: Hit[]; chunk_ids: string[] }>();
+    expect(body.chunk_ids.length).toBeGreaterThan(0);
+    expect(body.chunk_ids).toEqual(body.results.map((h) => h.chunk_id));
+  });
+
   it('REQ-542: any word can match, so a whole ticket works as the query', async () => {
     const results = await hits('zzqx refund nonsenseword');
     expect(results.some((r) => r.doc_id === 'KB-REFUND-001')).toBe(true);
