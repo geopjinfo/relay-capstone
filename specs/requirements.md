@@ -1266,3 +1266,7 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - Each example that doesn't match `input_schema` is its own 422 `invalid_usage` at `usage.examples.N.input`, naming the field (a missing, extra or misspelled key by its own name). Examples without an `input_schema` are refused at `usage.examples`.
 - `POST /workflows/validate` reports the same errors, and `GET /workflows/{id}` returns the block as stored.
 - A run's definition snapshot leaves the block out, since the worker never reads it.
+### REQ-301 Brand C tokens (v2 Must, G7a)
+- `tokens.css` holds brand C's role tokens and the six run-status chip colours (fg, bg, dot) for light and dark, at the brand's exact values (REQ-240 checks the values, the contrast pairs and the chip pairs in both themes).
+- Every role and chip token, in both themes, is a step on the brand C ramp it belongs to (neutral, brand, success, warning, danger, info and the queued, waiting-approval and cancelled status ramps; running, succeeded and failed reuse info, success and danger). White and the two chart series (D-412) are the only values off the ramps.
+- Every token has a Tailwind colour utility of the same name and every colour utility names a token, so screens style status chips, dots and chart marks with utilities (`bg-status-failed-bg`, `text-status-failed-fg`, `bg-status-failed-dot`) instead of new CSS.
