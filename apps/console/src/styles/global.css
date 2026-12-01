@@ -338,7 +338,8 @@
 /*
  * Section and field labels (REQ-302, brand C): UPPERCASE 11/16 mono at +6% tracking in the
  * Developer view. The Simple view (REQ-359 sets data-view="simple" on <html>) gets a
- * sentence-case sans label instead, so non-technical users never read shouted mono.
+ * sentence-case sans label instead, so non-technical users never read shouted mono. The
+ * :where() keeps the override at class specificity, so a size utility beside it still wins.
  */
 @utility label-caps {
   font-family: var(--font-mono);
@@ -347,7 +348,7 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
 
-  :root[data-view='simple'] & {
+  :where(:root[data-view='simple']) & {
     font-family: var(--font-sans);
     font-size: 12px;
     letter-spacing: 0;
@@ -368,7 +369,7 @@
   background-image: radial-gradient(var(--border) 1px, transparent 1px);
   background-size: 16px 16px;
 
-  :root[data-view='simple'] & {
+  :where(:root[data-view='simple']) & {
     background-image: none;
   }
 }
