@@ -1282,6 +1282,13 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Run statuses use the brand C icons: queued `clock`, running `loader-circle` (a still `circle-dot` under reduced motion), waiting for approval `hand`, succeeded `circle-check`, failed `circle-x`, cancelled `circle-slash`.
 - Every node type in the catalog has its own icon (`http_request` globe, `condition` git-branch, `delay` timer, `notify` bell, `ai` bot, `approval` user-check, `order_action` package-check; an unknown type gets a neutral box). A node type shows as its icon and its name, never as a colour bar or a coloured tile, and the run waterfall shows it that way.
 
+### REQ-307 Voice and copy system (v2 Must, G7a)
+- One file, `apps/console/src/copy/copy.ts`, holds the status labels, button verbs, glossary and the claims check, written to ADR-0003's voice rules.
+- Run statuses read Queued, Running, Waiting for approval, Succeeded, Failed and Cancelled. Steps have their own map: `dispatching` Sending, `retry_wait` Retrying (Retrying in N s once the wait is known), `waiting` Waiting. An unknown status shows as the api sent it. The v2 screens show these labels; the v1 token pages keep the api values the graded tests read.
+- Button verbs name their outcome ("Approve and continue", "Reject and stop run"), never OK, Submit or Yes.
+- The glossary gives each plain term one sentence and, where there is one, the developer term.
+- A test reads every string a person sees or hears in the console source (JSX text and readable attributes) and the catalogue, and fails on forbidden claims (exactly-once, never fails, 100% reliable, zero downtime, the AI is always right, hype words), on "Oops" and friends, on "!", on the product saying "I" or "we", and on "Something went wrong".
+
 ## v2 G11 proof, honesty and reach
 
 ### REQ-485 Licence: Apache-2.0, NOTICE, third-party notices, DCO (v2 Must, G11)

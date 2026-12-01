@@ -20,7 +20,7 @@ export function ErrorBanner(props: { error: unknown; onRetry?: () => void }): JS
     return (
       <div role="alert" className={PANEL}>
         <p>
-          Something went wrong in the console.
+          This part of the page couldn't load: the console hit an error it didn't expect.
           {props.onRetry === undefined && ' Reload the page to try again.'}
         </p>
         {retry}
