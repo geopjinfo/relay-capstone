@@ -100,6 +100,7 @@ describe('ops routes', () => {
       'RELAY_QUEUE_ADMISSION',
       'RELAY_PRIORITY',
       'RELAY_RETENTION',
+      'RELAY_WEBHOOKS',
     ]);
   });
 

@@ -450,6 +450,22 @@ describe('api config', () => {
       errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_API_KEYS: 'true' }).variables,
     ).toEqual(['RELAY_API_KEYS']);
   });
+
+  it('REQ-237: webhooks need the secrets store for their signing secrets and are refused under graded', () => {
+    const kek = Buffer.alloc(32, 8).toString('base64');
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    expect(errorFor({ ...PROD, RELAY_WEBHOOKS: 'true' }).variables).toEqual(['RELAY_WEBHOOKS']);
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_WEBHOOKS: 'true' }).variables,
+    ).toEqual(['RELAY_WEBHOOKS']);
+    const c = loadApiConfig({
+      ...PROD,
+      RELAY_SECRETS: 'true',
+      RELAY_SECRETS_KEK: kek,
+      RELAY_WEBHOOKS: 'true',
+    });
+    expect(c.flags.find((f) => f.name === 'RELAY_WEBHOOKS')).toMatchObject({ value: true });
+  });
 });
 
 describe('api OTLP export config (REQ-274)', () => {

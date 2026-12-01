@@ -97,6 +97,9 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // The first OIDC sign-in links the account (REQ-211); a link is never changed or removed.
     user_identities: ['INSERT', 'SELECT'],
     users: ['SELECT'],
+    // Endpoints and their deliveries (REQ-237): the api manages both and derives deliveries.
+    webhook_deliveries: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    webhook_endpoints: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     // Roles are read on every signed-in request (REQ-213); only the owner changes them.
     workflow_grants: ['SELECT'],
     // A version is inserted at publish and read at trigger; never changed or removed (REQ-220).
@@ -120,6 +123,10 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Read only, to resolve a pinned secret version at step time (REQ-223).
     secrets: ['SELECT'],
     steps: ['INSERT', 'SELECT', 'UPDATE'],
+    // The sender reads both and deletes finished deliveries past retention; its outcome and
+    // auto-disable writes are column grants (REQ-237).
+    webhook_deliveries: ['DELETE', 'SELECT'],
+    webhook_endpoints: ['SELECT'],
     // Its own presence row for the rolling-deploy guard (REQ-223b): written while it runs,
     // deleted on a clean stop. The api reads it only through relay_workers_lacking().
     worker_presence: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
@@ -131,6 +138,7 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     jobs: ['DELETE', 'SELECT'],
     runs: ['DELETE', 'SELECT'],
     steps: ['DELETE', 'SELECT'],
+    webhook_deliveries: ['DELETE', 'SELECT'],
   },
 };
 
