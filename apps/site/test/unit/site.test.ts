@@ -122,4 +122,12 @@ describe('site app (REQ-390)', () => {
       expect(m[1]).toMatch(/:[\w.-]+@sha256:[0-9a-f]{64}$/);
     }
   });
+
+  it('REQ-485: the site image carries LICENSE, NOTICE and THIRD_PARTY_NOTICES.md', () => {
+    const dockerfile = readFileSync(join(siteDir, 'Dockerfile'), 'utf8');
+    const runtime = dockerfile.slice(dockerfile.lastIndexOf('\nFROM '));
+    expect(runtime).toContain(
+      'COPY --from=build /src/LICENSE /src/NOTICE /src/THIRD_PARTY_NOTICES.md /relay/',
+    );
+  });
 });
