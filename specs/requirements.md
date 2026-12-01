@@ -1340,6 +1340,9 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Each answer stays inside the engine's behaviour and the ADR-0003 claims: a crash resumes from the saved step and re-sends with the same key ("at most once" for a service that honours it), the AI picks only declared options with one repair attempt, data stays in the operator's Postgres, and `docker compose up` runs it with the mock AI.
 - The footer links the docs, the changelog, the repository's security page and the licence, and names the Apache-2.0 licence.
 
+### REQ-396 Two audiences (v2 Should, G7h)
+- Two columns side by side from 48 rem wide, stacked on a phone. "For ops teams": the Simple view's plain words, one approvals inbox with recorded decisions, and failures that say what is safe and what to do, with no developer terms. "For developers": the REST API with its OpenAPI document and typed client, the CLI (validate, publish, trigger, tail), webhook triggers with a shared secret or HMAC-SHA256 Standard Webhooks signatures, OpenTelemetry and Prometheus, and Postgres as the only dependency.
+
 ### REQ-397 Trust and security (v2 Should, G7h)
 - A section names six facts, in this order: the audit log no role can edit, sealed per workspace; roles checked on every request (a worker can open an approval, never pass one); secrets never stored in plain text; the SSRF guard on outbound calls; self-hosting with Docker Compose; data kept in the operator's Postgres.
 - Each line links to the doc that proves it, and a test checks the linked file and heading anchor exist in the repo.
