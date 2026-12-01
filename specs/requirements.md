@@ -1317,6 +1317,16 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - A plain toast leaves after 5 s, one with an action after 8 s, and an error stays until it is dismissed. The timer pauses while the pointer is over the stack or focus is inside it.
 - The stack is a labelled region reachable with F6; each toast is announced through a polite live region, and an error through an alert. The Dismiss button is always exposed, and the stack has no axe violations.
 - Enter and exit are CSS transitions on `transform` and `opacity` with the motion tokens (exit at `--dur-exit-factor` of `--dur-base`); under reduced motion nothing moves and the fade is `--dur-fast`.
+
+## v2 G11 proof, honesty and reach
+
+### REQ-485 Licence: Apache-2.0, NOTICE, third-party notices, DCO (v2 Must, G11)
+- `LICENSE` is the Apache License 2.0 text, unchanged, and the root and CLI `package.json` declare `"license": "Apache-2.0"` (D-413, superseding D-262).
+- `NOTICE` names the copyright holder and states that `pack/` is third-party Airtribe course material, copied unchanged from a repository with no licence, and is not covered by the Apache License.
+- `pnpm notices` writes `THIRD_PARTY_NOTICES.md` from the installed production dependencies: one entry per name and licence, sorted, with its versions, source and each installed version's licence and `NOTICE` files (an Apache-2.0 package shows its `NOTICE` and only what its licence file adds to `LICENSE`). Relay's own packages are left out, and per-platform binaries are checked but not listed. A licence Apache-2.0 can't ship beside, alone or in an SPDX expression, stops it by name, and `pnpm test` fails while the file is stale.
+- `CONTRIBUTING.md` asks for a DCO 1.1 sign-off on every commit and sets the header policy: no per-file headers; a copied file keeps its own and is listed in `NOTICE`.
+- The README shows the licence, `relay --version` prints the version, licence and where the licence files are without calling the api, and the api, worker and TrustDesk images carry `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md`. The landing-page footer comes with `apps/site`.
+
 ## v2 integration and input routing
 
 How callers find, feed and integrate with workflows: a usage contract on each workflow, deterministic input routing, integration examples and real email delivery (D-360).
@@ -1370,3 +1380,10 @@ TrustDesk and Describe-it. Nothing here changes `compose.yaml`'s unprofiled serv
   - `ungrounded_number`: a number of days, months or rupees in the draft that appears in none of the cited chunks. Business or working days are a different unit from calendar days; rupees are read as `INR n`, `n INR`, `₹n`, `Rs.n`, `Rs. n`, `Rupees n` or `n rupees`, and `5,000.00` is `5000`; other decimals stay whole. Reading quantities takes linear time.
   - `pii_leak`: `findPiiLeaks` (REQ-547) finds unmasked data, naming the kinds.
 - A draft passes only with no issues. A malformed body is 400 like any route.
+
+### REQ-544 TrustDesk triage workflow (v2 Must, G13)
+Part one, TrustDesk's side (D-616):
+- `POST /tickets/{ticket_id}/drafts` (bearer) stores a reply draft `{text, citations}` for a ticket as `pending` and answers `{draft_id, ticket_id, status, text, citations, created_at, sent_at}`. It needs an `Idempotency-Key` header (1 to 200 characters, 400 without one): a second call with the same key and the same ticket, text and citations answers the stored draft and stores nothing; the same key with anything different is 409 `idempotency_key_reused`. An unknown ticket is 404.
+- `POST /drafts/{draft_id}/send` (bearer) marks a pending draft `sent` with the time it was sent; sending a sent draft answers it unchanged, so a retried step sends once. An unknown draft is 404. "Sent" means recorded in TrustDesk: there is no mailer.
+- `POST /tickets/{ticket_id}/escalations` (bearer) records that a ticket needs a person, with a `reason` (`low_confidence`, `model_escalated`, `check_failed`) and an optional `note`, and answers `{escalation_id, ticket_id, reason, note, created_at}`. Same `Idempotency-Key` rules as drafts.
+- Relay templates render a list as its JSON text (D-055), so `POST /drafts/check` and the draft store take `citations` and `retrieved` either as a list or as a string holding that list's JSON, with the same limits. `GET /kb/search` also answers `chunk_ids`, the result ids in order.

@@ -32,7 +32,11 @@ export function kbRoutes(app: FastifyInstance, controller: KbController): void {
               limit: z.coerce.number().int().min(1).max(20).default(5),
             }),
             response: {
-              200: z.object({ results: z.array(Hit).readonly() }),
+              200: z.object({
+                results: z.array(Hit).readonly(),
+                // The ids alone, in order, for a workflow to pass to /drafts/check (D-616).
+                chunk_ids: z.array(z.string()).readonly(),
+              }),
               ...errors,
             },
           },
