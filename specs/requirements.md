@@ -1317,6 +1317,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The page reads the console's `tokens.css` and `fonts.css`, so the brand is one set of values; a test checks every console colour token reaches the built CSS.
 - Everything the page loads is a same-origin file under `/assets/`: no CDN, no font service, no `data:` URL, no third-party request.
 - `apps/site/Dockerfile` builds it and serves it with Caddy from pinned images (version and digest). The Caddyfile sends the console's strict CSP (`CONSOLE_CSP_STRICT`), `nosniff`, `Referrer-Policy: no-referrer`, a closed `Permissions-Policy` and COOP, drops the `Server` header, sends the same headers on error answers, sets no cookie, has no admin endpoint, and caches hashed assets for a year.
+- The site image carries `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md` in `/relay/`, like the api and worker images (REQ-485).
 - `docker compose --profile site up` runs it on `127.0.0.1:8085` under the same read-only, no-capability settings as the other images; core `docker compose up` doesn't start it.
 
 ## v2 G11 proof, honesty and reach

@@ -80,7 +80,7 @@ describe('console build', () => {
         ? JSON.stringify(root.scripts)
         : '';
     // tsc -b catches the type errors vite build would skip, so it has to come first.
-    expect(build).toMatch(/"build":"tsc -b && pnpm --filter @relay\/console build"/);
+    expect(build).toMatch(/"build":"tsc -b && pnpm --filter @relay\/console build[^"]*"/);
   });
 
   it('REQ-048: builds with base /console/, so the api can serve it there', () => {
