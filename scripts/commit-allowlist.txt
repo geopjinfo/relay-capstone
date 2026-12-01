@@ -10,6 +10,7 @@
 .gitleaksignore
 .npmrc
 LICENSE
+NOTICE
 .github/pull_request_template.md
 .github/workflows/*.yml
 .github/dependabot.yml
@@ -53,6 +54,8 @@ README.md
 PROJECT_PROFILE.md
 DECISIONS.md
 CHANGELOG.md
+CONTRIBUTING.md
+THIRD_PARTY_NOTICES.md
 EXPERIMENTS.md
 specs/requirements.md
 docs/adr/[0-9][0-9][0-9][0-9]-*.md
