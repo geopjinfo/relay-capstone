@@ -1,7 +1,7 @@
 import { useState, type JSX } from 'react';
 import type { Run } from '@relay/contract';
 import { hrefFor } from '../app/router.js';
-import { CancelRunButton } from '../components/cancel-run-button.js';
+import { RunActions } from '../components/run-actions.js';
 import { JsonView } from '../components/json-view.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
@@ -72,7 +72,7 @@ export function RunDetailPage(props: { runId: string }): JSX.Element {
       {run.data !== undefined && (
         <>
           <RunHeader run={run.data} />
-          <CancelRunButton run={run.data} />
+          <RunActions run={run.data} />
           {run.data.steps.length === 0 ? (
             <p>No steps yet.</p>
           ) : (

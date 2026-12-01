@@ -3,6 +3,7 @@ import type { Lease } from '@relay/engine';
 import { RepositoryError } from '../errors.js';
 import type { Database, JobStateColumn } from '../schema/tables.js';
 import { requireLeasedRow, toSafeInt } from './lease-guard.js';
+import type { WorkspaceScope } from './tenancy.js';
 
 export type ClaimOutcome = {
   readonly kind: 'claimed';
@@ -29,8 +30,11 @@ export interface LockedJob {
 }
 
 export interface JobRepository {
-  /** The queue entry for a new run: `ready` and due now, in the trigger's transaction. */
-  enqueue(runId: string): Promise<void>;
+  /**
+   * The queue entry for a new run: `ready` and due now, in the trigger's transaction.
+   * `priorityMs` is its priority credit (REQ-265), 0 unless RELAY_PRIORITY.
+   */
+  enqueue(runId: string, priorityMs?: number): Promise<void>;
   /**
    * Claims the next due job with SKIP LOCKED, an expired lease included, and moves its run to
    * `running`, in that lock order (jobs, then runs). Null when nothing is due. Only runs whose
@@ -44,6 +48,14 @@ export interface JobRepository {
   ): Promise<ClaimOutcome | null>;
   /** One grouped count over `jobs`, outside any lease, for the metrics scrape. */
   depthByState(): Promise<QueueDepth>;
+  /**
+   * How many of the scope's jobs are `ready` and due now, counted no further than `cap`
+   * (REQ-261): the backlog no worker has taken yet. Walks the partial ready index in `run_at`
+   * order and stops at `cap`. With one workspace holding the queue that is at most `cap` entries;
+   * another workspace's due jobs are walked past too, which a per-workspace ready index would
+   * remove once there are several (D-400). Without a scope it counts every workspace.
+   */
+  dueReadyUpTo(cap: number): Promise<number>;
   /**
    * First statement of every checkpoint: renews the lease, takes the job row lock and clears
    * `last_error`, which stays cleared only if the checkpoint commits.
@@ -82,7 +94,31 @@ export interface JobRepository {
   makeDueNow(runId: string): Promise<boolean>;
 }
 
-export function createJobRepository(db: Kysely<Database>): JobRepository {
+/**
+ * The claim's run check, as a scalar subquery the planner keeps per row (a SubPlan) instead of
+ * a join it may reorder. A join let it guess that most due jobs belong to terminal runs and pick
+ * a sequential scan of `runs`, or sort every due job, at a few hundred due jobs (D-401). Per row
+ * this is one `runs_pkey` lookup, and the probe stops at the first job that passes.
+ */
+/**
+ * Priority as a run_at offset (REQ-265, D-404): a job with `priority_ms` of credit has its run_at
+ * that much earlier, so it sorts ahead of older work in the ready index, but it is due only once
+ * run_at plus the credit has passed. Every job without credit (all of them unless RELAY_PRIORITY
+ * is on) has 0, so this is the plain `run_at <= now()` the index range already applies.
+ */
+const dueWithCredit = sql<boolean>`run_at + priority_ms * interval '1 millisecond' <= now()`;
+
+const claimableRun = (features: readonly string[]) => sql<boolean>`(
+  SELECT r.status NOT IN ('succeeded', 'failed', 'cancelled')
+         AND r.required_features <@ ${features}::text[]
+    FROM runs r WHERE r.id = j.run_id)`;
+
+export function createJobRepository(
+  db: Kysely<Database>,
+  /** The api's workspace, for `dueReadyUpTo`; the worker passes none and drains every queue. */
+  scope?: WorkspaceScope,
+): JobRepository {
+  const ws = scope?.workspaceId;
   const leasedUpdate = (lease: Lease) =>
     db
       .updateTable('jobs')
@@ -111,7 +147,8 @@ export function createJobRepository(db: Kysely<Database>): JobRepository {
       .set({
         state,
         ...(lastError === undefined ? {} : { last_error: lastError }),
-        run_at: sql<Date>`now() + ${delayMs} * interval '1 millisecond'`,
+        // A run's priority credit (REQ-265) moves run_at earlier, never when it becomes due.
+        run_at: sql<Date>`now() + ${delayMs} * interval '1 millisecond' - priority_ms * interval '1 millisecond'`,
         lease_owner: null,
         lease_expires_at: null,
         updated_at: sql<Date>`now()`,
@@ -121,13 +158,27 @@ export function createJobRepository(db: Kysely<Database>): JobRepository {
   }
 
   return {
-    async enqueue(runId) {
-      await db.insertInto('jobs').values({ run_id: runId, state: 'ready' }).execute();
+    async enqueue(runId, priorityMs = 0) {
+      await db
+        .insertInto('jobs')
+        .values({
+          run_id: runId,
+          state: 'ready',
+          priority_ms: priorityMs,
+          run_at: sql<Date>`now() - ${priorityMs} * interval '1 millisecond'`,
+        })
+        .execute();
     },
 
     async claimNext(owner, leaseMs, features = []) {
       // Only due jobs of runs that aren't terminal; an expired lease is claimable, so recovery
       // is the normal claim. FOR UPDATE OF j locks the job row only (SAD 9b).
+      //
+      // Two ordered probes, each an index scan on its own partial index that stops at the first
+      // row it can lock (REQ-263, D-401): first an expired lease, oldest expiry first, so a
+      // crashed run never waits behind a backlog; then, only if there is none, the oldest due
+      // ready job. One OR over both indexes had to visit and sort every due job (E-004, E-012).
+      const feats = [...features];
       const claimed = await sql<{
         run_id: string;
         lease_version: string;
@@ -135,18 +186,31 @@ export function createJobRepository(db: Kysely<Database>): JobRepository {
         last_error: string | null;
         waited_ms: number;
       }>`
-        WITH next AS (
-          SELECT j.run_id, (j.state = 'leased') AS reclaimed,
-                 greatest(0, extract(epoch FROM now() - CASE WHEN j.state = 'leased'
-                   THEN j.lease_expires_at ELSE j.run_at END) * 1000)::float8 AS waited_ms
-            FROM jobs j JOIN runs r ON r.id = j.run_id
-           WHERE j.run_at <= now()
-             AND r.status NOT IN ('succeeded', 'failed', 'cancelled')
-             AND (j.state = 'ready' OR (j.state = 'leased' AND j.lease_expires_at < now()))
-             AND r.required_features <@ ${[...features]}::text[]
+        WITH expired AS (
+          SELECT j.run_id, true AS reclaimed,
+                 greatest(0, extract(epoch FROM now() - j.lease_expires_at) * 1000)::float8
+                   AS waited_ms
+            FROM jobs j
+           WHERE j.state = 'leased' AND j.lease_expires_at < now()
+             AND j.run_at <= now()
+             AND ${claimableRun(feats)}
+           ORDER BY j.lease_expires_at
+           LIMIT 1
+             FOR UPDATE OF j SKIP LOCKED
+        ), ready AS (
+          SELECT j.run_id, false AS reclaimed,
+                 greatest(0, extract(epoch FROM now() - j.run_at) * 1000 - j.priority_ms)::float8
+                   AS waited_ms
+            FROM jobs j
+           WHERE NOT EXISTS (SELECT 1 FROM expired)
+             AND j.state = 'ready' AND j.run_at <= now()
+             AND ${dueWithCredit}
+             AND ${claimableRun(feats)}
            ORDER BY j.run_at
            LIMIT 1
              FOR UPDATE OF j SKIP LOCKED
+        ), next AS (
+          SELECT * FROM expired UNION ALL SELECT * FROM ready
         )
         UPDATE jobs j
            SET state = 'leased',
@@ -205,6 +269,24 @@ export function createJobRepository(db: Kysely<Database>): JobRepository {
       }
       return depth;
     },
+    async dueReadyUpTo(cap) {
+      const row = await db
+        .selectFrom((qb) =>
+          qb
+            .selectFrom('jobs')
+            // A literal, so the planner matches the partial index on a generic plan too.
+            .select(sql<number>`1`.as('one'))
+            .where(sql<boolean>`state = 'ready'`)
+            .where('run_at', '<=', sql<Date>`now()`)
+            .where(dueWithCredit)
+            .$if(ws !== undefined, (q) => q.where('workspace_id', '=', ws ?? ''))
+            .limit(cap)
+            .as('due'),
+        )
+        .select((eb) => eb.fn.countAll<string>().as('n'))
+        .executeTakeFirstOrThrow();
+      return toSafeInt(row.n, 'count(due ready jobs)');
+    },
     fence: (lease) => renew(lease, true),
     heartbeat: (lease) => renew(lease, false),
     release: (lease, delayMs) => endLease(lease, 'ready', delayMs),
@@ -233,7 +315,7 @@ export function createJobRepository(db: Kysely<Database>): JobRepository {
         .updateTable('jobs')
         .set({
           state: 'ready',
-          run_at: sql<Date>`now()`,
+          run_at: sql<Date>`now() - priority_ms * interval '1 millisecond'`,
           lease_version: sql<string>`lease_version + 1`,
           updated_at: sql<Date>`now()`,
         })
@@ -260,7 +342,10 @@ export function createJobRepository(db: Kysely<Database>): JobRepository {
     async makeDueNow(runId) {
       const res = await db
         .updateTable('jobs')
-        .set({ run_at: sql<Date>`now()`, updated_at: sql<Date>`now()` })
+        .set({
+          run_at: sql<Date>`now() - priority_ms * interval '1 millisecond'`,
+          updated_at: sql<Date>`now()`,
+        })
         .where('run_id', '=', runId)
         .where('state', '=', 'ready')
         .executeTakeFirst();

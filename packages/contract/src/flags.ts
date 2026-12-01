@@ -183,6 +183,31 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     defaults: { graded: false, production: true },
     readBy: ['api'],
   },
+  {
+    name: 'RELAY_QUEUE_ADMISSION',
+    description:
+      'A trigger that would start a run is refused with 503 queue_full and Retry-After while RELAY_MAX_READY_JOBS due jobs are already waiting for a worker (REQ-261)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: true },
+    readBy: ['api'],
+  },
+  {
+    name: 'RELAY_PRIORITY',
+    description:
+      'A trigger may set priority: "high", whose runs sort ahead of older due work by RELAY_PRIORITY_OFFSET_SECONDS (REQ-265)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+  },
+  {
+    name: 'RELAY_RETENTION',
+    description:
+      'Run retention per workspace: an admin sets how many days a finished run is kept, and the api purges older ones in batches (REQ-267)',
+    graded: 'forced_off',
+    // On by default: with no retention set, which is the default, nothing is purged (D-123).
+    defaults: { graded: false, production: true },
+    readBy: ['api'],
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -206,6 +231,9 @@ export const FLAG_NAMES = [
   'RELAY_RATE_LIMITS',
   'RELAY_ENFORCE_LIMITS',
   'RELAY_EVENT_STREAM',
+  'RELAY_QUEUE_ADMISSION',
+  'RELAY_PRIORITY',
+  'RELAY_RETENTION',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

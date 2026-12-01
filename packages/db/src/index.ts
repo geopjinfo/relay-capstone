@@ -1,4 +1,10 @@
-export { createDb } from './datasource/kysely.js';
+export {
+  createDb,
+  describeQuery,
+  type CreateDbOptions,
+  type QueryDescription,
+  type QueryObserver,
+} from './datasource/kysely.js';
 export { pingDatabase, type PingOutcome } from './datasource/ping.js';
 export {
   CONNECTION_TIMEOUT_MS,
@@ -169,6 +175,9 @@ export {
   type RunError,
   type RunListFilter,
   RUN_PAGE_MAX,
+  type LimitCancelError,
+  type OverLimit,
+  type OverLimitKey,
   type RunPage,
   type RunPageKey,
   type RunPageQuery,
@@ -179,6 +188,29 @@ export {
   toRunPageKey,
   type TriggerType,
 } from './repositories/run-repository.js';
+export {
+  createPurgeRepository,
+  type PurgeBatch,
+  type PurgeRepository,
+} from './repositories/purge-repository.js';
+export {
+  createRetentionRepository,
+  type RetentionRepository,
+} from './repositories/retention-repository.js';
+export {
+  createBulkActionRepository,
+  type BulkAction,
+  type BulkActionKind,
+  type BulkActionRepository,
+  type BulkActionSource,
+  type BulkActionStatus,
+  type BulkCounts,
+  type BulkItemOutcome,
+  type BulkItemResult,
+  type ClaimedBulkItem,
+  type CreateBulkOutcome,
+  type NewBulkAction,
+} from './repositories/bulk-action-repository.js';
 export {
   createSecretReader,
   createSecretRepository,
@@ -232,8 +264,11 @@ export {
   type RunStats,
   type StatsBucket,
   type StatsQuery,
+  type WorkflowRunStats,
+  type WorkflowStatsQuery,
   type StatsRepository,
 } from './repositories/stats-repository.js';
 export { migrate, MIGRATIONS_DIR, type MigrateOptions } from './migrate.js';
 export type { Database } from './schema/tables.js';
+export { CANCEL_REASON_ERRORS, CANCEL_REASONS, type CancelReason } from './schema/tables.js';
 export { loadSeeds, SeedError, type SeedInput, type SeedResult } from './seed/load-seeds.js';

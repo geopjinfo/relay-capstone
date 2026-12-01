@@ -1,0 +1,96 @@
+// @vitest-environment jsdom
+import { createMemoryHistory } from '@tanstack/react-router';
+import { describe, expect, it } from 'vitest';
+import { routeFromState } from '../../../src/app/current-route.js';
+import { createConsoleRouter, parseSearch, stringifySearch } from '../../../src/app/route-tree.js';
+import { hrefFor, parseHash, type Route } from '../../../src/app/router.js';
+
+/** The route the console router resolves an address to, as the shell sees it. */
+function resolve(hash: string): Route {
+  const path = hash.replace(/^#/, '') || '/';
+  const router = createConsoleRouter(createMemoryHistory({ initialEntries: [path] }));
+  return routeFromState(router.state);
+}
+
+const ADDRESSES = [
+  '',
+  '#/',
+  '#/workflows',
+  '#/workflows/',
+  '#/workflows/wf_expense_approval',
+  '#/runs',
+  '#/runs?workflowId=wf_runaway',
+  '#/runs?workflowId=',
+  '#/runs?workflowId=123',
+  '#/runs/run_123',
+  '#/approvals',
+  '#/sign-in',
+  '#/sign-in?error=access_denied',
+  '#/nope',
+  '#/approvals/x',
+  '#/runs/a/b',
+  '#/workflows/wf%20a%2Fb%3Fc',
+  '#/workflows/%E0%A4%A',
+  '#/settings/audit',
+  '#/settings/audit?area=secrets&event=12',
+  '#/settings',
+  '#/settings/keys',
+  '#/settings/audit/x',
+];
+
+describe('console router', () => {
+  it.each(ADDRESSES)('REQ-243: %s resolves to the route parseHash names', (hash) => {
+    expect(resolve(hash)).toEqual(parseHash(hash));
+  });
+
+  it('REQ-243: every hrefFor address resolves back to its route, reserved characters included', () => {
+    const routes: Exclude<Route, { name: 'not_found' }>[] = [
+      { name: 'workflows' },
+      { name: 'workflow', workflowId: 'wf a/b?c' },
+      { name: 'runs', workflowId: null },
+      { name: 'runs', workflowId: 'wf&x=1' },
+      { name: 'run', runId: 'run_1' },
+      { name: 'approvals' },
+      { name: 'audit' },
+      { name: 'sign_in', error: 'state mismatch' },
+    ];
+    for (const route of routes) expect(resolve(hrefFor(route))).toEqual(route);
+  });
+
+  it('REQ-243: search params stay plain text, never JSON', () => {
+    expect(parseSearch('?workflowId=123&x=true')).toEqual({ workflowId: '123', x: 'true' });
+    expect(stringifySearch({ workflowId: '123', skip: undefined, n: 4 })).toBe('?workflowId=123');
+    expect(stringifySearch({})).toBe('');
+  });
+
+  it('REQ-243: the runs filter is typed, and a missing or empty one is dropped', () => {
+    const router = createConsoleRouter(createMemoryHistory({ initialEntries: ['/runs'] }));
+    const location = router.buildLocation({ to: '/runs', search: { workflowId: 'wf a' } });
+    expect(location.href).toBe('/runs?workflowId=wf+a');
+    expect(router.buildLocation({ to: '/runs', search: {} }).href).toBe('/runs');
+    // The raw search sits under the validated one, so an empty filter must come out undefined.
+    const empty = createConsoleRouter(
+      createMemoryHistory({ initialEntries: ['/runs?workflowId='] }),
+    );
+    expect(empty.state.matches.at(-1)?.search).toEqual({ workflowId: undefined });
+  });
+
+  it('REQ-243: the first match exists before any load, so the first render shows the page', () => {
+    const router = createConsoleRouter(createMemoryHistory({ initialEntries: ['/runs/run_1'] }));
+    expect(router.state.matches.map((m) => [m.routeId, m.status])).toEqual([
+      ['__root__', 'success'],
+      ['/runs/$runId', 'success'],
+    ]);
+  });
+
+  it('REQ-243: navigating writes a hash address and back returns', async () => {
+    window.location.hash = '#/workflows';
+    const router = createConsoleRouter();
+    await router.load();
+    await router.navigate({ to: '/runs', search: { workflowId: 'wf_x' } });
+    expect(window.location.hash).toBe('#/runs?workflowId=wf_x');
+    await router.navigate({ to: '/runs/$runId', params: { runId: 'run 1' } });
+    expect(window.location.hash).toBe('#/runs/run%201');
+    expect(parseHash(window.location.hash)).toEqual({ name: 'run', runId: 'run 1' });
+  });
+});

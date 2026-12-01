@@ -1,0 +1,91 @@
+import { AlertDialog } from '@base-ui/react/alert-dialog';
+import type { JSX, ReactNode, SyntheticEvent } from 'react';
+import { buttonClass } from './button.js';
+
+/**
+ * A modal form that starts something (REQ-251): a title, what will happen, the fields, and a
+ * submit button. Nothing is sent until it's pressed. Cancel or Escape returns focus to the button
+ * that opened it; after a submit (`returnFocus` false) the page places focus itself once the
+ * request answers, so the closing dialog can't take it back.
+ */
+export function FormDialog(props: {
+  open: boolean;
+  title: string;
+  description: ReactNode;
+  submit: string;
+  onCancel: () => void;
+  onSubmit: () => void;
+  returnFocus: boolean;
+  children: ReactNode;
+}): JSX.Element {
+  const { open, onCancel, onSubmit } = props;
+  const submit = (e: SyntheticEvent<HTMLFormElement>): void => {
+    e.preventDefault();
+    onSubmit();
+  };
+  return (
+    <AlertDialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onCancel();
+      }}
+    >
+      <AlertDialog.Portal>
+        <AlertDialog.Backdrop className="fixed inset-0 bg-black/40" />
+        <AlertDialog.Popup
+          finalFocus={props.returnFocus}
+          className="fixed top-1/2 left-1/2 grid max-h-[calc(100vh-2rem)] w-[32rem] max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 gap-3 overflow-y-auto rounded-control border border-border-strong bg-surface p-4 text-fg"
+        >
+          {open && (
+            <form onSubmit={submit} className="grid gap-3" noValidate>
+              <AlertDialog.Title className="m-0 text-base">{props.title}</AlertDialog.Title>
+              <AlertDialog.Description className="m-0 text-sm text-fg-muted">
+                {props.description}
+              </AlertDialog.Description>
+              {props.children}
+              <div className="flex justify-end gap-2">
+                <AlertDialog.Close className={buttonClass('secondary')}>Cancel</AlertDialog.Close>
+                <button type="submit" className={buttonClass('primary')}>
+                  {props.submit}
+                </button>
+              </div>
+            </form>
+          )}
+        </AlertDialog.Popup>
+      </AlertDialog.Portal>
+    </AlertDialog.Root>
+  );
+}
+
+/** A JSON object input with its parse error tied to it, for trigger and re-run input. */
+export function JsonField(props: {
+  id: string;
+  label: string;
+  value: string;
+  error: string | null;
+  onChange: (text: string) => void;
+}): JSX.Element {
+  const errorId = `${props.id}-error`;
+  return (
+    <div className="grid gap-1 text-sm">
+      <label htmlFor={props.id}>{props.label}</label>
+      <textarea
+        id={props.id}
+        value={props.value}
+        rows={8}
+        spellCheck={false}
+        className="font-mono text-xs"
+        aria-invalid={props.error !== null}
+        aria-describedby={props.error === null ? undefined : errorId}
+        onChange={(e) => {
+          props.onChange(e.currentTarget.value);
+        }}
+      />
+      {props.error !== null && (
+        <p id={errorId} className="m-0 text-danger-text">
+          {props.error}
+        </p>
+      )}
+    </div>
+  );
+}

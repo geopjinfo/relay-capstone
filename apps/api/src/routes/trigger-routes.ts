@@ -52,8 +52,13 @@ const IdempotencyHeaders = z.looseObject({
  */
 export function manualTriggerRoutes(
   controller: TriggerController,
-  opts: { readonly idempotencyKeys: boolean } = { idempotencyKeys: false },
+  opts: {
+    readonly idempotencyKeys: boolean;
+    /** Queue admission (REQ-261): declares its 503, only when on, so graded stays v1. */
+    readonly admission?: boolean;
+  } = { idempotencyKeys: false },
 ): RouteRegistrar {
+  const full = opts.admission === true ? { 503: ErrorBody } : {};
   const schema = opts.idempotencyKeys
     ? {
         tags: ['triggers'],
@@ -62,13 +67,13 @@ export function manualTriggerRoutes(
         params: WorkflowParams,
         headers: IdempotencyHeaders,
         body: TriggerRequest,
-        response: { 202: TriggerResponse, ...errors, 422: ErrorBody },
+        response: { 202: TriggerResponse, ...errors, 422: ErrorBody, ...full },
       }
     : {
         tags: ['triggers'],
         params: WorkflowParams,
         body: TriggerRequest,
-        response: { 202: TriggerResponse, ...errors },
+        response: { 202: TriggerResponse, ...errors, ...full },
       };
   return (app) => {
     app.post('/workflows/:workflowId/trigger', { schema }, async (req, reply) => {
@@ -115,11 +120,14 @@ export function webhookRoutes(
     readonly signing: boolean;
     /** Per client address and per workflow, production only (REQ-260); null is v1. */
     readonly limiter?: RateLimiter | null;
+    /** Queue admission (REQ-261): declares its 503, only when on, so graded stays v1. */
+    readonly admission?: boolean;
   } = { signing: false },
 ): RouteRegistrar {
   const limiter = opts.limiter ?? null;
   // The 429 is declared only when it can happen, so graded's document stays v1 (D-284).
   const limited = limiter === null ? {} : { 429: ErrorBody };
+  const full = opts.admission === true ? { 503: ErrorBody } : {};
   const schema = opts.signing
     ? {
         tags: ['triggers'],
@@ -141,7 +149,7 @@ export function webhookRoutes(
         tags: ['triggers'],
         params: WorkflowParams,
         body: WebhookBody,
-        response: { 202: TriggerResponse, 403: ErrorBody, ...errors, ...limited },
+        response: { 202: TriggerResponse, 403: ErrorBody, ...errors, ...limited, ...full },
       };
   const onRequest = limiter === null ? [] : [hookRateLimit(limiter)];
   return (app) => {

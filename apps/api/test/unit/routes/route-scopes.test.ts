@@ -116,10 +116,16 @@ describe('route scopes', () => {
       'POST /workflows/:workflowId/trigger': 'runs:write',
       'GET /runs': 'runs:read',
       'GET /stats': 'runs:read',
+      'GET /stats/workflows': 'runs:read',
       'GET /events': 'runs:read',
       'GET /runs/:runId': 'runs:read',
       'GET /runs/:runId/steps/:stepSeq': 'runs:read',
       'POST /runs/:runId/cancel': 'runs:write',
+      'POST /runs/:runId/rerun': 'runs:write',
+      'POST /bulk-actions/cancel': 'runs:write',
+      'POST /bulk-actions/rerun': 'runs:write',
+      'GET /bulk-actions/:bulkActionId': 'runs:read',
+      'POST /bulk-actions/:bulkActionId/stop': 'runs:write',
       'GET /approvals': 'approvals:read',
       'GET /approvals/:approvalId': 'approvals:read',
       'POST /approvals/:approvalId/approve': 'approvals:decide',
@@ -135,6 +141,10 @@ describe('route scopes', () => {
       'GET /audit-events': 'no_key',
       'GET /audit-events/verify': 'no_key',
       'GET /audit-events/export': 'no_key',
+      'GET /settings/retention': 'no_key',
+      'PUT /settings/retention': 'no_key',
+      'POST /runs/:runId/erase': 'no_key',
+      'POST /data/erasure': 'no_key',
     });
   });
 
@@ -174,7 +184,7 @@ describe('route scopes', () => {
     expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('database_unavailable');
   });
 
-  it('REQ-212, REQ-223, REQ-215b: no key can call a key management, secrets or audit route', () => {
+  it('REQ-212, REQ-223, REQ-215b, REQ-267: no key can call a key management, secrets, audit or retention route', () => {
     expect(
       Object.entries(ROUTE_SCOPES)
         .filter(([, scope]) => scope === NO_KEY)
@@ -193,6 +203,10 @@ describe('route scopes', () => {
         'GET /audit-events',
         'GET /audit-events/verify',
         'GET /audit-events/export',
+        'GET /settings/retention',
+        'PUT /settings/retention',
+        'POST /runs/:runId/erase',
+        'POST /data/erasure',
       ].sort(),
     );
   });

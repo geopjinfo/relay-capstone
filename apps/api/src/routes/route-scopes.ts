@@ -47,11 +47,24 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /workflows/:workflowId/trigger': on('runs:trigger', 'workflow'),
   'GET /runs': on('runs:read'),
   'GET /stats': on('runs:read'),
+  'GET /stats/workflows': on('runs:read'),
   // The change feed as SSE (REQ-235): the same reach as reading runs.
   'GET /events': on('runs:read'),
   'GET /runs/:runId': on('runs:read', 'run'),
   'GET /runs/:runId/steps/:stepSeq': on('runs:read', 'run'),
   'POST /runs/:runId/cancel': on('runs:cancel', 'run'),
+  // A re-run starts a run, so it takes the trigger action, on the run's workflow (REQ-230).
+  'POST /runs/:runId/rerun': on('runs:trigger', 'run'),
+  // Bulk actions (REQ-232) take the workspace: a per-workflow grant doesn't reach a filter.
+  'POST /bulk-actions/cancel': on('runs:cancel'),
+  'POST /bulk-actions/rerun': on('runs:trigger'),
+  'GET /bulk-actions/:bulkActionId': on('runs:read'),
+  'POST /bulk-actions/:bulkActionId/stop': on('runs:cancel'),
+  'GET /settings/retention': on('data:manage'),
+  'PUT /settings/retention': on('data:manage'),
+  // Erasure (REQ-267 part two) is workspace-wide: no per-workflow grant reaches admin.
+  'POST /runs/:runId/erase': on('data:manage'),
+  'POST /data/erasure': on('data:manage'),
   'GET /approvals': on('approvals:read'),
   'GET /approvals/:approvalId': on('approvals:read', 'approval'),
   'POST /approvals/:approvalId/approve': on('approvals:decide', 'approval'),

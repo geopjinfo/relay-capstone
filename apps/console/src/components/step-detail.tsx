@@ -12,7 +12,7 @@ function conditionResult(step: Step): boolean | null {
 }
 
 /** Where a finished condition went, read from the run's own snapshot (SAD 5.2). */
-function ConditionOutcome(props: {
+export function ConditionOutcome(props: {
   step: Step;
   definition: RedactedDefinition;
 }): JSX.Element | null {
@@ -29,7 +29,7 @@ function ConditionOutcome(props: {
   );
 }
 
-function HttpAttempts(props: { attempts: readonly HttpCallAttempt[] }): JSX.Element {
+export function HttpAttempts(props: { attempts: readonly HttpCallAttempt[] }): JSX.Element {
   return (
     <table>
       <caption>Send attempts</caption>

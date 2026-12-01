@@ -14,7 +14,7 @@ Record measurements here before a feature is turned on by default. One entry per
 For the load-test plan and the quality targets in [SAD.md section 2](docs/architecture/SAD.md#2-context). Copy it, give it the next E-number, and fill every field from a real run.
 
 - **Question:** which target or budget this checks (for example "trigger p99 under 150 ms at 20 rps")
-- **Scenario:** 1 to 4 from the SAD plan, or a new one described here
+- **Scenario:** 1 to 4 from the SAD plan, 5 (saturation, E-013), or a new one described here
 - **Setup:** commit, `docker compose` profile, worker count and `WORKER_CONCURRENCY`, lease and retry settings, `AI_PROVIDER`, mock world config (`fail_rate`, `latency_ms`, `mode`), rows already in the database, machine (CPU, RAM, OS)
 - **Command:** the exact command, for example `node scripts/load.mjs --scenario 1 --rps 20 --seconds 120`
 - **Result:** request count, error count by status, p50, p95 and p99 latency in ms, schedule-to-start p95 in s, drain time in s, duplicates from `duplication_check.py`
@@ -65,8 +65,68 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
   - Trace read: `runs` by `runs_pkey` (about 0.05 ms, 3 buffers), `steps` by `steps_run_seq_key` with no sort step (about 0.05 ms, 5 buffers, 50 rows).
   - Pending-approvals list: Index Scan on `approvals_pending_idx` (20 rows, 2 buffers) among 2,020 approvals, a nested loop into `runs_pkey` for `workflow_id`, then an Incremental Sort on `(created_at, id)` presorted by `created_at`, under `Limit`. Execution 0.100 ms, planning 0.205 ms.
 - **Against target:** met. The claim is more than 10 times under the 10 ms budget.
-- **Watch:** the claim visits every due job (the 50 seeded, about 0.17 ms in the nested loop) and sorts them before `LIMIT 1`, because the OR across two partial indexes can't return rows in `run_at` order. The cost grows with the number of due jobs, not the size of the history. Load scenario 2 (500 queued runs) measures it; a miss there would be a `fix/` task, splitting the claim into two ordered probes (D-180).
+- **Watch:** the claim visits every due job (the 50 seeded, about 0.17 ms in the nested loop) and sorts them before `LIMIT 1`, because the OR across two partial indexes can't return rows in `run_at` order. The cost grows with the number of due jobs, not the size of the history. Load scenario 2 (500 queued runs) measures it; a miss there would be a `fix/` task, splitting the claim into two ordered probes (D-180). Done in v2: E-012 measured the growth (16 ms at 5,000 due jobs) and REQ-263 split the claim (D-401).
 - **Decision:** keep the indexes and the claim as they are. The test asserts no sequential scan, both `jobs_ready_run_at_idx` and `jobs_leased_expiry_idx` on the claim, `runs_pkey` and `steps_run_seq_key` on the trace read, `approvals_pending_idx` on the pending list, and the 10 ms execution budget. Swapping the partial indexes for a plain `jobs (state)` index fails it, so a migration that loses them fails `pnpm test` (D-180).
+
+## E-014 Point-in-time recovery and rollback drills
+- **Question:** does `pnpm db:pitr` restore exactly the state at a chosen second, follow a restored timeline, and roll a database back across a release (REQ-272)?
+- **Setup:** main 1cbbb96 plus the script, compose stack with `compose.pitr.yaml`, a fresh passphrase file, the backup directory on the same host (the drill tests the mechanics, not the storage). Runs were manual triggers of `wf_slow_fulfillment`; counts read from `runs`.
+- **Result:**
+  - Base backup: 51 MB tar, 5.2 MB after gzip and encryption, in about 2 s. WAL segments of 16 MB shipped as 70 KB to 220 KB.
+  - First cut: 37 runs at the base, 43 at the target, 47 at the end; `restore --to ... --yes` brought back 43 runs, the three group roles and 28 migrations, and the smoke test passed. After a restore, 3 more runs (46), then a drill with no target gave 47: history files weren't shipped, so recovery followed the old timeline. Fixed (D-405) and re-run: 46.
+  - Final script (after review: recover into a new volume first, ship the live WAL first, prune the archive): 4 runs at the base, 10 at the target, 15 at the end. With the target's segment not yet shipped, `drill --to` stopped safely in 2 s (target not reached). `restore --to ... --yes` shipped the live WAL, recovered to 10 runs in a new volume, swapped it in and took a new base: 33 s from the command to a healthy stack, smoke 28 passed at 43 s. The kept volume started on its own and held the 15 runs it replaced. 4 more runs on the new timeline, then `wal` and `drill`: 14, the live count. The archive volume held 0 files after each `wal`, and a drill stopped with SIGTERM left no decrypted files and no volume.
+  - After the second review (writers stopped before the segment switch, wait for the archiver, timeline guard): 3 runs committed seconds before `restore --yes` with the app and worker running, all 3 back after the restore (37 s to a healthy stack). A `--to` before that restore was refused until a timeline was named; `drill --timeline current` and `--timeline latest` to a point before the runs both gave 0, and a target on the old line with no later commit failed with "recovery ended before configured recovery target was reached" and nothing live changed.
+  - Target past the last WAL: the drill stops in 5 s with Postgres's `recovery ended before configured recovery target was reached`.
+  - Rollback: `v1.0-graded` images on a fresh project, 9 runs and 2 migrations, base taken; upgraded to main (28 migrations, 3 more runs); `restore --yes` from the v1 checkout with the v1 images: 9 runs, 2 migrations, smoke 28 passed, 36 s after the restore started.
+- **Decision:** built and documented (RUNBOOK, Point-in-time recovery). Off-host storage and a scheduled CI drill wait for George's choice of target (D-405).
+
+## E-013 Saturation with injected upstream latency: where throughput stops growing
+- **Question:** how much work can a deployment take before its backlog grows, what sets that ceiling when every upstream call is slow, and what does queue admission do past it (REQ-275)? SAD section 2 sets latency targets but no throughput target.
+- **Scenario:** 5, new. Every mock world call is delayed by `--latency-ms`. Manual triggers of `wf_expense_approval` (amount 40, so condition, then one `notify` email, then done: one upstream call per run) step up through `--stages`, each held for `--stage-seconds`, with no pause between stages. Requests are spread round-robin over both api replicas. For each stage the script reports offered, admitted and completed runs a second (completed means the run finished inside the stage's window, whichever stage admitted it), trigger latency and schedule-to-start. A stage "kept up" while its own runs' schedule-to-start p95 stayed within SAD section 2's 2 s target. "Sustained" is the last offered rate before the first stage that didn't, and "peak" is the highest completion rate any stage reached.
+- **Setup:**
+  - Main 3d0098e plus the scenario. Rows A to E came from the first cut of the script, before it reported `kept_up` and the sustained rate, so those two columns apply the same rule (own runs' schedule-to-start p95 within 2 s) by hand. Rows B and D were then run again with the committed script, which computes them; see below. Built `apps/*/dist`, started as plain Node 22.23 processes: 2 apis (`RELAY_PROFILE=production`, so rate limits and queue admission are on) and 1 or 3 workers (`WORKER_POLL_MS` 500, lease 20 s, `DATABASE_POOL_MAX` concurrency + 2). Postgres 16.16 (`postgres:16-alpine`, defaults apart from `max_connections=200`) in Docker on a published port, and the pack's mock world as a Python process.
+  - Each run started from an empty database, freshly migrated and seeded.
+  - The load generator ran on the same 4 vCPU, 15 GB RAM Linux host as everything else.
+- **Command:** `RELAY_DEMO_TOKEN=... node scripts/load.mjs --scenario 5 --url http://127.0.0.1:8080,http://127.0.0.1:8081 --stages <rates> --stage-seconds 30 --latency-ms 200`, with the variations in the table.
+- **Result:**
+
+  | Run | Workers × concurrency | Upstream latency | Stages offered (runs/s) | Sustained | Peak completed | Schedule-to-start p95 at the last stage kept up, then at the first that wasn't |
+  |---|---|---|---|---|---|---|
+  | A | 1 × 1 | 200 ms | 2, 4, 6 | 4 | 4.4 runs/s | 484 ms, then 10.7 s |
+  | B | 3 × 1 | 200 ms | 4, 8, 12, 16, 24 | 12 | 13.4 runs/s | 162 ms, then 5.8 s (29.7 s at 24) |
+  | C | 3 × 4 | 200 ms | 20, 35, 50, 65 | 50 | 53.1 runs/s | 90 ms, then 7.0 s |
+  | D | 3 × 4 | 0 ms | 50, 100, 150, 200 | 100 | 137.6 runs/s | 29 ms, then 2.6 s (19.8 s at 200) |
+  | B again, final script | 3 × 1 | 200 ms | 4, 8, 12, 16, 24 | 12 | 13.5 runs/s | 195 ms, then 5.3 s (28.1 s at 24) |
+  | D again, final script | 3 × 4 | 0 ms | 50, 100, 150, 200 | 150 | 149.7 runs/s | 180 ms at 150, then 11.3 s at 200 (145.3 completed) |
+  | E | 3 × 1, `RELAY_MAX_READY_JOBS=300` | 200 ms | 12 for 60 s, then 24 for 60 s | 12 | 13.4 runs/s | 171 ms, then 22.7 s, capped by admission |
+
+  - Every run in every row succeeded (1,920 in B, 5,100 in C, 15,000 in D, the same again in the re-runs), and `duplication_check.py` passed each time with every call executed once and no replays.
+  - Trigger latency stayed flat through saturation: p99 at or under 30 ms in A to C and E, and 56 ms and 99 ms in D's two overloaded stages. The api is never the bottleneck here, because a trigger only writes a run and a job.
+  - In E, the 24 runs/s stage got 1,104 × 202 and 336 × 503 `queue_full`. The api admitted 18.4 runs/s while the workers completed 13.4, and the backlog stopped at the cap: schedule-to-start p95 was 22.7 s, against 300 / 13.4 = 22.4 s predicted. Without the cap (B), a minute of overload took it to 29.7 s, still growing.
+- **Reading it:**
+  - With a slow upstream, capacity is set by worker slots, not by the platform: about 4.4 runs/s per slot at 200 ms. That is one run every 227 ms, so the engine's own cost (claim, step rows, checkpoints, poll gaps) is about 27 ms per run on top of the call. It scaled linearly: 1 slot gave 4.4, 3 slots 13.4 and 12 slots 53.1. Little's law gives the sizing rule: slots needed = target runs/s × (calls per run × upstream latency + ~30 ms). It was measured with one call per run only.
+  - With no upstream latency, this one box topped out at 140 to 150 runs/s with 12 slots: D's two runs differed (sustained 100 then 150), which is the noise of a shared box. CPU was the limit: in the re-run `vmstat` showed 7 to 9% idle from the 150 stage on, against 82% idle on average in B's re-run with the 200 ms upstream. The CPU is shared by 2 apis, 3 workers, Postgres, Docker's port proxy and the load generator. In the first run completions fell to 122 runs/s at 200 offered, as the overload added contention. The claim stayed cheap at every depth (E-012).
+  - Past capacity, schedule-to-start grows linearly with time, at the excess rate divided by the completion rate. Queue admission turns that into a bound: the wait can't exceed `RELAY_MAX_READY_JOBS` / completion rate, and callers get 503 with `Retry-After` instead.
+- **Against target:** SAD section 2 has no throughput target. The latency targets held at every stage the stack kept up with: trigger p99 under 150 ms, and schedule-to-start p95 under 2 s.
+- **Decision:** record capacity as measured, and size with the slots rule above (D-403). Keep `RELAY_MAX_READY_JOBS` at 10,000; RUNBOOK, Queue admission, says how to set it from the wait you can accept. The raw JSON summaries are kept with the project files, outside the repo.
+
+## E-012 Claim cost against the due backlog, before and after two ordered probes
+- **Question:** E-004's "Watch": does the claim's cost grow with the number of due jobs, and does splitting it into two ordered probes (REQ-263) make it flat?
+- **Scenario:** 10,000 `succeeded` runs with `done` jobs, 5 live leases, then 50, 500, 5,000 and 50,000 due `ready` jobs (run_at a second to a minute old), `VACUUM ANALYZE jobs` and `ANALYZE runs` after each step; last, one of the leases expired. Each point is the median of 7 `EXPLAIN (ANALYZE, BUFFERS)` runs of the claim as `jobs.claimNext` sends it, in rolled-back transactions.
+- **Setup:** main 0db03b9 (before) and the REQ-263 branch (after), `postgres:16-alpine` (Testcontainers), default Postgres settings, 4 vCPU and 15 GB RAM Linux container. A throwaway vitest file under `packages/db/test/integration/` captured the SQL; the committed check is `claim-depth.int.test.ts`.
+- **Result:**
+
+  | Due ready jobs | Before: execution, shared buffers | Before: plan | After: execution, shared buffers |
+  |---|---|---|---|
+  | 50 | 0.42 ms, 166 | BitmapOr of both partial indexes, sort | 0.29 ms, 19 |
+  | 500 | 4.2 ms, 2,183 | Sequential scan of `runs`, sort | 0.26 ms, 20 |
+  | 5,000 | 16.2 ms, 15,948 | Sequential scan of `runs`, sort | 0.20 ms, 20 |
+  | 50,000 | 158 ms, 203,602 | Sequential scan of `runs`, sort | 0.39 ms, 23 |
+  | 50,000 plus an expired lease | 154 ms, 203,602 | as above | 0.25 ms, 20 |
+
+  A first cut of the two probes still joined `runs`; the planner then sorted at 500 due jobs (5.8 ms) and materialized a sequential scan of `runs` at 5,000 (2.8 ms), because it assumes most due jobs belong to terminal runs. Checking the run in a per-row scalar subquery made every point an ordered index scan with one `runs` key lookup.
+- **Against target:** before, the claim broke the 10 ms budget (SAD section 2) somewhere between 500 and 5,000 due jobs; after, it is under 0.5 ms at every depth measured.
+- **Decision:** ship the two probes (D-401). `claim-depth.int.test.ts` asserts the plan shape (no sort, no sequential scan, both partial indexes as index scans) and the budget at 5,000 due jobs, and `query-plans.int.test.ts` now also asserts no sort.
 
 ## E-002 Retry delays against a `mode: down` outage
 - **Question:** do the D-012 retry delays let a run finish after the 20 s `mode: down` outage we demo, and how long does it take?

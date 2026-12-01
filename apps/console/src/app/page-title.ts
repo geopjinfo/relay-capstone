@@ -18,13 +18,15 @@ export function titleFor(route: Route): string {
       return `Run ${route.runId} · ${PRODUCT}`;
     case 'approvals':
       return `Approvals · ${PRODUCT}`;
+    case 'audit':
+      return `Audit log · ${PRODUCT}`;
     case 'not_found':
       return `Page not found · ${PRODUCT}`;
   }
 }
 
 /** Which main-nav section a route belongs to, so its link shows as current. */
-export type NavSection = 'workflows' | 'runs' | 'approvals';
+export type NavSection = 'workflows' | 'runs' | 'approvals' | 'audit';
 
 export function sectionOf(route: Route): NavSection | null {
   switch (route.name) {
@@ -37,6 +39,8 @@ export function sectionOf(route: Route): NavSection | null {
       return 'runs';
     case 'approvals':
       return 'approvals';
+    case 'audit':
+      return 'audit';
     case 'not_found':
       return null;
   }

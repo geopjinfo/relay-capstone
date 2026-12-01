@@ -188,6 +188,24 @@ function checkSchedule(def: WorkflowDefinition, options: ValidateOptions, issues
   if (problem !== null) issues.error('invalid_cron', `trigger.${problem.field}`, problem.message);
 }
 
+export const TRIGGER_PRIORITIES: readonly string[] = ['high', 'normal'];
+
+// REQ-265, D-404: priority is a queue credit, so it needs the flag; under graded it is off, so a
+// v1 definition can't carry it. Any trigger type may set it.
+function checkPriority(def: WorkflowDefinition, options: ValidateOptions, issues: IssueList): void {
+  const { priority } = def.trigger;
+  if (priority === undefined) return;
+  if (options.priority !== true) {
+    issues.error('unknown_trigger_config', 'trigger.priority', 'priority needs RELAY_PRIORITY');
+  } else if (!TRIGGER_PRIORITIES.includes(priority)) {
+    issues.error(
+      'invalid_enum_value',
+      'trigger.priority',
+      `priority must be one of ${TRIGGER_PRIORITIES.join(', ')}`,
+    );
+  }
+}
+
 function checkTrigger(def: WorkflowDefinition, catalog: Catalog, issues: IssueList): void {
   const { type } = def.trigger;
   if (!isTriggerType(type)) {
@@ -575,6 +593,8 @@ export interface ValidateOptions {
   readonly workflowUsage?: boolean;
   /** RELAY_SCHEDULES: a schedule may set timezone, overlap and catch_up, and its cron must compile (REQ-233). */
   readonly schedules?: boolean;
+  /** RELAY_PRIORITY: a trigger may set `priority` (REQ-265). */
+  readonly priority?: boolean;
   /** The limits RELAY_ENFORCE_LIMITS enforces, which publish no longer warns about (REQ-234). */
   readonly enforcedLimits?: readonly EnforcedLimit[];
 }
@@ -592,6 +612,7 @@ export function validateDefinition(
   checkTrigger(def, catalog, issues);
   checkSigning(def, options, issues);
   checkSchedule(def, options, issues);
+  checkPriority(def, options, issues);
 
   const byId = new Map<string, number>();
   def.nodes.forEach((node, index) => {

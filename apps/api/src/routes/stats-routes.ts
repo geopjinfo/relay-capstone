@@ -1,4 +1,4 @@
-import { ErrorBody, Stats, StatsQuery } from '@relay/contract';
+import { ErrorBody, Stats, StatsQuery, WorkflowStats, WorkflowStatsQuery } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { StatsController } from '../controllers/stats-controller.js';
 import { sendResult } from './send-result.js';
@@ -28,6 +28,39 @@ export function statsRoutes(controller: StatsController): RouteRegistrar {
             bucket,
             ...(from === undefined ? {} : { from }),
             ...(to === undefined ? {} : { to }),
+          }),
+        );
+      },
+    );
+  };
+}
+
+/**
+ * Per-workflow numbers for the workflows list (REQ-250, D-410). Production only, so the graded
+ * route set and OpenAPI stay v1's.
+ */
+export function workflowStatsRoutes(controller: StatsController): RouteRegistrar {
+  return (app) => {
+    app.get(
+      '/stats/workflows',
+      {
+        schema: {
+          tags: ['runs'],
+          description:
+            'Per workflow with a run created in [from, to), at most 31 days: counts by status, ' +
+            'success rate, duration percentiles and the newest run; read-only SQL.',
+          querystring: WorkflowStatsQuery,
+          response: { 200: WorkflowStats, 400: ErrorBody, ...always },
+        },
+      },
+      async (req, reply) => {
+        const { from, to, workflowId } = req.query;
+        return sendResult(
+          reply,
+          await controller.byWorkflow({
+            ...(from === undefined ? {} : { from }),
+            ...(to === undefined ? {} : { to }),
+            ...(workflowId === undefined ? {} : { workflowId }),
           }),
         );
       },
