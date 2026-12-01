@@ -110,6 +110,7 @@ function registerAuth(
             userAgent: req.headers['user-agent'] ?? null,
             log: req.log,
             trail: authTrailFor(req),
+            priorToken: sessionTokenFrom(req.headers.cookie),
           }),
         ),
     );

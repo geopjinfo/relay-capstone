@@ -1,6 +1,6 @@
 import type { SignInError } from '@relay/contract';
 import { clearedFlowCookie, flowCookie, flowFrom } from '../lib/oidc-flow.js';
-import { sessionCookie } from '../lib/session-token.js';
+import { sessionCookie, sessionTokenFrom } from '../lib/session-token.js';
 import type { Logger } from '../observability/logger.js';
 import type {
   OidcFailureReason,
@@ -8,6 +8,8 @@ import type {
   OidcOutcome,
 } from '../services/oidc-login-service.js';
 import type { AuthTrail } from '../services/auth-audit.js';
+import type { LoginService } from '../services/login-service.js';
+import { endPriorSession } from './auth-controller.js';
 import { SUCCESS_STATUS, type HttpResult } from './http-result.js';
 
 export interface OidcController {
@@ -47,6 +49,8 @@ function redirect(status: number, location: string, cookies: string[]): HttpResu
 export function createOidcController(
   service: OidcLoginService,
   now: () => number = Date.now,
+  /** Ends a session the browser already held (REQ-276); absent in tests that don't look. */
+  sessions?: Pick<LoginService, 'logout'>,
 ): OidcController {
   const failed = (reason: OidcFailureReason): HttpResult<null> =>
     redirect(SUCCESS_STATUS.oidcCallback, `${SIGN_IN_PATH}?error=${ERROR_PARAM[reason]}`, [
@@ -83,6 +87,9 @@ export function createOidcController(
         return failed(res.reason);
       }
       const { session, sessionId, token } = res.signedIn;
+      if (sessions !== undefined) {
+        await endPriorSession(sessions, sessionTokenFrom(cookieHeader), log, trail);
+      }
       log.info(
         { user_id: session.user.id, session_id: sessionId, method: 'oidc', linked: res.linked },
         'signed in',
