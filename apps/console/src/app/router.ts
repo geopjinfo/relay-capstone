@@ -6,6 +6,7 @@
  */
 export type Route =
   | { name: 'sign_in'; error: string | null }
+  | { name: 'overview' }
   | { name: 'workflows' }
   | { name: 'workflow'; workflowId: string }
   | { name: 'runs'; workflowId: string | null }
@@ -64,6 +65,8 @@ export function parseHash(hash: string): Route {
 /** Builds the `#/...` href for a route, so links and the parser agree. */
 export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
   switch (route.name) {
+    case 'overview':
+      return '#/';
     case 'workflows':
       return '#/workflows';
     case 'workflow':

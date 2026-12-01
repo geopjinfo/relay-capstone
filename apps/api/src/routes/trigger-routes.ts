@@ -5,13 +5,22 @@ import {
   WebhookBody,
   WorkflowParams,
 } from '@relay/contract';
+import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RouteRegistrar } from '../app.js';
+import type { HttpResult } from '../controllers/http-result.js';
 import type { TriggerController } from '../controllers/trigger-controller.js';
 import { hookRateLimit, type RateLimiter } from '../lib/rate-limiter.js';
 import { rawBodyOf } from '../lib/raw-body.js';
 import { sendResult } from './send-result.js';
 import { auditSourceFor } from './audit-source.js';
+import type { SecurityEventSink } from '../observability/security-events.js';
+
+/** The refusal's error code, for the event's reason; never anything the caller sent. */
+const errorCodeOf = (body: unknown): string => {
+  const parsed = ErrorBody.safeParse(body);
+  return parsed.success ? parsed.data.error.code : 'unknown';
+};
 
 const errors = {
   400: ErrorBody,
@@ -140,6 +149,8 @@ export function webhookRoutes(
     readonly limiter?: RateLimiter | null;
     /** Queue admission (REQ-261): declares its 503, only when on, so graded stays v1. */
     readonly admission?: boolean;
+    /** Production only (REQ-216): a refused secret or signature, or a 429, is an event. */
+    readonly events?: SecurityEventSink;
   } = { signing: false },
 ): RouteRegistrar {
   const check = opts.inputCheck === true ? INPUT_CHECK_NOTE : '';
@@ -186,26 +197,34 @@ export function webhookRoutes(
           body: WebhookBody,
           response: { 202: TriggerResponse, 403: ErrorBody, ...errors, ...limited, ...full },
         };
-  const onRequest = limiter === null ? [] : [hookRateLimit(limiter)];
+  const onRequest = limiter === null ? [] : [hookRateLimit(limiter, opts.events)];
+  const noteRefusal = (req: FastifyRequest, workflowId: string, res: HttpResult<unknown>): void => {
+    if (opts.events === undefined || res.status < 400) return;
+    const code = errorCodeOf(res.body);
+    if (res.status === 401 || res.status === 403) {
+      opts.events.record(req, 'webhook_rejected', { reason: code, workflow_id: workflowId });
+    } else if (res.status === 429) {
+      opts.events.record(req, 'rate_limited', { reason: 'hook_workflow' });
+    }
+  };
   return (app) => {
-    app.post('/hooks/:workflowId', { schema, onRequest }, async (req, reply) =>
-      sendResult(
-        reply,
-        await controller.webhook(
-          req.params.workflowId,
-          joinedHeader(req.headers['x-relay-secret']),
-          req.body,
-          req.log,
-          opts.signing
-            ? {
-                id: joinedHeader(req.headers['webhook-id']),
-                timestamp: joinedHeader(req.headers['webhook-timestamp']),
-                signature: joinedHeader(req.headers['webhook-signature']),
-                rawBody: rawBodyOf(req),
-              }
-            : undefined,
-        ),
-      ),
-    );
+    app.post('/hooks/:workflowId', { schema, onRequest }, async (req, reply) => {
+      const res = await controller.webhook(
+        req.params.workflowId,
+        joinedHeader(req.headers['x-relay-secret']),
+        req.body,
+        req.log,
+        opts.signing
+          ? {
+              id: joinedHeader(req.headers['webhook-id']),
+              timestamp: joinedHeader(req.headers['webhook-timestamp']),
+              signature: joinedHeader(req.headers['webhook-signature']),
+              rawBody: rawBodyOf(req),
+            }
+          : undefined,
+      );
+      noteRefusal(req, req.params.workflowId, res);
+      return sendResult(reply, res);
+    });
   };
 }
