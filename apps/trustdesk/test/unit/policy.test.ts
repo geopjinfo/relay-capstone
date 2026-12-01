@@ -1,10 +1,35 @@
 import { describe, expect, it } from 'vitest';
 import type { Order } from '../../src/domain/dataset.js';
-import { checkDraft, openedOn, returnWindow, type ReturnRule } from '../../src/domain/policy.js';
+import {
+  checkDraft,
+  openedOn,
+  quantities,
+  returnWindow,
+  type ReturnRule,
+} from '../../src/domain/policy.js';
 
 const RULES: readonly ReturnRule[] = [
-  { rule_id: 'return-any', category: null, window_days: 30, doc_id: 'KB-REFUND-001' },
-  { rule_id: 'return-software', category: 'software', window_days: null, doc_id: 'KB-REFUND-001' },
+  {
+    rule_id: 'return-any',
+    kind: 'return_window',
+    category: null,
+    window_days: 30,
+    doc_id: 'KB-REFUND-001',
+  },
+  {
+    rule_id: 'return-software',
+    kind: 'return_window',
+    category: 'software',
+    window_days: null,
+    doc_id: 'KB-REFUND-001',
+  },
+  {
+    rule_id: 'final',
+    kind: 'final_sale',
+    category: null,
+    window_days: null,
+    doc_id: 'KB-FINAL-001',
+  },
 ];
 
 function order(over: Partial<Order> = {}): Order {
@@ -53,6 +78,12 @@ describe('return window', () => {
     expect(returnWindow(finalSale, '2026-10-02', RULES)).toMatchObject({
       eligible: false,
       reason: 'final_sale',
+      doc_id: 'KB-FINAL-001',
+    });
+    expect(returnWindow(order(), '2026-09-28', RULES)).toMatchObject({
+      eligible: false,
+      reason: 'not_delivered',
+      days_since_delivery: -3,
     });
     const software = order({
       items: [{ sku: 'S', name: 'N', quantity: 1, category: 'software', final_sale: false }],
@@ -98,7 +129,9 @@ const REFUND_CHUNK =
 describe('draft check', () => {
   const cited = new Map([
     ['KB-REFUND-001#1', REFUND_CHUNK],
-    ['KB-REFUND-001', REFUND_CHUNK],
+    ['KB-REFUND-001#3', 'Every refund review needs a person.'],
+    ['KB-SHIPPING-001#1', 'No new scan for 5 business days.'],
+    ['KB-COUPON-001#1', 'At most INR 500 for a late delivery.'],
   ]);
   const ok = {
     draft: 'You can return it within 30 days of delivery.',
@@ -158,5 +191,77 @@ describe('draft check', () => {
       ),
     ).toEqual([{ code: 'pii_leak', detail: 'email, phone' }]);
     expect(checkDraft({ ...ok, draft: 'We wrote to d***@example.com.' }, cited)).toEqual([]);
+  });
+
+  it('REQ-543: rupees in any common form, and business days apart from calendar days', () => {
+    for (const draft of [
+      'Rs. 5000 credited.',
+      'Rs 5000 credited.',
+      '5000 rupees back.',
+      '5000 INR back.',
+      'INR  5000 back.',
+      '₹ 5,000 back.',
+    ])
+      expect(checkDraft({ ...ok, draft }, cited), draft).toContainEqual({
+        code: 'ungrounded_number',
+        detail: 'INR 5000',
+      });
+    expect(
+      checkDraft({ ...ok, draft: "We'll credit Rs. 5000.", citations: [] }, new Map()),
+    ).toContainEqual(expect.objectContaining({ code: 'uncited_policy_claim' }));
+    expect(checkDraft({ ...ok, draft: 'Return within 30 business days.' }, cited)).toEqual([
+      { code: 'ungrounded_number', detail: '30 business days' },
+    ]);
+    expect(checkDraft({ ...ok, draft: 'Return within 30.5 days.' }, cited)).toEqual([
+      { code: 'ungrounded_number', detail: '30.5 days' },
+    ]);
+  });
+
+  it('REQ-543: an unknown chunk, a fake retrieved id, or a document cited without its chunk fails', () => {
+    expect(
+      checkDraft(
+        {
+          draft: 'We will refund you.',
+          citations: ['KB-FAKE-999#1'],
+          retrieved: ['KB-FAKE-999#1'],
+        },
+        cited,
+      ),
+    ).toEqual([{ code: 'unknown_citation', detail: 'KB-FAKE-999#1' }]);
+    expect(
+      checkDraft(
+        {
+          draft: 'Here is a coupon.',
+          citations: ['KB-COUPON-001'],
+          retrieved: ['KB-COUPON-001#evil'],
+        },
+        cited,
+      ),
+    ).toEqual([{ code: 'citation_not_retrieved', detail: 'KB-COUPON-001' }]);
+  });
+
+  it('REQ-543: a document citation is grounded only by its chunks that were retrieved', () => {
+    expect(
+      checkDraft(
+        {
+          draft: 'Return it within 30 days.',
+          citations: ['KB-REFUND-001'],
+          retrieved: ['KB-REFUND-001#3'],
+        },
+        cited,
+      ),
+    ).toEqual([{ code: 'ungrounded_number', detail: '30 days' }]);
+  });
+
+  it('REQ-543: ordinary uses of "return" are not policy claims', () => {
+    for (const draft of ['Thanks for returning to us.', 'In return for your patience, thank you.'])
+      expect(checkDraft({ ...ok, draft, citations: [] }, new Map()), draft).toEqual([]);
+  });
+
+  it('REQ-543: a long run of digits and commas is read in linear time', () => {
+    const started = performance.now();
+    quantities(`${'1,'.repeat(20_000)}x`);
+    checkDraft({ ...ok, draft: `${'1,'.repeat(9_000)}x` }, cited);
+    expect(performance.now() - started).toBeLessThan(200);
   });
 });

@@ -47,7 +47,13 @@ const DraftBody = z.object({
   retrieved: z.array(Id).max(100).readonly(),
 });
 const Issue = z.object({
-  code: z.enum(['citation_not_retrieved', 'uncited_policy_claim', 'ungrounded_number', 'pii_leak']),
+  code: z.enum([
+    'unknown_citation',
+    'citation_not_retrieved',
+    'uncited_policy_claim',
+    'ungrounded_number',
+    'pii_leak',
+  ]),
   detail: z.string(),
 });
 

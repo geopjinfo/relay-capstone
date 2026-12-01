@@ -1,9 +1,13 @@
 import type { Order } from './dataset.js';
 import { findPiiLeaks } from './pii.js';
 
-/** A return-window rule; a null category applies to any item, a null window means no returns. */
+/**
+ * A return rule. `return_window`: a null category applies to any item, a null window means the
+ * category can't be returned. `final_sale`: items marked final sale can't be returned.
+ */
 export interface ReturnRule {
   readonly rule_id: string;
+  readonly kind: 'return_window' | 'final_sale';
   readonly category: string | null;
   readonly window_days: number | null;
   readonly doc_id: string;
@@ -62,7 +66,8 @@ export function openedOn(createdAt: string): string {
 
 /** The rule for a category: its own if there is one, else the one for any item. */
 function ruleFor(category: string, rules: readonly ReturnRule[]): ReturnRule | undefined {
-  return rules.find((r) => r.category === category) ?? rules.find((r) => r.category === null);
+  const windows = rules.filter((r) => r.kind === 'return_window');
+  return windows.find((r) => r.category === category) ?? windows.find((r) => r.category === null);
 }
 
 /**
@@ -75,6 +80,7 @@ export function returnWindow(
   rules: readonly ReturnRule[],
 ): ReturnWindow {
   const fallbackDoc = rules[0]?.doc_id ?? 'KB-REFUND-001';
+  const finalSaleDoc = rules.find((r) => r.kind === 'final_sale')?.doc_id ?? fallbackDoc;
   const delivered = order.delivered_at;
   const days = delivered === null ? null : dayNumber(opened) - dayNumber(delivered);
   const items: ItemWindow[] = order.items.map((item) => {
@@ -83,7 +89,14 @@ export function returnWindow(
     const base = { sku: item.sku, category: item.category, doc_id };
     const windowDays = rule?.window_days ?? null;
     if (item.final_sale)
-      return { ...base, eligible: false, reason: 'final_sale', window_days: null, last_day: null };
+      return {
+        ...base,
+        doc_id: finalSaleDoc,
+        eligible: false,
+        reason: 'final_sale',
+        window_days: null,
+        last_day: null,
+      };
     if (windowDays === null)
       return {
         ...base,
@@ -92,7 +105,8 @@ export function returnWindow(
         window_days: null,
         last_day: null,
       };
-    if (delivered === null || days === null)
+    // A ticket opened before the recorded delivery is about an order that hadn't arrived yet.
+    if (delivered === null || days === null || days < 0)
       return {
         ...base,
         eligible: false,
@@ -110,7 +124,8 @@ export function returnWindow(
       last_day,
     };
   });
-  // The order-level answer is its first ineligible item's, or the first item's when all pass.
+  // The order-level answer is its first ineligible item's (in item order), or the first item's
+  // when all pass.
   const lead = items.find((i) => !i.eligible) ?? items[0];
   return {
     order_id: order.order_id,
@@ -133,46 +148,73 @@ export interface DraftToCheck {
 }
 
 export type DraftIssueCode =
-  'citation_not_retrieved' | 'uncited_policy_claim' | 'ungrounded_number' | 'pii_leak';
+  | 'unknown_citation'
+  | 'citation_not_retrieved'
+  | 'uncited_policy_claim'
+  | 'ungrounded_number'
+  | 'pii_leak';
 
 export interface DraftIssue {
   readonly code: DraftIssueCode;
   readonly detail: string;
 }
 
-const POLICY_WORDS = /\b(refund|return|replac|warrant|coupon)/i;
-// `30 days`, `30-day`, `3 business days`, `12 months`, `INR 2,000`, `₹500`.
-const QUANTITY =
-  /\b(\d[\d,]*)[\s-]*(?:calendar\s+|business\s+|working\s+)?(day|month)s?\b|(?:\bINR|₹)\s?(\d[\d,]*)/gi;
+// Phrases that promise something the policy governs. Plain "return" is too common ("in return
+// for your patience"), so it counts only as a request or with what is returned.
+const POLICY_WORDS =
+  /\b(refund\w*|replacement\w*|replace (?:it|them|the|this|your)|warrant(?:y|ies)|coupon\w*|return (?:it|them|the|this|your|window|policy|request|label)|returns? policy)\b/i;
 
-/** Every `<n> days`, `<n> months` and `INR <n>` in a text, normalised. */
+// A number starts only where a number starts, so a long run of digits and commas is read once.
+const NUM = String.raw`(?<![\d.,])(\d+(?:,\d+)*(?:\.\d+)?)`;
+// `30 days`, `30-day`, `3 business days`, `12 months`; calendar days are plain days.
+const PERIOD = new RegExp(
+  String.raw`${NUM}[\s-]*(calendar[\s-]+|business[\s-]+|working[\s-]+)?(day|month)s?\b`,
+  'gi',
+);
+// `INR 2,000`, `₹500`, `Rs. 500`, `500 INR`, `500 rupees`.
+const MONEY = new RegExp(
+  String.raw`(?:\bINR|₹|\bRs\.?)\s*${NUM}|${NUM}\s*(?:INR\b|rupees?\b)`,
+  'gi',
+);
+
+const plain = (n: string): string => n.replace(/,/g, '');
+
+/**
+ * Every period and rupee amount in a text, normalised: `30 days`, `5 business days`,
+ * `12 months`, `INR 2000`. Numbers written in words aren't read (D-615).
+ */
 export function quantities(text: string): string[] {
   const out: string[] = [];
-  for (const m of text.matchAll(QUANTITY)) {
-    const [, n, unit, rupees] = m;
-    if (rupees !== undefined) out.push(`INR ${rupees.replace(/,/g, '')}`);
-    else if (n !== undefined && unit !== undefined)
-      out.push(`${n.replace(/,/g, '')} ${unit.toLowerCase()}s`);
+  for (const m of text.matchAll(PERIOD)) {
+    const [, n = '', qualifier = '', unit = ''] = m;
+    const business = /^(business|working)/i.test(qualifier);
+    out.push(`${plain(n)} ${business ? 'business ' : ''}${unit.toLowerCase()}s`);
   }
+  for (const m of text.matchAll(MONEY)) out.push(`INR ${plain(m[1] ?? m[2] ?? '')}`);
   return out;
 }
 
 const docOf = (id: string): string => id.split('#')[0] ?? id;
 
 /**
- * Issues with a draft, in a fixed order; none means it passes. `citedText` maps each cited id
- * that exists to its text (a document id to all its chunks).
+ * Issues with a draft, in a fixed order; none means it passes. `chunks` holds the text of every
+ * cited or retrieved chunk id that exists. A chunk citation must exist and have been retrieved;
+ * a document citation needs a retrieved chunk of that document, and is grounded only by those.
  */
-export function checkDraft(
-  input: DraftToCheck,
-  citedText: ReadonlyMap<string, string>,
-): DraftIssue[] {
+export function checkDraft(input: DraftToCheck, chunks: ReadonlyMap<string, string>): DraftIssue[] {
   const issues: DraftIssue[] = [];
-  const retrieved = new Set(input.retrieved);
-  const retrievedDocs = new Set(input.retrieved.map(docOf));
+  const retrieved = input.retrieved.filter((id) => chunks.has(id));
+  const grounding: string[] = [];
   for (const c of new Set(input.citations)) {
-    const ok = c.includes('#') ? retrieved.has(c) : retrievedDocs.has(c);
-    if (!ok) issues.push({ code: 'citation_not_retrieved', detail: c });
+    if (c.includes('#')) {
+      if (!chunks.has(c)) issues.push({ code: 'unknown_citation', detail: c });
+      else if (!retrieved.includes(c)) issues.push({ code: 'citation_not_retrieved', detail: c });
+      else grounding.push(c);
+      continue;
+    }
+    const fromDoc = retrieved.filter((id) => docOf(id) === c);
+    if (fromDoc.length === 0) issues.push({ code: 'citation_not_retrieved', detail: c });
+    grounding.push(...fromDoc);
   }
   const said = quantities(input.draft);
   if (input.citations.length === 0 && (POLICY_WORDS.test(input.draft) || said.length > 0))
@@ -180,7 +222,7 @@ export function checkDraft(
       code: 'uncited_policy_claim',
       detail: 'the draft states policy and cites nothing',
     });
-  const grounded = new Set(input.citations.flatMap((c) => quantities(citedText.get(c) ?? '')));
+  const grounded = new Set(grounding.flatMap((id) => quantities(chunks.get(id) ?? '')));
   for (const q of new Set(said))
     if (!grounded.has(q)) issues.push({ code: 'ungrounded_number', detail: q });
   const leaks = findPiiLeaks(input.draft);

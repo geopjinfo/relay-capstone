@@ -56,7 +56,10 @@ export function createPolicyService(
     },
 
     async checkDraft(input) {
-      const issues = checkDraft(input, await policy.citedTexts(input.citations));
+      const ids = [...new Set([...input.citations, ...input.retrieved])].filter((id) =>
+        id.includes('#'),
+      );
+      const issues = checkDraft(input, await policy.chunkTexts(ids));
       return { pass: issues.length === 0, issues };
     },
   };

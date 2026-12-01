@@ -5,6 +5,7 @@ import { createTestDatabase, type TestDatabase } from '../../../../test/harness/
 import { buildApp } from '../../src/app.js';
 import { createPolicyController } from '../../src/controllers/policy-controller.js';
 import { readDataset } from '../../src/data/dataset-files.js';
+import { returnWindow } from '../../src/domain/policy.js';
 import { migrateTrustdesk } from '../../src/migrate.js';
 import { createPolicyRepository } from '../../src/repositories/policy-repository.js';
 import { createTicketRepository } from '../../src/repositories/ticket-repository.js';
@@ -59,14 +60,26 @@ interface WindowBody {
 }
 
 describe('policy window', () => {
-  it('REQ-543: every rule cites a document in the bundled knowledge base', async () => {
+  it('REQ-543: every rule cites a bundled document that still says what the rule says', async () => {
     const ds = await readDataset();
-    const docs = new Set(ds.kb.map((d) => d.doc_id));
-    const { rows } = await pool.query<{ doc_id: string }>(
-      'SELECT doc_id FROM trustdesk.policy_rules',
-    );
-    expect(rows.length).toBeGreaterThan(0);
-    for (const r of rows) expect(docs.has(r.doc_id), r.doc_id).toBe(true);
+    const docs = new Map(ds.kb.map((d) => [d.doc_id, d.content.replace(/\s+/g, ' ')]));
+    const { rows } = await pool.query<{
+      rule_id: string;
+      doc_id: string;
+      quote: string;
+      window_days: number | null;
+    }>('SELECT rule_id, doc_id, quote, window_days FROM trustdesk.policy_rules');
+    expect(rows.map((r) => r.rule_id).sort()).toEqual([
+      'return-any',
+      'return-digital',
+      'return-final-sale',
+      'return-gift-card',
+      'return-software',
+    ]);
+    for (const r of rows) {
+      expect(docs.get(r.doc_id), r.rule_id).toContain(r.quote);
+      if (r.window_days !== null) expect(r.quote, r.rule_id).toContain(`${String(r.window_days)} `);
+    }
   });
 
   it('REQ-543: day 30 after delivery is inside and day 31 outside, counted to the store-date of opening', async () => {
@@ -96,6 +109,18 @@ describe('policy window', () => {
   });
 
   it("REQ-543: the computed last day matches every delivered order's eligible_return_until", async () => {
+    const ds = await readDataset();
+    const rules = await createPolicyRepository(pool).returnRules();
+    for (const o of ds.orders) {
+      if (o.delivered_at === null) continue;
+      const w = returnWindow(o, o.delivered_at, rules);
+      expect(w.eligible ? w.last_day : o.eligible_return_until, o.order_id).toBe(
+        o.eligible_return_until,
+      );
+    }
+  });
+
+  it('REQ-543: every seeded ticket gets a 200 window answer that agrees with its order', async () => {
     const ds = await readDataset();
     for (const t of ds.tickets) {
       const order = ds.orders.find((o) => o.order_id === t.order_id);
@@ -165,9 +190,18 @@ describe('draft check', () => {
     const res = await check({
       draft: 'Tell us within 30 days and we can start a refund review.',
       citations: ['KB-REFUND-001'],
-      retrieved: ['KB-REFUND-001#3'],
+      retrieved: ['KB-REFUND-001#1', 'KB-REFUND-001#4'],
     });
     expect(res.json()).toEqual({ pass: true, issues: [] });
+    const fake = await check({
+      draft: 'We will refund you in full.',
+      citations: ['KB-FAKE-999#1'],
+      retrieved: ['KB-FAKE-999#1'],
+    });
+    expect(fake.json()).toEqual({
+      pass: false,
+      issues: [{ code: 'unknown_citation', detail: 'KB-FAKE-999#1' }],
+    });
   });
 
   it('REQ-543: a malformed body is a 400 and no token is a 401', async () => {

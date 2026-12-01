@@ -63,6 +63,6 @@ export interface KbRepository {
 export interface PolicyRepository {
   returnRules(): Promise<ReturnRule[]>;
   order(orderId: string): Promise<Order | null>;
-  /** Text for each id that exists: a chunk id to its text, a document id to all its chunks. */
-  citedTexts(ids: readonly string[]): Promise<Map<string, string>>;
+  /** The text of each of these chunk ids that exists. */
+  chunkTexts(ids: readonly string[]): Promise<Map<string, string>>;
 }

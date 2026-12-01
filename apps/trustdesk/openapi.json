@@ -1207,6 +1207,7 @@
                           "code": {
                             "type": "string",
                             "enum": [
+                              "unknown_citation",
                               "citation_not_retrieved",
                               "uncited_policy_claim",
                               "ungrounded_number",
