@@ -205,6 +205,21 @@ describe('draft check', () => {
     });
   });
 
+  it('REQ-544: takes each list as the JSON text a Relay template renders, with the same limits', async () => {
+    const res = await check({
+      draft: 'You can return the speaker within 30 calendar days of delivery.',
+      citations: '["KB-REFUND-001#1"]',
+      retrieved: JSON.stringify(['KB-REFUND-001#1', 'KB-REFUND-001#2']),
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toEqual({ pass: true, issues: [] });
+    const bad = ['not json', '{"a":1}', '[1]', '[""]', JSON.stringify(Array(51).fill('KB-A-001'))];
+    for (const citations of bad)
+      expect((await check({ draft: 'x', citations, retrieved: [] })).statusCode, citations).toBe(
+        400,
+      );
+  });
+
   it('REQ-543: a malformed body is a 400 and no token is a 401', async () => {
     expect((await check({ draft: '', citations: [], retrieved: [] })).statusCode).toBe(400);
     expect((await check({ draft: 'x' })).statusCode).toBe(400);

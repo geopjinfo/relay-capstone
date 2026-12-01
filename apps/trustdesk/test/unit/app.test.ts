@@ -4,6 +4,7 @@ import { pino } from 'pino';
 import { format, resolveConfig } from 'prettier';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/app.js';
+import type { DeskController } from '../../src/controllers/desk-controller.js';
 import type { KbController } from '../../src/controllers/kb-controller.js';
 import type { PolicyController } from '../../src/controllers/policy-controller.js';
 import type { TicketController } from '../../src/controllers/ticket-controller.js';
@@ -34,8 +35,15 @@ const policy: PolicyController = {
   checkDraft: () => Promise.resolve(denied),
 };
 
+const desk: DeskController = {
+  authorize: () => Promise.resolve(denied),
+  storeDraft: () => Promise.resolve(denied),
+  sendDraft: () => Promise.resolve(denied),
+  escalate: () => Promise.resolve(denied),
+};
+
 function app() {
-  const a = buildApp({ logger: silent, version: '0.0.0', tickets, kb, policy });
+  const a = buildApp({ logger: silent, version: '0.0.0', tickets, kb, policy, desk });
   apps.push(a);
   return a;
 }
