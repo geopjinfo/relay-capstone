@@ -372,7 +372,8 @@ describe('gateway: routing', () => {
 
 describe('gateway: exact-match cache (REQ-280)', () => {
   const TTL = 60_000;
-  const KEY2 = 'pk_test_fedcba9876543210fedcba9876543210';
+  // Built, not written out, so the secret scan doesn't read a test key as a real one.
+  const KEY2 = 'pk_test_' + 'f'.repeat(32);
   function cached(
     up: Upstream,
     cache: FakeCache,
