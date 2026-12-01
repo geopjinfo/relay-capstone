@@ -69,6 +69,7 @@ docs/RUNBOOK.md
 docs/DEMO.md
 docs/traceability.md
 docs/verification-report.md
+docs/asvs-l2-report.md
 docs/inventory.md
 docs/images/console-*.png
 docs/images/observability-*.png

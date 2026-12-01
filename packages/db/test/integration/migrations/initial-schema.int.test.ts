@@ -64,6 +64,7 @@ describe('initial migration', () => {
       '0029_job_priority',
       '0030_job_wake',
       '0031_webhooks',
+      '0032_sealed_totp',
     ]);
   });
 

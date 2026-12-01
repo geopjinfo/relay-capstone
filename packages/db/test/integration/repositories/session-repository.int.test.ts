@@ -32,7 +32,7 @@ async function newUser(email: string): Promise<string> {
       email,
       displayName: null,
       passwordHash: HASH,
-      totpSecret: randomBytes(20),
+      totp: { kind: 'raw', secret: randomBytes(20) },
       orgId: DEFAULT_ORG_ID,
       orgRole: 'member',
       workspaceId: DEFAULT_WORKSPACE_ID,
@@ -101,7 +101,8 @@ describe('users and credentials', () => {
       passwordHash: HASH,
       totpLastStep: 0,
     });
-    expect(found?.totpSecret).toHaveLength(20);
+    expect(found?.totp.kind).toBe('raw');
+    expect(found?.totp.kind === 'raw' ? found.totp.secret.length : 0).toBe(20);
     expect(await users.findLoginCandidate('nobody@example.com')).toBeNull();
     const m = await db.pool.query('SELECT org_id, role FROM org_memberships WHERE user_id = $1', [
       id,
@@ -114,7 +115,7 @@ describe('users and credentials', () => {
         email: 'OPS@example.com',
         displayName: null,
         passwordHash: HASH,
-        totpSecret: randomBytes(20),
+        totp: { kind: 'raw', secret: randomBytes(20) },
         orgId: DEFAULT_ORG_ID,
         orgRole: 'member',
         workspaceId: DEFAULT_WORKSPACE_ID,
@@ -140,6 +141,39 @@ describe('users and credentials', () => {
     await expect(
       db.pool.query(`UPDATE user_credentials SET totp_secret = '\\x00' WHERE user_id = $1`, [id]),
     ).rejects.toMatchObject({ code: '23514' });
+  });
+
+  it('REQ-276: a TOTP secret is stored raw or sealed, never both or neither, and only the owner can change its form', async () => {
+    const id = await newUser('sealed@example.com');
+    const [raw] = (await users.totpSecrets()).filter((t) => t.userId === id);
+    expect(raw?.totp.kind).toBe('raw');
+    if (raw?.totp.kind !== 'raw') throw new Error('expected a raw secret');
+    const sealed = { kind: 'sealed', sealed: randomBytes(49), kekId: '0123456789abcdef' } as const;
+    // A stale expectation changes nothing.
+    expect(await users.storeTotp(id, { kind: 'raw', secret: randomBytes(20) }, sealed)).toBe(false);
+    expect(await users.storeTotp(id, raw.totp, sealed)).toBe(true);
+    const found = await users.findLoginCandidate('sealed@example.com');
+    expect(found?.totp).toEqual(sealed);
+    // Both forms, neither, a sealed value without its KEK, or one of the wrong size are refused.
+    for (const set of [
+      `totp_secret = '\\x${'00'.repeat(20)}'`,
+      'totp_sealed = NULL, totp_kek_id = NULL',
+      'totp_kek_id = NULL',
+      `totp_sealed = '\\x00'`,
+      `totp_kek_id = 'not-hex'`,
+    ]) {
+      await expect(
+        db.pool.query(`UPDATE user_credentials SET ${set} WHERE user_id = $1`, [id]),
+        set,
+      ).rejects.toMatchObject({ code: '23514' });
+    }
+    // The api's role may record a TOTP step, nothing else about the secret.
+    await expect(
+      apiPool.query('UPDATE user_credentials SET totp_kek_id = $2 WHERE user_id = $1', [
+        id,
+        'fedcba9876543210',
+      ]),
+    ).rejects.toMatchObject({ code: '42501' });
   });
 });
 
@@ -302,7 +336,7 @@ describe('as the relay_api role', () => {
         email: 'denied@example.com',
         displayName: null,
         passwordHash: HASH,
-        totpSecret: randomBytes(20),
+        totp: { kind: 'raw', secret: randomBytes(20) },
         orgId: DEFAULT_ORG_ID,
         orgRole: 'member',
         workspaceId: DEFAULT_WORKSPACE_ID,

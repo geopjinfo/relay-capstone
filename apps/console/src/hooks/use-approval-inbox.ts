@@ -17,7 +17,8 @@ import {
   type Decision,
 } from '../api/endpoints.js';
 import { isConflict, type DecisionOutcome } from './use-approvals.js';
-import { LIST_POLL_MS } from './polling.js';
+import { POLLED, useLive } from '../app/live.js';
+import { focusRefetch, LIST_POLL_MS, pollInterval } from './polling.js';
 import { queryKeys } from './query-keys.js';
 
 export interface ApprovalInbox {
@@ -50,11 +51,15 @@ interface Frozen {
  */
 export function useApprovalInbox(status: ApprovalStatus | null): ApprovalInbox {
   const { client } = useApi();
+  const live = useLive();
   const first = useQuery({
     queryKey: queryKeys.approvalInbox(status),
     queryFn: ({ signal }) => listApprovalPage(client, status, null, signal),
-    ...(status === 'pending' ? { refetchInterval: LIST_POLL_MS } : {}),
-    refetchOnWindowFocus: true,
+    refetchInterval: (query) =>
+      status === 'pending' ? pollInterval(LIST_POLL_MS, live, query.state) : false,
+    refetchOnWindowFocus: focusRefetch(live),
+    refetchOnReconnect: focusRefetch(live),
+    ...(status === 'pending' ? { meta: POLLED } : {}),
   });
   const [frozen, setFrozen] = useState<Frozen | null>(null);
   const older = useInfiniteQuery({
