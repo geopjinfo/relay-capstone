@@ -140,4 +140,65 @@ describe('ticket routes', () => {
     expect(down.json()).toMatchObject({ error: { code: 'auth_unavailable' } });
     verdict = 'allowed';
   });
+
+  it('REQ-541: checks the token before the request, so a bad path without one is a 401', async () => {
+    expect((await get('/tickets/DROP%20TABLE', null)).statusCode).toBe(401);
+    const bad = await get('/tickets/DROP%20TABLE');
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json()).toMatchObject({ error: { code: 'invalid_request' } });
+  });
+
+  // Runs last: it adds rows the tests above don't expect.
+  it('REQ-541: pages 50 by default in numeric id order, filters by status, and caps the context at 5 newest', async () => {
+    await pool.query(
+      `INSERT INTO trustdesk.tickets (ticket_id, customer_id, order_id, channel, subject, body,
+         created_at, status)
+       SELECT 'tkt_' || n, 'cus_1002', NULL, 'chat', 'extra ' || n, 'x',
+         timestamptz '2026-11-20' + n * interval '1 minute', CASE WHEN n % 2 = 0 THEN 'closed' ELSE 'open' END
+       FROM generate_series(1, 60) n`,
+    );
+    await pool.query(
+      `INSERT INTO trustdesk.orders (order_id, customer_id, status, placed_at, total, currency,
+         payment_status, items)
+       SELECT 'ord_' || (6000 + n), 'cus_1001', 'delivered', date '2026-01-01' + n, 10, 'INR',
+         'paid', '[{"sku":"S","name":"N","quantity":1,"category":"c","final_sale":false}]'
+       FROM generate_series(1, 7) n`,
+    );
+    const page = (await get('/tickets')).json<{
+      tickets: { ticket_id: string }[];
+      next_after: string | null;
+    }>();
+    expect(page.tickets).toHaveLength(50);
+    expect(page.tickets.slice(0, 3).map((t) => t.ticket_id)).toEqual(['tkt_1', 'tkt_2', 'tkt_3']);
+    expect(page.tickets[9]?.ticket_id).toBe('tkt_10');
+    expect(page.next_after).toBe('tkt_50');
+    const rest = (await get('/tickets?after=tkt_50&limit=100')).json<typeof page>();
+    expect(rest.tickets.map((t) => t.ticket_id).slice(0, 11)).toEqual([
+      ...Array.from({ length: 10 }, (_, i) => `tkt_${String(51 + i)}`),
+      'tkt_9001',
+    ]);
+    const closed = (await get('/tickets?status=closed&limit=100')).json<typeof page>();
+    expect(closed.tickets).toHaveLength(30);
+
+    const ctx = (await get('/tickets/tkt_9002/context')).json<{
+      history: { ticket_id: string }[];
+    }>();
+    expect(ctx.history.map((t) => t.ticket_id)).toEqual([
+      'tkt_60',
+      'tkt_59',
+      'tkt_58',
+      'tkt_57',
+      'tkt_56',
+    ]);
+    const orders = (await get('/tickets/tkt_9001/context')).json<{
+      recent_orders: { order_id: string }[];
+    }>();
+    expect(orders.recent_orders.map((o) => o.order_id)).toEqual([
+      'ord_5009',
+      'ord_6007',
+      'ord_6006',
+      'ord_6005',
+      'ord_6004',
+    ]);
+  });
 });

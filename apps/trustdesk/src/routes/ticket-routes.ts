@@ -5,13 +5,25 @@ import type { TicketController } from '../controllers/ticket-controller.js';
 import { Customer, Order, Ticket } from '../domain/dataset.js';
 
 const ErrorBody = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
-const errors = { 401: ErrorBody, 404: ErrorBody, 503: ErrorBody };
+const errors = { 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 503: ErrorBody };
 const TicketId = z.string().regex(/^tkt_\d+$/);
 const Summary = Ticket.omit({ body: true });
 const Params = z.object({ ticketId: TicketId });
 const auth = { security: [{ bearer: [] }] };
 
+/** Registers the ticket routes in their own scope, with auth before any validation. */
 export function ticketRoutes(app: FastifyInstance, controller: TicketController): void {
+  void app.register((scope: FastifyInstance, _opts, done) => {
+    scope.addHook('onRequest', async (req, reply) => {
+      const refused = await controller.authorize(req.headers.authorization);
+      if (refused !== undefined) await reply.code(refused.status).send(refused.body);
+    });
+    routes(scope, controller);
+    done();
+  });
+}
+
+function routes(app: FastifyInstance, controller: TicketController): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
   typed.get(
     '/tickets',
@@ -32,7 +44,7 @@ export function ticketRoutes(app: FastifyInstance, controller: TicketController)
     },
     async (req, reply) => {
       const { status, after, limit } = req.query;
-      const r = await controller.list(req.headers.authorization, {
+      const r = await controller.list({
         limit,
         ...(status === undefined ? {} : { status }),
         ...(after === undefined ? {} : { after }),
@@ -51,7 +63,7 @@ export function ticketRoutes(app: FastifyInstance, controller: TicketController)
       },
     },
     async (req, reply) => {
-      const r = await controller.get(req.headers.authorization, req.params.ticketId);
+      const r = await controller.get(req.params.ticketId);
       return reply.code(r.status).send(r.body);
     },
   );
@@ -75,7 +87,7 @@ export function ticketRoutes(app: FastifyInstance, controller: TicketController)
       },
     },
     async (req, reply) => {
-      const r = await controller.context(req.headers.authorization, req.params.ticketId);
+      const r = await controller.context(req.params.ticketId);
       return reply.code(r.status).send(r.body);
     },
   );

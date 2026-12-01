@@ -13,8 +13,9 @@ afterEach(async () => {
   await Promise.all(apps.splice(0).map((a) => a.close()));
 });
 
-const denied = { status: 401, body: { error: { code: 'unauthorized', message: 'no' } } };
+const denied = { status: 401 as const, body: { error: { code: 'unauthorized', message: 'no' } } };
 const tickets: TicketController = {
+  authorize: () => Promise.resolve(denied),
   list: () => Promise.resolve(denied),
   get: () => Promise.resolve(denied),
   context: () => Promise.resolve(denied),

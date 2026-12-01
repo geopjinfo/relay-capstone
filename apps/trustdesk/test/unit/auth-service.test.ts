@@ -27,7 +27,7 @@ describe('auth service', () => {
   it('REQ-541: no bearer is a 401 without asking Relay', async () => {
     const r = relay('allowed');
     const auth = createAuthService(r.port, { cacheMs: 0, maxEntries: 10, now: () => 0 });
-    for (const h of [undefined, '', 'Bearer ', 'Basic abc', 'bearer abc'])
+    for (const h of [undefined, '', 'Bearer ', 'Basic abc', 'Bearer a b'])
       expect(await codeOf(auth.require(h))).toBe('unauthorized');
     expect(r.calls).toEqual([]);
   });
@@ -77,5 +77,35 @@ describe('auth service', () => {
     await auth.require('Bearer b');
     await auth.require('Bearer a');
     expect(r.calls).toEqual(['a', 'b', 'c', 'a']);
+  });
+
+  it("REQ-541: takes the scheme in any case, like Relay's own check", async () => {
+    const r = relay('allowed');
+    const auth = createAuthService(r.port, { cacheMs: 0, maxEntries: 10, now: () => 0 });
+    await auth.require('bearer abc');
+    await auth.require('BEARER  abc ');
+    expect(r.calls).toEqual(['abc', 'abc']);
+  });
+
+  it('REQ-541: parallel requests with one uncached token ask Relay once', async () => {
+    let release: (v: AuthVerdict) => void = () => undefined;
+    let calls = 0;
+    const port: RelayAuth = {
+      check: () => {
+        calls += 1;
+        return new Promise((r) => {
+          release = r;
+        });
+      },
+    };
+    const auth = createAuthService(port, { cacheMs: 0, maxEntries: 10, now: () => 0 });
+    const all = Promise.all(Array.from({ length: 20 }, () => auth.require('Bearer same')));
+    release('allowed');
+    await all;
+    expect(calls).toBe(1);
+    const again = auth.require('Bearer same');
+    release('allowed');
+    await again;
+    expect(calls).toBe(2);
   });
 });
