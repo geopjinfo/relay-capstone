@@ -1,10 +1,10 @@
 import { useInfiniteQuery, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useState } from 'react';
-import type { Run, RunList, RunSummary } from '@relay/contract';
+import type { Run, RunList, RunSummary, Stats } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import { ApiError } from '../api/api-fetch.js';
-import { getRun, listRuns } from '../api/endpoints.js';
-import { isTerminal, LIST_POLL_MS, RUN_POLL_MS } from './polling.js';
+import { getRun, getStats, listRuns, type RunListParams } from '../api/endpoints.js';
+import { COUNTS_POLL_MS, isTerminal, LIST_POLL_MS, RUN_POLL_MS } from './polling.js';
 import { queryKeys } from './query-keys.js';
 
 /** Polls and focus refetches stop once the run is terminal, or after a 4xx (REQ-036). */
@@ -50,18 +50,28 @@ interface Frozen {
  * page, and keyset pages are strictly older than the cursor, so the frozen rows are what keeps
  * those pushed-off runs on screen (REQ-030, REQ-036). Live rows win where they overlap.
  */
-export function useRunHistory(workflowId: string | null): RunHistory {
+export function useRunHistory(query: string | null | Omit<RunListParams, 'cursor'>): RunHistory {
   const { client } = useApi();
+  // A bare workflow id is v1's list; an object adds the v2 filters (REQ-246).
+  const params: Omit<RunListParams, 'cursor'> =
+    typeof query === 'object' && query !== null ? query : { workflowId: query };
+  const { workflowId } = params;
+  const filterKey = JSON.stringify([
+    params.status ?? [],
+    params.trigger ?? null,
+    params.createdFrom ?? null,
+    params.idPrefix ?? null,
+  ]);
   const first = useQuery({
-    queryKey: queryKeys.runList(workflowId),
-    queryFn: ({ signal }) => listRuns(client, { workflowId, cursor: null }, signal),
+    queryKey: queryKeys.runList(workflowId, filterKey),
+    queryFn: ({ signal }) => listRuns(client, { ...params, cursor: null }, signal),
     refetchInterval: LIST_POLL_MS,
     refetchOnWindowFocus: true,
   });
   const [frozen, setFrozen] = useState<Frozen | null>(null);
   const older = useInfiniteQuery({
-    queryKey: queryKeys.olderRuns(workflowId, frozen?.cursor ?? null),
-    queryFn: ({ pageParam, signal }) => listRuns(client, { workflowId, cursor: pageParam }, signal),
+    queryKey: queryKeys.olderRuns(workflowId, frozen?.cursor ?? null, filterKey),
+    queryFn: ({ pageParam, signal }) => listRuns(client, { ...params, cursor: pageParam }, signal),
     initialPageParam: frozen?.cursor ?? null,
     getNextPageParam: (last: RunList) => last.next_cursor,
     enabled: frozen !== null,
@@ -102,4 +112,20 @@ export function useRunHistory(workflowId: string | null): RunHistory {
       void (older.data === undefined ? older.refetch() : older.fetchNextPage());
     },
   };
+}
+
+/**
+ * Run counts by status and trigger for runs created since `from` (REQ-226), for the runs
+ * list's facets (REQ-246). Off with no window; refreshed less often than the list, since a
+ * count a few seconds old misleads no one. A failure only hides the counts.
+ */
+export function useRunCounts(from: string | null): UseQueryResult<Stats> {
+  const { client } = useApi();
+  return useQuery({
+    queryKey: queryKeys.runCounts(from ?? ''),
+    queryFn: ({ signal }) => getStats(client, from ?? '', signal),
+    enabled: from !== null,
+    refetchInterval: COUNTS_POLL_MS,
+    retry: false,
+  });
 }
