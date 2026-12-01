@@ -9,6 +9,8 @@ const errors = { 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 503: ErrorBody 
 const TicketId = z.string().regex(/^tkt_[1-9]\d*$/);
 const Summary = Ticket.omit({ body: true });
 const Params = z.object({ ticketId: TicketId });
+// Masked: `d***@example.com` is no longer a valid address (REQ-547).
+const MaskedCustomer = Customer.extend({ email: z.string(), phone: z.string().optional() });
 const auth = { security: [{ bearer: [] }] };
 
 /** Registers the ticket routes in their own scope, with auth before any validation. */
@@ -72,13 +74,14 @@ function routes(app: FastifyInstance, controller: TicketController): void {
     '/tickets/:ticketId/context',
     {
       schema: {
-        summary: "A ticket with its customer, linked order and the customer's recent history",
+        summary:
+          "A ticket with its customer, linked order and the customer's recent history, PII masked",
         ...auth,
         params: Params,
         response: {
           200: z.object({
             ticket: Ticket,
-            customer: Customer,
+            customer: MaskedCustomer,
             order: Order.nullable(),
             recent_orders: z.array(Order).readonly(),
             history: z.array(Summary).readonly(),

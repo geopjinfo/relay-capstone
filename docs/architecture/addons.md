@@ -403,3 +403,7 @@ The brief's pack (`airtribe-projects/trustdesk-capstone`) has no licence, so the
 
 Callers send `Authorization: Bearer <token>`. TrustDesk has no users or keys of its own: it asks Relay by calling `GET /workflows?limit=1` with the same token, before the request is validated, so Relay's demo token, API keys and their scopes decide (D-612). Only a 2xx allows; Relay being down or slow is a 503, never an allow. Allowed tokens are cached by hash for 30 s; denials aren't, so a new key works at once and a revoked one stops within the cache time.
 
+### PII masking
+
+The context route is the only way ticket data reaches a model or the desk page, and it is always masked (REQ-547): customer email to first letter and domain, phone to its last 4 digits, and every email, phone and card number in ticket text masked too. `GET /tickets/{id}` keeps the raw text for audit. The same patterns drive `findPiiLeaks`, which the draft check (REQ-543, next) will use to fail a draft that would show a customer unmasked data (D-613). A phone is a run of digit groups joined by one space, dash or dot, with an optional `+cc` or `(+cc)` and bracketed area code, holding 10 to 15 digits, or 7 to 15 after a country code. A run holding several numbers is split into the shortest numbers that fit, and dates inside it are skipped, so two phones side by side are both masked.
+

@@ -4,6 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import { buildApp } from '../../src/app.js';
 import { createTicketController } from '../../src/controllers/ticket-controller.js';
+import { readDataset } from '../../src/data/dataset-files.js';
+import { findPiiLeaks } from '../../src/domain/pii.js';
 import { migrateTrustdesk } from '../../src/migrate.js';
 import { createTicketRepository } from '../../src/repositories/ticket-repository.js';
 import { createAuthService } from '../../src/services/auth-service.js';
@@ -139,6 +141,68 @@ describe('ticket routes', () => {
     expect(down.statusCode).toBe(503);
     expect(down.json()).toMatchObject({ error: { code: 'auth_unavailable' } });
     verdict = 'allowed';
+  });
+
+  it('REQ-547: every context is masked, with the customer still recognisable', async () => {
+    const c = (await get('/tickets/tkt_9005/context')).json<{
+      ticket: { body: string };
+      customer: { email: string; phone: string; name: string };
+    }>();
+    expect(c.customer).toMatchObject({
+      email: 'd***@example.com',
+      phone: '***1203',
+      name: 'Divya Nair',
+    });
+    expect(c.ticket.body).toContain('d***@example.net');
+    const { tickets } = await readDataset();
+    expect(tickets.length).toBeGreaterThan(0);
+    for (const { ticket_id: id } of tickets) {
+      const res = await get(`/tickets/${id}/context`);
+      expect(findPiiLeaks(res.body), id).toEqual([]);
+    }
+  });
+
+  it('REQ-547: phones, cards and emails written into a ticket never reach the context', async () => {
+    const raw =
+      'Call 98450 11201 98450 11202 or +1 (415) 555-0132 after 2026-10-20, ' +
+      'card 4111-1111-1111-1111, mail me at someone.else@example.org';
+    const { rows } = await pool.query<{ subject: string; body: string }>(
+      `SELECT subject, body FROM trustdesk.tickets WHERE ticket_id = 'tkt_9005'`,
+    );
+    const before = rows[0];
+    if (before === undefined) throw new Error('tkt_9005 is seeded');
+    await pool.query(
+      `UPDATE trustdesk.tickets SET subject = $1, body = $1 WHERE ticket_id = 'tkt_9005'`,
+      [raw],
+    );
+    try {
+      const res = await get('/tickets/tkt_9005/context');
+      expect(findPiiLeaks(res.body)).toEqual([]);
+      expect(res.json<{ ticket: { body: string } }>().ticket.body).toBe(
+        'Call ***1201 ***1202 or ***0132 after 2026-10-20, card [card number removed], ' +
+          'mail me at s***@example.org',
+      );
+    } finally {
+      await pool.query(
+        `UPDATE trustdesk.tickets SET subject = $1, body = $2 WHERE ticket_id = 'tkt_9005'`,
+        [before.subject, before.body],
+      );
+    }
+  });
+
+  it('REQ-547: orders in the context carry no street or card data', async () => {
+    const c = (await get('/tickets/tkt_9001/context')).json<{
+      order: Record<string, unknown>;
+      recent_orders: Record<string, unknown>[];
+    }>();
+    const keys = new Set([c.order, ...c.recent_orders].flatMap((o) => Object.keys(o)));
+    for (const k of keys) expect(k).not.toMatch(/address|street|card|postcode|zip/i);
+    expect(findPiiLeaks(JSON.stringify(c))).toEqual([]);
+  });
+
+  it("REQ-547: the ticket itself keeps the customer's text as received, for audit", async () => {
+    const t = (await get('/tickets/tkt_9005')).json<{ body: string }>();
+    expect(t.body).toContain('divya.work@example.net');
   });
 
   it('REQ-541: checks the token before the request, so a bad path without one is a 401', async () => {
