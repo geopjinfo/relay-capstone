@@ -153,6 +153,8 @@ export function createWorkflowService(deps: {
   readonly webhookDedupe?: boolean;
   /** RELAY_LIVE_EDIT (REQ-220); off keeps D-024. */
   readonly liveEdit?: boolean;
+  /** RELAY_WORKFLOW_USAGE: publish accepts a usage block (REQ-620). */
+  readonly workflowUsage?: boolean;
   /** RELAY_SCHEDULES: publish checks schedule settings and keeps the schedule row in step (REQ-233). */
   readonly schedules?: boolean;
   /** RELAY_ENFORCE_LIMITS: publish stops warning about the limits it enforces (REQ-234). */
@@ -177,6 +179,7 @@ export function createWorkflowService(deps: {
     secrets: deps.secrets === true,
     webhookDedupe: deps.webhookDedupe === true,
     schedules: deps.schedules === true,
+    workflowUsage: deps.workflowUsage === true,
     priority: deps.priority === true,
     // The worker caps AI tokens and the api's limits sweeper ends runs past their timeout.
     enforcedLimits: deps.enforceLimits === true ? ['max_ai_tokens', 'timeout_seconds'] : [],

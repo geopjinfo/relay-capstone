@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Relay: workflows that finish, with approvals and AI you can check</title>
+    <meta
+      name="description"
+      content="Relay runs your workflows to the end, survives restarts without sending a step twice where the service honours its key, waits for human approval, and keeps the AI to the options you set."
+    />
+    <link rel="stylesheet" href="./src/site.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="bar">
+      <a class="wordmark" href="/" aria-label="Relay home">relay</a>
+      <nav aria-label="Site">
+        <a href="https://github.com/geopjinfo/relay-capstone#readme">Docs</a>
+        <a href="https://github.com/geopjinfo/relay-capstone">Source</a>
+      </nav>
+    </header>
+    <main id="main" tabindex="-1">
+      <section class="hero" aria-labelledby="promise">
+        <svg
+          class="trace"
+          viewBox="0 0 168 88"
+          width="168"
+          height="88"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path pathLength="1" d="M4 80 H24 V68 H44 V56 H64 V44 H84 V32 H104 V20 H124 V8 H152" />
+          <rect class="trace-end" x="150" y="2" width="12" height="12" />
+        </svg>
+        <h1 id="promise">Every run finishes, and you can show how.</h1>
+        <p class="lead">
+          For operations teams who want AI to do real work without losing control of it.
+        </p>
+        <p class="cta">
+          <a class="btn-link primary" href="#proof-title">See it run</a>
+          <a class="btn-link" href="https://github.com/geopjinfo/relay-capstone#readme"
+            >Read the docs</a
+          >
+        </p>
+      </section>
+
+      <section class="proof" aria-labelledby="proof-title">
+        <h2 id="proof-title">What each part of that promise means</h2>
+        <p class="note-muted">The screens below are drawings of the console, not screenshots.</p>
+        <ol class="proof-list">
+          <li class="proof-item" id="proof-finishes">
+            <h3>Every run finishes</h3>
+            <p>
+              Each step is saved before and after it runs. If a worker stops, another one picks the
+              run up at the step it reached and retries what failed.
+            </p>
+            <figure>
+              <div
+                class="specimen"
+                role="img"
+                aria-label="Run timeline: steps 1 and 2 succeeded, step 3 resumed after a restart and succeeded"
+              >
+                <span class="row"
+                  ><span class="mono">1</span> classify <span class="chip ok">Succeeded</span></span
+                >
+                <span class="row"
+                  ><span class="mono">2</span> lookup <span class="chip ok">Succeeded</span></span
+                >
+                <span class="row"
+                  ><span class="mono">3</span> fulfil <span class="chip ok">Succeeded</span></span
+                >
+                <span class="note">Resumed after restart at step 3</span>
+              </div>
+              <figcaption>The run timeline</figcaption>
+            </figure>
+          </li>
+          <li class="proof-item" id="proof-once">
+            <h3>Without repeating a step</h3>
+            <p>
+              A step that changes something carries its step key,
+              <code>{run_id}:{step_seq}</code>, on every try. A service that honours the key acted
+              on it at most once, so a restart doesn't place the same order twice.
+            </p>
+            <figure>
+              <div
+                class="specimen"
+                role="img"
+                aria-label="Step inspector: step key run_8f2c:3, sent on both attempts"
+              >
+                <span class="row"
+                  ><span class="label">Step key</span> <span class="mono">run_8f2c:3</span></span
+                >
+                <span class="row"><span class="label">Attempt 1</span> no answer, timed out</span>
+                <span class="row"><span class="label">Attempt 2</span> 200, same step key</span>
+                <span class="note"
+                  >The service honours the key, so it acted on it at most once</span
+                >
+              </div>
+              <figcaption>The step inspector</figcaption>
+            </figure>
+          </li>
+          <li class="proof-item" id="proof-decide">
+            <h3>You decide</h3>
+            <p>
+              An approval step stops the run until someone approves or rejects it. The decision is
+              recorded with who made it, when, and what they saw.
+            </p>
+            <figure>
+              <div
+                class="specimen"
+                role="img"
+                aria-label="Approval card: expense of 1,240 waiting for a decision, with Approve and continue and Reject and stop run"
+              >
+                <span class="row"><span class="chip wait">Waiting for a decision</span></span>
+                <span class="row">Expense 1,240.00 for travel</span>
+                <span class="row"
+                  ><span class="btn primary">Approve and continue</span>
+                  <span class="btn">Reject and stop run</span></span
+                >
+              </div>
+              <figcaption>The approval card</figcaption>
+            </figure>
+          </li>
+          <li class="proof-item" id="proof-ai">
+            <h3>The AI stays in bounds</h3>
+            <p>
+              An AI step can only pick from the options you set. Its answer is checked against a
+              schema; a bad answer gets one more try with the problems listed, then the step fails
+              instead of acting on it.
+            </p>
+            <figure>
+              <div
+                class="specimen"
+                role="img"
+                aria-label="AI step: chose escalate from 3 allowed options"
+              >
+                <span class="row"
+                  ><span class="label">Allowed</span>
+                  <span class="mono">approve · escalate · reject</span></span
+                >
+                <span class="note"
+                  >Chose <span class="mono">escalate</span> from 3 allowed options</span
+                >
+              </div>
+              <figcaption>The AI step</figcaption>
+            </figure>
+          </li>
+          <li class="proof-item" id="proof-show">
+            <h3>You can show how</h3>
+            <p>
+              Each run's page shows every step's input, output, attempts and timing for as long as
+              the run is kept. Share the run link with anyone who can open the console.
+            </p>
+            <figure>
+              <div
+                class="specimen"
+                role="img"
+                aria-label="Run page: run run_8f2c with its steps, attempts and timing, and a Copy button for the run id"
+              >
+                <span class="row"
+                  ><span class="label">Run</span> <span class="mono">run_8f2c</span>
+                  <span class="btn">Copy</span></span
+                >
+                <span class="row"
+                  ><span class="mono">3</span> fulfil · attempt 2 ·
+                  <span class="mono">1.2 s</span></span
+                >
+              </div>
+              <figcaption>The run page</figcaption>
+            </figure>
+          </li>
+        </ol>
+      </section>
+
+      <section class="audiences" aria-labelledby="audiences-title">
+        <h2 id="audiences-title">
+          Made for the people who run the work and the people who build it
+        </h2>
+        <div class="audience-grid">
+          <div class="audience" id="for-ops">
+            <h3>For ops teams</h3>
+            <ul>
+              <li>
+                The Simple view shows plain words, like "Waiting for approval" and "Retrying in 30
+                s", with ids and JSON tucked under Technical details.
+              </li>
+              <li>
+                Approve or reject from one inbox, and every decision is recorded with who made it.
+              </li>
+              <li>
+                When a run fails, the page says what happened, what is safe and what to do next.
+              </li>
+            </ul>
+          </div>
+          <div class="audience" id="for-developers">
+            <h3>For developers</h3>
+            <ul>
+              <li>
+                A REST API with an OpenAPI document, and a typed TypeScript client for the
+                production profile.
+              </li>
+              <li>A CLI to validate, publish and trigger workflows and tail their runs.</li>
+              <li>
+                Webhook triggers with a shared secret, or, under the production profile, signed with
+                HMAC-SHA256 to the Standard Webhooks format.
+              </li>
+              <li>OpenTelemetry traces and Prometheus metrics for every run and step.</li>
+              <li>
+                Postgres is the only thing it needs: the queue, the locks and every run live there.
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="trust" aria-labelledby="trust-title">
+        <h2 id="trust-title">Trust and security</h2>
+        <ul class="trust-list">
+          <li id="trust-audit">
+            Sign-ins, publishes, approval decisions, keys and secret changes are written to an audit
+            log that no role can edit, sealed per workspace in a hash chain you can verify.
+            <a
+              href="https://github.com/geopjinfo/relay-capstone/blob/main/docs/architecture/SAD.md#11-security"
+              >How the audit log works</a
+            >
+          </li>
+          <li id="trust-roles">
+            Owners, admins, editors, approvers and viewers each get only their rights, checked on
+            every request; a worker can open an approval but never pass one.
+            <a
+              href="https://github.com/geopjinfo/relay-capstone/blob/main/docs/architecture/SAD.md#11-security"
+              >How roles are checked</a
+            >
+          </li>
+          <li id="trust-secrets">
+            Values in the secrets store are never kept in plain text: each one is sealed with
+            AES-256-GCM under a wrapped workspace key, and logs redact credentials.
+            <a
+              href="https://github.com/geopjinfo/relay-capstone/blob/main/docs/architecture/SAD.md#11-security"
+              >How secrets are stored</a
+            >
+          </li>
+          <li id="trust-ssrf">
+            Outbound calls go through a guard that refuses private, loopback and cloud metadata
+            addresses before a byte is sent.
+            <a
+              href="https://github.com/geopjinfo/relay-capstone/blob/main/docs/architecture/SAD.md#11-security"
+              >How the SSRF guard works</a
+            >
+          </li>
+          <li id="trust-self-hosted">
+            You host it: Relay runs with Docker Compose on your own servers.
+            <a href="https://github.com/geopjinfo/relay-capstone#setup">Setup</a>
+          </li>
+          <li id="trust-postgres">
+            Your data stays in your Postgres: runs, approvals, traces and the audit log, with no
+            other store.
+            <a href="https://github.com/geopjinfo/relay-capstone#architecture">Architecture</a>
+          </li>
+        </ul>
+        <p class="note-muted">
+          Sign-in, roles, the audit log, the secrets store and the SSRF guard are part of the
+          production profile. The threat model lists what each one stops and what it doesn't:
+          <a
+            href="https://github.com/geopjinfo/relay-capstone/blob/main/docs/architecture/threat-model.md"
+            >threat model</a
+          >.
+        </p>
+      </section>
+
+      <section class="faq" aria-labelledby="faq-title">
+        <h2 id="faq-title">Questions</h2>
+        <div class="faq-item" id="faq-crash">
+          <h3>What happens if a server crashes in the middle of a run?</h3>
+          <p>
+            The run picks up where it stopped. Each step is saved before and after it runs, and
+            another worker takes the run over once the first one's lease runs out. A step that was
+            mid-send goes again with the same step key, so a service that honours the key acted on
+            it at most once.
+          </p>
+        </div>
+        <div class="faq-item" id="faq-ai">
+          <h3>Can the AI go off script?</h3>
+          <p>
+            It can only choose from the options you set. Relay checks each answer against the step's
+            schema; a bad answer gets one more try with the problems listed, and then the step fails
+            rather than acting on it. Text that arrives in a webhook can't add an option or skip an
+            approval step.
+          </p>
+        </div>
+        <div class="faq-item" id="faq-data">
+          <h3>Who sees my data?</h3>
+          <p>
+            You do. Relay runs on your own servers and keeps runs, approvals and traces in your own
+            Postgres. It sends data only to the services your steps call and to the AI provider you
+            configure.
+          </p>
+        </div>
+        <div class="faq-item" id="faq-self-host">
+          <h3>How do you host it yourself?</h3>
+          <p>
+            Clone the repository, put a strong <code>RELAY_DEMO_TOKEN</code> in
+            <code>.env</code> and run <code>docker compose up</code>. That starts Postgres, the api,
+            the worker and the console with a mock AI provider, so nothing leaves your machine. The
+            README's Setup section has each command.
+          </p>
+        </div>
+      </section>
+    </main>
+    <footer class="foot">
+      <nav aria-label="Footer">
+        <ul>
+          <li><a href="https://github.com/geopjinfo/relay-capstone#readme">Docs</a></li>
+          <li>
+            <a href="https://github.com/geopjinfo/relay-capstone/blob/main/CHANGELOG.md"
+              >Changelog</a
+            >
+          </li>
+          <li><a href="https://github.com/geopjinfo/relay-capstone/security">Security</a></li>
+          <li>
+            <a href="https://github.com/geopjinfo/relay-capstone/blob/main/LICENSE">Licence</a>
+          </li>
+        </ul>
+      </nav>
+      <p>Relay is open source under the Apache-2.0 licence.</p>
+    </footer>
+  </body>
+</html>

@@ -61,6 +61,26 @@ describe('migrate and seed', () => {
     expect(row.rows[0]?.name).toBe('Edited');
   });
 
+  it('REQ-276: with seeding off, migrations run and no demo workflow is published', async () => {
+    const fresh = await createTestDatabase({ empty: true });
+    try {
+      const lines: string[] = [];
+      const res = await migrateAndSeed({
+        databaseUrl: fresh.url,
+        packDataDir: PACK_DATA,
+        log: (m) => lines.push(m),
+        seed: false,
+      });
+      expect(res.applied).toEqual(MIGRATIONS);
+      expect(res.inserted).toEqual([]);
+      expect(lines).toContain('demo seeds skipped (production without RELAY_SEED_DEMO=true)');
+      const n = await fresh.pool.query<{ n: string }>('SELECT count(*) AS n FROM workflows');
+      expect(Number(n.rows[0]?.n)).toBe(0);
+    } finally {
+      await fresh.drop();
+    }
+  });
+
   it('REQ-067: a database it cannot reach fails the step', async () => {
     const url = new URL(db.url);
     url.pathname = '/relay_missing_database';

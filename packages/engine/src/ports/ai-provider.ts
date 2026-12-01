@@ -11,6 +11,11 @@ export interface AiRequest {
   readonly maxTokens: number;
   /** Time left on this attempt's own timeout; the provider sends it as the deadline header (REQ-064). */
   readonly deadlineMs: number;
+  /**
+   * The `ai` node's output_schema (REQ-428). A provider may send it as structured output when its
+   * config allows; one that doesn't must leave the request body exactly as without it.
+   */
+  readonly outputSchema?: Readonly<Record<string, unknown>>;
 }
 
 export interface AiResponse {

@@ -31,9 +31,19 @@ export {
   type NodeDef,
   type TriggerDef,
   type WorkflowDefinition,
+  type WorkflowUsage,
 } from './definition/definition.js';
 export { loadSeedWorkflows } from './definition/seed-workflows.js';
-export { createAjv } from './schema/json-schema.js';
+export {
+  compileInputSchema,
+  createAjv,
+  errorFieldPath,
+  INPUT_SCHEMA_MAX_BYTES,
+  jsonBytesUpTo,
+  jsonDepthWithin,
+  USAGE_EXAMPLE_MAX_BYTES,
+  USAGE_JSON_MAX_DEPTH,
+} from './schema/json-schema.js';
 export {
   validateDefinition,
   type PublishError,
