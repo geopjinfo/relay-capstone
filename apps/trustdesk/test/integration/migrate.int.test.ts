@@ -44,7 +44,7 @@ describe('trustdesk migrate', () => {
   it("REQ-540: applies into the trustdesk schema, leaves Relay's migrations alone and seeds", async () => {
     const relayBefore = await db.pool.query('SELECT name FROM public.pgmigrations ORDER BY id');
     const result = await migrateTrustdesk({ databaseUrl: db.url });
-    expect(result.applied).toEqual(['0001_trustdesk']);
+    expect(result.applied).toEqual(['0001_trustdesk', '0002_kb_chunks', '0003_policy_rules']);
     const relayAfter = await db.pool.query('SELECT name FROM public.pgmigrations ORDER BY id');
     expect(relayAfter.rows).toEqual(relayBefore.rows);
     expect(result.seeded).toEqual({
@@ -53,6 +53,7 @@ describe('trustdesk migrate', () => {
       tickets: await count('tickets'),
       tools: await count('tools'),
       kb_documents: await count('kb_documents'),
+      kb_chunks: await count('kb_chunks'),
       eval_cases: await count('eval_cases'),
     });
     expect(await count('ticket_labels')).toBe(result.seeded.tickets);
@@ -62,9 +63,11 @@ describe('trustdesk migrate', () => {
     expect(tables.rows.map((r) => r.t)).toEqual([
       'customers',
       'eval_cases',
+      'kb_chunks',
       'kb_documents',
       'orders',
       'pgmigrations',
+      'policy_rules',
       'seed_source',
       'ticket_labels',
       'tickets',

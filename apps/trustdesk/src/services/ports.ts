@@ -1,4 +1,5 @@
 import type { Customer, Order, Ticket } from '../domain/dataset.js';
+import type { ReturnRule } from '../domain/policy.js';
 
 export type AuthVerdict = 'allowed' | 'denied' | 'unavailable';
 
@@ -41,4 +42,27 @@ export interface TicketRepository {
   }): Promise<TicketPage>;
   get(ticketId: string): Promise<Ticket | null>;
   context(ticketId: string, related: number): Promise<TicketContext | null>;
+}
+
+export interface KbHit {
+  readonly chunk_id: string;
+  readonly doc_id: string;
+  readonly title: string;
+  readonly audience: string;
+  readonly version: string;
+  readonly heading: string;
+  readonly text: string;
+  readonly score: number;
+}
+
+export interface KbRepository {
+  /** Chunks matching any of the words, best first; empty words find nothing. */
+  search(words: readonly string[], limit: number): Promise<KbHit[]>;
+}
+
+export interface PolicyRepository {
+  returnRules(): Promise<ReturnRule[]>;
+  order(orderId: string): Promise<Order | null>;
+  /** The text of each of these chunk ids that exists. */
+  chunkTexts(ids: readonly string[]): Promise<Map<string, string>>;
 }
