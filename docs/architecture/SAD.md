@@ -322,10 +322,10 @@ flowchart LR
 | Workflow detail (read-only definition, secret redacted) | `GET /workflows/{id}`; a signed-in session adds `GET /stats/workflows?workflowId=...`, `GET /workflows/{id}/versions`, `GET /workflows/{id}/diff`, `POST /workflows/{id}/publish` and `POST /workflows/{id}/versions/{v}/rollback` behind a confirm, and its audit history, `GET /audit-events?targetId=...` | route yes, body shape ours | REQ-021, 023, 221, 250, 257 |
 | Run history | `GET /runs?workflowId=...`; a signed-in session adds `status`, `trigger`, `createdFrom`, `idPrefix` and `GET /stats` facet counts | no, from the suggested surface | REQ-023, 246 |
 | Run detail with step trace; a signed-in session gets the v2 summary, callouts, waterfall and step inspector (`?step=N`), with Approve and Reject on a waiting gate | `GET /runs/{runId}`; on a waiting gate `GET /approvals/{id}` and its decision | yes (`status`, `steps[].node_id`, `steps[].status`) | REQ-013, 014, 022, 023, 245 |
-| Cancel run (button on run detail) | `POST /runs/{runId}/cancel` | no, semantics in AC §5 | REQ-020 |
+| Cancel run (button on run detail); a signed-in session gets `RunActions`, which adds Re-run on a finished run | `POST /runs/{runId}/cancel`; `POST /runs/{runId}/rerun` with `confirm: true` | no, semantics in AC §5 | REQ-020, 230, 251 |
 | Pending approvals | `GET /approvals?status=pending` | yes | REQ-016, 023 |
 | Approve / reject | `POST /approvals/{id}/approve`, `POST /approvals/{id}/reject` | approve yes, reject from AC §4 | REQ-016 |
-| Trigger (optional demo button) | `POST /workflows/{id}/trigger` | yes | REQ-006 |
+| Trigger (Run now on a workflow's page, signed-in session only) | `POST /workflows/{id}/trigger` with an `Idempotency-Key` | yes | REQ-006, 251 |
 | Approvals inbox (`#/approvals`, signed-in session only; a token tab keeps the two rows above) | `GET /approvals?status=…&limit=50` paged, `GET /approvals/{id}`, `GET /runs/{id}?steps=summary`, `GET /runs/{id}/steps/{seq}`, approve and reject with an optional `{comment}` | no, v2 | REQ-247, 214, 225, 227 |
 | Audit log (`#/settings/audit`, signed-in session only) | `GET /audit-events`, `GET /audit-events/verify`, `GET /audit-events/export` (a link, with the session cookie) | no, v2 | REQ-215b, 257 |
 

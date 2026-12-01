@@ -2,12 +2,12 @@ import { useEffect, useRef, type JSX } from 'react';
 import type { Run } from '@relay/contract';
 import { hrefFor } from '../app/router.js';
 import { runStepHref } from '../app/run-step.js';
-import { CancelRunButton } from '../components/cancel-run-button.js';
 import { Duration } from '../components/duration.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { JsonView } from '../components/json-view.js';
 import { Loading } from '../components/loading.js';
 import { RelativeTime } from '../components/relative-time.js';
+import { RunActions } from '../components/run-actions.js';
 import { RunCallouts } from '../components/run-callouts.js';
 import { RunWaterfall } from '../components/run-waterfall.js';
 import { StatusChip } from '../components/status-chip.js';
@@ -93,7 +93,11 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
         <h1 id="run-title" className="m-0 flex flex-wrap items-baseline gap-2">
           Run <span className="font-mono text-[0.8em] break-all">{runId}</span>
         </h1>
-        {run.data !== undefined && <CancelRunButton run={run.data} />}
+        {run.data !== undefined && (
+          <div className="flex flex-wrap items-start gap-2">
+            <RunActions run={run.data} />
+          </div>
+        )}
       </div>
       <p aria-live="polite" className="visually-hidden">
         {run.data !== undefined ? `Run status: ${run.data.status}` : ''}

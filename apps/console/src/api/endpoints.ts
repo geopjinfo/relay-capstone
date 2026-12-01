@@ -8,12 +8,15 @@ import type {
   FlagsResponse,
   CancelResponse,
   DecisionResponse,
+  RerunRequest,
+  RerunResponse,
   Run,
   RunList,
   RunOverview,
   Stats,
   Step,
   VersionList,
+  TriggerResponse,
   Workflow,
   WorkflowDiff,
   WorkflowList,
@@ -246,6 +249,37 @@ export async function getRunStep(
       `/runs/${seg(runId)}/steps/${String(stepSeq)}`,
       signal ? { signal } : {},
     )
+  ).body;
+}
+
+/**
+ * Starts a run with this input (REQ-006, REQ-251). The key makes a retried click start one run
+ * where the api honours keys (production with RELAY_TRIGGER_IDEMPOTENCY); elsewhere it's ignored.
+ */
+export async function triggerWorkflow(
+  client: ApiClient,
+  workflowId: string,
+  input: Record<string, unknown>,
+  idempotencyKey: string,
+): Promise<TriggerResponse> {
+  return (
+    await client.request<TriggerResponse>(`/workflows/${seg(workflowId)}/trigger`, {
+      method: 'POST',
+      body: { input },
+      idempotencyKey,
+    })
+  ).body;
+}
+
+/** Starts a finished run again as a new run (REQ-230, D-326); the body carries the confirm. */
+export async function rerunRun(
+  client: ApiClient,
+  runId: string,
+  request: Omit<RerunRequest, 'confirm'>,
+): Promise<RerunResponse> {
+  const body: RerunRequest = { confirm: true, ...request };
+  return (
+    await client.request<RerunResponse>(`/runs/${seg(runId)}/rerun`, { method: 'POST', body })
   ).body;
 }
 
