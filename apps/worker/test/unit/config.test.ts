@@ -162,9 +162,11 @@ describe('worker config', () => {
     expect(c.flags).toEqual([
       expect.objectContaining({ name: 'OTEL_ENABLED', value: c.otel.enabled }),
       expect.objectContaining({ name: 'RELAY_EXT_CATALOG', value: false }),
+      expect.objectContaining({ name: 'RELAY_AI_STRUCTURED_OUTPUT', value: false }),
       expect.objectContaining({ name: 'RELAY_SSRF_GUARD', value: false }),
       expect.objectContaining({ name: 'RELAY_SECRETS', value: false }),
       expect.objectContaining({ name: 'RELAY_ENFORCE_LIMITS', value: false }),
+      expect.objectContaining({ name: 'RELAY_NOTIFY_WAKE', value: false }),
     ]);
   });
 
@@ -177,6 +179,26 @@ describe('worker config', () => {
       value: true,
       source: 'env',
     });
+  });
+
+  it('REQ-428: structured output is refused under graded, needs AI_PROVIDER=direct, and is off by default', () => {
+    expect(loadWorkerConfig(BASE).ai.structuredOutput).toBe(false);
+    expect(errorFor({ ...BASE, RELAY_AI_STRUCTURED_OUTPUT: 'true' }).variables).toEqual([
+      'RELAY_AI_STRUCTURED_OUTPUT',
+    ]);
+    const prod = { ...BASE, RELAY_PROFILE: 'production' };
+    expect(loadWorkerConfig(prod).ai.structuredOutput).toBe(false);
+    // Prism-lite and the mock refuse or ignore response_format, so only direct may send it.
+    expect(errorFor({ ...prod, RELAY_AI_STRUCTURED_OUTPUT: 'true' }).variables).toEqual([
+      'RELAY_AI_STRUCTURED_OUTPUT',
+    ]);
+    const on = loadWorkerConfig({
+      ...prod,
+      RELAY_AI_STRUCTURED_OUTPUT: 'true',
+      AI_PROVIDER: 'direct',
+      AI_MODEL: 'gpt-6-luna',
+    });
+    expect(on.ai.structuredOutput).toBe(true);
   });
 
   it('REQ-268: the SSRF guard is off under graded, on under production, and lists the mock world and forwarder', () => {
@@ -235,6 +257,34 @@ describe('worker config', () => {
       RELAY_SSRF_ALLOWLIST: '010.0.0.5:80,[FD00:0:0::5]:8443',
     });
     expect(c.ssrf.allow).toEqual(['8.0.0.5:80', 'fd00::5:8443', 'localhost:9210']);
+  });
+
+  it('REQ-236: wake-up listens on DATABASE_LISTEN_URL, else DATABASE_URL, and never under graded', () => {
+    expect(loadWorkerConfig({ ...BASE, WORKER_ID: 'w1' }).notifyWake).toBeNull();
+    expect(errorFor({ ...BASE, RELAY_NOTIFY_WAKE: 'true' }).variables).toEqual([
+      'RELAY_NOTIFY_WAKE',
+    ]);
+    const prod = loadWorkerConfig({ ...BASE, WORKER_ID: 'w1', RELAY_PROFILE: 'production' });
+    expect(prod.notifyWake).toEqual({
+      connectionString: BASE.DATABASE_URL,
+      applicationName: 'relay-worker-listen:w1',
+    });
+    const direct = 'postgres://relay:relay@db-direct:5432/relay';
+    expect(
+      loadWorkerConfig({
+        ...BASE,
+        WORKER_ID: 'w1',
+        RELAY_PROFILE: 'production',
+        DATABASE_LISTEN_URL: direct,
+      }).notifyWake?.connectionString,
+    ).toBe(direct);
+    expect(
+      loadWorkerConfig({ ...BASE, RELAY_PROFILE: 'production', RELAY_NOTIFY_WAKE: 'false' })
+        .notifyWake,
+    ).toBeNull();
+    expect(errorFor({ ...BASE, DATABASE_LISTEN_URL: 'mysql://x' }).variables).toEqual([
+      'DATABASE_LISTEN_URL',
+    ]);
   });
 });
 

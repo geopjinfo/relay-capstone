@@ -1,4 +1,5 @@
 import type { JSX } from 'react';
+import { statusLabel } from '../copy/copy.js';
 import {
   CircleCheck,
   CircleDot,
@@ -37,8 +38,16 @@ export const STATUS_ICONS: Readonly<Record<string, LucideIcon>> = {
 const SPINS = new Set(['running', 'dispatching']);
 
 /** Status as text first, with its icon and chip colour repeating it (REQ-041, REQ-242). */
-export function StatusChip(props: { status: string }): JSX.Element {
+export function StatusChip(props: {
+  status: string;
+  /**
+   * Show the brand label ("Waiting for approval", REQ-307) instead of the api value. The v1
+   * token pages keep the api value, which the graded tests read (REQ-028 to REQ-031).
+   */
+  labelled?: boolean;
+}): JSX.Element {
   const { status } = props;
+  const label = props.labelled === true ? statusLabel(status) : status;
   const Icon = STATUS_ICONS[status] ?? CircleDot;
   return (
     <span
@@ -57,7 +66,7 @@ export function StatusChip(props: { status: string }): JSX.Element {
       ) : (
         <Icon {...ICON} />
       )}
-      {status}
+      {label}
     </span>
   );
 }

@@ -17,8 +17,11 @@ import {
   ensureAuditPartitions,
   sealAuditEvents,
   createWorkerPresenceRepository,
+  JOB_READY_CHANNEL,
+  startListener,
 } from '@relay/db';
 import { startAuditSealer } from './runner/audit-sealer.js';
+import { startJobWake } from './runner/job-wake.js';
 import {
   aiExecutor,
   approvalExecutor,
@@ -149,6 +152,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       baseUrl: config.ai.baseUrl,
       apiKey: config.ai.apiKey,
       maxResponseBytes: config.ai.maxResponseBytes,
+      structuredOutput: config.ai.structuredOutput,
     }),
   );
   const executors = {
@@ -199,6 +203,18 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     runHandler: steps.runHandler,
     metrics,
   });
+  // REQ-236: on its own connection, outside the pool, so it never holds a pooled client.
+  const listenOn = config.notifyWake;
+  const wake =
+    listenOn === null
+      ? null
+      : startJobWake((hooks) => startListener(listenOn, JOB_READY_CHANNEL, hooks), {
+          wake: () => {
+            worker.wake();
+          },
+          logger,
+          metrics,
+        });
   const sealer = startAuditSealer(config.runner.auditSealMs, {
     seal: () => sealAuditEvents(db),
     ensurePartitions: () => ensureAuditPartitions(db),
@@ -210,7 +226,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     shutdown: {
       stop: async () => {
         try {
-          await Promise.all([worker.stop(), sealer.stop()]);
+          await Promise.all([worker.stop(), sealer.stop(), wake?.stop()]);
         } finally {
           await presence?.stop();
         }
