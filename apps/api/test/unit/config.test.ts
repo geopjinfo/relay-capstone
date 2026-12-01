@@ -113,6 +113,70 @@ describe('api config', () => {
     }
   });
 
+  it('REQ-234: the limits sweeper is configured only with RELAY_ENFORCE_LIMITS, which graded refuses', () => {
+    expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).limits).toBeNull();
+    const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
+    expect(loadApiConfig(prod).limits).toBeNull();
+    const on = { ...prod, RELAY_ENFORCE_LIMITS: 'true' };
+    expect(loadApiConfig(on).limits).toEqual({ queueTtlSeconds: 86_400, sweepMs: 15_000 });
+    expect(
+      loadApiConfig({ ...on, RELAY_QUEUE_TTL_SECONDS: '0', RELAY_LIMITS_SWEEP_SECONDS: '5' })
+        .limits,
+    ).toEqual({ queueTtlSeconds: 0, sweepMs: 5_000 });
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_ENFORCE_LIMITS: 'true' }).variables,
+    ).toEqual(['RELAY_ENFORCE_LIMITS']);
+    expect(errorFor({ ...on, RELAY_LIMITS_SWEEP_SECONDS: '0' }).variables).toEqual([
+      'RELAY_LIMITS_SWEEP_SECONDS',
+    ]);
+    expect(errorFor({ ...on, RELAY_QUEUE_TTL_SECONDS: '-1' }).variables).toEqual([
+      'RELAY_QUEUE_TTL_SECONDS',
+    ]);
+  });
+
+  it('REQ-232: bulk actions are configured under production only, within their bounds', () => {
+    expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).bulk).toBeNull();
+    const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
+    expect(loadApiConfig(prod).bulk).toEqual({ maxRuns: 1_000, ratePerSecond: 10 });
+    expect(
+      loadApiConfig({ ...prod, RELAY_BULK_MAX_RUNS: '50', RELAY_BULK_RATE_PER_SECOND: '1' }).bulk,
+    ).toEqual({ maxRuns: 50, ratePerSecond: 1 });
+    expect(errorFor({ ...prod, RELAY_BULK_MAX_RUNS: '10001' }).variables).toEqual([
+      'RELAY_BULK_MAX_RUNS',
+    ]);
+    expect(errorFor({ ...prod, RELAY_BULK_RATE_PER_SECOND: '0' }).variables).toEqual([
+      'RELAY_BULK_RATE_PER_SECOND',
+    ]);
+  });
+
+  it('REQ-267: the retention job is configured only with RELAY_RETENTION, and deletes only through DATABASE_PURGE_URL', () => {
+    expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).retention).toBeNull();
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_RETENTION: 'true' }).variables,
+    ).toEqual(['RELAY_RETENTION']);
+    const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
+    // No fallback to DATABASE_URL: the api's own login never deletes runs (REQ-218).
+    expect(loadApiConfig(prod).retention).toEqual({
+      batch: 500,
+      everyMs: 3_600_000,
+      purgeDatabase: null,
+    });
+    const own = 'postgres://purge:p@db:5432/relay';
+    expect(
+      loadApiConfig({ ...prod, DATABASE_PURGE_URL: own, RELAY_PURGE_BATCH: '50' }).retention,
+    ).toMatchObject({
+      batch: 50,
+      purgeDatabase: { connectionString: own, max: 2, applicationName: 'relay-purge' },
+    });
+    expect(loadApiConfig({ ...prod, RELAY_RETENTION: 'false' }).retention).toBeNull();
+    expect(errorFor({ ...prod, RELAY_PURGE_EVERY_SECONDS: '59' }).variables).toEqual([
+      'RELAY_PURGE_EVERY_SECONDS',
+    ]);
+    expect(errorFor({ ...prod, DATABASE_PURGE_URL: 'mysql://x/y' }).variables).toEqual([
+      'DATABASE_PURGE_URL',
+    ]);
+  });
+
   it('REQ-260: rate limits exist only with RELAY_RATE_LIMITS, on by default under production', () => {
     expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).rateLimits).toBeNull();
     const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
@@ -143,6 +207,36 @@ describe('api config', () => {
     }
     expect(errorFor({ ...prod, RELAY_RATE_WINDOW_SECONDS: '3601' }).variables).toEqual([
       'RELAY_RATE_WINDOW_SECONDS',
+    ]);
+  });
+
+  it('REQ-265: the priority credit exists only with RELAY_PRIORITY, off by default and refused under graded', () => {
+    const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
+    expect(loadApiConfig(prod).priorityOffsetMs).toBeNull();
+    const on = { ...prod, RELAY_PRIORITY: 'true' };
+    expect(loadApiConfig(on).priorityOffsetMs).toBe(60_000);
+    expect(loadApiConfig({ ...on, RELAY_PRIORITY_OFFSET_SECONDS: '5' }).priorityOffsetMs).toBe(
+      5_000,
+    );
+    expect(errorFor({ ...on, RELAY_PRIORITY_OFFSET_SECONDS: '0' }).variables).toEqual([
+      'RELAY_PRIORITY_OFFSET_SECONDS',
+    ]);
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PRIORITY: 'true' }).variables,
+    ).toEqual(['RELAY_PRIORITY']);
+  });
+
+  it('REQ-261: queue admission exists only with RELAY_QUEUE_ADMISSION, on by default under production', () => {
+    expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).maxReadyJobs).toBeNull();
+    const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
+    expect(loadApiConfig(prod).maxReadyJobs).toBe(10_000);
+    expect(loadApiConfig({ ...prod, RELAY_MAX_READY_JOBS: '50' }).maxReadyJobs).toBe(50);
+    expect(loadApiConfig({ ...prod, RELAY_QUEUE_ADMISSION: 'false' }).maxReadyJobs).toBeNull();
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_QUEUE_ADMISSION: 'true' }).variables,
+    ).toEqual(['RELAY_QUEUE_ADMISSION']);
+    expect(errorFor({ ...prod, RELAY_MAX_READY_JOBS: '0' }).variables).toEqual([
+      'RELAY_MAX_READY_JOBS',
     ]);
   });
 
@@ -355,5 +449,37 @@ describe('api config', () => {
     expect(
       errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_API_KEYS: 'true' }).variables,
     ).toEqual(['RELAY_API_KEYS']);
+  });
+});
+
+describe('api OTLP export config (REQ-274)', () => {
+  it('REQ-274: carries the export headers, timeout and sampler to tracing', () => {
+    const c = loadApiConfig({
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      OTEL_EXPORTER_OTLP_HEADERS: 'x-honeycomb-team=k_throwaway',
+      OTEL_TRACES_SAMPLER: 'parentbased_traceidratio',
+      OTEL_TRACES_SAMPLER_ARG: '0.1',
+    });
+    expect(c.otel.export).toEqual({
+      headers: { 'x-honeycomb-team': 'k_throwaway' },
+      timeoutMs: null,
+      sampler: 'parentbased_traceidratio',
+      samplerArg: 0.1,
+    });
+  });
+
+  it('REQ-274: a bad export variable stops the boot, naming it and never quoting the value', () => {
+    const err = errorFor({
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      OTEL_EXPORTER_OTLP_HEADERS: 'x-api-key=k_throwaway,broken',
+      OTEL_TRACES_SAMPLER_ARG: '0.5',
+    });
+    expect(err.variables).toEqual(['OTEL_EXPORTER_OTLP_HEADERS']);
+    expect(err.message).not.toContain('k_throwaway');
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, OTEL_TRACES_SAMPLER_ARG: '0.5' }).variables,
+    ).toEqual(['OTEL_TRACES_SAMPLER_ARG']);
   });
 });

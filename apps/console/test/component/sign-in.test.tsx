@@ -11,6 +11,7 @@ import { App } from '../../src/app/app.js';
 import { createQueryClient } from '../../src/app/query-client.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, fakeFetch, json, type Responder } from '../support/fake-api.js';
+import { LANDING_ROUTES } from '../support/render.js';
 
 const SESSION: SessionView = {
   user: { id: 'usr_1', email: 'ops@example.com', display_name: 'Ops' },
@@ -30,7 +31,7 @@ function renderSignIn(routes: Record<string, Responder>, hash = '') {
   window.location.hash = hash;
   const tokens = createTokenStore(window.sessionStorage);
   const sessions = createSessionStore();
-  const fake = fakeFetch({ 'GET /workflows': () => json(200, []), ...routes });
+  const fake = fakeFetch({ 'GET /workflows': () => json(200, []), ...LANDING_ROUTES, ...routes });
   const client = createApiClient({ fetch: fake.fetch, tokens, onSessionEnded: sessions.ended });
   const queryClient = createQueryClient();
   const view = render(<App services={{ client, tokens, sessions }} queryClient={queryClient} />);

@@ -3,7 +3,15 @@ import { z } from 'zod';
 import { flagOn, resolveProfile, type RelayProfile, type ResolvedFlag } from '@relay/contract';
 import type { DatabasePoolConfig, LoginThrottlePolicy } from '@relay/db';
 import type { RateLimitPolicy } from './lib/rate-limiter.js';
-import { loadLocalKeks, type KekConfigResult, type LocalKeks } from '@relay/clients';
+import {
+  loadLocalKeks,
+  type KekConfigResult,
+  type LocalKeks,
+  OTLP_ENV_SHAPE,
+  otlpExportConfig,
+  otlpIssues,
+  type OtlpExport,
+} from '@relay/clients';
 
 /** `10.0.0.5`, `10.0.0.0/8`, `::1` or `fd00::/8`. */
 function isAddressOrRange(entry: string): boolean {
@@ -93,8 +101,32 @@ export const API_ENV_SCHEMA = z
     RELAY_RUN_EVENTS_RETENTION_HOURS: int(1, 8_760).default(72),
     // Open GET /events streams one api process holds (REQ-235); past it a new one gets 429.
     RELAY_EVENTS_MAX_STREAMS: int(1, 10_000).default(500),
+    // Limits enforcement (REQ-234, D-381); read only with RELAY_ENFORCE_LIMITS on. A queued run
+    // never started this long after it was created is cancelled; 0 turns that off.
+    RELAY_QUEUE_TTL_SECONDS: int(0, 2_592_000).default(86_400),
+    RELAY_LIMITS_SWEEP_SECONDS: int(1, 3_600).default(15),
+    // Queue admission (REQ-261, D-400); read only with RELAY_QUEUE_ADMISSION on. A trigger is
+    // refused with 503 queue_full while this many due jobs already wait for a worker.
+    RELAY_MAX_READY_JOBS: int(1, 1_000_000).default(10_000),
+    // Priority (REQ-265, D-404); read only with RELAY_PRIORITY on. A `priority: "high"` run's job
+    // sorts as if it had been due this much longer, so it goes ahead of up to this much backlog.
+    RELAY_PRIORITY_OFFSET_SECONDS: int(1, 86_400).default(60),
+    // Bulk cancel and re-run (REQ-232, D-327), production profile: how many runs one request may
+    // match, and how many runs one api process works per second across every bulk action.
+    RELAY_BULK_MAX_RUNS: int(1, 10_000).default(1_000),
+    RELAY_BULK_RATE_PER_SECOND: int(1, 200).default(10),
+    // Run retention (REQ-267, D-328); read only with RELAY_RETENTION on. Runs per purge batch
+    // (one transaction each), how often the job looks, and the relay_purge login it deletes as.
+    RELAY_PURGE_BATCH: int(1, 5_000).default(500),
+    RELAY_PURGE_EVERY_SECONDS: int(60, 86_400).default(3_600),
+    DATABASE_PURGE_URL: z
+      .url()
+      .refine((v) => /^postgres(ql)?:\/\//.test(v), 'must be a postgres: URL')
+      .optional(),
     OTEL_ENABLED: bool.default(false),
     OTEL_EXPORTER_OTLP_ENDPOINT: z.url().default('http://localhost:4318'),
+    // OTLP export: headers, timeout, sampler and resource attributes (REQ-274, D-330).
+    ...OTLP_ENV_SHAPE,
   })
   .superRefine((env, ctx) => {
     if (env.API_METRICS_PORT === env.RELAY_API_PORT) {
@@ -197,7 +229,32 @@ export interface ApiConfig {
     /** SSE streams per process (REQ-235 part two). */
     readonly maxStreams: number;
   };
-  readonly otel: { readonly enabled: boolean; readonly endpoint: string };
+  /** The limits sweeper (REQ-234); null unless RELAY_ENFORCE_LIMITS is on. */
+  readonly limits: { readonly queueTtlSeconds: number; readonly sweepMs: number } | null;
+  /** Queue admission (REQ-261); null unless RELAY_QUEUE_ADMISSION is on, so always under graded. */
+  readonly maxReadyJobs: number | null;
+  /** Priority credit for a high-priority run, in ms (REQ-265); null unless RELAY_PRIORITY is on. */
+  readonly priorityOffsetMs: number | null;
+  /** Run retention (REQ-267); null unless RELAY_RETENTION is on. */
+  readonly retention: {
+    readonly batch: number;
+    readonly everyMs: number;
+    /**
+     * The purge job's pool, through DATABASE_PURGE_URL, a login in the relay_purge role (REQ-218).
+     * Null without it: no job runs and a retention can't be set, only cleared (D-328). There is no
+     * fallback to DATABASE_URL, since letting the api's login act as relay_purge would hand every
+     * api session the purge role's deletes.
+     */
+    readonly purgeDatabase: DatabasePoolConfig | null;
+  } | null;
+  /** Bulk cancel and re-run (REQ-232); null under graded, which has no bulk routes. */
+  readonly bulk: { readonly maxRuns: number; readonly ratePerSecond: number } | null;
+  readonly otel: {
+    readonly enabled: boolean;
+    readonly endpoint: string;
+    /** Holds the exporter's auth headers: never log it. */
+    readonly export: OtlpExport;
+  };
 }
 
 export class ConfigError extends Error {
@@ -247,6 +304,7 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
       ? oidcIssues(parsed.data)
       : []),
     ...(keks !== null && !keks.ok ? keks.issues : []),
+    ...(parsed.success ? otlpIssues(parsed.data) : []),
   ];
   if (!parsed.success || !profile.ok || issues.length > 0) {
     const lines = issues.map((i) => `${i.path}: ${i.message}`);
@@ -315,7 +373,43 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
       retentionSeconds: e.RELAY_RUN_EVENTS_RETENTION_HOURS * 3_600,
       maxStreams: e.RELAY_EVENTS_MAX_STREAMS,
     },
-    otel: { enabled: e.OTEL_ENABLED, endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT },
+    limits: flagOn(profile.flags, 'RELAY_ENFORCE_LIMITS')
+      ? {
+          queueTtlSeconds: e.RELAY_QUEUE_TTL_SECONDS,
+          sweepMs: e.RELAY_LIMITS_SWEEP_SECONDS * 1_000,
+        }
+      : null,
+    maxReadyJobs: flagOn(profile.flags, 'RELAY_QUEUE_ADMISSION') ? e.RELAY_MAX_READY_JOBS : null,
+    priorityOffsetMs: flagOn(profile.flags, 'RELAY_PRIORITY')
+      ? e.RELAY_PRIORITY_OFFSET_SECONDS * 1_000
+      : null,
+    retention: flagOn(profile.flags, 'RELAY_RETENTION')
+      ? {
+          batch: e.RELAY_PURGE_BATCH,
+          everyMs: e.RELAY_PURGE_EVERY_SECONDS * 1_000,
+          purgeDatabase:
+            e.DATABASE_PURGE_URL === undefined
+              ? null
+              : {
+                  connectionString: e.DATABASE_PURGE_URL,
+                  // The job runs one batch at a time.
+                  max: 2,
+                  applicationName: 'relay-purge',
+                  statementTimeoutMs: e.DATABASE_STATEMENT_TIMEOUT_MS,
+                  idleInTransactionTimeoutMs: e.DATABASE_IDLE_TX_TIMEOUT_MS,
+                  lockTimeoutMs: e.DATABASE_LOCK_TIMEOUT_MS,
+                },
+        }
+      : null,
+    bulk:
+      profile.profile === 'production'
+        ? { maxRuns: e.RELAY_BULK_MAX_RUNS, ratePerSecond: e.RELAY_BULK_RATE_PER_SECOND }
+        : null,
+    otel: {
+      enabled: e.OTEL_ENABLED,
+      endpoint: e.OTEL_EXPORTER_OTLP_ENDPOINT,
+      export: otlpExportConfig(e),
+    },
   });
 }
 

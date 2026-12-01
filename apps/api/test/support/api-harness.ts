@@ -21,7 +21,9 @@ import { createApiMetrics, type ApiMetrics } from '../../src/observability/metri
 import { readApiVersion } from '../../src/version.js';
 import type { CompileFn } from '../../src/services/compile-service.js';
 import type { ScheduleService } from '../../src/services/schedule-service.js';
-import { wireApi, type EventStreamTuning } from '../../src/wiring.js';
+import type { BulkProcessor } from '../../src/services/bulk-action-service.js';
+import type { RetentionJob } from '../../src/services/retention-service.js';
+import { wireApi, wireRetentionJob, type EventStreamTuning } from '../../src/wiring.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 
 export const TOKEN = 'test-token-'.padEnd(43, 'x');
@@ -44,7 +46,18 @@ export interface ApiHarness {
   seed(): Promise<void>;
   /** The scheduler main.ts would start, with RELAY_SCHEDULES on (REQ-233); tests fire it by hand. */
   readonly scheduler?: Pick<ScheduleService, 'fireNext' | 'reconcile'>;
+  /** The bulk processor main.ts would start under production (REQ-232); tests tick it by hand. */
+  readonly bulkProcessor?: BulkProcessor;
+  /** The retention job main.ts would start with RELAY_RETENTION on (REQ-267); tests pass it by hand. */
+  readonly retentionJob?: RetentionJob;
   close(): Promise<void>;
+}
+
+/** `url`'s login, acting as relay_purge for the whole connection (REQ-218). */
+function asPurgeRole(url: string): string {
+  const u = new URL(url);
+  u.searchParams.set('options', '-c role=relay_purge');
+  return u.toString();
 }
 
 function oidcDep(oidc: OidcProvider | undefined): { oidc?: OidcProvider } {
@@ -64,6 +77,8 @@ export async function startApi(
     readonly database?: TestDatabase;
     /** `GET /events` timings, shortened by the stream tests (REQ-235). */
     readonly eventStream?: Partial<EventStreamTuning>;
+    /** false leaves DATABASE_PURGE_URL unset; by default the test login acts as relay_purge. */
+    readonly purgeLogin?: boolean;
   } = {},
 ): Promise<ApiHarness> {
   const tdb = opts.database ?? (await createTestDatabase());
@@ -71,6 +86,8 @@ export async function startApi(
     NODE_ENV: 'test',
     DATABASE_URL: tdb.url,
     RELAY_DEMO_TOKEN: TOKEN,
+    // The test login owns the database, so it may act as relay_purge, as a purge login would.
+    ...(opts.purgeLogin === false ? {} : { DATABASE_PURGE_URL: asPurgeRole(tdb.url) }),
     ...opts.env,
   });
   const pool = createPool(config.database, { onIdleClientError: () => undefined });
@@ -80,6 +97,13 @@ export async function startApi(
     approvalsPending: () => createApprovalRepository(db).countPending(),
     log: pino({ level: 'silent' }),
   });
+  // As main.ts does: its own pool, acting as relay_purge (REQ-218).
+  const purgeDatabase = config.retention?.purgeDatabase ?? null;
+  const purgePool =
+    purgeDatabase === null
+      ? null
+      : createPool(purgeDatabase, { onIdleClientError: () => undefined });
+  const purgeDb = purgePool === null ? undefined : createDb(purgePool);
   const wired = wireApi({
     db,
     catalog: loadCatalog(catalogJson),
@@ -94,6 +118,11 @@ export async function startApi(
     },
     loginThrottle: config.auth.loginThrottle,
     rateLimits: config.rateLimits,
+    maxReadyJobs: config.maxReadyJobs,
+    priorityOffsetMs: config.priorityOffsetMs,
+    bulk: config.bulk,
+    ...(purgeDb === undefined ? {} : { purgeDb }),
+    ...(config.retention === null ? {} : { purgeBatch: config.retention.batch }),
     ...(opts.eventStream === undefined ? {} : { eventStream: opts.eventStream }),
     ...(opts.compile === undefined ? {} : { compile: opts.compile }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
@@ -109,12 +138,24 @@ export async function startApi(
     version: readApiVersion(),
   });
   await app.ready();
+  const retentionJob =
+    config.retention === null || purgeDb === undefined
+      ? undefined
+      : wireRetentionJob({
+          db,
+          purgeDb,
+          logger: opts.logger ?? pino({ level: 'silent' }),
+          metrics,
+          retention: config.retention,
+        });
   return {
     app,
     tdb,
     db,
     metrics,
     ...(wired.scheduler === undefined ? {} : { scheduler: wired.scheduler }),
+    ...(wired.bulkProcessor === undefined ? {} : { bulkProcessor: wired.bulkProcessor }),
+    ...(retentionJob === undefined ? {} : { retentionJob }),
     seed: async () => {
       await loadSeeds(createUnitOfWork(db, createRepositories), {
         catalog: catalogJson,
@@ -123,6 +164,7 @@ export async function startApi(
     },
     close: async () => {
       await app.close();
+      await purgePool?.end();
       await db.destroy();
       // A borrowed database is dropped by the harness that made it.
       if (opts.database === undefined) await tdb.drop();

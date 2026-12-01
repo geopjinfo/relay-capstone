@@ -2,7 +2,9 @@ import type { Kysely } from 'kysely';
 import type { Database } from '../schema/tables.js';
 import { createApprovalRepository, type ApprovalRepository } from './approval-repository.js';
 import { createAuditRepository, type AuditRepository } from './audit-repository.js';
+import { createBulkActionRepository, type BulkActionRepository } from './bulk-action-repository.js';
 import { createJobRepository, type JobRepository } from './job-repository.js';
+import { createRetentionRepository, type RetentionRepository } from './retention-repository.js';
 import { createRunEventRepository, type RunEventRepository } from './run-event-repository.js';
 import { createRunRepository, type RunRepository } from './run-repository.js';
 import { createScheduleRepository, type ScheduleRepository } from './schedule-repository.js';
@@ -17,7 +19,11 @@ export interface Repositories {
   readonly approvals: ApprovalRepository;
   /** The api's audit writer (REQ-215); the worker never appends. */
   readonly audit: AuditRepository;
+  /** The api's bulk cancel and re-run (REQ-232); the worker never calls it. */
+  readonly bulkActions: BulkActionRepository;
   readonly jobs: JobRepository;
+  /** The api's run retention setting (REQ-267); the worker never calls it. */
+  readonly retention: RetentionRepository;
   readonly runs: RunRepository;
   /** The api's schedules (REQ-233); the worker never calls it. */
   readonly schedules: ScheduleRepository;
@@ -41,7 +47,9 @@ export function createRepositories(
   return {
     approvals: createApprovalRepository(executor, scope),
     audit: createAuditRepository(executor, scope),
-    jobs: createJobRepository(executor),
+    bulkActions: createBulkActionRepository(executor, scope),
+    jobs: createJobRepository(executor, scope),
+    retention: createRetentionRepository(executor, scope),
     runs: createRunRepository(executor, scope),
     schedules: createScheduleRepository(executor, scope),
     runEvents: createRunEventRepository(executor),

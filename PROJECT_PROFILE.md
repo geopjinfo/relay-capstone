@@ -64,6 +64,7 @@ Single source for stack, commands, paths and owners. Other docs link here instea
 | Mock world, mock LLM | `pnpm mock:world`, `pnpm mock:llm` | yes |
 | Migrate, seed a host database | `pnpm db:migrate`, `pnpm db:seed` | yes |
 | Back up, restore the compose database | `pnpm db:backup [dir]`, `pnpm db:restore <file> --yes` | yes |
+| Point-in-time backups, restore, drill | `pnpm db:pitr base\|wal <dir>`, `pnpm db:pitr restore <dir> [--to <time>] --yes`, `pnpm db:pitr drill <dir>` (needs `RELAY_BACKUP_KEY_FILE` and `compose.pitr.yaml`) | yes |
 | Backup and restore | `pg_dump` and `pg_restore` through `docker compose exec` ([RUNBOOK.md](docs/RUNBOOK.md#backup-and-restore)) | yes, by hand |
 | Load test | `pnpm load --scenario <1-4>` (SAD section 2 scenarios against a running stack) | yes, with the stack up |
 | Purge | `pnpm db:purge` (SAD 13.1.5) | deferred |
