@@ -84,7 +84,11 @@ export const API_ENV_SCHEMA = z
     // operator states the provider enforces it for every Relay user.
     RELAY_OIDC_MFA: z.enum(['amr', 'idp']).default('amr'),
     // The oldest provider sign-in Relay accepts, sent as max_age; default the session's lifetime.
-    RELAY_OIDC_MAX_AGE_SECONDS: int(60, 2_592_000).optional(),
+    // Empty means unset, so `RELAY_OIDC_MAX_AGE_SECONDS=` takes the default rather than 0.
+    RELAY_OIDC_MAX_AGE_SECONDS: z.preprocess(
+      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+      int(60, 2_592_000).optional(),
+    ),
     // The reverse proxy that ends TLS (REQ-269): IPs or CIDR ranges, comma-separated.
     RELAY_TRUSTED_PROXIES: z
       .string()

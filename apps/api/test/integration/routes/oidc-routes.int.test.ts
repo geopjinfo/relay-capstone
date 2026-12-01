@@ -479,6 +479,10 @@ describe('OIDC sign-in with RELAY_OIDC_MFA=idp (production)', () => {
     });
     expect(created.ok).toBe(true);
     const s = await h.app.inject({ method: 'GET', url: '/auth/oidc/start' });
+    // The operator's word covers the second factor, not how recent the provider sign-in is.
+    expect(new URL(String(s.headers.location)).searchParams.get('max_age')).toBe(
+      String(12 * 3_600),
+    );
     const flow = pairOf(setCookies(s.headers['set-cookie'])[0]);
     const res = await h.app.inject({
       method: 'GET',

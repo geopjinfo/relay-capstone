@@ -135,8 +135,8 @@ export function createOidcLoginService(deps: {
       if (err instanceof OidcRejectedError) return refuse('failed', describe(err));
       throw err;
     }
-    // Before any lookup: an SSO-only user has no factor in Relay, so the provider's is the only
-    // second factor there is (ASVS 6.8.4). Local users never reach here unlinked (D-289).
+    // Before any lookup: an SSO sign-in has no factor in Relay, so the provider's is the only
+    // second factor there is (ASVS 6.8.4). That holds for a local user linked by hand too.
     if (deps.requireMfa !== false && !account.mfa) {
       return refuse('mfa_required', 'the ID token shows no second factor (amr)');
     }

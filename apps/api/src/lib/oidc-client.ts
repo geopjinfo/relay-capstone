@@ -35,7 +35,7 @@ export interface OidcAccount {
 
 // RFC 8176 method values by factor. `mfa` alone is the provider saying so.
 const KNOWLEDGE = new Set(['pwd', 'pin', 'kba']);
-const POSSESSION = new Set(['otp', 'hwk', 'swk', 'sc', 'sms', 'tel']);
+const POSSESSION = new Set(['otp', 'hwk', 'swk', 'pop', 'sc', 'sms', 'tel']);
 const INHERENCE = new Set(['fpt', 'face', 'iris', 'retina', 'vbm']);
 
 /**

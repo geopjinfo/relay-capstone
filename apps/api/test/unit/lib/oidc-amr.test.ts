@@ -10,6 +10,7 @@ describe('amrProvesMfa', () => {
       ['hwk', 'pin'],
       ['swk', 'fpt'],
       ['face', 'sms'],
+      ['pwd', 'pop'],
     ]) {
       expect(amrProvesMfa(amr), amr.join(',')).toBe(true);
     }
