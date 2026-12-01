@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Landing page performance and SEO (REQ-400, D-583): canonical, Open Graph and Twitter tags, `robots.txt`, `sitemap.xml` and a 1200x630 preview card generated at build from `RELAY_SITE_URL`, a preloaded hero font, and a throttled-phone browser test holding LCP under 1.5 s and layout shift at 0.
 - Landing page FAQ and footer (REQ-402, D-582): plain answers on crashes, the AI's limits, where data lives and self-hosting, and a footer with docs, changelog, security and licence links.
 - Landing page proof points (REQ-393, D-581): the five parts of the promise, each with the console screen that proves it, written in the console's words and checked against the brand's claims list.
 - Landing page app (REQ-390, D-580): `apps/site` builds a static page on the console's brand tokens and fonts, with no script and nothing from another origin, and a Caddy image serves it with the console's strict CSP. Run it with `docker compose --profile site up` on port 8085.

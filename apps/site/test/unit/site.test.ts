@@ -45,8 +45,9 @@ describe('site app (REQ-390)', () => {
     for (const [, tag] of html.matchAll(/<(link|img|script|source|iframe)\b([^>]*)>/g)) {
       expect(tag).toBeDefined();
     }
+    // A canonical link names the page's own address; it fetches nothing.
     for (const m of html.matchAll(
-      /<(?:link|img|script|source|iframe)\b[^>]*\s(?:src|href)="([^"]+)"/g,
+      /<(?:link|img|script|source|iframe)\b(?![^>]*rel="canonical")[^>]*\s(?:src|href)="([^"]+)"/g,
     )) {
       expect(m[1]).toMatch(/^\/assets\//);
     }
