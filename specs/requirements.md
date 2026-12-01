@@ -1244,6 +1244,13 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Outbound calls: every HTTP call made inside a span, `http_request` and `notify` through the SSRF guard and the model call alike, carries the W3C `traceparent` of its client span (the undici instrumentation, D-122). The run-level `X-Relay-Trace-Id` header to the gateway is REQ-425's.
 - Tracing stays off by default, and off it changes nothing: no wrapper around the database, no header, no span. Graded behaviour is unchanged.
 
+### REQ-273 SLOs, alerts, dashboards, log shipping and retention (v2 Must, G5)
+- Three SLOs over 30 days: availability (the api's metrics endpoint answers 99.5% of scrapes), request errors (99.5% of api requests answer without a 5xx) and schedule-to-start (95% of claims within 2 s of the job being due). Their SLIs are Prometheus recording rules over 5 minutes, 30 minutes, 1 hour, 6 hours, 3 days and 30 days, built only from metrics the api and worker define (REQ-209); the health and readiness probes aren't requests, and an idle queue counts as 0 bad, never 100% (D-332).
+- Each SLO has multi-window burn-rate alerts: a page at 14.4x the budget over 1 hour (and 5 minutes), a page at 6x over 6 hours (and 30 minutes), and a ticket at 1x over 3 days (and 6 hours), held 2 minutes, 15 minutes and 1 hour. The cause alerts SAD section 12 designed are deployed beside them, with `RelayApiDown`, `RelayNoWorkers` and `RelayDatabasePoolWaiting`; every alert carries `severity` and names its RUNBOOK section. Prometheus sends them to Alertmanager, which groups them by alert and SLO, routes `page` and `ticket` to their own receivers, inhibits a ticket while its SLO pages and the api's SLO burns while `RelayApiDown` fires; the receivers have no integration until an operator adds one, with its secret in a mounted file. The availability alerts need most of their long window scraped, so a cold start doesn't page. promtool unit tests prove that every burn alert and cause alert fires and stays quiet as designed (`pnpm obs:check`).
+- Provisioned: a compose `observability` profile, off by default, runs Prometheus (35 days of metrics, scraping the api and every worker replica once the api is healthy), Alertmanager on 127.0.0.1:9093 (one instance), Grafana on 127.0.0.1:3000 with the datasources and a "Relay overview" dashboard provisioned read-only, Loki, and Grafana Alloy. Every image is pinned by digest, no port is published beyond loopback, and every service drops its capabilities. Grafana refuses to start without an admin password.
+- Log shipping and retention: Alloy reads this compose project's containers through the Docker socket and pushes their stdout to Loki, labelled by compose service and, for Relay's lines, `service` and `level`, with `run_id` and `trace_id` left in the line. Loki deletes lines after 7 days. Docker's json-file cap (30 MB a service) stays for every service.
+- Graded is unchanged: the profile isn't started by the gate, the core services and their env don't change, and no code changed.
+
 ## v2 G7a brand and design system
 
 ### REQ-300 Brand ADR: direction C "Instrument", name "Relay" permanent (v2 Must, G7a)
@@ -1252,3 +1259,17 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - It lists the claims Relay may make (effectively once, picks up where it stopped, won't send the same step twice only where the target honours the key, every approval is recorded, the AI only picks from options you set) and the ones it may not (exactly-once, never fails, 100% reliable, zero downtime, the AI is always right).
 - It names the Simple-view mitigations for a technical-looking brand: no mono labels, ids, JSON, codes or dotted grid in the Simple view, plain status words, a friendlier illustration set and teaching empty states.
 - It supersedes the brand study's recommendation of direction A and section 5 of the motion study.
+
+## v2 integration and input routing
+
+How callers find, feed and integrate with workflows: a usage contract on each workflow, deterministic input routing, integration examples and real email delivery (D-360).
+
+### REQ-620 Workflow usage contract (v2 Should, G2)
+- Under `RELAY_PROFILE=production`, the v2 flag `RELAY_WORKFLOW_USAGE` (on by default there, refused under `graded`) lets a definition carry an optional `usage` block: `when_to_use` (1 to 2,000 characters, required in the block), `input_schema` (a JSON Schema for `trigger.body`), `examples` (up to 10 `{name, input}`) and `returns` (1 to 2,000 characters).
+- The block's shape is strict: an unknown key, an empty `when_to_use`, a non-object `input_schema` or `input`, or more than 10 examples is the 400 `invalid_request` create and update give.
+- Publish refuses the block with 422 `invalid_usage` at `usage` while the flag is off, so a graded definition can't carry it and a v1 definition is unchanged.
+- `input_schema` must have `type: "object"` at its root and use only `type`, `properties`, `required`, `additionalProperties`, `items`, `enum` and `const` of scalars, `format` (`date`, `time`, `date-time`, `duration`, `email`, `hostname`, `ipv4`, `ipv6`, `uri`, `uuid`), length, count and number limits, `title`, `description` and `$comment` (and a root `$schema` of draft 2020-12), at most 16 levels deep with at most 100 properties, required names and enum values per subschema; otherwise 422 `invalid_input_schema` at `usage.input_schema`, naming the first path that breaks a rule. A check stops at the first error.
+- `input_schema` is at most 8 KiB and each example `input` at most 16 KiB of compact JSON, and neither nests arrays and objects more than 64 levels; a larger or more deeply nested block is a 400 on create, update and validate.
+- Each example that doesn't match `input_schema` is its own 422 `invalid_usage` at `usage.examples.N.input`, naming the field (a missing, extra or misspelled key by its own name). Examples without an `input_schema` are refused at `usage.examples`.
+- `POST /workflows/validate` reports the same errors, and `GET /workflows/{id}` returns the block as stored.
+- A run's definition snapshot leaves the block out, since the worker never reads it.
