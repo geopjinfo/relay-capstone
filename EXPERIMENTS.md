@@ -65,8 +65,26 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
   - Trace read: `runs` by `runs_pkey` (about 0.05 ms, 3 buffers), `steps` by `steps_run_seq_key` with no sort step (about 0.05 ms, 5 buffers, 50 rows).
   - Pending-approvals list: Index Scan on `approvals_pending_idx` (20 rows, 2 buffers) among 2,020 approvals, a nested loop into `runs_pkey` for `workflow_id`, then an Incremental Sort on `(created_at, id)` presorted by `created_at`, under `Limit`. Execution 0.100 ms, planning 0.205 ms.
 - **Against target:** met. The claim is more than 10 times under the 10 ms budget.
-- **Watch:** the claim visits every due job (the 50 seeded, about 0.17 ms in the nested loop) and sorts them before `LIMIT 1`, because the OR across two partial indexes can't return rows in `run_at` order. The cost grows with the number of due jobs, not the size of the history. Load scenario 2 (500 queued runs) measures it; a miss there would be a `fix/` task, splitting the claim into two ordered probes (D-180).
+- **Watch:** the claim visits every due job (the 50 seeded, about 0.17 ms in the nested loop) and sorts them before `LIMIT 1`, because the OR across two partial indexes can't return rows in `run_at` order. The cost grows with the number of due jobs, not the size of the history. Load scenario 2 (500 queued runs) measures it; a miss there would be a `fix/` task, splitting the claim into two ordered probes (D-180). Done in v2: E-012 measured the growth (16 ms at 5,000 due jobs) and REQ-263 split the claim (D-401).
 - **Decision:** keep the indexes and the claim as they are. The test asserts no sequential scan, both `jobs_ready_run_at_idx` and `jobs_leased_expiry_idx` on the claim, `runs_pkey` and `steps_run_seq_key` on the trace read, `approvals_pending_idx` on the pending list, and the 10 ms execution budget. Swapping the partial indexes for a plain `jobs (state)` index fails it, so a migration that loses them fails `pnpm test` (D-180).
+
+## E-012 Claim cost against the due backlog, before and after two ordered probes
+- **Question:** E-004's "Watch": does the claim's cost grow with the number of due jobs, and does splitting it into two ordered probes (REQ-263) make it flat?
+- **Scenario:** 10,000 `succeeded` runs with `done` jobs, 5 live leases, then 50, 500, 5,000 and 50,000 due `ready` jobs (run_at a second to a minute old), `VACUUM ANALYZE jobs` and `ANALYZE runs` after each step; last, one of the leases expired. Each point is the median of 7 `EXPLAIN (ANALYZE, BUFFERS)` runs of the claim as `jobs.claimNext` sends it, in rolled-back transactions.
+- **Setup:** main 0db03b9 (before) and the REQ-263 branch (after), `postgres:16-alpine` (Testcontainers), default Postgres settings, 4 vCPU and 15 GB RAM Linux container. A throwaway vitest file under `packages/db/test/integration/` captured the SQL; the committed check is `claim-depth.int.test.ts`.
+- **Result:**
+
+  | Due ready jobs | Before: execution, shared buffers | Before: plan | After: execution, shared buffers |
+  |---|---|---|---|
+  | 50 | 0.42 ms, 166 | BitmapOr of both partial indexes, sort | 0.29 ms, 19 |
+  | 500 | 4.2 ms, 2,183 | Sequential scan of `runs`, sort | 0.26 ms, 20 |
+  | 5,000 | 16.2 ms, 15,948 | Sequential scan of `runs`, sort | 0.20 ms, 20 |
+  | 50,000 | 158 ms, 203,602 | Sequential scan of `runs`, sort | 0.39 ms, 23 |
+  | 50,000 plus an expired lease | 154 ms, 203,602 | as above | 0.25 ms, 20 |
+
+  A first cut of the two probes still joined `runs`; the planner then sorted at 500 due jobs (5.8 ms) and materialized a sequential scan of `runs` at 5,000 (2.8 ms), because it assumes most due jobs belong to terminal runs. Checking the run in a per-row scalar subquery made every point an ordered index scan with one `runs` key lookup.
+- **Against target:** before, the claim broke the 10 ms budget (SAD section 2) somewhere between 500 and 5,000 due jobs; after, it is under 0.5 ms at every depth measured.
+- **Decision:** ship the two probes (D-401). `claim-depth.int.test.ts` asserts the plan shape (no sort, no sequential scan, both partial indexes as index scans) and the budget at 5,000 due jobs, and `query-plans.int.test.ts` now also asserts no sort.
 
 ## E-002 Retry delays against a `mode: down` outage
 - **Question:** do the D-012 retry delays let a run finish after the 20 s `mode: down` outage we demo, and how long does it take?

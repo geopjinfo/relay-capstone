@@ -320,7 +320,7 @@ flowchart LR
 | Token prompt | none (stores the token, first call proves it) | | REQ-025 |
 | Workflow list | `GET /workflows` | yes | REQ-001, 023 |
 | Workflow detail (read-only definition, secret redacted) | `GET /workflows/{id}` | route yes, body shape ours | REQ-021, 023 |
-| Run history | `GET /runs?workflowId=...` | no, from the suggested surface | REQ-023 |
+| Run history | `GET /runs?workflowId=...`; a signed-in session adds `status`, `trigger`, `createdFrom`, `idPrefix` and `GET /stats` facet counts | no, from the suggested surface | REQ-023, 246 |
 | Run detail with step trace | `GET /runs/{runId}` | yes (`status`, `steps[].node_id`, `steps[].status`) | REQ-013, 014, 022, 023 |
 | Cancel run (button on run detail) | `POST /runs/{runId}/cancel` | no, semantics in AC §5 | REQ-020 |
 | Pending approvals | `GET /approvals?status=pending` | yes | REQ-016, 023 |
@@ -331,7 +331,7 @@ The run detail shows, per step: `step_seq`, node id and type, status, attempt co
 
 ### 5.3 State, polling and mutations
 
-- **Server state lives in TanStack Query only.** No global store. UI state (selected step, filters) is local `useState`.
+- **Server state lives in TanStack Query only.** No global store. UI state (selected step) is local `useState`; list filters, sort and views live in the URL's search params (REQ-246), and saved views in this browser's localStorage.
 - **Polling, not push.** Run detail polls `GET /runs/{id}` every 2 s while the run isn't terminal and stops once it is. Approvals and run lists poll every 5 s and refetch on window focus. A live SSE view is a Good To Have and isn't planned. Polling is simple and correct with one api process, and the volume (a few requests a second at most) is fine.
 - **Mutations** (approve, reject, cancel) disable their button while pending, then invalidate the run, runs and approvals queries. A 409 isn't shown as a failure: it means someone already decided or the run already ended, so the console shows "already decided" or "already finished" and refetches. That makes a double click safe from the UI side too (REQ-016).
 - **Fetch and retry defaults.** One `QueryClient` setting, not per hook: queries retry only on a network error, a timeout or a 503, at most 2 times, waiting `Retry-After` when the api sends it (`database_busy` sends `Retry-After: 1`, 13.1.8); never on a 4xx, so a 401 goes straight to the token prompt and a 404 or 409 straight to `ErrorBanner`. Mutations don't retry (`retry: 0`), so approve, reject and cancel are sent once. `staleTime` 0. `apiFetch` times out after 10 s, a constant in `api-fetch.ts`, not env. Run history pages with `useInfiniteQuery`; the 5 s poll refetches the first page only, and new rows appear at the top.
@@ -871,30 +871,39 @@ Nothing runs in the handler (REQ-006). The same POST twice makes two runs; that'
 ### 9b. Claim, execute, checkpoint
 
 ```sql
--- claim (packages/db)
-WITH next AS (
-  SELECT j.run_id, (j.state = 'leased') AS reclaimed
-  FROM jobs j JOIN runs r ON r.id = j.run_id
-  WHERE j.run_at <= now()                                   -- only due jobs
-    AND r.status NOT IN ('succeeded', 'failed', 'cancelled')
-    AND (j.state = 'ready' OR (j.state = 'leased' AND j.lease_expires_at < now()))
-    AND r.required_features <@ $3::text[]                   -- only runs this worker can run (REQ-223b)
+-- claim (packages/db): two ordered probes (REQ-263, D-401)
+WITH expired AS (                                           -- a crashed worker's lease first
+  SELECT j.run_id, true AS reclaimed,                       -- waited_ms: since the lease expired
+         greatest(0, extract(epoch FROM now() - j.lease_expires_at) * 1000) AS waited_ms
+  FROM jobs j
+  WHERE j.state = 'leased' AND j.lease_expires_at < now() AND j.run_at <= now()
+    AND (SELECT r.status NOT IN ('succeeded', 'failed', 'cancelled')
+                AND r.required_features <@ $3::text[]       -- only runs this worker can run (REQ-223b)
+           FROM runs r WHERE r.id = j.run_id)
+  ORDER BY j.lease_expires_at
+  LIMIT 1 FOR UPDATE OF j SKIP LOCKED                       -- locks the job row only: jobs first
+), ready AS (                                               -- else the oldest due ready job
+  SELECT j.run_id, false AS reclaimed,                      -- waited_ms: since it fell due
+         greatest(0, extract(epoch FROM now() - j.run_at) * 1000) AS waited_ms
+  FROM jobs j
+  WHERE NOT EXISTS (SELECT 1 FROM expired)
+    AND j.state = 'ready' AND j.run_at <= now()             -- only due jobs
+    AND (SELECT ... same run check ... FROM runs r WHERE r.id = j.run_id)
   ORDER BY j.run_at
-  FOR UPDATE OF j SKIP LOCKED                               -- locks the job row only: jobs first
-  LIMIT 1
-)
+  LIMIT 1 FOR UPDATE OF j SKIP LOCKED
+), next AS (SELECT * FROM expired UNION ALL SELECT * FROM ready)
 UPDATE jobs j
 SET state = 'leased', lease_owner = $1, lease_expires_at = now() + $2 * interval '1 millisecond',
     lease_version = j.lease_version + 1, claims = j.claims + 1, updated_at = now()
 FROM next WHERE j.run_id = next.run_id
-RETURNING j.run_id, j.lease_version, next.reclaimed;
+RETURNING j.run_id, j.lease_version, next.reclaimed, j.last_error, next.waited_ms;
 -- same transaction, after the job row is locked (jobs, then runs):
 -- UPDATE runs SET status = 'running', started_at = coalesce(started_at, now()),
 --        reclaim_count = reclaim_count + (CASE WHEN $reclaimed THEN 1 ELSE 0 END)
 --  WHERE id = $run_id RETURNING reclaim_count;
 ```
 
-`claimNext` is one transaction in `JobRepository`. The claim takes only due jobs (`run_at <= now()`) whose run isn't terminal, and an expired lease counts as claimable, so recovery is the normal claim (crash-only design). The run filter is `NOT IN` the terminal statuses rather than `IN ('queued', 'running')`, because an approved run is still `waiting_approval` when its job goes `ready`; the claim is what moves it to `running`. The job state and due time do the real filtering: a `parked` or `done` job is never claimed. The `SELECT` locks only the job row; the `runs` join is a plain read. The same transaction then updates the run: status `running`, and, when `reclaimed` is true, `reclaim_count + 1`; then, on every claim whether or not it bumped, the reclaim cap is applied to the current count (9g), because a poison release bumps the count itself and the next claim of that `ready` job is not a reclaim. Lock order stays jobs, then runs. All times come from the database clock (`now()`), never the worker's.
+`claimNext` is one transaction in `JobRepository`. The claim takes only due jobs (`run_at <= now()`) whose run isn't terminal, and an expired lease counts as claimable, so recovery is the normal claim (crash-only design). The run filter is `NOT IN` the terminal statuses rather than `IN ('queued', 'running')`, because an approved run is still `waiting_approval` when its job goes `ready`; the claim is what moves it to `running`. The job state and due time do the real filtering: a `parked` or `done` job is never claimed. The `SELECT` locks only the job row; the `runs` check is a plain read. Each probe walks its own partial index in order and stops at the first job it can lock, so the claim costs the same at 50 due jobs as at 50,000 (E-012). The run check is a per-row scalar subquery rather than a join because, as a join, the planner assumed most due jobs belong to terminal runs and sorted every due job or scanned `runs` (D-401). The same transaction then updates the run: status `running`, and, when `reclaimed` is true, `reclaim_count + 1`; then, on every claim whether or not it bumped, the reclaim cap is applied to the current count (9g), because a poison release bumps the count itself and the next claim of that `ready` job is not a reclaim. Lock order stays jobs, then runs. All times come from the database clock (`now()`), never the worker's.
 
 Rolling-deploy guard (v2, REQ-223b, [D-313](../../DECISIONS.md)): a run records in `runs.required_features` the engine features it needs (today only `secret_refs`, for a run with pinned secrets), set by `createQueued` from what the trigger pinned. The claim passes the features this worker declares as `$3` and skips a run that needs one it lacks, so a worker without the code or the config never starts a run it can't finish. A run that needs nothing (`'{}'`) is claimed by every worker, so every v1-shaped run and every graded run keeps the v1 claim. Under the production profile each worker keeps a row in `worker_presence` (owner, claim protocol, declared features, `seen_at` refreshed every 15 s, deleted on a clean stop). Before the api starts with a flag whose runs need a feature, it calls `relay_workers_lacking(feature, 60)`, which names every live worker that doesn't declare it: a fresh presence row without it, or an unexpired lease held by an owner with no fresh row (a worker from before the guard, which never announces). Any name refuses the start.
 
@@ -1785,7 +1794,7 @@ Honest scale: the capstone runs one api and one worker by default, a few dozen r
 - The budget: api processes × api pool + workers × (concurrency + 1) + one for `migrate` + Prism-lite's pool (addons only) + room for `psql` must stay under Postgres `max_connections`, which defaults to 100, minus `superuser_reserved_connections` (3 by default). Core compose with the defaults uses about a dozen.
 - A `relay_db_pool_connections{state}` gauge (`total`, `idle`, `waiting`) from the pool's counters. A non-zero `waiting` is the first sign the pool is too small.
 
-**Indexes.** The claim is served by the partial indexes already in section 7: `jobs (run_at) WHERE state = 'ready'` and `jobs (lease_expires_at) WHERE state = 'leased'`. Its OR across the two states can use both, then sorts the few due rows by `run_at`. Confirm that with `EXPLAIN` in the job repository's integration test once the schema exists, instead of guessing. Also in section 7: `runs (workflow_id, created_at desc)`, `runs (status)`, the partial pending index on `approvals`, and `steps (run_id, step_seq)`. Missing: unfiltered `GET /runs` lists newest first and the lean pagination uses a `created_at` cursor, which nothing indexed. Decided (D-171): `runs (created_at desc, id desc)`, so the keyset row comparison is an index condition and the order needs no sort.
+**Indexes.** The claim is served by the partial indexes already in section 7: `jobs (run_at) WHERE state = 'ready'` and `jobs (lease_expires_at) WHERE state = 'leased'`. The claim probes them as two ordered index scans, an expired lease first, then the oldest due ready job, each stopping at the first row it can lock (REQ-263, D-401), so nothing is sorted however many jobs are due. `query-plans.int.test.ts` and `claim-depth.int.test.ts` check the plans with `EXPLAIN`. Also in section 7: `runs (workflow_id, created_at desc)`, `runs (status)`, the partial pending index on `approvals`, and `steps (run_id, step_seq)`. Missing: unfiltered `GET /runs` lists newest first and the lean pagination uses a `created_at` cursor, which nothing indexed. Decided (D-171): `runs (created_at desc, id desc)`, so the keyset row comparison is an index condition and the order needs no sort.
 
 **Data growth.** Every run keeps its snapshot, every step its resolved input and output, and `ai` steps keep the prompt and raw model text in `attempts`. Nothing is purged. Retention is decided for v1.0 ([D-123](../../DECISIONS.md)): keep everything. Designed for later: a purge command that deletes terminal runs older than N days in batches, with their steps, approvals and job rows, and never touches a run that isn't terminal. Run ids are random UUIDs, so a purge can't make an id repeat (section 7). Not for v1.0. The retention rule and where personal data sits are in section 7, Data governance.
 

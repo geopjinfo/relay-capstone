@@ -1095,6 +1095,18 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - A route whose page needs a lazy group loads it with `lazyRouteComponent` and shows the skeleton while it loads. The v1 pages stay in the first load, because they render on the first paint.
 - Raising a budget needs a D-entry with the measurements.
 
+## v2 G4b console screens
+
+### REQ-246 Runs list (v2 Must, G4b)
+- A signed-in session gets the v2 list (D-394), loaded as its own chunk on first use. A token tab keeps v1's list, its markup and its calls exactly, as the graded tests pin them.
+- Filters, all in the URL so a link reopens the same list: status (`status`, any of the six run statuses, comma-separated in the facet's order), trigger (`trigger`: manual, webhook or schedule), created in the last hour, 24 hours, 7 days or 30 days (`range`), run id prefix (`q`, the api's `idPrefix` rule) and sort (`sort`). The list call sends them as REQ-225's `status`, `trigger`, `createdFrom` and `idPrefix`; a value the console doesn't know is dropped, not sent.
+- With a time range and no workflow filter, each status and trigger option shows its count from `GET /stats` for that window, refreshed every 30 s. The count ignores the other facets and is part of the option's accessible name ("failed, 3"). Scheduled runs have no count, because `/stats` counts only manual and webhook triggers. With no range, with one workflow (the stats cover every workflow), or when the counts call fails, counts are left out and the panel says why.
+- An id with characters the api refuses shows an inline error and sends nothing.
+- Sort is newest first, the api's order, or longest first, which sorts the loaded runs by duration and says so in the table's caption. Changing the sort keeps the loaded pages and the time window.
+- Saved views name the current filters and list them as links; they live in this browser's localStorage (`relay.views.runs`, at most 20, one per name; anything else stored there is skipped). Nothing filtered means nothing to save; Clear filters keeps the workflow and the sort.
+- Dense rows: run id (shortened, with copy), workflow name and id, status with the error code, trigger, created time and duration. Under 768 px each row is a card with its column names. Load more and polling work as in v1 for the filtered list.
+- No match shows a named empty state whose action clears the filters. The "has a step retrying" facet comes with REQ-369.
+
 ## v2 G5 scale and operations
 
 ### REQ-260 Postgres rate limiter (v2 Must, G5)
@@ -1106,6 +1118,12 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Migration `0021_rate_limits.sql` adds the UNLOGGED table `rate_limit_buckets`, keyed by the SHA-256 of the scope and id, so a client address is never stored as sent. One upsert per check; concurrent hits are each counted once. Every 500th check on a process sweeps buckets idle for two windows, 500 at a time, repeating while a batch comes back full.
 - A database failure in a check answers 503 `database_unavailable`.
 - Under `RELAY_PROFILE=graded`, or with the flag off, nothing changes: no limit, no table writes, no new metric and no 429 in the document. The error catalogue's `rate_limited` line, in every profile's document, names these limits.
+
+### REQ-263 Claim as two ordered probes (v2 Should, G5, GR)
+- The claim takes an expired lease first, oldest expiry first, and only when there is none the due `ready` job with the oldest `run_at`, each through its own partial index in order with `LIMIT 1 FOR UPDATE SKIP LOCKED`, so its cost doesn't grow with the number of due jobs (D-401).
+- Everything else about the claim stays: due jobs only, never a terminal run, only runs whose required features the worker declares, the job row locked before the run, one transaction.
+- Measured before and after in EXPERIMENTS.md E-012: at 5,000 due jobs the claim went from 16 ms to 0.2 ms. A test with 5,000 due jobs asserts no sort, no sequential scan, both partial indexes as index scans, and the 10 ms budget.
+- Graded behaviour is unchanged, apart from an expired lease now coming before an older ready job.
 
 ### REQ-261 Queue admission (v2 Should, G5)
 - The v2 flag `RELAY_QUEUE_ADMISSION` (refused under `graded`, on by default under `production`) bounds the backlog. A manual trigger, a webhook or a re-run that would start a new run is refused while `RELAY_MAX_READY_JOBS` (default 10,000, 1 to 1,000,000) or more jobs are `ready` and due, that is, waiting for a worker (D-400).
