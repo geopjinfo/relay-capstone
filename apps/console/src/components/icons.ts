@@ -3,6 +3,9 @@
  * reviewable in one place and each icon ships once. Lucide, drawn at stroke 1.5 (brand C).
  */
 export {
+  Bell,
+  Bot,
+  Box,
   Check,
   CircleCheck,
   CircleDot,
@@ -10,12 +13,17 @@ export {
   CircleX,
   Clock,
   Copy,
+  GitBranch,
+  Globe,
   Hand,
   Hourglass,
   LoaderCircle,
+  PackageCheck,
   Pencil,
   RotateCw,
   Send,
+  Timer,
+  UserCheck,
   type LucideIcon,
 } from 'lucide-react';
 

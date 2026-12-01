@@ -1253,19 +1253,6 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - It names the Simple-view mitigations for a technical-looking brand: no mono labels, ids, JSON, codes or dotted grid in the Simple view, plain status words, a friendlier illustration set and teaching empty states.
 - It supersedes the brand study's recommendation of direction A and section 5 of the motion study.
 
-## v2 integration and input routing
-
-How callers find, feed and integrate with workflows: a usage contract on each workflow, deterministic input routing, integration examples and real email delivery (D-360).
-
-### REQ-620 Workflow usage contract (v2 Should, G2)
-- Under `RELAY_PROFILE=production`, the v2 flag `RELAY_WORKFLOW_USAGE` (on by default there, refused under `graded`) lets a definition carry an optional `usage` block: `when_to_use` (1 to 2,000 characters, required in the block), `input_schema` (a JSON Schema for `trigger.body`), `examples` (up to 10 `{name, input}`) and `returns` (1 to 2,000 characters).
-- The block's shape is strict: an unknown key, an empty `when_to_use`, a non-object `input_schema` or `input`, or more than 10 examples is the 400 `invalid_request` create and update give.
-- Publish refuses the block with 422 `invalid_usage` at `usage` while the flag is off, so a graded definition can't carry it and a v1 definition is unchanged.
-- `input_schema` must have `type: "object"` at its root and use only `type`, `properties`, `required`, `additionalProperties`, `items`, `enum` and `const` of scalars, `format` (`date`, `time`, `date-time`, `duration`, `email`, `hostname`, `ipv4`, `ipv6`, `uri`, `uuid`), length, count and number limits, `title`, `description` and `$comment` (and a root `$schema` of draft 2020-12), at most 16 levels deep with at most 100 properties, required names and enum values per subschema; otherwise 422 `invalid_input_schema` at `usage.input_schema`, naming the first path that breaks a rule. A check stops at the first error.
-- `input_schema` is at most 8 KiB and each example `input` at most 16 KiB of compact JSON, and neither nests arrays and objects more than 64 levels; a larger or more deeply nested block is a 400 on create, update and validate.
-- Each example that doesn't match `input_schema` is its own 422 `invalid_usage` at `usage.examples.N.input`, naming the field (a missing, extra or misspelled key by its own name). Examples without an `input_schema` are refused at `usage.examples`.
-- `POST /workflows/validate` reports the same errors, and `GET /workflows/{id}` returns the block as stored.
-- A run's definition snapshot leaves the block out, since the worker never reads it.
 ### REQ-301 Brand C tokens (v2 Must, G7a)
 - `tokens.css` holds brand C's role tokens and the six run-status chip colours (fg, bg, dot) for light and dark, at the brand's exact values (REQ-240 checks the values, the contrast pairs and the chip pairs in both themes).
 - Every role and chip token, in both themes, is a step on the brand C ramp it belongs to (neutral, brand, success, warning, danger, info and the queued, waiting-approval and cancelled status ramps; running, succeeded and failed reuse info, success and danger). White and the two chart series (D-412) are the only values off the ramps.
@@ -1281,4 +1268,23 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - Panels and tables are separated by 1 px hairlines, not shadows. Popovers and tooltips take one elevation token, `shadow-popover`: a hairline ring plus a soft shadow in light, the ring only in dark. No component writes its own shadow value.
 - Modal dialogs dim the page with the `scrim` token in both themes (stock colours such as `bg-black` don't exist under REQ-240, so a backdrop written with them drew nothing).
 - The 16 px dotted grid is one utility, `dot-grid`, used behind empty states and graphs, and turned off when `<html data-view="simple">` (REQ-359).
-- Focus is the ultraviolet `--focus` token as an outline 2 px clear of the control. It stays 3 px wide, as REQ-084 requires, rather than the brand sheet's 2 px. Primary buttons are solid ink and secondary buttons outline (REQ-240).
+- Focus is the ultraviolet `--focus` token as an outline 2 px clear of the control. It stays 3 px wide, as REQ-084 requires, rather than the brand sheet's 2 px. Primary buttons are solid ink and secondary buttons outline, as REQ-240's tests already check.
+
+### REQ-304 Icon system (v2 Must, G7a)
+- Lucide (`lucide-react`) is the console's only icon set, drawn at stroke 1.5 and hidden from assistive tech, because each icon repeats a visible word. Icons are imported from `components/icons.ts` and nowhere else, and no other icon package is a dependency.
+- Run statuses use the brand C icons: queued `clock`, running `loader-circle` (a still `circle-dot` under reduced motion), waiting for approval `hand`, succeeded `circle-check`, failed `circle-x`, cancelled `circle-slash`.
+- Every node type in the catalog has its own icon (`http_request` globe, `condition` git-branch, `delay` timer, `notify` bell, `ai` bot, `approval` user-check, `order_action` package-check; an unknown type gets a neutral box). A node type shows as its icon and its name, never as a colour bar or a coloured tile, and the run waterfall shows it that way.
+
+## v2 integration and input routing
+
+How callers find, feed and integrate with workflows: a usage contract on each workflow, deterministic input routing, integration examples and real email delivery (D-360).
+
+### REQ-620 Workflow usage contract (v2 Should, G2)
+- Under `RELAY_PROFILE=production`, the v2 flag `RELAY_WORKFLOW_USAGE` (on by default there, refused under `graded`) lets a definition carry an optional `usage` block: `when_to_use` (1 to 2,000 characters, required in the block), `input_schema` (a JSON Schema for `trigger.body`), `examples` (up to 10 `{name, input}`) and `returns` (1 to 2,000 characters).
+- The block's shape is strict: an unknown key, an empty `when_to_use`, a non-object `input_schema` or `input`, or more than 10 examples is the 400 `invalid_request` create and update give.
+- Publish refuses the block with 422 `invalid_usage` at `usage` while the flag is off, so a graded definition can't carry it and a v1 definition is unchanged.
+- `input_schema` must have `type: "object"` at its root and use only `type`, `properties`, `required`, `additionalProperties`, `items`, `enum` and `const` of scalars, `format` (`date`, `time`, `date-time`, `duration`, `email`, `hostname`, `ipv4`, `ipv6`, `uri`, `uuid`), length, count and number limits, `title`, `description` and `$comment` (and a root `$schema` of draft 2020-12), at most 16 levels deep with at most 100 properties, required names and enum values per subschema; otherwise 422 `invalid_input_schema` at `usage.input_schema`, naming the first path that breaks a rule. A check stops at the first error.
+- `input_schema` is at most 8 KiB and each example `input` at most 16 KiB of compact JSON, and neither nests arrays and objects more than 64 levels; a larger or more deeply nested block is a 400 on create, update and validate.
+- Each example that doesn't match `input_schema` is its own 422 `invalid_usage` at `usage.examples.N.input`, naming the field (a missing, extra or misspelled key by its own name). Examples without an `input_schema` are refused at `usage.examples`.
+- `POST /workflows/validate` reports the same errors, and `GET /workflows/{id}` returns the block as stored.
+- A run's definition snapshot leaves the block out, since the worker never reads it.
