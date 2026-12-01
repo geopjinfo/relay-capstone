@@ -1868,3 +1868,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-391. The mark is an inline SVG path with `pathLength="1"`, plotted by a CSS `stroke-dashoffset` animation on `--ease-progress` over four `--dur-watch` (960 ms), run once with `both` fill, then the end node fades in over `--dur-fast`. `prefers-reduced-motion: reduce` turns both off. "See it run" links to the proof points heading until the demo (REQ-392) exists.
 - **Why:** a one-shot plot is the brand's motion in its plainest form, and CSS keeps the page at zero script (REQ-400); ADR-0005 keeps `motion/mini` for the demo. Linking See it run to the proof points keeps the button honest today: it shows the run timeline and the rest of the proof.
 - **Trade-off:** the mark is the stepped line from the Open Graph card, not the final logo; REQ-305 replaces the path when the logo is drawn.
+
+## D-586 Landing reveals are scroll-driven CSS behind @supports and reduced motion
+- **Date:** 2026-12-01
+- **Decision:** REQ-399. `.proof-item` and `.faq-item` run a `settle` keyframe (opacity 0 to 1, `translateY(8px)` to none) on `animation-timeline: view()` over `entry 0%` to `entry 60%`, inside `@supports (animation-timeline: view())` and `@media (prefers-reduced-motion: no-preference)`. A browser test checks the scroll link, the reduced-motion page, single iterations and zero scripts.
+- **Why:** a scroll timeline ties the motion to the reader's own scrolling, so it never runs unasked and never loops (ADR-0005 rules 1 and 7), and it needs no script or observer. Wrapping it in `@supports` and the motion query means the fallback is the page as written, not hidden content waiting for an animation.
+- **Trade-off:** Firefox and older Safari show the static page until they ship scroll timelines.
