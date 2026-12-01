@@ -18,7 +18,7 @@ CREATE TABLE trustdesk.policy_rules (
 
 INSERT INTO trustdesk.policy_rules (rule_id, kind, category, window_days, doc_id, quote) VALUES
   ('return-any', 'return_window', NULL, 30, 'KB-REFUND-001', 'within 30 calendar days of delivery'),
-  ('return-software', 'return_window', 'software', NULL, 'KB-REFUND-001', 'Software licences'),
-  ('return-digital', 'return_window', 'digital', NULL, 'KB-REFUND-001', 'digital downloads'),
-  ('return-gift-card', 'return_window', 'gift_card', NULL, 'KB-REFUND-001', 'gift cards'),
-  ('return-final-sale', 'final_sale', NULL, NULL, 'KB-REFUND-001', 'items marked final sale');
+  ('return-software', 'return_window', 'software', NULL, 'KB-REFUND-001', 'Software licences, digital downloads, gift cards and items marked final sale are not refunded'),
+  ('return-digital', 'return_window', 'digital', NULL, 'KB-REFUND-001', 'Software licences, digital downloads, gift cards and items marked final sale are not refunded'),
+  ('return-gift-card', 'return_window', 'gift_card', NULL, 'KB-REFUND-001', 'Software licences, digital downloads, gift cards and items marked final sale are not refunded'),
+  ('return-final-sale', 'final_sale', NULL, NULL, 'KB-REFUND-001', 'Software licences, digital downloads, gift cards and items marked final sale are not refunded');

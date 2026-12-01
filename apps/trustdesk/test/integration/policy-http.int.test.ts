@@ -114,9 +114,10 @@ describe('policy window', () => {
     for (const o of ds.orders) {
       if (o.delivered_at === null) continue;
       const w = returnWindow(o, o.delivered_at, rules);
-      expect(w.eligible ? w.last_day : o.eligible_return_until, o.order_id).toBe(
-        o.eligible_return_until,
-      );
+      if (o.items.some((i) => i.final_sale)) {
+        expect(w.reason, o.order_id).toBe('final_sale');
+        expect(o.eligible_return_until, o.order_id).toBeNull();
+      } else expect(w.last_day, o.order_id).toBe(o.eligible_return_until);
     }
   });
 

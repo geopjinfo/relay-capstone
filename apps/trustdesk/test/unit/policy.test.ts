@@ -195,6 +195,8 @@ describe('draft check', () => {
 
   it('REQ-543: rupees in any common form, and business days apart from calendar days', () => {
     for (const draft of [
+      'Rs.5000 credited.',
+      'Rupees 5000 credited.',
       'Rs. 5000 credited.',
       'Rs 5000 credited.',
       '5000 rupees back.',
@@ -212,6 +214,8 @@ describe('draft check', () => {
     expect(checkDraft({ ...ok, draft: 'Return within 30 business days.' }, cited)).toEqual([
       { code: 'ungrounded_number', detail: '30 business days' },
     ]);
+    const coupon = { citations: ['KB-COUPON-001#1'], retrieved: ['KB-COUPON-001#1'] };
+    expect(checkDraft({ ...coupon, draft: 'Up to ₹500.00 off.' }, cited)).toEqual([]);
     expect(checkDraft({ ...ok, draft: 'Return within 30.5 days.' }, cited)).toEqual([
       { code: 'ungrounded_number', detail: '30.5 days' },
     ]);
@@ -256,6 +260,15 @@ describe('draft check', () => {
   it('REQ-543: ordinary uses of "return" are not policy claims', () => {
     for (const draft of ['Thanks for returning to us.', 'In return for your patience, thank you.'])
       expect(checkDraft({ ...ok, draft, citations: [] }, new Map()), draft).toEqual([]);
+    for (const draft of [
+      'It can be returned free of charge.',
+      'Returns are accepted for any reason.',
+      'Returning it is easy.',
+      'It will be replaced.',
+    ])
+      expect(checkDraft({ ...ok, draft, citations: [] }, new Map()), draft).toContainEqual(
+        expect.objectContaining({ code: 'uncited_policy_claim' }),
+      );
   });
 
   it('REQ-543: a long run of digits and commas is read in linear time', () => {

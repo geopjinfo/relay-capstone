@@ -159,10 +159,11 @@ export interface DraftIssue {
   readonly detail: string;
 }
 
-// Phrases that promise something the policy governs. Plain "return" is too common ("in return
-// for your patience"), so it counts only as a request or with what is returned.
+// Words that promise something the policy governs. "Return" in its everyday senses ("in return
+// for", "returning customer", "returning to us") is taken out before the test.
 const POLICY_WORDS =
-  /\b(refund\w*|replacement\w*|replace (?:it|them|the|this|your)|warrant(?:y|ies)|coupon\w*|return (?:it|them|the|this|your|window|policy|request|label)|returns? policy)\b/i;
+  /\b(refund\w*|replac(?:e|ed|es|ing|ement|ements)|warrant(?:y|ies)|coupons?|return(?:s|ed|ing|able)?)\b/i;
+const EVERYDAY_RETURN = /\bin return for\b|\breturning (?:customer|to)\b/gi;
 
 // A number starts only where a number starts, so a long run of digits and commas is read once.
 const NUM = String.raw`(?<![\d.,])(\d+(?:,\d+)*(?:\.\d+)?)`;
@@ -172,12 +173,14 @@ const PERIOD = new RegExp(
   'gi',
 );
 // `INR 2,000`, `₹500`, `Rs. 500`, `500 INR`, `500 rupees`.
+// The prefix anchors the start itself, so `Rs.5000` reads even though a dot precedes the digits.
 const MONEY = new RegExp(
-  String.raw`(?:\bINR|₹|\bRs\.?)\s*${NUM}|${NUM}\s*(?:INR\b|rupees?\b)`,
+  String.raw`(?:\bINR|₹|\bRs\.?|\brupees?)\s*(\d+(?:,\d+)*(?:\.\d+)?)|${NUM}\s*(?:INR\b|rupees?\b)`,
   'gi',
 );
 
-const plain = (n: string): string => n.replace(/,/g, '');
+// `5,000.00` and `5000` are the same amount.
+const plain = (n: string): string => n.replace(/,/g, '').replace(/\.0+$/, '');
 
 /**
  * Every period and rupee amount in a text, normalised: `30 days`, `5 business days`,
@@ -217,7 +220,10 @@ export function checkDraft(input: DraftToCheck, chunks: ReadonlyMap<string, stri
     grounding.push(...fromDoc);
   }
   const said = quantities(input.draft);
-  if (input.citations.length === 0 && (POLICY_WORDS.test(input.draft) || said.length > 0))
+  if (
+    input.citations.length === 0 &&
+    (POLICY_WORDS.test(input.draft.replace(EVERYDAY_RETURN, ' ')) || said.length > 0)
+  )
     issues.push({
       code: 'uncited_policy_claim',
       detail: 'the draft states policy and cites nothing',
