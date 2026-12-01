@@ -23,7 +23,7 @@ import { createLocalSecretCipher } from '@relay/clients';
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
-import { startTracing } from './observability/tracing.js';
+import { startTracing, traceDbQuery } from './observability/tracing.js';
 import type { CompileFn } from './services/compile-service.js';
 import type { DrainState } from './services/readiness-service.js';
 import { createChangeFeedRelay } from './services/change-feed-service.js';
@@ -87,7 +87,9 @@ const pool = createPool(config.database, {
     logger.warn({ err }, 'idle database client lost');
   },
 });
-const db = createDb(pool);
+// A db client span per statement under a traced request (REQ-274); no wrapper with tracing off.
+const dbOptions = config.otel.enabled ? { observe: traceDbQuery } : {};
+const db = createDb(pool, dbOptions);
 // Rolling-deploy guard, step two (REQ-223b, D-313): a flag whose runs need an engine feature
 // stays off while a live worker can't run it, so the api refuses to start with it on.
 const refusals = await featureRefusals(config.flags, createWorkerPresenceRepository(db)).catch(
@@ -141,7 +143,7 @@ const purgePool =
           logger.warn({ err }, 'idle purge client lost');
         },
       });
-const purgeDb = purgePool === null ? null : createDb(purgePool);
+const purgeDb = purgePool === null ? null : createDb(purgePool, dbOptions);
 const wired = wireApi({
   db,
   catalog,
