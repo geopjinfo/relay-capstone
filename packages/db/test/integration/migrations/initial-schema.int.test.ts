@@ -60,6 +60,7 @@ describe('initial migration', () => {
       '0025_run_cancel_reason',
       '0026_run_rerun',
       '0027_bulk_actions',
+      '0028_retention',
     ]);
   });
 

@@ -1,5 +1,7 @@
 import type {
   ApprovalList,
+  AuditEventList,
+  AuditVerifyResult,
   FlagsResponse,
   CancelResponse,
   DecisionResponse,
@@ -109,4 +111,70 @@ export async function getStats(
 ): Promise<Stats> {
   const qs = new URLSearchParams({ from }).toString();
   return (await client.request<Stats>(`/stats?${qs}`, signal ? { signal } : {})).body;
+}
+
+/** The audit filters the api takes (REQ-215b); a null or absent one isn't sent. */
+export interface AuditQuery {
+  from?: string | null;
+  area?: string | null;
+  outcome?: string | null;
+  channel?: string | null;
+  actorType?: string | null;
+  targetType?: string | null;
+  targetId?: string | null;
+}
+
+const AUDIT_KEYS = [
+  'from',
+  'area',
+  'outcome',
+  'channel',
+  'actorType',
+  'targetType',
+  'targetId',
+] as const;
+
+function auditParams(query: AuditQuery): URLSearchParams {
+  const params = new URLSearchParams();
+  for (const key of AUDIT_KEYS) {
+    const value = query[key] ?? null;
+    if (value !== null) params.set(key, value);
+  }
+  return params;
+}
+
+/** One page of audit events, newest first (REQ-215b, REQ-257). */
+export async function listAuditEvents(
+  client: ApiClient,
+  query: AuditQuery,
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<AuditEventList> {
+  const params = auditParams(query);
+  if (cursor !== null) params.set('cursor', cursor);
+  const qs = params.toString();
+  const path = qs === '' ? '/audit-events' : `/audit-events?${qs}`;
+  return (await client.request<AuditEventList>(path, signal ? { signal } : {})).body;
+}
+
+/** The hash chain's check over events since `from`, or the whole chain (REQ-215b, REQ-257). */
+export async function verifyAuditChain(
+  client: ApiClient,
+  from: string | null,
+  signal?: AbortSignal,
+): Promise<AuditVerifyResult> {
+  const qs = from === null ? '' : `?${new URLSearchParams({ from }).toString()}`;
+  return (
+    await client.request<AuditVerifyResult>(`/audit-events/verify${qs}`, signal ? { signal } : {})
+  ).body;
+}
+
+/**
+ * The export's address for a plain link: the browser downloads it with the session cookie,
+ * and the api records the export itself (REQ-215b).
+ */
+export function auditExportHref(query: AuditQuery, format: 'csv' | 'jsonl'): string {
+  const params = auditParams(query);
+  params.set('format', format);
+  return `/audit-events/export?${params.toString()}`;
 }
