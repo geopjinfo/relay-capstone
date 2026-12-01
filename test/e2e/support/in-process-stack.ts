@@ -19,9 +19,12 @@ import { composeWorker } from '../../../apps/worker/src/compose.js';
 import { loadWorkerConfig } from '../../../apps/worker/src/config.js';
 import { startMetricsServer } from '../../../apps/worker/src/observability/metrics-server.js';
 
-// The api and the product worker in this process, built from the same functions their main.ts
-// files call, on one test database, so the pack's own scripts can run against a real port
-// (REQ-026, D-134). What differs from main.ts, on purpose:
+// The api and the product worker in this process (one of each unless `apis` or `workers` asks for
+// more, REQ-262), built from the same functions their main.ts files call, on one test database,
+// so the pack's own scripts can run against a real port (REQ-026, D-134). What differs from
+// main.ts, on purpose:
+// - every replica shares this process's module state, so the stack proves shared database
+//   state, not the absence of module-level caches;
 // - the api has no metrics listener (API_METRICS_PORT can't be 0) and no signal handlers;
 // - the worker drains for 2 s, not 30, so a failed run can't outlast the test's teardown;
 // - neither starts tracing, which is off unless OTEL_ENABLED is set;
@@ -30,7 +33,7 @@ import { startMetricsServer } from '../../../apps/worker/src/observability/metri
 
 export const STACK_TOKEN = 'pack-e2e-token-'.padEnd(43, 'x');
 const WORKER_DRAIN_MS = 2_000;
-/** Above the worker's drain plus closing the api, pools and listener. */
+/** Above the workers' drain (in parallel) plus closing the apis, pools and listeners. */
 export const STACK_STOP_MS = WORKER_DRAIN_MS + 10_000;
 
 const readPack = (name: string): unknown =>
@@ -100,7 +103,15 @@ export async function startStack(opts: {
       },
     );
     // Shut down in the order main.ts would: workers drain, then the apis, then the pools.
-    const workerStops: (() => Promise<unknown>)[] = [];
+    // Workers stop together, as separate processes would, before any pool or listener closes.
+    const workerLoops: (() => Promise<unknown>)[] = [];
+    const workerStops: (() => Promise<unknown>)[] = [
+      async () => {
+        const ended = await Promise.allSettled(workerLoops.map((stop) => stop()));
+        const failed = ended.find((r) => r.status === 'rejected');
+        if (failed !== undefined) throw failed.reason;
+      },
+    ];
     const apiStops: (() => Promise<unknown>)[] = [];
     cleanups.unshift(
       () => closeAll(workerStops),
@@ -150,7 +161,6 @@ export async function startStack(opts: {
         NODE_ENV: 'test',
         LOG_LEVEL: 'error',
         DATABASE_URL: opts.workerDatabaseUrl ?? opts.databaseUrl,
-        WORKER_ID: i === 0 ? 'pack-e2e' : `pack-e2e-${String(i + 1)}`,
         WORKER_POLL_MS: '100',
         WORKER_DRAIN_MS: String(WORKER_DRAIN_MS),
         WORKER_METRICS_PORT: '0',
@@ -158,10 +168,11 @@ export async function startStack(opts: {
         AI_MODEL: 'alpha-small',
         AI_API_KEY: 'mock-key',
         ...opts.workerEnv,
+        // After the caller's env, so every worker keeps its own id.
+        WORKER_ID: i === 0 ? 'pack-e2e' : `pack-e2e-${String(i + 1)}`,
       });
       const worker = composeWorker(workerConfig);
-      // Stops run in this order: every worker's loop, then every pool, then the listeners.
-      workerStops.unshift(() => worker.shutdown.stop());
+      workerLoops.push(() => worker.shutdown.stop());
       workerStops.push(() => worker.shutdown.close());
       const metricsServer = await startMetricsServer(
         worker.metrics.registry,

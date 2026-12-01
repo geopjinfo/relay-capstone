@@ -1528,7 +1528,7 @@ flowchart TB
 | `migrate` | `DATABASE_URL` | Everything else |
 | `postgres` | Its own user and password | Any app secret |
 
-**Several api replicas (v2, REQ-262, [D-402](../../DECISIONS.md)).** The api is stateless between requests: run any number of identical replicas behind a load balancer, with no session affinity, next to any number of workers. `replicas.int.test.ts` sends each step of a sequence to the other of two replicas, and `replicas.e2e.test.ts` runs two apis and three workers through approvals with `duplication_check.py`. Where each piece of state lives:
+**Several api replicas (v2, REQ-262, [D-402](../../DECISIONS.md)).** The api is stateless between requests: run any number of identical replicas behind a load balancer, with no session affinity, next to any number of workers. `replicas.int.test.ts` sends each step of a sequence to the other of two replicas, and `replicas.e2e.test.ts` runs two apis and three workers through approvals with `duplication_check.py`. Both run the replicas in one Node process, so they prove the shared database state; module-level state is kept out by review (today it is only constants and per-request WeakMaps). Where each piece of state lives:
 
 | State | Where | Across replicas |
 |---|---|---|
@@ -1540,12 +1540,13 @@ flowchart TB
 | Event streams | Each stream's own tail of `run_events`; resume replays from the table | Any replica serves any `Last-Event-ID` |
 | Scheduler, bulk processor, limits sweeper, change-feed delivery | Rows claimed with `FOR UPDATE SKIP LOCKED`, or the run's job row locked by the cancel path | Every replica runs them; no leader |
 | Event stream cap `RELAY_EVENTS_MAX_STREAMS` (500) | In memory | Per process: N replicas hold up to N times as many |
+| Event streams per caller (20) | In memory | Per process: one caller can hold up to 20 times N |
 | Bulk rate `RELAY_BULK_RATE_PER_SECOND` | In memory | Per process: up to N times the rate |
 | Auth audit sampling (10 rows per kind per minute) | In memory | Per process; the counter metric is complete either way |
 | Session and key "last used" debounce (60 s) | In memory, then again in SQL | Per process; at most one stamp per replica per minute |
 | OIDC discovery, catalog, flags | Read at start or on first use | Identical config gives identical copies |
 
-A replica keeps no run, approval or lease in memory, so stopping one loses nothing: its streams end and reconnect elsewhere with `Last-Event-ID`, and its in-flight requests finish during the drain.
+A replica keeps no run, approval or lease in memory, so stopping one loses nothing: its streams end and reconnect elsewhere with `Last-Event-ID` (within the 10,000-event replay cap and retention; past them the client gets `reset` and refetches), and its in-flight requests finish during the drain.
 
 The dotted line from the worker to `localhost:9210` goes through the loopback forwarder below: inside a container, `localhost` is the container itself.
 

@@ -1123,7 +1123,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The api runs as any number of identical replicas behind a load balancer without session affinity, next to any number of workers. Nothing a client relies on between requests lives in one replica's memory (D-402).
 - Proved across two replicas on one database, each step sent to the other replica: an Idempotency-Key replay returns the same run, a webhook address's rate limit is one budget, the queue admission count includes both replicas' runs, a session works on both and a logout on one ends it on both, a run started on one is cancelled through the other, and an event stream resumes from `Last-Event-ID` on the other replica with nothing missed or repeated.
 - A drill with two apis and three workers triggers runs round-robin and approves each on the replica that didn't start it: every run succeeds once with each step on its first attempt, `duplication_check.py` exits 0 with every call keyed and none replayed, and more than one worker takes a share.
-- What stays per process is bounded and documented with how it scales (SAD 13, RUNBOOK): the event stream cap, the bulk rate, auth-audit sampling and the "last used" debounce.
+- What stays per process is bounded and documented with how it scales (SAD 13, RUNBOOK): the event stream caps (total and per caller), the bulk rate, auth-audit sampling and the "last used" debounce.
 - No product behaviour changes, in either profile.
 
 ### REQ-263 Claim as two ordered probes (v2 Should, G5, GR)

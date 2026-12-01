@@ -16,7 +16,9 @@ import { AUTH, startApi, type ApiHarness } from '../support/api-harness.js';
 
 // REQ-262 (D-402): two api replicas on one database, as two processes behind a load balancer
 // that sends each request wherever it likes. Everything a client relies on between requests
-// lives in Postgres, so a request on one replica sees what the other did.
+// lives in Postgres, so a request on one replica sees what the other did. Both harnesses share
+// this process's module state, so this proves shared database state; a module-level cache would
+// still pass here (D-402).
 
 const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
 const EXPENSE = 'wf_expense_approval';
@@ -190,6 +192,8 @@ describe('two api replicas on one database (REQ-262)', () => {
 
   it('REQ-262: a rate limit is one budget across replicas, not one per replica', async () => {
     const ip = '192.0.2.62';
+    // The limit (3) is checked in onRequest, before queue admission (also 3), so the fourth hook
+    // is refused by the limit even though three runs are now waiting.
     expect((await hook(a, ip)).statusCode).toBe(202);
     expect((await hook(b, ip)).statusCode).toBe(202);
     expect((await hook(a, ip)).statusCode).toBe(202);
@@ -240,7 +244,7 @@ describe('two api replicas on one database (REQ-262)', () => {
     expect(onA.status).toBe(200);
     const first = runIdOf((await trigger(b)).body);
     await onA.until(() => onA.runs().some((m) => m.run_id === first));
-    const lastId = onA.frames.at(-1)?.id ?? '';
+    const lastId = onA.frames.findLast((f) => f.event === 'run')?.id ?? '';
     expect(lastId).toMatch(/^[0-9]+-[0-9]+$/);
     onA.close();
     await drain();
