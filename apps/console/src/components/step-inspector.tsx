@@ -22,7 +22,7 @@ function Overview(props: { step: Step; definition: RedactedDefinition }): JSX.El
       <dl className="m-0 grid grid-cols-[9rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
         <dt className={TERM}>Status</dt>
         <dd className={VALUE}>
-          <StatusChip status={step.status} />
+          <StatusChip status={step.status} labelled />
         </dd>
         <dt className={TERM}>Attempt</dt>
         <dd className={VALUE}>{step.attempt}</dd>

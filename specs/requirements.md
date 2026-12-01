@@ -1288,6 +1288,91 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Run statuses use the brand C icons: queued `clock`, running `loader-circle` (a still `circle-dot` under reduced motion), waiting for approval `hand`, succeeded `circle-check`, failed `circle-x`, cancelled `circle-slash`.
 - Every node type in the catalog has its own icon (`http_request` globe, `condition` git-branch, `delay` timer, `notify` bell, `ai` bot, `approval` user-check, `order_action` package-check; an unknown type gets a neutral box). A node type shows as its icon and its name, never as a colour bar or a coloured tile, and the run waterfall shows it that way.
 
+### REQ-307 Voice and copy system (v2 Must, G7a)
+- One file, `apps/console/src/copy/copy.ts`, holds the status labels, button verbs, glossary and the claims check, written to ADR-0003's voice rules.
+- Run statuses read Queued, Running, Waiting for approval, Succeeded, Failed and Cancelled. Steps have their own map: `dispatching` Sending, `retry_wait` Retrying (Retrying in N s once the wait is known), `waiting` Waiting. An unknown status shows as the api sent it. The v2 screens show these labels; the v1 token pages keep the api values the graded tests read.
+- Button verbs name their outcome ("Approve and continue", "Reject and stop run"), never OK, Submit or Yes.
+- The glossary gives each plain term one sentence and, where there is one, the developer term.
+- A test reads every string a person sees or hears in the console source (JSX text and readable attributes) and the catalogue, and fails on forbidden claims (exactly-once, never fails, 100% reliable, zero downtime, the AI is always right, hype words), on "Oops" and friends, on "!", on the product saying "I" or "we", and on "Something went wrong".
+
+### REQ-308 Error catalogue (v2 Must, G7a)
+- `apps/console/src/copy/errors.ts` has one entry for every code a run or step can end with: every `StepErrorCode` the engine declares, the limit cancels `run_timeout` and `queue_ttl_expired`, plus `approval_rejected` and `cancelled`, which the api writes. A test reads the engine's union and the db's `CANCEL_REASONS`, so a new code fails until it has an entry.
+- Each entry says what happened, what is safe, what to do and names one action: open the failed step, open the workflow, or none. A step action with no failed step falls back to the workflow. The sentences pass the REQ-307 voice check, and a title never repeats the raw code. An unknown code gets a plain fallback that points at the failed step.
+- On the v2 run page a run's error appears once, as the lead callout: the entry's title as a heading, then what is safe, what to do and the one action, with the code and the engine's message under "Technical details".
+- No error, verb or action anywhere offers to retry a step. A failed run is re-run as a new run (REQ-230).
+- Claims of "sent once" appear only as "a service that honours the key acted on it at most once" (ADR-0003). A send that may have landed (a dropped connection, an oversized or malformed answer, a cancel or reclaim mid-send) says so.
+
+## v2 G7e motion system
+
+### REQ-347 Motion tokens and rules (v2 Must, G7e)
+- `tokens.css` defines theme-free motion tokens: `--dur-instant` 80 ms, `--dur-fast` 120 ms, `--dur-base` 160 ms, `--dur-watch` 240 ms (watched state only), `--dur-exit-factor` 0.75, `--ease` `cubic-bezier(0.4, 0, 0.2, 1)` with no overshoot, `--ease-progress` `steps(8, end)`, and a loop cap of 3 cycles or 5 s. The dark theme never redefines them.
+- `apps/console/src/motion/tokens.ts` mirrors them for script, a test keeps the two equal, and `exitDuration()` gives three quarters of an entrance.
+- Tailwind's `ease-instrument` reads `--ease`, and no component writes a raw duration or delay (`duration-[80ms]`); they name a token (`duration-(--dur-instant)`).
+- ADR-0005 records rules R1 to R9: purposeful motion, feedback within `--dur-base`, compositor-friendly properties only, nothing moves on poll, meaning never by motion alone, one reduced-motion path, loops that stop, no flashing over 3 per second, and a single change flash.
+
+### REQ-350 Motion primitives on `motion` (v2 Must, G7e)
+- `motion` 14.14.0 is pinned exactly in the console.
+- Tier 1: `src/motion/animate.ts` wraps `animate` from `motion/mini`. Callers name a speed (instant, fast, base, watch), never a duration; it converts the token to seconds, uses the brand easing, runs exits at 0.75, caps repeats so a loop stops within 3 cycles, and accepts only opacity, transform, stroke-dashoffset and background-color.
+- Tier 2: `src/motion/use-motion.ts` wraps `useAnimate` from `motion/react-mini` with the same timing, for toasts, chip morphs, collapse and popover enter and exit.
+- Under reduced motion both return an already finished handle and start nothing. `prefersReducedMotion()` follows `<html data-motion>` first ("reduced" cuts motion, "full" keeps it) and the system setting otherwise.
+- Tier 3 (`motion/react` with `LazyMotion`) is for the builder and graph chunk only (guarded by REQ-349). CSS stays the first choice for hover and simple enter.
+
+### REQ-349 Motion CSP and import guard (v2 Must, G7e)
+- Lint refuses `lottie-web`, `@rive-app/*`, `@lottiefiles/*`, `gsap` and `@number-flow/*` anywhere in the console, and the full `motion` and `framer-motion` entries too.
+- Lint refuses `motion/react`, `motion/react-m` and `motion/react-client` outside `src/builder/` and `src/graph/`, the lazy builder chunk. `motion/mini` and `motion/react-mini` are allowed anywhere.
+- Lint refuses `AnimatePresence` with `mode="popLayout"` (in JSX or as a props object), which injects a `<style>` the CSP blocks.
+- A browser test builds a page that runs `motion/mini` `animate`, `useAnimate` from `motion/react-mini`, an `m.div` exit under `LazyMotion strict` and `AnimatePresence`, a `style.setProperty`, an SVG SMIL animation and a React `<ViewTransition>`, serves it with the console's CSP, and expects every step to run with zero `securitypolicyviolation` events, no `<style>` element and no page errors. Switching the fixture to `popLayout` fails it.
+
+## v2 G7h landing page
+
+### REQ-390 Site app and hosting (v2 Must, G7h)
+- `apps/site` builds the landing page with Vite into static HTML, one stylesheet and the self-hosted Plex fonts. It ships no script until the demo (REQ-392) needs one, and no inline `<style>`, `style=` or event handler, so the strict CSP holds.
+- The page reads the console's `tokens.css` and `fonts.css`, so the brand is one set of values; a test checks every console colour token reaches the built CSS.
+- Everything the page loads is a same-origin file under `/assets/`: no CDN, no font service, no `data:` URL, no third-party request.
+- `apps/site/Dockerfile` builds it and serves it with Caddy from pinned images (version and digest). The Caddyfile sends the console's strict CSP (`CONSOLE_CSP_STRICT`), `nosniff`, `Referrer-Policy: no-referrer`, a closed `Permissions-Policy` and COOP, drops the `Server` header, sends the same headers on error answers, sets no cookie, has no admin endpoint, and caches hashed assets for a year.
+- The site image carries `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md` in `/relay/`, like the api and worker images (REQ-485).
+- `docker compose --profile site up` runs it on `127.0.0.1:8085` under the same read-only, no-capability settings as the other images; core `docker compose up` doesn't start it.
+
+### REQ-391 Hero (v2 Must, G7h)
+- The hero leads with the promise "Every run finishes, and you can show how." as the page's only `h1`, then one sentence on who it is for.
+- Two calls to action: "See it run" (to the proof points until the live demo, REQ-392, replaces the target) and "Read the docs".
+- The Trace mark plots itself once as a stepped line (`--ease-progress`, four `--dur-watch` long), its end node fades in, and then it stays still. Under reduced motion it is drawn with no animation. It is decoration, hidden from assistive tech, and animates only `stroke-dashoffset` and `opacity` from the stylesheet, so it needs no script.
+
+### REQ-393 Proof points (v2 Must, G7h)
+- Below the hero, the page lists the five parts of the brand promise in ADR-0003's order: Every run finishes, Without repeating a step, You decide, The AI stays in bounds, You can show how.
+- Each part says the product fact in a sentence or two and shows a drawing of the console screen where ADR-0003 says the fact shows (the run timeline, the step inspector, the approval card, the AI step, the run page). The section says they are drawings, and draws nothing the product lacks (no trace download, no "sent once").
+- Until the captured screenshots land (REQ-398), each screen is a drawing in HTML and CSS with a text description, so it needs no image and no script.
+- Every sentence on the page passes the REQ-307 claims check; "once" appears only as "a service that honours the key acted on it at most once".
+
+### REQ-401 Accessibility (v2 Must, G7h)
+- The landing page meets WCAG 2.2 AA: axe-core (the console's pinned version) reports no violation for the 2.0, 2.1 and 2.2 A and AA rules in a real browser, in the light and dark themes, at 1280 px and 375 px, so colour contrast is measured on the rendered page; it runs with reduced motion so no section is faded out by a scroll reveal.
+- The first Tab shows the skip link on screen, and following it puts focus on `main`, past the header. Every link shows the 3 px focus ring (REQ-084).
+- Nothing plays sound, and the page names its language. When the demo arrives (REQ-392) it is operable by keyboard with a text transcript of each step.
+
+### REQ-402 FAQ and footer (v2 Should, G7h)
+- The page answers four questions in this order, each leading with the plain answer in at most four sentences: what happens if a server crashes mid-run, whether the AI can go off script, who sees the data, and how to host it yourself.
+- Each answer stays inside the engine's behaviour and the ADR-0003 claims: a crash resumes from the saved step and re-sends with the same key ("at most once" for a service that honours it), the AI picks only declared options with one repair attempt, data stays in the operator's Postgres, and `docker compose up` runs it with the mock AI once a strong `RELAY_DEMO_TOKEN` is in `.env`.
+- The footer links the docs, the changelog, the repository's security page and the licence, and names the Apache-2.0 licence.
+
+### REQ-396 Two audiences (v2 Should, G7h)
+- Two columns side by side from 48 rem wide, stacked on a phone. "For ops teams": the Simple view's plain words, one approvals inbox with recorded decisions, and failures that say what is safe and what to do, with no developer terms. "For developers": the REST API with its OpenAPI document and typed client, the CLI (validate, publish, trigger, tail), webhook triggers with a shared secret or HMAC-SHA256 Standard Webhooks signatures, OpenTelemetry and Prometheus, and Postgres as the only dependency.
+
+### REQ-397 Trust and security (v2 Should, G7h)
+- A section names six facts, in this order: the audit log no role can edit, sealed per workspace; roles checked on every request (a worker can open an approval, never pass one); values in the secrets store never kept in plain text; the SSRF guard on outbound calls; self-hosting with Docker Compose; data kept in the operator's Postgres.
+- Each line links to the doc that proves it, and a test checks the linked file and heading anchor exist in the repo.
+- The section says which of these need the production profile and links the threat model, so it claims nothing the graded stack doesn't do.
+
+### REQ-399 Landing motion (v2 Must, G7h)
+- Proof points and FAQ answers settle in as they scroll into view: a fade and an 8 px rise driven by `animation-timeline: view()`, so they follow the scroll and never play on their own. Browsers without scroll timelines, and reduced motion, show them as they are.
+- Every animation on the page runs once; nothing loops, and the page still loads no script. Only `opacity`, `transform` and `stroke-dashoffset` move (ADR-0005 rule 3).
+- When the live demo arrives (REQ-392) it uses `motion/mini` `animate` only, inside the 30 KB script cap, with a Live/Paused control.
+
+### REQ-400 Performance and SEO (v2 Must, G7h)
+- On Lighthouse's mobile profile (412 px screen, 4x CPU slowdown, slow 4G at 150 ms and 1.6 Mbit/s), the page's largest contentful paint is under 1.5 s and its cumulative layout shift is 0. A browser test measures both.
+- The page, its stylesheet and every font face together weigh under 400 KB, and it ships no script; the demo (REQ-392) may add up to 30 KB gzip, loaded deferred.
+- The hero's Plex Sans face is preloaded, so the headline doesn't wait on the stylesheet to ask for it.
+- The build writes a title (at most 70 characters), a description (at most 200), a canonical link, Open Graph and Twitter card tags with absolute URLs, a 1200x630 `og.png` drawn at compile time with no image tool, `robots.txt` and `sitemap.xml`. The origin comes from `RELAY_SITE_URL`, which must be a bare http(s) origin (no path, query, fragment or credentials); it defaults to the compose address.
+
 ## v2 G11 proof, honesty and reach
 
 ### REQ-485 Licence: Apache-2.0, NOTICE, third-party notices, DCO (v2 Must, G11)
@@ -1357,3 +1442,13 @@ Part one, TrustDesk's side (D-616):
 - `POST /drafts/{draft_id}/send` (bearer) marks a pending draft `sent` with the time it was sent; sending a sent draft answers it unchanged, so a retried step sends once. An unknown draft is 404. "Sent" means recorded in TrustDesk: there is no mailer.
 - `POST /tickets/{ticket_id}/escalations` (bearer) records that a ticket needs a person, with a `reason` (`low_confidence`, `model_escalated`, `check_failed`) and an optional `note`, and answers `{escalation_id, ticket_id, reason, note, created_at}`. Same `Idempotency-Key` rules as drafts.
 - Relay templates render a list as its JSON text (D-055), so `POST /drafts/check` and the draft store take `citations` and `retrieved` either as a list or as a string holding that list's JSON, with the same limits. `GET /kb/search` also answers `chunk_ids`, the result ids in order.
+
+## v2 G7b no-code builder
+
+### REQ-310 Builder ADR (v2 Must, G7b)
+- `docs/adr/0004-no-code-builder.md` records that authoring is visual and form-first, with the JSON editor as a hidden per-user Developer view, which replaces REQ-255's order where the JSON editor came first.
+- It records that the pack definition shape doesn't change: positions, names, notes, branch labels and composer parts live in a `workflow_ui` sidecar, autosave in `workflow_builder_drafts` and samples in `workflow_samples`, all keyed by node id and never read by the worker or put in a run snapshot.
+- It records that the server is the only validator (derived schemas on `GET /catalog`, node ids and lint on `POST /workflows/validate`) and that the console runs no schema engine.
+- It records that testing uses an in-process simulator with fake ports and no engine source changes, unflagged in every profile (D-S), while the other builder routes are production only.
+- It records the CSP plan: CSSOM geometry writes from the `style` prop allowed only under `apps/console/src/builder/`; `style=""` markup, `setAttribute('style')`, `cssText`, custom-property writes, created `<style>` elements, `eval` and blob workers banned; and the build and browser checks that hold it.
+- CODING_STANDARDS section 12 and the decision log point to it (D-530).
