@@ -57,6 +57,20 @@ describe('console router', () => {
     for (const route of routes) expect(resolve(hrefFor(route))).toEqual(route);
   });
 
+  it('REQ-248: a signed-in session reads #/ as the overview, and the overview links to #/', () => {
+    const at = (path: string, signedIn: boolean) => {
+      const router = createConsoleRouter(createMemoryHistory({ initialEntries: [path] }));
+      return routeFromState(router.state, signedIn);
+    };
+    expect(at('/', true)).toEqual({ name: 'overview' });
+    expect(at('/?range=7d', true)).toEqual({ name: 'overview' });
+    expect(at('/', false)).toEqual({ name: 'workflows' });
+    // Only the home address changes: every other page is the same route either way.
+    expect(at('/workflows', true)).toEqual({ name: 'workflows' });
+    expect(at('/runs/run_1', true)).toEqual({ name: 'run', runId: 'run_1' });
+    expect(hrefFor({ name: 'overview' })).toBe('#/');
+  });
+
   it('REQ-243: search params stay plain text, never JSON', () => {
     expect(parseSearch('?workflowId=123&x=true')).toEqual({ workflowId: '123', x: 'true' });
     expect(stringifySearch({ workflowId: '123', skip: undefined, n: 4 })).toBe('?workflowId=123');

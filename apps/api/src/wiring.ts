@@ -342,6 +342,7 @@ export function wireApi(w: Wiring): WiredApi {
     secrets: secretsOn,
     webhookDedupe: idempotencyKeys,
     liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
+    workflowUsage: flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE'),
     schedules: flagOn(flags.flags, 'RELAY_SCHEDULES'),
     enforceLimits: flagOn(flags.flags, 'RELAY_ENFORCE_LIMITS'),
     priority: priorityOn,

@@ -162,6 +162,7 @@ describe('worker config', () => {
     expect(c.flags).toEqual([
       expect.objectContaining({ name: 'OTEL_ENABLED', value: c.otel.enabled }),
       expect.objectContaining({ name: 'RELAY_EXT_CATALOG', value: false }),
+      expect.objectContaining({ name: 'RELAY_AI_STRUCTURED_OUTPUT', value: false }),
       expect.objectContaining({ name: 'RELAY_SSRF_GUARD', value: false }),
       expect.objectContaining({ name: 'RELAY_SECRETS', value: false }),
       expect.objectContaining({ name: 'RELAY_ENFORCE_LIMITS', value: false }),
@@ -177,6 +178,26 @@ describe('worker config', () => {
       value: true,
       source: 'env',
     });
+  });
+
+  it('REQ-428: structured output is refused under graded, needs AI_PROVIDER=direct, and is off by default', () => {
+    expect(loadWorkerConfig(BASE).ai.structuredOutput).toBe(false);
+    expect(errorFor({ ...BASE, RELAY_AI_STRUCTURED_OUTPUT: 'true' }).variables).toEqual([
+      'RELAY_AI_STRUCTURED_OUTPUT',
+    ]);
+    const prod = { ...BASE, RELAY_PROFILE: 'production' };
+    expect(loadWorkerConfig(prod).ai.structuredOutput).toBe(false);
+    // Prism-lite and the mock refuse or ignore response_format, so only direct may send it.
+    expect(errorFor({ ...prod, RELAY_AI_STRUCTURED_OUTPUT: 'true' }).variables).toEqual([
+      'RELAY_AI_STRUCTURED_OUTPUT',
+    ]);
+    const on = loadWorkerConfig({
+      ...prod,
+      RELAY_AI_STRUCTURED_OUTPUT: 'true',
+      AI_PROVIDER: 'direct',
+      AI_MODEL: 'gpt-6-luna',
+    });
+    expect(on.ai.structuredOutput).toBe(true);
   });
 
   it('REQ-268: the SSRF guard is off under graded, on under production, and lists the mock world and forwarder', () => {
