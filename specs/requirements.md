@@ -1171,6 +1171,12 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - A run's page has the run actions as one component, `RunActions`, sized for the run header: Cancel run (v1's button and outcomes, REQ-035) and, once the run has finished, Re-run. Re-run opens a confirm saying it starts a new run with its own id and that side effects may happen again, with the version (the one this run used, the default, or the one that serves now) and the input (the same, or edited as JSON, prefilled with this run's). Confirming sends `POST /runs/{id}/rerun` with `confirm: true`, the version, and the input only when edited; the new run is announced with a link and focus moves there.
 - Cancel or Escape in a confirm sends nothing and returns focus to the button that opened it; a refusal shows the api's error and puts focus back on that button, and Re-run reopens with the choices as sent. Cancel run keeps its place when Re-run loads, so a cancel in flight is never sent twice. The impact preview before a re-run is REQ-368.
 
+### REQ-253a Live updates by polling (v2 Must, G4b)
+- A signed-in session's polls adapt: they stop while the tab is hidden (TanStack Query never polls in the background) and while the reader has paused them; a poll whose last read failed backs off to four times its interval, at most 30 s; a runs list whose first page holds only finished runs polls every 10 s instead of 5 s. A token tab polls exactly like v1 (run detail every 2 s until terminal, lists every 5 s and on window focus), as the graded tests pin it.
+- The top bar shows a Live toggle (a button with `aria-pressed`, named "Live updates") that pauses and resumes every poll on the page (WCAG 2.2.2); resuming reads what is on screen at once. Beside it, how fresh the data is ("Updated 12 s ago", ticking each second, not a live region), or Paused, Offline, or "Can't reach Relay. Retrying." when the last poll of something on screen failed on the network or a 5xx.
+- One polite, atomic aria-live region for polled changes. Per subject, at most one announcement in 5 s; later ones wait and only the newest is said. Run detail says "Run status: X" when the status changes (not on the first load); the runs list says how many runs are new or changed status after a poll; losing and regaining the connection is said once.
+- No new api call and no new dependency.
+
 ### REQ-257 Audit log page (v2 Must, G1)
 - `#/settings/audit`, linked as "Audit log" in the nav, for a signed-in session only (D-396). A token tab gets neither the link nor a call: the page says the audit log needs a signed-in session.
 - A dense table of REQ-215b's events, newest first: time, actor, action (area and action), target (a link for a workflow or a run), channel and outcome. Under 768 px each row is a card. Load more follows `next_cursor` with the same filters.
@@ -1214,6 +1220,11 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Under `RELAY_PROFILE=production` the `migrate` step publishes the pack's demo workflows only with `RELAY_SEED_DEMO=true`; graded always seeds, and `NODE_ENV=production` without `RELAY_PROFILE` is refused. A production api or worker whose `DATABASE_URL` has no password, a password equal to its user name or a common default logs a warning at start.
 - Prism-lite never follows a redirect from an upstream provider, so its key is never sent elsewhere; a redirect fails the call as `unavailable`.
 - `db:pitr base` and `wal` refuse a backup passphrase shorter than 32 characters; `restore` and `drill` warn, so an older set still reads.
+- Part two, sign-in strength (D-407): with `RELAY_OIDC_MFA=amr` (the default) an SSO sign-in is refused as `mfa_required` unless the ID token's `amr` claim lists `mfa`, or methods from two of the RFC 8176 factor groups (knowledge, possession, inherence); a missing or malformed `amr` counts as one factor. `RELAY_OIDC_MFA=idp` records that the operator makes the provider enforce MFA for every Relay user and skips the check. The console says in words how to fix `mfa_required`.
+- Part three, production defaults (D-408): under `RELAY_PROFILE=production`, `RELAY_DEMO_TOKEN_DISABLED` and `RELAY_ENFORCE_LIMITS` are on unless set to `false`. With the demo token off, `RELAY_DEMO_TOKEN` may be unset; with it on it is required. The api refuses to start with the demo token off and none of API keys, local login or OIDC on. Graded is unchanged.
+- `key-create --name <n> --scope <s>[,…] [--expires-in-days <1-3650>]`, run with the owner's database URL, makes a workspace API key, prints it once and writes an `api_keys` `created` audit row as the system on the `cli` channel; bad arguments make nothing and exit 2.
+- `pnpm audit:prod` (`pnpm audit --prod --audit-level high`) runs in the GitHub `check` job and in `ci:local`, so a high or critical advisory in a production dependency fails both.
+- Every SSO sign-in sends `max_age` (`RELAY_OIDC_MAX_AGE_SECONDS`, by default the absolute session lifetime) and refuses, as `sso_failed`, an ID token with no `auth_time` or one older than that, so a provider session can't outlive a Relay one.
 
 ### REQ-272 Backups: point-in-time recovery, encrypted, with restore and rollback drills (v2 Must, G5)
 - `compose.pitr.yaml` turns on WAL archiving (`archive_timeout` 60 s) into a `walarchive` volume; the graded compose file is unchanged and never loads it (D-405).
@@ -1356,6 +1367,13 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Lint refuses `motion/react`, `motion/react-m` and `motion/react-client` outside `src/builder/` and `src/graph/`, the lazy builder chunk. `motion/mini` and `motion/react-mini` are allowed anywhere.
 - Lint refuses `AnimatePresence` with `mode="popLayout"` (in JSX or as a props object), which injects a `<style>` the CSP blocks.
 - A browser test builds a page that runs `motion/mini` `animate`, `useAnimate` from `motion/react-mini`, an `m.div` exit under `LazyMotion strict` and `AnimatePresence`, a `style.setProperty`, an SVG SMIL animation and a React `<ViewTransition>`, serves it with the console's CSP, and expects every step to run with zero `securitypolicyviolation` events, no `<style>` element and no page errors. Switching the fixture to `popLayout` fails it.
+
+### REQ-353 Toasts (v2 Must, G7e)
+- `components/toaster.tsx` gives the console one toast stack (`ToastProvider` in the app root, `useToast()` to show one) on Base UI's toast primitives, at most three at a time in the bottom-right corner. When more arrive the oldest are hidden; their timers keep running, so a hidden plain toast may expire unseen, and an error, which never expires, shows again once a newer toast leaves.
+- A toast has a title, an optional description and at most one action from the verbs catalogue: Undo, View run or Roll back. Running the action closes the toast.
+- A plain toast leaves after 5 s, one with an action after 8 s, and an error stays until it is dismissed. The timer pauses while the pointer is over the stack or focus is inside it.
+- The stack is a labelled region reachable with F6; each toast is announced through a polite live region, and an error through an alert. The Dismiss button is always exposed, and the stack has no axe violations.
+- Enter and exit are CSS transitions on `translate` and `opacity` with the motion tokens (exit at `--dur-exit-factor` of `--dur-base`); under reduced motion (the system setting, or `data-motion` on `<html>`, through the shared `motion-cut` variant) nothing moves and the fade is `--dur-fast`.
 
 ## v2 G7h landing page
 
