@@ -1439,7 +1439,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `AI_API_KEY` | string, min 1. Secret, redacted as `aiApiKey` | none | yes, where `AI_*` is read | worker; api with the compiler | `mock-key` (D-017) |
 | `AI_TIMEOUT_MS` | int, positive | 15000 | no | worker; api with the compiler | default |
 | `AI_MAX_TOKENS` | int, positive | 1024 | no | worker; api with the compiler | default |
-| `WORKER_ID` | string, min 1. Becomes `lease_owner` and `application_name` | `hostname:pid:random` (section 7) | no | worker | unset, so the default applies |
+| `WORKER_ID` | string, min 1. Becomes `lease_owner` and `application_name`; must differ per process, since the lease fence tells workers apart by it (D-414) | `hostname:pid:random` (section 7) | no | worker | unset, so the default applies |
 | `WORKER_METRICS_PORT` | int, 0 to 65535 (0 picks a free port, for tests) | 9464 ([D-121](../../DECISIONS.md)) | no | worker | 9464, not published |
 | `WORKER_LEASE_MS` | int, positive | 20000 ([D-025](../../DECISIONS.md), section 10) | no | worker | default |
 | `WORKER_HEARTBEAT_MS` | int, below `WORKER_LEASE_MS / 2` | 5000 ([D-025](../../DECISIONS.md)) | no | worker | default |
@@ -1903,6 +1903,8 @@ Edge cases:
 **Liveness and readiness.** `/health` is liveness (REQ-046): no database check, no data, and it's what the image's `HEALTHCHECK` calls. `/ready` is a separate route (REQ-069). It runs `SELECT 1` with a 1 s timeout and returns 200, or 503 `database_unavailable` in the contract error shape, with no auth and no data. It returns 503 `draining` instead once the api starts draining (13.1.4). The contract fixes only the routes the smoke test uses and leaves the rest to us, so an extra ops route fits. Readiness data never goes on `/health`, because REQ-046 keeps it liveness only.
 
 Who uses which: the image `HEALTHCHECK` stays on `/health`, so a database blip never marks the process dead. Compose overrides the api's healthcheck with `/ready`, so `docker compose up --wait`, the pack-verification job and the demo script start only once the api can serve. Compose doesn't restart an unhealthy container, so the override can't cause a restart loop.
+
+**Probes, drain and migrate on any orchestrator (REQ-270).** The pieces a Kubernetes or Nomad deployment maps onto already exist: liveness is `/health` (api) and the worker's metrics-listener `/health`, which a probe from outside the container reaches only with `METRICS_HOST` off loopback (compose sets `0.0.0.0`); readiness is the api's `/ready`, which also turns 503 while draining; SIGTERM drains both processes (13.1.4); and the one-shot `migrate` step is the pre-start job. The worker serves no traffic, so it needs no readiness probe. Every third-party image in compose and every Dockerfile base is pinned by tag and digest, and tests hold that. Postgres failover requires synchronous replication and a `DATABASE_URL` that follows the primary; PgBouncer works in transaction mode with `migrate` bypassing it. The lease fence checks the owner as well as the version, so a claim lost in a failover can't let two worker processes hold one run; the cases it can't catch are why asynchronous failover is unsupported (RUNBOOK "Postgres failover and PgBouncer", D-414).
 
 **Shutdown order.** Worker: the drain in 13.1.4. Api: `fastify.close()`, then the pool, then the OTel SDK.
 
