@@ -1,5 +1,5 @@
 import { AlertDialog } from '@base-ui/react/alert-dialog';
-import { useState, type JSX, type SyntheticEvent } from 'react';
+import { useEffect, useRef, useState, type JSX, type SyntheticEvent } from 'react';
 import type { Approval } from '@relay/contract';
 import type { Decision } from '../api/endpoints.js';
 import { buttonClass } from './button.js';
@@ -28,19 +28,26 @@ export interface DecisionRequest {
  * takes an optional comment that the api stores with the decision (REQ-214). The confirm button
  * is primary for approve and destructive for reject. Nothing is sent until it's pressed.
  */
-export function DecisionDialog(props: {
-  request: DecisionRequest | null;
+export function DecisionDialog<R extends DecisionRequest>(props: {
+  request: R | null;
   onCancel: () => void;
-  onConfirm: (request: DecisionRequest, comment: string | undefined) => void;
+  onConfirm: (request: R, comment: string | undefined) => void;
 }): JSX.Element {
   const { request, onCancel, onConfirm } = props;
   const [comment, setComment] = useState('');
+  // Confirming moves the page on, and the page places focus itself; Cancel or Escape returns
+  // focus to the button that opened the confirm.
+  const confirmed = useRef(false);
+  useEffect(() => {
+    if (request !== null) confirmed.current = false;
+  }, [request]);
   const copy = request === null ? null : COPY[request.decision];
 
   const submit = (e: SyntheticEvent<HTMLFormElement>): void => {
     e.preventDefault();
     if (request === null) return;
     const trimmed = comment.trim();
+    confirmed.current = true;
     setComment('');
     onConfirm(request, trimmed === '' ? undefined : trimmed);
   };
@@ -57,9 +64,8 @@ export function DecisionDialog(props: {
     >
       <AlertDialog.Portal>
         <AlertDialog.Backdrop className="fixed inset-0 bg-black/40" />
-        {/* The page moves focus itself once the list has changed, so closing doesn't. */}
         <AlertDialog.Popup
-          finalFocus={false}
+          finalFocus={() => !confirmed.current}
           className="fixed top-1/2 left-1/2 grid w-[28rem] max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 gap-3 rounded-control border border-border-strong bg-surface p-4 text-fg"
         >
           {request !== null && copy !== null && (

@@ -77,8 +77,8 @@ export function ApprovalDetail(props: {
   approval: Approval;
   now: number;
   closeHref: string;
-  /** Null when this session can't decide (a decided approval, or one being sent). */
-  onDecide: ((decision: Decision) => void) | null;
+  /** Opens the confirm; offered only while the approval is pending. */
+  onDecide: (decision: Decision) => void;
 }): JSX.Element {
   const { approval, now, onDecide } = props;
   const title = useRef<HTMLHeadingElement>(null);
@@ -130,7 +130,15 @@ export function ApprovalDetail(props: {
         <dd className={VALUE}>
           <RelativeTime value={approval.created_at} now={now} />
         </dd>
-        {!pending && (
+        {approval.status === 'closed' && (
+          <>
+            <dt className={TERM}>Closed</dt>
+            <dd className={VALUE}>
+              <Time value={approval.decided_at} /> with its run, undecided
+            </dd>
+          </>
+        )}
+        {(approval.status === 'approved' || approval.status === 'rejected') && (
           <>
             <dt className={TERM}>Decided</dt>
             <dd className={VALUE}>
@@ -147,7 +155,7 @@ export function ApprovalDetail(props: {
           </>
         )}
       </dl>
-      {pending && onDecide !== null && (
+      {pending && (
         <div className="flex flex-wrap gap-2">
           <Button
             onClick={() => {

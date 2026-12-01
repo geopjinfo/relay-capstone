@@ -170,12 +170,10 @@ const approvalsRoute = createRoute({
     const signedIn = useSignedIn();
     if (!signedIn) return <ApprovalsPage />;
     const filter = parseApprovalFilter(search);
-    // Opening an approval doesn't refetch: the list is keyed by its tab and facet only.
-    const listKey = stringifySearch({ ...approvalFilterSearch({ ...filter, approval: null }) });
+    // Not keyed: the inbox keeps its decisions across tabs and remounts its own panes.
     return (
       <Suspense fallback={<Loading />}>
         <ApprovalsInbox
-          key={listKey}
           filter={filter}
           onChange={(next) => {
             void navigate({ search: approvalFilterSearch(next) });

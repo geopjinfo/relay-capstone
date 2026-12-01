@@ -73,41 +73,166 @@ function ApprovalRow(props: {
   );
 }
 
+/** A confirm request, with the approval to open once it's sent. */
+interface InboxRequest extends DecisionRequest {
+  next: Approval | null;
+}
+
+/** The list and detail panes for one tab and facet, remounted when either changes. */
+function InboxPanes(props: {
+  filter: ApprovalFilter;
+  onChange: (filter: ApprovalFilter) => void;
+  /** Approvals sent and not yet answered, or decided here: kept out of the list. */
+  sending: ReadonlySet<string>;
+  onDecide: (request: InboxRequest) => void;
+}): JSX.Element {
+  const { filter, onChange, sending } = props;
+  const inbox = useApprovalInbox(approvalListStatus(filter));
+  const rows = inbox.approvals.filter((a) => !sending.has(a.id));
+  const listed = filter.approval === null ? null : rows.find((a) => a.id === filter.approval);
+  // A link can name an approval this list doesn't hold; read it on its own once the list is in.
+  // Never one being sent: the page is already moving on from it.
+  const lookup = useApproval(
+    filter.approval !== null &&
+      inbox.isSuccess &&
+      listed === undefined &&
+      !sending.has(filter.approval)
+      ? filter.approval
+      : null,
+  );
+  // While a poll's removal waits for the lookup, keep showing what was there, so the pane
+  // neither flickers nor takes focus again.
+  const [kept, setKept] = useState<Approval | null>(null);
+  const fresh = listed ?? lookup.data ?? null;
+  if (fresh !== null && fresh !== kept) setKept(fresh);
+  const selected = fresh ?? (kept !== null && kept.id === filter.approval ? kept : null);
+
+  const caption =
+    filter.tab === 'pending'
+      ? 'Pending approvals, oldest first'
+      : 'Decided approvals, newest first';
+  return (
+    <div className="grid gap-4 md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
+      <div className="grid min-w-0 content-start gap-3">
+        {filter.tab === 'decided' && (
+          <FacetGroup
+            legend="Decision"
+            single
+            anyLabel="Any decision"
+            options={APPROVAL_DECISION_FILTERS.map((v) => ({ value: v, label: v }))}
+            selected={filter.decision === null ? [] : [filter.decision]}
+            onChange={([decision]) => {
+              onChange({ ...filter, decision: decision ?? null, approval: null });
+            }}
+          />
+        )}
+        {inbox.isPending && <Loading />}
+        {inbox.error !== null && <ErrorBanner error={inbox.error} />}
+        {inbox.isSuccess && rows.length === 0 && !inbox.hasMore && (
+          <EmptyState
+            title={filter.tab === 'pending' ? 'No pending approvals' : 'No decided approvals'}
+          >
+            {filter.tab === 'pending'
+              ? 'When a run reaches an approval step, it waits here for a decision.'
+              : 'Approvals someone has decided, or that closed with their run, show here.'}
+          </EmptyState>
+        )}
+        {inbox.isSuccess && rows.length === 0 && inbox.hasMore && (
+          <p className="m-0 text-sm text-fg-muted">
+            Nothing to show on this page yet. Load more to keep looking.
+          </p>
+        )}
+        {rows.length > 0 && (
+          <ul aria-label={caption} className="m-0 grid list-none gap-2 p-0">
+            {rows.map((a) => (
+              <ApprovalRow
+                key={a.id}
+                approval={a}
+                href={pageHref({ ...filter, approval: a.id })}
+                selected={a.id === filter.approval}
+                now={inbox.updatedAt}
+              />
+            ))}
+          </ul>
+        )}
+        {inbox.loadMoreError !== null && <ErrorBanner error={inbox.loadMoreError} />}
+        {inbox.hasMore && (
+          <Button
+            variant="secondary"
+            className="justify-self-start"
+            onClick={inbox.loadMore}
+            disabled={inbox.loadingMore}
+          >
+            {inbox.loadingMore ? 'Loading more...' : 'Load more'}
+          </Button>
+        )}
+      </div>
+      <div className="min-w-0">
+        {selected !== null ? (
+          <ApprovalDetail
+            approval={selected}
+            now={inbox.updatedAt}
+            closeHref={pageHref({ ...filter, approval: null })}
+            onDecide={(decision) => {
+              // The row to open next is the one beside it now, before it leaves the list.
+              props.onDecide({ approval: selected, decision, next: nextAfter(rows, selected.id) });
+            }}
+          />
+        ) : filter.approval !== null && lookup.isError ? (
+          <ErrorBanner error={lookup.error} />
+        ) : filter.approval !== null && lookup.isFetching ? (
+          <Loading />
+        ) : (
+          rows.length > 0 && (
+            <p className="m-0 text-sm text-fg-muted">
+              Pick an approval to see its message and context.
+            </p>
+          )
+        )}
+      </div>
+    </div>
+  );
+}
+
 /**
  * The approvals inbox for a signed-in session (REQ-247): a list pane with Pending and Decided
  * tabs and a detail pane with the message, the run's context and the decision buttons. The tab,
  * the decision facet and the open approval live in the URL. A decision asks for a confirm with
  * an optional comment, takes the row out of the list at once and opens the next one, moving
- * focus to it. Remounted per tab and facet, so each list is its own query.
+ * focus to it. The panes are remounted per tab and facet, so each list is its own query; the
+ * decision state lives here, above them, so an answer that lands after a tab switch is still
+ * announced and still finds its row.
  */
 export function ApprovalsInbox(props: {
   filter: ApprovalFilter;
   onChange: (filter: ApprovalFilter) => void;
 }): JSX.Element {
   const { filter, onChange } = props;
-  const inbox = useApprovalInbox(approvalListStatus(filter));
-  // Approvals sent but not yet answered stay out of the list, even if a poll lands in between.
   const [sending, setSending] = useState<ReadonlySet<string>>(() => new Set());
-  const rows = inbox.approvals.filter((a) => !sending.has(a.id));
-  const listed = filter.approval === null ? null : rows.find((a) => a.id === filter.approval);
-  // A link can name an approval this list doesn't hold; read it on its own once the list is in.
-  const lookup = useApproval(
-    filter.approval !== null && inbox.isSuccess && listed === undefined ? filter.approval : null,
-  );
-  const selected = listed ?? lookup.data ?? null;
-  const [confirming, setConfirming] = useState<DecisionRequest | null>(null);
+  const [confirming, setConfirming] = useState<InboxRequest | null>(null);
   const [outcome, setOutcome] = useState<DecisionOutcome | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const focusHeading = useRef(false);
   const ownDecisions = useRef(new Set<string>());
 
-  // The latest filter, for outcomes that arrive after the page has moved on.
-  const latest = useRef(filter);
+  // What the late answers of a decision need: the current URL, whether a confirm is open, and
+  // whether this page is still on screen (a mutation's callbacks outlive the component).
+  const latest = useRef({ filter, confirming: false, mounted: true });
   useEffect(() => {
-    latest.current = filter;
-  }, [filter]);
+    latest.current.filter = filter;
+    latest.current.confirming = confirming !== null;
+  });
+  useEffect(() => {
+    const state = latest.current;
+    state.mounted = true;
+    return () => {
+      state.mounted = false;
+    };
+  }, []);
 
   const decide = useInboxDecision((o) => {
+    const state = latest.current;
+    if (!state.mounted) return;
     // A decided approval isn't pending any more, so it stays out; only a failure brings it back.
     if (o.kind === 'failed') {
       setSending((ids) => new Set([...ids].filter((id) => id !== o.approvalId)));
@@ -116,8 +241,11 @@ export function ApprovalsInbox(props: {
     if (o.kind === 'already_decided' && ownDecisions.current.has(o.approvalId)) return;
     if (o.kind === 'decided') ownDecisions.current.add(o.approvalId);
     setOutcome(o);
-    // The row is back in the list: reopen it, so its error sits beside it.
-    if (o.kind === 'failed') onChange({ ...latest.current, approval: o.approvalId });
+    // The row is back in the pending list: reopen it there, so its error sits beside it. Not
+    // on another tab, and not behind an open confirm.
+    if (o.kind === 'failed' && state.filter.tab === 'pending' && !state.confirming) {
+      onChange({ ...state.filter, approval: o.approvalId });
+    }
   });
 
   // Nothing left to open after a decision: focus goes to the page heading (REQ-041).
@@ -128,22 +256,18 @@ export function ApprovalsInbox(props: {
     }
   }, [filter.approval]);
 
-  const confirm = (request: DecisionRequest, comment: string | undefined): void => {
+  const confirm = (request: InboxRequest, comment: string | undefined): void => {
     setConfirming(null);
-    const next = nextAfter(rows, request.approval.id);
+    const next = request.next;
     focusHeading.current = next === null;
-    onChange({ ...filter, approval: next?.id ?? null });
     setSending((ids) => new Set([...ids, request.approval.id]));
+    onChange({ ...filter, approval: next?.id ?? null });
     decide.mutate({ approvalId: request.approval.id, decision: request.decision, comment });
   };
 
   const message = outcome === null ? null : outcomeText(outcome);
-  const caption =
-    filter.tab === 'pending'
-      ? 'Pending approvals, oldest first'
-      : 'Decided approvals, newest first';
-  const closeHref = pageHref({ ...filter, approval: null });
-
+  // Opening an approval doesn't refetch: the panes are keyed by the tab and facet only.
+  const panesKey = `${filter.tab}:${filter.decision ?? ''}`;
   return (
     <section aria-labelledby="approvals-title">
       <h1 id="approvals-title" ref={heading} tabIndex={-1}>
@@ -165,79 +289,13 @@ export function ApprovalsInbox(props: {
           </a>
         ))}
       </nav>
-      <div className="grid gap-4 md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-        <div className="grid min-w-0 content-start gap-3">
-          {filter.tab === 'decided' && (
-            <FacetGroup
-              legend="Decision"
-              single
-              anyLabel="Any decision"
-              options={APPROVAL_DECISION_FILTERS.map((v) => ({ value: v, label: v }))}
-              selected={filter.decision === null ? [] : [filter.decision]}
-              onChange={([decision]) => {
-                onChange({ ...filter, decision: decision ?? null, approval: null });
-              }}
-            />
-          )}
-          {inbox.isPending && <Loading />}
-          {inbox.error !== null && <ErrorBanner error={inbox.error} />}
-          {inbox.isSuccess && rows.length === 0 && !inbox.hasMore && (
-            <EmptyState
-              title={filter.tab === 'pending' ? 'No pending approvals' : 'No decided approvals'}
-            >
-              {filter.tab === 'pending'
-                ? 'When a run reaches an approval step, it waits here for a decision.'
-                : 'Approvals someone has decided, or that closed with their run, show here.'}
-            </EmptyState>
-          )}
-          {rows.length > 0 && (
-            <ul aria-label={caption} className="m-0 grid list-none gap-2 p-0">
-              {rows.map((a) => (
-                <ApprovalRow
-                  key={a.id}
-                  approval={a}
-                  href={pageHref({ ...filter, approval: a.id })}
-                  selected={a.id === filter.approval}
-                  now={inbox.updatedAt}
-                />
-              ))}
-            </ul>
-          )}
-          {inbox.loadMoreError !== null && <ErrorBanner error={inbox.loadMoreError} />}
-          {inbox.hasMore && (
-            <Button
-              variant="secondary"
-              className="justify-self-start"
-              onClick={inbox.loadMore}
-              disabled={inbox.loadingMore}
-            >
-              {inbox.loadingMore ? 'Loading more...' : 'Load more'}
-            </Button>
-          )}
-        </div>
-        <div className="min-w-0">
-          {selected !== null ? (
-            <ApprovalDetail
-              approval={selected}
-              now={inbox.updatedAt}
-              closeHref={closeHref}
-              onDecide={(decision) => {
-                setConfirming({ approval: selected, decision });
-              }}
-            />
-          ) : filter.approval !== null && lookup.isError ? (
-            <ErrorBanner error={lookup.error} />
-          ) : filter.approval !== null && lookup.isFetching ? (
-            <Loading />
-          ) : (
-            rows.length > 0 && (
-              <p className="m-0 text-sm text-fg-muted">
-                Pick an approval to see its message and context.
-              </p>
-            )
-          )}
-        </div>
-      </div>
+      <InboxPanes
+        key={panesKey}
+        filter={filter}
+        onChange={onChange}
+        sending={sending}
+        onDecide={setConfirming}
+      />
       <DecisionDialog
         request={confirming}
         onCancel={() => {

@@ -189,9 +189,18 @@ describe('approvals inbox', () => {
     expect(window.location.hash).toBe('#/approvals?approval=apr_2');
     expect(await screen.findByRole('heading', { name: 'Approval apr_2' })).toHaveFocus();
     release();
+    // Announced in the page's live region, as v1 does.
     expect(
       await screen.findByText('Approved apr_1. The run resumes when a worker picks it up.'),
-    ).toBeInTheDocument();
+    ).toHaveAttribute('role', 'status');
+    // No read of the decided approval on its own: the page had already moved on from it.
+    await waitFor(() => {
+      expect(approvalCalls(calls)).toEqual([
+        `GET ${PENDING}`,
+        'POST /approvals/apr_1/approve',
+        `GET ${PENDING}`,
+      ]);
+    });
     const posts = calls.filter((c) => c.method === 'POST');
     expect(posts.map((c) => c.path)).toEqual(['/approvals/apr_1/approve']);
     expect(posts[0]?.body).toBe(JSON.stringify({ comment: 'Receipt checked' }));
@@ -323,6 +332,99 @@ describe('approvals inbox', () => {
       expect(within(list()).getAllByRole('link')).toHaveLength(2);
     });
     expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+  });
+
+  it('REQ-247: a poll that lands before the answer does not bring the row back', async () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((r) => {
+      release = r;
+    });
+    const user = userEvent.setup();
+    const { queryClient } = renderSignedIn({
+      hash: '#/approvals?approval=apr_1',
+      routes: inbox([a1, a2], { hold }),
+    });
+    const pane = await screen.findByRole('complementary', { name: 'Approval apr_1' });
+    await user.click(within(pane).getByRole('button', { name: 'Approve' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Approve apr_1?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Approve' }));
+    // The api still lists apr_1 as pending while the decision is held.
+    await queryClient.refetchQueries({ queryKey: ['approvals', 'inbox', 'pending'] });
+    expect(list().querySelector('[data-approval-link="apr_1"]')).toBeNull();
+    release();
+    await screen.findByText('Approved apr_1. The run resumes when a worker picks it up.');
+    expect(list().querySelector('[data-approval-link="apr_1"]')).toBeNull();
+  });
+
+  it('REQ-247: someone else deciding first reads as already decided, and the row stays out', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: '#/approvals?approval=apr_1',
+      routes: {
+        ...inbox([a1, a2]),
+        'POST /approvals/apr_1/approve': () =>
+          apiError(409, 'approval_already_decided', 'already decided'),
+      },
+    });
+    const pane = await screen.findByRole('complementary', { name: 'Approval apr_1' });
+    await user.click(within(pane).getByRole('button', { name: 'Approve' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Approve apr_1?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText('apr_1 was already decided.')).toHaveAttribute('role', 'status');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(list().querySelector('[data-approval-link="apr_1"]')).toBeNull();
+    expect(window.location.hash).toBe('#/approvals?approval=apr_2');
+  });
+
+  it('REQ-247: cancelling a confirm puts focus back on the button that opened it', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({ hash: '#/approvals?approval=apr_1', routes: inbox([a1]) });
+    const pane = await screen.findByRole('complementary', { name: 'Approval apr_1' });
+    const reject = within(pane).getByRole('button', { name: 'Reject' });
+    await user.click(reject);
+    await screen.findByRole('alertdialog', { name: 'Reject apr_1?' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(reject).toHaveFocus();
+    });
+  });
+
+  it('REQ-247: an answer that lands after a tab switch is still announced and moves nothing', async () => {
+    let release: () => void = () => undefined;
+    const hold = new Promise<void>((r) => {
+      release = r;
+    });
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: '#/approvals?approval=apr_1',
+      routes: {
+        ...inbox([a1, a2], { hold, fail: 'apr_1' }),
+        'GET /approvals?limit=50': () => json(200, page([])),
+      },
+    });
+    const pane = await screen.findByRole('complementary', { name: 'Approval apr_1' });
+    await user.click(within(pane).getByRole('button', { name: 'Approve' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Approve apr_1?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Approve' }));
+    await user.click(screen.getByRole('link', { name: 'Decided' }));
+    await screen.findByRole('region', { name: 'No decided approvals' });
+    release();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something broke');
+    expect(window.location.hash).toBe('#/approvals?tab=decided');
+  });
+
+  it('REQ-247: a decided page made only of pending rows says to load more', async () => {
+    renderSignedIn({
+      hash: '#/approvals?tab=decided',
+      routes: { 'GET /approvals?limit=50': () => json(200, page([a1, a2], 'c1')) },
+    });
+    expect(
+      await screen.findByText('Nothing to show on this page yet. Load more to keep looking.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeInTheDocument();
   });
 
   it('REQ-247: the inbox and its confirm have no axe violations', async () => {
