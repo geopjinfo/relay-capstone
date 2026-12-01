@@ -4,8 +4,8 @@ import type { RequestLog } from '../services/ports.js';
 const INSERT = `
 INSERT INTO prism.requests (
   id, key_id, alias, provider, model, status, error_code, prompt_tokens, completion_tokens,
-  cost_micros, fallback, latency_ms, idempotency_key, trace_id, otel_trace_id
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`;
+  cost_micros, fallback, latency_ms, idempotency_key, trace_id, otel_trace_id, cache_hit
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`;
 
 export function createRequestRepository(pool: pg.Pool): RequestLog {
   return {
@@ -26,6 +26,7 @@ export function createRequestRepository(pool: pg.Pool): RequestLog {
         r.idempotencyKey,
         r.traceId,
         r.otelTraceId,
+        r.cacheHit,
       ]);
     },
   };
