@@ -1,3 +1,4 @@
+import { base32Decode } from '../../support/base32.js';
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pino } from 'pino';
@@ -76,12 +77,7 @@ function harness(env: Record<string, string>) {
         workspaceRole: 'owner',
       });
       if (!res.ok) throw new Error(res.error.message);
-      const row = await h.db
-        .selectFrom('user_credentials')
-        .select('totp_secret')
-        .where('user_id', '=', res.value.userId)
-        .executeTakeFirstOrThrow();
-      return { email, secret: row.totp_secret, id: res.value.userId };
+      return { email, secret: base32Decode(res.value.totpSecretBase32), id: res.value.userId };
     },
     login(body: unknown) {
       return h.app.inject({

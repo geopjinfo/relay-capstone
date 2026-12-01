@@ -13,6 +13,7 @@ import {
 import { createArgon2Hasher } from '../../../src/lib/password.js';
 import { TOTP_STEP_SECONDS, totpAt } from '../../../src/lib/totp.js';
 import { createUserAdminService } from '../../../src/services/user-admin-service.js';
+import { base32Decode } from '../../support/base32.js';
 import { startApi, type ApiHarness } from '../../support/api-harness.js';
 
 const PASSWORD = 'correct horse battery staple';
@@ -58,12 +59,7 @@ describe('auth audit rows and the role 403 event (production, local login on)', 
       workspaceRole: role,
     });
     if (!res.ok) throw new Error(res.error.message);
-    const row = await h.db
-      .selectFrom('user_credentials')
-      .select('totp_secret')
-      .where('user_id', '=', res.value.userId)
-      .executeTakeFirstOrThrow();
-    return { email, secret: row.totp_secret, id: res.value.userId };
+    return { email, secret: base32Decode(res.value.totpSecretBase32), id: res.value.userId };
   }
 
   const login = (body: unknown) =>

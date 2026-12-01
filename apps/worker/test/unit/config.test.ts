@@ -408,6 +408,19 @@ describe('worker config', () => {
   });
 });
 
+describe('worker secrets from files (REQ-276)', () => {
+  it('REQ-276: the model key can come from AI_API_KEY_FILE, but not alongside AI_API_KEY', () => {
+    const read = (p: string): string => (p === '/run/secrets/ai' ? 'file-key\n' : '');
+    const noKey = { DATABASE_URL: BASE.DATABASE_URL, AI_MODEL: BASE.AI_MODEL };
+    expect(loadWorkerConfig({ ...noKey, AI_API_KEY_FILE: '/run/secrets/ai' }, read).ai.apiKey).toBe(
+      'file-key',
+    );
+    expect(errorFor({ ...BASE, AI_API_KEY_FILE: '/run/secrets/ai' }).variables).toEqual([
+      'AI_API_KEY',
+    ]);
+  });
+});
+
 describe('worker OTLP export config (REQ-274)', () => {
   it('REQ-274: carries the export headers, timeout and sampler to tracing', () => {
     const c = loadWorkerConfig({
