@@ -15,12 +15,24 @@ function engineCodes(): string[] {
   return [...union.matchAll(/'([a-z_]+)'/g)].map((m) => m[1] ?? '');
 }
 
+const cancelReasons = fileURLToPath(
+  new URL('../../../../packages/db/src/schema/tables.ts', import.meta.url),
+);
+
+/** The limit cancels the api records as run errors (`CANCEL_REASONS`, REQ-234). */
+function limitCodes(): string[] {
+  const text = readFileSync(cancelReasons, 'utf8');
+  const list = /export const CANCEL_REASONS = \[([^\]]*)\]/.exec(text)?.[1] ?? '';
+  return [...list.matchAll(/'([a-z_]+)'/g)].map((m) => m[1] ?? '');
+}
+
 // Run endings the api writes rather than a step: a rejected approval and a cancel.
 const API_RUN_CODES = ['approval_rejected', 'cancelled'];
 
 describe('error catalogue (REQ-308)', () => {
   it('REQ-308: every code a run or step can end with has an entry', () => {
-    const codes = [...engineCodes(), ...API_RUN_CODES];
+    expect(limitCodes()).toEqual(['run_timeout', 'queue_ttl_expired']);
+    const codes = [...engineCodes(), ...limitCodes(), ...API_RUN_CODES];
     expect(codes.length).toBeGreaterThan(15);
     expect(Object.keys(RUN_ERRORS).sort()).toEqual([...new Set(codes)].sort());
   });
@@ -52,9 +64,28 @@ describe('error catalogue (REQ-308)', () => {
     expect(explainRunError('max_steps_exceeded')).toBe(RUN_ERRORS.max_steps_exceeded);
   });
 
-  it('REQ-308: limits, crashes and cancels say nothing was sent twice where that holds', () => {
+  it('REQ-308: "once" is only ever claimed as what a service that honours the key does', () => {
+    for (const [code, entry] of Object.entries(RUN_ERRORS)) {
+      const text = `${entry.title} ${entry.safe} ${entry.next}`;
+      for (const m of text.matchAll(/[^.]*\bonce\b[^.]*\./g)) {
+        const sentence = m[0];
+        if (/once more/.test(sentence)) continue;
+        expect(sentence, code).toMatch(/a service that honours the key acted on it at most once/);
+      }
+      expect(text, code).not.toMatch(/not sent twice|nothing reached|sent once/i);
+    }
+    // A send that may have landed says so: dropped connections, oversized and malformed answers.
+    for (const code of ['upstream_network', 'response_too_large', 'upstream_invalid_response']) {
+      expect(RUN_ERRORS[code]?.safe, code).toMatch(/at most once/);
+    }
+    expect(RUN_ERRORS.cancelled?.safe).toMatch(/mid-send/);
+  });
+
+  it('REQ-308: limits, crashes and cancels name what stopped the run', () => {
     expect(RUN_ERRORS.max_steps_exceeded?.title).toMatch(/step cap/i);
-    expect(RUN_ERRORS.max_reclaims_exceeded?.safe).toMatch(/not sent twice|sent once/i);
+    expect(RUN_ERRORS.run_timeout?.title).toMatch(/time limit/i);
+    expect(RUN_ERRORS.queue_ttl_expired?.title).toMatch(/queue/i);
+    expect(RUN_ERRORS.max_reclaims_exceeded?.safe).toMatch(/same step key/i);
     expect(RUN_ERRORS.approval_rejected?.action).toBe('none');
     expect(RUN_ERRORS.cancelled?.action).toBe('none');
   });
