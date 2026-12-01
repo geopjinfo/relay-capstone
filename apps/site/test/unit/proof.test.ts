@@ -41,7 +41,7 @@ describe('proof points (REQ-393)', () => {
       'The step inspector',
       'The approval card',
       'The AI step',
-      'The trace export',
+      'The run page',
     ]);
     for (const p of proofItems()) {
       const label = /role="img"\s+aria-label="([^"]+)"/.exec(p.body)?.[1] ?? '';
@@ -71,5 +71,13 @@ describe('proof points (REQ-393)', () => {
     );
     expect(problems).toEqual([]);
     expect(text(body)).not.toMatch(/exactly[- ]once/i);
+    // "Once" only as what a service that honours the key does, never as "sent once".
+    expect(text(body) + labels.join(' ')).not.toMatch(/sent once/i);
+  });
+
+  it('REQ-393: says the screens are drawings, and draws nothing the product lacks', () => {
+    expect(html).toContain('The screens below are drawings of the console, not screenshots.');
+    expect(html).not.toMatch(/download (the )?trace/i);
+    expect(html).not.toMatch(/keeps its full trace/i);
   });
 });
