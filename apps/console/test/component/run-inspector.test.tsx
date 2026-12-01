@@ -171,6 +171,18 @@ describe('run detail v2', () => {
     expect(screen.getByText('Pick a step to inspect it.')).toBeInTheDocument();
   });
 
+  it('REQ-308: on the whole v2 run page the run error leads once', async () => {
+    renderSignedIn({
+      hash: '#/runs/run_1?step=3',
+      routes: { 'GET /runs/run_1': () => json(200, failed) },
+    });
+    await screen.findByRole('table', { name: 'Step timeline' });
+    expect(
+      screen.getAllByRole('heading', { name: 'The service answered with an error.' }),
+    ).toHaveLength(1);
+    expect(screen.getAllByRole('note', { name: 'Run error' })).toHaveLength(1);
+  });
+
   it('REQ-245: a step link opens the inspector from the URL, with tabs and focus', async () => {
     const user = userEvent.setup();
     const { calls } = renderSignedIn({
@@ -380,6 +392,42 @@ describe('run detail v2', () => {
     });
     const note = await screen.findByRole('note', { name: 'Retrying' });
     expect(note).toHaveTextContent('failed attempt 2 and retries');
+  });
+
+  it('REQ-307: the v2 timeline names step states in plain words', async () => {
+    renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: {
+        'GET /runs/run_1': () =>
+          json(200, {
+            ...failed,
+            status: 'running',
+            error: null,
+            finished_at: null,
+            duration_ms: null,
+            steps: [
+              stepOf({
+                step_seq: 1,
+                node_id: 'lookup',
+                type: 'http_request',
+                status: 'dispatching',
+                finished_at: null,
+              }),
+              stepOf({
+                step_seq: 2,
+                node_id: 'fulfil',
+                type: 'order_action',
+                status: 'retry_wait',
+                finished_at: null,
+              }),
+            ],
+          }),
+      },
+    });
+    const rows = within(await screen.findByRole('table')).getAllByRole('row');
+    expect(rows[1]).toHaveTextContent('Sending');
+    expect(rows[2]).toHaveTextContent('Retrying');
+    expect(rows[1]).not.toHaveTextContent('dispatching');
   });
 
   it('REQ-245: two attempts of a step compare as a JSON diff', async () => {
