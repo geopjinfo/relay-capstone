@@ -13,22 +13,33 @@ function parse(env: Record<string, string>) {
 }
 
 describe('OTLP export env (REQ-274)', () => {
-  it('REQ-274: defaults keep today’s behaviour: no headers, 10 s export timeout, parent-based sampling', () => {
+  it('REQ-274: unset keeps today’s behaviour: the exporter reads its own env, parent-based sampling', () => {
     const res = parse({});
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(otlpIssues(res.data)).toEqual([]);
     expect(otlpExportConfig(res.data)).toEqual({
-      headers: {},
-      timeoutMs: 10_000,
+      headers: null,
+      timeoutMs: null,
       sampler: 'parentbased_always_on',
       samplerArg: null,
     });
+    // The SDK treats an empty variable as unset, so an empty line in an env file does too.
+    const empty = parse({
+      OTEL_EXPORTER_OTLP_HEADERS: '',
+      OTEL_EXPORTER_OTLP_TIMEOUT: '',
+      OTEL_TRACES_SAMPLER: '',
+      OTEL_TRACES_SAMPLER_ARG: '',
+      OTEL_RESOURCE_ATTRIBUTES: '',
+    });
+    expect(empty.ok && otlpIssues(empty.data)).toEqual([]);
+    expect(empty.ok && otlpExportConfig(empty.data)).toEqual(otlpExportConfig(res.data));
   });
 
   it('REQ-274: parses W3C-baggage-style headers, trimming and percent-decoding values', () => {
     const res = parse({
-      OTEL_EXPORTER_OTLP_HEADERS: ' x-honeycomb-team = abc123 ,Authorization=Basic%20dXNlcjpwYXNz',
+      OTEL_EXPORTER_OTLP_HEADERS:
+        ' x-honeycomb-team = abc123 ,Authorization=Basic%20dXNlcjpwYXNz,x-sig=a=b==',
       OTEL_EXPORTER_OTLP_TIMEOUT: '5000',
       OTEL_TRACES_SAMPLER: 'parentbased_traceidratio',
       OTEL_TRACES_SAMPLER_ARG: '0.25',
@@ -37,7 +48,11 @@ describe('OTLP export env (REQ-274)', () => {
     if (!res.ok) return;
     expect(otlpIssues(res.data)).toEqual([]);
     expect(otlpExportConfig(res.data)).toEqual({
-      headers: { 'x-honeycomb-team': 'abc123', authorization: 'Basic dXNlcjpwYXNz' },
+      headers: {
+        'x-honeycomb-team': 'abc123',
+        authorization: 'Basic dXNlcjpwYXNz',
+        'x-sig': 'a=b==',
+      },
       timeoutMs: 5_000,
       sampler: 'parentbased_traceidratio',
       samplerArg: 0.25,
@@ -49,12 +64,17 @@ describe('OTLP export env (REQ-274)', () => {
     ['OTEL_EXPORTER_OTLP_HEADERS', 'bad header=1'],
     ['OTEL_EXPORTER_OTLP_HEADERS', 'x-a=%0d%0aInjected: 1'],
     ['OTEL_EXPORTER_OTLP_HEADERS', 'x-a=%zz'],
+    ['OTEL_EXPORTER_OTLP_HEADERS', 'x-a=%01abc'],
+    ['OTEL_EXPORTER_OTLP_HEADERS', 'x-a=%E2%82%AC'],
     ['OTEL_EXPORTER_OTLP_TIMEOUT', '50'],
     ['OTEL_EXPORTER_OTLP_TIMEOUT', 'soon'],
     ['OTEL_TRACES_SAMPLER', 'jaeger_remote'],
     ['OTEL_TRACES_SAMPLER_ARG', '1.5'],
     ['OTEL_RESOURCE_ATTRIBUTES', '=no-key'],
     ['OTEL_RESOURCE_ATTRIBUTES', 'service.namespace=%zz'],
+    ['OTEL_RESOURCE_ATTRIBUTES', 'k=a=b'],
+    ['OTEL_RESOURCE_ATTRIBUTES', '%zz=1'],
+    ['OTEL_RESOURCE_ATTRIBUTES', `k=${'v'.repeat(256)}`],
   ])('REQ-274: refuses %s=%s at boot, naming the variable', (name, value) => {
     const res = parse({ [name]: value });
     expect(res.ok).toBe(false);

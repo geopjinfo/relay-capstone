@@ -24,33 +24,44 @@ const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
 type Pairs = Readonly<Record<string, string>>;
 
+interface PairRules {
+  readonly validKey: (key: string) => boolean;
+  readonly validValue: (value: string) => boolean;
+  /** The resource detector splits on every `=` and decodes keys too, so it is stricter. */
+  readonly strict: boolean;
+}
+
+function decode(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw.trim());
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The spec's `key1=value1,key2=value2` list (W3C Baggage octets): entries split on commas, key
  * and value trimmed, values percent-decoded. Returns null on any malformed entry.
  */
-function parsePairs(raw: string, validKey: (key: string) => boolean): Pairs | null {
+function parsePairs(raw: string, rules: PairRules): Pairs | null {
   const out: Record<string, string> = {};
   for (const entry of raw.split(',')) {
     if (entry.trim() === '') continue;
+    const parts = entry.split('=');
+    if (parts.length < 2 || (rules.strict && parts.length !== 2)) return null;
     const eq = entry.indexOf('=');
-    if (eq <= 0) return null;
-    const key = entry.slice(0, eq).trim();
-    let value: string;
-    try {
-      value = decodeURIComponent(entry.slice(eq + 1).trim());
-    } catch {
-      return null;
-    }
-    // A decoded CR, LF or NUL in a header value would split the request (header injection).
-    if (!validKey(key) || /[\0\r\n]/.test(value)) return null;
+    const key = rules.strict ? decode(entry.slice(0, eq)) : entry.slice(0, eq).trim();
+    const value = decode(entry.slice(eq + 1));
+    if (key === null || value === null || key === '') return null;
+    if (!rules.validKey(key) || !rules.validValue(value)) return null;
     out[key] = value;
   }
   return out;
 }
 
-const pairList = (validKey: (key: string) => boolean, rule: string) =>
+const pairList = (rules: PairRules, rule: string) =>
   z.string().transform((raw, ctx) => {
-    const pairs = parsePairs(raw, validKey);
+    const pairs = parsePairs(raw, rules);
     if (pairs === null) {
       ctx.issues.push({ code: 'custom', input: '[redacted]', message: rule });
       return z.NEVER;
@@ -58,38 +69,58 @@ const pairList = (validKey: (key: string) => boolean, rule: string) =>
     return pairs;
   });
 
+/** The SDK treats an empty variable as unset; so do we. */
+const unsetIfEmpty = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((v) => (v === '' ? undefined : v), schema.optional());
+
 export const OTLP_ENV_SHAPE = {
   // Header names are case-insensitive; lower-cased so a later duplicate replaces an earlier one.
-  OTEL_EXPORTER_OTLP_HEADERS: pairList(
-    (k) => HEADER_NAME.test(k),
-    'must be name=value pairs separated by commas, with token header names and percent-encoded values',
-  )
-    .transform((pairs) =>
+  // Values must be what Node's http client sends (visible ASCII, space, tab): anything else
+  // throws inside the exporter on every export, where nothing would report it.
+  OTEL_EXPORTER_OTLP_HEADERS: unsetIfEmpty(
+    pairList(
+      {
+        validKey: (k) => HEADER_NAME.test(k),
+        validValue: (v) => /^[\t\x20-\x7e]*$/.test(v),
+        strict: false,
+      },
+      'must be name=value pairs separated by commas, with token header names and percent-encoded printable ASCII values',
+    ).transform((pairs) =>
       Object.fromEntries(Object.entries(pairs).map(([k, v]) => [k.toLowerCase(), v])),
-    )
-    .optional(),
-  // Per export request; the shutdown flush keeps its own 2 s bound (D-122).
-  OTEL_EXPORTER_OTLP_TIMEOUT: z.coerce.number().int().min(1_000).max(60_000).default(10_000),
-  OTEL_TRACES_SAMPLER: z.enum(OTEL_SAMPLERS).default('parentbased_always_on'),
-  OTEL_TRACES_SAMPLER_ARG: z.coerce.number().min(0).max(1).optional(),
-  // Read by the SDK's resource detection; parsed here only so a malformed list fails the boot.
-  OTEL_RESOURCE_ATTRIBUTES: pairList(
-    (k) => k.length > 0 && !/[\s"\\]/.test(k),
-    'must be key=value pairs separated by commas, with percent-encoded values',
-  ).optional(),
+    ),
+  ),
+  // Per export request; the shutdown flush keeps its own 2 s bound (D-122). Unset leaves the
+  // exporter's own default (10 s) and its signal-specific variable.
+  OTEL_EXPORTER_OTLP_TIMEOUT: unsetIfEmpty(z.coerce.number().int().min(1_000).max(60_000)),
+  OTEL_TRACES_SAMPLER: unsetIfEmpty(z.enum(OTEL_SAMPLERS)).transform(
+    (v): OtelSampler => v ?? 'parentbased_always_on',
+  ),
+  OTEL_TRACES_SAMPLER_ARG: unsetIfEmpty(z.coerce.number().min(0).max(1)),
+  // Read by the SDK's resource detection, which drops the whole variable on an entry with a
+  // second `=`, an undecodable key, or a key or value over 255 characters: refuse those here.
+  OTEL_RESOURCE_ATTRIBUTES: unsetIfEmpty(
+    pairList(
+      {
+        validKey: (k) => k.length <= 255 && !/[\s"\\]/.test(k),
+        validValue: (v) => v.length <= 255,
+        strict: true,
+      },
+      'must be key=value pairs separated by commas, one = each, percent-encoded, at most 255 characters each',
+    ),
+  ),
 };
 
 export interface OtlpEnv {
   readonly OTEL_EXPORTER_OTLP_HEADERS?: Pairs | undefined;
-  readonly OTEL_EXPORTER_OTLP_TIMEOUT: number;
+  readonly OTEL_EXPORTER_OTLP_TIMEOUT?: number | undefined;
   readonly OTEL_TRACES_SAMPLER: OtelSampler;
   readonly OTEL_TRACES_SAMPLER_ARG?: number | undefined;
 }
 
 export interface OtlpExport {
-  /** Sent on every export request; never logged. */
-  readonly headers: Pairs;
-  readonly timeoutMs: number;
+  /** Sent on every export request; never logged. Null when unset, so the exporter's own env reading stands. */
+  readonly headers: Pairs | null;
+  readonly timeoutMs: number | null;
   /** Informational: the SDK builds the sampler from the same, validated, variable. */
   readonly sampler: OtelSampler;
   readonly samplerArg: number | null;
@@ -105,8 +136,8 @@ export function otlpIssues(env: OtlpEnv): { path: string; message: string }[] {
 
 export function otlpExportConfig(env: OtlpEnv): OtlpExport {
   return {
-    headers: env.OTEL_EXPORTER_OTLP_HEADERS ?? {},
-    timeoutMs: env.OTEL_EXPORTER_OTLP_TIMEOUT,
+    headers: env.OTEL_EXPORTER_OTLP_HEADERS ?? null,
+    timeoutMs: env.OTEL_EXPORTER_OTLP_TIMEOUT ?? null,
     sampler: env.OTEL_TRACES_SAMPLER,
     samplerArg: env.OTEL_TRACES_SAMPLER_ARG ?? null,
   };

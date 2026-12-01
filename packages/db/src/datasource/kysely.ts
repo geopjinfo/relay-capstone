@@ -1,10 +1,12 @@
 import {
   Kysely,
   PostgresDialect,
+  type AbortableOperationOptions,
   type CompiledQuery,
   type DatabaseConnection,
   type Dialect,
   type Driver,
+  type KyselyConfig,
 } from 'kysely';
 import type pg from 'pg';
 import type { Database } from '../schema/tables.js';
@@ -29,6 +31,8 @@ export type QueryObserver = <T>(query: QueryDescription, run: () => Promise<T>) 
 
 export interface CreateDbOptions {
   readonly observe?: QueryObserver;
+  /** Kysely's query log; nothing in the apps sets it yet, and it must work beside `observe`. */
+  readonly log?: KyselyConfig['log'];
 }
 
 const KIND_OPERATION: Readonly<Record<string, string>> = {
@@ -62,15 +66,28 @@ function forward(target: object, prop: string | symbol): unknown {
 /**
  * A view of the driver's connection whose statements go through the observer. Everything else,
  * the driver's private release and discard methods included, reaches the real connection.
+ * The observer calls the real connection's `executeQuery`, and an assignment to it (Kysely's `log` option
+ * wraps it that way) stays on the view: read back through the view, the observer would
+ * otherwise call the wrapper that calls the observer, forever. `streamQuery` isn't observed;
+ * nothing streams today.
  */
 function observedConnection(conn: DatabaseConnection, observe: QueryObserver): DatabaseConnection {
+  // Read from the real connection, never through the view, and the set trap below keeps any
+  // reassignment off the real connection, so this always reaches the driver's own method.
+  const observed = <R>(compiled: CompiledQuery, options?: AbortableOperationOptions) =>
+    observe(describeQuery(compiled), () => conn.executeQuery<R>(compiled, options));
+  let assigned: unknown = undefined;
   return new Proxy(conn, {
     get(target, prop) {
-      if (prop === 'executeQuery') {
-        return <R>(compiled: CompiledQuery) =>
-          observe(describeQuery(compiled), () => target.executeQuery<R>(compiled));
-      }
+      if (prop === 'executeQuery') return assigned ?? observed;
       return forward(target, prop);
+    },
+    set(target, prop, value: unknown) {
+      if (prop === 'executeQuery') {
+        assigned = value;
+        return true;
+      }
+      return Reflect.set(target, prop, value, target);
     },
   });
 }
@@ -108,5 +125,6 @@ export function createDb(pool: pg.Pool, options: CreateDbOptions = {}): Kysely<D
   const dialect = new PostgresDialect({ pool });
   return new Kysely<Database>({
     dialect: options.observe === undefined ? dialect : observedDialect(dialect, options.observe),
+    ...(options.log === undefined ? {} : { log: options.log }),
   });
 }

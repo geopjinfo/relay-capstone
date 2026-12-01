@@ -34,7 +34,7 @@ export interface TracingOptions {
   /** OTEL_EXPORTER_OTLP_ENDPOINT, without the /v1/traces suffix. */
   readonly endpoint: string;
   readonly serviceName: string;
-  /** OTLP headers and timeout (REQ-274); left out, none and the exporter's default. */
+  /** OTLP headers and timeout (REQ-274); null or left out, the exporter reads its env as before. */
   readonly export?: Pick<OtlpExport, 'headers' | 'timeoutMs'>;
   /** How long shutdown waits for the last export; default 2 s. */
   readonly flushTimeoutMs?: number;
@@ -60,12 +60,12 @@ export function startTracing(options: TracingOptions): Tracing {
       ? {
           traceExporter: new OTLPTraceExporter({
             url: `${options.endpoint}/v1/traces`,
-            ...(options.export === undefined
+            ...(options.export === undefined || options.export.headers === null
               ? {}
-              : {
-                  headers: { ...options.export.headers },
-                  timeoutMillis: options.export.timeoutMs,
-                }),
+              : { headers: { ...options.export.headers } }),
+            ...(options.export === undefined || options.export.timeoutMs === null
+              ? {}
+              : { timeoutMillis: options.export.timeoutMs }),
           }),
         }
       : { spanProcessors: [options.spanProcessor] }),
@@ -244,7 +244,8 @@ async function within<T>(span: Span, fn: () => Promise<T>): Promise<T> {
  * query. A failure records the SQLSTATE, not the message, which can quote a value.
  */
 export const traceDbQuery: QueryObserver = async (query, run) => {
-  if (trace.getActiveSpan() === undefined) return run();
+  // No active span, or one already ended (a timer that outlived its request) or sampled out.
+  if (trace.getActiveSpan()?.isRecording() !== true) return run();
   const span = trace
     .getTracer(TRACER)
     .startSpan(query.table === null ? query.operation : `${query.operation} ${query.table}`, {
@@ -260,7 +261,9 @@ export const traceDbQuery: QueryObserver = async (query, run) => {
   } catch (err) {
     const code = typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
     span.setStatus({ code: SpanStatusCode.ERROR });
-    const sqlState = typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code) ? code : undefined;
+    // Every SQLSTATE has a digit; Node's system codes (EPIPE, EBUSY) have none.
+    const sqlState =
+      typeof code === 'string' && /^(?=.*\d)[0-9A-Z]{5}$/.test(code) ? code : undefined;
     if (sqlState !== undefined) span.setAttribute('db.response.status_code', sqlState);
     span.setAttribute(
       'error.type',

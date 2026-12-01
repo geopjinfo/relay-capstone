@@ -4,10 +4,11 @@ import { buildApi, type RouteRegistrar } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import type { NewAuditEvent, NewRun, RunState, TriggerTarget } from '@relay/db';
 import { auditSourceFor } from '../../../src/routes/audit-source.js';
-import { context, SpanStatusCode } from '@opentelemetry/api';
+import { context, SpanStatusCode, trace } from '@opentelemetry/api';
 import {
   endRequestSpan,
   startRequestSpan,
+  detached,
   startTracing,
   traceDbQuery,
   type Tracing,
@@ -206,5 +207,25 @@ describe('api database spans (REQ-274)', () => {
     expect(db?.status).toEqual({ code: SpanStatusCode.ERROR });
     expect(db?.attributes['error.type']).toBe('23514');
     expect(JSON.stringify([db?.attributes, db?.events])).not.toContain('example.com');
+  });
+
+  it('REQ-274: a timer that outlives its request opens no span under the ended request, and a detached one runs outside it', async () => {
+    const req = startRequestSpan({}, 'GET', '/events');
+    endRequestSpan(req.span, 200);
+    const before = collected.spans.length;
+    await context.with(req.context, () =>
+      traceDbQuery({ operation: 'SELECT', table: 'run_events' }, () => Promise.resolve([])),
+    );
+    expect(collected.spans.length).toBe(before);
+
+    const live = startRequestSpan({}, 'GET', '/events');
+    let inside: unknown = 'unset';
+    context.with(live.context, () => {
+      detached(() => {
+        inside = trace.getActiveSpan();
+      })();
+    });
+    endRequestSpan(live.span, 200);
+    expect(inside).toBeUndefined();
   });
 });

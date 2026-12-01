@@ -118,6 +118,27 @@ describe('query observer (REQ-274)', () => {
     }
   });
 
+  it('REQ-274: the observer and the Kysely query log work together, each statement seen once by both', async () => {
+    const { seen, observe } = recorder();
+    const logged: string[] = [];
+    const db = createDb(pool(tdb.url), {
+      observe,
+      log: (event) => {
+        logged.push(event.level);
+      },
+    });
+    try {
+      await sql`select 1`.execute(db);
+      await db.transaction().execute(async (tx) => {
+        await sql`select 2`.execute(tx);
+      });
+      expect(seen.map((q) => q.operation)).toEqual(['SELECT', 'BEGIN', 'SELECT', 'COMMIT']);
+      expect(logged).toEqual(['query', 'query', 'query', 'query']);
+    } finally {
+      await db.destroy();
+    }
+  });
+
   it('REQ-274: without an observer the database behaves exactly as before', async () => {
     const db = createDb(pool(tdb.url));
     try {

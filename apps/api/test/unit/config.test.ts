@@ -447,7 +447,7 @@ describe('api OTLP export config (REQ-274)', () => {
     });
     expect(c.otel.export).toEqual({
       headers: { 'x-honeycomb-team': 'k_throwaway' },
-      timeoutMs: 10_000,
+      timeoutMs: null,
       sampler: 'parentbased_traceidratio',
       samplerArg: 0.1,
     });
