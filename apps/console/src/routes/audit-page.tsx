@@ -26,7 +26,7 @@ import { useAuditHistory, useAuditVerify } from '../hooks/use-audit.js';
 /** How far the page reads on its own to find an event a link names (10 pages of 50). */
 const FIND_EVENT_LIMIT = 500;
 
-const LABEL = 'grid gap-1 font-mono text-[11px] tracking-[0.06em] text-fg-muted uppercase';
+const LABEL = 'grid gap-1 label-caps text-fg-muted';
 const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
 
 const pageHref = (filter: AuditFilter): string =>
