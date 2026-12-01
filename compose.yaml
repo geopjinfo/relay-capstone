@@ -242,6 +242,22 @@ services:
       trustdesk-migrate: { condition: service_completed_successfully }
       api: { condition: service_healthy }
     stop_grace_period: 10s
+  # The landing page (REQ-390): static files behind Caddy, off unless `--profile site`.
+  # 8085 on the host, since Prism-lite already publishes 8090.
+  site:
+    <<: *app
+    profiles: ["site"]
+    build:
+      context: .
+      dockerfile: apps/site/Dockerfile
+    image: relay-site:local
+    ports: ["127.0.0.1:8085:8080"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    stop_grace_period: 5s
 
   jaeger:
     # Jaeger v2 (v1 lost support on 2025-12-31); OTLP HTTP on 4318, UI on 16686.

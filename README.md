@@ -236,6 +236,7 @@ Local Docker Compose. Ports are published on `127.0.0.1` only, and every image i
 | `migrate` | core | none | One-shot: migrations and seeds, before the api and worker start |
 | `api` | core | 8080 | REST, webhook, console under `/console/`, `/docs` |
 | `worker` | core | internal metrics only | Runs the steps; scale with `--scale worker=2` |
+| `site` | site | 8085 | The landing page, static files behind Caddy (`--profile site`) |
 | `jaeger` | addons | 16686, 4318 | Tracing UI and OTLP, with `OTEL_ENABLED=true`; a captured trace and the worker's metrics are in the [verification report](docs/verification-report.md#observability-snapshot) |
 | `prometheus`, `grafana`, `loki`, `alloy` | observability | 9090, 3000 | SLOs, burn-rate alerts, the "Relay overview" dashboard and 7 days of shipped logs (REQ-273); set `GRAFANA_ADMIN_PASSWORD` first ([RUNBOOK](docs/RUNBOOK.md#slos-and-alerts)) |
 
