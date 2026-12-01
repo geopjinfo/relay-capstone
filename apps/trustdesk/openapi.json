@@ -3,9 +3,12 @@
   "info": {
     "title": "TrustDesk API",
     "version": "0.0.0",
-    "description": "Support desk for the Relay TrustDesk showcase. Every error is `{\"error\": {\"code\", \"message\"}}`."
+    "description": "Support desk for the Relay TrustDesk showcase. Every route but /health and /openapi.json takes `Authorization: Bearer <token>`, checked with Relay. Every error is `{\"error\": {\"code\", \"message\"}}`."
   },
-  "components": { "schemas": {} },
+  "components": {
+    "securitySchemes": { "bearer": { "type": "http", "scheme": "bearer" } },
+    "schemas": {}
+  },
   "paths": {
     "/health": {
       "get": {
@@ -19,6 +22,707 @@
                   "type": "object",
                   "properties": { "status": { "type": "string", "enum": ["ok"] } },
                   "required": ["status"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tickets": {
+      "get": {
+        "summary": "List tickets, by id, without the eval labels",
+        "parameters": [
+          {
+            "schema": { "type": "string", "minLength": 1, "maxLength": 50 },
+            "in": "query",
+            "name": "status",
+            "required": false
+          },
+          {
+            "schema": { "type": "string", "pattern": "^tkt_[1-9]\\d*$" },
+            "in": "query",
+            "name": "after",
+            "required": false
+          },
+          {
+            "schema": { "default": 50, "type": "integer", "minimum": 1, "maximum": 100 },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          }
+        ],
+        "security": [{ "bearer": [] }],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tickets": {
+                      "readOnly": true,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "ticket_id": { "type": "string", "pattern": "^tkt_[1-9]\\d*$" },
+                          "customer_id": { "type": "string", "pattern": "^cus_[1-9]\\d*$" },
+                          "order_id": {
+                            "anyOf": [
+                              { "type": "string", "pattern": "^ord_[1-9]\\d*$" },
+                              { "type": "null" }
+                            ]
+                          },
+                          "channel": { "type": "string", "minLength": 1 },
+                          "subject": { "type": "string", "minLength": 1 },
+                          "created_at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "status": { "type": "string", "minLength": 1 }
+                        },
+                        "required": [
+                          "ticket_id",
+                          "customer_id",
+                          "order_id",
+                          "channel",
+                          "subject",
+                          "created_at",
+                          "status"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "next_after": {
+                      "anyOf": [
+                        { "type": "string", "pattern": "^tkt_[1-9]\\d*$" },
+                        { "type": "null" }
+                      ]
+                    }
+                  },
+                  "required": ["tickets", "next_after"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}": {
+      "get": {
+        "summary": "A ticket with the customer's text as received",
+        "parameters": [
+          {
+            "schema": { "type": "string", "pattern": "^tkt_[1-9]\\d*$" },
+            "in": "path",
+            "name": "ticketId",
+            "required": true
+          }
+        ],
+        "security": [{ "bearer": [] }],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ticket_id": { "type": "string", "pattern": "^tkt_[1-9]\\d*$" },
+                    "customer_id": { "type": "string", "pattern": "^cus_[1-9]\\d*$" },
+                    "order_id": {
+                      "anyOf": [
+                        { "type": "string", "pattern": "^ord_[1-9]\\d*$" },
+                        { "type": "null" }
+                      ]
+                    },
+                    "channel": { "type": "string", "minLength": 1 },
+                    "subject": { "type": "string", "minLength": 1 },
+                    "body": { "type": "string", "minLength": 1 },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "status": { "type": "string", "minLength": 1 }
+                  },
+                  "required": [
+                    "ticket_id",
+                    "customer_id",
+                    "order_id",
+                    "channel",
+                    "subject",
+                    "body",
+                    "created_at",
+                    "status"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tickets/{ticketId}/context": {
+      "get": {
+        "summary": "A ticket with its customer, linked order and the customer's recent history",
+        "parameters": [
+          {
+            "schema": { "type": "string", "pattern": "^tkt_[1-9]\\d*$" },
+            "in": "path",
+            "name": "ticketId",
+            "required": true
+          }
+        ],
+        "security": [{ "bearer": [] }],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ticket": {
+                      "type": "object",
+                      "properties": {
+                        "ticket_id": { "type": "string", "pattern": "^tkt_[1-9]\\d*$" },
+                        "customer_id": { "type": "string", "pattern": "^cus_[1-9]\\d*$" },
+                        "order_id": {
+                          "anyOf": [
+                            { "type": "string", "pattern": "^ord_[1-9]\\d*$" },
+                            { "type": "null" }
+                          ]
+                        },
+                        "channel": { "type": "string", "minLength": 1 },
+                        "subject": { "type": "string", "minLength": 1 },
+                        "body": { "type": "string", "minLength": 1 },
+                        "created_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        "status": { "type": "string", "minLength": 1 }
+                      },
+                      "required": [
+                        "ticket_id",
+                        "customer_id",
+                        "order_id",
+                        "channel",
+                        "subject",
+                        "body",
+                        "created_at",
+                        "status"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "customer": {
+                      "type": "object",
+                      "properties": {
+                        "customer_id": { "type": "string", "pattern": "^cus_[1-9]\\d*$" },
+                        "name": { "type": "string", "minLength": 1 },
+                        "email": {
+                          "type": "string",
+                          "format": "email",
+                          "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                        },
+                        "phone": { "type": "string", "minLength": 1 },
+                        "tier": { "type": "string", "minLength": 1 },
+                        "country": { "type": "string", "minLength": 2, "maxLength": 2 },
+                        "created_at": {
+                          "type": "string",
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                        },
+                        "verified": { "type": "boolean" },
+                        "tags": { "type": "array", "items": { "type": "string" } }
+                      },
+                      "required": [
+                        "customer_id",
+                        "name",
+                        "email",
+                        "tier",
+                        "country",
+                        "created_at",
+                        "verified",
+                        "tags"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "order": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "order_id": { "type": "string", "pattern": "^ord_[1-9]\\d*$" },
+                            "customer_id": { "type": "string", "pattern": "^cus_[1-9]\\d*$" },
+                            "status": { "type": "string", "minLength": 1 },
+                            "placed_at": {
+                              "type": "string",
+                              "format": "date",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                            },
+                            "delivered_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                                },
+                                { "type": "null" }
+                              ]
+                            },
+                            "eligible_return_until": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                                },
+                                { "type": "null" }
+                              ]
+                            },
+                            "total": { "type": "number", "minimum": 0 },
+                            "currency": { "type": "string", "minLength": 3, "maxLength": 3 },
+                            "payment_status": { "type": "string", "minLength": 1 },
+                            "tracking_number": {
+                              "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+                            },
+                            "items": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "sku": { "type": "string", "minLength": 1 },
+                                  "name": { "type": "string", "minLength": 1 },
+                                  "quantity": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "category": { "type": "string", "minLength": 1 },
+                                  "final_sale": { "type": "boolean" }
+                                },
+                                "required": ["sku", "name", "quantity", "category", "final_sale"],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "order_id",
+                            "customer_id",
+                            "status",
+                            "placed_at",
+                            "delivered_at",
+                            "eligible_return_until",
+                            "total",
+                            "currency",
+                            "payment_status",
+                            "tracking_number",
+                            "items"
+                          ],
+                          "additionalProperties": false
+                        },
+                        { "type": "null" }
+                      ]
+                    },
+                    "recent_orders": {
+                      "readOnly": true,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "order_id": { "type": "string", "pattern": "^ord_[1-9]\\d*$" },
+                          "customer_id": { "type": "string", "pattern": "^cus_[1-9]\\d*$" },
+                          "status": { "type": "string", "minLength": 1 },
+                          "placed_at": {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          },
+                          "delivered_at": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                              },
+                              { "type": "null" }
+                            ]
+                          },
+                          "eligible_return_until": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                              },
+                              { "type": "null" }
+                            ]
+                          },
+                          "total": { "type": "number", "minimum": 0 },
+                          "currency": { "type": "string", "minLength": 3, "maxLength": 3 },
+                          "payment_status": { "type": "string", "minLength": 1 },
+                          "tracking_number": {
+                            "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+                          },
+                          "items": {
+                            "minItems": 1,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "sku": { "type": "string", "minLength": 1 },
+                                "name": { "type": "string", "minLength": 1 },
+                                "quantity": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "category": { "type": "string", "minLength": 1 },
+                                "final_sale": { "type": "boolean" }
+                              },
+                              "required": ["sku", "name", "quantity", "category", "final_sale"],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "order_id",
+                          "customer_id",
+                          "status",
+                          "placed_at",
+                          "delivered_at",
+                          "eligible_return_until",
+                          "total",
+                          "currency",
+                          "payment_status",
+                          "tracking_number",
+                          "items"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "history": {
+                      "readOnly": true,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "ticket_id": { "type": "string", "pattern": "^tkt_[1-9]\\d*$" },
+                          "customer_id": { "type": "string", "pattern": "^cus_[1-9]\\d*$" },
+                          "order_id": {
+                            "anyOf": [
+                              { "type": "string", "pattern": "^ord_[1-9]\\d*$" },
+                              { "type": "null" }
+                            ]
+                          },
+                          "channel": { "type": "string", "minLength": 1 },
+                          "subject": { "type": "string", "minLength": 1 },
+                          "created_at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "status": { "type": "string", "minLength": 1 }
+                        },
+                        "required": [
+                          "ticket_id",
+                          "customer_id",
+                          "order_id",
+                          "channel",
+                          "subject",
+                          "created_at",
+                          "status"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["ticket", "customer", "order", "recent_orders", "history"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
                   "additionalProperties": false
                 }
               }

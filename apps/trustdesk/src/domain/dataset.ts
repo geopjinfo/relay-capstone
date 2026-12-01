@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 // Same shape and id scheme as the TrustDesk brief's pack, so a copy of that pack loads too (D-610).
 const day = z.iso.date();
-const id = (prefix: string) => z.string().regex(new RegExp(`^${prefix}_\\d+$`));
+// No leading zero, so ordering ids by (length, text) is numeric order.
+const id = (prefix: string) => z.string().regex(new RegExp(`^${prefix}_[1-9]\\d*$`));
 
 export const CATEGORIES = [
   'refund',
