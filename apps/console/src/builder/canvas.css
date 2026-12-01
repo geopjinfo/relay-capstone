@@ -9,6 +9,20 @@
   --xy-edge-stroke-width: 1.5;
   --xy-handle-background-color: var(--border-strong);
   --xy-attribution-background-color: var(--surface);
+  --xy-minimap-background-color: var(--surface);
+  --xy-minimap-mask-background-color: var(--hover);
+  --xy-minimap-node-background-color: var(--border-strong);
+  --xy-background-pattern-dots-color: var(--border-strong);
+}
+
+.graph-canvas .react-flow__minimap {
+  border: 1px solid var(--border);
+}
+
+.graph-pill {
+  border-color: var(--border-strong);
+  background: var(--subtle);
+  color: var(--fg-muted);
 }
 
 /* The library's link back to its site; its default grey fails contrast on our surface. */

@@ -1,8 +1,14 @@
 import dagre from '@dagrejs/dagre';
-import type { Graph } from './graph-model.js';
+import type { Graph, GraphEdge, StepCardData, StepNode } from './graph-model.js';
 
 /** Every card's size: fixed, so layout needs no measuring pass. */
 export const CARD = { width: 224, height: 88 } as const;
+/** An End pill's size. */
+export const PILL = { width: 72, height: 28 } as const;
+
+export function sizeOf(kind: StepCardData['kind']): { width: number; height: number } {
+  return kind === 'end' ? PILL : CARD;
+}
 
 // graphlib types node labels as any; check the one thing layout relies on.
 function isPoint(value: unknown): value is { x: number; y: number } {
@@ -16,30 +22,114 @@ function isPoint(value: unknown): value is { x: number; y: number } {
   );
 }
 
+interface Box {
+  x: number;
+  y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+function reachable(from: string, out: ReadonlyMap<string, readonly string[]>): Set<string> {
+  const seen = new Set<string>();
+  const stack = [from];
+  for (let id = stack.pop(); id !== undefined; id = stack.pop()) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    stack.push(...(out.get(id) ?? []));
+  }
+  return seen;
+}
+
+const centre = (ids: ReadonlySet<string>, boxes: ReadonlyMap<string, Box>): number => {
+  let sum = 0;
+  for (const id of ids) {
+    const b = boxes.get(id);
+    if (b !== undefined) sum += b.x + b.width / 2;
+  }
+  return sum / ids.size;
+};
+
 /**
- * Top-to-bottom positions from dagre. Back edges stay out, so a loop doesn't pull its target
- * below the step that returns to it.
+ * Puts each condition's Yes branch left of its No branch (REQ-315), top-down, by mirroring the
+ * two branches inside the span they share. Only when the branches share no card and no other
+ * card sits in that span; otherwise dagre's order stands, since a swap could overlap cards.
+ */
+function yesLeft(edges: readonly GraphEdge[], boxes: Map<string, Box>): void {
+  const out = new Map<string, string[]>();
+  for (const e of edges) {
+    if (e.data?.back === true) continue;
+    out.set(e.source, [...(out.get(e.source) ?? []), e.target]);
+  }
+  const branches = new Map<string, { yes?: string; no?: string }>();
+  for (const e of edges) {
+    const branch = e.data?.branch;
+    if (branch === undefined || e.data?.back === true) continue;
+    const pair = branches.get(e.source) ?? {};
+    branches.set(
+      e.source,
+      branch === 'Yes' ? { ...pair, yes: e.target } : { ...pair, no: e.target },
+    );
+  }
+  const order = [...branches.keys()].sort(
+    (a, b) => (boxes.get(a)?.y ?? 0) - (boxes.get(b)?.y ?? 0),
+  );
+  for (const id of order) {
+    const { yes, no } = branches.get(id) ?? {};
+    if (yes === undefined || no === undefined) continue;
+    const a = reachable(yes, out);
+    const b = reachable(no, out);
+    const onlyYes = new Set([...a].filter((n) => !b.has(n)));
+    const onlyNo = new Set([...b].filter((n) => !a.has(n)));
+    if (onlyYes.size === 0 || onlyNo.size === 0) continue;
+    if (centre(onlyYes, boxes) <= centre(onlyNo, boxes)) continue;
+    const moving = [...onlyYes, ...onlyNo].flatMap((n) => {
+      const box = boxes.get(n);
+      return box === undefined ? [] : [box];
+    });
+    const left = Math.min(...moving.map((m) => m.x));
+    const right = Math.max(...moving.map((m) => m.x + m.width));
+    const top = Math.min(...moving.map((m) => m.y));
+    const bottom = Math.max(...moving.map((m) => m.y + m.height));
+    const blocked = [...boxes].some(
+      ([n, box]) =>
+        !onlyYes.has(n) &&
+        !onlyNo.has(n) &&
+        box.x < right &&
+        box.x + box.width > left &&
+        box.y < bottom &&
+        box.y + box.height > top,
+    );
+    if (blocked) continue;
+    for (const box of moving) box.x = left + right - (box.x + box.width);
+  }
+}
+
+/**
+ * Top-to-bottom positions from dagre, Yes branches on the left. Back edges stay out, so a loop
+ * doesn't pull its target below the step that returns to it.
  */
 export function layoutGraph(graph: Graph): Graph {
   const g = new dagre.graphlib.Graph();
   g.setGraph({ rankdir: 'TB', nodesep: 40, ranksep: 56 });
   g.setDefaultEdgeLabel(() => ({}));
-  for (const node of graph.nodes) g.setNode(node.id, { width: CARD.width, height: CARD.height });
+  for (const node of graph.nodes) g.setNode(node.id, sizeOf(node.data.kind));
   for (const edge of graph.edges) if (edge.data?.back !== true) g.setEdge(edge.source, edge.target);
   dagre.layout(g);
-  const nodes = graph.nodes.map((node) => {
+  const boxes = new Map<string, Box>();
+  for (const node of graph.nodes) {
     const at: unknown = g.node(node.id);
     if (!isPoint(at)) throw new Error(`dagre left node ${node.id} without a position`);
+    const size = sizeOf(node.data.kind);
     // dagre gives the centre; React Flow places by the top-left corner.
-    return {
-      ...node,
-      width: CARD.width,
-      height: CARD.height,
-      position: { x: at.x - CARD.width / 2, y: at.y - CARD.height / 2 },
-    };
+    boxes.set(node.id, { ...size, x: at.x - size.width / 2, y: at.y - size.height / 2 });
+  }
+  yesLeft(graph.edges, boxes);
+  const nodes: StepNode[] = graph.nodes.map((node) => {
+    const box = boxes.get(node.id) ?? { x: 0, y: 0, ...sizeOf(node.data.kind) };
+    return { ...node, width: box.width, height: box.height, position: { x: box.x, y: box.y } };
   });
   // Loops return up a lane right of every card, one lane each, so they never run behind one.
-  const right = Math.max(...nodes.map((n) => n.position.x + CARD.width));
+  const right = Math.max(...nodes.map((n) => n.position.x + (n.width ?? CARD.width)));
   let lane = 0;
   const edges = graph.edges.map((edge) => {
     if (edge.data?.back !== true) return edge;

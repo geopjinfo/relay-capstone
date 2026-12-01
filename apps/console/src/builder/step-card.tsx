@@ -14,6 +14,14 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
   const { data } = props;
   const stepHref = useContext(StepHrefContext);
   const visit = data.visit;
+  if (data.kind === 'end') {
+    return (
+      <div className="graph-pill flex h-full w-full items-center justify-center rounded-full border text-xs">
+        <Handle type="target" position={Position.Top} isConnectable={false} />
+        End
+      </div>
+    );
+  }
   return (
     <div
       className={BASE}
