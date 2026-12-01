@@ -1440,7 +1440,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `OTEL_TRACES_SAMPLER` | not in the Zod schema; the OpenTelemetry SDK reads it | `parentbased_always_on` ([D-122](../../DECISIONS.md)) | no | api, worker (SDK) | default |
 | `RELAY_EXT_CATALOG` | boolean, a v2 (`forced_off`) flag: on under `graded` is a startup error | `false` | no | api, worker | unset |
 | `RELAY_API_KEYS` | boolean, a v2 (`forced_off`) flag: platform routes also take workspace API keys (REQ-212) | `false` under `graded`, `true` under `production` | no | api | unset |
-| `RELAY_DEMO_TOKEN_DISABLED` | boolean, a v2 (`forced_off`) flag: platform routes refuse `RELAY_DEMO_TOKEN`. Needs `RELAY_API_KEYS=true`; `RELAY_DEMO_TOKEN` is still required | `false` | no | api | unset |
+| `RELAY_DEMO_TOKEN_DISABLED` | boolean, a v2 (`forced_off`) flag: platform routes refuse `RELAY_DEMO_TOKEN`. Needs `RELAY_API_KEYS`, `RELAY_LOCAL_LOGIN` or `RELAY_OIDC_LOGIN` on; while it is on `RELAY_DEMO_TOKEN` may be unset (REQ-276, D-408) | `true` under production, `false` under graded | no | api | unset |
 | `RELAY_LOCAL_LOGIN` | boolean, a v2 (`forced_off`) flag: email, password and TOTP login, and session cookies on platform routes (REQ-211) | `false` | no | api | unset |
 | `RELAY_NO_SELF_APPROVAL` | boolean, a v2 (`forced_off`) flag: the person who started a run can't decide its approvals (REQ-214) | `false` | no | api | unset |
 | `RELAY_OIDC_LOGIN` | boolean, a v2 (`forced_off`) flag: sign-in through an OpenID Connect provider, and session cookies on platform routes (REQ-211). Needs the four `RELAY_OIDC_*` settings below | `false` | no | api | unset |
@@ -2041,9 +2041,9 @@ Every limit in one place, so API4 and LLM10 have a single answer. Each links to 
 | Attempts per step | `HTTP_MAX_RETRIES + 1`, so 6 | 9b, REQ-054 | Decided (D-012) |
 | Model calls per `ai` attempt | 2 (first call plus one repair) | 9e, D-007 | Decided |
 | Tokens per model call | `AI_MAX_TOKENS` | Section 6, REQ-075 | Built |
-| Time per run | `limits.timeout_seconds` from the run's start; past it the api's limits sweeper cancels the run with `run_timeout` through the cancel path, so a leased run ends at its next checkpoint | REQ-103, REQ-234, D-381 | Built behind `RELAY_ENFORCE_LIMITS` (production, off by default) |
+| Time per run | `limits.timeout_seconds` from the run's start; past it the api's limits sweeper cancels the run with `run_timeout` through the cancel path, so a leased run ends at its next checkpoint | REQ-103, REQ-234, D-381 | Built behind `RELAY_ENFORCE_LIMITS` (production, on by default since D-408) |
 | Time queued | `RELAY_QUEUE_TTL_SECONDS` (86,400) from creation for a run never started; then `queue_ttl_expired` | REQ-234, D-381 | Built behind `RELAY_ENFORCE_LIMITS` |
-| Tokens per run | `limits.max_ai_tokens`; past it an `ai` step fails `ai_token_cap` before its next call, so a run passes it by at most one call | REQ-103, REQ-234, D-380 | Built behind `RELAY_ENFORCE_LIMITS` (production, off by default) |
+| Tokens per run | `limits.max_ai_tokens`; past it an `ai` step fails `ai_token_cap` before its next call, so a run passes it by at most one call | REQ-103, REQ-234, D-380 | Built behind `RELAY_ENFORCE_LIMITS` (production, on by default since D-408) |
 | Upstream response body | `UPSTREAM_MAX_RESPONSE_BYTES`, 1 MiB; fails `response_too_large` | Section 6, REQ-076 | Built |
 | Time per outbound call | `HTTP_TIMEOUT_MS`, `AI_TIMEOUT_MS` | Section 10 | Decided |
 | Time per statement, idle transaction, api lock wait | 5 s, 15 s, 2 s | 13.1.2, REQ-074 | Built |

@@ -60,9 +60,11 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   },
   {
     name: 'RELAY_DEMO_TOKEN_DISABLED',
-    description: 'Platform routes stop accepting RELAY_DEMO_TOKEN, so only API keys work (REQ-212)',
+    description:
+      'Platform routes stop accepting RELAY_DEMO_TOKEN, so only API keys and signed-in sessions work (REQ-212, REQ-276)',
     graded: 'forced_off',
-    defaults: { graded: false, production: false },
+    // On by default: the token is one shared secret with every power, so it would bypass MFA.
+    defaults: { graded: false, production: true },
     readBy: ['api'],
   },
   {
@@ -162,8 +164,8 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     description:
       "A definition's limits are enforced: an AI step fails with ai_token_cap once the run has spent max_ai_tokens (REQ-234)",
     graded: 'forced_off',
-    // Off by default: it changes when runs end, and the seeds set limits.
-    defaults: { graded: false, production: false },
+    // On by default (REQ-276): a definition's limits are a control, not a hint.
+    defaults: { graded: false, production: true },
     readBy: ['api', 'worker'],
   },
   {

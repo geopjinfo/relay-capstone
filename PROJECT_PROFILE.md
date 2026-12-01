@@ -79,7 +79,7 @@ Every flag is an env var, off by default (PLAYBOOK section 9). Remove a flag onc
 | `OTEL_ENABLED` | `false` | George | Tracing on by default after measuring its cost |
 | `RELAY_EXT_CATALOG` | `false`; refused under `RELAY_PROFILE=graded` | George | On by default in the production profile once the first extension node ships (REQ-207, D-277) |
 | `RELAY_API_KEYS` | `false`; `true` under `RELAY_PROFILE=production`; refused under `graded` | George | Removed when the graded profile is retired and keys are the only platform credential (REQ-212, D-283) |
-| `RELAY_DEMO_TOKEN_DISABLED` | `false`; refused under `graded` | George | Removed with the demo token itself, once nothing in the production profile uses it (REQ-212, D-283) |
+| `RELAY_DEMO_TOKEN_DISABLED` | `true` under production since REQ-276 (D-408); refused under `graded` | George | Removed with the demo token itself, once nothing in the production profile uses it (REQ-212, D-283) |
 | `--profile addons` (compose) | off | George | Never; it's how add-ons stay out of the core stack |
 
 ## Environments
