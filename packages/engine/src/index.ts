@@ -40,7 +40,9 @@ export {
   errorFieldPath,
   INPUT_SCHEMA_MAX_BYTES,
   jsonBytesUpTo,
+  jsonDepthWithin,
   USAGE_EXAMPLE_MAX_BYTES,
+  USAGE_JSON_MAX_DEPTH,
 } from './schema/json-schema.js';
 export {
   validateDefinition,

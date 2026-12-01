@@ -524,22 +524,19 @@ export function wireApi(w: Wiring): WiredApi {
   // Refusal rows land after their answer (D-303); app.close waits for them before main closes
   // the pool.
   const refusals = createInFlight();
+  const loginService = createLoginService({
+    uow: loginUow,
+    hasher: w.passwords ?? createArgon2Hasher(),
+    lifetimes,
+    throttlePolicy: w.loginThrottle ?? DEFAULT_LOGIN_THROTTLE,
+    log: w.logger,
+    inFlight: refusals,
+  });
   const loginRoutes =
     localOn || oidcOn
       ? [
           authRoutes(
-            createAuthController(
-              createLoginService({
-                uow: loginUow,
-                hasher: w.passwords ?? createArgon2Hasher(),
-                lifetimes,
-                throttlePolicy: w.loginThrottle ?? DEFAULT_LOGIN_THROTTLE,
-                log: w.logger,
-                inFlight: refusals,
-              }),
-              { local: localOn, oidc: oidcOn },
-              eventsDep,
-            ),
+            createAuthController(loginService, { local: localOn, oidc: oidcOn }, eventsDep),
             {
               ...eventsDep,
               onClose: () => refusals.drain(),
@@ -554,6 +551,8 @@ export function wireApi(w: Wiring): WiredApi {
                         log: w.logger,
                         inFlight: refusals,
                       }),
+                      undefined,
+                      loginService,
                     )
                   : null,
             },
@@ -668,6 +667,7 @@ export function wireApi(w: Wiring): WiredApi {
         signing: secretsOn,
         limiter: rateLimiter ?? null,
         admission: admissionOn,
+        ...eventsDep,
       }),
       ...loginRoutes,
     ],

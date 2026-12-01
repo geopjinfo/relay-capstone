@@ -1131,6 +1131,15 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The detail keeps v1's facts, nodes and definition, and adds: the last 24 hours (runs, failed, success, p50 / p95, last run); the versions from `GET /workflows/{id}/versions`, newest first with Load more, the serving one marked; Publish draft when the draft differs from what serves; Roll back on each version that doesn't serve; and Changes, the diff from `GET /workflows/{id}/diff` between any two versions or the draft, opening on serving-to-draft when the draft changed and on the previous-to-newest version otherwise, values shown as escaped text.
 - Publish and Roll back each open a confirm naming the workflow, what will serve and that started runs keep their version; a rollback while the draft has changed says the draft is replaced and is styled destructive. Nothing is sent until the confirm's button is pressed, and Cancel or Escape returns focus to the button that opened it. On success the page announces what serves now, reads the history and diff again and moves focus to the Versions heading; a refusal (such as a viewer's 403) shows the api's error and leaves focus on the button. If the history then fails to read again, its error shows and Roll back waits for a good read. The audit history (REQ-257) stays below.
 
+### REQ-248 Overview (v2 Should, G4b)
+- For a signed-in session only (D-412): its home `#/` is the overview, linked first in the nav as "Overview", and sign-in lands there. A token tab's `#/` stays v1's workflows list and its nav stays v1's, markup and calls unchanged.
+- A range of 24 hours (the default), 7 days or 30 days, in the URL (`#/?range=7d`); anything else is 24 hours. The window is whole UTC hours or days ending with the current one, from one `GET /stats` with `bucket=hour` or `day`, refreshed every 30 seconds.
+- KPI tiles: runs (linking to the runs list over the range), success rate of runs that ended, failed (linking to the failed runs), duration p50 and p95, approvals waiting now (linking to the inbox) and AI tokens. AI cost comes with the usage ledger (REQ-281, REQ-418). While the numbers are unknown each tile shows a dash read as "unknown".
+- A runs-by-status chart: one stacked column per bucket, empty buckets drawn as zero, failed runs at the baseline with a hatch as well as their colour, every other run above. It has a legend, a y-axis from zero to a round number, and UTC time labels that never collide. Hovering or focusing a column shows its counts in a line above the plot, which Escape clears; the columns are one tab stop, moved with the arrow keys, Home and End, and each is read out in words. The same numbers, every status per bucket, are in a table under "Show the numbers as a table". No chart library: plain SVG and HTML, so no new dependency and no inline style (REQ-083).
+- Needs attention: the 5 oldest approvals waiting, each linking to it in the inbox, and the 5 newest runs in the range that failed or were cancelled, with their error, each linking to the run, with links to the full lists. With neither it says nothing needs attention. Keeping a run listed until someone acknowledges it is REQ-372.
+- Recent runs: the newest 10 of any status, each linking to the run, polled every 5 seconds like the runs list, with a link to every run.
+- A stats failure blanks the tiles and the chart and says so in a status line; the two lists still load. A list's own failure shows its error where the list goes.
+
 ### REQ-251 Trigger, re-run and cancel from the console (v2 Must, G4b)
 - For a signed-in session only (D-411); a token tab keeps v1's run page, with Cancel run alone, and v1's read-only workflow page, their markup and calls unchanged.
 - A workflow's page has Run now. It opens a confirm naming the workflow, saying that the version that serves now runs and that its steps really run, with the trigger input as a JSON object (default `{}`). Input that isn't a JSON object (or holds a `__proto__` key or a number JSON can't carry exactly) shows the reason on the field and sends nothing. Confirming sends `POST /workflows/{id}/trigger` with an `Idempotency-Key` that is kept until a run starts, so sending the same input again after a failure can't start a second run, announces the queued run with a link to it and moves focus there. A draft's Run now is disabled and says to publish first.
@@ -1170,6 +1179,16 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Completed counts runs that finished inside a stage's window, whichever stage admitted them. A stage kept up while its own runs' schedule-to-start p95 stayed within 2 s, the SAD section 2 target.
 - EXPERIMENTS.md E-013 records capacity on two api replicas: 1 and 3 workers at concurrency 1 and 3 workers at concurrency 4 with a 200 ms upstream, the platform ceiling with no upstream latency, and queue admission with triggers at twice the sustained rate. Every run finishes once with no duplicate side effect.
 - The RUNBOOK and SAD 13.1.5 give the sizing rule that follows (worker slots per runs a second) and how to choose `RELAY_MAX_READY_JOBS` from the wait it allows.
+
+### REQ-276 ASVS 5.0 Level 2 self-assessment and fixes (v2 Must, G5)
+- Every ASVS 5.0 Level 1 and Level 2 requirement (253) is assessed against the production profile, with a verdict, the evidence and, for a gap, a fix, an accepted exception or a proposal (D-406). The fixes that need no new dependency, tool, image or CI change ship in parts; the criteria below are part one, HTTP and session hardening, and the report and the remaining parts add theirs.
+- Under `RELAY_SECURITY_HEADERS` (production): every platform answer carries `cache-control: no-store`; the API CSP adds `base-uri 'none'`, the console's adds `object-src 'none'` and /docs' uses `base-uri 'none'`. Graded's headers are v1's.
+- A sign-in, local or OIDC, ends the session named by any session cookie the request already carried; an unknown or expired one is no obstacle, and a failure to end it doesn't fail the sign-in.
+- Under production, a refused `X-Relay-Secret` or webhook signature is the security event `webhook_rejected` (with the workflow id), every 429 from the hook or API key limits is `rate_limited`, and every log line of a demo-token request carries `auth: "demo_token"`. Both events count every time but log at most 10 lines per event and reason per minute per process. Graded logs no new field.
+- The JSON Lines audit export declares `charset=utf-8`.
+- Under `RELAY_PROFILE=production` the `migrate` step publishes the pack's demo workflows only with `RELAY_SEED_DEMO=true`; graded always seeds, and `NODE_ENV=production` without `RELAY_PROFILE` is refused. A production api or worker whose `DATABASE_URL` has no password, a password equal to its user name or a common default logs a warning at start.
+- Prism-lite never follows a redirect from an upstream provider, so its key is never sent elsewhere; a redirect fails the call as `unavailable`.
+- `db:pitr base` and `wal` refuse a backup passphrase shorter than 32 characters; `restore` and `drill` warn, so an older set still reads.
 
 ### REQ-272 Backups: point-in-time recovery, encrypted, with restore and rollback drills (v2 Must, G5)
 - `compose.pitr.yaml` turns on WAL archiving (`archive_timeout` 60 s) into a `walarchive` volume; the graded compose file is unchanged and never loads it (D-405).
@@ -1218,6 +1237,15 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Outbound calls: every HTTP call made inside a span, `http_request` and `notify` through the SSRF guard and the model call alike, carries the W3C `traceparent` of its client span (the undici instrumentation, D-122). The run-level `X-Relay-Trace-Id` header to the gateway is REQ-425's.
 - Tracing stays off by default, and off it changes nothing: no wrapper around the database, no header, no span. Graded behaviour is unchanged.
 
+## v2 G7a brand and design system
+
+### REQ-300 Brand ADR: direction C "Instrument", name "Relay" permanent (v2 Must, G7a)
+- ADR-0003 records direction C "Instrument" as the one brand for the console, builder, landing page and docs, and that the name stays "Relay" with no rename or qualifier.
+- It states the promise "Every run finishes, and you can show how.", maps each part to the product fact that backs it, and names the personality (Steady, Accountable, Plain-spoken, Exact).
+- It lists the claims Relay may make (effectively once, picks up where it stopped, won't send the same step twice only where the target honours the key, every approval is recorded, the AI only picks from options you set) and the ones it may not (exactly-once, never fails, 100% reliable, zero downtime, the AI is always right).
+- It names the Simple-view mitigations for a technical-looking brand: no mono labels, ids, JSON, codes or dotted grid in the Simple view, plain status words, a friendlier illustration set and teaching empty states.
+- It supersedes the brand study's recommendation of direction A and section 5 of the motion study.
+
 ## v2 integration and input routing
 
 How callers find, feed and integrate with workflows: a usage contract on each workflow, deterministic input routing, integration examples and real email delivery (D-360).
@@ -1227,7 +1255,7 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - The block's shape is strict: an unknown key, an empty `when_to_use`, a non-object `input_schema` or `input`, or more than 10 examples is the 400 `invalid_request` create and update give.
 - Publish refuses the block with 422 `invalid_usage` at `usage` while the flag is off, so a graded definition can't carry it and a v1 definition is unchanged.
 - `input_schema` must have `type: "object"` at its root and use only `type`, `properties`, `required`, `additionalProperties`, `items`, `enum` and `const` of scalars, `format` (`date`, `time`, `date-time`, `duration`, `email`, `hostname`, `ipv4`, `ipv6`, `uri`, `uuid`), length, count and number limits, `title`, `description` and `$comment` (and a root `$schema` of draft 2020-12), at most 16 levels deep with at most 100 properties, required names and enum values per subschema; otherwise 422 `invalid_input_schema` at `usage.input_schema`, naming the first path that breaks a rule. A check stops at the first error.
-- `input_schema` is at most 8 KiB and each example `input` at most 16 KiB of compact JSON; a larger or too deeply nested block is a 400 on create and update.
+- `input_schema` is at most 8 KiB and each example `input` at most 16 KiB of compact JSON, and neither nests arrays and objects more than 64 levels; a larger or more deeply nested block is a 400 on create, update and validate.
 - Each example that doesn't match `input_schema` is its own 422 `invalid_usage` at `usage.examples.N.input`, naming the field (a missing, extra or misspelled key by its own name). Examples without an `input_schema` are refused at `usage.examples`.
 - `POST /workflows/validate` reports the same errors, and `GET /workflows/{id}` returns the block as stored.
 - A run's definition snapshot leaves the block out, since the worker never reads it.
@@ -1238,4 +1266,3 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - No row carries the webhook secret or the node list.
 - `limit` (1 to 200, default 50) and `cursor` page it in the workflow list's order; a cursor the api didn't issue is 400 `invalid_request`.
 - It is a platform route taking `workflows:read` (REQ-213). Under `RELAY_PROFILE=graded` it isn't registered (404).
-
