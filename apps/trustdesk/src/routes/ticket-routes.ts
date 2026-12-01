@@ -6,7 +6,7 @@ import { Customer, Order, Ticket } from '../domain/dataset.js';
 
 const ErrorBody = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
 const errors = { 400: ErrorBody, 401: ErrorBody, 404: ErrorBody, 503: ErrorBody };
-const TicketId = z.string().regex(/^tkt_\d+$/);
+const TicketId = z.string().regex(/^tkt_[1-9]\d*$/);
 const Summary = Ticket.omit({ body: true });
 const Params = z.object({ ticketId: TicketId });
 // Masked: `d***@example.com` is no longer a valid address (REQ-547).
@@ -18,7 +18,8 @@ export function ticketRoutes(app: FastifyInstance, controller: TicketController)
   void app.register((scope: FastifyInstance, _opts, done) => {
     scope.addHook('onRequest', async (req, reply) => {
       const refused = await controller.authorize(req.headers.authorization);
-      if (refused !== undefined) await reply.code(refused.status).send(refused.body);
+      if (refused !== undefined) return reply.code(refused.status).send(refused.body);
+      return undefined;
     });
     routes(scope, controller);
     done();

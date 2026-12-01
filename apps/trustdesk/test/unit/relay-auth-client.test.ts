@@ -61,6 +61,7 @@ describe('relay auth client', () => {
   });
 
   it('REQ-541: a slow or unreachable Relay is unavailable, never allowed', async () => {
+    reasons.length = 0;
     const slow = await relayAnswering(200, 500);
     expect(
       await createRelayAuthClient({
@@ -76,11 +77,14 @@ describe('relay auth client', () => {
         onUnavailable: note,
       }).check('t'),
     ).toBe('unavailable');
+    expect(reasons[0]).toBe('timeout');
+    expect(reasons[1]).toMatch(/^request failed: /);
   });
 
   it('REQ-541: never follows a redirect, and says why Relay was unavailable', async () => {
     reasons.length = 0;
-    const r = await relayAnswering(302, 0, { location: 'http://127.0.0.1:1/ok' });
+    // Back to the same server: following the redirect would show up as a second request.
+    const r = await relayAnswering(302, 0, { location: '/workflows?again=1' });
     expect(
       await createRelayAuthClient({
         baseUrl: r.baseUrl,
@@ -88,6 +92,7 @@ describe('relay auth client', () => {
         onUnavailable: note,
       }).check('t'),
     ).toBe('unavailable');
+    expect(r.seen.map((x) => x.url)).toEqual(['/workflows?limit=1']);
     const down = await relayAnswering(500);
     await createRelayAuthClient({
       baseUrl: down.baseUrl,
