@@ -112,6 +112,9 @@ import { rerunRoutes } from './routes/rerun-routes.js';
 import { bulkActionRoutes } from './routes/bulk-action-routes.js';
 import { createRetentionController } from './controllers/retention-controller.js';
 import { retentionRoutes } from './routes/retention-routes.js';
+import { createErasureController } from './controllers/erasure-controller.js';
+import { erasureRoutes } from './routes/erasure-routes.js';
+import { createErasureService } from './services/erasure-service.js';
 import {
   createRetentionJob,
   createRetentionService,
@@ -177,14 +180,22 @@ export interface Wiring {
   readonly eventStream?: Partial<EventStreamTuning>;
   /** Bulk cancel and re-run (REQ-232), production only; the config's defaults when absent. */
   readonly bulk?: { readonly maxRuns: number; readonly ratePerSecond: number } | null;
-  /** Whether the retention job has its purge login (REQ-267); a retention can be set only then. */
-  readonly retentionPurge?: boolean;
+  /**
+   * The purge login's data source (REQ-267, DATABASE_PURGE_URL), for erasure; absent without
+   * one, and then a retention can't be set and nothing can be erased.
+   */
+  readonly purgeDb?: Kysely<Database>;
+  /** Runs a subject erasure takes per call (RELAY_PURGE_BATCH); the default when absent. */
+  readonly purgeBatch?: number;
 }
 
 /** Queue admission's default cap (REQ-261, D-400), as RELAY_MAX_READY_JOBS defaults. */
 export const DEFAULT_MAX_READY_JOBS = 10_000;
 /** What a queue_full refusal asks the caller to wait: about one worker poll cycle under load. */
 export const QUEUE_FULL_RETRY_AFTER_SECONDS = 30;
+/** RELAY_PURGE_BATCH's default. */
+export const DEFAULT_PURGE_BATCH = 500;
+
 /** RELAY_BULK_MAX_RUNS and RELAY_BULK_RATE_PER_SECOND's defaults. */
 export const DEFAULT_BULK = { maxRuns: 1_000, ratePerSecond: 10 } as const;
 /** The bulk processor ticks once a second, so the per-tick cap is the per-second rate. */
@@ -606,7 +617,24 @@ export function wireApi(w: Wiring): WiredApi {
                     createRetentionService({
                       uow,
                       workspaceId: DEFAULT_SCOPE.workspaceId,
-                      purgeConfigured: w.retentionPurge ?? false,
+                      purgeConfigured: w.purgeDb !== undefined,
+                    }),
+                  ),
+                ),
+                erasureRoutes(
+                  createErasureController(
+                    createErasureService({
+                      // No relay.workspace_id: the purge role's policies don't read it, so the
+                      // repository's own workspace filter keeps an erasure to its workspace.
+                      purgeUow:
+                        w.purgeDb === undefined
+                          ? null
+                          : createUnitOfWork(w.purgeDb, (ex) => ({
+                              purge: createPurgeRepository(ex, DEFAULT_SCOPE),
+                            })),
+                      apiUow: uow,
+                      workspaceId: DEFAULT_SCOPE.workspaceId,
+                      batch: w.purgeBatch ?? DEFAULT_PURGE_BATCH,
                     }),
                   ),
                 ),

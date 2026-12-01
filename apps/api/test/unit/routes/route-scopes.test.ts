@@ -151,6 +151,8 @@ describe('route scopes', () => {
       'GET /audit-events/export': 'no_key',
       'GET /settings/retention': 'no_key',
       'PUT /settings/retention': 'no_key',
+      'POST /runs/:runId/erase': 'no_key',
+      'POST /data/erasure': 'no_key',
     });
   });
 
@@ -219,6 +221,8 @@ describe('route scopes', () => {
         'POST /webhooks/:webhookId/deliveries/:deliveryId/redeliver',
         'GET /settings/retention',
         'PUT /settings/retention',
+        'POST /runs/:runId/erase',
+        'POST /data/erasure',
       ].sort(),
     );
   });

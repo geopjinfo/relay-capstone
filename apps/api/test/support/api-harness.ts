@@ -97,6 +97,13 @@ export async function startApi(
     approvalsPending: () => createApprovalRepository(db).countPending(),
     log: pino({ level: 'silent' }),
   });
+  // As main.ts does: its own pool, acting as relay_purge (REQ-218).
+  const purgeDatabase = config.retention?.purgeDatabase ?? null;
+  const purgePool =
+    purgeDatabase === null
+      ? null
+      : createPool(purgeDatabase, { onIdleClientError: () => undefined });
+  const purgeDb = purgePool === null ? undefined : createDb(purgePool);
   const wired = wireApi({
     db,
     catalog: loadCatalog(catalogJson),
@@ -113,7 +120,8 @@ export async function startApi(
     rateLimits: config.rateLimits,
     maxReadyJobs: config.maxReadyJobs,
     bulk: config.bulk,
-    retentionPurge: (config.retention?.purgeDatabase ?? null) !== null,
+    ...(purgeDb === undefined ? {} : { purgeDb }),
+    ...(config.retention === null ? {} : { purgeBatch: config.retention.batch }),
     ...(opts.eventStream === undefined ? {} : { eventStream: opts.eventStream }),
     ...(opts.compile === undefined ? {} : { compile: opts.compile }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
@@ -129,18 +137,12 @@ export async function startApi(
     version: readApiVersion(),
   });
   await app.ready();
-  // As main.ts does: its own pool, acting as relay_purge (REQ-218).
-  const purgeDatabase = config.retention?.purgeDatabase ?? null;
-  const purgePool =
-    purgeDatabase === null
-      ? null
-      : createPool(purgeDatabase, { onIdleClientError: () => undefined });
   const retentionJob =
-    config.retention === null || purgePool === null
+    config.retention === null || purgeDb === undefined
       ? undefined
       : wireRetentionJob({
           db,
-          purgeDb: createDb(purgePool),
+          purgeDb,
           logger: opts.logger ?? pino({ level: 'silent' }),
           metrics,
           retention: config.retention,

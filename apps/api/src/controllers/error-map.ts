@@ -92,13 +92,13 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   idempotency_key_reused:
     'Trigger: the Idempotency-Key was already used with a different body (production profile)',
   run_not_finished:
-    'Re-run of a run that is still queued, running or waiting; only a finished run is re-run (production profile)',
+    'Re-run or erase of a run that is still queued, running or waiting; only a finished run is re-run or erased (production profile)',
   bulk_action_active:
     'Bulk cancel or re-run while another bulk action of the workspace is still queued or running (production profile)',
   bulk_count_changed:
     'Bulk cancel or re-run whose filter no longer matches expected_count runs; review it again (production profile)',
   retention_unavailable:
-    'Set retention: the api has no purge login (DATABASE_PURGE_URL), so nothing would be purged; null is still accepted (production profile)',
+    'Set retention or erase: the api has no purge login (DATABASE_PURGE_URL), so nothing would be purged or erased; a null retention is still accepted (production profile)',
   approval_already_decided: 'Approve or reject of an approval that is not pending',
   feature_disabled: 'An add-on route whose flag is off (NL_COMPILER_ENABLED)',
   rate_limited:
@@ -124,7 +124,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   secrets_unavailable:
     "The workspace key can't be unwrapped: its KEK is not configured or the key service is down",
   database_unavailable: 'Postgres is down, paused or out of connections',
-  database_busy: 'A run row lock wait timed out; retry after Retry-After',
+  database_busy:
+    'A run row lock wait timed out, or a run to erase is in use; retry after Retry-After',
   draining: 'The api is shutting down',
   internal_error: 'Anything unexpected; logged once with the request id',
 };
