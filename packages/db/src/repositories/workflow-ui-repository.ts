@@ -30,6 +30,11 @@ export interface WorkflowUiRepository {
     expected: number,
     updatedBy: string | null,
   ): Promise<WorkflowUiSave>;
+  /**
+   * Writes the editor's copy whatever its revision, for a draft commit (REQ-314) that already
+   * holds the workflow row lock; the revision still goes up so open tabs see a conflict.
+   */
+  replace(workflowId: string, ui: unknown, updatedBy: string | null): Promise<WorkflowUiRow>;
 }
 
 const EMPTY: WorkflowUiRow = { ui: {}, revision: 0, updatedBy: null, updatedAt: null };
@@ -58,6 +63,28 @@ export function createWorkflowUiRepository(
   }
   return {
     get: (workflowId) => read(workflowId),
+    async replace(workflowId, ui, updatedBy) {
+      const body = JSON.stringify(ui);
+      const row = await db
+        .insertInto('workflow_ui')
+        .values({ workspace_id: ws, workflow_id: workflowId, ui: body, updated_by: updatedBy })
+        .onConflict((oc) =>
+          oc.columns(['workspace_id', 'workflow_id', 'version']).doUpdateSet({
+            ui: body,
+            revision: sql<string>`workflow_ui.revision + 1`,
+            updated_by: updatedBy,
+            updated_at: sql<Date>`now()`,
+          }),
+        )
+        .returning(['ui', 'revision', 'updated_by', 'updated_at'])
+        .executeTakeFirstOrThrow();
+      return {
+        ui: row.ui,
+        revision: Number(row.revision),
+        updatedBy: row.updated_by,
+        updatedAt: row.updated_at,
+      };
+    },
     async save(workflowId, ui, expected, updatedBy) {
       const body = JSON.stringify(ui);
       if (expected === 0) {

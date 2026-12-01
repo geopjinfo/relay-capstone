@@ -120,3 +120,77 @@ export function restoreRedacted(
   }
   return { ok: true, definition: { ...incoming, trigger, nodes } };
 }
+
+const nodesOf = (def: Record<string, unknown>): unknown[] =>
+  Array.isArray(def['nodes']) ? def['nodes'] : [];
+
+/**
+ * A builder draft as responses show it (REQ-314): the same fields as `redactDefinition`, read
+ * loosely because a draft may be half built.
+ */
+export function redactDraftDefinition(def: Record<string, unknown>): Record<string, unknown> {
+  const trigger = def['trigger'];
+  return {
+    ...def,
+    ...(isRecord(trigger) && trigger['secret'] !== undefined
+      ? { trigger: { ...trigger, secret: REDACTED } }
+      : {}),
+    ...(Array.isArray(def['nodes'])
+      ? {
+          nodes: nodesOf(def).map((n) =>
+            isRecord(n) && isRecord(n['params'])
+              ? { ...n, params: redactHeadersIn(n['params']) }
+              : n,
+          ),
+        }
+      : {}),
+  };
+}
+
+/**
+ * A draft save that sends `[Redacted]` back keeps the value the previous draft held there, so a
+ * secret typed into the builder survives a reload before commit. Headers match by node id, never
+ * by position, so a value can't move to another step's request. Anything still `[Redacted]` is
+ * left for commit, which restores it from the stored workflow.
+ */
+export function keepDraftSecrets(
+  next: Record<string, unknown>,
+  prev: unknown,
+): Record<string, unknown> {
+  if (!isRecord(prev)) return next;
+  let out = next;
+  const trigger = next['trigger'];
+  const prevTrigger = prev['trigger'];
+  if (
+    isRecord(trigger) &&
+    trigger['secret'] === REDACTED &&
+    isRecord(prevTrigger) &&
+    typeof prevTrigger['secret'] === 'string'
+  ) {
+    out = { ...out, trigger: { ...trigger, secret: prevTrigger['secret'] } };
+  }
+  const prevHeaders = new Map<string, Record<string, unknown>>();
+  for (const n of nodesOf(prev)) {
+    if (isRecord(n) && typeof n['id'] === 'string' && isRecord(n['params'])) {
+      const h = n['params']['headers'];
+      if (isRecord(h)) prevHeaders.set(n['id'], h);
+    }
+  }
+  if (prevHeaders.size === 0 || !Array.isArray(next['nodes'])) return out;
+  return {
+    ...out,
+    nodes: nodesOf(next).map((n) => {
+      if (!isRecord(n) || typeof n['id'] !== 'string' || !isRecord(n['params'])) return n;
+      const headers = n['params']['headers'];
+      const before = prevHeaders.get(n['id']);
+      if (!isRecord(headers) || before === undefined) return n;
+      const kept = Object.fromEntries(
+        Object.entries(headers).map(([name, v]) => [
+          name,
+          v === REDACTED && before[name] !== undefined ? before[name] : v,
+        ]),
+      );
+      return { ...n, params: { ...n['params'], headers: kept } };
+    }),
+  };
+}

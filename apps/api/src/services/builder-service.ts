@@ -1,7 +1,13 @@
-import { WorkflowUi } from '@relay/contract';
-import type { Repositories, UnitOfWork, WorkflowRecord } from '@relay/db';
+import { WorkflowDefinition, WorkflowUi, type ErrorDetail } from '@relay/contract';
+import type { BuilderDraftRow, Repositories, UnitOfWork, WorkflowRecord } from '@relay/db';
 import type { AuditSource } from '../lib/audit-source.js';
+import type { Logger } from '../observability/logger.js';
 import { fail, ok, type Result } from './result.js';
+import { updateDefinitionIn } from './workflow-service.js';
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import { canonicalJson } from '../lib/canonical-json.js';
+import { keepDraftSecrets, redactDraftDefinition } from '../lib/redact.js';
 
 export interface BuilderUiView {
   readonly ui: WorkflowUi;
@@ -11,6 +17,17 @@ export interface BuilderUiView {
 
 export interface BuilderView extends BuilderUiView {
   readonly workflow: WorkflowRecord;
+}
+
+export interface BuilderDraftView {
+  readonly draft: {
+    readonly definition: Record<string, unknown>;
+    readonly ui: WorkflowUi;
+    readonly revision: number;
+    readonly stale: boolean;
+    readonly updatedAt: Date;
+  } | null;
+  readonly commitUnpublishes: boolean;
 }
 
 /** The editor's side of a workflow (REQ-313, ADR-0004): its sidecar next to the definition. */
@@ -23,6 +40,27 @@ export interface BuilderService {
     expected: number,
     source: AuditSource,
   ): Promise<Result<BuilderUiView>>;
+  /** The autosave copy (REQ-314), or null; reading it never touches the workflow. */
+  getDraft(workflowId: string): Promise<Result<BuilderDraftView>>;
+  /** Replaces the autosave copy at revision `expected` (0 starts one). Never writes the workflow. */
+  saveDraft(
+    workflowId: string,
+    draft: { readonly definition: Record<string, unknown>; readonly ui: WorkflowUi },
+    expected: number,
+    source: AuditSource,
+  ): Promise<Result<BuilderDraftView>>;
+  /**
+   * Makes the draft the workflow's definition and layout in one transaction, through PUT
+   * /workflows/{id}'s path (D-024, secret restore, audit), then deletes it.
+   */
+  commitDraft(
+    workflowId: string,
+    expected: number,
+    log: Logger,
+    source: AuditSource,
+  ): Promise<Result<BuilderView>>;
+  /** Deletes the draft at revision `expected`. */
+  discardDraft(workflowId: string, expected: number): Promise<Result<null>>;
 }
 
 const EMPTY_UI: WorkflowUi = { schema: 1, nodes: {}, notes: [], groups: [] };
@@ -54,10 +92,66 @@ function parseStored(raw: unknown): WorkflowUi {
 const writer = (s: AuditSource): string | null =>
   s.actorId === null ? s.actorType : `${s.actorType}:${s.actorId}`;
 
+const DraftDefinition = z.record(z.string(), z.unknown());
+const DraftNodes = z.object({ nodes: z.array(z.object({ id: z.string() })) });
+
+/** Node ids a half-built draft already names; its layout is filtered to them. */
+function draftNodeIds(definition: unknown): ReadonlySet<string> {
+  const parsed = DraftNodes.safeParse(definition);
+  return new Set(parsed.success ? parsed.data.nodes.map((n) => n.id) : []);
+}
+
+const definitionSha = (definition: unknown): string =>
+  createHash('sha256').update(canonicalJson(definition)).digest('hex');
+
+const draftConflict = <T>(id: string, expected: number, row: BuilderDraftRow | null) =>
+  fail<T>(
+    'revision_conflict',
+    row === null
+      ? `Workflow ${id} has no builder draft; save one with If-Match 0`
+      : `The builder draft of ${id} is at revision ${String(row.revision)}, not ${String(expected)}`,
+  );
+
+/** The draft's definition with the checks PUT /workflows/{id} runs on its body. */
+function parseDraftDefinition(id: string, raw: unknown): Result<WorkflowDefinition> {
+  const parsed = WorkflowDefinition.safeParse(raw);
+  if (!parsed.success) {
+    const details: ErrorDetail[] = parsed.error.issues.map((i) => ({
+      code: 'invalid_request',
+      path: ['definition', ...i.path.map(String)].join('.'),
+      message: i.message,
+    }));
+    return fail('invalid_request', `The builder draft of ${id} is not a definition yet`, details);
+  }
+  if (parsed.data.id !== id) {
+    return fail('invalid_request', `Draft id ${parsed.data.id} does not match path id ${id}`, [
+      { code: 'invalid_request', path: 'definition.id', message: 'must equal the path id' },
+    ]);
+  }
+  return ok(parsed.data);
+}
+
 export function createBuilderService(deps: {
-  readonly uow: UnitOfWork<Pick<Repositories, 'workflows' | 'workflowUi'>>;
+  readonly uow: UnitOfWork<
+    Pick<Repositories, 'workflows' | 'workflowUi' | 'builderDrafts' | 'audit'>
+  >;
+  /** RELAY_LIVE_EDIT (REQ-220): a commit keeps a published workflow serving. */
+  readonly liveEdit: boolean;
 }): BuilderService {
   const { uow } = deps;
+  const draftView = (row: BuilderDraftRow | null, wf: WorkflowRecord): BuilderDraftView => ({
+    draft:
+      row === null
+        ? null
+        : {
+            definition: redactDraftDefinition(DraftDefinition.catch({}).parse(row.definition)),
+            ui: uiForDefinition(parseStored(row.ui), draftNodeIds(row.definition)),
+            revision: row.revision,
+            stale: row.baseSha256 !== definitionSha(wf.definition),
+            updatedAt: row.updatedAt,
+          },
+    commitUnpublishes: wf.status === 'published' && !deps.liveEdit,
+  });
   return {
     get: (id) =>
       uow.transaction(async (repos) => {
@@ -88,6 +182,66 @@ export function createBuilderService(deps: {
           revision: res.row.revision,
           updatedAt: res.row.updatedAt,
         });
+      }),
+    getDraft: (id) =>
+      uow.transaction(async (repos) => {
+        const wf = await repos.workflows.get(id);
+        if (wf === null) return notFound<BuilderDraftView>(id);
+        return ok(draftView(await repos.builderDrafts.get(id), wf));
+      }),
+    saveDraft: (id, draft, expected, source) =>
+      uow.transaction(async (repos) => {
+        const wf = await repos.workflows.get(id);
+        if (wf === null) return notFound<BuilderDraftView>(id);
+        const prev = expected === 0 ? null : await repos.builderDrafts.get(id);
+        const res = await repos.builderDrafts.save(
+          id,
+          { definition: keepDraftSecrets(draft.definition, prev?.definition), ui: draft.ui },
+          expected,
+          writer(source),
+          definitionSha(wf.definition),
+        );
+        if (res.kind === 'conflict') return draftConflict<BuilderDraftView>(id, expected, res.row);
+        return ok(draftView(res.row, wf));
+      }),
+    commitDraft: (id, expected, log, source) =>
+      uow.transaction(async (repos) => {
+        // Workflow row first, then the draft: the same order as a cascade from the workflow.
+        const wf = await repos.workflows.getForUpdate(id);
+        if (wf === null) return notFound<BuilderView>(id);
+        const row = await repos.builderDrafts.getForUpdate(id);
+        if (row === null || row.revision !== expected) {
+          return draftConflict<BuilderView>(id, expected, row);
+        }
+        if (row.baseSha256 !== definitionSha(wf.definition)) {
+          return fail<BuilderView>(
+            'workflow_changed',
+            `Workflow ${id} changed after this draft started; review the draft against it first`,
+          );
+        }
+        const definition = parseDraftDefinition(id, row.definition);
+        if (!definition.ok) return definition;
+        const updated = await updateDefinitionIn(repos, id, definition.value, {
+          liveEdit: deps.liveEdit,
+          log,
+          source,
+        });
+        if (!updated.ok) return updated;
+        const ids = new Set(updated.value.definition.nodes.map((n) => n.id));
+        const ui = await repos.workflowUi.replace(id, parseStored(row.ui), writer(source));
+        await repos.builderDrafts.remove(id, expected);
+        return ok({
+          workflow: updated.value,
+          ui: uiForDefinition(parseStored(ui.ui), ids),
+          revision: ui.revision,
+          updatedAt: ui.updatedAt,
+        });
+      }),
+    discardDraft: (id, expected) =>
+      uow.transaction(async (repos) => {
+        if ((await repos.workflows.get(id)) === null) return notFound<null>(id);
+        if (await repos.builderDrafts.remove(id, expected)) return ok(null);
+        return draftConflict<null>(id, expected, await repos.builderDrafts.get(id));
       }),
   };
 }

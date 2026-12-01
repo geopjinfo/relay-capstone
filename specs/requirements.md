@@ -1278,3 +1278,14 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - A read leaves out layout for node ids the definition no longer has, and a note pinned to one comes back unpinned.
 - A save never changes the definition, and `POST /workflows` with a `ui` key is still a 400.
 - An unknown workflow is 404 on both routes, and the graded profile has neither route.
+
+### REQ-314 Builder drafts and autosave (v2 Must, G7b)
+- Migration `0033_workflow_builder_drafts` adds one draft row per workflow (`definition`, `ui`, `revision`, `base_sha256`, `updated_by`, `updated_at`), FK to the workflow that cascades, RLS on `workspace_id`, and select, insert, update and delete for the api role only.
+- Under `RELAY_PROFILE=production`, `PUT /workflows/{id}/builder/draft` with `{definition, ui}` and `If-Match: <revision>` (0 to start) autosaves; the definition only has to be a JSON object. It never changes `workflows.definition`, the status or a version, so a published workflow's hooks keep answering 202.
+- A revision that is no longer current is 409 `revision_conflict`, and of two saves of the same revision exactly one lands.
+- `GET /workflows/{id}/builder/draft` returns `{draft, commit_unpublishes}`, with the trigger secret and credential headers redacted as on `GET /workflows/{id}`; saving `[Redacted]` back keeps the value the previous draft held at that place, matched by node id.
+- `draft.stale` is true once the stored definition differs from the one the draft started from; a publish alone doesn't change it.
+- `POST /workflows/{id}/builder/draft/commit` with `If-Match` writes the definition through `PUT /workflows/{id}`'s path (D-024, or REQ-220 under `RELAY_LIVE_EDIT`; redaction placeholders restored; audit) and the layout into the sidecar in one transaction, then deletes the draft. A layout keyed by renamed node ids lands with the definition that renames them.
+- Commit refuses a draft that isn't a definition yet (400 `invalid_request`, nothing written) and a stale one (409 `workflow_changed`, nothing written). `commit_unpublishes` says ahead of time whether commit takes a published workflow back to draft.
+- `DELETE /workflows/{id}/builder/draft` with `If-Match` discards it (204), and a stale revision is 409.
+- An unknown workflow is 404, and the graded profile has none of these routes.

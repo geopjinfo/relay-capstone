@@ -594,7 +594,11 @@ export function wireApi(w: Wiring): WiredApi {
       ? [
           workflowValidateRoutes(workflowController),
           catalogRoutes(createCatalogController(w.catalogFiles)),
-          builderRoutes(createBuilderController(createBuilderService({ uow }))),
+          builderRoutes(
+            createBuilderController(
+              createBuilderService({ uow, liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT') }),
+            ),
+          ),
           versionRoutes(createVersionController(workflows)),
           workflowStatsRoutes(statsController),
           rerunRoutes(createRerunController(triggerService)),

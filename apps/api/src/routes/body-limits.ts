@@ -8,3 +8,5 @@ export const SMALL_BODY_BYTES = 8 * 1_024;
 export const EMPTY_BODY_BYTES = 1_024;
 /** A builder sidecar (REQ-313): positions and short texts for at most 1,000 steps and 200 notes. */
 export const BUILDER_UI_BODY_BYTES = 512 * 1_024;
+/** A builder draft (REQ-314): a definition, up to 1 MiB as on PUT /workflows, plus its layout. */
+export const BUILDER_DRAFT_BODY_BYTES = 1_536 * 1_024;
