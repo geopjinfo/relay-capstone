@@ -163,4 +163,30 @@ describe('workflow usage block (REQ-620)', () => {
     expect(res.statusCode).toBe(400);
     expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('invalid_request');
   });
+
+  it('REQ-620: an example nested 6,000 levels deep inside the byte cap answers 400 on create, update and validate', async () => {
+    const depth = 6_000;
+    const input = `{"a":${'['.repeat(depth)}${']'.repeat(depth)}}`;
+    const body = (id: string) =>
+      JSON.stringify(definition(id)).replace(
+        '"examples":[{"name":"question","input":{"text":"where is my parcel?"}}]',
+        `"examples":[{"name":"deep","input":${input}}]`,
+      );
+    expect(body('wf_usage_deep2').length).toBeLessThan(16 * 1024 + 1_000);
+    expect((await post(prod, '/workflows', definition('wf_usage_deep_upd'))).statusCode).toBe(201);
+    const calls = [
+      { method: 'POST' as const, url: '/workflows', payload: body('wf_usage_deep2') },
+      {
+        method: 'PUT' as const,
+        url: '/workflows/wf_usage_deep_upd',
+        payload: body('wf_usage_deep_upd'),
+      },
+      { method: 'POST' as const, url: '/workflows/validate', payload: body('wf_usage_deep3') },
+    ];
+    for (const call of calls) {
+      const res = await prod.app.inject({ ...call, headers: JSON_HEADERS });
+      expect(res.statusCode, call.url).toBe(400);
+      expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('invalid_request');
+    }
+  });
 });

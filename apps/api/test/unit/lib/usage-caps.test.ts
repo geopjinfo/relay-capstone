@@ -7,6 +7,28 @@ describe('usage size caps (REQ-620, D-360)', () => {
   it('REQ-620: the contract and engine caps are the same numbers', () => {
     expect(contract.INPUT_SCHEMA_MAX_BYTES).toBe(engine.INPUT_SCHEMA_MAX_BYTES);
     expect(contract.USAGE_EXAMPLE_MAX_BYTES).toBe(engine.USAGE_EXAMPLE_MAX_BYTES);
+    expect(contract.USAGE_JSON_MAX_DEPTH).toBe(engine.USAGE_JSON_MAX_DEPTH);
+  });
+
+  it('REQ-620: an example nested past the depth cap is a 400 shape error, inside the byte cap', () => {
+    const nested = (levels: number): unknown => {
+      let v: unknown = 1;
+      for (let i = 0; i < levels; i += 1) v = [v];
+      return v;
+    };
+    const usage = (levels: number) => ({
+      when_to_use: 'x',
+      input_schema: { type: 'object' },
+      examples: [{ name: 'deep', input: { a: nested(levels) } }],
+    });
+    const cap = contract.USAGE_JSON_MAX_DEPTH;
+    expect(contract.WorkflowUsage.safeParse(usage(cap - 1)).success).toBe(true);
+    expect(contract.WorkflowUsage.safeParse(usage(cap)).success).toBe(false);
+    expect(contract.WorkflowUsage.safeParse(usage(8_000)).success).toBe(false);
+    for (const levels of [0, 1, cap - 1, cap, 8_000]) {
+      const v = { a: nested(levels) };
+      expect(contract.jsonDepthWithin(v, cap)).toBe(engine.jsonDepthWithin(v, cap));
+    }
   });
 
   it('REQ-620: the contract accepts and refuses at the same byte as the engine', () => {
