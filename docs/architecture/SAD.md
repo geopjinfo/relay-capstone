@@ -2190,6 +2190,8 @@ Versions were approved by George on 2026-11-26 (D-040) and are pinned exactly on
 | @base-ui/react | 1.9.0 | Headless primitives (tooltip now; menus, dialogs later) under `CSPProvider disableStyleElements` (REQ-242, D-391) | approved (plan D5) |
 | lucide-react | 1.73.0 | Icons, imported only through `components/icons.ts` (REQ-242, D-391) | approved (plan D5) |
 | @tanstack/react-router | 1.170.46 | Hash-history routing and typed search params (REQ-243, D-392) | approved (plan D5) |
+| @xyflow/react | 12.12.1 | Builder canvas and the read-only graph view, lazy builder chunk only (REQ-249, D-550) | approved (plan D-B) |
+| @dagrejs/dagre | 3.1.3 | Top-to-bottom layout for the canvas (REQ-249, D-550) | approved (plan D-B) |
 | @testing-library/react | 16.3.3 (dev) | Component tests | approved |
 | @testing-library/dom | 10.4.2 (dev) | Required peer of Testing Library | approved |
 | @testing-library/user-event | 14.6.13 (dev) | Interactions | approved |

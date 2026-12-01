@@ -156,6 +156,20 @@ describe('console build', () => {
     expect(foreignStyleCreates(js)).toEqual([]);
   });
 
+  it('REQ-249: the graph sets styles only through CSSOM properties, never as an attribute', () => {
+    const js = readdirSync(join(outDir, 'assets'))
+      .filter((f) => f.endsWith('.js'))
+      .map((f) => readFileSync(join(outDir, 'assets', f), 'utf8'))
+      .join('\n');
+    // React Flow and d3 position cards with el.style.x = ..., which style-src 'self' allows; a
+    // style attribute or cssText string is parsed as inline style, which it blocks.
+    expect(js).not.toMatch(/setAttribute\(\s*["'`]style["'`]/);
+    expect(js).not.toMatch(/\.cssText\b/);
+    expect(js).not.toMatch(/["'`]<[a-z][^"'`]*\sstyle=/i);
+    // The graph really is in the build, so the checks above cover it.
+    expect(readdirSync(join(outDir, 'assets')).some((f) => /^builder-.+\.js$/.test(f))).toBe(true);
+  });
+
   it('REQ-083: assets ship as files, never as data: URIs or from another origin', () => {
     // Vite inlines small assets as data: by default; default-src 'self' would block them.
     expect(consoleConfig.build?.assetsInlineLimit).toBe(0);
