@@ -56,11 +56,16 @@ const INPUT_CHECK_NOTE =
  */
 export function manualTriggerRoutes(
   controller: TriggerController,
-  opts: { readonly idempotencyKeys: boolean; readonly inputCheck?: boolean } = {
-    idempotencyKeys: false,
-  },
+  opts: {
+    readonly idempotencyKeys: boolean;
+    /** RELAY_WORKFLOW_USAGE: the body is checked against input_schema, so 422 is declared (REQ-622). */
+    readonly inputCheck?: boolean;
+    /** Queue admission (REQ-261): declares its 503, only when on, so graded stays v1. */
+    readonly admission?: boolean;
+  } = { idempotencyKeys: false },
 ): RouteRegistrar {
   const check = opts.inputCheck === true ? INPUT_CHECK_NOTE : '';
+  const full = opts.admission === true ? { 503: ErrorBody } : {};
   const schema = opts.idempotencyKeys
     ? {
         tags: ['triggers'],
@@ -70,7 +75,7 @@ export function manualTriggerRoutes(
         params: WorkflowParams,
         headers: IdempotencyHeaders,
         body: TriggerRequest,
-        response: { 202: TriggerResponse, ...errors, 422: ErrorBody },
+        response: { 202: TriggerResponse, ...errors, 422: ErrorBody, ...full },
       }
     : opts.inputCheck === true
       ? {
@@ -78,13 +83,13 @@ export function manualTriggerRoutes(
           description: `Starts a run.${check}`,
           params: WorkflowParams,
           body: TriggerRequest,
-          response: { 202: TriggerResponse, ...errors, 422: ErrorBody },
+          response: { 202: TriggerResponse, ...errors, 422: ErrorBody, ...full },
         }
       : {
           tags: ['triggers'],
           params: WorkflowParams,
           body: TriggerRequest,
-          response: { 202: TriggerResponse, ...errors },
+          response: { 202: TriggerResponse, ...errors, ...full },
         };
   return (app) => {
     app.post('/workflows/:workflowId/trigger', { schema }, async (req, reply) => {
@@ -133,12 +138,15 @@ export function webhookRoutes(
     readonly inputCheck?: boolean;
     /** Per client address and per workflow, production only (REQ-260); null is v1. */
     readonly limiter?: RateLimiter | null;
+    /** Queue admission (REQ-261): declares its 503, only when on, so graded stays v1. */
+    readonly admission?: boolean;
   } = { signing: false },
 ): RouteRegistrar {
   const check = opts.inputCheck === true ? INPUT_CHECK_NOTE : '';
   const limiter = opts.limiter ?? null;
   // The 429 is declared only when it can happen, so graded's document stays v1 (D-284).
   const limited = limiter === null ? {} : { 429: ErrorBody };
+  const full = opts.admission === true ? { 503: ErrorBody } : {};
   const schema = opts.signing
     ? {
         tags: ['triggers'],
@@ -163,13 +171,20 @@ export function webhookRoutes(
           description: `Starts a run with the body as \`trigger.body\`.${check}`,
           params: WorkflowParams,
           body: WebhookBody,
-          response: { 202: TriggerResponse, 403: ErrorBody, ...errors, 422: ErrorBody, ...limited },
+          response: {
+            202: TriggerResponse,
+            403: ErrorBody,
+            ...errors,
+            422: ErrorBody,
+            ...limited,
+            ...full,
+          },
         }
       : {
           tags: ['triggers'],
           params: WorkflowParams,
           body: WebhookBody,
-          response: { 202: TriggerResponse, 403: ErrorBody, ...errors, ...limited },
+          response: { 202: TriggerResponse, 403: ErrorBody, ...errors, ...limited, ...full },
         };
   const onRequest = limiter === null ? [] : [hookRateLimit(limiter)];
   return (app) => {

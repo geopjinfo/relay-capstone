@@ -20,7 +20,7 @@ import {
 import { newRunId } from '../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import { createLogger } from '../../src/observability/logger.js';
-import { startTracing, type Tracing } from '../../src/observability/tracing.js';
+import { startTracing, traceDbQuery, type Tracing } from '../../src/observability/tracing.js';
 import { createLeaseService, type LeaseService } from '../../src/services/lease-service.js';
 import { createStepService } from '../../src/services/step-service.js';
 import { spanCollector } from '../support/span-collector.js';
@@ -61,7 +61,7 @@ beforeAll(async () => {
     { onIdleClientError: () => undefined },
   );
   pool = p;
-  uow = createUnitOfWork(createDb(p), createRepositories);
+  uow = createUnitOfWork(createDb(p, { observe: traceDbQuery }), createRepositories);
   leases = createLeaseService(
     uow,
     { owner: 'w-trace', leaseMs: 30_000, heartbeatMs: 5_000, maxReclaims: 10 },
@@ -185,5 +185,80 @@ describe('worker tracing', () => {
       otel_trace_id: claims[1]?.spanContext().traceId,
     });
     expect(JSON.stringify(collected.spans.map((s) => s.attributes))).not.toContain('example.com');
+  });
+
+  it('REQ-274: the statements of a claim are client spans inside its trace, and the poll that found the job makes none', async () => {
+    const service = createStepService({
+      uow,
+      catalog,
+      stepCeiling: 1_000,
+      retry: retryPolicy({ httpMaxRetries: 0, retryBaseMs: 1, retryCapMs: 1 }),
+      random: () => 0,
+      executors: {
+        notify: notifyExecutor({
+          client: {
+            send: () =>
+              Promise.resolve({
+                status: 200,
+                body: { delivered: true, notification_id: 'n_2' },
+                replayed: false,
+              }),
+          },
+          mockWorldUrl: 'http://mock.test',
+        }),
+      },
+    });
+    const def: WorkflowDefinition = {
+      id: 'wf_tracing_db',
+      name: 'Tracing db',
+      trigger: { type: 'manual' },
+      entry: 'hello',
+      limits: { max_steps: 5 },
+      nodes: [
+        {
+          id: 'hello',
+          type: 'notify',
+          params: { channel: 'chat', to: '#ops', message: 'maya@example.com wrote in' },
+        },
+      ],
+    };
+    const runId = newRunId();
+    await uow.transaction(async (r) => {
+      await r.workflows.create(def);
+      await r.workflows.publish(def.id, def);
+      await r.runs.createQueued({
+        runId,
+        workflowId: def.id,
+        snapshot: def,
+        workflowVersion: 1,
+        triggerType: 'manual',
+        input: { email: 'maya@example.com' },
+        traceId: RUN_TRACE_ID,
+        traceParent: TRACE_PARENT,
+      });
+      await r.jobs.enqueue(runId);
+      return { ok: true };
+    });
+    const before = collected.spans.length;
+    const lease = await leases.claim();
+    expect(lease?.runId).toBe(runId);
+    if (lease === null) return;
+    await service.runHandler(lease, {
+      signal: new AbortController().signal,
+      log: pino({ level: 'silent' }),
+      exclusive: (fn) => fn(),
+    });
+
+    const fresh = collected.spans.slice(before);
+    const claim = fresh.find((s) => s.name === 'worker.claim');
+    const statements = fresh.filter((s) => s.attributes['db.system.name'] === 'postgresql');
+    expect(statements.length).toBeGreaterThan(0);
+    for (const st of statements) {
+      expect(st.parentSpanContext).toBeDefined();
+      expect(st.spanContext().traceId).toBe(claim?.spanContext().traceId);
+    }
+    expect(statements.map((st) => st.name)).toContain('COMMIT');
+    expect(statements.some((st) => st.attributes['db.collection.name'] === 'steps')).toBe(true);
+    expect(JSON.stringify(fresh.map((st) => st.attributes))).not.toContain('example.com');
   });
 });

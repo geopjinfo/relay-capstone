@@ -10,6 +10,7 @@ import { ENGINE_FEATURES, PRESENCE_FRESH_SECONDS, type EngineFeature } from '@re
 export const FEATURE_FLAGS: Readonly<Record<EngineFeature, FlagName>> = {
   secret_refs: 'RELAY_SECRETS',
   enforced_limits: 'RELAY_ENFORCE_LIMITS',
+  priority_credit: 'RELAY_PRIORITY',
   ext_nodes: 'RELAY_EXT_CATALOG',
 };
 

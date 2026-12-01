@@ -29,6 +29,7 @@ playwright.config.*
 .dependency-cruiser.*
 docker-compose.yml
 compose.yaml
+compose.pitr.yaml
 Dockerfile
 *.Dockerfile
 .dockerignore

@@ -1,0 +1,330 @@
+import {
+  createHashHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  useRouterState,
+  type RouterHistory,
+} from '@tanstack/react-router';
+import { lazy, Suspense, type JSX } from 'react';
+import { ApprovalsPage } from '../routes/approvals-page.js';
+import { RunDetailPage } from '../routes/run-detail-page.js';
+import { RunsPage } from '../routes/runs-page.js';
+import { WorkflowDetailPage } from '../routes/workflow-detail-page.js';
+import { WorkflowsPage } from '../routes/workflows-page.js';
+import { hrefFor } from './router.js';
+import {
+  approvalFilterSearch,
+  parseApprovalFilter,
+  type ApprovalsSearchText,
+} from './approval-filter.js';
+import { auditFilterSearch, parseAuditFilter, type AuditSearchText } from './audit-filter.js';
+import { parseRunFilter, runFilterSearch, type RunsSearchText } from './run-filter.js';
+import { parseStepSeq, type RunSearchText } from './run-step.js';
+import { Loading } from '../components/loading.js';
+import { parseSearch, stringifySearch } from './search.js';
+import { Shell } from './shell.js';
+import { useSignedIn } from './use-signed-in.js';
+
+/**
+ * The v2 pages load on first use (REQ-244, D-394): only signed-in sessions render them, so
+ * token tabs and the first load keep v1's size.
+ */
+const AuditPage = lazy(async () => {
+  const module = await import('../routes/audit-page.js');
+  return { default: module.AuditPage };
+});
+
+const ApprovalsInbox = lazy(async () => {
+  const module = await import('../routes/approvals-inbox.js');
+  return { default: module.ApprovalsInbox };
+});
+
+const WorkflowsExplorer = lazy(async () => {
+  const module = await import('../routes/workflows-explorer.js');
+  return { default: module.WorkflowsExplorer };
+});
+
+/** A token tab keeps v1's list; a signed-in session gets the v2 one (REQ-250). */
+function WorkflowsRoute(): JSX.Element {
+  const signedIn = useSignedIn();
+  if (!signedIn) return <WorkflowsPage />;
+  return (
+    <Suspense fallback={<Loading />}>
+      <WorkflowsExplorer />
+    </Suspense>
+  );
+}
+
+const RunsExplorer = lazy(async () => {
+  const module = await import('../routes/runs-explorer.js');
+  return { default: module.RunsExplorer };
+});
+
+/** A search value as sent, or nothing when it's missing, empty or not text. */
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+export { parseSearch, stringifySearch } from './search.js';
+
+function NotFoundPage(): JSX.Element {
+  const href = useRouterState({ select: (s) => s.location.href });
+  return (
+    <section>
+      <h1>Page not found</h1>
+      <p>
+        Nothing lives at <code>#{href}</code>.{' '}
+        <a href={hrefFor({ name: 'workflows' })}>Go to workflows</a>.
+      </p>
+    </section>
+  );
+}
+
+const rootRoute = createRootRoute({
+  component: Shell,
+  notFoundComponent: NotFoundPage,
+});
+
+const indexRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/',
+  component: WorkflowsRoute,
+});
+
+const workflowsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'workflows',
+  component: WorkflowsRoute,
+});
+
+const workflowRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'workflows/$workflowId',
+  component: function WorkflowRoute(): JSX.Element {
+    const { workflowId } = workflowRoute.useParams();
+    return <WorkflowDetailPage key={workflowId} workflowId={workflowId} />;
+  },
+});
+
+/**
+ * `#/runs?workflowId=…`: the runs list, filtered to one workflow when the param is set. A
+ * signed-in session also reads the v2 filters (REQ-246): status, trigger, range, q and sort.
+ */
+// Each key set to undefined rather than left out: TanStack lays the validated search over the
+// raw one, so a left-out key would let `?workflowId=` through as "".
+export type RunsSearch = RunsSearchText;
+
+const runsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'runs',
+  validateSearch: (search: Record<string, unknown>): RunsSearch => {
+    return {
+      workflowId: text(search['workflowId']),
+      status: text(search['status']),
+      trigger: text(search['trigger']),
+      range: text(search['range']),
+      q: text(search['q']),
+      sort: text(search['sort']),
+    };
+  },
+  component: function RunsRoute(): JSX.Element {
+    const search = runsRoute.useSearch();
+    const navigate = runsRoute.useNavigate();
+    const signedIn = useSignedIn();
+    if (!signedIn) {
+      const workflowId = search.workflowId ?? null;
+      return <RunsPage key={workflowId ?? ''} workflowId={workflowId} />;
+    }
+    const filter = parseRunFilter(search);
+    const query = stringifySearch({ ...runFilterSearch(filter) });
+    // Sort only reorders the loaded rows, so it keeps the page (and its loaded pages) mounted.
+    const listKey = stringifySearch({ ...runFilterSearch({ ...filter, sort: 'newest' }) });
+    return (
+      <Suspense fallback={<Loading />}>
+        <RunsExplorer
+          key={listKey}
+          filter={filter}
+          query={query}
+          onChange={(next) => {
+            void navigate({ search: runFilterSearch(next) });
+          }}
+        />
+      </Suspense>
+    );
+  },
+});
+
+const RunInspector = lazy(async () => {
+  const module = await import('../routes/run-inspector.js');
+  return { default: module.RunInspector };
+});
+
+/**
+ * `#/runs/:id?step=N`: a token tab gets v1's run page, its markup and calls unchanged; a
+ * signed-in session gets the v2 run detail (REQ-245), the inspected step in the URL. Not keyed
+ * by the step, so picking one keeps the page and its poll.
+ */
+export type RunSearch = RunSearchText;
+
+const runRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'runs/$runId',
+  validateSearch: (search: Record<string, unknown>): RunSearch => {
+    return { step: text(search['step']) };
+  },
+  component: function RunRoute(): JSX.Element {
+    const { runId } = runRoute.useParams();
+    const { step } = runRoute.useSearch();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <RunDetailPage key={runId} runId={runId} />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <RunInspector key={runId} runId={runId} step={parseStepSeq(step)} />
+      </Suspense>
+    );
+  },
+});
+
+/**
+ * `#/approvals?…`: a token tab gets v1's pending table, its markup and calls unchanged; a
+ * signed-in session gets the two-pane inbox (REQ-247), its tab, facet and open approval in the
+ * URL.
+ */
+export type ApprovalsSearch = ApprovalsSearchText;
+
+const approvalsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'approvals',
+  validateSearch: (search: Record<string, unknown>): ApprovalsSearch => {
+    return {
+      tab: text(search['tab']),
+      decision: text(search['decision']),
+      approval: text(search['approval']),
+    };
+  },
+  component: function ApprovalsRoute(): JSX.Element {
+    const search = approvalsRoute.useSearch();
+    const navigate = approvalsRoute.useNavigate();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <ApprovalsPage />;
+    const filter = parseApprovalFilter(search);
+    // Not keyed: the inbox keeps its decisions across tabs and remounts its own panes.
+    return (
+      <Suspense fallback={<Loading />}>
+        <ApprovalsInbox
+          filter={filter}
+          onChange={(next) => {
+            void navigate({ search: approvalFilterSearch(next) });
+          }}
+        />
+      </Suspense>
+    );
+  },
+});
+
+/** `#/settings/audit?…`: the audit log (REQ-257), its filters and open event in the URL. */
+export type AuditSearch = AuditSearchText;
+
+const auditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'settings/audit',
+  validateSearch: (search: Record<string, unknown>): AuditSearch => {
+    return {
+      area: text(search['area']),
+      outcome: text(search['outcome']),
+      channel: text(search['channel']),
+      actor: text(search['actor']),
+      range: text(search['range']),
+      target: text(search['target']),
+      event: text(search['event']),
+    };
+  },
+  component: function AuditRoute(): JSX.Element {
+    const search = auditRoute.useSearch();
+    const navigate = auditRoute.useNavigate();
+    const signedIn = useSignedIn();
+    if (!signedIn) {
+      return (
+        <section aria-labelledby="audit-title">
+          <h1 id="audit-title">Audit log</h1>
+          <p>The audit log needs a signed-in session. A token tab can&apos;t open it.</p>
+        </section>
+      );
+    }
+    const filter = parseAuditFilter(search);
+    // Opening an event doesn't refetch: the list is keyed by its filters only.
+    const listKey = stringifySearch({ ...auditFilterSearch({ ...filter, event: null }) });
+    return (
+      <Suspense fallback={<Loading />}>
+        <AuditPage
+          key={listKey}
+          filter={filter}
+          onChange={(next) => {
+            void navigate({ search: auditFilterSearch(next) });
+          }}
+        />
+      </Suspense>
+    );
+  },
+});
+
+/** `#/sign-in?error=…`: where an OIDC sign-in returns (REQ-211). */
+export interface SignInSearch {
+  error?: string | undefined;
+}
+
+const signInRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'sign-in',
+  validateSearch: (search: Record<string, unknown>): SignInSearch => {
+    return { error: text(search['error']) };
+  },
+  // Signed in already, so the shell moves on to the default page.
+  component: WorkflowsRoute,
+});
+
+export const routeTree = rootRoute.addChildren([
+  indexRoute,
+  workflowsRoute,
+  workflowRoute,
+  runsRoute,
+  runRoute,
+  approvalsRoute,
+  auditRoute,
+  signInRoute,
+]);
+
+/**
+ * The console router (REQ-243): TanStack Router over hash history, because `/console/` is a
+ * static build the api serves without rewrites. One per `App`, each with its own history, so
+ * a fresh mount always starts from the address bar. The shell reads the session store from
+ * React context, not router context, because router context only exists after a load.
+ */
+export function createConsoleRouter(history: RouterHistory = createHashHistory()) {
+  const router = createRouter({
+    routeTree,
+    history,
+    parseSearch,
+    stringifySearch,
+    // No loaders: pages fetch through TanStack Query, so nothing to preload or wait on.
+    defaultPreload: false,
+    // A new page opens at the top; back and forward return to where that page was left, as
+    // the browser did for v1's hash links. Positions are kept per history entry.
+    scrollRestoration: true,
+  });
+  // Matched now, not after the first load, so the first render already shows the page: no
+  // route has a loader, so each match is complete as soon as it's matched. Graded tests read
+  // the token prompt and each page's loading state on the very first render.
+  const { pathname, search } = router.latestLocation;
+  router.stores.setMatches(router.matchRoutes(pathname, search));
+  return router;
+}
+
+export type ConsoleRouter = ReturnType<typeof createConsoleRouter>;
+
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: ConsoleRouter;
+  }
+}

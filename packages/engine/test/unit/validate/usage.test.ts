@@ -364,8 +364,9 @@ describe('workflow usage block (REQ-620)', () => {
     const body = { a: Array.from({ length: 350_000 }, () => ({})) };
     const started = performance.now();
     expect(compiled.validate(body)).toBe(true);
-    // Measured at about 10 ms; the ceiling leaves room for a slow CI runner.
-    expect(performance.now() - started).toBeLessThan(500);
+    // Measured at about 10 ms, and near 1 s under coverage on a CI runner. The danger this guards
+    // is a check that takes minutes on 1 MiB, so the ceiling is a few seconds.
+    expect(performance.now() - started).toBeLessThan(3_000);
     // Errors stop at the first one, so a body that fails everywhere is as cheap.
     const failing = { a: Array.from({ length: 350_000 }, () => ({ p0: 'toolong' })) };
     expect(compiled.validate(failing)).toBe(false);
@@ -435,8 +436,9 @@ describe('workflow usage block (REQ-620)', () => {
         const s = `${unit.repeat((1024 * 1024) / unit.length)}\u0000`;
         const started = performance.now();
         res.validate({ s });
-        // Measured at about 60 ms for the slowest (date-time on "t"); a backtracking regex is seconds.
-        expect(performance.now() - started, `${format} on ${unit}`).toBeLessThan(500);
+        // Measured at about 60 ms for the slowest (date-time on "t"), slower under coverage; a
+        // backtracking regex on 1 MiB runs for minutes, so a few seconds still catches it.
+        expect(performance.now() - started, `${format} on ${unit}`).toBeLessThan(3_000);
       }
     }
   });
