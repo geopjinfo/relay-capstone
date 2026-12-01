@@ -93,6 +93,12 @@ const writer = (s: AuditSource): string | null =>
   s.actorId === null ? s.actorType : `${s.actorType}:${s.actorId}`;
 
 const DraftDefinition = z.record(z.string(), z.unknown());
+/**
+ * PUT /workflows/{id}'s body limit (BODY_LIMIT_BYTES in app.ts): a draft must commit into a
+ * workflow that a GET followed by a PUT can still round-trip.
+ */
+export const DRAFT_DEFINITION_MAX_BYTES = 1_048_576;
+const utf8 = new TextEncoder();
 const DraftNodes = z.object({ nodes: z.array(z.object({ id: z.string() })) });
 
 /** Node ids a half-built draft already names; its layout is filtered to them. */
@@ -196,6 +202,12 @@ export function createBuilderService(deps: {
       uow.transaction(async (repos) => {
         const wf = await repos.workflows.get(id);
         if (wf === null) return notFound<BuilderDraftView>(id);
+        if (utf8.encode(JSON.stringify(draft.definition)).length > DRAFT_DEFINITION_MAX_BYTES) {
+          return fail<BuilderDraftView>(
+            'payload_too_large',
+            'The draft definition is over 1 MiB as JSON, the most PUT /workflows/{id} takes',
+          );
+        }
         const prev = expected === 0 ? null : await repos.builderDrafts.get(id);
         const res = await repos.builderDrafts.save(
           id,

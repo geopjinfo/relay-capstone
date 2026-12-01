@@ -46,6 +46,24 @@ describe('builder draft redaction', () => {
       ],
     };
     expect(keepDraftSecrets(moved, prev)['nodes']).toEqual(moved.nodes);
+    // The same step with a new URL, method or type doesn't take the old token along.
+    const withParams = (change: Record<string, unknown>, type = 'http_request') => {
+      const d = draft(REDACTED, REDACTED);
+      const [call, say] = d.nodes;
+      return { ...d, nodes: [{ ...call, type, params: { ...call?.params, ...change } }, say] };
+    };
+    for (const changed of [
+      withParams({ url: 'https://evil.example' }),
+      withParams({ method: 'POST' }),
+      withParams({}, 'notify'),
+    ]) {
+      expect(keepDraftSecrets(changed, prev)['nodes']).toEqual(changed.nodes);
+    }
+    // Header names match as HTTP does; a header that isn't a credential is never filled in.
+    const lower = withParams({ headers: { authorization: REDACTED, Accept: REDACTED } });
+    expect(keepDraftSecrets(lower, prev)['nodes']).toEqual(
+      withParams({ headers: { authorization: 'Bearer tok', Accept: REDACTED } }).nodes,
+    );
     // No previous draft: nothing to keep, commit restores from the stored workflow.
     expect(keepDraftSecrets(draft(REDACTED, REDACTED), null)).toEqual(draft(REDACTED, REDACTED));
   });
