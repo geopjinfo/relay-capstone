@@ -2,6 +2,12 @@
 export const queryKeys = {
   workflows: () => ['workflows'] as const,
   workflow: (workflowId: string) => ['workflows', workflowId] as const,
+  workflowPages: () => ['workflow-pages'] as const,
+  workflowStats: (workflowId: string | null) => ['workflow-stats', workflowId] as const,
+  versions: (workflowId: string) => ['workflow-versions', workflowId] as const,
+  workflowDiffs: (workflowId: string) => ['workflow-diff', workflowId] as const,
+  workflowDiff: (workflowId: string, from: string, to: string) =>
+    ['workflow-diff', workflowId, from, to] as const,
   runs: () => ['runs'] as const,
   runList: (workflowId: string | null, filters = '') =>
     ['runs', 'list', workflowId, filters] as const,
@@ -11,6 +17,12 @@ export const queryKeys = {
   run: (runId: string) => ['runs', 'detail', runId] as const,
   approvals: () => ['approvals'] as const,
   pendingApprovals: () => ['approvals', 'pending'] as const,
+  approvalInbox: (status: string | null) => ['approvals', 'inbox', status] as const,
+  approvalInboxOlder: (status: string | null, from: string | null) =>
+    ['approvals', 'inbox-older', status, from] as const,
+  approval: (approvalId: string) => ['approvals', 'detail', approvalId] as const,
+  runSummary: (runId: string) => ['runs', 'summary', runId] as const,
+  runStep: (runId: string, stepSeq: number) => ['runs', 'step', runId, stepSeq] as const,
   flags: () => ['ops', 'flags'] as const,
   audit: () => ['audit'] as const,
   auditList: (query: string) => ['audit', 'list', query] as const,

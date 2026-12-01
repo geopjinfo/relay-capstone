@@ -13,6 +13,11 @@ import { RunsPage } from '../routes/runs-page.js';
 import { WorkflowDetailPage } from '../routes/workflow-detail-page.js';
 import { WorkflowsPage } from '../routes/workflows-page.js';
 import { hrefFor } from './router.js';
+import {
+  approvalFilterSearch,
+  parseApprovalFilter,
+  type ApprovalsSearchText,
+} from './approval-filter.js';
 import { auditFilterSearch, parseAuditFilter, type AuditSearchText } from './audit-filter.js';
 import { parseRunFilter, runFilterSearch, type RunsSearchText } from './run-filter.js';
 import { Loading } from '../components/loading.js';
@@ -21,13 +26,34 @@ import { Shell } from './shell.js';
 import { useSignedIn } from './use-signed-in.js';
 
 /**
- * The v2 runs list loads on first use (REQ-244, D-394): only signed-in sessions render it, so
+ * The v2 pages load on first use (REQ-244, D-394): only signed-in sessions render them, so
  * token tabs and the first load keep v1's size.
  */
 const AuditPage = lazy(async () => {
   const module = await import('../routes/audit-page.js');
   return { default: module.AuditPage };
 });
+
+const ApprovalsInbox = lazy(async () => {
+  const module = await import('../routes/approvals-inbox.js');
+  return { default: module.ApprovalsInbox };
+});
+
+const WorkflowsExplorer = lazy(async () => {
+  const module = await import('../routes/workflows-explorer.js');
+  return { default: module.WorkflowsExplorer };
+});
+
+/** A token tab keeps v1's list; a signed-in session gets the v2 one (REQ-250). */
+function WorkflowsRoute(): JSX.Element {
+  const signedIn = useSignedIn();
+  if (!signedIn) return <WorkflowsPage />;
+  return (
+    <Suspense fallback={<Loading />}>
+      <WorkflowsExplorer />
+    </Suspense>
+  );
+}
 
 const RunsExplorer = lazy(async () => {
   const module = await import('../routes/runs-explorer.js');
@@ -62,13 +88,13 @@ const rootRoute = createRootRoute({
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  component: WorkflowsPage,
+  component: WorkflowsRoute,
 });
 
 const workflowsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'workflows',
-  component: WorkflowsPage,
+  component: WorkflowsRoute,
 });
 
 const workflowRoute = createRoute({
@@ -137,10 +163,41 @@ const runRoute = createRoute({
   },
 });
 
+/**
+ * `#/approvals?…`: a token tab gets v1's pending table, its markup and calls unchanged; a
+ * signed-in session gets the two-pane inbox (REQ-247), its tab, facet and open approval in the
+ * URL.
+ */
+export type ApprovalsSearch = ApprovalsSearchText;
+
 const approvalsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'approvals',
-  component: ApprovalsPage,
+  validateSearch: (search: Record<string, unknown>): ApprovalsSearch => {
+    return {
+      tab: text(search['tab']),
+      decision: text(search['decision']),
+      approval: text(search['approval']),
+    };
+  },
+  component: function ApprovalsRoute(): JSX.Element {
+    const search = approvalsRoute.useSearch();
+    const navigate = approvalsRoute.useNavigate();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <ApprovalsPage />;
+    const filter = parseApprovalFilter(search);
+    // Not keyed: the inbox keeps its decisions across tabs and remounts its own panes.
+    return (
+      <Suspense fallback={<Loading />}>
+        <ApprovalsInbox
+          filter={filter}
+          onChange={(next) => {
+            void navigate({ search: approvalFilterSearch(next) });
+          }}
+        />
+      </Suspense>
+    );
+  },
 });
 
 /** `#/settings/audit?…`: the audit log (REQ-257), its filters and open event in the URL. */
@@ -201,7 +258,7 @@ const signInRoute = createRoute({
     return { error: text(search['error']) };
   },
   // Signed in already, so the shell moves on to the default page.
-  component: WorkflowsPage,
+  component: WorkflowsRoute,
 });
 
 export const routeTree = rootRoute.addChildren([

@@ -47,6 +47,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /workflows/:workflowId/trigger': on('runs:trigger', 'workflow'),
   'GET /runs': on('runs:read'),
   'GET /stats': on('runs:read'),
+  'GET /stats/workflows': on('runs:read'),
   // The change feed as SSE (REQ-235): the same reach as reading runs.
   'GET /events': on('runs:read'),
   'GET /runs/:runId': on('runs:read', 'run'),
