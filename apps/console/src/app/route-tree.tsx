@@ -19,6 +19,7 @@ import {
   type ApprovalsSearchText,
 } from './approval-filter.js';
 import { auditFilterSearch, parseAuditFilter, type AuditSearchText } from './audit-filter.js';
+import { toOverviewRange } from './overview-range.js';
 import { parseRunFilter, runFilterSearch, type RunsSearchText } from './run-filter.js';
 import { parseStepSeq, type RunSearchText } from './run-step.js';
 import { Loading } from '../components/loading.js';
@@ -56,6 +57,25 @@ function WorkflowsRoute(): JSX.Element {
   );
 }
 
+const OverviewPage = lazy(async () => {
+  const module = await import('../routes/overview-page.js');
+  return { default: module.OverviewPage };
+});
+
+/**
+ * `#/`: a signed-in session's home is the overview (REQ-248), its range in the URL; a token
+ * tab's is v1's workflows list, its markup and calls unchanged.
+ */
+function HomeRoute(props: { range: string | undefined }): JSX.Element {
+  const signedIn = useSignedIn();
+  if (!signedIn) return <WorkflowsPage />;
+  return (
+    <Suspense fallback={<Loading />}>
+      <OverviewPage range={toOverviewRange(props.range)} />
+    </Suspense>
+  );
+}
+
 const RunsExplorer = lazy(async () => {
   const module = await import('../routes/runs-explorer.js');
   return { default: module.RunsExplorer };
@@ -86,10 +106,20 @@ const rootRoute = createRootRoute({
   notFoundComponent: NotFoundPage,
 });
 
+export interface HomeSearch {
+  range?: string | undefined;
+}
+
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  component: WorkflowsRoute,
+  validateSearch: (search: Record<string, unknown>): HomeSearch => {
+    return { range: text(search['range']) };
+  },
+  component: function IndexRoute(): JSX.Element {
+    const { range } = indexRoute.useSearch();
+    return <HomeRoute range={range} />;
+  },
 });
 
 const workflowsRoute = createRoute({
@@ -280,8 +310,10 @@ const signInRoute = createRoute({
   validateSearch: (search: Record<string, unknown>): SignInSearch => {
     return { error: text(search['error']) };
   },
-  // Signed in already, so the shell moves on to the default page.
-  component: WorkflowsRoute,
+  // Signed in already, so the shell moves on to the home page.
+  component: function SignInRoute(): JSX.Element {
+    return <HomeRoute range={undefined} />;
+  },
 });
 
 export const routeTree = rootRoute.addChildren([
