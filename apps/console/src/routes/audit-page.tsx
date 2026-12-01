@@ -1,4 +1,4 @@
-import { useState, type JSX, type SyntheticEvent } from 'react';
+import { useEffect, useRef, useState, type JSX, type SyntheticEvent } from 'react';
 import type { AuditVerifyResult } from '@relay/contract';
 import { ApiError } from '../api/api-fetch.js';
 import { auditExportHref, type AuditQuery } from '../api/endpoints.js';
@@ -6,6 +6,7 @@ import {
   AUDIT_ACTOR_FILTERS,
   AUDIT_AREA_FILTERS,
   AUDIT_CHANNEL_FILTERS,
+  AUDIT_EXPORT_LIMIT,
   AUDIT_OUTCOME_FILTERS,
   auditFilterSearch,
   isAuditFiltered,
@@ -21,6 +22,9 @@ import { ErrorBanner } from '../components/error-banner.js';
 import { FacetGroup } from '../components/facet-group.js';
 import { Loading } from '../components/loading.js';
 import { useAuditHistory, useAuditVerify } from '../hooks/use-audit.js';
+
+/** How far the page reads on its own to find an event a link names (10 pages of 50). */
+const FIND_EVENT_LIMIT = 500;
 
 const LABEL = 'grid gap-1 font-mono text-[11px] tracking-[0.06em] text-fg-muted uppercase';
 const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
@@ -46,7 +50,7 @@ function chainLine(
   switch (result.status) {
     case 'verified':
       return {
-        text: `Chain verified: ${String(result.events_checked)} sealed events, ${String(result.events_unsealed)} not sealed yet.`,
+        text: `Chain verified: ${String(result.events_checked)} events checked, ${String(result.events_unsealed)} not sealed yet.`,
         tone: 'text-success-text',
       };
     case 'pending':
@@ -88,6 +92,29 @@ export function AuditPage(props: {
   const [target, setTarget] = useState(filter.target ?? '');
   const selected = filter.event === null ? null : history.events.find((e) => e.id === filter.event);
   const line = chainLine(chain.data, chain.error);
+  const forbidden = history.error instanceof ApiError && history.error.status === 403;
+
+  // A link from a target's history can name an event past the first page: read on until it's
+  // found, the list ends, a page fails or FIND_EVENT_LIMIT events are loaded.
+  const { loadMore, hasMore, loadingMore, loadMoreError } = history;
+  const loaded = history.events.length;
+  const missing = filter.event !== null && history.isSuccess && selected === undefined;
+  useEffect(() => {
+    if (missing && hasMore && !loadingMore && loadMoreError === null && loaded < FIND_EVENT_LIMIT) {
+      loadMore();
+    }
+  }, [missing, hasMore, loadingMore, loadMoreError, loaded, loadMore]);
+
+  // Closing the panel puts focus back on the row that opened it, not on the page's body.
+  const lastEvent = useRef<string | null>(filter.event);
+  useEffect(() => {
+    const closed = lastEvent.current;
+    lastEvent.current = filter.event;
+    if (closed !== null && filter.event === null) {
+      document.querySelector<HTMLElement>(`[data-event-link="${closed}"]`)?.focus();
+    }
+  }, [filter.event]);
+
   const set = (next: Partial<AuditFilter>): void => {
     onChange({ ...filter, ...next, event: null });
   };
@@ -97,6 +124,15 @@ export function AuditPage(props: {
     const trimmed = target.trim();
     set({ target: trimmed === '' ? null : trimmed.slice(0, 255) });
   };
+
+  if (forbidden) {
+    return (
+      <section aria-labelledby="audit-title">
+        <h1 id="audit-title">Audit log</h1>
+        <p className="m-0 text-fg-muted">Only admins and owners can read the audit log.</p>
+      </section>
+    );
+  }
 
   return (
     <section aria-labelledby="audit-title">
@@ -215,6 +251,12 @@ export function AuditPage(props: {
                 Export JSONL
               </a>
             </span>
+            {filter.range === null && (
+              <p className="m-0 w-full text-xs text-fg-muted">
+                Without a time range, an export of more than{' '}
+                {AUDIT_EXPORT_LIMIT.toLocaleString('en-US')} events is refused.
+              </p>
+            )}
           </form>
           <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_24rem]">
             <div className="grid min-w-0 content-start gap-3">

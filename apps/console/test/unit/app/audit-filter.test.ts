@@ -2,6 +2,7 @@ import {
   AUDIT_ACTOR_TYPES,
   AUDIT_AREAS,
   AUDIT_CHANNELS,
+  AUDIT_EXPORT_MAX,
   AUDIT_OUTCOMES,
   type AuditEvent,
 } from '@relay/contract';
@@ -10,6 +11,7 @@ import {
   AUDIT_ACTOR_FILTERS,
   AUDIT_AREA_FILTERS,
   AUDIT_CHANNEL_FILTERS,
+  AUDIT_EXPORT_LIMIT,
   AUDIT_OUTCOME_FILTERS,
   auditFilterSearch,
   isAuditFiltered,
@@ -43,6 +45,7 @@ describe('audit filter', () => {
     expect([...AUDIT_OUTCOME_FILTERS]).toEqual([...AUDIT_OUTCOMES]);
     expect([...AUDIT_CHANNEL_FILTERS]).toEqual([...AUDIT_CHANNELS]);
     expect([...AUDIT_ACTOR_FILTERS]).toEqual([...AUDIT_ACTOR_TYPES]);
+    expect(AUDIT_EXPORT_LIMIT).toBe(AUDIT_EXPORT_MAX);
   });
 
   it('REQ-257: unknown values are dropped and a filter round-trips through the URL', () => {

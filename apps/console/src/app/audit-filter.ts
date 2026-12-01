@@ -21,6 +21,9 @@ export const AUDIT_AREA_FILTERS = [
   'data',
   'platform',
 ] as const satisfies readonly AuditEvent['area'][];
+/** The api's export cap without a narrower range (REQ-215b); a unit test holds it to the contract. */
+export const AUDIT_EXPORT_LIMIT = 50_000;
+
 export const AUDIT_OUTCOME_FILTERS = [
   'success',
   'failure',

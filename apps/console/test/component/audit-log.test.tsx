@@ -71,6 +71,7 @@ const verified: AuditVerifyResult = {
 };
 
 const WEEK_AGO = encodeURIComponent(new Date(NOW.getTime() - 7 * 86_400_000).toISOString());
+const DAY_AGO = encodeURIComponent(new Date(NOW.getTime() - 86_400_000).toISOString());
 const filters = () => screen.getByRole('complementary', { name: 'Filters' });
 const paths = (calls: { path: string }[]) => calls.map((c) => c.path);
 const auditCalls = (calls: { path: string }[]) =>
@@ -110,7 +111,7 @@ describe('audit log', () => {
     expect(second).toHaveTextContent('api_key key_9');
     expect(second).toHaveTextContent('denied');
     expect(
-      await screen.findByText('Chain verified: 12 sealed events, 1 not sealed yet.'),
+      await screen.findByText('Chain verified: 12 events checked, 1 not sealed yet.'),
     ).toBeInTheDocument();
     const link = within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', {
       name: 'Audit log',
@@ -185,11 +186,13 @@ describe('audit log', () => {
       within(panel).getByRole('link', { name: 'Open workflow wf_expense_approval' }),
     ).toHaveAttribute('href', '#/workflows/wf_expense_approval');
     expect(auditCalls(calls)).toHaveLength(before);
+    expect(within(panel).getByRole('heading', { name: 'Event 12' })).toHaveFocus();
     await user.click(within(panel).getByRole('link', { name: 'Close' }));
     await waitFor(() => {
       expect(screen.queryByRole('complementary', { name: 'Event 12' })).not.toBeInTheDocument();
     });
     expect(window.location.hash).toBe('#/settings/audit?area=workflows');
+    expect(screen.getByRole('link', { name: /^Event 12,/ })).toHaveFocus();
   });
 
   it('REQ-257: other summary details show as text, and an event with no diff says so', async () => {
@@ -256,15 +259,94 @@ describe('audit log', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
   });
 
-  it('REQ-257: nothing matching shows a named empty state; a 403 shows the banner', async () => {
+  it('REQ-257: nothing matching shows a named empty state, and Clear filters drops every filter', async () => {
+    const user = userEvent.setup();
     renderSignedIn({
-      hash: '#/settings/audit?channel=cli',
+      hash: '#/settings/audit?area=secrets&channel=cli&actor=api_key&range=24h&target=x',
       routes: {
-        'GET /audit-events?channel=cli': () => json(200, list([])),
+        'GET /audit-events': () => json(200, list([published])),
+        [`GET /audit-events?from=${DAY_AGO}&area=secrets&channel=cli&actorType=api_key&targetId=x`]:
+          () => json(200, list([])),
         'GET /audit-events/verify': () => json(200, verified),
+        [`GET /audit-events/verify?from=${DAY_AGO}`]: () => json(200, verified),
       },
     });
     expect(await screen.findByRole('region', { name: 'No matching events' })).toBeInTheDocument();
+    expect(within(filters()).getByRole('radio', { name: 'secrets' })).toBeChecked();
+    expect(within(filters()).getByRole('radio', { name: 'cli' })).toBeChecked();
+    expect(within(filters()).getByRole('radio', { name: 'api_key' })).toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => {
+      expect(window.location.hash).toBe('#/settings/audit');
+    });
+    expect(await screen.findByRole('link', { name: /^Event 12,/ })).toBeInTheDocument();
+    expect(
+      screen.getByText('Without a time range, an export of more than 50,000 events is refused.'),
+    ).toBeInTheDocument();
+  });
+
+  it('REQ-257: an area picked in the facets goes in the URL and the list call', async () => {
+    const user = userEvent.setup();
+    const { calls } = renderSignedIn({
+      hash: '#/settings/audit',
+      routes: {
+        'GET /audit-events': () => json(200, list([published])),
+        'GET /audit-events?area=secrets': () => json(200, list([])),
+        'GET /audit-events/verify': () => json(200, verified),
+      },
+    });
+    await screen.findByRole('table');
+    await user.click(within(filters()).getByRole('radio', { name: 'secrets' }));
+    await waitFor(() => {
+      expect(window.location.hash).toBe('#/settings/audit?area=secrets');
+    });
+    await screen.findByRole('region', { name: 'No matching events' });
+    expect(paths(calls)).toContain('/audit-events?area=secrets');
+  });
+
+  it('REQ-257: without audit:read the page says so, with no table, export or alert', async () => {
+    renderSignedIn({
+      hash: '#/settings/audit',
+      routes: {
+        'GET /audit-events': () => apiError(403, 'forbidden', 'Missing scope audit:read.'),
+        'GET /audit-events/verify': () => apiError(403, 'forbidden', 'Missing scope audit:read.'),
+      },
+    });
+    expect(
+      await screen.findByText('Only admins and owners can read the audit log.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Export CSV' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('REQ-257: a failed load more keeps the loaded rows and shows the error', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: '#/settings/audit',
+      routes: {
+        'GET /audit-events': () => json(200, list([published], 'c1')),
+        'GET /audit-events?cursor=c1': () => apiError(500, 'internal_error', 'Something broke.'),
+        'GET /audit-events/verify': () => json(200, verified),
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Load more' }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^Event 12,/ })).toBeInTheDocument();
+  });
+
+  it('REQ-257: a link to an event past the first page reads on until it finds it', async () => {
+    const { calls } = renderSignedIn({
+      hash: '#/settings/audit?target=wf_expense_approval&event=3',
+      routes: {
+        'GET /audit-events?targetId=wf_expense_approval': () => json(200, list([published], 'c1')),
+        'GET /audit-events?targetId=wf_expense_approval&cursor=c1': () =>
+          json(200, list([event({ id: '3', action: 'created' })])),
+        'GET /audit-events/verify': () => json(200, verified),
+      },
+    });
+    expect(await screen.findByRole('complementary', { name: 'Event 3' })).toBeInTheDocument();
+    expect(paths(calls)).toContain('/audit-events?targetId=wf_expense_approval&cursor=c1');
   });
 
   it('REQ-257: a workflow page shows its audit history for a session, and only a quiet line without the role', async () => {

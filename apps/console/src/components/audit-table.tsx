@@ -67,7 +67,7 @@ export function AuditTable(props: {
             >
               <td data-label="Time" className={CELL}>
                 {/* The name starts with the id and keeps the visible time (WCAG 2.5.3). */}
-                <a href={props.detailHref(event)}>
+                <a href={props.detailHref(event)} data-event-link={event.id}>
                   <span className="visually-hidden">Event {event.id}, </span>
                   <Time value={event.occurred_at} />
                 </a>

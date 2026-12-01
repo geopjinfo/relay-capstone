@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { useEffect, useRef, type JSX } from 'react';
 import type { AuditEvent } from '@relay/contract';
 import { actorLabel, targetHref } from './audit-table.js';
 import { JsonView } from './json-view.js';
@@ -51,13 +51,18 @@ export function AuditDetail(props: { event: AuditEvent; closeHref: string }): JS
   const diff = summaryDiff(event.summary);
   const others = rest(event.summary);
   const href = targetHref(event);
+  // Opening an event moves focus to its panel, which sits after the table.
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    title.current?.focus();
+  }, [event.id]);
   return (
     <aside
       aria-labelledby="audit-event-title"
       className="grid content-start gap-3 rounded-control border border-border bg-surface p-3"
     >
       <div className="flex items-baseline justify-between gap-2">
-        <h2 id="audit-event-title" className="m-0 text-base">
+        <h2 id="audit-event-title" ref={title} tabIndex={-1} className="m-0 text-base">
           Event {event.id}
         </h2>
         <a href={props.closeHref}>Close</a>
