@@ -27,7 +27,8 @@ export function inWindow<S extends Pick<Step, 'started_at' | 'finished_at'>>(
 ): S[] {
   return steps.filter((s) => {
     const start = Date.parse(s.started_at);
-    const end = s.finished_at === null ? now : Date.parse(s.finished_at);
+    // A server clock ahead of this one can start a step after `now`; it still runs to its start.
+    const end = s.finished_at === null ? Math.max(start, now) : Date.parse(s.finished_at);
     return start <= to && end >= from;
   });
 }
@@ -70,7 +71,9 @@ export function timelineBounds(
   now: number,
 ): { start: number; end: number } {
   const starts = steps.map((s) => Date.parse(s.started_at));
-  const ends = steps.map((s) => (s.finished_at === null ? now : Date.parse(s.finished_at)));
+  const ends = steps.map((s) =>
+    s.finished_at === null ? Math.max(Date.parse(s.started_at), now) : Date.parse(s.finished_at),
+  );
   const start = runStart === null ? Math.min(...starts, now) : Date.parse(runStart);
   const end = runEnd === null ? Math.max(...ends, now) : Date.parse(runEnd);
   return { start, end: Math.max(end, start + 1) };
@@ -250,7 +253,8 @@ export function RunWaterfall(props: {
             />
           </label>
         </div>
-        <p aria-live="polite" className="m-0 text-xs text-fg-muted">
+        {/* Not live: the sliders announce their values, and polls would repeat this line. */}
+        <p className="m-0 text-xs text-fg-muted">
           {matching.length > WATERFALL_LIMIT
             ? `Showing the first ${String(WATERFALL_LIMIT)} of ${String(matching.length)} steps in this range of ${String(all.length)}. Narrow the zoom to see the rest.`
             : `Showing ${String(matching.length)} of ${String(all.length)} steps in this range.`}

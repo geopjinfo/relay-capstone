@@ -24,20 +24,20 @@ function outcomeText(outcome: DecisionOutcome): string | null {
 }
 
 /** The gate a waiting run is held at, with Approve and Reject behind a confirm (REQ-245, REQ-247). */
-function ApprovalCallout(props: { step: Step; approvalId: string }): JSX.Element {
+function ApprovalCallout(props: {
+  step: Step;
+  approvalId: string;
+  outcome: DecisionOutcome | null;
+  onOutcome: (outcome: DecisionOutcome | null) => void;
+}): JSX.Element {
+  const { outcome, onOutcome } = props;
   const approval = useApproval(props.approvalId);
   const [request, setRequest] = useState<DecisionRequest | null>(null);
-  const [outcome, setOutcome] = useState<DecisionOutcome | null>(null);
-  const message = useRef<HTMLParagraphElement>(null);
-  const decide = useInboxDecision((next) => {
-    setOutcome(next);
-    message.current?.focus();
-  });
+  const decide = useInboxDecision(onOutcome);
   const open = (decision: Decision): void => {
     if (approval.data !== undefined) setRequest({ approval: approval.data, decision });
   };
   const decided = outcome !== null && outcome.kind !== 'failed';
-  const text = outcome === null ? null : outcomeText(outcome);
   return (
     <div
       role="note"
@@ -71,9 +71,6 @@ function ApprovalCallout(props: { step: Step; approvalId: string }): JSX.Element
           </Button>
         </div>
       )}
-      <p ref={message} tabIndex={-1} aria-live="polite" className="m-0 empty:hidden">
-        {text}
-      </p>
       {outcome?.kind === 'failed' && <ErrorBanner error={outcome.error} />}
       <DecisionDialog
         request={request}
@@ -82,7 +79,7 @@ function ApprovalCallout(props: { step: Step; approvalId: string }): JSX.Element
         }}
         onConfirm={(r, comment) => {
           setRequest(null);
-          setOutcome(null);
+          onOutcome(null);
           decide.mutate({ approvalId: r.approval.id, decision: r.decision, comment });
         }}
       />
@@ -98,6 +95,35 @@ export function RunCallouts(props: {
   run: Run;
   now: number;
   stepHref: (stepSeq: number) => string;
+}): JSX.Element {
+  // The decision's outcome lives here, not in the gate's callout: a decision moves the run on,
+  // the refetch removes the callout, and the line that says what happened must stay, with focus.
+  const [outcome, setOutcome] = useState<DecisionOutcome | null>(null);
+  const message = useRef<HTMLParagraphElement>(null);
+  const text = outcome === null ? null : outcomeText(outcome);
+  return (
+    <>
+      <p ref={message} tabIndex={-1} aria-live="polite" className="m-0 text-sm empty:hidden">
+        {text}
+      </p>
+      <Callout
+        {...props}
+        outcome={outcome}
+        onOutcome={(next) => {
+          setOutcome(next);
+          if (next !== null && next.kind !== 'failed') message.current?.focus();
+        }}
+      />
+    </>
+  );
+}
+
+function Callout(props: {
+  run: Run;
+  now: number;
+  stepHref: (stepSeq: number) => string;
+  outcome: DecisionOutcome | null;
+  onOutcome: (outcome: DecisionOutcome | null) => void;
 }): JSX.Element | null {
   const { run } = props;
   const steps = [...run.steps].sort((a, b) => b.step_seq - a.step_seq);
@@ -123,8 +149,16 @@ export function RunCallouts(props: {
     );
   }
   const gate = steps.find((s) => s.status === 'waiting' && s.approval_id !== null);
-  if (run.status === 'waiting_approval' && gate?.approval_id != null) {
-    return <ApprovalCallout key={gate.approval_id} step={gate} approvalId={gate.approval_id} />;
+  if (run.status === 'waiting_approval' && gate !== undefined && gate.approval_id !== null) {
+    return (
+      <ApprovalCallout
+        key={gate.approval_id}
+        step={gate}
+        approvalId={gate.approval_id}
+        outcome={props.outcome}
+        onOutcome={props.onOutcome}
+      />
+    );
   }
   const retry = steps.find((s) => s.status === 'retry_wait');
   if (retry !== undefined) {

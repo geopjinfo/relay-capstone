@@ -38,11 +38,14 @@ export function AttemptCompare(props: {
   stepSeq: number;
 }): JSX.Element | null {
   const n = props.attempts.length;
-  const [left, setLeft] = useState(n - 2);
-  const [right, setRight] = useState(n - 1);
+  // Until the reader picks, the pair follows the last two, so a retry that lands while the step
+  // is open shows up here.
+  const [picked, setPicked] = useState<{ left: number; right: number } | null>(null);
   if (n < 2) return null;
-  const a = props.attempts[Math.min(left, n - 1)];
-  const b = props.attempts[Math.min(right, n - 1)];
+  const left = Math.min(picked?.left ?? n - 2, n - 1);
+  const right = Math.min(picked?.right ?? n - 1, n - 1);
+  const a = props.attempts[left];
+  const b = props.attempts[right];
   if (a === undefined || b === undefined) return null;
   const options = props.attempts.map((_, i) => (
     <option key={i} value={i}>
@@ -61,7 +64,7 @@ export function AttemptCompare(props: {
             className={SELECT}
             value={left}
             onChange={(e) => {
-              setLeft(Number(e.currentTarget.value));
+              setPicked({ left: Number(e.currentTarget.value), right });
             }}
           >
             {options}
@@ -73,7 +76,7 @@ export function AttemptCompare(props: {
             className={SELECT}
             value={right}
             onChange={(e) => {
-              setRight(Number(e.currentTarget.value));
+              setPicked({ left, right: Number(e.currentTarget.value) });
             }}
           >
             {options}

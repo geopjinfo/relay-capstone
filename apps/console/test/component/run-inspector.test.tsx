@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Approval, Run } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
+import { AttemptCompare } from '../../src/components/attempt-compare.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded } from '../support/fake-api.js';
 import { runOf, stepOf } from '../support/fixtures.js';
@@ -271,6 +272,64 @@ describe('run detail v2', () => {
     await waitFor(() => {
       expect(screen.queryByRole('note', { name: 'Waiting for approval' })).not.toBeInTheDocument();
     });
+    // The line saying what happened outlives the gate's callout, and keeps focus.
+    const said = screen.getByText('Approved. The run continues when a worker picks it up.');
+    expect(said).toHaveFocus();
+  });
+
+  it('REQ-245: a decision the api refuses shows its error and keeps the buttons', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: {
+        'GET /runs/run_1': () => json(200, waiting),
+        'GET /approvals/apr_9': () => json(200, approval),
+        'POST /approvals/apr_9/approve': () =>
+          apiError(403, 'forbidden', 'This role can’t decide approvals.'),
+      },
+    });
+    const callout = await screen.findByRole('note', { name: 'Waiting for approval' });
+    await user.click(await within(callout).findByRole('button', { name: 'Approve' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog', { name: 'Approve apr_9?' })).getByRole(
+        'button',
+        { name: 'Approve' },
+      ),
+    );
+    expect(await within(callout).findByRole('alert')).toHaveTextContent(
+      'This role can’t decide approvals.',
+    );
+    expect(within(callout).getByRole('button', { name: 'Approve' })).toBeEnabled();
+  });
+
+  it('REQ-245: a delayed step says when it resumes', async () => {
+    renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: {
+        'GET /runs/run_1': () =>
+          json(200, {
+            ...waiting,
+            status: 'running',
+            steps: [
+              stepOf({
+                step_seq: 1,
+                node_id: 'cool_off',
+                type: 'delay',
+                status: 'waiting',
+                resume_at: T2,
+                finished_at: null,
+                duration_ms: null,
+              }),
+            ],
+          }),
+      },
+    });
+    const note = await screen.findByRole('note', { name: 'Waiting' });
+    expect(note).toHaveTextContent('(cool_off) waits until');
+    expect(within(note).getByRole('link', { name: '1' })).toHaveAttribute(
+      'href',
+      '#/runs/run_1?step=1',
+    );
   });
 
   it('REQ-245: an approval someone else decided says so instead of an error', async () => {
@@ -288,9 +347,7 @@ describe('run detail v2', () => {
     await user.click(await within(callout).findByRole('button', { name: 'Reject' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Reject apr_9?' });
     await user.click(within(dialog).getByRole('button', { name: 'Reject' }));
-    expect(
-      await within(callout).findByText('Someone already decided this approval.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Someone already decided this approval.')).toBeInTheDocument();
     expect(within(callout).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
@@ -392,5 +449,17 @@ describe('run detail v2', () => {
     });
     await screen.findByRole('heading', { name: 'Step 3: fulfil (order_action)' });
     expect(await axeViolations(document.body)).toEqual([]);
+  });
+});
+
+describe('attempt compare', () => {
+  it('REQ-245: until the reader picks, the comparison follows the last two attempts', () => {
+    const send = (status: number) => ({ kind: 'http_call' as const, status, replayed: false });
+    const view = render(<AttemptCompare attempts={[send(503)]} stepSeq={4} />);
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    view.rerender(<AttemptCompare attempts={[send(503), send(502)]} stepSeq={4} />);
+    expect(screen.getByRole('table', { name: 'Attempt 1 and attempt 2' })).toBeInTheDocument();
+    view.rerender(<AttemptCompare attempts={[send(503), send(502), send(200)]} stepSeq={4} />);
+    expect(screen.getByRole('table', { name: 'Attempt 2 and attempt 3' })).toBeInTheDocument();
   });
 });
