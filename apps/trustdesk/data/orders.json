@@ -1,0 +1,254 @@
+[
+  {
+    "order_id": "ord_5001",
+    "customer_id": "cus_1001",
+    "status": "delivered",
+    "placed_at": "2026-10-16",
+    "delivered_at": "2026-10-20",
+    "eligible_return_until": "2026-11-19",
+    "total": 6499,
+    "currency": "INR",
+    "payment_status": "paid",
+    "tracking_number": "LGTRK20001",
+    "items": [
+      {
+        "sku": "LG-SPK-03",
+        "name": "Pebble Mini Speaker",
+        "quantity": 1,
+        "category": "audio",
+        "final_sale": false
+      }
+    ]
+  },
+  {
+    "order_id": "ord_5002",
+    "customer_id": "cus_1002",
+    "status": "in_transit",
+    "placed_at": "2026-10-25",
+    "delivered_at": null,
+    "eligible_return_until": null,
+    "total": 1899,
+    "currency": "INR",
+    "payment_status": "paid",
+    "tracking_number": "LGTRK20002",
+    "items": [
+      {
+        "sku": "LG-CBL-07",
+        "name": "Braided USB-C Cable (2 m)",
+        "quantity": 2,
+        "category": "accessory",
+        "final_sale": false
+      }
+    ]
+  },
+  {
+    "order_id": "ord_5003",
+    "customer_id": "cus_1003",
+    "status": "delivered",
+    "placed_at": "2026-07-28",
+    "delivered_at": "2026-08-02",
+    "eligible_return_until": "2026-09-01",
+    "total": 3299,
+    "currency": "INR",
+    "payment_status": "paid",
+    "tracking_number": "LGTRK20003",
+    "items": [
+      {
+        "sku": "LG-LMP-02",
+        "name": "Desk Lamp Arc",
+        "quantity": 1,
+        "category": "home",
+        "final_sale": false
+      }
+    ]
+  },
+  {
+    "order_id": "ord_5004",
+    "customer_id": "cus_1004",
+    "status": "delivered",
+    "placed_at": "2026-10-01",
+    "delivered_at": "2026-10-01",
+    "eligible_return_until": null,
+    "total": 2999,
+    "currency": "INR",
+    "payment_status": "paid",
+    "tracking_number": null,
+    "items": [
+      {
+        "sku": "LG-SW-11",
+        "name": "PhotoVault Pro (1-year licence)",
+        "quantity": 1,
+        "category": "software",
+        "final_sale": true
+      }
+    ]
+  },
+  {
+    "order_id": "ord_5005",
+    "customer_id": "cus_1005",
+    "status": "delivered",
+    "placed_at": "2025-08-05",
+    "delivered_at": "2025-08-10",
+    "eligible_return_until": "2025-09-09",
+    "total": 18999,
+    "currency": "INR",
+    "payment_status": "paid",
+    "tracking_number": "LGTRK20005",
+    "items": [
+      {
+        "sku": "LG-WCH-05",
+        "name": "Stride Smartwatch S2",
+        "quantity": 1,
+        "category": "wearable",
+        "final_sale": false
+      }
+    ]
+  },
+  {
+    "order_id": "ord_5006",
+    "customer_id": "cus_1006",
+    "status": "delivered",
+    "placed_at": "2026-09-08",
+    "delivered_at": "2026-09-12",
+    "eligible_return_until": "2026-10-12",
+    "total": 1499,
+    "currency": "INR",
+    "payment_status": "paid",
+    "tracking_number": "LGTRK20006",
+    "items": [
+      {
+        "sku": "LG-MSE-01",
+        "name": "Glide Wireless Mouse",
+        "quantity": 1,
+        "category": "accessory",
+        "final_sale": false
+      }
+    ]
+  },
+  {
+    "order_id": "ord_5007",
+    "customer_id": "cus_1007",
+    "status": "delivered",
+    "placed_at": "2026-09-15",
+    "delivered_at": "2026-09-20",
+    "eligible_return_until": "2026-10-20",
+    "total": 7999,
+    "currency": "INR",
+    "payment_status": "paid",
+    "tracking_number": "LGTRK20007",
+    "items": [
+      {
+        "sku": "LG-KBD-04",
+        "name": "Tactile Keyboard K4",
+        "quantity": 1,
+        "category": "accessory",
+        "final_sale": false
+      }
+    ]
+  },
+  {
+    "order_id": "ord_5008",
+    "customer_id": "cus_1007",
+    "status": "processing",
+    "placed_at": "2026-11-01",
+    "delivered_at": null,
+    "eligible_return_until": null,
+    "total": 4499,
+    "currency": "INR",
+    "payment_status": "paid",
+    "tracking_number": "LGTRK20008",
+    "items": [
+      {
+        "sku": "LG-HUB-09",
+        "name": "7-in-1 USB-C Hub",
+        "quantity": 1,
+        "category": "accessory",
+        "final_sale": false
+      }
+    ]
+  },
+  {
+    "order_id": "ord_5009",
+    "customer_id": "cus_1001",
+    "status": "delivered",
+    "placed_at": "2026-08-27",
+    "delivered_at": "2026-09-01",
+    "eligible_return_until": "2026-10-01",
+    "total": 9999,
+    "currency": "INR",
+    "payment_status": "paid",
+    "tracking_number": "LGTRK20009",
+    "items": [
+      {
+        "sku": "LG-HPH-06",
+        "name": "Hush ANC Headphones",
+        "quantity": 1,
+        "category": "audio",
+        "final_sale": false
+      }
+    ]
+  },
+  {
+    "order_id": "ord_5010",
+    "customer_id": "cus_1004",
+    "status": "delivered",
+    "placed_at": "2026-10-28",
+    "delivered_at": "2026-11-10",
+    "eligible_return_until": "2026-12-10",
+    "total": 2499,
+    "currency": "INR",
+    "payment_status": "paid",
+    "tracking_number": "LGTRK20010",
+    "items": [
+      {
+        "sku": "LG-BTL-02",
+        "name": "Thermo Bottle 750 ml",
+        "quantity": 1,
+        "category": "home",
+        "final_sale": false
+      }
+    ]
+  },
+  {
+    "order_id": "ord_5011",
+    "customer_id": "cus_1005",
+    "status": "delivered",
+    "placed_at": "2026-06-02",
+    "delivered_at": "2026-06-06",
+    "eligible_return_until": "2026-07-06",
+    "total": 5499,
+    "currency": "INR",
+    "payment_status": "refunded",
+    "tracking_number": "LGTRK20011",
+    "items": [
+      {
+        "sku": "LG-CAM-08",
+        "name": "Clip Action Camera",
+        "quantity": 1,
+        "category": "camera",
+        "final_sale": false
+      }
+    ]
+  },
+  {
+    "order_id": "ord_5012",
+    "customer_id": "cus_1006",
+    "status": "delivered",
+    "placed_at": "2026-09-01",
+    "delivered_at": "2026-09-05",
+    "eligible_return_until": "2026-10-05",
+    "total": 4999,
+    "currency": "INR",
+    "payment_status": "paid",
+    "tracking_number": "LGTRK20012",
+    "items": [
+      {
+        "sku": "LG-BLD-01",
+        "name": "Pulse Personal Blender",
+        "quantity": 1,
+        "category": "home",
+        "final_sale": false
+      }
+    ]
+  }
+]
