@@ -1,9 +1,12 @@
-// pnpm load --scenario <1-4>: the SAD section 2 load scenarios against a running stack
-// (core compose, AI_PROVIDER=mock). Prints one JSON summary for an EXPERIMENTS.md entry.
+// pnpm load --scenario <1-5>: the SAD section 2 load scenarios against a running stack
+// (core compose, AI_PROVIDER=mock), and scenario 5, the saturation step test (REQ-275).
+// Prints one JSON summary for an EXPERIMENTS.md entry. `--url` takes several api replicas,
+// comma-separated, and spreads requests over them round-robin (REQ-262).
 // Node's own fetch (undici) only, so no new dependency (D-181).
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { countBy, latency, parseStages, stageReport } from './load-stages.mjs';
 
 // pnpm 9 passes a `--` separator through, so a leading one is dropped.
 const argv = process.argv.slice(2);
@@ -17,6 +20,10 @@ const { values: opt } = parseArgs({
     seconds: { type: 'string', default: '120' },
     count: { type: 'string', default: '500' },
     'settle-seconds': { type: 'string', default: '300' },
+    // Scenario 5: offered rates, one stage each, and the delay the mock world adds to every call.
+    stages: { type: 'string', default: '5,10,20,40' },
+    'stage-seconds': { type: 'string', default: '60' },
+    'latency-ms': { type: 'string', default: '200' },
   },
 });
 
@@ -31,7 +38,15 @@ const DUP_CHECK = fileURLToPath(new URL('../pack/scripts/duplication_check.py', 
 const token = process.env.RELAY_DEMO_TOKEN;
 if (!token) fail('RELAY_DEMO_TOKEN is not set');
 const scenario = Number(opt.scenario);
-if (![1, 2, 3, 4].includes(scenario)) fail('--scenario must be 1, 2, 3 or 4');
+if (![1, 2, 3, 4, 5].includes(scenario)) fail('--scenario must be 1 to 5');
+const urls = opt.url
+  .split(',')
+  .map((u) => u.trim())
+  .filter((u) => u !== '');
+if (urls.length === 0) fail('--url names no api');
+let nextUrl = 0;
+/** The next replica, round-robin, as a load balancer without affinity would pick. */
+const anyApi = () => urls[nextUrl++ % urls.length];
 const rps = positive('rps');
 const seconds = positive('seconds');
 const count = positive('count');
@@ -48,7 +63,7 @@ function positive(name) {
   return n;
 }
 
-async function call(method, path, body, base = opt.url) {
+async function call(method, path, body, base = anyApi()) {
   const started = performance.now();
   const res = await fetch(`${base}${path}`, {
     method,
@@ -68,24 +83,6 @@ async function call(method, path, body, base = opt.url) {
     json = undefined;
   }
   return { status: res.status, json, ms };
-}
-
-/** Nearest-rank percentile in ms, rounded to 0.1. */
-function pct(sorted, p) {
-  if (sorted.length === 0) return null;
-  const i = Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1);
-  return Math.round(sorted[Math.max(0, i)] * 10) / 10;
-}
-
-function latency(samples) {
-  const sorted = [...samples].sort((a, b) => a - b);
-  return { n: sorted.length, p50: pct(sorted, 50), p95: pct(sorted, 95), p99: pct(sorted, 99) };
-}
-
-function countBy(items, key) {
-  const out = {};
-  for (const item of items) out[key(item)] = (out[key(item)] ?? 0) + 1;
-  return out;
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -261,6 +258,50 @@ async function readTraces(runId, untilDone) {
   };
 }
 
+/** Every stage's offered rate, checked before anything is sent. */
+function stageRates() {
+  const rates = parseStages(opt.stages);
+  if (rates === null) fail('--stages must list positive rates, e.g. 5,10,20');
+  return rates;
+}
+
+/**
+ * Scenario 5 (REQ-275): every upstream call is delayed by --latency-ms, and triggers step up
+ * through --stages, each held for --stage-seconds with no pause between them. Each stage reports
+ * what was offered, what was admitted, and how many runs finished inside its own window: once
+ * completions fall behind admissions the stack is saturated and the backlog grows, which shows
+ * in schedule-to-start and, under production, as 503 queue_full.
+ */
+async function saturationScenario() {
+  const rates = stageRates();
+  const stageSec = positive('stage-seconds');
+  const latencyMs = Number(opt['latency-ms']);
+  if (!Number.isFinite(latencyMs) || latencyMs < 0) fail('--latency-ms must be 0 or more');
+  await call('POST', '/admin/reset', {}, opt.world);
+  await worldConfig({ latency_ms: latencyMs });
+  const stages = [];
+  try {
+    for (const rate of rates) {
+      const from = Date.now();
+      const responses = await triggerAtRate('wf_expense_approval', rate, stageSec);
+      stages.push({ rate, from, to: Date.now(), responses });
+    }
+    const runIds = stages.flatMap((st) =>
+      st.responses.filter((r) => ACCEPTED.has(r.status)).map((r) => r.json?.run_id),
+    );
+    const { traces, unfinished } = await settle(runIds.filter(Boolean));
+    return {
+      latency_ms: latencyMs,
+      stage_seconds: stageSec,
+      apis: urls.length,
+      ...stageReport(stages, traces),
+      ...runStats(traces, unfinished, runIds.length),
+    };
+  } finally {
+    await worldConfig({ mode: 'ok', fail_rate: 0, latency_ms: 0 });
+  }
+}
+
 let summary;
 if (scenario === 1) {
   summary = await triggerScenario();
@@ -275,6 +316,9 @@ if (scenario === 1) {
     await worldConfig({ mode: 'ok', fail_rate: 0, latency_ms: 0 });
   }
   summary.duplication_check = duplicationCheck();
+} else if (scenario === 5) {
+  summary = await saturationScenario();
+  summary.duplication_check = duplicationCheck();
 } else {
   const runId = await traceRun();
   let done = false;
@@ -286,4 +330,6 @@ if (scenario === 1) {
   summary = { trace_run_id: runId, ...(await reads), background: load };
 }
 
-console.log(JSON.stringify({ scenario, rps, seconds, count, ...summary }, null, 2));
+// Scenario 5 sets its own rates and durations, so the flags for 1 to 4 would only mislead.
+const shape = scenario === 5 ? {} : { rps, seconds, count };
+console.log(JSON.stringify({ scenario, ...shape, ...summary }, null, 2));

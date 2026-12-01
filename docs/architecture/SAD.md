@@ -1795,7 +1795,7 @@ Stances:
 
 #### 13.1.5 Scalability
 
-Honest scale: the capstone runs one api and one worker by default, a few dozen runs in the demo and drills, two workers in the two-worker test, and 50 parallel requests in the Prism-lite reservation test. Nothing here is load-tested, and no throughput number is claimed. If one is ever quoted, it gets measured first and recorded in [EXPERIMENTS.md](../../EXPERIMENTS.md).
+Honest scale: the capstone runs one api and one worker by default, a few dozen runs in the demo and drills, two workers in the two-worker test, and 50 parallel requests in the Prism-lite reservation test. Throughput is measured, not claimed: E-003 ran the section 2 scenarios, and E-013 (REQ-275, [D-403](../../DECISIONS.md)) found where it stops growing. With a 200 ms upstream each worker slot completes about 4.4 one-call runs a second (13.4 for 3 workers, 53 for 3 workers at concurrency 4, linear in slots). With no upstream latency one 4 vCPU box tops out near 140 runs a second, bound by CPU. Size with slots = runs a second × (upstream latency + about 30 ms) × calls per run, and measure again before quoting any other number.
 
 **One worker** runs at most `WORKER_CONCURRENCY` attempts at once (default 1). Delays, retry waits and approvals hold no worker and no lease, so a 20 s delay or a pending approval costs a row, not a slot. Throughput is bounded by attempt latency.
 
