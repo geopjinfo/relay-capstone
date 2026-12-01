@@ -31,7 +31,7 @@ describe('run error hero (REQ-308)', () => {
     expect(
       within(hero).getByRole('heading', { name: 'The service answered with an error.' }),
     ).toBeInTheDocument();
-    expect(hero).toHaveTextContent('a service that honours the key acted on it once');
+    expect(hero).toHaveTextContent('a service that honours the key acted on it at most once');
     expect(hero).toHaveTextContent("Read the service's answer in the step");
     // One action, and it is never "retry step".
     const links = within(hero).getAllByRole('link');
@@ -90,5 +90,32 @@ describe('run error hero (REQ-308)', () => {
       />,
     );
     expect(screen.getAllByText(/order_action answered 503/)).toHaveLength(1);
+  });
+
+  it('REQ-308: a step error with no failed step falls back to the workflow', () => {
+    const run = runOf('wf_slow_fulfillment', {
+      status: 'failed',
+      error: { code: 'max_reclaims_exceeded', message: 'reclaimed 5 times' },
+      steps: [stepOf({ step_seq: 1, node_id: 'classify', type: 'ai' })],
+    });
+    render(<RunCallouts run={run} now={0} stepHref={stepHref} />);
+    const hero = screen.getByRole('note', { name: 'Run error' });
+    expect(within(hero).getAllByRole('link')).toHaveLength(1);
+    expect(within(hero).getByRole('link', { name: 'Open workflow' })).toHaveAttribute(
+      'href',
+      '#/workflows/wf_slow_fulfillment',
+    );
+  });
+
+  it('REQ-308: a limit cancel explains itself instead of the fallback', () => {
+    const run = runOf('wf_slow_fulfillment', {
+      status: 'cancelled',
+      error: { code: 'run_timeout', message: 'Run exceeded limits.timeout_seconds' },
+      steps: [],
+    });
+    render(<RunCallouts run={run} now={0} stepHref={stepHref} />);
+    const hero = screen.getByRole('note', { name: 'Run error' });
+    expect(hero).toHaveTextContent('The run went past its time limit');
+    expect(hero).not.toHaveTextContent('no description');
   });
 });
