@@ -198,3 +198,12 @@ export {
   WorkflowStatsRow,
 } from './stats.js';
 export { Schedule } from './schedules.js';
+export {
+  BuilderView,
+  WorkflowUi,
+  WorkflowUiGroup,
+  WorkflowUiNode,
+  WorkflowUiNote,
+  WorkflowUiRequest,
+  WorkflowUiResponse,
+} from './builder.js';

@@ -100,7 +100,9 @@ import { createTriggerService } from './services/trigger-service.js';
 import { createWorkflowService } from './services/workflow-service.js';
 import { createVersionController } from './controllers/version-controller.js';
 import { versionRoutes } from './routes/version-routes.js';
+import { createBuilderController } from './controllers/builder-controller.js';
 import { createScheduleController } from './controllers/schedule-controller.js';
+import { builderRoutes } from './routes/builder-routes.js';
 import { scheduleRoutes } from './routes/schedule-routes.js';
 import { createRerunController } from './controllers/rerun-controller.js';
 import { rerunRoutes } from './routes/rerun-routes.js';
@@ -121,6 +123,7 @@ import {
   createBulkProcessor,
   type BulkProcessor,
 } from './services/bulk-action-service.js';
+import { createBuilderService } from './services/builder-service.js';
 import { createScheduleService, type ScheduleService } from './services/schedule-service.js';
 import { auditRoutes } from './routes/audit-routes.js';
 import { createAuditController } from './controllers/audit-controller.js';
@@ -591,6 +594,7 @@ export function wireApi(w: Wiring): WiredApi {
       ? [
           workflowValidateRoutes(workflowController),
           catalogRoutes(createCatalogController(w.catalogFiles)),
+          builderRoutes(createBuilderController(createBuilderService({ uow }))),
           versionRoutes(createVersionController(workflows)),
           workflowStatsRoutes(statsController),
           rerunRoutes(createRerunController(triggerService)),

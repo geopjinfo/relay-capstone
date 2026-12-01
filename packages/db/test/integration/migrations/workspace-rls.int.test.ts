@@ -41,6 +41,7 @@ const TENANT_TABLES = [
   'bulk_actions',
   'bulk_action_runs',
   'workspace_retention',
+  'workflow_ui',
   // The change feed outbox (REQ-235): policy only, no grant; the api reads it through functions.
   'run_events',
 ];
@@ -170,6 +171,11 @@ beforeAll(async () => {
   await db.pool.query(
     `INSERT INTO workspace_retention (workspace_id, run_retention_days)
      VALUES ('ws_default', 30), ('ws_other', 7)`,
+  );
+  // Builder metadata in each workspace (REQ-313), so the editor reads and saves only its own.
+  await db.pool.query(
+    `INSERT INTO workflow_ui (workspace_id, workflow_id, ui) VALUES ('ws_default', $1, '{}'), ('ws_other', $2, '{}')`,
+    [homeWf, otherWf],
   );
   // A home workflow with no runs, so it may be written and moved; the api can write workflows.
   freeWf = await insertWorkflow(db.pool, { status: 'draft' });

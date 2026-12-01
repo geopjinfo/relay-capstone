@@ -199,6 +199,12 @@ export {
   type RetentionRepository,
 } from './repositories/retention-repository.js';
 export {
+  createWorkflowUiRepository,
+  type WorkflowUiRepository,
+  type WorkflowUiRow,
+  type WorkflowUiSave,
+} from './repositories/workflow-ui-repository.js';
+export {
   createBulkActionRepository,
   type BulkAction,
   type BulkActionKind,
