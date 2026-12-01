@@ -11,7 +11,9 @@ import {
   INPUT_SCHEMA_LIMITS,
   INPUT_SCHEMA_MAX_BYTES,
   jsonBytesUpTo,
+  jsonDepthWithin,
   USAGE_EXAMPLE_MAX_BYTES,
+  USAGE_JSON_MAX_DEPTH,
 } from '../../../src/schema/json-schema.js';
 import { readPackJson } from '../../support/pack-data.js';
 
@@ -289,6 +291,35 @@ describe('workflow usage block (REQ-620)', () => {
     expect(res.issues.map((i) => i.path)).toEqual(['usage.examples.0.input']);
   });
 
+  it('REQ-620: an example nested past the depth cap is a parse error even inside the byte cap', () => {
+    // About 8,000 levels of [[…]] fit in 16 KiB; JSON.stringify on the way to the database
+    // would overflow the stack, so the parse refuses it first.
+    let deep: unknown = [];
+    for (let i = 0; i < 8_000; i += 1) deep = [deep];
+    const res = parse({
+      when_to_use: 'x',
+      input_schema: { type: 'object' },
+      examples: [{ name: 'deep', input: { a: deep } }],
+    });
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.issues.map((i) => i.path)).toEqual(['usage.examples.0.input']);
+    expect(res.issues[0]?.message).toContain(`nested more than ${String(USAGE_JSON_MAX_DEPTH)}`);
+  });
+
+  it('REQ-620: an example at the depth cap still parses', () => {
+    let deep: unknown = 1;
+    for (let i = 0; i < USAGE_JSON_MAX_DEPTH - 1; i += 1) deep = [deep];
+    const atCap = parse({
+      when_to_use: 'x',
+      input_schema: { type: 'object' },
+      examples: [{ name: 'deep', input: { a: deep } }],
+    });
+    expect(atCap.ok).toBe(true);
+    expect(jsonDepthWithin({ a: deep }, USAGE_JSON_MAX_DEPTH)).toBe(true);
+    expect(jsonDepthWithin({ a: [deep] }, USAGE_JSON_MAX_DEPTH)).toBe(false);
+  });
+
   it('REQ-620: the size count matches compact JSON and stops past the limit', () => {
     const values: unknown[] = [
       {},
@@ -324,6 +355,17 @@ describe('workflow usage block (REQ-620)', () => {
       'const must be',
     );
     expect(reason({ type: 'object', additionalProperties: false, required: ['a'] })).toBeNull();
+  });
+
+  it('REQ-620: a property name with a lone surrogate is refused with its path, not a URIError', () => {
+    const reason = (schema: Record<string, unknown>) => {
+      const res = compileInputSchema(schema);
+      return res.ok ? null : res.reason;
+    };
+    expect(reason({ type: 'object', properties: { '\ud800': { type: 'string' } } })).toBe(
+      '#/properties: a property name is not well-formed Unicode',
+    );
+    expect(reason({ type: 'object', properties: { '☃\u{1F600}': { type: 'string' } } })).toBeNull();
   });
 
   it('REQ-620: depth, property count and enum length are bounded per subschema', () => {
