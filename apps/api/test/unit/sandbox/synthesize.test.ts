@@ -95,4 +95,13 @@ describe('synthesize (REQ-333)', () => {
     expect(synthesize({ type: 'string', minLength: 2_147_483_647 })).toBe('example');
     expect(Date.now() - started).toBeLessThan(1_000);
   });
+
+  it('REQ-333: many long strings share one character budget', () => {
+    const schema = {
+      type: 'array',
+      minItems: 100,
+      items: { type: 'array', minItems: 100, items: { type: 'string', minLength: 10_000 } },
+    };
+    expect(JSON.stringify(synthesize(schema)).length).toBeLessThan(2_000_000);
+  });
 });

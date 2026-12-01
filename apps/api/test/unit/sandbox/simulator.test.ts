@@ -269,4 +269,24 @@ describe('simulate (REQ-333)', () => {
     expect(steps(events).some((s) => s.pinned === true)).toBe(false);
     expect(endOf(events).status).toBe('succeeded');
   });
+
+  it('REQ-333: an unexpected error is reported to the caller and still ends with a failed line', async () => {
+    const seen: unknown[] = [];
+    let calls = 0;
+    const events = await simulate(
+      catalog,
+      { definition: seed('wf_runaway'), triggerBody: {} },
+      DEFAULT_BUDGET,
+      () => {
+        calls += 1;
+        if (calls > 2) throw new TypeError('clock broke');
+        return 0;
+      },
+      (err) => seen.push(err),
+    );
+    expect(seen).toHaveLength(1);
+    const end = endOf(events);
+    expect(end).toMatchObject({ status: 'failed', error: { code: 'internal_error' } });
+    expect(end.error?.message).toContain('TypeError');
+  });
 });

@@ -224,6 +224,9 @@ function own<T>(map: Readonly<Record<string, T>> | undefined, id: string): T | u
   return map !== undefined && Object.hasOwn(map, id) ? map[id] : undefined;
 }
 
+/** Room push keeps for the end line: a 300-character message and a 200-character node id, in UTF-8. */
+const END_RESERVE_BYTES = 2_048;
+
 const utf8Bytes = (event: SimulationEvent) => Buffer.byteLength(JSON.stringify(event), 'utf8') + 1;
 
 const BRANCHING: ReadonlySet<string> = new Set(['condition', 'approval', 'delay']);
@@ -239,6 +242,8 @@ export async function simulate(
   input: SimulationInput,
   budget: SimulationBudget = DEFAULT_BUDGET,
   now: () => number = Date.now,
+  /** Told about an unexpected error, so the caller can log it; the answer still ends cleanly. */
+  onError: (err: unknown) => void = () => undefined,
 ): Promise<SimulationEvent[]> {
   const events: SimulationEvent[] = [];
   const started = now();
@@ -256,7 +261,7 @@ export async function simulate(
     const size = utf8Bytes(event);
     if (
       events.length + 2 > budget.maxEvents ||
-      bytes + size > budget.maxBytes - 512 ||
+      bytes + size > budget.maxBytes - END_RESERVE_BYTES ||
       now() - started > budget.maxMs
     ) {
       return false;
@@ -274,10 +279,11 @@ export async function simulate(
       extra.error === undefined
         ? undefined
         : { code: extra.error.code, message: extra.error.message.slice(0, 300) };
+    const nodeId = extra.node_id?.slice(0, 200);
     events.push({
       type: 'end',
       status,
-      ...(extra.node_id === undefined ? {} : { node_id: extra.node_id }),
+      ...(nodeId === undefined ? {} : { node_id: nodeId }),
       ...(error === undefined ? {} : { error }),
       steps_executed: stepsExecuted,
       at_ms: clock,
@@ -441,6 +447,7 @@ export async function simulate(
   } catch (err) {
     // A thrown error still ends the answer with its end line, naming only the error's kind; the
     // message could echo the caller's definition at any length.
+    onError(err);
     const kind = err instanceof Error ? err.name : 'unknown';
     return end('failed', {
       error: { code: 'internal_error', message: `The simulation stopped on an unexpected ${kind}` },

@@ -67,6 +67,10 @@ export function createSandboxService(deps: {
             ...(req.stop_after === undefined ? {} : { stopAfter: req.stop_after }),
           },
           deps.budget ?? DEFAULT_BUDGET,
+          Date.now,
+          (err) => {
+            log.error({ err }, 'simulation stopped on an unexpected error');
+          },
         );
         const end = events.at(-1);
         // Counts only: the events carry the trigger body and outputs, which stay out of logs.

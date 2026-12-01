@@ -17,7 +17,7 @@ function firstType(schema: Record<string, unknown>): string | undefined {
  * can't satisfy still gets an answer; the engine's Ajv check then fails it, as a real model would.
  */
 export function synthesize(schema: unknown): unknown {
-  return build(schema, 0, { left: MAX_VALUES });
+  return build(schema, 0, { left: MAX_VALUES, chars: MAX_CHARS });
 }
 
 /**
@@ -27,8 +27,10 @@ export function synthesize(schema: unknown): unknown {
  */
 const MAX_VALUES = 10_000;
 const MAX_STRING = 10_000;
+/** Characters across every string in the answer, so 10,000 long strings can't add up. */
+const MAX_CHARS = 256 * 1_024;
 
-function build(schema: unknown, depth: number, budget: { left: number }): unknown {
+function build(schema: unknown, depth: number, budget: { left: number; chars: number }): unknown {
   budget.left -= 1;
   if (!isRecord(schema) || depth > 32 || budget.left < 0) return {};
   if (Array.isArray(schema['enum']) && schema['enum'].length > 0) return schema['enum'][0];
@@ -55,8 +57,14 @@ function build(schema: unknown, depth: number, budget: { left: number }): unknow
       const min = num(schema['minLength']) ?? 0;
       const max = num(schema['maxLength']) ?? Infinity;
       const text = 'example';
-      if (text.length >= min) return text.slice(0, max);
-      return min > MAX_STRING ? text : text.padEnd(min, 'x');
+      const out =
+        text.length >= min
+          ? text.slice(0, max)
+          : min > MAX_STRING || min > budget.chars
+            ? text
+            : text.padEnd(min, 'x');
+      budget.chars -= out.length;
+      return out;
     }
     case 'integer':
     case 'number': {
