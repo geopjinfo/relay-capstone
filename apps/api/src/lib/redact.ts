@@ -149,9 +149,10 @@ export function redactDraftDefinition(def: Record<string, unknown>): Record<stri
 
 /**
  * A draft save that sends `[Redacted]` back keeps the value the previous draft held there, so a
- * secret typed into the builder survives a reload before commit. Headers match by node id, never
- * by position, so a value can't move to another step's request. Anything still `[Redacted]` is
- * left for commit, which restores it from the stored workflow.
+ * secret typed into the builder survives a reload before commit. A credential header is kept
+ * under the same rule as `restoreRedacted`: same node id, type, method and URL as the previous
+ * draft's node, and a credential header name, matched case-insensitively. Anything still
+ * `[Redacted]` is left for commit, which restores it from the stored workflow or refuses.
  */
 export function keepDraftSecrets(
   next: Record<string, unknown>,
@@ -165,32 +166,38 @@ export function keepDraftSecrets(
     isRecord(trigger) &&
     trigger['secret'] === REDACTED &&
     isRecord(prevTrigger) &&
-    typeof prevTrigger['secret'] === 'string'
+    typeof prevTrigger['secret'] === 'string' &&
+    prevTrigger['secret'] !== REDACTED
   ) {
     out = { ...out, trigger: { ...trigger, secret: prevTrigger['secret'] } };
   }
-  const prevHeaders = new Map<string, Record<string, unknown>>();
+  const prevNodes = new Map<string, Record<string, unknown>>();
   for (const n of nodesOf(prev)) {
-    if (isRecord(n) && typeof n['id'] === 'string' && isRecord(n['params'])) {
-      const h = n['params']['headers'];
-      if (isRecord(h)) prevHeaders.set(n['id'], h);
-    }
+    if (isRecord(n) && typeof n['id'] === 'string') prevNodes.set(n['id'], n);
   }
-  if (prevHeaders.size === 0 || !Array.isArray(next['nodes'])) return out;
+  if (prevNodes.size === 0 || !Array.isArray(next['nodes'])) return out;
   return {
     ...out,
     nodes: nodesOf(next).map((n) => {
       if (!isRecord(n) || typeof n['id'] !== 'string' || !isRecord(n['params'])) return n;
-      const headers = n['params']['headers'];
-      const before = prevHeaders.get(n['id']);
-      if (!isRecord(headers) || before === undefined) return n;
+      const params = n['params'];
+      const headers = params['headers'];
+      const before = prevNodes.get(n['id']);
+      if (!isRecord(headers) || before === undefined || !isRecord(before['params'])) return n;
+      const beforeParams = before['params'];
+      const destination =
+        before['type'] === n['type'] &&
+        beforeParams['method'] === params['method'] &&
+        beforeParams['url'] === params['url'];
+      if (!destination) return n;
       const kept = Object.fromEntries(
-        Object.entries(headers).map(([name, v]) => [
-          name,
-          v === REDACTED && before[name] !== undefined ? before[name] : v,
-        ]),
+        Object.entries(headers).map(([name, v]) => {
+          if (v !== REDACTED || !CREDENTIAL_HEADER.test(name)) return [name, v];
+          const old = storedHeader(beforeParams['headers'], name);
+          return [name, old === undefined || old === REDACTED ? v : old];
+        }),
       );
-      return { ...n, params: { ...n['params'], headers: kept } };
+      return { ...n, params: { ...params, headers: kept } };
     }),
   };
 }

@@ -75,6 +75,10 @@ const commit = (h: ApiHarness, id: string, ifMatch: string) =>
   call(h, 'POST', `/workflows/${id}/builder/draft/commit`, { payload: {}, ifMatch });
 const readWorkflow = async (h: ApiHarness, id: string) =>
   Workflow.parse(JSON.parse((await call(h, 'GET', `/workflows/${id}`)).body));
+const layoutOf = async (h: ApiHarness, id: string) => {
+  const v = BuilderView.parse(JSON.parse((await call(h, 'GET', `/workflows/${id}/builder`)).body));
+  return { ui: v.ui, revision: v.revision };
+};
 const errorCode = (body: string): string => ErrorBody.parse(JSON.parse(body)).error.code;
 const fire = (h: ApiHarness, id: string) =>
   h.app.inject({
@@ -178,9 +182,15 @@ describe('builder drafts and autosave', () => {
     expect((await saveDraft(prod, 'wf_d_bad', { id: 'wf_d_bad', nodes: [] }, '0')).statusCode).toBe(
       200,
     );
+    const original = await readWorkflow(prod, 'wf_d_bad');
+    const layoutBefore = await layoutOf(prod, 'wf_d_bad');
     const half = await commit(prod, 'wf_d_bad', '1');
     expect(half.statusCode).toBe(400);
     expect(errorCode(half.body)).toBe('invalid_request');
+    // Nothing written: the workflow, its layout and the draft are as they were.
+    expect(await readWorkflow(prod, 'wf_d_bad')).toEqual(original);
+    expect(await layoutOf(prod, 'wf_d_bad')).toEqual(layoutBefore);
+    expect((await readDraft(prod, 'wf_d_bad')).draft?.revision).toBe(1);
 
     expect((await saveDraft(prod, 'wf_d_bad', def('wf_d_bad', 'draft'), '1')).statusCode).toBe(200);
     // Someone edits the workflow directly after the draft started.
@@ -194,6 +204,19 @@ describe('builder drafts and autosave', () => {
     expect(errorCode(changed.body)).toBe('workflow_changed');
     const wf = await readWorkflow(prod, 'wf_d_bad');
     expect(JSON.stringify(wf.definition)).toContain('direct');
+    expect(await layoutOf(prod, 'wf_d_bad')).toEqual(layoutBefore);
+    expect((await readDraft(prod, 'wf_d_bad')).draft).toMatchObject({ revision: 2, stale: true });
+  });
+
+  it('REQ-314: a draft definition over the 1 MiB PUT /workflows/{id} takes is refused on save', async () => {
+    expect(
+      (await call(prod, 'POST', '/workflows', { payload: def('wf_d_big', 'one') })).statusCode,
+    ).toBe(201);
+    const big = { ...def('wf_d_big', 'one'), description: 'x'.repeat(1_100_000) };
+    const res = await saveDraft(prod, 'wf_d_big', big, '0');
+    expect(res.statusCode).toBe(413);
+    expect(errorCode(res.body)).toBe('payload_too_large');
+    expect((await readDraft(prod, 'wf_d_big')).draft).toBeNull();
   });
 
   it('REQ-314: a publish alone does not make a draft stale', async () => {
