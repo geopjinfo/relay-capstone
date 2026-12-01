@@ -1259,3 +1259,13 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - Each example that doesn't match `input_schema` is its own 422 `invalid_usage` at `usage.examples.N.input`, naming the field (a missing, extra or misspelled key by its own name). Examples without an `input_schema` are refused at `usage.examples`.
 - `POST /workflows/validate` reports the same errors, and `GET /workflows/{id}` returns the block as stored.
 - A run's definition snapshot leaves the block out, since the worker never reads it.
+
+## v2 G7b no-code builder
+
+### REQ-310 Builder ADR (v2 Must, G7b)
+- `docs/adr/0004-no-code-builder.md` records that authoring is visual and form-first, with the JSON editor as a hidden per-user Developer view, which replaces REQ-255's order where the JSON editor came first.
+- It records that the pack definition shape doesn't change: positions, names, notes, branch labels and composer parts live in a `workflow_ui` sidecar, autosave in `workflow_builder_drafts` and samples in `workflow_samples`, all keyed by node id and never read by the worker or put in a run snapshot.
+- It records that the server is the only validator (derived schemas on `GET /catalog`, node ids and lint on `POST /workflows/validate`) and that the console runs no schema engine.
+- It records that testing uses an in-process simulator with fake ports and no engine source changes, unflagged in every profile (D-S), while the other builder routes are production only.
+- It records the CSP plan: CSSOM geometry writes from the `style` prop allowed only under `apps/console/src/builder/`; `style=""` markup, `setAttribute('style')`, `cssText`, custom-property writes, created `<style>` elements, `eval` and blob workers banned; and the build and browser checks that hold it.
+- CODING_STANDARDS section 12 and the decision log point to it (D-530).
