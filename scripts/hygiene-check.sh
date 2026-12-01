@@ -127,10 +127,11 @@ while IFS= read -r f; do
     report "local rule match in: $f ($(grep -Ein "$local_text_re" <<< "$content" | head -1 | cut -c1-80))"
   fi
 
-  # Test fixtures' Markdown isn't documentation; every other .md outside pack/ and .github/ is.
+  # Test fixtures' and datasets' Markdown isn't documentation; every other .md outside pack/
+  # and .github/ is.
   # --commit skips this: the header is checked on the final tree by --all, and
   # commits made before the rule existed would otherwise fail.
-  if [[ "$mode" != commit && "$f" == *.md && "$f" != .github/* && ! "$f" =~ (^|/)test/fixtures/ ]]; then
+  if [[ "$mode" != commit && "$f" == *.md && "$f" != .github/* && ! "$f" =~ (^|/)(test/fixtures|data/knowledge_base)/ ]]; then
     if ! head -5 <<< "$content" | grep -Eq "$doc_header"; then
       report "doc without '<!-- doc: vetted YYYY-MM-DD -->' header: $f"
     fi
