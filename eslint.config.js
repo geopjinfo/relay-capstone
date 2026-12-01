@@ -152,7 +152,7 @@ const ROWS = {
     bans: [
       ban(
         ['@relay/engine', '@relay/db', '@relay/clients'],
-        'TrustDesk talks to Relay over HTTP only (REQ-541).',
+        'TrustDesk talks to Relay over HTTP only (addons.md §5).',
       ),
     ],
     layered: true,
