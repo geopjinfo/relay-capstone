@@ -171,6 +171,18 @@ describe('run detail v2', () => {
     expect(screen.getByText('Pick a step to inspect it.')).toBeInTheDocument();
   });
 
+  it('REQ-308: on the whole v2 run page the run error leads once', async () => {
+    renderSignedIn({
+      hash: '#/runs/run_1?step=3',
+      routes: { 'GET /runs/run_1': () => json(200, failed) },
+    });
+    await screen.findByRole('table', { name: 'Step timeline' });
+    expect(
+      screen.getAllByRole('heading', { name: 'The service answered with an error.' }),
+    ).toHaveLength(1);
+    expect(screen.getAllByRole('note', { name: 'Run error' })).toHaveLength(1);
+  });
+
   it('REQ-245: a step link opens the inspector from the URL, with tabs and focus', async () => {
     const user = userEvent.setup();
     const { calls } = renderSignedIn({
