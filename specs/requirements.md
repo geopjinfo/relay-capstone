@@ -1214,6 +1214,11 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Under `RELAY_PROFILE=production` the `migrate` step publishes the pack's demo workflows only with `RELAY_SEED_DEMO=true`; graded always seeds, and `NODE_ENV=production` without `RELAY_PROFILE` is refused. A production api or worker whose `DATABASE_URL` has no password, a password equal to its user name or a common default logs a warning at start.
 - Prism-lite never follows a redirect from an upstream provider, so its key is never sent elsewhere; a redirect fails the call as `unavailable`.
 - `db:pitr base` and `wal` refuse a backup passphrase shorter than 32 characters; `restore` and `drill` warn, so an older set still reads.
+- Part two, sign-in strength (D-407): with `RELAY_OIDC_MFA=amr` (the default) an SSO sign-in is refused as `mfa_required` unless the ID token's `amr` claim lists `mfa`, or methods from two of the RFC 8176 factor groups (knowledge, possession, inherence); a missing or malformed `amr` counts as one factor. `RELAY_OIDC_MFA=idp` records that the operator makes the provider enforce MFA for every Relay user and skips the check. The console says in words how to fix `mfa_required`.
+- Part three, production defaults (D-408): under `RELAY_PROFILE=production`, `RELAY_DEMO_TOKEN_DISABLED` and `RELAY_ENFORCE_LIMITS` are on unless set to `false`. With the demo token off, `RELAY_DEMO_TOKEN` may be unset; with it on it is required. The api refuses to start with the demo token off and none of API keys, local login or OIDC on. Graded is unchanged.
+- `key-create --name <n> --scope <s>[,…] [--expires-in-days <1-3650>]`, run with the owner's database URL, makes a workspace API key, prints it once and writes an `api_keys` `created` audit row as the system on the `cli` channel; bad arguments make nothing and exit 2.
+- `pnpm audit:prod` (`pnpm audit --prod --audit-level high`) runs in the GitHub `check` job and in `ci:local`, so a high or critical advisory in a production dependency fails both.
+- Every SSO sign-in sends `max_age` (`RELAY_OIDC_MAX_AGE_SECONDS`, by default the absolute session lifetime) and refuses, as `sso_failed`, an ID token with no `auth_time` or one older than that, so a provider session can't outlive a Relay one.
 
 ### REQ-272 Backups: point-in-time recovery, encrypted, with restore and rollback drills (v2 Must, G5)
 - `compose.pitr.yaml` turns on WAL archiving (`archive_timeout` 60 s) into a `walarchive` volume; the graded compose file is unchanged and never loads it (D-405).
@@ -1347,6 +1352,13 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Lint refuses `motion/react`, `motion/react-m` and `motion/react-client` outside `src/builder/` and `src/graph/`, the lazy builder chunk. `motion/mini` and `motion/react-mini` are allowed anywhere.
 - Lint refuses `AnimatePresence` with `mode="popLayout"` (in JSX or as a props object), which injects a `<style>` the CSP blocks.
 - A browser test builds a page that runs `motion/mini` `animate`, `useAnimate` from `motion/react-mini`, an `m.div` exit under `LazyMotion strict` and `AnimatePresence`, a `style.setProperty`, an SVG SMIL animation and a React `<ViewTransition>`, serves it with the console's CSP, and expects every step to run with zero `securitypolicyviolation` events, no `<style>` element and no page errors. Switching the fixture to `popLayout` fails it.
+
+### REQ-353 Toasts (v2 Must, G7e)
+- `components/toaster.tsx` gives the console one toast stack (`ToastProvider` in the app root, `useToast()` to show one) on Base UI's toast primitives, at most three at a time in the bottom-right corner. When more arrive the oldest are hidden; their timers keep running, so a hidden plain toast may expire unseen, and an error, which never expires, shows again once a newer toast leaves.
+- A toast has a title, an optional description and at most one action from the verbs catalogue: Undo, View run or Roll back. Running the action closes the toast.
+- A plain toast leaves after 5 s, one with an action after 8 s, and an error stays until it is dismissed. The timer pauses while the pointer is over the stack or focus is inside it.
+- The stack is a labelled region reachable with F6; each toast is announced through a polite live region, and an error through an alert. The Dismiss button is always exposed, and the stack has no axe violations.
+- Enter and exit are CSS transitions on `translate` and `opacity` with the motion tokens (exit at `--dur-exit-factor` of `--dur-base`); under reduced motion (the system setting, or `data-motion` on `<html>`, through the shared `motion-cut` variant) nothing moves and the fade is `--dur-fast`.
 
 ## v2 G7h landing page
 
@@ -1484,3 +1496,12 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - It records that testing uses an in-process simulator with fake ports and no engine source changes, unflagged in every profile (D-S), while the other builder routes are production only.
 - It records the CSP plan: CSSOM geometry writes from the `style` prop allowed only under `apps/console/src/builder/`; `style=""` markup, `setAttribute('style')`, `cssText`, custom-property writes, created `<style>` elements, `eval` and blob workers banned; and the build and browser checks that hold it.
 - CODING_STANDARDS section 12 and the decision log point to it (D-530).
+
+### REQ-315 Canvas (v2 Must, G7b)
+- `#/workflows/:id/builder` is the builder, for a signed-in session only, linked as "Open in builder" from the workflow page's graph. A token tab gets a line saying it needs a signed-in session, and no call. It loads in the lazy builder chunk. The tab title is "Builder: <id> · Relay".
+- It reads `GET /workflows/{id}` and draws the current definition on the canvas REQ-249 built, in edit mode: cards can be dragged or moved with the keyboard (Enter or Space selects, the arrow keys move), Tidy puts every card back where the layout wants it and fits the view, and a minimap of the whole workflow sits bottom left, clear of the toolbar. Positions are held on the page until the `workflow_ui` sidecar (REQ-313) keeps them. Changing the definition is REQ-316.
+- The layout is dagre top to bottom, then each condition's Yes branch is put left of its No branch, by mirroring the two branches, when they share no card and no other card sits in their span. Cards never overlap.
+- An End pill marks where every path ends: after a step with no `next`, and on a condition's empty branch, labelled Yes or No. Pills aren't tab stops and can't be moved.
+- A loop's dashed edge says where it stops: "Loop: the run stops at N steps", N the workflow's `max_steps`, with the branch name first when a branch loops ("No: loop, …"). The graph view shows the same pills and loop labels.
+- The dotted grid is drawn in Developer view only (REQ-359 adds the toggle); the canvas takes it as a prop.
+- In edit mode, a card's screen-reader help says how to select and move it. Collapse comes in part two.

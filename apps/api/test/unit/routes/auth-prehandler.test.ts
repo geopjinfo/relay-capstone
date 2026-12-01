@@ -137,7 +137,10 @@ describe('platform auth', () => {
 
   it('REQ-212: a key without the route scope, or on a route with no scope row, gets 403 forbidden', async () => {
     const { key, verifier } = withKey(['runs:write']);
-    const api = build({ RELAY_PROFILE: 'production' }, verifier);
+    const api = build(
+      { RELAY_PROFILE: 'production', RELAY_DEMO_TOKEN_DISABLED: 'false' },
+      verifier,
+    );
     const approve = await api.inject({
       method: 'POST',
       url: '/approvals/apr_1/approve',
@@ -190,7 +193,10 @@ describe('platform auth', () => {
 
   it('REQ-212: a key holding every scope still cannot manage keys, so it cannot mint itself more', async () => {
     const { key, verifier } = withKey([...API_KEY_SCOPES]);
-    const api = build({ RELAY_PROFILE: 'production' }, verifier);
+    const api = build(
+      { RELAY_PROFILE: 'production', RELAY_DEMO_TOKEN_DISABLED: 'false' },
+      verifier,
+    );
     const mint = await api.inject({ method: 'POST', url: '/api-keys', headers: bearer(key) });
     expect(mint.statusCode).toBe(403);
     expect(ErrorBody.parse(JSON.parse(mint.body)).error.code).toBe('forbidden');
