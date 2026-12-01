@@ -1,4 +1,5 @@
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -6,11 +7,13 @@ import { RUN_STATUSES, STEP_STATUSES } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
 import {
   claimProblems,
+  APPROVAL_LABELS,
   GLOSSARY,
   RUN_LABELS,
   STEP_LABELS,
   statusLabel,
   VERBS,
+  WORKFLOW_LABELS,
 } from '../../src/copy/copy.js';
 
 const srcDir = fileURLToPath(new URL('../../src', import.meta.url));
@@ -31,7 +34,41 @@ const READ_ATTRIBUTES = new Set([
   'placeholder',
   'alt',
   'label',
+  'message',
+  'heading',
+  'description',
+  'empty',
 ]);
+
+/** Literal text inside an expression: plain strings, and the fixed parts of a template. */
+function literalTexts(node: ts.Node): string[] {
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return [node.text];
+  if (ts.isTemplateExpression(node)) {
+    return [node.head.text, ...node.templateSpans.map((s) => s.literal.text)];
+  }
+  return [];
+}
+
+/** Strings a JSX expression can render: through `&&`, `??`, `||`, ternaries and templates. */
+function renderedTexts(node: ts.Expression): string[] {
+  const direct = literalTexts(node);
+  if (direct.length > 0) return direct;
+  if (ts.isParenthesizedExpression(node)) return renderedTexts(node.expression);
+  if (ts.isConditionalExpression(node)) {
+    return [...renderedTexts(node.whenTrue), ...renderedTexts(node.whenFalse)];
+  }
+  if (ts.isBinaryExpression(node)) {
+    const op = node.operatorToken.kind;
+    if (op === ts.SyntaxKind.AmpersandAmpersandToken) return renderedTexts(node.right);
+    if (op === ts.SyntaxKind.QuestionQuestionToken || op === ts.SyntaxKind.BarBarToken) {
+      return [...renderedTexts(node.left), ...renderedTexts(node.right)];
+    }
+    if (op === ts.SyntaxKind.PlusToken) {
+      return [...renderedTexts(node.left), ...renderedTexts(node.right)];
+    }
+  }
+  return [];
+}
 
 /** Every string a person sees or hears in one file: JSX text and readable attributes. */
 function uiStrings(file: string): string[] {
@@ -50,17 +87,14 @@ function uiStrings(file: string): string[] {
       const init = node.initializer;
       if (init !== undefined && ts.isStringLiteral(init)) found.push(init.text);
       if (init !== undefined && ts.isJsxExpression(init) && init.expression !== undefined) {
-        const e = init.expression;
-        if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) found.push(e.text);
+        found.push(...renderedTexts(init.expression));
       }
     } else if (
       ts.isJsxExpression(node) &&
       node.expression !== undefined &&
-      (ts.isStringLiteral(node.expression) ||
-        ts.isNoSubstitutionTemplateLiteral(node.expression)) &&
-      ts.isJsxElement(node.parent)
+      (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))
     ) {
-      found.push(node.expression.text);
+      found.push(...renderedTexts(node.expression));
     }
     ts.forEachChild(node, visit);
   };
@@ -125,9 +159,40 @@ describe('voice and copy (REQ-307)', () => {
       'Effectively once: nothing was sent twice.',
       'Retried 6 times over 4 min',
       'Approve and continue',
+      'Region us-east-1',
+      'No',
     ]) {
       expect(claimProblems(good), good).toEqual([]);
     }
+  });
+
+  it('REQ-307: the scan reads strings inside conditions, ternaries and templates', () => {
+    const file = join(tmpdir(), 'relay-copy-scan.tsx');
+    writeFileSync(
+      file,
+      [
+        'export const A = (p: { x: boolean; n: number }) => (',
+        '  <p title={p.x ? "Tip one" : "Tip two"}>',
+        "    {p.x && ' Reload the page.'}",
+        "    {p.x ? 'Shown' : 'Hidden'}",
+        '    {`Step ${p.n} done`}',
+        '    <Banner message="Saved" heading={`Run ${p.n}`} />',
+        '  </p>',
+        ');',
+      ].join('\n'),
+    );
+    expect(uiStrings(file).map((t) => t.trim())).toEqual([
+      'Tip one',
+      'Tip two',
+      'Reload the page.',
+      'Shown',
+      'Hidden',
+      'Step',
+      'done',
+      'Saved',
+      'Run',
+      '',
+    ]);
   });
 
   it('REQ-307: no console string breaks the voice rules or overclaims', () => {
@@ -135,13 +200,18 @@ describe('voice and copy (REQ-307)', () => {
     expect(files.length).toBeGreaterThan(20);
     const problems: string[] = [];
     for (const file of files) {
-      for (const text of uiStrings(file)) {
+      for (const text of uiStrings(file)
+        .map((t) => t.trim())
+        .filter((t) => t !== '')) {
         for (const why of claimProblems(text)) problems.push(`${file}: "${text}" (${why})`);
       }
     }
     const catalogue = [
       ...Object.values(RUN_LABELS),
       ...Object.values(STEP_LABELS),
+      ...Object.values(APPROVAL_LABELS),
+      ...Object.values(WORKFLOW_LABELS),
+      ...Object.values(VERBS),
       ...GLOSSARY.flatMap((g) => [g.term, g.plain]),
     ];
     for (const text of catalogue) {
