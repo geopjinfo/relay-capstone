@@ -8,6 +8,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -47,9 +48,11 @@ function keyFile(mode = 0o600): string {
 /**
  * A stub `docker` on PATH that logs each call. `pg_basebackup` prints a tar holding a
  * backup_label that starts at segment 2 and BASE_BYTES of data with a marker; `ls /wal` prints
- * WAL_NAMES; `cat /wal/<f>` prints the name with the marker; `test -d /wal` fails when NO_WAL is
- * set; `docker run` (the recovery) fails when RECOVERY_FAILS is set. Every other call reads its
- * stdin and exits 0.
+ * WAL_NAMES; `cat /wal/<f>` prints the name with the marker and WAL_SALT, and `sha256sum` sums the
+ * same; `test -d /wal` fails when NO_WAL is set; `docker run` (the recovery) fails when
+ * RECOVERY_FAILS is set. LIVE makes Postgres answer, with api and worker running; PG_DOWN fails
+ * every `exec`; ARCHIVER_STUCK fails `test -f /wal/...`; SWAP_FAILS=1 or 2 fails the copy aside or
+ * the copy in; UP_FAILS fails `up --wait`. Every other call reads its stdin and exits 0.
  */
 function run(args: string[], env: Record<string, string> = {}) {
   const bin = temp('relay-pitr-stub-');
@@ -59,6 +62,7 @@ function run(args: string[], env: Record<string, string> = {}) {
     join(bin, 'docker'),
     `#!/usr/bin/env bash
 echo "docker $*" | head -1 >> "${log}"
+if [[ -n "\${PG_DOWN:-}" && ! -e "${bin}/up" && "$*" == *"exec -T postgres"* ]]; then exit 1; fi
 case "$*" in
   *pg_basebackup*)
     t=$(mktemp -d)
@@ -68,7 +72,15 @@ case "$*" in
     rm -rf "$t" ;;
   *"test -d /wal"*) [[ -z "\${NO_WAL:-}" ]] || exit 1 ;;
   *"ls /wal"*) printf '%s\\n' \${WAL_NAMES:-} ;;
-  *"cat /wal/"*) printf '${MARKER} %s' "\${@: -1}" ;;
+  *"cat /wal/"*) printf '${MARKER} %s%s' "\${@: -1}" "\${WAL_SALT:-}" ;;
+  *"sha256sum /wal/"*) printf '${MARKER} %s' "\${@: -1}" | sha256sum ;;
+  *"SELECT 1"*) [[ -z "\${LIVE:-}" ]] || echo 1 ;;
+  *pg_switch_wal*) echo ${SEG(4)} ;;
+  *"ps --services"*) [[ -z "\${LIVE:-}" ]] || printf 'api\\nworker\\npostgres\\n' ;;
+  *"test -f /wal/"*) [[ -z "\${ARCHIVER_STUCK:-}" ]] || exit 1 ;;
+  *":/old --entrypoint"*) [[ "\${SWAP_FAILS:-}" != 1 ]] || exit 1 ;;
+  *":/new --entrypoint"*) [[ "\${SWAP_FAILS:-}" != 2 ]] || exit 1 ;;
+  *"up -d --wait"*) [[ -z "\${UP_FAILS:-}" ]] || exit 1; touch "${bin}/up" ;;
   *"config --images"*) echo postgres:16-alpine ;;
   "run --rm -i"*) cat > /dev/null; [[ -z "\${RECOVERY_FAILS:-}" ]] || exit 1 ;;
   *) cat > /dev/null ;;
@@ -211,6 +223,7 @@ describe('db:pitr (REQ-272)', () => {
       'docker compose stop',
       expect.stringMatching(/^docker volume create relay-pitr-old-/),
       'docker compose run --rm --no-deps -T',
+      'docker compose run --rm --no-deps -T',
       'docker compose up -d --wait',
     ]);
     // The old data is kept, the WAL archive is never dropped, and a new base starts the timeline.
@@ -309,5 +322,120 @@ describe('db:pitr (REQ-272)', () => {
     expect(r.code).toBe(1);
     expect(r.out).toContain('another db:pitr run is using');
     expect(r.calls).toEqual([]);
+  });
+  it('REQ-272: a restore stops the writers, closes the segment and waits for the archiver before shipping', () => {
+    const key = keyFile();
+    const dir = join(temp('relay-pitr-set-'), 'set');
+    expect(run(['base', dir], { RELAY_BACKUP_KEY_FILE: key }).code).toBe(0);
+    const ok = run(['restore', dir, '--yes'], {
+      RELAY_BACKUP_KEY_FILE: key,
+      LIVE: '1',
+      WAL_NAMES: `${SEG(2)} ${SEG(3)} ${SEG(4)}`,
+    });
+    expect(ok.code, ok.out).toBe(0);
+    const stop = ok.calls.indexOf('docker compose stop api worker');
+    const sw = ok.calls.findIndex((c) => c.includes('pg_switch_wal'));
+    const waited = ok.calls.indexOf(`docker compose exec -T postgres test -f /wal/${SEG(4)}`);
+    const shipped = ok.calls.indexOf(`docker compose exec -T postgres cat /wal/${SEG(4)}`);
+    expect(stop).toBeGreaterThan(-1);
+    expect(stop < sw && sw < waited && waited < shipped).toBe(true);
+    expect(readdirSync(join(dir, 'wal'))).toContain(`${SEG(4)}.enc`);
+
+    // An archiver that never copies the closed segment stops a restore to the latest point, and
+    // the writers are started again; with --to it is a warning.
+    const fresh = join(temp('relay-pitr-set-'), 'set');
+    expect(run(['base', fresh], { RELAY_BACKUP_KEY_FILE: key, NO_WAL: '1' }).code).toBe(0);
+    const stuck = { RELAY_BACKUP_KEY_FILE: key, LIVE: '1', ARCHIVER_STUCK: '1' };
+    const latest = run(['restore', fresh, '--yes'], { ...stuck, RELAY_PITR_ARCHIVE_WAIT: '1' });
+    expect(latest.code).toBe(1);
+    expect(latest.out).toContain("hasn't copied");
+    expect(latest.calls).toContain('docker compose start api worker');
+    expect(latest.calls.some((c) => c.startsWith('docker run'))).toBe(false);
+    const to = run(['restore', fresh, '--to', '2099-01-01 00:00:00+00', '--yes'], {
+      ...stuck,
+      RELAY_PITR_ARCHIVE_WAIT: '1',
+    });
+    expect(to.code, to.out).toBe(0);
+    expect(to.out).toContain("warning: the archiver hasn't copied");
+  });
+
+  it('REQ-272: with Postgres down, a restore still ships what it had archived', () => {
+    const key = keyFile();
+    const dir = join(temp('relay-pitr-set-'), 'set');
+    expect(run(['base', dir], { RELAY_BACKUP_KEY_FILE: key, NO_WAL: '1' }).code).toBe(0);
+    const r = run(['restore', dir, '--yes'], {
+      RELAY_BACKUP_KEY_FILE: key,
+      PG_DOWN: '1',
+      WAL_NAMES: `${SEG(2)} ${SEG(3)}`,
+    });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("isn't answering");
+    expect(r.calls).toContain(
+      `docker compose run --rm --no-deps -T --entrypoint env postgres cat /wal/${SEG(3)}`,
+    );
+    expect(readdirSync(join(dir, 'wal')).sort()).toEqual([`${SEG(2)}.enc`, `${SEG(3)}.enc`]);
+  });
+
+  it('REQ-272: a failed swap names where the data is and keeps the recovered volume', () => {
+    const key = keyFile();
+    const dir = join(temp('relay-pitr-set-'), 'set');
+    expect(run(['base', dir], { RELAY_BACKUP_KEY_FILE: key, NO_WAL: '1' }).code).toBe(0);
+    const env = { RELAY_BACKUP_KEY_FILE: key, NO_WAL: '1' };
+    const aside = run(['restore', dir, '--yes'], { ...env, SWAP_FAILS: '1' });
+    expect(aside.code).toBe(1);
+    expect(aside.out).toMatch(/Nothing live was changed and the stack was started again/);
+    expect(aside.out).toMatch(/recovered data is in volume relay-pitr-new-/);
+    expect(aside.calls).toContain('docker compose up -d');
+    const into = run(['restore', dir, '--yes'], { ...env, SWAP_FAILS: '2' });
+    expect(into.code).toBe(1);
+    expect(into.out).toMatch(/previous data is whole in volume relay-pitr-old-/);
+    expect(into.calls.some((c) => c.startsWith('docker compose up'))).toBe(false);
+    for (const r of [aside, into]) {
+      expect(r.calls.some((c) => c.startsWith('docker volume rm -f relay-pitr-new-'))).toBe(false);
+      expect(r.calls.some((c) => c.startsWith('docker volume rm relay-pitr-new-'))).toBe(false);
+    }
+    const up = run(['restore', dir, '--yes'], { ...env, UP_FAILS: '1' });
+    expect(up.code).toBe(1);
+    expect(up.out).toContain('the restore itself succeeded');
+    expect(up.out).toContain("Don't run restore again");
+  });
+
+  it('REQ-272: a --to before a later restore asks which timeline to follow', () => {
+    const key = keyFile();
+    const dir = join(temp('relay-pitr-set-'), 'set');
+    const env = { RELAY_BACKUP_KEY_FILE: key, WAL_NAMES: `${SEG(2)} 00000002.history` };
+    expect(run(['base', dir], env).code).toBe(0);
+    // The history file was shipped after the target: a restore happened after it.
+    const later = new Date('2099-06-01T00:00:00Z');
+    utimesSync(join(dir, 'wal', '00000002.history.enc'), later, later);
+    const to = ['--to', '2099-01-01 00:00:00+00'];
+    const key1 = { RELAY_BACKUP_KEY_FILE: key, NO_WAL: '1' };
+    const refused = run(['restore', dir, ...to, '--yes'], key1);
+    expect(refused.code).toBe(1);
+    expect(refused.out).toContain('--timeline current');
+    expect(refused.calls.some((c) => c.startsWith('docker run'))).toBe(false);
+    const drill = run(['drill', dir, ...to], key1);
+    expect(drill.code, drill.out).toBe(0);
+    expect(drill.out).toContain('following latest');
+    const chosen = run(['drill', dir, ...to, '--timeline', 'current'], key1);
+    expect(chosen.code, chosen.out).toBe(0);
+    expect(chosen.calls.some((c) => c.includes('-e TL=current'))).toBe(true);
+    const bad = run(['drill', dir, '--timeline', "1'; x"], key1);
+    expect(bad.code).toBe(2);
+  });
+
+  it('REQ-272: a file already shipped is pruned only if it matches, and a partial segment is dropped', () => {
+    const key = keyFile();
+    const dir = join(temp('relay-pitr-set-'), 'set');
+    const env = { RELAY_BACKUP_KEY_FILE: key, WAL_NAMES: SEG(2) };
+    expect(run(['wal', dir], env).code).toBe(0);
+    const differs = run(['wal', dir], { ...env, WAL_NAMES: SEG(2), WAL_SALT: 'x' });
+    expect(differs.code, differs.out).toBe(0);
+    // Same name and sum in the archive, so it is pruned without a second copy.
+    expect(differs.calls.filter((c) => c.includes('cat /wal/'))).toEqual([]);
+    const partial = run(['wal', dir], { ...env, WAL_NAMES: `${SEG(5)}.partial` });
+    expect(partial.code).toBe(0);
+    expect(partial.calls).toContain(`docker compose exec -T postgres rm -f /wal/${SEG(5)}.partial`);
+    expect(readdirSync(join(dir, 'wal'))).toEqual([`${SEG(2)}.enc`]);
   });
 });

@@ -7,11 +7,14 @@
 #
 #   bash scripts/db-pitr.sh base <dir>                          base backup, then ship new WAL
 #   bash scripts/db-pitr.sh wal <dir>                           ship WAL archived since last time
-#   bash scripts/db-pitr.sh restore <dir> [--to <time>] --yes   replace the compose database
-#   bash scripts/db-pitr.sh drill <dir> [--to <time>]           recover into a throwaway volume
+#   bash scripts/db-pitr.sh restore <dir> [--to <time>] [--timeline <tl>] --yes
+#                                                               replace the compose database
+#   bash scripts/db-pitr.sh drill <dir> [--to <time>] [--timeline <tl>]
+#                                                               recover into a throwaway volume
 #
 # <time> is a timestamp with its zone, e.g. '2026-12-01 09:30:00+00'. Without --to, recovery
-# replays every shipped WAL segment. A restore recovers into a new volume first and swaps it in
+# replays every shipped WAL segment. <tl> is latest (Postgres's default), current (the base's own
+# timeline) or a timeline number; it matters only after an earlier restore (RUNBOOK). A restore recovers into a new volume first and swaps it in
 # only once Postgres has promoted there; the old data is kept in a volume it names.
 set -euo pipefail
 
@@ -21,7 +24,7 @@ die() {
   exit "${2:-1}"
 }
 usage() {
-  die "usage: db-pitr.sh base|wal <dir> | restore <dir> [--to <time>] --yes | drill <dir> [--to <time>]" 2
+  die "usage: db-pitr.sh base|wal <dir> | restore <dir> [--to <time>] [--timeline <tl>] --yes | drill <dir> [--to <time>] [--timeline <tl>]" 2
 }
 
 cmd=${1:-}
@@ -29,12 +32,19 @@ dir=${2:-}
 [[ -n "$cmd" && -n "$dir" ]] || usage
 shift 2
 to=""
+timeline=""
 yes=0
 while (($#)); do
   case "$1" in
     --to)
       [[ $# -ge 2 && -n "$2" ]] || usage
       to=$2
+      shift 2
+      ;;
+    --timeline)
+      [[ $# -ge 2 && "$2" =~ ^(latest|current|[0-9]{1,8})$ ]] ||
+        die "--timeline must be latest, current or a timeline number" 2
+      timeline=$2
       shift 2
       ;;
     --yes)
@@ -73,14 +83,22 @@ stamp() { date -u +%Y%m%dT%H%M%SZ; }
 # Everything plaintext lives in one private directory that every exit path removes, including
 # Ctrl-C and a timer's SIGTERM (an EXIT trap alone doesn't run for those).
 work=""
+pending=""
 vols=()
+stopped=""
 cleanup() {
   [[ -z "$work" ]] || rm -rf "$work"
+  [[ -z "$pending" ]] || rm -f "$pending"
   local v
   for v in "${vols[@]+"${vols[@]}"}"; do docker volume rm -f "$v" > /dev/null 2>&1 || true; done
+  # A restore that stopped the app and worker, then failed before the swap, starts them again.
+  # shellcheck disable=SC2086
+  [[ -z "$stopped" ]] || docker compose start $stopped > /dev/null 2>&1 || true
 }
 trap cleanup EXIT
-trap 'cleanup; exit 130' INT TERM HUP
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
+trap 'cleanup; exit 129' HUP
 private_dir() { work=$(mktemp -d "${TMPDIR:-/tmp}/relay-pitr.XXXXXX"); }
 
 # One run at a time per backup directory: a minute's `wal` overlapping a slow one, or the nightly
@@ -94,42 +112,69 @@ lock() {
   fi
 }
 
+# Runs a command in the postgres service: in the running container, or, when Postgres is down,
+# in a one-off container on the same volumes, so a restore after a crash still ships what the
+# archiver had already copied to /wal.
+pg_up=""
+pg() {
+  if [[ -z "$pg_up" ]]; then
+    pg_up=0
+    if docker compose exec -T postgres true > /dev/null 2>&1; then pg_up=1; fi
+  fi
+  if [[ $pg_up == 1 ]]; then
+    docker compose exec -T postgres "$@"
+  else
+    docker compose run --rm --no-deps -T --entrypoint env postgres "$@"
+  fi
+}
+
 # A segment name's position (log and segment), the same on every timeline.
 pos() { echo $((16#${1:8:8} * 256 + 16#${1:16:8})); }
 
 # Ships archived WAL not yet in <dir>/wal, oldest first, then removes it from the archive volume.
-# Each file is checked by decrypting it again before it is published under its final name.
+# Each file is checked against the archive's own checksum of it, by decrypting it again, and is
+# flushed to disk before the archive's copy goes.
 sync_wal() {
   mkdir -p "$dir/wal"
   chmod 700 "$dir/wal"
   # A stack without compose.pitr.yaml has no archive: a base still restores to its own end
   # (a rollback point before an upgrade), but there is nothing to replay past it.
-  if ! docker compose exec -T postgres test -d /wal 2> /dev/null; then
+  if ! pg test -d /wal 2> /dev/null; then
     [[ "$cmd" != wal ]] || die "no /wal in the postgres container; is compose.pitr.yaml in use?"
     echo "$PROG: no WAL archive (compose.pitr.yaml not in use): nothing to ship"
     return 0
   fi
   [[ -n "$work" ]] || private_dir
-  local names n=0 seg want got tmp
-  names=$(docker compose exec -T postgres sh -c 'ls /wal' | tr -d '\r')
+  local names n=0 seg want got
+  names=$(pg sh -c 'ls /wal' | tr -d '\r')
   for seg in $names; do
+    # A segment Postgres renamed when a restore promoted mid-segment: never needed again.
+    if [[ "$seg" =~ ^[0-9A-F]{24}\.partial$ ]]; then
+      pg rm -f "/wal/$seg"
+      continue
+    fi
     # A segment, a backup label, or a timeline history file (needed to follow a restore's new
     # timeline: without it, recovery replays the old one past the branch). Nothing else.
     [[ "$seg" =~ ^([0-9A-F]{24}(\.[0-9A-F]{8}\.backup)?|[0-9A-F]{8}\.history)$ ]] || continue
-    if [[ ! -e "$dir/wal/$seg.enc" ]]; then
-      docker compose exec -T postgres cat "/wal/$seg" > "$work/seg"
-      want=$(sha < "$work/seg")
-      tmp=$(mktemp "$dir/wal/.$seg.XXXXXX")
-      enc < "$work/seg" > "$tmp"
-      got=$(dec < "$tmp" | sha)
+    want=$(pg sha256sum "/wal/$seg" | cut -d' ' -f1)
+    [[ "$want" =~ ^[0-9a-f]{64}$ ]] || die "can't read /wal/$seg; left in the archive"
+    if [[ -e "$dir/wal/$seg.enc" ]]; then
+      # Shipped before, but still here (a run stopped before pruning): prune only the same bytes.
+      got=$(dec < "$dir/wal/$seg.enc" | sha)
+      [[ "$want" == "$got" ]] || die "$seg differs from its shipped copy; left in the archive"
+    else
+      pending=$(mktemp "$dir/wal/.$seg.XXXXXX")
+      pg cat "/wal/$seg" | enc > "$pending"
+      got=$(dec < "$pending" | sha)
       [[ "$want" == "$got" ]] || die "shipping $seg didn't round-trip; left in the archive"
-      mv "$tmp" "$dir/wal/$seg.enc"
+      mv "$pending" "$dir/wal/$seg.enc"
+      pending=""
+      sync "$dir/wal/$seg.enc" "$dir/wal" 2> /dev/null || sync
       n=$((n + 1))
     fi
     # Shipped and checked: the archive volume would otherwise grow by a segment a minute.
-    docker compose exec -T postgres rm -f "/wal/$seg"
+    pg rm -f "/wal/$seg"
   done
-  rm -f "$work/seg"
   echo "$PROG: $n new WAL file(s) in $dir/wal"
 }
 
@@ -165,7 +210,7 @@ base_backup() {
 # Decrypts the newest base taken before --to, every timeline history file, and the WAL from that
 # base's first segment on, into the private directory, and checks the segments run unbroken.
 prepare() {
-  local base="" name f s want got start first last p q bt tt=""
+  local base="" name f s want got start first last p q bt tt="" later=""
   [[ -n "$work" ]] || private_dir
   [[ -z "$to" ]] || tt=$(date -u -d "$to" +%s) || die "can't read --to $to"
   for f in "$dir"/base-*.tar.enc; do
@@ -201,7 +246,12 @@ prepare() {
       ((p >= first)) || continue
       have[$p]=1
       ((p <= last)) || last=$p
-    elif [[ ! "$s" =~ ^[0-9A-F]{8}\.history$ ]]; then
+    elif [[ "$s" =~ ^[0-9A-F]{8}\.history$ ]]; then
+      # A history file is shipped after the restore that made it. One shipped after the target
+      # means a restore happened later than --to, and "latest" would follow that restore's
+      # timeline: the target would land on its branch point, not on what the target names.
+      [[ -z "$to" ]] || (($(stat -c %Y "$f") <= tt)) || later+=" $s"
+    else
       continue
     fi
     dec < "$f" > "$work/wal/$s" || die "can't decrypt $f"
@@ -213,6 +263,11 @@ prepare() {
     echo "$PROG: warning: a WAL segment after the base is missing; recovery fails if $to is past it" >&2
     break
   done
+  if [[ -n "$later" && -z "$timeline" ]]; then
+    local msg="a restore after $to made${later}; say which line to follow: --timeline latest (through that restore) or --timeline current (the base's own, as it was before it)"
+    [[ "$cmd" == drill ]] || die "$msg"
+    echo "$PROG: warning: $msg; following latest" >&2
+  fi
   echo "$PROG: using $name and $(find "$work/wal" -type f | wc -l | tr -d ' ') WAL file(s)" >&2
 }
 
@@ -237,6 +292,7 @@ cp "$D/postgresql.auto.conf" /r/auto.conf
     echo "recovery_target_time = '$TO'"
     echo "recovery_target_action = promote"
   fi
+  [ -z "$TL" ] || echo "recovery_target_timeline = '$TL'"
 } >> "$D/postgresql.auto.conf"
 chown -R postgres:postgres "$D" /r && chmod 700 "$D"
 su-exec postgres pg_ctl -D "$D" -w -t 3600 -l /r/recovery.log start > /dev/null || {
@@ -266,26 +322,41 @@ recover_into_new_volume() {
   vol="relay-pitr-$1-$(stamp | tr 'A-Z' 'a-z')-$$"
   vols+=("$vol")
   tar cf - -C "$work" base.tar wal |
-    docker run --rm -i -e "TO=$to" -v "$vol:/var/lib/postgresql/data" --entrypoint sh "$image" -c "$RECOVER" ||
+    docker run --rm -i -e "TO=$to" -e "TL=$timeline" -v "$vol:/var/lib/postgresql/data" --entrypoint sh "$image" -c "$RECOVER" ||
     die "recovery failed; nothing live was changed"
   newvol=$vol
 }
 
-# Before a restore, ship whatever the live archive holds, after closing the current segment, so
-# "the latest point" is the latest commit, not the last minute's shipping.
+# Before a restore, stop everything that writes, close the current WAL segment, wait until the
+# archiver has it, and ship the archive, so "the latest point" is the last commit. If Postgres is
+# down, ship what it had already archived.
 ship_latest() {
-  local seg i
-  if ! seg=$(docker compose exec -T postgres psql -U relay -d relay -Atc \
-    'SELECT pg_walfile_name(pg_switch_wal())' 2> /dev/null | tr -d '\r') || [[ -z "$seg" ]]; then
-    echo "$PROG: the live database isn't running; restoring from what was already shipped" >&2
+  local seg i wait=${RELAY_PITR_ARCHIVE_WAIT:-60}
+  if [[ "$(docker compose exec -T postgres psql -U relay -d relay -Atc 'SELECT 1' 2> /dev/null | tr -d '\r')" != 1 ]]; then
+    echo "$PROG: the live database isn't answering; restoring from what it had archived" >&2
+    sync_wal
     return 0
   fi
-  docker compose exec -T postgres test -d /wal 2> /dev/null || return 0
-  for ((i = 0; i < 60; i++)); do
-    docker compose exec -T postgres psql -U relay -d relay -Atc \
-      "SELECT last_archived_wal >= '$seg' FROM pg_stat_archiver" 2> /dev/null | grep -q t && break
-    sleep 1
-  done
+  stopped=$(docker compose ps --services --status running | grep -vx postgres | tr '\n' ' ' || true)
+  # shellcheck disable=SC2086
+  [[ -z "${stopped// /}" ]] || docker compose stop $stopped
+  [[ -n "${stopped// /}" ]] || stopped=""
+  seg=$(docker compose exec -T postgres psql -U relay -d relay -Atc \
+    'SELECT pg_walfile_name(pg_switch_wal())' | tr -d '\r')
+  [[ "$seg" =~ ^[0-9A-F]{24}$ ]] || die "couldn't switch WAL segments"
+  if pg test -d /wal 2> /dev/null; then
+    for ((i = 0; ; i++)); do
+      pg test -f "/wal/$seg" 2> /dev/null && break
+      [[ ! -e "$dir/wal/$seg.enc" ]] || break
+      if ((i >= wait)); then
+        local msg="the archiver hasn't copied $seg after $wait s (see pg_stat_archiver)"
+        [[ -n "$to" ]] || die "$msg; restoring to the latest point would miss commits. Fix the archiver, or pass --to"
+        echo "$PROG: warning: $msg; commits after the last shipped segment can't be reached" >&2
+        break
+      fi
+      sleep 1
+    done
+  fi
   sync_wal
 }
 
@@ -296,21 +367,33 @@ restore() {
   ship_latest
   prepare
   recover_into_new_volume new
-  local old
+  # Promoted: from here the recovered volume is kept whatever fails, and named in every message.
+  vols=()
+  local old D=/var/lib/postgresql/data
   old="relay-pitr-old-$(stamp | tr 'A-Z' 'a-z')"
-  # Promoted: only now stop the stack and swap. The old data is kept, never dropped, and the WAL
-  # archive volume is left alone.
+  # Only now stop the stack and swap. The old data is copied aside, never dropped, and the WAL
+  # archive volume is left alone. This needs room for the recovered data, a copy of the live
+  # data and the live data itself (RUNBOOK).
   docker compose stop
   docker volume create "$old" > /dev/null
-  docker compose run --rm --no-deps -T -v "$newvol:/new" -v "$old:/old" --entrypoint sh postgres -c \
-    'set -e; D=/var/lib/postgresql/data; cp -a "$D"/. /old/; find "$D" -mindepth 1 -delete; cp -a /new/. "$D"/' ||
-    die "swapping the data failed; the previous data is in volume $old"
+  if ! docker compose run --rm --no-deps -T -v "$old:/old" --entrypoint sh postgres -c \
+    "set -e; cp -a $D/. /old/"; then
+    docker compose up -d > /dev/null 2>&1 || true
+    die "copying the live data aside failed (out of disk space?). Nothing live was changed and the stack was started again; the recovered data is in volume $newvol, and $old holds a partial copy to remove"
+  fi
+  stopped=""
+  docker compose run --rm --no-deps -T -v "$newvol:/new" --entrypoint sh postgres -c \
+    "set -e; find $D -mindepth 1 -delete; cp -a /new/. $D/" ||
+    die "putting the recovered data in place failed: the live data volume is incomplete and the stack is stopped. The previous data is whole in volume $old and the recovered data in $newvol; see RUNBOOK \"If a restore fails during the swap\""
+  docker volume rm "$newvol" > /dev/null || true
+  local ok_msg="the restore itself succeeded (previous data kept in volume $old), but"
   docker compose up -d --wait ||
-    die "the stack didn't start on the restored data; the previous data is in volume $old"
+    die "$ok_msg the stack didn't become healthy: check docker compose ps and logs. Don't run restore again"
+  pg_up=""
   echo "$PROG: restored from $dir; previous data kept in volume $old (docker volume rm $old when sure)"
   # The restored database is on a new timeline: later restores need a base taken on it.
-  base_backup
-  sync_wal
+  (base_backup) || die "$ok_msg the new base backup failed: run pnpm db:pitr base $dir once it is fixed"
+  (sync_wal) || die "$ok_msg shipping its WAL failed: run pnpm db:pitr wal $dir once it is fixed"
   echo "$PROG: next: pnpm verify:smoke"
 }
 
