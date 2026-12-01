@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Motion CSP smoke</title>
+  </head>
+  <body>
+    <div id="box">box</div>
+    <svg width="40" height="20" aria-hidden="true">
+      <rect id="smil" x="0" y="0" width="10" height="10">
+        <animate attributeName="x" from="0" to="20" dur="0.2s" fill="freeze" />
+      </rect>
+    </svg>
+    <div id="root"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

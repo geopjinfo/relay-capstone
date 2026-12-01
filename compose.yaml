@@ -30,6 +30,12 @@ x-prism-image: &prism-image
     dockerfile: apps/prism-lite/Dockerfile
   image: relay-prism-lite:local
 
+x-trustdesk-image: &trustdesk-image
+  build:
+    context: .
+    dockerfile: apps/trustdesk/Dockerfile
+  image: relay-trustdesk:local
+
 services:
   postgres:
     image: postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
@@ -89,6 +95,9 @@ services:
     command: ["node", "dist/migrate.js"]
     environment:
       DATABASE_URL: postgres://relay:relay@postgres:5432/relay
+      # Production publishes the pack's demo workflows only with RELAY_SEED_DEMO=true (REQ-276).
+      RELAY_PROFILE: ${RELAY_PROFILE:-graded}
+      RELAY_SEED_DEMO: ${RELAY_SEED_DEMO:-}
     depends_on:
       postgres: { condition: service_healthy }
     restart: "no"
@@ -206,6 +215,50 @@ services:
       mock-llm-beta: { condition: service_healthy }
     stop_grace_period: 10s
 
+  # Add-on, one-shot: TrustDesk's own migrations in the trustdesk schema, then its dataset (REQ-540).
+  trustdesk-migrate:
+    <<: [*app, *trustdesk-image]
+    profiles: ["addons"]
+    command: ["node", "dist/migrate-main.js"]
+    environment:
+      TRUSTDESK_DATABASE_URL: postgres://relay:relay@postgres:5432/relay
+    depends_on:
+      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    restart: "no"
+
+  # Add-on: the TrustDesk support desk. Relay's support workflow calls it over HTTP.
+  trustdesk:
+    <<: [*app, *trustdesk-image]
+    profiles: ["addons"]
+    environment:
+      NODE_ENV: production
+      TRUSTDESK_DATABASE_URL: postgres://relay:relay@postgres:5432/relay
+      TRUSTDESK_PORT: "8095"
+      # Callers' bearer tokens are checked by asking Relay (REQ-541).
+      TRUSTDESK_RELAY_URL: http://api:8080
+    ports: ["127.0.0.1:8095:8095"]
+    depends_on:
+      trustdesk-migrate: { condition: service_completed_successfully }
+      api: { condition: service_healthy }
+    stop_grace_period: 10s
+  # The landing page (REQ-390): static files behind Caddy, off unless `--profile site`.
+  # 8085 on the host, since Prism-lite already publishes 8090.
+  site:
+    <<: *app
+    profiles: ["site"]
+    build:
+      context: .
+      dockerfile: apps/site/Dockerfile
+    image: relay-site:local
+    ports: ["127.0.0.1:8085:8080"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    stop_grace_period: 5s
+
   jaeger:
     # Jaeger v2 (v1 lost support on 2025-12-31); OTLP HTTP on 4318, UI on 16686.
     image: jaegertracing/jaeger:2.23.0@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e
@@ -213,5 +266,112 @@ services:
     ports: ["127.0.0.1:16686:16686", "127.0.0.1:4318:4318"]
     logging: *logging
 
+  # Observability profile (REQ-273, D-332, D-333): `docker compose --profile observability up`.
+  # Off by default; graded never starts it. Prometheus (rules and SLOs), Alertmanager on 9093
+  # grouping and routing its alerts, Grafana on 3000 with the provisioned dashboard, and Alloy
+  # shipping every service's stdout into Loki for 7 days.
+  # Each drops every capability and can't gain privileges.
+  prometheus:
+    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    profiles: ["observability"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # The SLOs are 30-day targets; keep a little more than that.
+      - --storage.tsdb.retention.time=35d
+    volumes:
+      - ./ops/observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./ops/observability/prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus-data:/prometheus
+    ports: ["127.0.0.1:9090:9090"]
+    # Scrapes start once the api serves, so a cold start isn't counted as downtime.
+    depends_on:
+      api: { condition: service_healthy }
+      alertmanager: { condition: service_started }
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.0@sha256:e638797febd034838eca8b98cdbd46f951e9bf7f178777aa8669167406a9946c
+    profiles: ["observability"]
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      # One instance: no gossip port to open or peers to find.
+      - --cluster.listen-address=
+    volumes:
+      - ./ops/observability/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    ports: ["127.0.0.1:9093:9093"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  loki:
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
+    profiles: ["observability"]
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./ops/observability/loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  alloy:
+    image: grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
+    profiles: ["observability"]
+    command:
+      [
+        "run",
+        "--disable-reporting",
+        "--storage.path=/var/lib/alloy/data",
+        "/etc/alloy/config.alloy",
+      ]
+    environment:
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-relay}
+    volumes:
+      - ./ops/observability/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      # Alloy lists this project's containers and tails their logs through the Docker API.
+      # `:ro` doesn't limit that API: whoever controls this container controls the host's
+      # Docker, so it runs only on a host you'd trust it with (threat model, D-333).
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Read positions, so a recreated container doesn't ship old lines again.
+      - alloy-data:/var/lib/alloy/data
+    depends_on: [loki]
+    # It runs as root to reach the socket, and its data directory belongs to the image's alloy
+    # user, so it keeps the one capability that lets root open it.
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  grafana:
+    image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
+    profiles: ["observability"]
+    # Grafana falls back to admin/admin on an empty password, so it refuses to start without one.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - '[ -n "$$GF_SECURITY_ADMIN_PASSWORD" ] || { echo "Set GRAFANA_ADMIN_PASSWORD to start Grafana" >&2; exit 1; }; exec /run.sh'
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./ops/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [prometheus, loki]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
 volumes:
   pgdata:
+  prometheus-data:
+  loki-data:
+  alertmanager-data:
+  alloy-data:
