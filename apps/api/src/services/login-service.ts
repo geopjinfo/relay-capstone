@@ -293,6 +293,14 @@ export function createLoginService(deps: {
           { err, user_id: candidate.id },
           'local sign-in could not open the TOTP secret; check RELAY_SECRETS_KEK',
         );
+        // Recorded like a refusal, so the audit trail shows it, but the lockout isn't fed.
+        audited(trail, {
+          outcome: 'failure',
+          method: 'local',
+          reason: 'secrets_unavailable',
+          accountRef,
+          userId: candidate.id,
+        });
         return {
           ok: false,
           error: {
@@ -300,7 +308,7 @@ export function createLoginService(deps: {
             message: 'Sign-in is unavailable. Try again later.',
           },
           accountRef,
-          notes: [],
+          notes: [{ event: 'login_failed', reason: 'secrets_unavailable', userId: candidate.id }],
         };
       }
       const step = verifyTotp(secret, attempt.code, now());

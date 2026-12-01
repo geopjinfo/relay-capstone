@@ -7,7 +7,7 @@ import type {
   WorkspaceRole,
 } from '@relay/db';
 import { CLI_SOURCE } from '../lib/audit-source.js';
-import { MIN_PASSWORD_LENGTH, type PasswordHasher } from '../lib/password.js';
+import { MIN_PASSWORD_LENGTH, passwordContextWord, type PasswordHasher } from '../lib/password.js';
 import { base32Encode, generateTotpSecret, otpauthUri } from '../lib/totp.js';
 import { createTotpVault, type TotpVault } from '../lib/totp-vault.js';
 import { recordAudit } from './audit.js';
@@ -64,6 +64,13 @@ export function createUserAdminService(deps: {
         return fail(
           'invalid_request',
           `password: must be ${String(MIN_PASSWORD_LENGTH)} to 256 characters`,
+        );
+      }
+      // The word itself isn't echoed: it may be part of the password.
+      if (passwordContextWord(req.password, email) !== null) {
+        return fail(
+          'invalid_request',
+          'password: must not contain the product name, "workflow", or part of the email address',
         );
       }
       const secret = generateTotpSecret();

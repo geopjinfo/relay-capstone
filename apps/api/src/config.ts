@@ -284,7 +284,6 @@ export class ConfigError extends Error {
   }
 }
 
-/** Parses the api's env once at startup; a bad value throws naming the variable (REQ-070). */
 /** The api's secrets that may come from a file as `<NAME>_FILE` (REQ-276, D-409). */
 export const API_SECRET_FILES = [
   'RELAY_DEMO_TOKEN',
@@ -292,6 +291,7 @@ export const API_SECRET_FILES = [
   'AI_API_KEY',
 ] as const;
 
+/** Parses the api's env once at startup; a bad value throws naming the variable (REQ-070). */
 export function loadApiConfig(
   rawEnv: Readonly<Record<string, string | undefined>>,
   readFile?: (path: string) => string,
@@ -557,10 +557,13 @@ export function userToolDatabaseUrlFromProcess(): string {
  * when it names none, and the secret is stored raw (REQ-276).
  */
 export function userToolKeksFromProcess(): KekConfigResult | null {
-  const named = ['RELAY_SECRETS_KEK', 'RELAY_SECRETS_KEK_FILE'].some(
-    (k) => (process.env[k] ?? '') !== '',
-  );
-  return named ? secretsToolKeksFromProcess() : null;
+  return toolSealsTotpFromProcess() ? secretsToolKeksFromProcess() : null;
+}
+
+/** The api opens sealed TOTP secrets only with RELAY_SECRETS on, so the tools seal only then. */
+export function toolSealsTotpFromProcess(): boolean {
+  const profile = resolveProfile(process.env, 'api');
+  return profile.ok && flagOn(profile.flags, 'RELAY_SECRETS');
 }
 
 /** The key tool's NODE_ENV, which picks the key prefix the api will accept (REQ-276). */

@@ -1,5 +1,6 @@
 import { KeyUnavailableError, totpAad, type KekSealer } from '@relay/clients';
 import type { StoredTotp } from '@relay/db';
+import { TOTP_SECRET_BYTES } from './totp.js';
 
 /**
  * Where a local user's TOTP secret is sealed and opened (REQ-276, D-409). With a secrets KEK, a
@@ -18,6 +19,8 @@ export function createTotpVault(sealer: KekSealer | null): TotpVault {
   return {
     sealing: sealer !== null,
     seal(userId, secret) {
+      if (secret.length !== TOTP_SECRET_BYTES)
+        throw new RangeError(`a TOTP secret is ${String(TOTP_SECRET_BYTES)} bytes`);
       if (sealer === null) return { kind: 'raw', secret };
       const s = sealer.seal(secret, totpAad(userId));
       return { kind: 'sealed', sealed: s.sealed, kekId: s.kekId };

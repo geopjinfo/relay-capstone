@@ -330,6 +330,15 @@ describe('local login (production profile, RELAY_LOCAL_LOGIN on)', () => {
       password: 'elevenchars',
     });
     expect(short.ok ? null : short.error.message).toBe('password: must be 12 to 256 characters');
+    // REQ-276: a password made of the person's own email or the product's name is refused.
+    const guessable = await admin.create({
+      ...base,
+      email: 'guessable@example.com',
+      password: 'Guessable-2026-passphrase',
+    });
+    expect(guessable.ok ? null : guessable.error.message).toBe(
+      'password: must not contain the product name, "workflow", or part of the email address',
+    );
     const u = await user();
     const taken = await admin.create({ ...base, email: u.email.toUpperCase(), password: PASSWORD });
     expect(taken.ok ? null : taken.error.message).toBe('email: a user with it exists');

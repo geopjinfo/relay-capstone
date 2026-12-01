@@ -110,6 +110,19 @@ describe('sealed TOTP secrets (REQ-276)', () => {
       const res = await login(h, u.email, u.secret);
       expect(res.statusCode).toBe(503);
       expect(JSON.parse(res.body)).toMatchObject({ error: { code: 'secrets_unavailable' } });
+      // The audit trail shows it, as a refusal for that user.
+      await expect
+        .poll(async () =>
+          (
+            await h.db
+              .selectFrom('audit_events')
+              .select(['outcome', 'target_id', 'summary'])
+              .where('area', '=', 'auth')
+              .where('target_id', '=', u.id)
+              .execute()
+          ).map((r) => [r.outcome, JSON.stringify(r.summary).includes('secrets_unavailable')]),
+        )
+        .toEqual([['failure', true]]);
     } finally {
       await h.close();
     }
