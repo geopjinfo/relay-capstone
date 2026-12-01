@@ -97,6 +97,7 @@ export async function startApi(
     },
     loginThrottle: config.auth.loginThrottle,
     rateLimits: config.rateLimits,
+    maxReadyJobs: config.maxReadyJobs,
     bulk: config.bulk,
     ...(opts.eventStream === undefined ? {} : { eventStream: opts.eventStream }),
     ...(opts.compile === undefined ? {} : { compile: opts.compile }),

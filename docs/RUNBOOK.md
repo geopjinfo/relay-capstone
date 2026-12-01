@@ -495,6 +495,19 @@ docker compose exec -T postgres psql -U relay -c \
 
 The ids are hashed, so a row doesn't name the address, workflow or key. To check one, hash `scope:id` the way the api does: `printf '%s' 'api_key:key_abc123' | sha256sum` (an IPv6 client's id is its /64, such as `hook_ip:2001:db8:1:2::/64`), then match `encode(bucket_sha256, 'hex')`. To lift a limit early, delete that row; truncating the table forgives everyone. The table is UNLOGGED, so a Postgres crash empties it.
 
+## Queue admission
+
+Under `RELAY_PROFILE=production`, `RELAY_QUEUE_ADMISSION` is on by default (REQ-261, D-400). While `RELAY_MAX_READY_JOBS` (10,000) or more jobs are `ready` and due, a manual trigger, webhook or re-run gets 503 `queue_full` with `Retry-After: 30` and starts nothing. Idempotency-Key and webhook-id replays still answer, and schedules still fire.
+
+Watch `relay_queue_full_total{trigger_type}`. Any count means workers are behind: check the worker count and the worker's `relay_queue_depth{state="ready"}` (or the query below), then add workers or find what slows them, such as a slow upstream. Lower the cap if schedule-to-start latency at that depth is already too high for you; raise it only if workers drain bursts quickly.
+
+```sh
+docker compose exec -T postgres psql -U relay -c \
+  "SELECT count(*) FROM jobs WHERE state = 'ready' AND run_at <= now()"
+```
+
+This counts every workspace; admission counts the caller's own workspace (one today).
+
 ## TLS and the reverse proxy
 
 The api speaks plain HTTP. In production, put a reverse proxy in front of it to end TLS, and keep the api's port off the public network (REQ-269). Under `RELAY_PROFILE=production` the api sends `Strict-Transport-Security`, so once a browser has seen the site over HTTPS it refuses plain HTTP for a year. Only turn the profile on behind a working certificate.

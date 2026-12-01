@@ -97,6 +97,9 @@ export const API_ENV_SCHEMA = z
     // never started this long after it was created is cancelled; 0 turns that off.
     RELAY_QUEUE_TTL_SECONDS: int(0, 2_592_000).default(86_400),
     RELAY_LIMITS_SWEEP_SECONDS: int(1, 3_600).default(15),
+    // Queue admission (REQ-261, D-400); read only with RELAY_QUEUE_ADMISSION on. A trigger is
+    // refused with 503 queue_full while this many due jobs already wait for a worker.
+    RELAY_MAX_READY_JOBS: int(1, 1_000_000).default(10_000),
     // Bulk cancel and re-run (REQ-232, D-327), production profile: how many runs one request may
     // match, and how many runs one api process works per second across every bulk action.
     RELAY_BULK_MAX_RUNS: int(1, 10_000).default(1_000),
@@ -207,6 +210,8 @@ export interface ApiConfig {
   };
   /** The limits sweeper (REQ-234); null unless RELAY_ENFORCE_LIMITS is on. */
   readonly limits: { readonly queueTtlSeconds: number; readonly sweepMs: number } | null;
+  /** Queue admission (REQ-261); null unless RELAY_QUEUE_ADMISSION is on, so always under graded. */
+  readonly maxReadyJobs: number | null;
   /** Bulk cancel and re-run (REQ-232); null under graded, which has no bulk routes. */
   readonly bulk: { readonly maxRuns: number; readonly ratePerSecond: number } | null;
   readonly otel: { readonly enabled: boolean; readonly endpoint: string };
@@ -339,6 +344,7 @@ export function loadApiConfig(env: Readonly<Record<string, string | undefined>>)
           sweepMs: e.RELAY_LIMITS_SWEEP_SECONDS * 1_000,
         }
       : null,
+    maxReadyJobs: flagOn(profile.flags, 'RELAY_QUEUE_ADMISSION') ? e.RELAY_MAX_READY_JOBS : null,
     bulk:
       profile.profile === 'production'
         ? { maxRuns: e.RELAY_BULK_MAX_RUNS, ratePerSecond: e.RELAY_BULK_RATE_PER_SECOND }

@@ -204,7 +204,8 @@ const SKIP: ReadonlySet<ApiErrorCode> = new Set([
  * Worth another try: a publish in between (D-094). A database failure or any other throw is
  * retried too, on the throw path, since it never comes back as a result.
  */
-const TRANSIENT: ReadonlySet<ApiErrorCode> = new Set(['workflow_changed']);
+// queue_full (REQ-261): the workspace's backlog is at its cap; the item waits for workers.
+const TRANSIENT: ReadonlySet<ApiErrorCode> = new Set(['workflow_changed', 'queue_full']);
 /** Tries per item before a transient failure is recorded as `failed`. */
 export const BULK_MAX_ATTEMPTS = 3;
 /** Seconds an item waits after its n-th transient failure: n times this, so 5 s then 10 s. */

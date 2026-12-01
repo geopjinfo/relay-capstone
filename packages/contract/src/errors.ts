@@ -44,6 +44,7 @@ export const API_ERROR_CODES = [
   'delivery_in_flight',
   'feature_disabled',
   'rate_limited',
+  'queue_full',
   'range_too_large',
   'compile_failed',
   'compile_upstream_failed',

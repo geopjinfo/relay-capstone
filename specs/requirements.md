@@ -1124,3 +1124,10 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Migration `0021_rate_limits.sql` adds the UNLOGGED table `rate_limit_buckets`, keyed by the SHA-256 of the scope and id, so a client address is never stored as sent. One upsert per check; concurrent hits are each counted once. Every 500th check on a process sweeps buckets idle for two windows, 500 at a time, repeating while a batch comes back full.
 - A database failure in a check answers 503 `database_unavailable`.
 - Under `RELAY_PROFILE=graded`, or with the flag off, nothing changes: no limit, no table writes, no new metric and no 429 in the document. The error catalogue's `rate_limited` line, in every profile's document, names these limits.
+
+### REQ-261 Queue admission (v2 Should, G5)
+- The v2 flag `RELAY_QUEUE_ADMISSION` (refused under `graded`, on by default under `production`) bounds the backlog. A manual trigger, a webhook or a re-run that would start a new run is refused while `RELAY_MAX_READY_JOBS` (default 10,000, 1 to 1,000,000) or more jobs are `ready` and due, that is, waiting for a worker (D-400).
+- The refusal is 503 `queue_full` "N or more runs are already waiting for a worker; retry later" with `Retry-After: 30`. It starts no run, writes no audit row and claims no Idempotency-Key, and `relay_queue_full_total{trigger_type}` counts it.
+- Parked runs (approvals, delays), leased runs and runs not yet due are not backlog. The count reads at most the cap's worth of the partial ready index.
+- The check comes after the workflow, secret and signature checks, so a client error still answers first. An Idempotency-Key or webhook-id replay returns its earlier run at any depth. A scheduled fire is never refused. A bulk re-run item refused this way is tried again later, like a transient failure, before it is recorded as failed.
+- Under `RELAY_PROFILE=graded`, or with the flag off, nothing changes: no count, no refusal, no new metric. The error catalogue's `queue_full` line appears in every profile's document.
