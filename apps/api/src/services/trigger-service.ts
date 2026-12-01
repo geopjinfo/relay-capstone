@@ -196,6 +196,11 @@ export function createTriggerService(deps: {
    * queue_full while `maxReadyJobs` due jobs already wait for a worker. Absent: unbounded, as in v1.
    */
   readonly admission?: QueueAdmission;
+  /**
+   * RELAY_PRIORITY (REQ-265, D-404): a run whose trigger says `priority: "high"` gets this much
+   * queue credit, in ms. Absent: every run's job is queued in arrival order, as in v1.
+   */
+  readonly priorityOffsetMs?: number;
 }): TriggerService {
   const nowSeconds = deps.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
 
@@ -382,7 +387,8 @@ export function createTriggerService(deps: {
     }
     // Only a scheduled run can collide: this occurrence already has its run (REQ-233).
     if (created.kind === 'duplicate') return ok({ runId: created.runId, replayed: true });
-    await repos.jobs.enqueue(id);
+    const high = deps.priorityOffsetMs !== undefined && wf.definition.trigger.priority === 'high';
+    await repos.jobs.enqueue(id, high ? deps.priorityOffsetMs : 0);
     // A replay or a duplicate occurrence started nothing, so only a new run is audited.
     if (extra.source !== null) {
       await recordAudit(repos.audit, extra.source, {

@@ -151,12 +151,15 @@ export function createWorkflowService(deps: {
   readonly schedules?: boolean;
   /** RELAY_ENFORCE_LIMITS: publish stops warning about the limits it enforces (REQ-234). */
   readonly enforceLimits?: boolean;
+  /** RELAY_PRIORITY: a trigger may set `priority` (REQ-265). */
+  readonly priority?: boolean;
 }): WorkflowService {
   const { uow, catalog } = deps;
   const options: ValidateOptions = {
     secrets: deps.secrets === true,
     webhookDedupe: deps.webhookDedupe === true,
     schedules: deps.schedules === true,
+    priority: deps.priority === true,
     // The worker caps AI tokens and the api's limits sweeper ends runs past their timeout.
     enforcedLimits: deps.enforceLimits === true ? ['max_ai_tokens', 'timeout_seconds'] : [],
   };

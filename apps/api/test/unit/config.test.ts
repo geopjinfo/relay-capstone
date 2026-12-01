@@ -210,6 +210,22 @@ describe('api config', () => {
     ]);
   });
 
+  it('REQ-265: the priority credit exists only with RELAY_PRIORITY, off by default and refused under graded', () => {
+    const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
+    expect(loadApiConfig(prod).priorityOffsetMs).toBeNull();
+    const on = { ...prod, RELAY_PRIORITY: 'true' };
+    expect(loadApiConfig(on).priorityOffsetMs).toBe(60_000);
+    expect(loadApiConfig({ ...on, RELAY_PRIORITY_OFFSET_SECONDS: '5' }).priorityOffsetMs).toBe(
+      5_000,
+    );
+    expect(errorFor({ ...on, RELAY_PRIORITY_OFFSET_SECONDS: '0' }).variables).toEqual([
+      'RELAY_PRIORITY_OFFSET_SECONDS',
+    ]);
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PRIORITY: 'true' }).variables,
+    ).toEqual(['RELAY_PRIORITY']);
+  });
+
   it('REQ-261: queue admission exists only with RELAY_QUEUE_ADMISSION, on by default under production', () => {
     expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).maxReadyJobs).toBeNull();
     const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };

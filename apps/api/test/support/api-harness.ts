@@ -119,6 +119,7 @@ export async function startApi(
     loginThrottle: config.auth.loginThrottle,
     rateLimits: config.rateLimits,
     maxReadyJobs: config.maxReadyJobs,
+    priorityOffsetMs: config.priorityOffsetMs,
     bulk: config.bulk,
     ...(purgeDb === undefined ? {} : { purgeDb }),
     ...(config.retention === null ? {} : { purgeBatch: config.retention.batch }),
