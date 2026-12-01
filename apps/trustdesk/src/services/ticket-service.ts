@@ -1,5 +1,6 @@
 import type { Ticket } from '../domain/dataset.js';
 import { TrustdeskError } from '../domain/errors.js';
+import { maskContext } from '../domain/pii.js';
 import type { TicketContext, TicketPage, TicketRepository } from './ports.js';
 
 /** Other orders and tickets of the customer returned with a context. */
@@ -28,7 +29,8 @@ export function createTicketService(tickets: TicketRepository): TicketService {
     async context(ticketId) {
       const c = await tickets.context(ticketId, RELATED_LIMIT);
       if (c === null) throw notFound(ticketId);
-      return c;
+      // The context feeds the model and the desk page, so it never carries raw PII (REQ-547).
+      return maskContext(c);
     },
   };
 }
