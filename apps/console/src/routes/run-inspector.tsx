@@ -1,4 +1,4 @@
-import { useEffect, useRef, type JSX } from 'react';
+import { lazy, Suspense, useEffect, useRef, type JSX } from 'react';
 import type { Run } from '@relay/contract';
 import { hrefFor } from '../app/router.js';
 import { runStepHref } from '../app/run-step.js';
@@ -9,10 +9,17 @@ import { Loading } from '../components/loading.js';
 import { RelativeTime } from '../components/relative-time.js';
 import { RunActions } from '../components/run-actions.js';
 import { RunCallouts } from '../components/run-callouts.js';
+import { SectionBoundary } from '../components/section-boundary.js';
 import { RunWaterfall } from '../components/run-waterfall.js';
 import { StatusChip } from '../components/status-chip.js';
 import { StepInspector } from '../components/step-inspector.js';
 import { useRun } from '../hooks/use-runs.js';
+
+// The graph view (REQ-249) is the builder canvas, so it loads with the lazy builder chunk.
+const RunGraph = lazy(async () => {
+  const m = await import('../graph/graph-view.js');
+  return { default: m.RunGraph };
+});
 
 const TERM = 'text-fg-muted';
 const VALUE = 'm-0';
@@ -122,6 +129,16 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
                   stepHref={stepHref}
                 />
               )}
+              <section aria-labelledby="run-graph-title" className="grid gap-2">
+                <h2 id="run-graph-title" className="m-0 text-base">
+                  Graph
+                </h2>
+                <SectionBoundary fallback="The graph couldn't be drawn. The timeline above has every step.">
+                  <Suspense fallback={<Loading />}>
+                    <RunGraph run={run.data} selectedStep={props.step} stepHref={stepHref} />
+                  </Suspense>
+                </SectionBoundary>
+              </section>
               <details>
                 <summary>Trigger input</summary>
                 <JsonView value={run.data.input} label="Trigger input" />

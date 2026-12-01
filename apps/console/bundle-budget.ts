@@ -37,6 +37,10 @@ export const LAZY_GROUPS: readonly LazyGroup[] = [
       'node_modules/@xyflow/',
       'node_modules/dagre/',
       'node_modules/@dagrejs/',
+      // React Flow's own dependencies, which only the canvas reaches.
+      'node_modules/d3-',
+      'node_modules/zustand/',
+      'node_modules/classcat/',
       'src/builder/',
       'src/graph/',
     ],

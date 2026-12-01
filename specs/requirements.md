@@ -1039,7 +1039,14 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - `GET /events` (production, v2 flag `RELAY_EVENT_STREAM`, on by default there, refused under `graded`) streams each status change as a server-sent `event: run` with an `id` and the run, workflow, seq, statuses, node, error code and time. It takes the platform credentials (demo token, an API key with `runs:read`, or the console's session cookie) and `run_id` and `workflow_id` filters (D-337).
 - `Last-Event-ID` (or `last_event_id` for clients that can't set the header) resumes after that event with nothing missed or repeated, in the caller's workspace only. A gap longer than 10,000 events, or an id that is no longer an event of the workspace (purged, foreign or never written), sends `event: reset` and continues live. A malformed or out-of-range id is 400.
 - The credential is checked again every 60 s against today's keys, sessions and roles; a revoked key, an ended session or a lost role gets `event: revoked` and the stream ends. A comment line every 15 s keeps proxies from closing it. One api process holds at most `RELAY_EVENTS_MAX_STREAMS` (500) streams, and one caller at most 20; past either a new one is 429 with `Retry-After`, and a database outage at open is 503, never an empty 200. Shutdown ends every stream before the server closes.
-- The stream polls the feed every `RELAY_CHANGE_FEED_POLL_MS`; LISTEN/NOTIFY wake-up, on a direct connection and never through a transaction-mode pooler, is REQ-236.
+- The stream polls the feed every `RELAY_CHANGE_FEED_POLL_MS`. LISTEN/NOTIFY (REQ-236) wakes workers for new jobs; the stream doesn't need it at a one-second poll.
+
+### REQ-236 Worker wake-up on NOTIFY (v2 Should, G3, GR)
+- A transaction that makes a job ready and due now (insert, approval, drain release, any later path) sends one `NOTIFY relay_job_ready` at commit, from a trigger on `jobs`. A job due later, a parked job and a rolled-back change send nothing; several jobs in one transaction send one (D-338).
+- With the v2 flag `RELAY_NOTIFY_WAKE` (refused under `graded`, on by default under `production`), each worker holds one `LISTEN` session on its own connection, never a pooled one and never through a transaction-mode pooler (`DATABASE_LISTEN_URL`, defaulting to `DATABASE_URL`). A notification ends the worker's idle wait and it claims at once; one that arrives during a claim makes the next wait end at once too.
+- Polling every `WORKER_POLL_MS` stays the fallback: a lost session reconnects with backoff (up to 30 s) and wakes the worker once when it is back, and nothing is lost while it is down. `relay_worker_wake_listening` shows whether the session is up and `relay_worker_wakeups_total` counts notifications.
+- Measured before it is on by default (EXPERIMENTS E-012): with a 500 ms poll, schedule-to-start p95 drops from about 500 ms to under 10 ms.
+- Under `RELAY_PROFILE=graded` the worker only polls, as in v1.
 
 ### REQ-269 Body limits, TLS at a proxy, security headers, `/docs` behind auth (v2 Must, G2)
 - Every route that takes a body has an explicit limit. The pack routes keep v1's 1 MiB in both profiles. The production-only routes are smaller: `POST /auth/login` and `POST /api-keys` 8 KiB, `POST /auth/logout` and `POST /api-keys/{keyId}/revoke` 1 KiB. A body over its route's limit gets 413 `payload_too_large` naming that limit, before it is parsed (D-301).
@@ -1139,6 +1146,13 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Needs attention: the 5 oldest approvals waiting, each linking to it in the inbox, and the 5 newest runs in the range that failed or were cancelled, with their error, each linking to the run, with links to the full lists. With neither it says nothing needs attention. Keeping a run listed until someone acknowledges it is REQ-372.
 - Recent runs: the newest 10 of any status, each linking to the run, polled every 5 seconds like the runs list, with a link to every run.
 - A stats failure blanks the tiles and the chart and says so in a status line; the two lists still load. A list's own failure shows its error where the list goes.
+
+### REQ-249 Graph view (v2 Should, G4b)
+- A signed-in session sees the workflow as a graph on the workflow page and on the run page, under a "Graph" heading. A token tab keeps v1's pages, markup and calls exactly. The graph is drawn by the builder canvas (`src/builder/`, React Flow and dagre) in read-only mode, so the editor (REQ-315) and this view share one renderer. It loads as the lazy builder chunk, never in the first load (REQ-244).
+- Cards: a trigger card naming the trigger type, then one card per node with its id and type. Edges follow `next`, `on_true` (labelled "Yes") and `on_false` (labelled "No"). An edge that goes back to a step already on the path from the trigger is drawn dashed, so loops read as loops. An edge to a node the definition doesn't hold (a draft) goes to a dashed "missing" card naming the id. A node id used twice (a draft) gets a card per copy, the later ones marked as duplicates. Layout is top to bottom with dagre, ignoring back edges.
+- On a run, each card shows the status of its latest step, as text with the status chip; a node visited more than once says how many times; a node the run hasn't reached says "Not reached". Edges the run took are drawn solid and heavier. Each reached card links to its latest step (`?step=N`, REQ-245), and the card of the open step's node is marked current, whichever visit is open. Tabbing to a card's link brings the card into view.
+- Read-only: no dragging, connecting or deleting. Zoom buttons and fit-to-view work; the page still scrolls under the wheel. Every card is reachable with Tab: a run's card through its step link, a workflow's card as a focusable group whose name says the node, its type and where it goes. The nodes table on the workflow page stays as the text alternative.
+- CSP stays `default-src 'self'`: the library positions cards through CSSOM (`el.style`), which the policy allows, but the build test still fails on `style=""` markup, `setAttribute('style')`, `cssText` and a runtime `<style>`, and no console source uses a `style` prop.
 
 ### REQ-251 Trigger, re-run and cancel from the console (v2 Must, G4b)
 - For a signed-in session only (D-411); a token tab keeps v1's run page, with Cancel run alone, and v1's read-only workflow page, their markup and calls unchanged.
@@ -1448,7 +1462,7 @@ Part one, TrustDesk's side (D-616):
 - CODING_STANDARDS section 12 and the decision log point to it (D-530).
 
 ### REQ-313 Builder layout sidecar (v2 Must, G7b)
-- Migration `0032_workflow_ui` adds `workflow_ui` (`workspace_id`, `workflow_id`, `version`, `ui`, `revision`, `updated_by`, `updated_at`) with an FK to the workflow that cascades, RLS on `workspace_id`, and select, insert and update for the api role only.
+- Migration `0031_workflow_ui` adds `workflow_ui` (`workspace_id`, `workflow_id`, `version`, `ui`, `revision`, `updated_by`, `updated_at`) with an FK to the workflow that cascades, RLS on `workspace_id`, and select, insert and update for the api role only.
 - Under `RELAY_PROFILE=production`, `GET /workflows/{id}/builder` returns `{workflow, ui, revision, updated_at}`; with nothing stored, `ui` is empty and `revision` is 0.
 - `PUT /workflows/{id}/builder/ui` with body `{ui}` and `If-Match: <revision>` saves and returns the next revision; a revision that is no longer current is 409 `revision_conflict`, and of two saves of the same revision exactly one lands.
 - A missing or malformed `If-Match`, or a layout outside the strict `WorkflowUi` shape (unknown keys, `schema` other than 1), is 400 `invalid_request` and stores nothing.
@@ -1457,7 +1471,7 @@ Part one, TrustDesk's side (D-616):
 - An unknown workflow is 404 on both routes, and the graded profile has neither route.
 
 ### REQ-314 Builder drafts and autosave (v2 Must, G7b)
-- Migration `0033_workflow_builder_drafts` adds one draft row per workflow (`definition`, `ui`, `revision`, `base_sha256`, `updated_by`, `updated_at`), FK to the workflow that cascades, RLS on `workspace_id`, and select, insert, update and delete for the api role only.
+- Migration `0032_workflow_builder_drafts` adds one draft row per workflow (`definition`, `ui`, `revision`, `base_sha256`, `updated_by`, `updated_at`), FK to the workflow that cascades, RLS on `workspace_id`, and select, insert, update and delete for the api role only.
 - Under `RELAY_PROFILE=production`, `PUT /workflows/{id}/builder/draft` with `{definition, ui}` and `If-Match: <revision>` (0 to start) autosaves; the definition only has to be a JSON object of at most 1 MiB, as `PUT /workflows/{id}` takes (413 `payload_too_large` otherwise). It never changes `workflows.definition`, the status or a version, so a published workflow's hooks keep answering 202.
 - A revision that is no longer current is 409 `revision_conflict`, and of two saves of the same revision exactly one lands.
 - `GET /workflows/{id}/builder/draft` returns `{draft, commit_unpublishes}`, with the trigger secret and credential headers redacted as on `GET /workflows/{id}`; saving `[Redacted]` back keeps the value the previous draft held there only under `restoreRedacted`'s rule (same node id, type, method and URL; credential header names, case-insensitive), so a token never follows an edited URL.
@@ -1468,7 +1482,7 @@ Part one, TrustDesk's side (D-616):
 - An unknown workflow is 404, and the graded profile has none of these routes.
 
 ### REQ-334 Samples and pins store (v2 Must, G7b)
-- Migration `0034_workflow_samples` adds `workflow_samples` (`id`, `kind` trigger or pin, `node_id` for a pin only, `name`, `data`, `contains_personal_data`, `source_run_id`, `created_by`, timestamps, `expires_at`), FK to the workflow that cascades, at most one pin per step, RLS on `workspace_id`, and select, insert, update and delete for the api role only; the worker has no grant.
+- Migration `0033_workflow_samples` adds `workflow_samples` (`id`, `kind` trigger or pin, `node_id` for a pin only, `name`, `data`, `contains_personal_data`, `source_run_id`, `created_by`, timestamps, `expires_at`), FK to the workflow that cascades, at most one pin per step, RLS on `workspace_id`, and select, insert, update and delete for the api role only; the worker has no grant.
 - Under `RELAY_PROFILE=production`, `GET /workflows/{id}/samples` lists live samples and pins without their data; `POST` adds a named trigger sample (201); `GET /workflows/{id}/samples/{sampleId}` reads one sample or pin with its data; `PUT` and `DELETE` on that path replace and remove a trigger sample only. Reading a sample's data takes `runs:read`, as reading the run it may copy does; the list takes `workflows:read`.
 - `PUT /workflows/{id}/pins/{nodeId}` sets a step's one pinned output, replacing any earlier one, and `DELETE` removes it. Nothing that runs reads pins.
 - Each sample lives 30 days after its last save; expired ones are left out of every read, can't be replaced or deleted, and are deleted on the workflow's next sample or pin write of any kind.
