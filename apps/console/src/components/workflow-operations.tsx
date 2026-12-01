@@ -37,7 +37,8 @@ function DayStats(props: { workflowId: string }): JSX.Element {
       {stats.isError && (
         <p className="m-0 text-sm text-fg-muted">The 24-hour stats couldn&apos;t load.</p>
       )}
-      {stats.data !== undefined && (
+      {/* A failed poll hides the numbers it can no longer vouch for, as the list does. */}
+      {stats.data !== undefined && !stats.isError && (
         <dl className="m-0 grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
           <dt className={TERM}>Runs</dt>
           <dd className={VALUE}>
@@ -47,7 +48,13 @@ function DayStats(props: { workflowId: string }): JSX.Element {
           </dd>
           <dt className={TERM}>Failed</dt>
           <dd className={VALUE}>
-            {failed === 0 ? '0' : <a href={runsHref(workflowId, 'failed')}>{failed}</a>}
+            {failed === 0 ? (
+              '0'
+            ) : (
+              <a href={runsHref(workflowId, 'failed')}>
+                {failed} <span className="visually-hidden">failed runs in 24 hours</span>
+              </a>
+            )}
           </dd>
           <dt className={TERM}>Success</dt>
           <dd className={VALUE}>{formatRate(row?.success_rate ?? null)}</dd>
@@ -220,6 +227,9 @@ export function WorkflowOperations(props: { workflow: Workflow }): JSX.Element {
   const heading = useRef<HTMLHeadingElement>(null);
 
   const first = versions.data?.pages[0];
+  // A history whose last read failed may show a draft that's already published, so Publish and
+  // Roll back wait until it reads again.
+  const stale = versions.isError && !versions.isFetchNextPageError;
   const all = versions.data?.pages.flatMap((p) => p.versions) ?? [];
   const publishedVersion = first?.published_version ?? null;
   const draftChanged = first?.draft_changed ?? false;
@@ -229,6 +239,8 @@ export function WorkflowOperations(props: { workflow: Workflow }): JSX.Element {
   ];
 
   const askPublish = (): void => {
+    // Not disabled while a request is out: focus returns to this button when the confirm closes.
+    if (action.isPending) return;
     setPending({
       action: { kind: 'publish' },
       copy: {
@@ -241,6 +253,8 @@ export function WorkflowOperations(props: { workflow: Workflow }): JSX.Element {
     });
   };
   const askRollback = (version: number): void => {
+    // Not disabled while a request is out: focus returns to this button when the confirm closes.
+    if (action.isPending) return;
     setPending({
       action: { kind: 'rollback', version },
       copy: {
@@ -260,7 +274,9 @@ export function WorkflowOperations(props: { workflow: Workflow }): JSX.Element {
     setPending(null);
     setOutcome(null);
     action.mutate(sent, {
+      // Focus moves only on success: a refusal leaves it on the button that asked, beside its error.
       onSuccess: () => {
+        heading.current?.focus();
         setOutcome(
           sent.kind === 'publish'
             ? 'Published. The draft is now the serving version.'
@@ -282,7 +298,8 @@ export function WorkflowOperations(props: { workflow: Workflow }): JSX.Element {
         </p>
         {action.isError && <ErrorBanner error={action.error} />}
         {versions.isPending && <Skeleton label="Loading versions..." rows={2} />}
-        {versions.isError && versions.data === undefined && <ErrorBanner error={versions.error} />}
+        {/* The first read's failure, or a later refetch's (after a publish, say). */}
+        {stale && <ErrorBanner error={versions.error} />}
         {first !== undefined && (
           <>
             {draftChanged && (
@@ -292,7 +309,7 @@ export function WorkflowOperations(props: { workflow: Workflow }): JSX.Element {
                     ? 'Nothing is published yet: the draft is all there is.'
                     : `The draft differs from version ${String(publishedVersion)}, which serves.`}
                 </p>
-                <Button onClick={askPublish} disabled={action.isPending}>
+                <Button onClick={askPublish} disabled={stale}>
                   Publish draft
                 </Button>
               </div>
@@ -324,7 +341,7 @@ export function WorkflowOperations(props: { workflow: Workflow }): JSX.Element {
                         {!v.serving && (
                           <Button
                             variant="secondary"
-                            disabled={action.isPending}
+                            disabled={stale}
                             onClick={() => {
                               askRollback(v.version);
                             }}
@@ -366,7 +383,6 @@ export function WorkflowOperations(props: { workflow: Workflow }): JSX.Element {
       )}
       <ConfirmDialog
         copy={pending?.copy ?? null}
-        afterConfirm={heading}
         onCancel={() => {
           setPending(null);
         }}

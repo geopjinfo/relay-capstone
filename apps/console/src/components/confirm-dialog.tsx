@@ -1,5 +1,5 @@
 import { AlertDialog } from '@base-ui/react/alert-dialog';
-import { useEffect, useRef, type JSX, type ReactNode, type RefObject } from 'react';
+import type { JSX, ReactNode } from 'react';
 import { buttonClass } from './button.js';
 
 /** What a confirm asks: a title, what will happen, and the button that does it. */
@@ -13,20 +13,15 @@ export interface ConfirmCopy {
 
 /**
  * A modal confirm for an action that changes what runs (REQ-250): nothing happens until its
- * button is pressed. Cancel or Escape returns focus to the button that opened it; confirming
- * moves it to `afterConfirm`, since that button may be gone once the action lands.
+ * button is pressed. Closing returns focus to the button that opened it; the page moves it on
+ * once the action succeeds, so a refusal leaves it beside its error.
  */
 export function ConfirmDialog(props: {
   copy: ConfirmCopy | null;
   onCancel: () => void;
   onConfirm: () => void;
-  afterConfirm: RefObject<HTMLElement | null>;
 }): JSX.Element {
-  const { copy, onCancel, onConfirm, afterConfirm } = props;
-  const confirmed = useRef(false);
-  useEffect(() => {
-    if (copy !== null) confirmed.current = false;
-  }, [copy]);
+  const { copy, onCancel, onConfirm } = props;
   return (
     <AlertDialog.Root
       open={copy !== null}
@@ -36,10 +31,7 @@ export function ConfirmDialog(props: {
     >
       <AlertDialog.Portal>
         <AlertDialog.Backdrop className="fixed inset-0 bg-black/40" />
-        <AlertDialog.Popup
-          finalFocus={() => (confirmed.current ? afterConfirm.current : true)}
-          className="fixed top-1/2 left-1/2 grid w-[28rem] max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 gap-3 rounded-control border border-border-strong bg-surface p-4 text-fg"
-        >
+        <AlertDialog.Popup className="fixed top-1/2 left-1/2 grid w-[28rem] max-w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 gap-3 rounded-control border border-border-strong bg-surface p-4 text-fg">
           {copy !== null && (
             <>
               <AlertDialog.Title className="m-0 text-base">{copy.title}</AlertDialog.Title>
@@ -51,10 +43,7 @@ export function ConfirmDialog(props: {
                 <button
                   type="button"
                   className={buttonClass(copy.destructive === true ? 'destructive' : 'primary')}
-                  onClick={() => {
-                    confirmed.current = true;
-                    onConfirm();
-                  }}
+                  onClick={onConfirm}
                 >
                   {copy.confirm}
                 </button>

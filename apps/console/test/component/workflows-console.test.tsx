@@ -80,10 +80,7 @@ describe('v2 workflows list (signed in)', () => {
     const row = rows[seedIds.indexOf(WF)];
     if (!row) throw new Error('missing row');
     const name = workflowFor(WF).name;
-    expect(within(row).getByRole('link', { name })).toHaveAttribute(
-      'href',
-      `#/workflows/${WF}`,
-    );
+    expect(within(row).getByRole('link', { name })).toHaveAttribute('href', `#/workflows/${WF}`);
     await within(row).findByRole('link', { name: `10 runs of ${WF} in 24 hours` });
     expect(within(row).getByRole('link', { name: `10 runs of ${WF} in 24 hours` })).toHaveAttribute(
       'href',
@@ -138,6 +135,39 @@ describe('v2 workflows list (signed in)', () => {
     });
     expect(await screen.findByText(/24-hour stats couldn.t load/)).toBeVisible();
     expect(screen.getAllByRole('row')).toHaveLength(seedIds.length + 1);
+    expect(screen.queryByRole('link', { name: /runs of .* in 24 hours/ })).toBeNull();
+  });
+
+  it('REQ-250: a failed Load more shows its error beside the button and keeps the rows', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: '#/workflows',
+      routes: {
+        [`GET ${LIST}`]: () => json(200, page(seedIds.slice(0, 2), 'cur_2')),
+        [`GET ${LIST}&cursor=cur_2`]: () => apiError(500, 'internal_error', 'page broke'),
+        [`GET ${ALL_STATS}`]: () => json(200, stats([])),
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText(/page broke/)).toBeVisible();
+    expect(screen.getAllByRole('row')).toHaveLength(3);
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeEnabled();
+  });
+
+  it('REQ-250: a stats poll that fails after a good one blanks the columns rather than show old numbers', async () => {
+    let fail = false;
+    const { queryClient } = renderSignedIn({
+      hash: '#/workflows',
+      routes: {
+        [`GET ${LIST}`]: () => json(200, page(seedIds)),
+        [`GET ${ALL_STATS}`]: () =>
+          fail ? apiError(503, 'database_unavailable', 'down') : json(200, stats([statsRow(WF)])),
+      },
+    });
+    await screen.findByRole('link', { name: `10 runs of ${WF} in 24 hours` });
+    fail = true;
+    await queryClient.refetchQueries({ queryKey: ['workflow-stats', null] });
+    expect(await screen.findByText(/24-hour stats couldn.t load/)).toBeVisible();
     expect(screen.queryByRole('link', { name: /runs of .* in 24 hours/ })).toBeNull();
   });
 
@@ -240,7 +270,7 @@ describe('v2 workflow detail (signed in)', () => {
     renderSignedIn({ hash: `#/workflows/${WF}`, routes: detailRoutes({ draftChanged: false }) });
     const day = await screen.findByRole('region', { name: 'Last 24 hours' });
     await within(day).findByRole('link', { name: '10 runs in 24 hours' });
-    expect(within(day).getByRole('link', { name: '2' })).toHaveAttribute(
+    expect(within(day).getByRole('link', { name: '2 failed runs in 24 hours' })).toHaveAttribute(
       'href',
       `#/runs?workflowId=${WF}&range=24h&status=failed`,
     );
@@ -333,6 +363,11 @@ describe('v2 workflow detail (signed in)', () => {
     });
     await screen.findByRole('cell', { name: '3' });
     expect(screen.queryByRole('button', { name: 'Publish draft' })).toBeNull();
+    // The draft left the pickers, so the diff falls back to the previous version to the newest.
+    expect(await screen.findByText('2 changes from version 2 to version 3.')).toBeVisible();
+    expect(
+      within(screen.getByRole('combobox', { name: 'To' })).queryByRole('option', { name: 'Draft' }),
+    ).toBeNull();
     expect(paths(calls).filter((p) => p === `GET ${VERSIONS}`)).toHaveLength(2);
   });
 
@@ -396,6 +431,65 @@ describe('v2 workflow detail (signed in)', () => {
     );
     expect(await screen.findByText(/your role cannot publish/)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Publish draft' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Publish draft' })).toHaveFocus();
+  });
+
+  it('REQ-250: Load more versions reads the page before next_before, and shows its error', async () => {
+    const user = userEvent.setup();
+    let failOlder = true;
+    renderSignedIn({
+      hash: `#/workflows/${WF}`,
+      routes: detailRoutes({
+        draftChanged: false,
+        versions: () =>
+          history(false, {
+            published_version: 3,
+            versions: [{ version: 3, created_at: '2026-11-30T12:00:00.000Z', serving: true }],
+            next_before: 3,
+          }),
+        extra: {
+          [`GET ${VERSIONS}?before=3`]: () =>
+            failOlder
+              ? apiError(500, 'internal_error', 'older broke')
+              : json(200, history(false, { published_version: 3, next_before: null })),
+        },
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Load more versions' }));
+    expect(await screen.findByText(/older broke/)).toBeVisible();
+    // Only Load more failed: the history and its actions stay usable.
+    expect(screen.getByRole('button', { name: 'Load more versions' })).toBeEnabled();
+    failOlder = false;
+    await user.click(screen.getByRole('button', { name: 'Load more versions' }));
+    expect(await screen.findByRole('button', { name: 'Roll back to version 1' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Load more versions' })).toBeNull();
+  });
+
+  it('REQ-250: when the history fails to read again after a publish, it says so and holds rollback back', async () => {
+    const user = userEvent.setup();
+    let published = false;
+    renderSignedIn({
+      hash: `#/workflows/${WF}`,
+      routes: detailRoutes({
+        draftChanged: true,
+        extra: {
+          [`GET ${VERSIONS}`]: () =>
+            published ? apiError(403, 'forbidden', 'history down') : json(200, history(true)),
+          [`POST /workflows/${WF}/publish`]: () => {
+            published = true;
+            return json(200, workflowFor(WF));
+          },
+        },
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Publish draft' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Publish' }),
+    );
+    expect(await screen.findByText(/history down/)).toBeVisible();
+    // The reply settled the draft, so it isn't offered again on a history that may be stale.
+    expect(screen.queryByRole('button', { name: 'Publish draft' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Roll back to version 1' })).toBeDisabled();
   });
 
   it('REQ-250: the signed-in detail has no axe violations', async () => {

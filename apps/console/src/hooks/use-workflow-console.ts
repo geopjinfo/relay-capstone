@@ -3,6 +3,7 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type InfiniteData,
   type UseMutationResult,
   type UseQueryResult,
 } from '@tanstack/react-query';
@@ -55,15 +56,17 @@ export function useWorkflowPages(): WorkflowPages {
     getNextPageParam: (last) => last.next_cursor,
     refetchOnWindowFocus: true,
   });
-  const first = pages.data === undefined;
+  // A first read's failure, or a refetch's (on focus or after a publish): either way the rows may
+  // be stale, so it shows. A failed Load more is its own error, beside its button.
+  const listError = pages.isError && !pages.isFetchNextPageError;
   return {
     isPending: pages.isPending,
-    error: first ? pages.error : null,
+    error: listError ? pages.error : null,
     isSuccess: pages.isSuccess,
     workflows: pages.data?.pages.flatMap((p) => p.workflows) ?? [],
     hasMore: pages.hasNextPage,
     loadingMore: pages.isFetchingNextPage,
-    loadMoreError: !first && pages.isFetchNextPageError ? pages.error : null,
+    loadMoreError: pages.isFetchNextPageError ? pages.error : null,
     loadMore: () => {
       if (!pages.isFetchingNextPage) void pages.fetchNextPage();
     },
@@ -129,11 +132,21 @@ export function useVersionAction(
         : rollbackWorkflow(client, workflowId, action.version),
     onSuccess: async (workflow) => {
       queryClient.setQueryData(queryKeys.workflow(workflowId), workflow);
+      // Either action leaves the stored draft equal to what serves (rollback replaces it), so the
+      // history says so at once rather than offer a publish until it reads again.
+      queryClient.setQueryData<InfiniteData<VersionList, number | null>>(
+        queryKeys.versions(workflowId),
+        (data) =>
+          data === undefined
+            ? data
+            : { ...data, pages: data.pages.map((p) => ({ ...p, draft_changed: false })) },
+      );
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.versions(workflowId) }),
-        queryClient.invalidateQueries({ queryKey: ['workflow-diff', workflowId] }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.workflowDiffs(workflowId) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.workflowPages() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.workflows() }),
+        // Only v1's list key: a prefix match would also refetch the detail set just above.
+        queryClient.invalidateQueries({ queryKey: queryKeys.workflows(), exact: true }),
       ]);
     },
   });

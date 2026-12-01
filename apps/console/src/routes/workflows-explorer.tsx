@@ -76,7 +76,8 @@ export function WorkflowsExplorer(): JSX.Element {
   const list = useWorkflowPages();
   const stats = useWorkflowStats(null);
   const byId = new Map((stats.data?.workflows ?? []).map((w) => [w.workflow_id, w]));
-  const known = stats.data !== undefined;
+  // After a failed poll the old numbers stay cached, but the page no longer vouches for them.
+  const known = stats.data !== undefined && !stats.isError;
   return (
     <section aria-labelledby="workflows-title" className="grid gap-3">
       <h1 id="workflows-title">Workflows</h1>
@@ -87,11 +88,12 @@ export function WorkflowsExplorer(): JSX.Element {
           Create one through the API with POST /workflows, then publish it to start runs.
         </EmptyState>
       )}
-      {stats.isError && (
-        <p role="status" className="m-0 text-sm text-fg-muted">
-          The 24-hour stats couldn&apos;t load, so those columns are blank. The list still works.
-        </p>
-      )}
+      {/* Mounted from the start, so a screen reader announces the text when it appears. */}
+      <p role="status" className="m-0 text-sm text-fg-muted empty:hidden">
+        {stats.isError
+          ? 'The 24-hour stats couldn’t load, so those columns are blank. The list still works.'
+          : null}
+      </p>
       {list.workflows.length > 0 && (
         <table className="max-md:block">
           <caption className="visually-hidden">
