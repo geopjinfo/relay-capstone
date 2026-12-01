@@ -7,6 +7,7 @@ import {
   HttpSideEffectClient,
   OpenAiCompatibleProvider,
   ResendTransport,
+  SmtpTransport,
 } from '@relay/clients';
 import { flagOn } from '@relay/contract';
 import {
@@ -33,6 +34,7 @@ import {
   orderActionExecutor,
   PRESENCE_INTERVAL_MS,
   type EngineFeature,
+  type EmailTransport,
   type SideEffectClient,
 } from '@relay/engine';
 import type { WorkerConfig } from './config.js';
@@ -165,10 +167,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     match_input: createMatchInputExecutor(),
     // REQ-626: the transport is operator config; the client keeps its timeout and SSRF guard.
     send_email: sendEmailExecutor({
-      transport:
-        config.email.transport === 'resend'
-          ? new ResendTransport({ client, baseUrl: config.email.resendUrl })
-          : null,
+      transport: emailTransport(config, client),
       from: config.email.from,
       allowedDomains: config.email.allowedDomains,
     }),
@@ -239,4 +238,21 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       },
     },
   };
+}
+
+/** RELAY_EMAIL_TRANSPORT as an EmailTransport (REQ-626, REQ-627); null for none. */
+function emailTransport(config: WorkerConfig, client: SideEffectClient): EmailTransport | null {
+  switch (config.email.transport) {
+    case 'resend':
+      return new ResendTransport({ client, baseUrl: config.email.resendUrl });
+    case 'smtp':
+      if (config.email.smtp.url === null) throw new Error('RELAY_SMTP_URL is required for smtp');
+      return new SmtpTransport({
+        url: config.email.smtp.url,
+        requireTls: config.email.smtp.requireTls,
+        timeoutMs: config.email.smtp.timeoutMs,
+      });
+    case 'none':
+      return null;
+  }
 }

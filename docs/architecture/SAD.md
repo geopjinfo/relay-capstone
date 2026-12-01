@@ -1439,7 +1439,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `OTEL_ENABLED` | boolean | `false` | no | api, worker | `false`; `true` with `--profile addons` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | url | `http://localhost:4318` | no | api, worker | `http://jaeger:4318` |
 | `OTEL_TRACES_SAMPLER` | not in the Zod schema; the OpenTelemetry SDK reads it | `parentbased_always_on` ([D-122](../../DECISIONS.md)) | no | api, worker (SDK) | default |
-| `RELAY_EXT_CATALOG` | boolean, a v2 (`forced_off`) flag: on under `graded` is a startup error | `false` | no | api, worker | unset |
+| `RELAY_EXT_CATALOG` | boolean, a v2 (`forced_off`) flag: on under `graded` is a startup error | `false` | no | api, worker | `${RELAY_EXT_CATALOG:-false}` |
 | `RELAY_API_KEYS` | boolean, a v2 (`forced_off`) flag: platform routes also take workspace API keys (REQ-212) | `false` under `graded`, `true` under `production` | no | api | unset |
 | `RELAY_DEMO_TOKEN_DISABLED` | boolean, a v2 (`forced_off`) flag: platform routes refuse `RELAY_DEMO_TOKEN`. Needs `RELAY_API_KEYS=true`; `RELAY_DEMO_TOKEN` is still required | `false` | no | api | unset |
 | `RELAY_LOCAL_LOGIN` | boolean, a v2 (`forced_off`) flag: email, password and TOTP login, and session cookies on platform routes (REQ-211) | `false` | no | api | unset |
@@ -1452,10 +1452,13 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `RELAY_OIDC_TIMEOUT_MS` | int, 1000 to 60000, rounded up to whole seconds: each request to the provider | 10000 | no | api | default |
 | `RELAY_SSRF_GUARD` | boolean, a v2 (`forced_off`) flag: the worker's SSRF guard on outbound http calls (REQ-268, section 11) | `false` under `graded`, `true` under `production` | no | worker | unset |
 | `RELAY_SSRF_ALLOWLIST` | comma-separated `host:port` pairs (a DNS name, an IPv4 address or a bracketed IPv6 address; port 1 to 65535) the guard lets through as well as the mock world and the forwarder | empty | no | worker | unset |
-| `RELAY_EMAIL_TRANSPORT` | `none` or `resend`: how `send_email` steps go out (REQ-626, D-364); `none` fails them with `email_unavailable` | `none` | no | worker | unset |
-| `RELAY_EMAIL_FROM` | one address on one line, such as `Support <support@example.com>`: the only sender a step can use | none | with a transport | worker | unset |
+| `RELAY_EMAIL_TRANSPORT` | `none`, `resend` or `smtp`: how `send_email` steps go out (REQ-626, REQ-627, D-364, D-365); `none` fails them with `email_unavailable` | `none` | no | worker | `${RELAY_EMAIL_TRANSPORT:-none}` |
+| `RELAY_EMAIL_FROM` | one address on one line, such as `Support <support@example.com>`: the only sender a step can use | none | with a transport | worker | `${RELAY_EMAIL_FROM:-}` |
 | `RELAY_RESEND_URL` | https URL (http only on `localhost`, `127.0.0.1` or `[::1]`): Resend's api, for a proxy or a test double | `https://api.resend.com` | no | worker | default |
-| `RELAY_EMAIL_ALLOWED_DOMAINS` | comma-separated domains a recipient must be in, exact match; empty allows any | empty | no | worker | unset |
+| `RELAY_EMAIL_ALLOWED_DOMAINS` | comma-separated domains a recipient must be in, exact match; empty allows any | empty | no | worker | `${RELAY_EMAIL_ALLOWED_DOMAINS:-}` |
+| `RELAY_SMTP_URL` | `smtp://[user@]host[:port]` or `smtps://…`, no password (the password is the node's `credential` secret) | none | with `smtp` | worker | `${RELAY_SMTP_URL:-}` |
+| `RELAY_SMTP_REQUIRE_TLS` | boolean: with `smtp://`, refuse to send unless STARTTLS succeeds; `false` with a user in `RELAY_SMTP_URL` stops the worker | `true` | no | worker | `${RELAY_SMTP_REQUIRE_TLS:-true}` |
+| `RELAY_SMTP_TIMEOUT_MS` | int, 1000 to 120000: each SMTP wait (connect, greeting, idle socket); a whole send gets three times this | 10000 | no | worker | `${RELAY_SMTP_TIMEOUT_MS:-10000}` |
 | `RELAY_LIVE_EDIT` | boolean, a v2 (`forced_off`) flag: editing a published workflow changes only its draft, and the published version keeps serving until the next publish (REQ-220, section 7) | `false` in both profiles | no | api | unset |
 | `RELAY_WORKFLOW_USAGE` | boolean, a v2 (`forced_off`) flag: a definition may carry a `usage` block (`when_to_use`, `input_schema`, `examples`, `returns`) checked at publish (REQ-620) | `false` under `graded`, `true` under `production` | no | api | unset |
 | `RELAY_SECRETS` | boolean, a v2 (`forced_off`) flag: the secrets store (REQ-223, section 11). Needs a KEK | `false` | no | api, worker | unset |
@@ -1499,13 +1502,13 @@ Not in the schema:
 | `PRISM_DEMO_RPM` | int, positive | 60 | no | default |
 | `PRISM_DEMO_BUDGET_MICROS` | int, 0 or more | 5000000 ($5) | no | default |
 
-**Host runs and compose.** [.env.example](../../.env.example) is for host runs: `node --env-file=.env` on the laptop, where every URL is `localhost`. It lists every row above with these defaults; `WORKER_ID` is commented out so its default applies. Inside a container, `localhost` is the container itself, so compose sets the container URLs under each service's `environment:` and never loads `.env` as an `env_file`. Those values are the compose column: `postgres:5432`, `http://mock-world:9210`, `http://mock-llm:9001/v1` and `http://jaeger:4318`. Compose takes only `RELAY_DEMO_TOKEN` from `.env` by interpolation. How compose takes real-model `AI_*` values for the demo is set with the compose PR.
+**Host runs and compose.** [.env.example](../../.env.example) is for host runs: `node --env-file=.env` on the laptop, where every URL is `localhost`. It lists every row above with these defaults; `WORKER_ID` is commented out so its default applies. Inside a container, `localhost` is the container itself, so compose sets the container URLs under each service's `environment:` and never loads `.env` as an `env_file`. Those values are the compose column: `postgres:5432`, `http://mock-world:9210`, `http://mock-llm:9001/v1` and `http://jaeger:4318`. Compose takes `RELAY_DEMO_TOKEN`, and each value the compose column shows as `${…}`, from `.env` by interpolation. How compose takes real-model `AI_*` values for the demo is set with the compose PR.
 
 `MOCK_WORLD_URL` is the base for the client's own calls, `notify` and `order_action` (section 6). An `http_request` URL comes from the definition. Two seeds hard-code `http://localhost:9210`, so in compose the worker reaches them through the loopback forwarder ([D-016](../../DECISIONS.md)), and `MOCK_WORLD_URL` stays `http://mock-world:9210`.
 
 **Schema test.** A unit test in each app (REQ-070) asserts that every key in its Zod config schema appears in `.env.example` as a `KEY=` line, or `# KEY=` for one left unset. A new variable without a line there fails the test.
 
-**Compose** (`compose.yaml`). Core: `postgres` (16-alpine, 5432), `mock-world` (9210) and `mock-llm` (9001), both `python:3.12-slim` running the pack scripts read-only. `migrate` (one-shot), `api` (8080) and `worker` run from the repo's images (D-174). `--profile addons` adds `jaeger` (16686, 4318), and Prism-lite (8090) with its one-shot `prism-migrate` and a second mock provider, `mock-llm-beta` (9002). Ports are in [PROJECT_PROFILE.md](../../PROJECT_PROFILE.md).
+**Compose** (`compose.yaml`). Core: `postgres` (16-alpine, 5432), `mock-world` (9210) and `mock-llm` (9001), both `python:3.12-slim` running the pack scripts read-only. `migrate` (one-shot), `api` (8080) and `worker` run from the repo's images (D-174). `--profile addons` adds `jaeger` (16686, 4318), and Prism-lite (8090) with its one-shot `prism-migrate` and a second mock provider, `mock-llm-beta` (9002). `--profile email` adds `mailpit`, an SMTP sink for `send_email` (REQ-627): its inbox on `127.0.0.1:8025` and SMTP on `127.0.0.1:1025`. Ports are in [PROJECT_PROFILE.md](../../PROJECT_PROFILE.md).
 
 Compose baseline (REQ-091):
 
@@ -2122,6 +2125,7 @@ Versions were approved by George on 2026-11-26 (D-040) and are pinned exactly on
 | Package | Version | Purpose | Status |
 |---|---|---|---|
 | undici | 8.13.1 | HTTP client, `AbortSignal.timeout`, `MockAgent` for unit tests | approved (here, not in packages/engine, per [CODING_STANDARDS.md](../CODING_STANDARDS.md)) |
+| nodemailer | 10.6.0 | SMTP transport for `send_email` (REQ-627) | approved by George ([D-365](../../DECISIONS.md)) |
 | zod | 4.6.7 | Parse the upstream response fields we read | approved |
 
 ### packages/contract
@@ -2261,6 +2265,7 @@ Proposal: pin each action to its full commit SHA with the tag in a comment (sect
 | postgres | postgres:16.16-alpine pinned by digest (D-173) | in use |
 | mock-world, mock-llm | python:3.12.16-slim pinned by digest + `pack/scripts` (D-173) | in use |
 | jaeger (addons) | jaegertracing/jaeger:2.23.0 pinned by digest (D-173); v1 reached end of support on 2025-12-31 | in use |
+| mailpit (email) | axllent/mailpit:v1.33.1 pinned by digest (D-365) | in use |
 | api, worker | node:22.23.5-slim pinned by digest, `apps/<app>/Dockerfile` (D-172) | images built; compose services in T-REPO-07 |
 | console static (if separate) | TBD | open decision (5.9) |
 | prism-lite, mock-llm-beta (addons) | TBD | not yet written |
