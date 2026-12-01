@@ -95,6 +95,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- `GET /audit-events/verify` passed deleted rows as retired on the first day of a month (D-395, REQ-215b). A leading seal is retired only after an older month existed and only when its first row is gone; the two verify tests that failed on main on 2026-12-01, the first day of a month, pass again, and a new one pins the first-day case.
 - A database connection that died while a transaction held it (a server restart, `pg_terminate_backend`, a dropped link) could crash the api or the worker: the query failed as expected, but the late `error` event from the closed socket had no listener. Every pool now absorbs it (D-336).
 - A path parameter longer than the router's 100-character limit answered 500 `internal_error` on every route (D-286). It is now a 400 `invalid_request` ("A path parameter is too long") that doesn't echo the path, in both profiles.
 - `pnpm gate:graded` no longer hides a failed teardown or runs a drill on a stack a failed drill left behind (REQ-200). The pre-run `docker compose down -v` is a step that stops the gate when it fails, the final one prints compose's error and fails the gate, and after one live drill fails the rest are skipped.
