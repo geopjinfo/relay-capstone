@@ -14,6 +14,12 @@ const AuditHistory = lazy(async () => {
   return { default: m.AuditHistory };
 });
 
+// The v2 sections (REQ-250): stats, versions, diff, publish and rollback, also lazy.
+const WorkflowOperations = lazy(async () => {
+  const m = await import('../components/workflow-operations.js');
+  return { default: m.WorkflowOperations };
+});
+
 // Every edge the node carries, whatever its type, so a draft's misplaced edge still shows.
 function edges(node: NodeDefinition): string {
   const parts = [
@@ -98,7 +104,11 @@ function masked(workflow: Workflow): Workflow {
   };
 }
 
-/** Read-only on purpose: workflows are created and published through the API (REQ-029). */
+/**
+ * A token tab gets v1's read-only page (REQ-029): workflows are created and published through the
+ * API. A signed-in session adds the last 24 hours, versions with publish and rollback, the diff
+ * (REQ-250) and the audit history (REQ-257), each loaded on first use.
+ */
 export function WorkflowDetailPage(props: { workflowId: string }): JSX.Element {
   const workflow = useWorkflow(props.workflowId);
   const signedIn = useSignedIn();
@@ -111,6 +121,7 @@ export function WorkflowDetailPage(props: { workflowId: string }): JSX.Element {
       {/* v2, for a signed-in session only: a token tab keeps v1's page and calls (REQ-257). */}
       {signedIn && workflow.data !== undefined && (
         <Suspense fallback={<Loading />}>
+          <WorkflowOperations workflow={masked(workflow.data)} />
           <AuditHistory targetType="workflow" targetId={workflow.data.id} />
         </Suspense>
       )}

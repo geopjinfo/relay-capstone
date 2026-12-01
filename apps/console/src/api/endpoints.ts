@@ -1,15 +1,27 @@
 import type {
+  Approval,
   ApprovalList,
+  ApprovalPage,
+  ApprovalStatus,
   AuditEventList,
   AuditVerifyResult,
   FlagsResponse,
   CancelResponse,
   DecisionResponse,
+  RerunRequest,
+  RerunResponse,
   Run,
   RunList,
+  RunOverview,
   Stats,
+  Step,
+  VersionList,
+  TriggerResponse,
   Workflow,
+  WorkflowDiff,
   WorkflowList,
+  WorkflowPage,
+  WorkflowStats,
 } from '@relay/contract';
 import type { ApiClient, ApiResponse } from './api-fetch.js';
 
@@ -30,6 +42,92 @@ export async function getWorkflow(
 ): Promise<Workflow> {
   return (await client.request<Workflow>(`/workflows/${seg(workflowId)}`, signal ? { signal } : {}))
     .body;
+}
+
+export const WORKFLOW_PAGE_SIZE = 50;
+
+/** One page of workflows, newest first (REQ-225, REQ-250); `limit` asks for the paged reply. */
+export async function listWorkflowPage(
+  client: ApiClient,
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<WorkflowPage> {
+  const query = new URLSearchParams({ limit: String(WORKFLOW_PAGE_SIZE) });
+  if (cursor !== null) query.set('cursor', cursor);
+  return (
+    await client.request<WorkflowPage>(`/workflows?${query.toString()}`, signal ? { signal } : {})
+  ).body;
+}
+
+/**
+ * Per-workflow run stats for the api's default window, the 24 hours before now (REQ-250, D-410);
+ * one workflow when `workflowId` is set.
+ */
+export async function getWorkflowStats(
+  client: ApiClient,
+  workflowId: string | null,
+  signal?: AbortSignal,
+): Promise<WorkflowStats> {
+  const qs = workflowId === null ? '' : `?${new URLSearchParams({ workflowId }).toString()}`;
+  return (await client.request<WorkflowStats>(`/stats/workflows${qs}`, signal ? { signal } : {}))
+    .body;
+}
+
+/** A workflow's published versions, newest first, and which one serves (REQ-221). */
+export async function listVersions(
+  client: ApiClient,
+  workflowId: string,
+  before: number | null,
+  signal?: AbortSignal,
+): Promise<VersionList> {
+  const qs = before === null ? '' : `?before=${String(before)}`;
+  return (
+    await client.request<VersionList>(
+      `/workflows/${seg(workflowId)}/versions${qs}`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
+
+/** A version number, or the stored draft. */
+export type VersionRef = number | 'draft';
+
+/** The structural changes from one version, or the draft, to another (REQ-221). */
+export async function getWorkflowDiff(
+  client: ApiClient,
+  workflowId: string,
+  from: VersionRef,
+  to: VersionRef,
+  signal?: AbortSignal,
+): Promise<WorkflowDiff> {
+  const qs = new URLSearchParams({ from: String(from), to: String(to) }).toString();
+  return (
+    await client.request<WorkflowDiff>(
+      `/workflows/${seg(workflowId)}/diff?${qs}`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
+
+/** Publishes the stored draft as the next version (REQ-030, REQ-220). */
+export async function publishWorkflow(client: ApiClient, workflowId: string): Promise<Workflow> {
+  return (
+    await client.request<Workflow>(`/workflows/${seg(workflowId)}/publish`, { method: 'POST' })
+  ).body;
+}
+
+/** Publishes a version's definition again as the next version (REQ-221). */
+export async function rollbackWorkflow(
+  client: ApiClient,
+  workflowId: string,
+  version: number,
+): Promise<Workflow> {
+  return (
+    await client.request<Workflow>(
+      `/workflows/${seg(workflowId)}/versions/${String(version)}/rollback`,
+      { method: 'POST' },
+    )
+  ).body;
 }
 
 export interface RunListParams {
@@ -75,18 +173,113 @@ export async function listPendingApprovals(
     .body;
 }
 
+/** The inbox's page size (REQ-247); the api allows 1 to 200. */
+export const APPROVAL_PAGE_SIZE = 50;
+
+/**
+ * One page of approvals (REQ-225, REQ-247): pending oldest first, anything else newest first.
+ * A null status lists every status; `limit` asks for the paged reply.
+ */
+export async function listApprovalPage(
+  client: ApiClient,
+  status: ApprovalStatus | null,
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<ApprovalPage> {
+  const query = new URLSearchParams();
+  if (status !== null) query.set('status', status);
+  query.set('limit', String(APPROVAL_PAGE_SIZE));
+  if (cursor !== null) query.set('cursor', cursor);
+  return (
+    await client.request<ApprovalPage>(`/approvals?${query.toString()}`, signal ? { signal } : {})
+  ).body;
+}
+
+/** One approval as the list shows it, 404 when unknown (REQ-227). */
+export async function getApproval(
+  client: ApiClient,
+  approvalId: string,
+  signal?: AbortSignal,
+): Promise<Approval> {
+  return (await client.request<Approval>(`/approvals/${seg(approvalId)}`, signal ? { signal } : {}))
+    .body;
+}
+
 export type Decision = 'approve' | 'reject';
 
-/** No body: the contract's decision routes take none (NoBody). */
+/**
+ * Without a comment, no body: v1's decision routes take none (NoBody). A comment is sent as
+ * `{comment}`, which only the production profile accepts (REQ-214); only a signed-in session
+ * sends one, and sessions exist only under production.
+ */
 export async function decideApproval(
   client: ApiClient,
   approvalId: string,
   decision: Decision,
+  comment?: string,
 ): Promise<DecisionResponse> {
   return (
     await client.request<DecisionResponse>(`/approvals/${seg(approvalId)}/${decision}`, {
       method: 'POST',
+      ...(comment === undefined ? {} : { body: { comment } }),
     })
+  ).body;
+}
+
+/** The run without step payloads (REQ-227): its trigger input and where it stands. */
+export async function getRunSummary(
+  client: ApiClient,
+  runId: string,
+  signal?: AbortSignal,
+): Promise<RunOverview> {
+  return (
+    await client.request<RunOverview>(`/runs/${seg(runId)}?steps=summary`, signal ? { signal } : {})
+  ).body;
+}
+
+/** One step in full, input and output included (REQ-227). */
+export async function getRunStep(
+  client: ApiClient,
+  runId: string,
+  stepSeq: number,
+  signal?: AbortSignal,
+): Promise<Step> {
+  return (
+    await client.request<Step>(
+      `/runs/${seg(runId)}/steps/${String(stepSeq)}`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
+
+/**
+ * Starts a run with this input (REQ-006, REQ-251). The key makes a retried click start one run
+ * where the api honours keys (production with RELAY_TRIGGER_IDEMPOTENCY); elsewhere it's ignored.
+ */
+export async function triggerWorkflow(
+  client: ApiClient,
+  workflowId: string,
+  input: Record<string, unknown>,
+  idempotencyKey: string,
+): Promise<TriggerResponse> {
+  return (
+    await client.request<TriggerResponse>(`/workflows/${seg(workflowId)}/trigger`, {
+      method: 'POST',
+      body: { input },
+      idempotencyKey,
+    })
+  ).body;
+}
+
+/** Starts a finished run again as a new run (REQ-230, D-326); the body carries the confirm. */
+export async function rerunRun(
+  client: ApiClient,
+  runId: string,
+  request: Omit<RerunRequest, 'confirm'>,
+): Promise<RerunResponse> {
+  const body: RerunRequest = { confirm: true, ...request };
+  return (
+    await client.request<RerunResponse>(`/runs/${seg(runId)}/rerun`, { method: 'POST', body })
   ).body;
 }
 
@@ -108,8 +301,10 @@ export async function getStats(
   client: ApiClient,
   from: string,
   signal?: AbortSignal,
+  bucket?: 'hour' | 'day',
 ): Promise<Stats> {
-  const qs = new URLSearchParams({ from }).toString();
+  // No bucket means the api's hourly default, as the runs list's facet counts ask (REQ-246).
+  const qs = new URLSearchParams(bucket === undefined ? { from } : { from, bucket }).toString();
   return (await client.request<Stats>(`/stats?${qs}`, signal ? { signal } : {})).body;
 }
 

@@ -30,9 +30,27 @@ export interface RunStats {
   }[];
 }
 
+/** A window without buckets, optionally one workflow (REQ-250). */
+export interface WorkflowStatsQuery {
+  readonly from: string;
+  readonly to: string;
+  readonly workflowId?: string;
+}
+
+export interface WorkflowRunStats {
+  readonly workflowId: string;
+  readonly total: number;
+  readonly byStatus: Readonly<Record<RunStatusColumn, number>>;
+  readonly durationP50Ms: number | null;
+  readonly durationP95Ms: number | null;
+  readonly lastRunAt: Date;
+}
+
 export interface StatsRepository {
   /** Read-only aggregates over the window; nothing here takes a row lock. */
   runStats(query: StatsQuery): Promise<RunStats>;
+  /** The same window per workflow, one row for each with a run in it, ordered by id. */
+  workflowStats(query: WorkflowStatsQuery): Promise<readonly WorkflowRunStats[]>;
 }
 
 export const RUN_STATUS_COLUMNS: readonly RunStatusColumn[] = [
@@ -57,6 +75,14 @@ const zeroStatuses = (): Record<RunStatusColumn, number> => ({
 
 const isStatus = (s: string): s is RunStatusColumn => RUN_STATUS_COLUMNS.some((x) => x === s);
 
+const round = (v: number | null | undefined): number | null =>
+  v === null || v === undefined ? null : Math.round(v);
+
+function checkBounds(from: string, to: string): void {
+  if (!BOUND.test(from) || !BOUND.test(to))
+    throw new DomainError('invalid_argument', 'from and to must be RFC 3339 UTC times');
+}
+
 /** Overview aggregates (REQ-226, D-309), scoped to the workspace like every api read. */
 export function createStatsRepository(
   db: Kysely<Database>,
@@ -66,8 +92,7 @@ export function createStatsRepository(
   return {
     async runStats(query) {
       const { from, to, bucket } = query;
-      if (!BOUND.test(from) || !BOUND.test(to))
-        throw new DomainError('invalid_argument', 'from and to must be RFC 3339 UTC times');
+      checkBounds(from, to);
       // Turning read-only is allowed mid-transaction; after this nothing in it can write.
       await sql`SET LOCAL transaction_read_only = on`.execute(db);
       const inWindow = sql<boolean>`created_at >= ${from}::timestamptz AND created_at < ${to}::timestamptz`;
@@ -127,8 +152,6 @@ export function createStatsRepository(
         buckets.set(key, row);
       }
       const d = rows.rows[0];
-      const round = (v: number | null | undefined): number | null =>
-        v === null || v === undefined ? null : Math.round(v);
       return {
         total,
         byStatus,
@@ -142,6 +165,64 @@ export function createStatsRepository(
           byStatus: s,
         })),
       };
+    },
+
+    async workflowStats(query) {
+      const { from, to, workflowId } = query;
+      checkBounds(from, to);
+      await sql`SET LOCAL transaction_read_only = on`.execute(db);
+      const inWs = ws === undefined ? sql<boolean>`true` : sql<boolean>`workspace_id = ${ws}`;
+      const inWf =
+        workflowId === undefined ? sql<boolean>`true` : sql<boolean>`workflow_id = ${workflowId}`;
+      // One statement, so each row's counts and percentiles share a snapshot. With a workflow it
+      // rides runs_workflow_created_idx; without, the created_at range as /stats does. Ordered-set
+      // aggregates skip nulls, so runs that haven't both started and finished drop out of p50/p95.
+      const rows = await sql<{
+        workflow_id: string;
+        status: string;
+        n: string;
+        p50: number | null;
+        p95: number | null;
+        last: Date;
+      }>`
+        WITH w AS (
+          SELECT workflow_id, status, created_at,
+                 extract(epoch FROM finished_at - started_at) * 1000 AS ms
+          FROM runs
+          WHERE created_at >= ${from}::timestamptz AND created_at < ${to}::timestamptz
+            AND ${inWs} AND ${inWf}),
+        p AS (
+          SELECT workflow_id,
+                 percentile_cont(0.5) WITHIN GROUP (ORDER BY ms) AS p50,
+                 percentile_cont(0.95) WITHIN GROUP (ORDER BY ms) AS p95,
+                 max(created_at) AS last
+          FROM w GROUP BY workflow_id),
+        g AS (SELECT workflow_id, status, count(*) AS n FROM w GROUP BY 1, 2)
+        SELECT g.workflow_id, g.status, g.n, p.p50, p.p95, p.last
+        FROM g JOIN p USING (workflow_id)
+        ORDER BY g.workflow_id COLLATE "C", g.status`.execute(db);
+
+      // Rows come grouped by workflow (ORDER BY), so a Map keeps that order.
+      const byId = new Map<
+        string,
+        WorkflowRunStats & { byStatus: Record<RunStatusColumn, number> }
+      >();
+      for (const r of rows.rows) {
+        if (!isStatus(r.status)) throw new Error(`unknown run status ${r.status}`);
+        const n = Number(r.n);
+        const seen = byId.get(r.workflow_id);
+        const row = seen ?? {
+          workflowId: r.workflow_id,
+          total: 0,
+          byStatus: zeroStatuses(),
+          durationP50Ms: round(r.p50),
+          durationP95Ms: round(r.p95),
+          lastRunAt: r.last,
+        };
+        row.byStatus[r.status] += n;
+        byId.set(r.workflow_id, { ...row, total: row.total + n });
+      }
+      return [...byId.values()];
     },
   };
 }

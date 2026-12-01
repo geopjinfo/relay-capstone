@@ -64,6 +64,9 @@ export function createUpstreamClient(config: UpstreamClientConfig): Upstream {
           },
           body: JSON.stringify({ ...req.body, model: req.target.model }),
           signal,
+          // A provider never redirects a completion; following one would carry the key elsewhere
+          // (REQ-276, ASVS 15.3.2). A redirect fails the call as unavailable.
+          redirect: 'error',
         });
         // The same signal bounds the body, so a provider that stalls mid-reply still times out.
         text = await readBounded(res, config.maxResponseBytes);
