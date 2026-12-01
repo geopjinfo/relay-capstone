@@ -790,7 +790,7 @@ REQ-021 and REQ-045 are the secret rule applied to definitions and responses.
 
 **Retention rule ([D-123](../../DECISIONS.md)).** Keep everything for the life of the demo database; it holds only seeds and synthetic payloads. A purge command is designed and deferred: `pnpm db:purge --older-than <days>` (name reserved, not built) deletes terminal runs older than N days in batches, with their steps, approvals and job rows, and never touches a run that isn't terminal (13.1.5). A finished run's job row is `done` and goes with its run, so `jobs` doesn't keep finished rows forever. Deferred because nothing in the demo database belongs to anyone. Trigger: any deploy that holds payloads someone else submitted.
 
-**Run retention (v2, REQ-267, [D-328](../../DECISIONS.md)).** Under `graded` the rule above stands. Under `production` with `RELAY_RETENTION`, a workspace's admins set `run_retention_days` in `workspace_retention` (`PUT /settings/retention`); null, the default, still keeps everything. Instead of the reserved command, the api runs a retention job every `RELAY_PURGE_EVERY_SECONDS`. It connects as `relay_purge` and works one batch per transaction: the oldest finished runs past the retention (index `runs_finished_idx`), minus any with a live re-run or a change feed event a consumer hasn't passed; `relay_purge_lock` locks their job rows, then the runs, `FOR UPDATE SKIP LOCKED` with the terminal status checked again, and the locked runs are deleted with their steps, approvals, job rows and trigger keys by cascade. A held run waits for the next pass. Each batch that deleted runs writes a `data`/`purge_batch` audit row. Audit events are not touched: they retire only as whole sealed months (REQ-215b). Erasure by run and by subject is REQ-267 part two.
+**Run retention (v2, REQ-267, [D-328](../../DECISIONS.md)).** Under `graded` the rule above stands. Under `production` with `RELAY_RETENTION`, a workspace's admins set `run_retention_days` in `workspace_retention` (`PUT /settings/retention`); null, the default, still keeps everything. Instead of the reserved command, the api runs a retention job every `RELAY_PURGE_EVERY_SECONDS`. It connects as `relay_purge` and works one batch per transaction: the oldest finished runs past the retention (index `runs_finished_idx`), minus any with a live re-run or a change feed event a consumer hasn't passed; `relay_purge_lock` locks their job rows, then the runs, `FOR UPDATE SKIP LOCKED` with the terminal status checked again, and the locked runs are deleted with their steps, approvals, job rows and trigger keys by cascade. A held run waits for the next pass. Each batch that deleted runs writes a `data`/`purge_batch` audit row. Audit events are not touched: they retire only as whole sealed months (REQ-215b). Erasure (REQ-267 part two, [D-329](../../DECISIONS.md)): `POST /runs/{runId}/erase` deletes one finished run at once, and `POST /data/erasure` deletes, a batch per call, the finished runs whose run input or error, step input, output, error or attempts, or approval message or comment contain a subject, matched as a lower-cased substring of the stored JSON text. Both run as the purge role through the same lock function, but ignore unread change feed events, since an event carries ids and statuses only. A live matching run is counted, not touched. The audit row has the counts, never the subject. Approval comments copied into `approvals` audit rows (REQ-214) are not erased: the trail is append-only and sealed, and retires only as whole months.
 
 **Backups and restore (designed, scripts deferred).**
 
@@ -1532,6 +1532,26 @@ flowchart TB
 | `worker` | `DATABASE_URL`, `MOCK_WORLD_URL`, `AI_*`, lease and retry settings, OTel settings | `RELAY_DEMO_TOKEN` |
 | `migrate` | `DATABASE_URL` | Everything else |
 | `postgres` | Its own user and password | Any app secret |
+
+**Several api replicas (v2, REQ-262, [D-402](../../DECISIONS.md)).** The api is stateless between requests: run any number of identical replicas behind a load balancer, with no session affinity, next to any number of workers. `replicas.int.test.ts` sends each step of a sequence to the other of two replicas, and `replicas.e2e.test.ts` runs two apis and three workers through approvals with `duplication_check.py`. Both run the replicas in one Node process, so they prove the shared database state; module-level state is kept out by review (today it is only constants and per-request WeakMaps). Where each piece of state lives:
+
+| State | Where | Across replicas |
+|---|---|---|
+| Sessions, API keys, revocation | `sessions`, `api_keys`, read on every request | Shared; a logout or revoke on one replica ends the credential on all at the next request |
+| OIDC sign-in in flight | The `__Host-` flow cookie (state, nonce, verifier) | Shared; the callback can land on any replica |
+| Idempotency-Key, webhook-id | Unique rows, written in the run's transaction | Shared; a replay on another replica returns the same run |
+| Rate limits, login throttle | `rate_limit_buckets`, `login_throttle`, upserts on the database clock (D-302, D-300) | One window for all replicas |
+| Queue admission | A capped count of due ready jobs (D-400) | Shared count |
+| Event streams | Each stream's own tail of `run_events`; resume replays from the table | Any replica serves any `Last-Event-ID` |
+| Scheduler, bulk processor, limits sweeper, change-feed delivery | Rows claimed with `FOR UPDATE SKIP LOCKED`, or the run's job row locked by the cancel path | Every replica runs them; no leader |
+| Event stream cap `RELAY_EVENTS_MAX_STREAMS` (500) | In memory | Per process: N replicas hold up to N times as many |
+| Event streams per caller (20) | In memory | Per process: one caller can hold up to 20 times N |
+| Bulk rate `RELAY_BULK_RATE_PER_SECOND` | In memory | Per process: up to N times the rate |
+| Auth audit sampling (10 rows per kind per minute) | In memory | Per process; the counter metric is complete either way |
+| Session and key "last used" debounce (60 s) | In memory, then again in SQL | Per process; at most one stamp per replica per minute |
+| OIDC discovery, catalog, flags | Read at start or on first use | Identical config gives identical copies |
+
+A replica keeps no run, approval or lease in memory, so stopping one loses nothing: its streams end and reconnect elsewhere with `Last-Event-ID` (within the 10,000-event replay cap and retention; past them the client gets `reset` and refetches), and its in-flight requests finish during the drain.
 
 The dotted line from the worker to `localhost:9210` goes through the loopback forwarder below: inside a container, `localhost` is the container itself.
 
@@ -2452,7 +2472,7 @@ Everything designed in this doc but not built for v1.0. Each one has its design 
 |---|---|---|---|
 | API component diagram | Section 4 | Every api route is a straight layer slice | The api grows a background task or a second data source |
 | Error budget burn-rate alerting | Section 2 | No traffic to burn a budget | A hosted deploy with real users |
-| Retention purge `pnpm db:purge --older-than` | Section 7, 13.1.5 | Demo data belongs to nobody | Built in v2 for production as the api's retention job, not a command (REQ-267 part one, [D-328](../../DECISIONS.md)); erasure by run and subject is part two (G5) |
+| Retention purge `pnpm db:purge --older-than` | Section 7, 13.1.5 | Demo data belongs to nobody | Built in v2 for production as the api's retention job, not a command, with erasure by run and by subject (REQ-267, [D-328](../../DECISIONS.md), [D-329](../../DECISIONS.md)) |
 | Encrypted off-host backups | Section 7 | Local `db:backup` and `db:restore` are built (REQ-205); demo data needs no copy off the machine | Building in v2: REQ-272 (G5) |
 | Alert rules | Section 12 | Nobody is paged for a demo | A hosted environment someone relies on |
 | Prometheus and Grafana dashboards | Section 12 | `curl /metrics` and runbook SQL cover the demo | A hosted deploy, or a load test that needs graphs |
@@ -2493,7 +2513,7 @@ Production practices we skip on purpose, with what we do instead. Revisit one on
 | Mutation testing in CI | Slow, noisy for little gain at this size | One recorded Stryker run (section 13) | A suite that keeps missing bugs |
 | Toxiproxy, Chaos Mesh | The mock world already injects faults | Mock world admin config, `docker compose stop` and `pause` (section 13) | Real network dependencies |
 | Feature flag service (Unleash, LaunchDarkly) | A handful of flags, all env | Env flags with an inventory table ([PROJECT_PROFILE.md](../../PROJECT_PROFILE.md)) | Runtime toggling without a restart |
-| Redis or a distributed rate limiter | One api process | Body limit, list caps, deferred queue admission (13.1.9) | Several api replicas |
+| Redis or a distributed rate limiter | Postgres already shares limits and admission across replicas (REQ-260, REQ-261, REQ-262) | `rate_limit_buckets` and the queue admission count | The limiter's upserts show up in database load |
 | Secrets manager (Vault, cloud KMS) | Env vars on a laptop and CI secrets | Env plus documented rotation (13.1.7) | A hosted deploy |
 | Table partitioning, read replicas | Demo-scale data | Indexes and the retention purge design | Millions of steps |
 | Tail sampling, OTel collector | Jaeger is optional and local | Parent-based always-on (section 12) | Real traffic volume |

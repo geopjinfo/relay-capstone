@@ -107,7 +107,7 @@ Each row is one threat. **Built** cites the control and its test or decision; **
 | T | SQL injection through any input | Kysely parameters only, `sql.raw` banned by lint (CODING_STANDARDS 9) | Built |
 | T | The worker forges an approval decision | The worker only inserts `pending`; the api decides. With separate roles the worker has no UPDATE on approvals and an RLS policy refuses a non-pending insert (REQ-218, D-285) | Built for a deployment that uses the roles. The graded stack still runs both as the owner |
 | R | A row changes with no record of who changed it | Run and step rows are append-style by `step_seq` and keep their history; definitions have no history | Partial. `audit_events` planned (REQ-215) |
-| I | Personal data at rest | Postgres on a local volume, loopback port, no encryption at rest | Accepted for a local demo. Retention and purge planned (REQ-267, G5) |
+| I | Personal data at rest | Postgres on a local volume, loopback port, no encryption at rest | Accepted for a local demo. Under production, retention, purge and erasure by run or subject (REQ-267, D-328, D-329) |
 | D | Exhaust connections or hold locks | Bounded pools, statement and idle-in-transaction timeouts, lock timeout mapped to 503 `database_busy` (SAD 13.1.5) | Built |
 | E | One process escalates through the shared role | `relay_api`, `relay_worker` and `relay_purge` with pinned table grants; migrations alone run as the owner (REQ-218) | Built; the graded stack keeps one owner role on purpose. Prism-lite's own role planned (REQ-597) |
 
