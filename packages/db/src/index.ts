@@ -288,7 +288,10 @@ export {
 export { type PageKey } from './repositories/page-key.js';
 export {
   createStatsRepository,
+  FAILURE_GROUP_SAMPLE,
+  MAX_FAILURE_GROUPS,
   RUN_STATUS_COLUMNS,
+  type FailureGroup,
   type RunStats,
   type StatsBucket,
   type StatsQuery,

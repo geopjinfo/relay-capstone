@@ -233,6 +233,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     defaults: { graded: false, production: false },
     readBy: ['api', 'worker'],
   },
+  {
+    name: 'RELAY_FAILURE_ROUTING',
+    description:
+      'Failure routing: a workflow may name an on_failure workflow, which the api starts once for each failed run, and GET /runs/failures groups failed runs by error code (REQ-238)',
+    graded: 'forced_off',
+    // On by default: nothing routes until a published workflow names a handler.
+    defaults: { graded: false, production: true },
+    readBy: ['api'],
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -262,6 +271,7 @@ export const FLAG_NAMES = [
   'RELAY_RETENTION',
   'RELAY_NOTIFY_WAKE',
   'RELAY_WEBHOOKS',
+  'RELAY_FAILURE_ROUTING',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

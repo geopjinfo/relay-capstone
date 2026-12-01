@@ -155,6 +155,8 @@ export function createWorkflowService(deps: {
   readonly enforceLimits?: boolean;
   /** RELAY_PRIORITY: a trigger may set `priority` (REQ-265). */
   readonly priority?: boolean;
+  /** RELAY_FAILURE_ROUTING: the `on_failure` trigger and field (REQ-238). */
+  readonly failureRouting?: boolean;
 }): WorkflowService {
   const { uow, catalog } = deps;
   const options: ValidateOptions = {
@@ -163,6 +165,7 @@ export function createWorkflowService(deps: {
     schedules: deps.schedules === true,
     workflowUsage: deps.workflowUsage === true,
     priority: deps.priority === true,
+    failureRouting: deps.failureRouting === true,
     // The worker caps AI tokens and the api's limits sweeper ends runs past their timeout.
     enforcedLimits: deps.enforceLimits === true ? ['max_ai_tokens', 'timeout_seconds'] : [],
   };

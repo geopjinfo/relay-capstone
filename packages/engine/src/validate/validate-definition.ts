@@ -35,7 +35,8 @@ export type PublishErrorCode =
   | 'invalid_template'
   | 'invalid_secret_ref'
   | 'invalid_usage'
-  | 'invalid_input_schema';
+  | 'invalid_input_schema'
+  | 'invalid_on_failure';
 
 export type PublishWarningCode =
   'approval_path_missing' | 'approval_already_used' | 'limit_not_enforced' | 'ai_token_budget_zero';
@@ -206,8 +207,59 @@ function checkPriority(def: WorkflowDefinition, options: ValidateOptions, issues
   }
 }
 
-function checkTrigger(def: WorkflowDefinition, catalog: Catalog, issues: IssueList): void {
+/**
+ * The trigger type only Relay starts (REQ-238, D-512): a run of a workflow whose `on_failure`
+ * names this one failed. It isn't in the pack catalog, since no caller can start it, and it
+ * takes no config.
+ */
+export const FAILURE_TRIGGER = 'on_failure';
+
+/** v2 failure routing (REQ-238): the handler trigger and the `on_failure` field. */
+function checkFailureRouting(
+  def: WorkflowDefinition,
+  options: ValidateOptions,
+  issues: IssueList,
+): void {
+  const handler = def.trigger.type === FAILURE_TRIGGER && options.failureRouting === true;
+  if (handler) {
+    const config = { secret: def.trigger.secret, cron: def.trigger.cron };
+    for (const [key, value] of Object.entries(config)) {
+      if (value !== undefined) {
+        issues.error(
+          'unknown_trigger_config',
+          `trigger.${key}`,
+          `an ${FAILURE_TRIGGER} trigger takes no ${key}`,
+        );
+      }
+    }
+  }
+  const target = def.on_failure;
+  if (target === undefined) return;
+  if (options.failureRouting !== true) {
+    issues.error('invalid_on_failure', 'on_failure', 'on_failure needs RELAY_FAILURE_ROUTING');
+  } else if (def.trigger.type === FAILURE_TRIGGER) {
+    issues.error(
+      'invalid_on_failure',
+      'on_failure',
+      `an ${FAILURE_TRIGGER} workflow can't name its own handler; a failed handler run is a dead letter`,
+    );
+  } else if (target.workflow_id === def.id) {
+    issues.error(
+      'invalid_on_failure',
+      'on_failure.workflow_id',
+      'a workflow cannot be its own failure handler',
+    );
+  }
+}
+
+function checkTrigger(
+  def: WorkflowDefinition,
+  catalog: Catalog,
+  options: ValidateOptions,
+  issues: IssueList,
+): void {
   const { type } = def.trigger;
+  if (type === FAILURE_TRIGGER && options.failureRouting === true) return;
   if (!isTriggerType(type)) {
     issues.error('invalid_trigger_type', 'trigger.type', `unknown trigger type "${type}"`);
     return;
@@ -581,6 +633,8 @@ export interface ValidateOptions {
   readonly workflowUsage?: boolean;
   /** RELAY_SCHEDULES: a schedule may set timezone, overlap and catch_up, and its cron must compile (REQ-233). */
   readonly schedules?: boolean;
+  /** RELAY_FAILURE_ROUTING: the `on_failure` trigger and field (REQ-238). */
+  readonly failureRouting?: boolean;
   /** RELAY_PRIORITY: a trigger may set `priority` (REQ-265). */
   readonly priority?: boolean;
   /** The limits RELAY_ENFORCE_LIMITS enforces, which publish no longer warns about (REQ-234). */
@@ -597,7 +651,8 @@ export function validateDefinition(
   const issues = new IssueList();
   // Definition order: usage sits before trigger.
   checkUsage(def, options, issues);
-  checkTrigger(def, catalog, issues);
+  checkTrigger(def, catalog, options, issues);
+  checkFailureRouting(def, options, issues);
   checkSigning(def, options, issues);
   checkSchedule(def, options, issues);
   checkPriority(def, options, issues);

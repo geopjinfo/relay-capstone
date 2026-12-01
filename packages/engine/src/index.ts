@@ -46,6 +46,7 @@ export {
 } from './schema/json-schema.js';
 export {
   validateDefinition,
+  FAILURE_TRIGGER,
   type PublishError,
   type PublishErrorCode,
   type PublishIssue,

@@ -46,11 +46,34 @@ export interface WorkflowRunStats {
   readonly lastRunAt: Date;
 }
 
+/** Failed runs in a window, grouped by error code (REQ-238): the dead-letter view. */
+export interface FailureGroup {
+  /** `error.code`; null for a failed run that recorded none. */
+  readonly errorCode: string | null;
+  readonly runs: number;
+  /** How many of them started their workflow's `on_failure` handler. */
+  readonly routed: number;
+  /** The newest failure's created_at. */
+  readonly lastFailedAt: Date;
+  /** The workflows they belong to, by id, at most FAILURE_GROUP_SAMPLE. */
+  readonly workflowIds: readonly string[];
+  /** The newest runs, newest first, at most FAILURE_GROUP_SAMPLE. */
+  readonly recentRunIds: readonly string[];
+}
+
+/** How many workflow ids and run ids one failure group lists. */
+export const FAILURE_GROUP_SAMPLE = 10;
+
+/** At most this many groups, most runs first. */
+export const MAX_FAILURE_GROUPS = 100;
+
 export interface StatsRepository {
   /** Read-only aggregates over the window; nothing here takes a row lock. */
   runStats(query: StatsQuery): Promise<RunStats>;
   /** The same window per workflow, one row for each with a run in it, ordered by id. */
   workflowStats(query: WorkflowStatsQuery): Promise<readonly WorkflowRunStats[]>;
+  /** Failed runs created in the window by error code (REQ-238), most runs first. */
+  failureGroups(query: WorkflowStatsQuery): Promise<readonly FailureGroup[]>;
 }
 
 export const RUN_STATUS_COLUMNS: readonly RunStatusColumn[] = [
@@ -105,7 +128,7 @@ export function createStatsRepository(
       const rows = await sql<{
         start: Date | null;
         status: string | null;
-        trigger_type: 'manual' | 'webhook' | null;
+        trigger_type: string | null;
         n: string | null;
         tokens: string | null;
         p50: number | null;
@@ -143,7 +166,10 @@ export function createStatsRepository(
         if (!isStatus(r.status)) throw new Error(`unknown run status ${r.status}`);
         const n = Number(r.n);
         byStatus[r.status] += n;
-        byTrigger[r.trigger_type] += n;
+        // by_trigger is the v1 pair; scheduled (REQ-233) and failure handler (REQ-238) runs
+        // count in total and by_status only.
+        if (r.trigger_type === 'manual' || r.trigger_type === 'webhook')
+          byTrigger[r.trigger_type] += n;
         total += n;
         tokens += Number(r.tokens);
         const key = r.start.getTime();
@@ -223,6 +249,50 @@ export function createStatsRepository(
         byId.set(r.workflow_id, { ...row, total: row.total + n });
       }
       return [...byId.values()];
+    },
+
+    async failureGroups(query) {
+      const { from, to, workflowId } = query;
+      checkBounds(from, to);
+      await sql`SET LOCAL transaction_read_only = on`.execute(db);
+      const inWs = ws === undefined ? sql<boolean>`true` : sql<boolean>`r.workspace_id = ${ws}`;
+      const inWf =
+        workflowId === undefined ? sql<boolean>`true` : sql<boolean>`r.workflow_id = ${workflowId}`;
+      // One statement, so counts and samples share a snapshot. Failed runs only, over the
+      // created_at range; whether each started a handler is a probe of runs_failure_of_key.
+      const rows = await sql<{
+        code: string | null;
+        n: string;
+        routed: string;
+        last: Date;
+        workflow_ids: string[];
+        run_ids: string[];
+      }>`
+        WITH f AS (
+          SELECT r.id, r.workflow_id, r.created_at, r.error->>'code' AS code,
+                 EXISTS (SELECT 1 FROM runs h
+                          WHERE h.workspace_id = r.workspace_id AND h.failure_of = r.id) AS routed
+          FROM runs r
+          WHERE r.status = 'failed'
+            AND r.created_at >= ${from}::timestamptz AND r.created_at < ${to}::timestamptz
+            AND ${inWs} AND ${inWf})
+        SELECT code, count(*) AS n, count(*) FILTER (WHERE routed) AS routed,
+               max(created_at) AS last,
+               (array_agg(DISTINCT workflow_id ORDER BY workflow_id))[1:${FAILURE_GROUP_SAMPLE}]
+                 AS workflow_ids,
+               (array_agg(id ORDER BY created_at DESC, id DESC))[1:${FAILURE_GROUP_SAMPLE}]
+                 AS run_ids
+        FROM f GROUP BY code
+        ORDER BY count(*) DESC, code COLLATE "C" NULLS LAST
+        LIMIT ${MAX_FAILURE_GROUPS}`.execute(db);
+      return rows.rows.map((r) => ({
+        errorCode: r.code,
+        runs: Number(r.n),
+        routed: Number(r.routed),
+        lastFailedAt: r.last,
+        workflowIds: r.workflow_ids,
+        recentRunIds: r.run_ids,
+      }));
     },
   };
 }

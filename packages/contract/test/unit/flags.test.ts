@@ -109,6 +109,13 @@ describe('profile and flag registry', () => {
           graded: 'forced_off',
           description: FLAG_REGISTRY.find((f) => f.name === 'RELAY_WEBHOOKS')?.description,
         },
+        {
+          name: 'RELAY_FAILURE_ROUTING',
+          value: false,
+          source: 'default',
+          graded: 'forced_off',
+          description: FLAG_REGISTRY.find((f) => f.name === 'RELAY_FAILURE_ROUTING')?.description,
+        },
       ],
     });
     // Each process sees only the flags it reads.
@@ -136,6 +143,7 @@ describe('profile and flag registry', () => {
       ['RELAY_PRIORITY', false, 'default'],
       ['RELAY_RETENTION', false, 'default'],
       ['RELAY_WEBHOOKS', false, 'default'],
+      ['RELAY_FAILURE_ROUTING', false, 'default'],
     ]);
     expect(issuesOf({ OTEL_ENABLED: 'yes' })).toEqual([
       { path: 'OTEL_ENABLED', message: 'must be true or false' },

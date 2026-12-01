@@ -1,4 +1,12 @@
-import { ErrorBody, Stats, StatsQuery, WorkflowStats, WorkflowStatsQuery } from '@relay/contract';
+import {
+  ErrorBody,
+  FailureStats,
+  FailureStatsQuery,
+  Stats,
+  StatsQuery,
+  WorkflowStats,
+  WorkflowStatsQuery,
+} from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { StatsController } from '../controllers/stats-controller.js';
 import { sendResult } from './send-result.js';
@@ -58,6 +66,39 @@ export function workflowStatsRoutes(controller: StatsController): RouteRegistrar
         return sendResult(
           reply,
           await controller.byWorkflow({
+            ...(from === undefined ? {} : { from }),
+            ...(to === undefined ? {} : { to }),
+            ...(workflowId === undefined ? {} : { workflowId }),
+          }),
+        );
+      },
+    );
+  };
+}
+
+/**
+ * The dead-letter view (REQ-238, D-513): failed runs grouped by error code. Production only,
+ * behind RELAY_FAILURE_ROUTING, so the graded route set and OpenAPI stay v1's.
+ */
+export function failureStatsRoutes(controller: StatsController): RouteRegistrar {
+  return (app) => {
+    app.get(
+      '/stats/failures',
+      {
+        schema: {
+          tags: ['runs'],
+          description:
+            'Failed runs created in [from, to), at most 31 days, grouped by error code: counts, ' +
+            'how many started an on_failure handler, the newest failure and samples; read-only SQL.',
+          querystring: FailureStatsQuery,
+          response: { 200: FailureStats, 400: ErrorBody, ...always },
+        },
+      },
+      async (req, reply) => {
+        const { from, to, workflowId } = req.query;
+        return sendResult(
+          reply,
+          await controller.failures({
             ...(from === undefined ? {} : { from }),
             ...(to === undefined ? {} : { to }),
             ...(workflowId === undefined ? {} : { workflowId }),

@@ -7,7 +7,9 @@ import {
   createSecretRepository,
   createRepositories,
   createWebhookRepository,
+  createWebhookDeriveRepository,
   createRunEventRepository,
+  setWorkspace,
   DEFAULT_SCOPE,
   type Repositories,
   type UnitOfWork,
@@ -65,7 +67,7 @@ import { cancelRoutes } from './routes/cancel-routes.js';
 import { compileRoutes } from './routes/compile-routes.js';
 import { opsFlagsRoutes, opsRoutes } from './routes/ops-routes.js';
 import { runRoutes } from './routes/run-routes.js';
-import { statsRoutes, workflowStatsRoutes } from './routes/stats-routes.js';
+import { failureStatsRoutes, statsRoutes, workflowStatsRoutes } from './routes/stats-routes.js';
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
 import { catalogRoutes } from './routes/catalog-routes.js';
 import { workflowRoutes, workflowValidateRoutes } from './routes/workflow-routes.js';
@@ -126,6 +128,7 @@ import {
   createBulkProcessor,
   type BulkProcessor,
 } from './services/bulk-action-service.js';
+import { createFailureRouter, type FailureRouteOutcome } from './services/failure-router.js';
 import { createScheduleService, type ScheduleService } from './services/schedule-service.js';
 import { auditRoutes } from './routes/audit-routes.js';
 import { createAuditController } from './controllers/audit-controller.js';
@@ -149,7 +152,13 @@ export interface Wiring {
   /** Counts the runs reject and cancel end, and auth failures; absent in tests that don't read them. */
   readonly metrics?: Pick<
     ApiMetrics,
-    'runCancelled' | 'securityEvent' | 'rateLimited' | 'scheduleFire' | 'queueFull' | 'bulkItem'
+    | 'runCancelled'
+    | 'securityEvent'
+    | 'rateLimited'
+    | 'scheduleFire'
+    | 'queueFull'
+    | 'bulkItem'
+    | 'failureRoute'
   >;
   /** The NL compiler, bound to its model; main.ts passes it only when NL_COMPILER_ENABLED is on. */
   readonly compile?: CompileFn;
@@ -310,10 +319,32 @@ export function wireRetentionJob(w: {
   });
 }
 
+/**
+ * The change feed relay's repositories (REQ-235): unscoped, since the relay reads every
+ * workspace's events, plus what each consumer needs. main.ts and the tests both build them here.
+ */
+export function changeFeedRepositories(opts: { readonly secrets: boolean }) {
+  return (ex: Kysely<Database>) => ({
+    ...createRepositories(ex),
+    webhookDerive: createWebhookDeriveRepository(ex),
+    // The failure router (REQ-238) inserts a handler run in the failed run's own workspace.
+    failureRoutes: async (workspaceId: string) => {
+      await setWorkspace(ex, workspaceId);
+      const scope = { workspaceId };
+      return {
+        ...createRepositories(ex, scope),
+        ...(opts.secrets ? { secrets: createSecretRepository(ex, scope) } : {}),
+      };
+    },
+  });
+}
+
 /** What main.ts gets: the app's dependencies, plus the scheduler it starts after listen. */
 export type WiredApi = ApiDeps & {
   /** Present with RELAY_SCHEDULES on (REQ-233). */
   readonly scheduler?: Pick<ScheduleService, 'fireNext' | 'reconcile'>;
+  /** Present with RELAY_FAILURE_ROUTING on (REQ-238); main.ts hands it to the change feed relay. */
+  readonly failureRouter?: ReturnType<typeof createFailureRouter>;
   /** Present under production (REQ-232); main.ts starts it after listen. */
   readonly bulkProcessor?: BulkProcessor;
 };
@@ -345,6 +376,7 @@ export function wireApi(w: Wiring): WiredApi {
     schedules: flagOn(flags.flags, 'RELAY_SCHEDULES'),
     enforceLimits: flagOn(flags.flags, 'RELAY_ENFORCE_LIMITS'),
     priority: priorityOn,
+    failureRouting: flagOn(flags.flags, 'RELAY_FAILURE_ROUTING'),
   });
   // Production only, so the graded hook and logs stay exactly v1's (REQ-216).
   const securityEvents =
@@ -409,6 +441,21 @@ export function wireApi(w: Wiring): WiredApi {
         ...(w.metrics === undefined
           ? {}
           : { onFire: (outcome: string) => w.metrics?.scheduleFire(outcome) }),
+      })
+    : undefined;
+  // Failure routing (REQ-238): a change feed consumer that starts handlers through the trigger
+  // path, in the relay's cursor transaction.
+  const failureRouter = flagOn(flags.flags, 'RELAY_FAILURE_ROUTING')
+    ? createFailureRouter({
+        triggers: triggerService,
+        log: w.logger,
+        ...(w.metrics === undefined
+          ? {}
+          : {
+              onRoute: (outcome: FailureRouteOutcome) => {
+                w.metrics?.failureRoute(outcome);
+              },
+            }),
       })
     : undefined;
   const ops = createOpsController(readiness, flags);
@@ -598,6 +645,7 @@ export function wireApi(w: Wiring): WiredApi {
           catalogRoutes(createCatalogController(w.catalogFiles)),
           versionRoutes(createVersionController(workflows)),
           workflowStatsRoutes(statsController),
+          ...(failureRouter === undefined ? [] : [failureStatsRoutes(statsController)]),
           rerunRoutes(createRerunController(triggerService)),
           bulkActionRoutes(
             createBulkActionController(
@@ -659,6 +707,7 @@ export function wireApi(w: Wiring): WiredApi {
   return {
     logger: w.logger,
     ...(schedules === undefined ? {} : { scheduler: schedules }),
+    ...(failureRouter === undefined ? {} : { failureRouter }),
     ...(bulkProcessor === undefined ? {} : { bulkProcessor }),
     apiKeys,
     sessions,

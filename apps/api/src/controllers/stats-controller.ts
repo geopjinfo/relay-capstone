@@ -1,4 +1,4 @@
-import type { ErrorBody, Stats, WorkflowStats } from '@relay/contract';
+import type { ErrorBody, FailureStats, Stats, WorkflowStats } from '@relay/contract';
 import type {
   StatsRequest,
   StatsService,
@@ -9,6 +9,7 @@ import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js
 export interface StatsController {
   get(req: StatsRequest): Promise<HttpResult<Stats | ErrorBody>>;
   byWorkflow(req: WorkflowStatsRequest): Promise<HttpResult<WorkflowStats | ErrorBody>>;
+  failures(req: WorkflowStatsRequest): Promise<HttpResult<FailureStats | ErrorBody>>;
 }
 
 /** succeeded / (succeeded + failed + cancelled), or null when none has ended. */
@@ -65,6 +66,26 @@ export function createStatsController(service: StatsService): StatsController {
             success_rate: successRate(w.byStatus),
             duration_ms: { p50: w.durationP50Ms, p95: w.durationP95Ms },
             last_run_at: w.lastRunAt.toISOString(),
+          })),
+        },
+      };
+    },
+    async failures(req) {
+      const res = await service.failures(req);
+      if (!res.ok) return toErrorResult(res.error);
+      const { from, to, groups } = res.value;
+      return {
+        status: SUCCESS_STATUS.getFailureStats,
+        body: {
+          from,
+          to,
+          groups: groups.map((g) => ({
+            error_code: g.errorCode,
+            runs: g.runs,
+            routed: g.routed,
+            last_failed_at: g.lastFailedAt.toISOString(),
+            workflow_ids: [...g.workflowIds],
+            recent_run_ids: [...g.recentRunIds],
           })),
         },
       };

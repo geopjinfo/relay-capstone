@@ -37,7 +37,7 @@ export interface OverLimitKey {
 export interface OverLimit extends OverLimitKey {
   readonly reason: CancelReason;
 }
-export type TriggerType = 'manual' | 'webhook' | 'schedule';
+export type TriggerType = 'manual' | 'webhook' | 'schedule' | 'on_failure';
 
 export interface RunError {
   readonly code: string;
@@ -74,6 +74,8 @@ export interface RunState {
   readonly workflowVersion?: number | null;
   /** The run this one re-runs (REQ-230); null for every other run, or once that run is purged. */
   readonly rerunOf?: string | null;
+  /** The failed run a handler run was started for (REQ-238); null otherwise, or once purged. */
+  readonly failureOf?: string | null;
 }
 
 export interface NewRun {
@@ -100,6 +102,8 @@ export interface NewRun {
   readonly scheduledFor?: Date;
   /** The run this one re-runs (REQ-230). */
   readonly rerunOf?: string;
+  /** The failed run an `on_failure` run handles (REQ-238); required for that type only. */
+  readonly failureOf?: string;
   /**
    * Record `workflowVersion` even if another version serves now: a re-run of the original version
    * (REQ-230, D-326). The workflow must still be published. Without it the insert checks that
@@ -112,7 +116,10 @@ export type CreateRunOutcome =
   | { readonly kind: 'created'; readonly run: RunState }
   /** The workflow is missing or a draft. */
   | { readonly kind: 'not_published' }
-  /** A run for this schedule occurrence already exists (REQ-233); nothing was inserted. */
+  /**
+   * A run for this schedule occurrence (REQ-233), or a handler run for this failed run
+   * (REQ-238), already exists; nothing was inserted.
+   */
   | { readonly kind: 'duplicate'; readonly runId: string }
   /** Still published, but another version serves since the caller read it; read again. */
   | { readonly kind: 'changed' };
@@ -288,6 +295,7 @@ const COLUMNS = [
   'triggered_by_user_id',
   'workflow_version',
   'rerun_of',
+  'failure_of',
 ] as const;
 
 const secretPins = z.record(z.string(), z.number().int().min(1));
@@ -337,6 +345,7 @@ export function toRunState(row: Pick<Selectable<RunsTable>, (typeof COLUMNS)[num
     triggeredByUserId: row.triggered_by_user_id,
     workflowVersion: row.workflow_version,
     rerunOf: row.rerun_of,
+    failureOf: row.failure_of,
   };
 }
 
@@ -428,6 +437,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
           'required_features',
           'scheduled_for',
           'rerun_of',
+          'failure_of',
         ])
         .expression((eb) =>
           eb
@@ -454,6 +464,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
               sql<string[]>`${requiredFeatures(run)}::text[]`.as('required_features'),
               sql<Date | null>`${run.scheduledFor ?? null}::timestamptz`.as('scheduled_for'),
               sql<string | null>`${run.rerunOf ?? null}`.as('rerun_of'),
+              sql<string | null>`${run.failureOf ?? null}`.as('failure_of'),
             ])
             .where('id', '=', run.workflowId)
             .where(workflowInWorkspace)
@@ -472,6 +483,15 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
               .doNothing(),
           ),
         )
+        // Likewise a second handler run for one failed run (REQ-238).
+        .$if(run.failureOf !== undefined, (qb) =>
+          qb.onConflict((oc) =>
+            oc
+              .columns(['workspace_id', 'failure_of'])
+              .where('failure_of', 'is not', null)
+              .doNothing(),
+          ),
+        )
         .returning(COLUMNS)
         .executeTakeFirst();
       if (row !== undefined) return { kind: 'created', run: toRunState(row) };
@@ -481,6 +501,15 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
           .select('id')
           .where('workflow_id', '=', run.workflowId)
           .where(sql<boolean>`scheduled_for = ${run.scheduledFor}::timestamptz`)
+          .where(runInWorkspace)
+          .executeTakeFirst();
+        if (taken !== undefined) return { kind: 'duplicate', runId: taken.id };
+      }
+      if (run.failureOf !== undefined) {
+        const taken = await db
+          .selectFrom('runs')
+          .select('id')
+          .where('failure_of', '=', run.failureOf)
           .where(runInWorkspace)
           .executeTakeFirst();
         if (taken !== undefined) return { kind: 'duplicate', runId: taken.id };

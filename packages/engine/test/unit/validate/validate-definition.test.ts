@@ -388,6 +388,57 @@ describe('validateDefinition', () => {
     ]);
   });
 
+  it('REQ-238: on_failure needs RELAY_FAILURE_ROUTING, takes no config and never chains', () => {
+    const issues = (overrides: Record<string, unknown>, options: ValidateOptions) => {
+      const result = validateDefinition(definition(overrides), catalog, options);
+      return result.ok ? [] : result.errors.map((e) => [e.code, e.path]);
+    };
+    const on = { failureRouting: true };
+    // A handler: started only by Relay, when a run of a workflow that names it fails.
+    expect(issues({ trigger: { type: 'on_failure' } }, on)).toEqual([]);
+    expect(issues({ trigger: { type: 'on_failure', secret: 's', cron: '* * * * *' } }, on)).toEqual(
+      [
+        ['unknown_trigger_config', 'trigger.secret'],
+        ['unknown_trigger_config', 'trigger.cron'],
+      ],
+    );
+    // A failing workflow names its handler.
+    expect(issues({ on_failure: { workflow_id: 'wf_handler' } }, on)).toEqual([]);
+    expect(issues({ on_failure: { workflow_id: 'wf_test' } }, on)).toEqual([
+      ['invalid_on_failure', 'on_failure.workflow_id'],
+    ]);
+    // No chains: a handler that fails lands in the dead-letter view, not another handler.
+    expect(
+      issues({ trigger: { type: 'on_failure' }, on_failure: { workflow_id: 'wf_other' } }, on),
+    ).toEqual([['invalid_on_failure', 'on_failure']]);
+    // Off (and so under graded), neither exists.
+    expect(issues({ trigger: { type: 'on_failure' } }, {})).toEqual([
+      ['invalid_trigger_type', 'trigger.type'],
+    ]);
+    expect(issues({ on_failure: { workflow_id: 'wf_handler' } }, {})).toEqual([
+      ['invalid_on_failure', 'on_failure'],
+    ]);
+  });
+
+  it('REQ-238: on_failure parses only as { workflow_id }', () => {
+    const base = {
+      id: 'wf_test',
+      name: 'Test',
+      trigger: { type: 'manual' },
+      entry: 'n1',
+      limits: { max_steps: 5 },
+      nodes: [{ id: 'n1', type: 'notify', params: notify, next: null }],
+    };
+    expect(parseDefinition({ ...base, on_failure: { workflow_id: '' } }).ok).toBe(false);
+    expect(parseDefinition({ ...base, on_failure: { workflow_id: 'x'.repeat(101) } }).ok).toBe(
+      false,
+    );
+    expect(parseDefinition({ ...base, on_failure: { workflow_id: 'wf_a', extra: 1 } }).ok).toBe(
+      false,
+    );
+    expect(parseDefinition({ ...base, on_failure: { workflow_id: 'wf_a' } }).ok).toBe(true);
+  });
+
   it('REQ-003: reports every problem, with the first one first', () => {
     const result = validateDefinition(
       definition({
