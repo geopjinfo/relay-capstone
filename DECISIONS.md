@@ -1725,6 +1725,18 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** every page renders Sans text first, so preloading it removes a late swap; Mono shows up mostly in tables and details, and preloading it too would compete with the script for the first round trip. The plugin runs after Vite hashes the file, so the href can't go stale. One utility keyed off `data-view` lets the Simple view drop mono labels without touching each screen, and a test stops new screens hand-rolling the class list.
 - **Trade-off:** the Simple view isn't built yet, so until REQ-359 sets the attribute every label renders the Developer way, which is the brand default.
 
+## D-573 Shape and elevation as tokens; the focus ring stays 3 px
+- **Date:** 2026-12-01
+- **Decision:** REQ-303. `tokens.css` gains `--elevation-popover` (ring plus `0 8px 24px` shadow in light, ring only in dark) and `--scrim` per theme, exposed as `shadow-popover` and a `scrim` utility. Dialogs use `rounded-dialog` (4 px); everything else stays `rounded-control` (2 px). The dotted grid is a `dot-grid` utility that `:root[data-view='simple']` switches off. A test rejects other radii, hand-written `shadow-[…]` values, `radial-gradient` in components and the stock `bg-black`/`bg-white` classes.
+- **Why:** the brand's elevation differs by theme, so it has to be a token, not an arbitrary value in one component. The dialog backdrops used `bg-black/40`, which compiles to nothing once the stock palette is off (D-297), so modals had no dimming at all.
+- **Trade-off:** the brand sheet asks for a 2 px focus outline; the console keeps the 3 px ring REQ-084 already tests, which is stricter and keeps the same 2 px offset (ADR-0003).
+
+## D-574 Node types are told apart by Lucide icon and name
+- **Date:** 2026-12-01
+- **Decision:** REQ-304. `components/node-type-icon.tsx` maps each catalog type to one Lucide icon: `http_request` Globe, `condition` GitBranch, `delay` Timer, `notify` Bell, `ai` Bot, `approval` UserCheck, `order_action` PackageCheck, and Box for anything else. `NodeTypeIcon` draws the icon (hidden) and the type's name. The status map is exported as `STATUS_ICONS` so a test pins brand C's choices.
+- **Why:** the brand keeps ultraviolet for selection and status colour for status (ADR-0003), so a type can't be a colour. UserCheck rather than Hand for approval nodes, because Hand already means "waiting for approval" on the status chip; Bot rather than Sparkles for AI, because the step is a bounded decision, not magic. The step-category hues of REQ-510 come later as muted tokens, not as bars.
+- **Trade-off:** none of the seven icons is a perfect fit for a non-technical reader, so the name always sits beside the icon.
+
 ## D-610 TrustDesk and Prism upstream packs: not vendored, own datasets in the same shape
 - **Date:** 2026-12-01
 - **Decision:** D-AO1's licence check. `airtribe-projects/trustdesk-capstone` (commit `01adf207`) and `airtribe-projects/prism-capstone` (commit `0b02e044`) have no LICENSE file and no licence text in any file, so nothing grants a right to redistribute them, under Apache-2.0 or anything else. Per D-AO1's fallback, neither is vendored. TrustDesk ships its own dataset in `apps/trustdesk/data` with the brief's layout, field names, id scheme and tool names (REQ-540); the Prism showcase writes compatible data files the same way (REQ-521). Reports say which dataset they ran. `TRUSTDESK_DATA_DIR` lets a person who has the brief's pack run the service and evals against it locally, without the repo shipping it.
