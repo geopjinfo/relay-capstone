@@ -8,11 +8,15 @@ export interface KbChunk {
   readonly text: string;
 }
 
-/** Words a search may use; more than this from one query adds noise, not recall. */
-export const MAX_SEARCH_WORDS = 32;
+/**
+ * Words a search may use. The query is at most 4,000 characters, so this only stops a pathological
+ * one; any real ticket keeps every word, and a word the KB doesn't contain simply matches nothing.
+ */
+export const MAX_SEARCH_WORDS = 256;
 
 const HEADER_LINE = /^(Doc ID|Audience|Version):/i;
-const FENCE = /^\s*(```|~~~)/;
+// An opening fence; it closes on a line of the same character, at least as long (CommonMark).
+const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
 // Postgres drops these anyway; keeping them out first means a polite opening can't use up the
 // word budget before the words that say what the ticket is about.
@@ -37,10 +41,19 @@ const STOP_WORDS = new Set(
 export function chunkKbDocument(doc: KbDocument): KbChunk[] {
   const preamble: string[] = [];
   const sections: { heading: string; lines: string[] }[] = [];
-  let fenced = false;
+  let fence: string | undefined;
   for (const line of doc.content.split('\n')) {
-    if (FENCE.test(line)) fenced = !fenced;
-    if (!fenced && line.startsWith('## ')) {
+    const marker = FENCE.exec(line)?.[1];
+    if (fence === undefined && marker !== undefined) fence = marker;
+    else if (
+      fence !== undefined &&
+      marker !== undefined &&
+      marker[0] === fence[0] &&
+      marker.length >= fence.length &&
+      line.trim() === marker
+    )
+      fence = undefined;
+    else if (fence === undefined && line.startsWith('## ')) {
       sections.push({ heading: line.slice(3).trim(), lines: [] });
       continue;
     }
@@ -63,25 +76,18 @@ export function chunkKbDocument(doc: KbDocument): KbChunk[] {
 
 /**
  * The words of a query that go to Postgres: letters, marks and digits only, lower-cased,
- * distinct, without stop words. Past the cap the longest words are kept, in their original
- * order. They're joined with ` or ` for `websearch_to_tsquery`, so `or` itself is dropped and
- * nothing else in the text can act as query syntax.
+ * distinct, without stop words, in order. They're joined with ` or ` for `websearch_to_tsquery`,
+ * so `or` itself is dropped and nothing else in the text can act as query syntax.
  */
 export function searchWords(query: string): string[] {
   const words = new Set<string>();
   for (const m of query
     .normalize('NFC')
     .toLowerCase()
-    .matchAll(/[\p{L}\p{M}\p{N}]+/gu))
-    if (m[0] !== 'or' && !STOP_WORDS.has(m[0])) words.add(m[0]);
-  const all = [...words];
-  if (all.length <= MAX_SEARCH_WORDS) return all;
-  const keep = new Set(
-    all
-      .map((w, i) => ({ w, i }))
-      .sort((a, b) => b.w.length - a.w.length || a.i - b.i)
-      .slice(0, MAX_SEARCH_WORDS)
-      .map((x) => x.w),
-  );
-  return all.filter((w) => keep.has(w));
+    .matchAll(/[\p{L}\p{M}\p{N}]+/gu)) {
+    if (m[0] === 'or' || STOP_WORDS.has(m[0])) continue;
+    words.add(m[0]);
+    if (words.size === MAX_SEARCH_WORDS) break;
+  }
+  return [...words];
 }

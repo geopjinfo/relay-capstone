@@ -167,6 +167,16 @@ describe('KB search', () => {
     expect(top).toContain('KB-SHIPPING-001');
   });
 
+  it('REQ-542: a pasted link does not push the policy out of the results', async () => {
+    const top = (
+      await hits(
+        'https://photos.example.com/album/x7Kq?utm_source=mail&utm_medium=share&fbclid=AbC ' +
+          'My speaker arrived damaged three days after delivery, I want a replacement or refund.',
+      )
+    ).map((r) => r.doc_id);
+    expect(top).toContain('KB-REFUND-001');
+  });
+
   it('REQ-542: a re-seed after a document is shortened leaves no stale chunk', async () => {
     const ds = await readDataset();
     const cut = (text: string): string =>
