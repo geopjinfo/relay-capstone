@@ -271,6 +271,7 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 | REQ-304 | Icon system | v2 Must | Console | v2 G7a, D-574, ADR-0003 | SAD 5.6 Design tokens | apps/console components/icons.ts, components/node-type-icon.tsx, components/status-chip.tsx, components/run-waterfall.tsx | component | apps/console/test/component/icons.test.tsx | none | done |
 | REQ-307 | Voice and copy system | v2 Must | Console | v2 G7a, D-575, ADR-0003 | SAD 5.6 Design tokens | apps/console copy/copy.ts, components/status-chip.tsx, components/error-banner.tsx | unit | apps/console/test/unit/copy.test.ts | none | done |
 | REQ-308 | Error catalogue | v2 Must | Console | v2 G7a, D-576, ADR-0003 | SAD 5.6 Design tokens | apps/console copy/errors.ts, components/run-callouts.tsx | unit, component | apps/console/test/unit/errors.test.ts, apps/console/test/component/run-error.test.tsx | none | done |
+| REQ-347 | Motion tokens and rules | v2 Must | Console | v2 G7e, D-577, ADR-0005 | SAD 5.6 Design tokens | apps/console styles/tokens.css, styles/global.css, motion/tokens.ts, components/button.tsx | unit | apps/console/test/unit/motion-tokens.test.ts | none | done |
 
 ## 4. Reverse map: what gets graded or checked, and which REQs it proves
 
