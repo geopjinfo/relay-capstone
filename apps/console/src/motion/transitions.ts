@@ -78,9 +78,9 @@ export function handleSkippedTransitions(): () => void {
   if (typeof document.startViewTransition !== 'function') return () => undefined;
   const start = document.startViewTransition.bind(document);
   document.startViewTransition = (arg?: Parameters<Document['startViewTransition']>[0]) => {
-    const transition = start(arg);
-    handleSkip(transition);
-    return transition;
+    const started = start(arg);
+    handleSkip(started);
+    return started;
   };
   return () => {
     document.startViewTransition = start;

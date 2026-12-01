@@ -113,6 +113,9 @@ function transitionValue(value: string): string[] {
 }
 
 const stripComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, '');
+// Prose in a comment ("the older transition") is not a class; a URL's // is not a comment.
+const stripScriptComments = (text: string): string =>
+  stripComments(text).replace(/(^|[^:])\/\/.*$/gm, '$1');
 
 /** @keyframes by name, plus Tailwind theme `--animate-x: name …` aliases. */
 export function keyframesOf(css: string): Map<string, string[]> {
@@ -149,7 +152,7 @@ describe('motion performance (REQ-356)', () => {
   it('REQ-356: every transition and animation in the console source moves only rule 3 properties', () => {
     const bad: string[] = [];
     for (const { path, text } of sources) {
-      for (const utility of utilities(text)) {
+      for (const utility of utilities(stripScriptComments(text))) {
         for (const p of moved(utility, keyframes) ?? [])
           if (!allowed(p)) bad.push(`${path}: ${utility} moves ${p}`);
       }
@@ -193,6 +196,9 @@ describe('motion performance (REQ-356)', () => {
     expect(found('<i className="[transition:height_200ms]" />')).toEqual(['height']);
     expect(found('<i className="[animation:grow_1s]" />')).toEqual(['height']);
     expect(found('<i className="animate-soft" />')).toEqual(['opacity']);
+    const scanned = (text: string) => found(stripScriptComments(text));
+    expect(scanned('// the older transition\n/* a view transition */ const a = 1;')).toEqual([]);
+    expect(scanned("<a href='https://x.org' className='transition-all' />")).toEqual(['all']);
     expect(found('<i className="transition-discrete" />')).toEqual([
       'unknown utility transition-discrete',
     ]);
