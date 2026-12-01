@@ -1107,6 +1107,13 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - A database failure in a check answers 503 `database_unavailable`.
 - Under `RELAY_PROFILE=graded`, or with the flag off, nothing changes: no limit, no table writes, no new metric and no 429 in the document. The error catalogue's `rate_limited` line, in every profile's document, names these limits.
 
+### REQ-261 Queue admission (v2 Should, G5)
+- The v2 flag `RELAY_QUEUE_ADMISSION` (refused under `graded`, on by default under `production`) bounds the backlog. A manual trigger, a webhook or a re-run that would start a new run is refused while `RELAY_MAX_READY_JOBS` (default 10,000, 1 to 1,000,000) or more jobs are `ready` and due, that is, waiting for a worker (D-400).
+- The refusal is 503 `queue_full` "N or more runs are already waiting for a worker; retry later" with `Retry-After: 30`. It starts no run, writes no audit row and claims no Idempotency-Key, and `relay_queue_full_total{trigger_type}` counts it.
+- Parked runs (approvals, delays), leased runs and runs not yet due are not backlog. The count reads at most the cap's worth of the partial ready index.
+- The check comes after the workflow, secret and signature checks, so a client error still answers first. An Idempotency-Key or webhook-id replay returns its earlier run at any depth. A scheduled fire is never refused. A bulk re-run item refused this way is tried again later, like a transient failure, before it is recorded as failed.
+- Under `RELAY_PROFILE=graded`, or with the flag off, nothing changes: no count, no refusal, no new metric. The error catalogue's `queue_full` line appears in every profile's document.
+
 ### REQ-267 Run retention per workspace (v2 Must, G5, GR)
 - Part one, built: a workspace's run retention and the batched purge. Part two, planned: erasure by run and by subject (D-328).
 - The v2 flag `RELAY_RETENTION` (refused under `graded`, on by default under `production`) adds `GET` and `PUT /settings/retention`, `{ "run_retention_days": <1 to 3650> | null }`. Null, the default, keeps every run, which is v1's rule (D-123). Only an admin or owner session, or the demo token, may read or set it; no API key can, whatever its scopes (action `data:manage`). A body out of range, not an integer or with another field is 400. Without a purge login (below), a number is refused with 409 `retention_unavailable`, since it would never be applied; null is still accepted. Each `PUT` appends a `data`/`retention_changed` audit row with the value before and after.

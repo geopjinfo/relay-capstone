@@ -109,6 +109,7 @@ describe('profile and flag registry', () => {
       ['RELAY_RATE_LIMITS', false, 'default'],
       ['RELAY_ENFORCE_LIMITS', false, 'default'],
       ['RELAY_EVENT_STREAM', false, 'default'],
+      ['RELAY_QUEUE_ADMISSION', false, 'default'],
       ['RELAY_RETENTION', false, 'default'],
     ]);
     expect(issuesOf({ OTEL_ENABLED: 'yes' })).toEqual([

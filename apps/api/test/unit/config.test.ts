@@ -210,6 +210,20 @@ describe('api config', () => {
     ]);
   });
 
+  it('REQ-261: queue admission exists only with RELAY_QUEUE_ADMISSION, on by default under production', () => {
+    expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).maxReadyJobs).toBeNull();
+    const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
+    expect(loadApiConfig(prod).maxReadyJobs).toBe(10_000);
+    expect(loadApiConfig({ ...prod, RELAY_MAX_READY_JOBS: '50' }).maxReadyJobs).toBe(50);
+    expect(loadApiConfig({ ...prod, RELAY_QUEUE_ADMISSION: 'false' }).maxReadyJobs).toBeNull();
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_QUEUE_ADMISSION: 'true' }).variables,
+    ).toEqual(['RELAY_QUEUE_ADMISSION']);
+    expect(errorFor({ ...prod, RELAY_MAX_READY_JOBS: '0' }).variables).toEqual([
+      'RELAY_MAX_READY_JOBS',
+    ]);
+  });
+
   it('REQ-211: session lifetimes have bounds, and the idle one may not outlast the absolute one', () => {
     expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).auth).toMatchObject({
       sessionIdleSeconds: 1_800,

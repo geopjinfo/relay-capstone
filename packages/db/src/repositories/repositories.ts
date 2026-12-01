@@ -48,7 +48,7 @@ export function createRepositories(
     approvals: createApprovalRepository(executor, scope),
     audit: createAuditRepository(executor, scope),
     bulkActions: createBulkActionRepository(executor, scope),
-    jobs: createJobRepository(executor),
+    jobs: createJobRepository(executor, scope),
     retention: createRetentionRepository(executor, scope),
     runs: createRunRepository(executor, scope),
     schedules: createScheduleRepository(executor, scope),

@@ -139,6 +139,7 @@ const wired = wireApi({
   },
   loginThrottle: config.auth.loginThrottle,
   rateLimits: config.rateLimits,
+  maxReadyJobs: config.maxReadyJobs,
   bulk: config.bulk,
   retentionPurge: config.retention?.purgeDatabase != null,
   ...(config.oidc === null ? {} : { oidc: createOidcProvider(config.oidc) }),
