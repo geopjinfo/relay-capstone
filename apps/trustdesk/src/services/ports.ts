@@ -1,4 +1,5 @@
 import type { Customer, Order, Ticket } from '../domain/dataset.js';
+import type { Escalation, NewDraft, NewEscalation, ReplyDraft } from '../domain/desk.js';
 import type { ReturnRule } from '../domain/policy.js';
 
 export type AuthVerdict = 'allowed' | 'denied' | 'unavailable';
@@ -65,4 +66,19 @@ export interface PolicyRepository {
   order(orderId: string): Promise<Order | null>;
   /** The text of each of these chunk ids that exists. */
   chunkTexts(ids: readonly string[]): Promise<Map<string, string>>;
+}
+
+export interface DeskRepository {
+  ticketExists(ticketId: string): Promise<boolean>;
+  /** Writes once per key; a later call with the key gets the first call's row. */
+  storeDraft(
+    key: string,
+    draft: NewDraft,
+  ): Promise<{ readonly created: boolean; readonly draft: ReplyDraft }>;
+  /** Marks a pending draft sent; a sent one comes back unchanged, an unknown one as null. */
+  sendDraft(draftId: string): Promise<ReplyDraft | null>;
+  escalate(
+    key: string,
+    escalation: NewEscalation,
+  ): Promise<{ readonly created: boolean; readonly escalation: Escalation }>;
 }
