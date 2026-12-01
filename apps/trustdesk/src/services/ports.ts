@@ -42,3 +42,19 @@ export interface TicketRepository {
   get(ticketId: string): Promise<Ticket | null>;
   context(ticketId: string, related: number): Promise<TicketContext | null>;
 }
+
+export interface KbHit {
+  readonly chunk_id: string;
+  readonly doc_id: string;
+  readonly title: string;
+  readonly audience: string;
+  readonly version: string;
+  readonly heading: string;
+  readonly text: string;
+  readonly score: number;
+}
+
+export interface KbRepository {
+  /** Chunks matching any of the words, best first; empty words find nothing. */
+  search(words: readonly string[], limit: number): Promise<KbHit[]>;
+}

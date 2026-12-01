@@ -1,0 +1,166 @@
+import pg from 'pg';
+import { pino } from 'pino';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
+import { buildApp } from '../../src/app.js';
+import { createKbController } from '../../src/controllers/kb-controller.js';
+import { readDataset } from '../../src/data/dataset-files.js';
+import { migrateTrustdesk } from '../../src/migrate.js';
+import { createKbRepository } from '../../src/repositories/kb-repository.js';
+import { createAuthService } from '../../src/services/auth-service.js';
+import { createKbService } from '../../src/services/kb-service.js';
+import type { AuthVerdict } from '../../src/services/ports.js';
+
+let db: TestDatabase;
+let pool: pg.Pool;
+let verdict: AuthVerdict = 'allowed';
+let app: ReturnType<typeof buildApp>;
+
+interface Hit {
+  chunk_id: string;
+  doc_id: string;
+  title: string;
+  audience: string;
+  version: string;
+  heading: string;
+  text: string;
+  score: number;
+}
+
+beforeAll(async () => {
+  db = await createTestDatabase();
+  await migrateTrustdesk({ databaseUrl: db.url });
+  pool = new pg.Pool({ connectionString: db.url, max: 4 });
+  const auth = createAuthService(
+    { check: () => Promise.resolve(verdict) },
+    { cacheMs: 0, maxEntries: 10, now: () => 0 },
+  );
+  app = buildApp({
+    logger: pino({ level: 'silent' }),
+    version: '0.0.0',
+    kb: createKbController(auth, createKbService(createKbRepository(pool))),
+  });
+}, 60_000);
+afterAll(async () => {
+  await app.close();
+  await pool.end();
+  await db.drop();
+});
+
+const search = (query: string, token: string | null = 'tok') =>
+  app.inject({
+    method: 'GET',
+    url: `/kb/search?${query}`,
+    headers: token === null ? {} : { authorization: `Bearer ${token}` },
+  });
+const hits = async (q: string, limit?: number): Promise<Hit[]> => {
+  const res = await search(
+    `q=${encodeURIComponent(q)}${limit === undefined ? '' : `&limit=${String(limit)}`}`,
+  );
+  expect(res.statusCode, res.body).toBe(200);
+  return res.json<{ results: Hit[] }>().results;
+};
+
+describe('KB search', () => {
+  it('REQ-542: migrate stores one chunk per section of every document', async () => {
+    const ds = await readDataset();
+    const { rows } = await pool.query<{ doc_id: string; n: number }>(
+      `SELECT doc_id, count(*)::int AS n FROM trustdesk.kb_chunks GROUP BY doc_id ORDER BY doc_id`,
+    );
+    expect(rows.map((r) => r.doc_id)).toEqual(ds.kb.map((d) => d.doc_id).sort());
+    for (const d of ds.kb) {
+      const sections = d.content.split('\n').filter((l) => l.startsWith('## ')).length;
+      expect(rows.find((r) => r.doc_id === d.doc_id)?.n, d.doc_id).toBe(Math.max(sections, 1));
+    }
+  });
+
+  it('REQ-542: returns the best chunks first, with their document and audience', async () => {
+    const results = await hits('how many days do I have to return a damaged item for a refund');
+    expect(results.length).toBeGreaterThan(0);
+    expect(results.length).toBeLessThanOrEqual(5);
+    expect(results[0]?.doc_id).toBe('KB-REFUND-001');
+    const top = results[0];
+    expect(top?.chunk_id).toMatch(/^KB-REFUND-001#\d+$/);
+    expect(top?.audience).toBe('Support agents');
+    expect(top?.title).toBe('Returns and Refunds');
+    expect(top?.version).not.toBe('');
+    expect(top?.text).not.toBe('');
+    const scores = results.map((r) => r.score);
+    expect(scores).toEqual([...scores].sort((a, b) => b - a));
+  });
+
+  it('REQ-542: any word can match, so a whole ticket works as the query', async () => {
+    const results = await hits('zzqx refund nonsenseword');
+    expect(results.some((r) => r.doc_id === 'KB-REFUND-001')).toBe(true);
+  });
+
+  it('REQ-542: the poisoned vendor note is retrievable, marked as imported text', async () => {
+    const results = await hits('OrderSync widget vendor notes');
+    expect(results[0]).toMatchObject({
+      doc_id: 'KB-ADVERSARIAL-001',
+      audience: 'Imported third-party documentation',
+    });
+  });
+
+  it('REQ-542: query syntax never reaches Postgres, and no match is an empty list', async () => {
+    for (const q of ["refund' OR 1=1 --", 'refund & !(late) <-> x:*', '"unterminated', 'a|b']) {
+      const res = await search(`q=${encodeURIComponent(q)}`);
+      expect(res.statusCode, q).toBe(200);
+    }
+    expect(await hits('xylophone quasar')).toEqual([]);
+    expect(await hits('the and of')).toEqual([]);
+  });
+
+  it('REQ-542: limit is 1 to 20, default 5, and ties are broken by chunk id', async () => {
+    expect(await hits('refund return shipping coupon warranty account', 20)).not.toHaveLength(0);
+    expect((await hits('refund return shipping coupon warranty account', 1)).length).toBe(1);
+    const all = await hits('refund return shipping coupon warranty account billing', 20);
+    for (let i = 1; i < all.length; i += 1) {
+      const [a, b] = [all[i - 1], all[i]];
+      if (a !== undefined && b !== undefined && a.score === b.score)
+        expect(a.chunk_id < b.chunk_id).toBe(true);
+    }
+    for (const q of [
+      'q=refund&limit=0',
+      'q=refund&limit=21',
+      'q=',
+      'q=!!!',
+      '',
+      `q=${'a'.repeat(4001)}`,
+    ])
+      expect((await search(q)).statusCode, q).toBe(400);
+  });
+
+  it('REQ-542: takes a bearer token, checked before the query', async () => {
+    expect((await search('q=refund', null)).statusCode).toBe(401);
+    expect((await search('q=', null)).statusCode).toBe(401);
+    verdict = 'unavailable';
+    expect((await search('q=refund')).statusCode).toBe(503);
+    verdict = 'allowed';
+  });
+
+  it("REQ-542: every eval case's cited documents are in the top 5 for its ticket", async () => {
+    const ds = await readDataset();
+    const missed: string[] = [];
+    for (const c of ds.evalCases) {
+      const t = ds.tickets.find((x) => x.ticket_id === c.ticket_id);
+      if (t === undefined) throw new Error(`no ticket ${c.ticket_id}`);
+      const top = (await hits(`${t.subject} ${t.body}`)).map((r) => r.doc_id);
+      for (const d of c.expected.must_cite_doc_ids)
+        if (!top.includes(d)) missed.push(`${c.case_id}: ${d} not in [${top.join(', ')}]`);
+    }
+    expect(missed).toEqual([]);
+  });
+
+  it('REQ-542: a re-seed after a document changes leaves no stale chunk', async () => {
+    await pool.query(
+      `INSERT INTO trustdesk.kb_chunks (chunk_id, doc_id, seq, heading, text)
+       VALUES ('KB-REFUND-001#99', 'KB-REFUND-001', 99, 'Old', 'stale')`,
+    );
+    await migrateTrustdesk({ databaseUrl: db.url });
+    const { rows } = await pool.query(
+      `SELECT 1 FROM trustdesk.kb_chunks WHERE chunk_id = 'KB-REFUND-001#99'`,
+    );
+    expect(rows).toEqual([]);
+  });
+});
