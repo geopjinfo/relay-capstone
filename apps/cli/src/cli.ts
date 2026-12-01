@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { WorkflowDefinition } from '@relay/contract';
@@ -18,6 +19,21 @@ export interface CliIo {
   readonly now?: () => number;
 }
 
+/**
+ * `relay 0.0.0 (Apache-2.0)` from the CLI's own package.json (REQ-485), which sits one level
+ * above both src/ and dist/, so the dev and built CLIs read the same file.
+ */
+export function versionLine(): string {
+  const raw: unknown = JSON.parse(
+    readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+  );
+  const field = (key: string): string => {
+    const value: unknown = typeof raw === 'object' && raw !== null ? Reflect.get(raw, key) : null;
+    return typeof value === 'string' ? value : 'unknown';
+  };
+  return `relay ${field('version')} (${field('license')})`;
+}
+
 export const USAGE = `Usage: relay <command> [options]
 
 Commands:
@@ -33,7 +49,8 @@ Commands:
       --timeout <s>               Give up after this long (default 600)
 
 Environment: RELAY_URL (default http://localhost:8080), RELAY_TOKEN (demo token or API key).
-Exit codes: 0 success, 1 refused, invalid or the run did not succeed, 2 usage, 3 tail timed out.`;
+Exit codes: 0 success, 1 refused, invalid or the run did not succeed, 2 usage, 3 tail timed out.
+relay --version prints the version and licence.`;
 
 class UsageError extends Error {}
 
@@ -204,6 +221,13 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
   if (command === undefined || command === 'help' || command === '--help' || command === '-h') {
     io.out(USAGE);
     return command === undefined ? EXIT.usage : EXIT.ok;
+  }
+  if (command === '--version' || command === '-v' || command === 'version') {
+    io.out(versionLine());
+    io.out(
+      'Licensed under the Apache License, Version 2.0. Third-party notices: THIRD_PARTY_NOTICES.md',
+    );
+    return EXIT.ok;
   }
   const client = createRelayClient({
     baseUrl: io.config.url,

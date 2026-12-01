@@ -1246,6 +1246,15 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - It names the Simple-view mitigations for a technical-looking brand: no mono labels, ids, JSON, codes or dotted grid in the Simple view, plain status words, a friendlier illustration set and teaching empty states.
 - It supersedes the brand study's recommendation of direction A and section 5 of the motion study.
 
+## v2 G11 proof, honesty and reach
+
+### REQ-485 Licence: Apache-2.0, NOTICE, third-party notices, DCO (v2 Must, G11)
+- `LICENSE` is the Apache License 2.0 text, unchanged, and the root and CLI `package.json` declare `"license": "Apache-2.0"` (D-413, superseding D-262).
+- `NOTICE` names the copyright holder and states that `pack/` is third-party Airtribe course material, copied unchanged from a repository with no licence, and is not covered by the Apache License.
+- `pnpm notices` writes `THIRD_PARTY_NOTICES.md` from the installed production dependencies: one entry per package, sorted, with its versions, licence, source and its own licence file (an Apache-2.0 package shows its `NOTICE` instead, the text being in `LICENSE`). Relay's own packages and per-platform binaries are left out. A licence Apache-2.0 can't ship beside stops it by name, and `pnpm test` fails while the file is stale.
+- `CONTRIBUTING.md` asks for a DCO 1.1 sign-off on every commit and sets the header policy: no per-file headers; a copied file keeps its own and is listed in `NOTICE`.
+- The README shows the licence, and `relay --version` prints the version and licence without calling the api. The landing-page footer comes with `apps/site`.
+
 ## v2 integration and input routing
 
 How callers find, feed and integrate with workflows: a usage contract on each workflow, deterministic input routing, integration examples and real email delivery (D-360).

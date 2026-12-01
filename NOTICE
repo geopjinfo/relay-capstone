@@ -1,0 +1,16 @@
+Relay
+Copyright 2026 George Joseph
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE),
+except for the parts listed below.
+
+pack/
+  The pack/ directory is third-party course material from Airtribe, copied
+  unchanged from https://github.com/airtribe-projects/relay-capstone. That
+  repository carries no licence, so its contents remain the property of their
+  authors. pack/ is not covered by the Apache License, Version 2.0, and no
+  rights to it are granted by this repository.
+
+Third-party software
+  Relay depends on open-source packages under their own licences. They are
+  listed with their licence and source in THIRD_PARTY_NOTICES.md.
