@@ -14,6 +14,17 @@ export const TRUSTDESK_ENV_SCHEMA = z.object({
   TRUSTDESK_PORT: int(1, 65_535).default(8_095),
   // A folder in the brief's layout; unset or empty means the bundled dataset (D-610).
   TRUSTDESK_DATA_DIR: z.string().optional(),
+  // Relay's api, asked whether a caller's bearer token is valid (REQ-541).
+  TRUSTDESK_RELAY_URL: z
+    .url({ protocol: /^https?$/ })
+    .refine((v) => {
+      const u = URL.canParse(v) ? new URL(v) : undefined;
+      return u?.username === '' && u.password === '';
+    }, 'no credentials')
+    .default('http://127.0.0.1:8080'),
+  TRUSTDESK_RELAY_TIMEOUT_MS: int(100, 30_000).default(3_000),
+  // How long an accepted token is trusted before Relay is asked again; 0 asks every time.
+  TRUSTDESK_AUTH_CACHE_MS: int(0, 300_000).default(30_000),
   // Under the 10 s stop grace period compose gives it.
   TRUSTDESK_DRAIN_MS: int(1, 9_000).default(5_000),
 });
@@ -38,6 +49,8 @@ export function loadTrustdeskConfig(
     logLevel: e.LOG_LEVEL,
     databaseUrl: e.TRUSTDESK_DATABASE_URL,
     http: { host: e.TRUSTDESK_HOST, port: e.TRUSTDESK_PORT, drainMs: e.TRUSTDESK_DRAIN_MS },
+    relay: { baseUrl: e.TRUSTDESK_RELAY_URL, timeoutMs: e.TRUSTDESK_RELAY_TIMEOUT_MS },
+    authCacheMs: e.TRUSTDESK_AUTH_CACHE_MS,
     dataDir:
       e.TRUSTDESK_DATA_DIR === undefined || e.TRUSTDESK_DATA_DIR === ''
         ? undefined

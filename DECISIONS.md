@@ -1749,3 +1749,10 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** one Postgres keeps the add-ons profile small, and a separate schema and migration table keep Relay's forward-only list untouched. Upserting rather than truncating means drafts, actions and traces that later migrations add can keep pointing at seeded tickets across restarts.
 - **Trade-off:** a ticket removed from the bundled dataset lingers until someone deletes it by hand. Switching to another dataset folder means dropping the `trustdesk` schema first; the refusal says so.
 
+## D-612 TrustDesk auth: ask Relay with the caller's token, cache only allows
+- **Date:** 2026-12-01
+- **Decision:** REQ-541. TrustDesk keeps no credentials of its own. A request's bearer token is checked by calling Relay's `GET /workflows?limit=1` with it (`workflows:read`, which the demo token and a support key both have). 2xx allows; 401 or 403 is 401; any other answer, a timeout (3 s) or a refused connection is 503 `auth_unavailable`. Allowed tokens are cached by SHA-256 for 30 s, bounded to 1,000 entries; denials are never cached.
+- **Why:** the plan rules out reading Relay's key table, and Relay has no introspection route. A real read with the same token is the one check that can't drift from Relay's own rules (scopes, revocation, the graded demo token). Failing closed keeps an outage from opening the desk.
+- **Why not a TrustDesk token:** a second credential to mint, store and rotate, and the console would need both.
+- **Trade-off:** a revoked key still works for up to 30 s, and each cache miss costs one Relay read of a single workflow row. A dedicated introspection route on the api (an api-lane change) would be cleaner if one is added later.
+

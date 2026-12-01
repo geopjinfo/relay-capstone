@@ -129,7 +129,7 @@ describe('checkDataset', () => {
       ...base.evalCases,
       {
         case_id: 'eval_900',
-        ticket_id: 'tkt_0001',
+        ticket_id: 'tkt_1',
         input: 'x',
         expected: {
           category: 'refund',
@@ -148,7 +148,7 @@ describe('checkDataset', () => {
         'ticket tkt_9001: unknown customer cus_9999',
         'ticket tkt_9002: order ord_5009 belongs to another customer',
         'duplicate ticket tkt_9002',
-        'eval_900: unknown ticket tkt_0001',
+        'eval_900: unknown ticket tkt_1',
         'eval_900: unknown doc KB-NOPE-001',
         'eval_900: unknown action wire_money',
       ]),
