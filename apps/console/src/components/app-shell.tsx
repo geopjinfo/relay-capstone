@@ -10,7 +10,7 @@ export interface NavItem {
 /** The profile the api runs under, as a small mono label (brand C section labels). */
 export function EnvironmentBadge(props: { profile: RelayProfile }): JSX.Element {
   return (
-    <span className="rounded-control border border-border-strong px-1.5 font-mono text-[11px] leading-4 tracking-[0.06em] text-fg-muted uppercase">
+    <span className="rounded-control border border-border-strong px-1.5 label-caps text-fg-muted">
       <span className="visually-hidden">Environment: </span>
       {props.profile}
     </span>

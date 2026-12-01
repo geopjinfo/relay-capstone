@@ -24,10 +24,7 @@ export function SavedViews(props: {
   };
   return (
     <section aria-labelledby="saved-views-title" className="grid gap-2">
-      <h2
-        id="saved-views-title"
-        className="m-0 font-mono text-[11px] font-normal tracking-[0.06em] text-fg-muted uppercase"
-      >
+      <h2 id="saved-views-title" className="m-0 label-caps font-normal text-fg-muted">
         Saved views
       </h2>
       {props.views.length === 0 ? (
