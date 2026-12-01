@@ -1777,6 +1777,6 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 
 ## D-581 Proof points use drawn stand-ins until the screenshots exist
 - **Date:** 2026-12-01
-- **Decision:** REQ-393. Each of the five promise parts on the landing page shows its console screen as a small HTML and CSS stand-in (`.specimen`, `role="img"` with a text description) written in the console's own strings. The site's tests run the console's `claimProblems` over every sentence and label on the page.
+- **Decision:** REQ-393. Each of the five promise parts on the landing page shows its console screen as a small HTML and CSS drawing (`.specimen`, `role="img"` with a text description), after the screens ADR-0003 names, and the section says they are drawings. Some lines on them ("Resumed after restart at step 3", "Chose `escalate` from 3 allowed options") are the brand's target wording, not strings the console shows yet. The site's tests run the console's `claimProblems` over every sentence and label on the page.
 - **Why:** REQ-398 captures real screenshots from the seeded console, but it depends on screens other lanes are still building. Stand-ins keep the page whole and honest now, cost no image bytes, and the claims check keeps the landing copy inside what the engine does.
-- **Trade-off:** the stand-ins are drawn, so they can drift from the console until REQ-398 swaps them for captures; the tests pin the strings they share.
+- **Trade-off:** the drawings can drift from the console until REQ-398 swaps them for captures; the tests keep them from showing a feature the product lacks, such as a trace download.
