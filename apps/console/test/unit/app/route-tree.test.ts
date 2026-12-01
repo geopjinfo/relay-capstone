@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { createMemoryHistory } from '@tanstack/react-router';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { routeFromState } from '../../../src/app/current-route.js';
 import { createConsoleRouter, parseSearch, stringifySearch } from '../../../src/app/route-tree.js';
 import { hrefFor, parseHash, type Route } from '../../../src/app/router.js';
@@ -125,5 +125,38 @@ describe('console router', () => {
     await router.navigate({ to: '/runs/$runId', params: { runId: 'run 1' } });
     expect(window.location.hash).toBe('#/runs/run%201');
     expect(parseHash(window.location.hash)).toEqual({ name: 'run', runId: 'run 1' });
+  });
+
+  it('REQ-351: a new page starts a view transition; a first load or a search change does not', () => {
+    vi.stubGlobal('CSS', { supports: (q: string) => q.includes('active-view-transition-type') });
+    try {
+      const router = createConsoleRouter(createMemoryHistory({ initialEntries: ['/'] }));
+      const transition = router.options.defaultViewTransition;
+      if (typeof transition !== 'object' || typeof transition.types !== 'function')
+        throw new Error('expected a typed view transition');
+      const at = (path: string) => router.buildLocation({ to: path });
+      const change = (from: string | undefined, to: string) => ({
+        ...(from === undefined ? {} : { fromLocation: at(from) }),
+        toLocation: at(to),
+        pathChanged: from === undefined || at(from).pathname !== at(to).pathname,
+        hrefChanged: true,
+        hashChanged: false,
+      });
+      expect(transition.types(change('/runs', '/runs/run_1'))).toEqual(['page']);
+      expect(transition.types(change(undefined, '/runs'))).toBe(false);
+      expect(transition.types(change('/runs', '/runs'))).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('REQ-351: without view transition types the router starts none, so filters never animate', () => {
+    vi.stubGlobal('CSS', { supports: () => false });
+    try {
+      const router = createConsoleRouter(createMemoryHistory({ initialEntries: ['/'] }));
+      expect(router.options.defaultViewTransition).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -1,0 +1,80 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  createCacheRepository,
+  type CacheRepository,
+} from '../../src/repositories/cache-repository.js';
+import { createRequestRepository } from '../../src/repositories/request-repository.js';
+import type { CachedReply } from '../../src/services/ports.js';
+import { createPrismDb, type PrismDb } from '../support/prism-db.js';
+
+let db: PrismDb;
+let cache: CacheRepository;
+let k1: string;
+let k2: string;
+
+beforeAll(async () => {
+  db = await createPrismDb();
+  cache = createCacheRepository(db.pool);
+  k1 = (await db.seedKey('pk_cache_one_' + 'a'.repeat(32))).id;
+  k2 = (await db.seedKey('pk_cache_two_' + 'b'.repeat(32))).id;
+}, 60_000);
+afterAll(async () => {
+  await db.drop();
+});
+
+const entry = (entryHash: string, keyId: string, content = 'cached'): CachedReply => ({
+  entryHash,
+  keyId,
+  provider: 'alpha',
+  model: 'alpha-small',
+  body: { choices: [{ index: 0, message: { role: 'assistant', content } }] },
+  promptTokens: 10,
+  completionTokens: 5,
+});
+
+describe('prism cache repository', () => {
+  it('REQ-280: stores an answer for its key only, and a put on the same hash replaces it', async () => {
+    const h = 'a'.repeat(64);
+    await cache.put(entry(h, k1), 60_000);
+    expect(await cache.get(h, k1)).toEqual(entry(h, k1));
+    expect(await cache.get(h, k2)).toBeUndefined();
+    await cache.put(entry(h, k1, 'newer'), 60_000);
+    expect((await cache.get(h, k1))?.body).toEqual(entry(h, k1, 'newer').body);
+  });
+
+  it('REQ-280: an expired entry is never served, and the purge deletes only expired entries in batches', async () => {
+    await cache.put(entry('b'.repeat(64), k1), 60_000);
+    for (const c of ['c', 'd', 'e']) await cache.put(entry(c.repeat(64), k1), 1);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await cache.get('c'.repeat(64), k1)).toBeUndefined();
+    expect(await cache.purge(2)).toBe(2);
+    expect(await cache.purge(10)).toBe(1);
+    expect(await cache.purge(10)).toBe(0);
+    expect(await cache.get('b'.repeat(64), k1)).toBeDefined();
+  });
+
+  it('REQ-280: the request log records a cache hit', async () => {
+    await createRequestRepository(db.pool).write({
+      id: 'req-cache-1',
+      keyId: k1,
+      alias: 'fast',
+      provider: 'alpha',
+      model: 'alpha-small',
+      status: 200,
+      errorCode: null,
+      promptTokens: 10,
+      completionTokens: 5,
+      costMicros: 0n,
+      fallback: false,
+      latencyMs: 1,
+      idempotencyKey: 'run-1:2',
+      traceId: null,
+      otelTraceId: null,
+      cacheHit: true,
+    });
+    const row = await db.pool.query<{ cache_hit: boolean; cost_micros: string }>(
+      "SELECT cache_hit, cost_micros::text FROM prism.requests WHERE id = 'req-cache-1'",
+    );
+    expect(row.rows[0]).toEqual({ cache_hit: true, cost_micros: '0' });
+  });
+});

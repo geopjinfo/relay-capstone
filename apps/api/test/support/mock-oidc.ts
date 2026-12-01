@@ -11,6 +11,10 @@ export interface MockAccount {
   readonly email?: string;
   readonly email_verified?: boolean;
   readonly name?: string;
+  /** RFC 8176 methods; absent means a password and a second factor, null leaves the claim out. */
+  readonly amr?: readonly unknown[] | null;
+  /** Seconds since the person last signed in at the provider; absent is 0, null omits auth_time. */
+  readonly authAgeSeconds?: number | null;
 }
 
 interface Grant {
@@ -53,6 +57,16 @@ export interface MockIdp {
 
 const b64u = (b: Buffer | string): string => Buffer.from(b).toString('base64url');
 
+/** The account's ID token claims, with the MFA and auth_time defaults filled in. */
+function accountClaims(account: MockAccount, now: number): Record<string, unknown> {
+  const { amr, authAgeSeconds, ...rest } = account;
+  return {
+    ...rest,
+    ...(amr === null ? {} : { amr: amr ?? ['pwd', 'mfa'] }),
+    ...(authAgeSeconds === null ? {} : { auth_time: now - (authAgeSeconds ?? 0) }),
+  };
+}
+
 async function readBody(req: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const c of req) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(String(c)));
@@ -85,7 +99,7 @@ export async function startMockIdp(opts: { readonly redirectUri: string }): Prom
         iat: grant.expired ? now - 3_600 : now,
         exp: grant.expired ? now - 1_800 : now + 300,
         nonce: grant.nonce,
-        ...grant.account,
+        ...accountClaims(grant.account, now),
       }),
     );
     const sig = sign('sha256', Buffer.from(`${header}.${payload}`), grant.signWith);

@@ -24,6 +24,14 @@ function ciLocalScripts(): string[] {
 }
 
 describe('ci parity', () => {
+  it('REQ-276: both fail on a high or critical advisory in production dependencies', () => {
+    expect(read('package.json')).toContain('"audit:prod": "pnpm audit --prod --audit-level high"');
+    expect(ciYmlScripts()).toContain('audit:prod');
+    expect(ciLocalScripts()).toContain('audit:prod');
+    // GitHub runs it straight after install, before anything is built.
+    expect(ciYmlScripts().indexOf('audit:prod')).toBeLessThan(ciYmlScripts().indexOf('build'));
+  });
+
   it('D-176: ci.yml and ci-local.sh run the same package scripts, build included', () => {
     expect(new Set(ciYmlScripts())).toEqual(new Set(ciLocalScripts()));
     expect(ciYmlScripts()).toContain('build');

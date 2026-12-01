@@ -36,6 +36,9 @@
     },
     {
       "path": "../packages/nl-compiler"
+    },
+    {
+      "path": "../apps/trustdesk"
     }
   ]
 }

@@ -11,7 +11,9 @@ import {
   toTimeRange,
   type RunFilter,
 } from '../app/run-filter.js';
+import { useAnnounceChange } from '../app/announcer.js';
 import { hrefFor } from '../app/router.js';
+import { runListChange } from '../app/run-list-change.js';
 import { Button } from '../components/button.js';
 import { Duration } from '../components/duration.js';
 import { EmptyState } from '../components/empty-state.js';
@@ -66,6 +68,11 @@ export function RunsExplorer(props: {
   const qInvalid = q !== '' && !ID_PREFIX.test(q);
 
   const { first } = history;
+  useAnnounceChange(
+    'runs',
+    first.isFetchedAfterMount ? first.data?.runs : undefined,
+    runListChange,
+  );
   const rows = filter.sort === 'longest' ? byDuration(history.rows) : history.rows;
   const byStatus = counts.data?.runs.by_status;
   const byTrigger: Partial<Record<string, number>> | undefined = counts.data?.runs.by_trigger;

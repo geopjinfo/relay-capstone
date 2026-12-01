@@ -3,7 +3,8 @@ import type { ApprovalPage, RunList, Stats } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import { getStats, listApprovalPage, listRuns } from '../api/endpoints.js';
 import { OVERVIEW_RANGES, overviewFrom, type OverviewRange } from '../app/overview-range.js';
-import { COUNTS_POLL_MS, LIST_POLL_MS } from './polling.js';
+import { POLLED, useLive } from '../app/live.js';
+import { COUNTS_POLL_MS, focusRefetch, LIST_POLL_MS, pollInterval } from './polling.js';
 import { queryKeys } from './query-keys.js';
 
 export interface OverviewStats {
@@ -19,6 +20,7 @@ export interface OverviewStats {
  */
 export function useOverviewStats(range: OverviewRange): UseQueryResult<OverviewStats> {
   const { client } = useApi();
+  const live = useLive();
   return useQuery({
     queryKey: queryKeys.overviewStats(range),
     queryFn: async ({ signal }) => {
@@ -31,7 +33,10 @@ export function useOverviewStats(range: OverviewRange): UseQueryResult<OverviewS
       );
       return { stats, now };
     },
-    refetchInterval: COUNTS_POLL_MS,
+    refetchInterval: (query) => pollInterval(COUNTS_POLL_MS, live, query.state),
+    refetchOnWindowFocus: focusRefetch(live),
+    refetchOnReconnect: focusRefetch(live),
+    meta: POLLED,
     retry: false,
   });
 }
@@ -39,10 +44,14 @@ export function useOverviewStats(range: OverviewRange): UseQueryResult<OverviewS
 /** The newest runs, every status: the first page of `GET /runs`, polled like the runs list. */
 export function useRecentRuns(): UseQueryResult<RunList> {
   const { client } = useApi();
+  const live = useLive();
   return useQuery({
     queryKey: queryKeys.overviewRuns('recent'),
     queryFn: ({ signal }) => listRuns(client, { workflowId: null, cursor: null }, signal),
-    refetchInterval: LIST_POLL_MS,
+    refetchInterval: (query) => pollInterval(LIST_POLL_MS, live, query.state),
+    refetchOnWindowFocus: focusRefetch(live),
+    refetchOnReconnect: focusRefetch(live),
+    meta: POLLED,
   });
 }
 
@@ -52,6 +61,7 @@ export function useRecentRuns(): UseQueryResult<RunList> {
  */
 export function useAttentionRuns(range: OverviewRange): UseQueryResult<RunList> {
   const { client } = useApi();
+  const live = useLive();
   return useQuery({
     queryKey: queryKeys.overviewRuns(`attention:${range}`),
     queryFn: ({ signal }) =>
@@ -65,16 +75,23 @@ export function useAttentionRuns(range: OverviewRange): UseQueryResult<RunList> 
         },
         signal,
       ),
-    refetchInterval: LIST_POLL_MS,
+    refetchInterval: (query) => pollInterval(LIST_POLL_MS, live, query.state),
+    refetchOnWindowFocus: focusRefetch(live),
+    refetchOnReconnect: focusRefetch(live),
+    meta: POLLED,
   });
 }
 
 /** Pending approvals, oldest first: the first page of the inbox's pending tab (REQ-247). */
 export function useWaitingApprovals(): UseQueryResult<ApprovalPage> {
   const { client } = useApi();
+  const live = useLive();
   return useQuery({
     queryKey: queryKeys.overviewApprovals(),
     queryFn: ({ signal }) => listApprovalPage(client, 'pending', null, signal),
-    refetchInterval: LIST_POLL_MS,
+    refetchInterval: (query) => pollInterval(LIST_POLL_MS, live, query.state),
+    refetchOnWindowFocus: focusRefetch(live),
+    refetchOnReconnect: focusRefetch(live),
+    meta: POLLED,
   });
 }
