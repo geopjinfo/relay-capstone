@@ -67,6 +67,12 @@ describe('motion import guard (REQ-349)', () => {
       'apps/console/src/routes/x.tsx',
       "const a = createElement(AnimatePresence, { mode: 'popLayout' });",
     ],
+    ['apps/console/src/builder/x.tsx', 'const a = <AnimatePresence mode={`popLayout`} />;'],
+    [
+      'apps/console/src/routes/x.tsx',
+      "const a = createElement(AnimatePresence, { 'mode': 'popLayout' });",
+    ],
+    ['apps/console/src/graph/x.tsx', "const mode = 'popLayout';"],
   ])('REQ-349: AnimatePresence mode="popLayout" is refused in %s', async (file, code) => {
     expect(await ruleIds(file, code)).toContain(SYNTAX_RULE);
   });

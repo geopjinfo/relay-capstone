@@ -21,6 +21,9 @@ declare global {
 
 const steps: string[] = [];
 window.__motionSmoke = steps;
+// `?mode=popLayout` is the negative control: the browser test expects that one to be blocked.
+const exitMode =
+  new URLSearchParams(location.search).get('mode') === 'popLayout' ? 'popLayout' : 'wait';
 const pause = (ms: number): Promise<void> =>
   new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -43,7 +46,7 @@ function TierThree(props: { show: boolean }): JSX.Element {
     h(
       AnimatePresence,
       {
-        mode: 'wait',
+        mode: exitMode,
         onExitComplete: () => {
           steps.push('m.div exit');
         },
@@ -75,9 +78,6 @@ function App(): JSX.Element {
       clearTimeout(t);
     };
   }, []);
-  useEffect(() => {
-    if (page === 'b') steps.push('ViewTransition');
-  }, [page]);
   return h(
     'div',
     null,
@@ -100,10 +100,20 @@ async function main(): Promise<void> {
   steps.push('style.setProperty');
   const root = document.getElementById('root');
   if (root === null) throw new Error('no root');
+  // Counts the view transition only once the browser has run it, not when React changed state.
+  const start = document.startViewTransition.bind(document);
+  document.startViewTransition = (update?: Parameters<Document['startViewTransition']>[0]) => {
+    const transition = start(update);
+    void transition.finished.then(() => {
+      steps.push('ViewTransition');
+    });
+    return transition;
+  };
   createRoot(root).render(h(App));
   await pause(250);
-  const smil = document.querySelector('animate');
-  if (smil instanceof SVGAnimationElement && smil.getCurrentTime() > 0) steps.push('SMIL');
+  // The animated x, not the document clock, so it only counts if the rect actually moved.
+  const rect = document.getElementById('smil');
+  if (rect instanceof SVGRectElement && rect.x.animVal.value > 0) steps.push('SMIL');
 }
 
 void main();

@@ -108,4 +108,22 @@ describe('motion under the console CSP (REQ-349)', () => {
     expect(errors).toEqual([]);
     await page.close();
   }, 60_000);
+
+  it('REQ-349: the same fixture with mode="popLayout" is caught, so the check can fail', async () => {
+    if (browser === undefined) throw new Error('browser not started');
+    const page = await browser.newPage();
+    await page.addInitScript(() => {
+      window.__cspViolations = [];
+      document.addEventListener('securitypolicyviolation', (e) => {
+        window.__cspViolations?.push(`${e.violatedDirective} ${e.blockedURI}`);
+      });
+    });
+    await page.goto(`${url}?mode=popLayout`);
+    await page.waitForFunction(() => (window.__cspViolations ?? []).length > 0, undefined, {
+      timeout: 10_000,
+    });
+    const violations = await page.evaluate(() => window.__cspViolations ?? []);
+    expect(violations.some((v) => v.startsWith('style-src'))).toBe(true);
+    await page.close();
+  }, 60_000);
 });

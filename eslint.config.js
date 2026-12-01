@@ -63,18 +63,15 @@ const MOTION_REACT = ban(
   ['motion/react', 'motion/react-m', 'motion/react-client'],
   'motion/react is tier 3, for the builder and graph chunk only (ADR-0005).',
 );
+// Any 'popLayout' string in console source, however it reaches `mode`: JSX, props, templates
+// or a variable. No other console string is spelled that way.
 const POP_LAYOUT = [
   {
-    selector: "JSXAttribute[name.name='mode'][value.value='popLayout']",
+    selector: "Literal[value='popLayout']",
     message: 'AnimatePresence mode="popLayout" injects a <style> the CSP blocks (ADR-0005).',
   },
   {
-    selector:
-      "JSXAttribute[name.name='mode'] > JSXExpressionContainer > Literal[value='popLayout']",
-    message: 'AnimatePresence mode="popLayout" injects a <style> the CSP blocks (ADR-0005).',
-  },
-  {
-    selector: "Property[key.name='mode'][value.value='popLayout']",
+    selector: "TemplateElement[value.raw='popLayout']",
     message: 'AnimatePresence mode="popLayout" injects a <style> the CSP blocks (ADR-0005).',
   },
 ];
