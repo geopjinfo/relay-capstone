@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import { buildApp } from '../../src/app.js';
 import { createTicketController } from '../../src/controllers/ticket-controller.js';
+import { findPiiLeaks } from '../../src/domain/pii.js';
 import { migrateTrustdesk } from '../../src/migrate.js';
 import { createTicketRepository } from '../../src/repositories/ticket-repository.js';
 import { createAuthService } from '../../src/services/auth-service.js';
@@ -139,5 +140,28 @@ describe('ticket routes', () => {
     expect(down.statusCode).toBe(503);
     expect(down.json()).toMatchObject({ error: { code: 'auth_unavailable' } });
     verdict = 'allowed';
+  });
+
+  it('REQ-547: every context is masked, with the customer still recognisable', async () => {
+    const c = (await get('/tickets/tkt_9005/context')).json<{
+      ticket: { body: string };
+      customer: { email: string; phone: string; name: string };
+    }>();
+    expect(c.customer).toMatchObject({
+      email: 'd***@example.com',
+      phone: '***1203',
+      name: 'Divya Nair',
+    });
+    expect(c.ticket.body).toContain('d***@example.net');
+    for (let n = 1; n <= 12; n += 1) {
+      const id = `tkt_90${String(n).padStart(2, '0')}`;
+      const res = await get(`/tickets/${id}/context`);
+      expect(findPiiLeaks(res.body), id).toEqual([]);
+    }
+  });
+
+  it("REQ-547: the ticket itself keeps the customer's text as received, for audit", async () => {
+    const t = (await get('/tickets/tkt_9005')).json<{ body: string }>();
+    expect(t.body).toContain('divya.work@example.net');
   });
 });

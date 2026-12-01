@@ -1709,3 +1709,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why not a TrustDesk token:** a second credential to mint, store and rotate, and the console would need both.
 - **Trade-off:** a revoked key still works for up to 30 s, and each cache miss costs a Relay call that lists workflows. If that list grows, a dedicated introspection route on the api (an api-lane change) would replace it.
 
+## D-613 PII masking: masked by default on the model path, patterns not a classifier
+- **Date:** 2026-12-01
+- **Decision:** REQ-547. The context route masks always; there is no unmasked view of it. Emails keep the first letter and the domain, phones the last 4 digits, card numbers are removed (13 to 19 digits that pass Luhn), and names stay. Detection is three regular expressions plus the Luhn and digit-count checks, shared by the masker and the leak check, so whatever the masker would mask the leak check flags.
+- **Why:** one masked route can't be called the wrong way by a workflow. Keeping the domain and the last digits lets a model or an agent say "the address ending 1203" without seeing the value. Rules are deterministic and testable per field; a learned PII detector would be a new dependency for a fixed demo dataset.
+- **Trade-off:** a phone written with words or odd separators, or a street address in free text, isn't caught. The dataset has no street fields, and the eval reports PII leaks so a miss would show.
+

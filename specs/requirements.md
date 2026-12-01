@@ -1261,3 +1261,9 @@ TrustDesk and Describe-it. Nothing here changes `compose.yaml`'s unprofiled serv
 - No response carries an `expected_*` label.
 - Every route but `/health` takes `Authorization: Bearer <token>`, and TrustDesk asks Relay whether the token is valid: it calls Relay's `GET /workflows` with the token (`TRUSTDESK_RELAY_URL`, timeout `TRUSTDESK_RELAY_TIMEOUT_MS`, no redirects). A 2xx allows, 401 or 403 is 401 `unauthorized`, anything else or no answer is 503 `auth_unavailable`, never an allow. TrustDesk never reads Relay's key table.
 - An allowed token is trusted for `TRUSTDESK_AUTH_CACHE_MS` (30 s, 0 asks every time) by its SHA-256, at most 1,000 entries, oldest dropped first; a denial is never cached. A request with no bearer is refused without asking Relay.
+
+### REQ-547 PII masking (v2 Must, G13)
+- `GET /tickets/{id}/context`, which feeds the model and the support desk page, is always masked: the customer's email keeps its first letter and domain (`d***@example.com`), the phone keeps its last 4 digits (`***1203`), and every email, phone number (7 to 15 digits, not an ISO date) and card number (13 to 19 digits passing the Luhn check) in the ticket's subject and body and in the history subjects is masked the same way, a card number becoming `[card number removed]`. Orders carry no street or card data. The name stays, so a reply can greet the customer.
+- `GET /tickets/{id}` keeps the customer's text as received, for audit.
+- `findPiiLeaks(text)` names each kind of unmasked data in a text (`email`, `phone`, `card`); the draft check (REQ-543) fails a draft for which it finds any. Masked forms never count as a leak.
+- No seeded ticket's context contains a leak (test over every ticket).

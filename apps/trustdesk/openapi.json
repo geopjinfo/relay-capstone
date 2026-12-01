@@ -303,7 +303,7 @@
     },
     "/tickets/{ticketId}/context": {
       "get": {
-        "summary": "A ticket with its customer, linked order and the customer's recent history",
+        "summary": "A ticket with its customer, linked order and the customer's recent history, PII masked",
         "parameters": [
           {
             "schema": { "type": "string", "pattern": "^tkt_\\d+$" },
@@ -359,12 +359,8 @@
                       "properties": {
                         "customer_id": { "type": "string", "pattern": "^cus_\\d+$" },
                         "name": { "type": "string", "minLength": 1 },
-                        "email": {
-                          "type": "string",
-                          "format": "email",
-                          "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
-                        },
-                        "phone": { "type": "string", "minLength": 1 },
+                        "email": { "type": "string" },
+                        "phone": { "type": "string" },
                         "tier": { "type": "string", "minLength": 1 },
                         "country": { "type": "string", "minLength": 2, "maxLength": 2 },
                         "created_at": {
