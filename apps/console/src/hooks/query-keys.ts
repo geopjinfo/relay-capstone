@@ -11,6 +11,12 @@ export const queryKeys = {
   run: (runId: string) => ['runs', 'detail', runId] as const,
   approvals: () => ['approvals'] as const,
   pendingApprovals: () => ['approvals', 'pending'] as const,
+  approvalInbox: (status: string | null) => ['approvals', 'inbox', status] as const,
+  approvalInboxOlder: (status: string | null, from: string | null) =>
+    ['approvals', 'inbox-older', status, from] as const,
+  approval: (approvalId: string) => ['approvals', 'detail', approvalId] as const,
+  runSummary: (runId: string) => ['runs', 'summary', runId] as const,
+  runStep: (runId: string, stepSeq: number) => ['runs', 'step', runId, stepSeq] as const,
   flags: () => ['ops', 'flags'] as const,
   audit: () => ['audit'] as const,
   auditList: (query: string) => ['audit', 'list', query] as const,
