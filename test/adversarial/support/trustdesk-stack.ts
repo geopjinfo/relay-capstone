@@ -55,9 +55,10 @@ import { createStepService } from '../../../apps/worker/src/services/step-servic
 import { startWorker, workerRetryPolicy } from '../../../apps/worker/src/worker.js';
 
 // Relay's api and worker with the secrets store on, and TrustDesk, all in this process on one
-// test database, for the TrustDesk triage workflow (REQ-544). The worker is built from the same
-// pieces as apps/worker/src/compose.ts, except that the model is `TrustdeskModel`, which answers
-// each AI step from what the test set. TrustDesk checks tokens by asking this Relay, as in compose.
+// test database, for the TrustDesk triage workflow (REQ-544). The worker's executors, secret
+// resolver and declared features are compose.ts's; the model is `TrustdeskModel`, which answers each
+// AI step from what the test set, and there is no presence service, metrics or tracing, which
+// nothing here reads. TrustDesk checks tokens by asking this Relay, as in compose.
 
 export const TRUSTDESK_STACK_TOKEN = 'trustdesk-stack-token-'.padEnd(43, 't');
 const KEK = Buffer.alloc(32, 7).toString('base64');
@@ -194,7 +195,7 @@ export async function startTrustdeskStack(opts: {
       logger: apiLog.child({ service: 'trustdesk' }),
       version: '0.0.0',
       tickets: createTicketController(auth, createTicketService(tickets)),
-      kb: createKbController(auth, createKbService(createKbRepository(trustdeskPool))),
+      kb: createKbController(auth, createKbService(createKbRepository(trustdeskPool), tickets)),
       policy: createPolicyController(
         auth,
         createPolicyService(tickets, createPolicyRepository(trustdeskPool)),
@@ -259,6 +260,7 @@ export async function startTrustdeskStack(opts: {
         uow: createUnitOfWork(workerDb, (ex) => ({ secretReads: createSecretReader(ex) })),
         cipher: createLocalSecretCipher(wc.secrets.current, wc.secrets.previous),
       }),
+      enforceLimits: wc.enforceLimits,
     });
     const features = declaredFeatures({ secrets: true, enforceLimits: wc.enforceLimits });
     const leases = createLeaseService(uow, { ...wc.lease, features }, { log: workerLog });

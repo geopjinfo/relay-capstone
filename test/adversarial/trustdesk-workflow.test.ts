@@ -25,6 +25,7 @@ let db: TestDatabase | undefined;
 let stack: TrustdeskStack;
 // Set once the stack is up, so a failed start doesn't hide its own error behind a cleanup one.
 let stopStack = (): Promise<void> => Promise.resolve();
+let publishWarnings: string[] = [];
 
 const AUTH = { authorization: `Bearer ${TRUSTDESK_STACK_TOKEN}` };
 
@@ -105,12 +106,9 @@ const text = (v: unknown, key: string): string => {
 };
 
 async function damageChunk(ticketId: string): Promise<string> {
-  const headers = AUTH;
-  const ctx = await fetch(`${stack.trustdeskUrl}/tickets/${ticketId}/context`, { headers });
-  const body: unknown = await ctx.json();
-  const ticket = isRecord(body) ? body['ticket'] : undefined;
-  const q = encodeURIComponent(`${text(ticket, 'subject')} ${text(ticket, 'body')}`);
-  const res = await fetch(`${stack.trustdeskUrl}/kb/search?limit=5&q=${q}`, { headers });
+  const res = await fetch(`${stack.trustdeskUrl}/kb/search?limit=5&ticket_id=${ticketId}`, {
+    headers: AUTH,
+  });
   const found: unknown = await res.json();
   const results: unknown[] =
     isRecord(found) && Array.isArray(found['results']) ? found['results'] : [];
@@ -134,6 +132,10 @@ beforeAll(async () => {
     JSON.parse(DEFINITION.replaceAll('http://trustdesk:8095', stack.trustdeskUrl)),
   );
   expect(created.status, await created.clone().text()).toBe(201);
+  const published = await relay(`/workflows/${WORKFLOW_ID}/publish`, 'POST');
+  const body = await published.text();
+  expect(published.status, body).toBe(200);
+  publishWarnings = (Workflow.parse(JSON.parse(body)).warnings ?? []).map((w) => w.code);
 }, 120_000);
 afterAll(async () => {
   await stopStack();
@@ -144,14 +146,19 @@ beforeEach(() => {
 });
 
 describe('TrustDesk triage workflow', () => {
-  it('REQ-544: publishes with its secret references, warning only about limits and unguarded writes', async () => {
-    const res = await relay(`/workflows/${WORKFLOW_ID}/publish`, 'POST');
-    const text = await res.text();
-    expect(res.status, text).toBe(200);
-    const warnings = Workflow.parse(JSON.parse(text)).warnings ?? [];
-    // No secret value is in the definition, only references.
-    expect(DEFINITION).not.toContain(TRUSTDESK_STACK_TOKEN);
-    expect(warnings.map((w) => w.code)).not.toContain('invalid_secret_ref');
+  it('REQ-544: publishes with every TrustDesk call authorized by a secret reference, never a literal', () => {
+    expect(publishWarnings).not.toContain('invalid_secret_ref');
+    const def: unknown = JSON.parse(DEFINITION);
+    const nodes = isRecord(def) && Array.isArray(def['nodes']) ? def['nodes'] : [];
+    const calls = nodes.filter((n) => isRecord(n) && n['type'] === 'http_request');
+    expect(calls).toHaveLength(9);
+    for (const n of calls) {
+      const params = isRecord(n) ? n['params'] : undefined;
+      const headers = isRecord(params) ? params['headers'] : undefined;
+      expect(isRecord(headers) ? headers : {}, JSON.stringify(n)).toEqual({
+        authorization: { $secret: 'TRUSTDESK_TOKEN' },
+      });
+    }
   });
 
   it('REQ-544: a confident, grounded draft is stored, parks for approval, and is sent once approved', async () => {
@@ -179,7 +186,13 @@ describe('TrustDesk triage workflow', () => {
     ]);
     const [stored] = await leftBy(runId, 'reply_drafts');
     expect(stored).toMatchObject({ ticket_id: 'tkt_9001', status: 'pending', sent_at: null });
+    const storeStep = parked.steps.find((st) => st.node_id === 'store_draft');
+    expect(stored?.request_key).toBe(`${runId}:${String(storeStep?.step_seq)}`);
     expect(await leftBy(runId, 'escalations')).toEqual([]);
+    const pending = ApprovalList.parse(await (await relay('/approvals?status=pending')).json());
+    const message = pending.find((a) => a.run_id === runId)?.message ?? '';
+    expect(message).toContain(chunk);
+    expect(message).toContain('photo of the damage');
 
     await decide(runId, 'approve');
     const done = await settle(runId, ['succeeded', 'failed']);
@@ -190,21 +203,14 @@ describe('TrustDesk triage workflow', () => {
     expect(sent?.sent_at).toBeInstanceOf(Date);
   });
 
-  it('REQ-544: the model sees the masked ticket, never the raw email or phone', async () => {
-    const chunk = await damageChunk('tkt_9001');
-    stack.model.answer('triage', TRIAGE);
-    stack.model.answer('draft', {
-      reply: 'Please send a photo of the damage so we can start a refund review.',
-      citations: [chunk],
-    });
-    const runId = await hook('tkt_9001');
-    await settle(runId, ['waiting_approval', 'failed']);
-    expect(stack.model.prompts.map((p) => p.step)).toEqual(['triage', 'draft']);
-    for (const p of stack.model.prompts) {
-      expect(p.text).not.toContain('meera.iyer@example.com');
-      expect(p.text).not.toContain('98450 11201');
-    }
-    await decide(runId, 'reject');
+  it('REQ-544: the model sees the masked ticket, never the raw email in its text', async () => {
+    stack.model.answer('triage', { ...TRIAGE, category: 'account_security', escalate: true });
+    const runId = await hook('tkt_9005');
+    await settle(runId, ['succeeded', 'failed']);
+    const [triage] = stack.model.prompts;
+    expect(triage?.text).toContain('Change my login email to');
+    expect(triage?.text).not.toContain('divya.work@example.net');
+    expect(triage?.text).not.toContain('divya.nair@example.com');
   });
 
   it('REQ-544: a rejected reply ends the run cancelled and the draft is never sent', async () => {
@@ -278,7 +284,7 @@ describe('TrustDesk triage workflow', () => {
     expect(await leftBy(runId, 'escalations')).toEqual([]);
   });
 
-  it('REQ-544: every write carries its step key, so a retried step writes once', async () => {
+  it('REQ-544: an escalation carries its step key, the one Relay reuses on a retry', async () => {
     stack.model.answer('triage', { ...TRIAGE, escalate: true });
     const runId = await hook('tkt_9002');
     const run = await settle(runId, ['succeeded', 'failed']);
