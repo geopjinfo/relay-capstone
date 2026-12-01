@@ -9,8 +9,10 @@ import {
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { KbController } from './controllers/kb-controller.js';
+import type { PolicyController } from './controllers/policy-controller.js';
 import type { TicketController } from './controllers/ticket-controller.js';
 import { kbRoutes } from './routes/kb-routes.js';
+import { policyRoutes } from './routes/policy-routes.js';
 import { ticketRoutes } from './routes/ticket-routes.js';
 
 export const BODY_LIMIT_BYTES = 1_048_576;
@@ -21,6 +23,7 @@ export interface AppDeps {
   /** Absent in tests that only need the shell. */
   readonly tickets?: TicketController;
   readonly kb?: KbController;
+  readonly policy?: PolicyController;
 }
 
 export type TrustdeskFastify = ReturnType<typeof buildApp>;
@@ -70,6 +73,7 @@ export function buildApp(deps: AppDeps) {
     typed.get('/openapi.json', { schema: { hide: true } }, () => scoped.swagger());
     if (deps.tickets !== undefined) ticketRoutes(scoped, deps.tickets);
     if (deps.kb !== undefined) kbRoutes(scoped, deps.kb);
+    if (deps.policy !== undefined) policyRoutes(scoped, deps.policy);
     done();
   });
   return app;

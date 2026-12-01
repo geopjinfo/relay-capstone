@@ -6,7 +6,7 @@ import { Customer, Order, Ticket } from '../domain/dataset.js';
 import { errors } from './errors.js';
 import { protectedRoutes } from './protected.js';
 
-const TicketId = z.string().regex(/^tkt_[1-9]\d*$/);
+export const TicketId = z.string().regex(/^tkt_[1-9]\d*$/);
 const Summary = Ticket.omit({ body: true });
 const Params = z.object({ ticketId: TicketId });
 // Masked: `d***@example.com` is no longer a valid address (REQ-547).

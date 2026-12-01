@@ -1,4 +1,5 @@
 import type { Customer, Order, Ticket } from '../domain/dataset.js';
+import type { ReturnRule } from '../domain/policy.js';
 
 export type AuthVerdict = 'allowed' | 'denied' | 'unavailable';
 
@@ -57,4 +58,11 @@ export interface KbHit {
 export interface KbRepository {
   /** Chunks matching any of the words, best first; empty words find nothing. */
   search(words: readonly string[], limit: number): Promise<KbHit[]>;
+}
+
+export interface PolicyRepository {
+  returnRules(): Promise<ReturnRule[]>;
+  order(orderId: string): Promise<Order | null>;
+  /** The text of each of these chunk ids that exists. */
+  chunkTexts(ids: readonly string[]): Promise<Map<string, string>>;
 }
