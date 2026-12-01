@@ -1,6 +1,7 @@
-import { useState, type JSX } from 'react';
+import { lazy, Suspense, useState, type JSX } from 'react';
 import type { Run } from '@relay/contract';
 import { hrefFor } from '../app/router.js';
+import { useSignedIn } from '../app/use-signed-in.js';
 import { CancelRunButton } from '../components/cancel-run-button.js';
 import { JsonView } from '../components/json-view.js';
 import { ErrorBanner } from '../components/error-banner.js';
@@ -10,6 +11,12 @@ import { StepDetail } from '../components/step-detail.js';
 import { StepTraceTable } from '../components/step-trace-table.js';
 import { formatDuration, Time } from '../components/time.js';
 import { useRun } from '../hooks/use-runs.js';
+
+// v2, signed-in only (REQ-251): cancel plus re-run, as a lazy chunk so token tabs load nothing new.
+const RunActions = lazy(async () => {
+  const m = await import('../components/run-actions.js');
+  return { default: m.RunActions };
+});
 
 function RunHeader(props: { run: Run }): JSX.Element {
   const { run } = props;
@@ -60,6 +67,7 @@ export function RunDetailPage(props: { runId: string }): JSX.Element {
   const run = useRun(props.runId);
   const [selected, setSelected] = useState<number | null>(null);
   const step = run.data?.steps.find((s) => s.step_seq === selected);
+  const signedIn = useSignedIn();
   return (
     <section aria-labelledby="run-title">
       <h1 id="run-title">Run {props.runId}</h1>
@@ -72,7 +80,13 @@ export function RunDetailPage(props: { runId: string }): JSX.Element {
       {run.data !== undefined && (
         <>
           <RunHeader run={run.data} />
-          <CancelRunButton run={run.data} />
+          {signedIn ? (
+            <Suspense fallback={<CancelRunButton run={run.data} />}>
+              <RunActions run={run.data} />
+            </Suspense>
+          ) : (
+            <CancelRunButton run={run.data} />
+          )}
           {run.data.steps.length === 0 ? (
             <p>No steps yet.</p>
           ) : (
