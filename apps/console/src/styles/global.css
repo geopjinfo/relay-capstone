@@ -203,8 +203,10 @@
     border-radius: 2px;
   }
 
+  /* Tabular figures, so counts, durations and times line up down a column (REQ-302). */
   table {
     border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
   }
 
   th,
@@ -327,5 +329,25 @@
     clip-path: inset(50%);
     white-space: nowrap;
     border: 0;
+  }
+}
+
+/*
+ * Section and field labels (REQ-302, brand C): UPPERCASE 11/16 mono at +6% tracking in the
+ * Developer view. The Simple view (REQ-359 sets data-view="simple" on <html>) gets a
+ * sentence-case sans label instead, so non-technical users never read shouted mono.
+ */
+@utility label-caps {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+
+  :root[data-view='simple'] & {
+    font-family: var(--font-sans);
+    font-size: 12px;
+    letter-spacing: 0;
+    text-transform: none;
   }
 }

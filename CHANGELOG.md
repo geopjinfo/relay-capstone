@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Console typography (REQ-302, D-572): the Latin Plex Sans file is preloaded from `/console/assets/`, tables use tabular figures, and section labels use one `label-caps` utility that is UPPERCASE mono in the Developer view and a sentence-case sans label in the Simple view.
 - Brand C token checks and utilities (REQ-301, D-571): every role and chip token is checked to be a step on its brand C ramp in both themes, and the run-status chip, dot and chart tokens are now Tailwind colour utilities (`bg-status-failed-bg`, `text-status-running-fg`, `bg-chart-other`).
 - Brand decision record (REQ-300, D-570, ADR-0003): direction C "Instrument" for every surface, the name "Relay" kept, the promise "Every run finishes, and you can show how.", the claims Relay may and may not make, and the Simple-view mitigations.
 - Overview (REQ-248, D-412) as a signed-in session's home `#/`: KPI tiles (runs, success rate, failed, p50 and p95, approvals waiting, AI tokens), a runs-by-status chart drawn in SVG with no chart library (failed hatched at the baseline, a legend, hover and keyboard tooltips and a table view), what needs attention (oldest approvals waiting, failed or cancelled runs) and the newest runs, over 24 hours, 7 days or 30 days in the URL. A token tab's `#/` and nav are unchanged.
