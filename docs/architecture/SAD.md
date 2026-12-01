@@ -169,7 +169,7 @@ Targets are measured by the drills and the load test below, not by alerting. The
 
 **Error budget policy (lightweight).** An SLO miss in a drill or a load run is treated like a red test: feature work stops until it's fixed or the target is changed by a D-entry with the measurement attached. Burn-rate alerting is deferred, because there's no traffic to burn a budget. Trigger: a hosted deploy with real users.
 
-**Load-test plan.** A short script on Node's built-in fetch, which is undici (`scripts/load.mjs`, `pnpm load --scenario N`, no new dependency, D-181) drives four fixed scenarios against core compose with `AI_PROVIDER=mock`. `autocannon` is an optional extra, only if we want its latency histograms, and it needs George's OK.
+**Load-test plan.** A short script on Node's built-in fetch, which is undici (`scripts/load.mjs`, `pnpm load --scenario N`, no new dependency, D-181) drives four fixed scenarios against core compose with `AI_PROVIDER=mock`, plus scenario 5, a saturation step test against a slowed upstream (REQ-275, E-013). `autocannon` is an optional extra, only if we want its latency histograms, and it needs George's OK.
 
 1. 20 requests a second of manual triggers of `wf_expense_approval` with `amount_usd: 40` for 2 minutes, with one worker and then two.
 2. Enqueue 500 runs with the worker stopped, then start it. Measure drain time and schedule-to-start.
@@ -1800,7 +1800,7 @@ Stances:
 
 #### 13.1.5 Scalability
 
-Honest scale: the capstone runs one api and one worker by default, a few dozen runs in the demo and drills, two workers in the two-worker test, and 50 parallel requests in the Prism-lite reservation test. Nothing here is load-tested, and no throughput number is claimed. If one is ever quoted, it gets measured first and recorded in [EXPERIMENTS.md](../../EXPERIMENTS.md).
+Honest scale: the capstone runs one api and one worker by default, a few dozen runs in the demo and drills, two workers in the two-worker test, and 50 parallel requests in the Prism-lite reservation test. Throughput is measured, not claimed: E-003 ran the section 2 scenarios, and E-013 (REQ-275, [D-403](../../DECISIONS.md)) found where it stops growing. With a 200 ms upstream each worker slot completes about 4.4 one-call runs a second (13.4 for 3 workers, 53 for 3 workers at concurrency 4, linear in slots). With no upstream latency one 4 vCPU box topped out at 140 to 150 runs a second across two runs, with the CPU under 10% idle from that point. Size with slots = runs a second × (calls per run × upstream latency + about 30 ms), and measure again before quoting any other number.
 
 **One worker** runs at most `WORKER_CONCURRENCY` attempts at once (default 1). Delays, retry waits and approvals hold no worker and no lease, so a 20 s delay or a pending approval costs a row, not a slot. Throughput is bounded by attempt latency.
 
@@ -1812,7 +1812,7 @@ Honest scale: the capstone runs one api and one worker by default, a few dozen r
 | Worker time held by a delay, retry wait or approval | None | 9b, 9f |
 | Longest a lease covers one attempt | `HTTP_TIMEOUT_MS` (5 s), or 2 × `AI_TIMEOUT_MS` (30 s) for an `ai` step with its repair | Section 10 |
 | Rows per run | Up to `max_steps` steps (largest seed cap 50), one job row, one approval per gate passed | Section 7 |
-| Throughput per worker | Not claimed. Measured by load scenario 2 and recorded in EXPERIMENTS.md | Section 2 |
+| Throughput per worker | About 4.4 one-call runs a second per worker slot with a 200 ms upstream, linear in slots; about 140 to 150 runs a second per 4 vCPU box with no upstream latency (E-013, D-403) | Section 2, 13.1.5 |
 
 **N workers.** Start more processes. `SKIP LOCKED` hands each one different jobs: no coordination, no leader, no partitioning. One job row per run plus the fence means a run is never held twice (section 10, REQ-104).
 
@@ -1904,9 +1904,9 @@ The controls are in section 11 and the console's in 5.5 and 5.10. This table map
 | Risk | Relay surface | Control | Gap |
 |---|---|---|---|
 | API1 Broken object level authorization | Every workflow, run and approval by id | Single tenant with one demo token for every persona, as the contract allows. Any token holder can read any object; random ids aren't a control | Accepted and stated. Per-object checks come with role separation (Good To Have) |
-| API2 Broken authentication | Bearer token on platform routes, `X-Relay-Secret` on `/hooks` | sha256 + `timingSafeEqual` helper, distinct 401/403 codes, `change-me` refused outside development, console token in `sessionStorage` (11, 5.5) | No limit on failed attempts; with a 32-byte token (REQ-079) guessing is out of reach. No rate limit on `/hooks` yet (below) |
+| API2 Broken authentication | Bearer token on platform routes, `X-Relay-Secret` on `/hooks` | sha256 + `timingSafeEqual` helper, distinct 401/403 codes, `change-me` refused outside development, console token in `sessionStorage` (11, 5.5) | No limit on failed attempts; with a 32-byte token (REQ-079) guessing is out of reach. Under production, `/hooks` is rate limited per address and per workflow (REQ-260, D-302) |
 | API3 Broken object property level authorization (mass assignment, oversharing) | Request bodies we own; every response | Zod `.strict()` objects on owned bodies, so unknown keys are rejected ([CODING_STANDARDS.md section 7](../CODING_STANDARDS.md#7-validation)). Trigger `input` and webhook bodies stay arbitrary JSON, as the contract needs, and are only ever data (D-008). Response mappers pick fields and redact secrets (REQ-045) | Unknown keys inside a node's `params` (section 17) |
-| API4 Unrestricted resource consumption | Bodies, runs, model calls, lists | 1 MiB body limit (11), step cap and its ceiling (9g), a timeout on every call, capped attempts, `max_tokens`, the upstream response cap, list `limit` maximum 200 (all in 13.1.9) | No rate limit on `/hooks` (not built, needs `@fastify/rate-limit`). Queue admission (`MAX_READY_JOBS`) designed and deferred (13.1.4). Token and wall-clock caps are Good To Have (REQ-103) |
+| API4 Unrestricted resource consumption | Bodies, runs, model calls, lists | 1 MiB body limit (11), step cap and its ceiling (9g), a timeout on every call, capped attempts, `max_tokens`, the upstream response cap, list `limit` maximum 200 (all in 13.1.9) | Under production, `/hooks` and API keys are rate limited in Postgres (REQ-260, D-302) and queue admission refuses new runs above `RELAY_MAX_READY_JOBS` (REQ-261, D-400); graded has neither. Token and wall-clock caps are Good To Have (REQ-103) |
 | API5 Broken function level authorization | Build, operate and approve routes | One token covers all three roles, stated (section 11). The MCP server add-on gets a separate run-scoped token the api refuses on approval routes (REQ-136) | Role separation is Good To Have |
 | API6 Unrestricted access to sensitive business flows | Refunds and replacements through `order_action` | Database gate (D-006) with the most-recent-gate binding (9d), tested by the adversarial corpus | None |
 | API7 Server-side request forgery | `http_request` URLs | Authors are trusted (one token). URLs and targets come from the definition, never from model output (11) | Host allowlist with address-range rules designed and deferred; it must allow `localhost:9210` (section 11). Templated URL values are percent-encoded (D-059). The client never follows redirects |
@@ -2280,7 +2280,7 @@ Each was a **candidate, needs decision**. Rows whose lean starts with **Approved
 | Renovate or Dependabot | Dependency update PRs (13.1.7) | Yes once a GitHub remote exists; needs George's approval | Config file only, no package. Every bump still goes through review |
 | `pnpm audit` in CI | Known-vulnerability check (13.1.7) | Yes; needs George's approval as a CI change | Built into pnpm, no package |
 | vitest-axe or axe-core (or @axe-core/playwright if Playwright is chosen) | Automated accessibility check in component tests (5.6) | **Approved**: axe-core, called directly | Manual keyboard and contrast pass without it |
-| autocannon (core) | Latency histograms in the load test (section 2) | No by default | The undici script covers the four scenarios |
+| autocannon (core) | Latency histograms in the load test (section 2) | No by default | The undici script covers the five scenarios |
 | @stryker-mutator/core and its Vitest runner | One recorded mutation run (section 13) | Deferred | Never a CI gate |
 | CycloneDX generator (`@cyclonedx/cyclonedx-npm`) or syft | SBOM at tag time (13.1.7) | Deferred | Until tags carry artifacts |
 | actions/attest-build-provenance, cosign | Build provenance and image signing (13.1.7) | Deferred | Until images go to a registry |
