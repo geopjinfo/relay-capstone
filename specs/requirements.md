@@ -1313,16 +1313,16 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 ## v2 G7h landing page
 
 ### REQ-390 Site app and hosting (v2 Must, G7h)
-- `apps/site` builds the landing page with Vite into static HTML, one stylesheet and the self-hosted Plex fonts. It ships no script until the demo (REQ-391) needs one, and no inline `<style>`, `style=` or event handler, so the strict CSP holds.
+- `apps/site` builds the landing page with Vite into static HTML, one stylesheet and the self-hosted Plex fonts. It ships no script until the demo (REQ-392) needs one, and no inline `<style>`, `style=` or event handler, so the strict CSP holds.
 - The page reads the console's `tokens.css` and `fonts.css`, so the brand is one set of values; a test checks every console colour token reaches the built CSS.
 - Everything the page loads is a same-origin file under `/assets/`: no CDN, no font service, no `data:` URL, no third-party request.
-- `apps/site/Dockerfile` builds it and serves it with Caddy from pinned images (version and digest). The Caddyfile sends the console's strict CSP (`CONSOLE_CSP_STRICT`), `nosniff`, `Referrer-Policy: no-referrer`, a closed `Permissions-Policy` and COOP, drops the `Server` header, sets no cookie, has no admin endpoint, and caches hashed assets for a year.
+- `apps/site/Dockerfile` builds it and serves it with Caddy from pinned images (version and digest). The Caddyfile sends the console's strict CSP (`CONSOLE_CSP_STRICT`), `nosniff`, `Referrer-Policy: no-referrer`, a closed `Permissions-Policy` and COOP, drops the `Server` header, sends the same headers on error answers, sets no cookie, has no admin endpoint, and caches hashed assets for a year.
 - `docker compose --profile site up` runs it on `127.0.0.1:8085` under the same read-only, no-capability settings as the other images; core `docker compose up` doesn't start it.
 
 ### REQ-393 Proof points (v2 Must, G7h)
 - Below the hero, the page lists the five parts of the brand promise in ADR-0003's order: Every run finishes, Without repeating a step, You decide, The AI stays in bounds, You can show how.
-- Each part says the product fact in a sentence or two and shows the console screen that proves it (the run timeline, the step inspector, the approval card, the AI step, the trace export), using the console's own words ("Resumed after restart at step 3", "Approve and continue", "Chose `escalate` from 3 allowed options").
-- Until the captured screenshots land (REQ-398), each screen is a drawn stand-in in HTML and CSS with a text description, so it needs no image and no script.
+- Each part says the product fact in a sentence or two and shows a drawing of the console screen where ADR-0003 says the fact shows (the run timeline, the step inspector, the approval card, the AI step, the run page). The section says they are drawings, and draws nothing the product lacks (no trace download, no "sent once").
+- Until the captured screenshots land (REQ-398), each screen is a drawing in HTML and CSS with a text description, so it needs no image and no script.
 - Every sentence on the page passes the REQ-307 claims check; "once" appears only as "a service that honours the key acted on it at most once".
 
 ### REQ-402 FAQ and footer (v2 Should, G7h)
