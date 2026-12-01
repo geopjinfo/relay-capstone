@@ -61,6 +61,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /bulk-actions/:bulkActionId/stop': on('runs:cancel'),
   'GET /settings/retention': on('data:manage'),
   'PUT /settings/retention': on('data:manage'),
+  // Erasure (REQ-267 part two) is workspace-wide: no per-workflow grant reaches admin.
+  'POST /runs/:runId/erase': on('data:manage'),
+  'POST /data/erasure': on('data:manage'),
   'GET /approvals': on('approvals:read'),
   'GET /approvals/:approvalId': on('approvals:read', 'approval'),
   'POST /approvals/:approvalId/approve': on('approvals:decide', 'approval'),

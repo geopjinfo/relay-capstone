@@ -125,6 +125,23 @@ const metrics = createApiMetrics({
   approvalsPending: () => pendingApprovalCount(db),
   log: logger,
 });
+const purgeDatabase = config.retention?.purgeDatabase ?? null;
+if (config.retention !== null && purgeDatabase === null) {
+  // Not fatal: retention is on by default under production, and with no retention set nothing
+  // needs purging. PUT /settings/retention refuses a number until a purge login is set.
+  logger.error(
+    'run retention is on but DATABASE_PURGE_URL is not set: nothing will be purged (RUNBOOK, Run retention)',
+  );
+}
+const purgePool =
+  purgeDatabase === null
+    ? null
+    : createPool(purgeDatabase, {
+        onIdleClientError: (err) => {
+          logger.warn({ err }, 'idle purge client lost');
+        },
+      });
+const purgeDb = purgePool === null ? null : createDb(purgePool);
 const wired = wireApi({
   db,
   catalog,
@@ -141,7 +158,8 @@ const wired = wireApi({
   rateLimits: config.rateLimits,
   maxReadyJobs: config.maxReadyJobs,
   bulk: config.bulk,
-  retentionPurge: config.retention?.purgeDatabase != null,
+  ...(purgeDb === null ? {} : { purgeDb }),
+  ...(config.retention === null ? {} : { purgeBatch: config.retention.batch }),
   ...(config.oidc === null ? {} : { oidc: createOidcProvider(config.oidc) }),
   ...(config.secrets === null
     ? {}
@@ -185,28 +203,12 @@ const limitsSweeper =
   config.limits === null ? null : wireLimitsSweeper({ db, logger, metrics, limits: config.limits });
 // Run retention (REQ-267, D-328): production with RELAY_RETENTION on only. It deletes through its
 // own small pool as the purge role (REQ-218); the api's pool never holds that privilege.
-const purgeDatabase = config.retention?.purgeDatabase ?? null;
-if (config.retention !== null && purgeDatabase === null) {
-  // Not fatal: retention is on by default under production, and with no retention set nothing
-  // needs purging. PUT /settings/retention refuses a number until a purge login is set.
-  logger.error(
-    'run retention is on but DATABASE_PURGE_URL is not set: nothing will be purged (RUNBOOK, Run retention)',
-  );
-}
-const purgePool =
-  purgeDatabase === null
-    ? null
-    : createPool(purgeDatabase, {
-        onIdleClientError: (err) => {
-          logger.warn({ err }, 'idle purge client lost');
-        },
-      });
 const retentionJob =
-  config.retention === null || purgePool === null
+  config.retention === null || purgeDb === null
     ? null
     : wireRetentionJob({
         db,
-        purgeDb: createDb(purgePool),
+        purgeDb,
         logger,
         metrics,
         retention: config.retention,

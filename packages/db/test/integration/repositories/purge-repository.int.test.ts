@@ -216,6 +216,85 @@ describe('purge repository (REQ-267)', () => {
     expect(await batch(30, 10)).toEqual({ purged: 1, held: 0, full: false });
   });
 
+  it('REQ-267: erasure deletes finished runs whatever their age or unread events, and leaves live or held ones', async () => {
+    await clear();
+    const wf = await insertWorkflow(db.pool);
+    const fresh = await run(wf, 'succeeded', 0);
+    const live = await run(wf, 'running', 0);
+    const held = await run(wf, 'failed', 0);
+    // A consumer behind every event: retention would keep these, an erasure does not.
+    await db.pool.query(
+      `INSERT INTO run_event_cursors (name, xact_id, event_id) VALUES ('hooks', '0', 0)`,
+    );
+    const other = await db.pool.connect();
+    try {
+      await other.query('BEGIN');
+      await other.query('SELECT 1 FROM jobs WHERE run_id = $1 FOR UPDATE', [held]);
+      const erased = await uow
+        .transaction(async ({ purge }) => ({
+          ok: true as const,
+          value: await purge.eraseRuns([fresh, live, held, 'run_missing']),
+        }))
+        .then((r) => r.value);
+      expect(erased).toEqual([fresh]);
+      await other.query('ROLLBACK');
+    } finally {
+      other.release();
+    }
+    expect(await exists(fresh)).toBe(false);
+    expect(await exists(live)).toBe(true);
+    expect(await exists(held)).toBe(true);
+  });
+
+  it('REQ-267: finds the runs that mention a subject in any stored column, live ones counted apart', async () => {
+    await clear();
+    const wf = await insertWorkflow(db.pool);
+    const inInput = await run(wf, 'failed', 3);
+    await db.pool.query(`UPDATE runs SET input = $2 WHERE id = $1`, [
+      inInput,
+      JSON.stringify({ customer_email: 'Lena@Example.com' }),
+    ]);
+    const inStep = await run(wf, 'succeeded', 2);
+    await db.pool.query(
+      `INSERT INTO steps (run_id, step_seq, node_id, node_type, status, workspace_id, attempts)
+       VALUES ($1, 1, 'a', 'ai', 'succeeded', 'ws_default', $2)`,
+      [inStep, JSON.stringify([{ response: 'reply to lena@example.com' }])],
+    );
+    const inComment = await run(wf, 'succeeded', 1);
+    await db.pool.query(
+      `INSERT INTO steps (run_id, step_seq, node_id, node_type, status, workspace_id)
+       VALUES ($1, 1, 'gate', 'approval', 'succeeded', 'ws_default')`,
+      [inComment],
+    );
+    await db.pool.query(
+      `INSERT INTO approvals (id, run_id, node_id, step_seq, message, status, decided_by,
+                              decided_at, comment)
+       VALUES ('apr_subject', $1, 'gate', 1, 'm', 'approved', 'u', now(), 'asked LENA@example.com')`,
+      [inComment],
+    );
+    const liveOne = await run(wf, 'running', 0);
+    await db.pool.query(`UPDATE runs SET input = $2 WHERE id = $1`, [
+      liveOne,
+      JSON.stringify({ email: 'lena@example.com' }),
+    ]);
+    const unrelated = await run(wf, 'failed', 5);
+    const find = (subject: string, limit: number) =>
+      uow
+        .transaction(async ({ purge }) => ({
+          ok: true as const,
+          value: await purge.findBySubject(subject, limit),
+        }))
+        .then((r) => r.value);
+    expect(await find('lena@example.com', 10)).toEqual({
+      finished: [inInput, inStep, inComment],
+      live: 1,
+    });
+    expect(await find('LENA@EXAMPLE.COM', 2)).toEqual({ finished: [inInput, inStep], live: 1 });
+    expect(await find('nobody@example.com', 10)).toEqual({ finished: [], live: 0 });
+    expect(await exists(unrelated)).toBe(true);
+    await expect(find('', 10)).rejects.toThrow(/subject/);
+  });
+
   it('REQ-267: refuses a retention or batch that is not a positive integer', async () => {
     await expect(batch(0, 10)).rejects.toThrow(/olderThanDays/);
     await expect(batch(30, 0)).rejects.toThrow(/limit/);
