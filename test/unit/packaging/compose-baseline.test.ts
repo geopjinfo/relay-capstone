@@ -37,7 +37,7 @@ function toService(v: unknown): Service {
 function composeConfig(): Config {
   const out = execFileSync(
     'docker',
-    ['compose', '--profile', 'addons', 'config', '--format', 'json'],
+    ['compose', '--profile', 'addons', '--profile', 'observability', 'config', '--format', 'json'],
     {
       cwd: repoRoot,
       encoding: 'utf8',
@@ -50,7 +50,8 @@ function composeConfig(): Config {
   };
 }
 
-const PINNED = /^[a-z0-9./-]+:[0-9][\w.-]*@sha256:[0-9a-f]{64}$/;
+// Prometheus and Alloy tag their releases with a leading v (v3.16.0).
+const PINNED = /^[a-z0-9./-]+:v?[0-9][\w.-]*@sha256:[0-9a-f]{64}$/;
 
 describe('compose baseline', () => {
   const config = composeConfig();
@@ -155,5 +156,35 @@ describe('compose baseline', () => {
       env('worker').WORKER_DRAIN_MS ?? WORKER_ENV_SCHEMA.shape.WORKER_DRAIN_MS.parse(undefined),
     );
     expect(Number(grace?.[1]) * 1000).toBeGreaterThan(drainMs);
+  });
+
+  it('REQ-273: the observability stack runs only under its own profile, without privileges, and keeps 35 days of metrics', () => {
+    const stack = ['prometheus', 'alertmanager', 'loki', 'alloy', 'grafana'];
+    for (const name of stack) {
+      const raw = config.services[name]?.raw ?? {};
+      expect(config.services[name]?.profiles).toEqual(['observability']);
+      expect(raw['cap_drop']).toEqual(['ALL']);
+      expect(raw['security_opt']).toEqual(['no-new-privileges:true']);
+      // Alloy runs as root for the socket; DAC_OVERRIDE opens its alloy-owned data directory.
+      expect(raw['cap_add'] ?? []).toEqual(name === 'alloy' ? ['DAC_OVERRIDE'] : []);
+    }
+    const command = list(config.services['prometheus']?.raw['command']);
+    expect(command).toContain('--storage.tsdb.retention.time=35d');
+    // A cold start isn't counted as the api being down.
+    expect(record(record(config.services['prometheus']?.raw['depends_on'])['api'])).toMatchObject({
+      condition: 'service_healthy',
+    });
+    // Grafana's default admin/admin never serves: an empty password stops it starting.
+    expect(list(config.services['grafana']?.raw['entrypoint']).join(' ')).toMatch(
+      /\[ -n "\$\$GF_SECURITY_ADMIN_PASSWORD" \] \|\| \{.*exit 1; \}; exec \/run\.sh/,
+    );
+    expect(list(config.services['alloy']?.raw['command'])).toContain('--disable-reporting');
+    // Alertmanager is one instance: its gossip listener is off, so no cluster port opens.
+    expect(list(config.services['alertmanager']?.raw['command'])).toContain(
+      '--cluster.listen-address=',
+    );
+    // Nothing in the default set changes: every other service is as it was, or another profile's.
+    const defaults = services.filter(([, s]) => s.profiles.length === 0).map(([n]) => n);
+    expect(defaults.filter((n) => stack.includes(n))).toEqual([]);
   });
 });

@@ -247,5 +247,112 @@ services:
     ports: ["127.0.0.1:16686:16686", "127.0.0.1:4318:4318"]
     logging: *logging
 
+  # Observability profile (REQ-273, D-332, D-333): `docker compose --profile observability up`.
+  # Off by default; graded never starts it. Prometheus (rules and SLOs), Alertmanager on 9093
+  # grouping and routing its alerts, Grafana on 3000 with the provisioned dashboard, and Alloy
+  # shipping every service's stdout into Loki for 7 days.
+  # Each drops every capability and can't gain privileges.
+  prometheus:
+    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    profiles: ["observability"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # The SLOs are 30-day targets; keep a little more than that.
+      - --storage.tsdb.retention.time=35d
+    volumes:
+      - ./ops/observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./ops/observability/prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus-data:/prometheus
+    ports: ["127.0.0.1:9090:9090"]
+    # Scrapes start once the api serves, so a cold start isn't counted as downtime.
+    depends_on:
+      api: { condition: service_healthy }
+      alertmanager: { condition: service_started }
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.0@sha256:e638797febd034838eca8b98cdbd46f951e9bf7f178777aa8669167406a9946c
+    profiles: ["observability"]
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      # One instance: no gossip port to open or peers to find.
+      - --cluster.listen-address=
+    volumes:
+      - ./ops/observability/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    ports: ["127.0.0.1:9093:9093"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  loki:
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
+    profiles: ["observability"]
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./ops/observability/loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  alloy:
+    image: grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
+    profiles: ["observability"]
+    command:
+      [
+        "run",
+        "--disable-reporting",
+        "--storage.path=/var/lib/alloy/data",
+        "/etc/alloy/config.alloy",
+      ]
+    environment:
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-relay}
+    volumes:
+      - ./ops/observability/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      # Alloy lists this project's containers and tails their logs through the Docker API.
+      # `:ro` doesn't limit that API: whoever controls this container controls the host's
+      # Docker, so it runs only on a host you'd trust it with (threat model, D-333).
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Read positions, so a recreated container doesn't ship old lines again.
+      - alloy-data:/var/lib/alloy/data
+    depends_on: [loki]
+    # It runs as root to reach the socket, and its data directory belongs to the image's alloy
+    # user, so it keeps the one capability that lets root open it.
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  grafana:
+    image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
+    profiles: ["observability"]
+    # Grafana falls back to admin/admin on an empty password, so it refuses to start without one.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - '[ -n "$$GF_SECURITY_ADMIN_PASSWORD" ] || { echo "Set GRAFANA_ADMIN_PASSWORD to start Grafana" >&2; exit 1; }; exec /run.sh'
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./ops/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [prometheus, loki]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
 volumes:
   pgdata:
+  prometheus-data:
+  loki-data:
+  alertmanager-data:
+  alloy-data:
