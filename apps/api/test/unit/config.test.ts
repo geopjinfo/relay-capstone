@@ -533,6 +533,50 @@ describe('api config', () => {
   });
 });
 
+describe('api secrets from files (REQ-276)', () => {
+  it('REQ-276: the demo token, the OIDC client secret and the model key can each come from a file', () => {
+    const files: Record<string, string> = {
+      '/run/secrets/token': `${STRONG}\n`,
+      '/run/secrets/oidc': 'oidc-secret\n',
+      '/run/secrets/ai': 'ai-key',
+    };
+    const read = (p: string): string => files[p] ?? '';
+    const c = loadApiConfig(
+      {
+        ...BASE,
+        NODE_ENV: 'production',
+        RELAY_PROFILE: 'production',
+        RELAY_DEMO_TOKEN_DISABLED: 'false',
+        RELAY_DEMO_TOKEN_FILE: '/run/secrets/token',
+        RELAY_OIDC_LOGIN: 'true',
+        RELAY_OIDC_ISSUER: 'https://idp.example.com',
+        RELAY_OIDC_CLIENT_ID: 'relay',
+        RELAY_OIDC_CLIENT_SECRET_FILE: '/run/secrets/oidc',
+        RELAY_OIDC_REDIRECT_URL: 'https://relay.example.com/auth/oidc/callback',
+        NL_COMPILER_ENABLED: 'true',
+        AI_MODEL: 'm',
+        AI_API_KEY_FILE: '/run/secrets/ai',
+      },
+      read,
+    );
+    expect(c.auth.relayDemoToken).toBe(STRONG);
+    expect(c.oidc?.clientSecret).toBe('oidc-secret');
+    expect(c.compilerAi?.apiKey).toBe('ai-key');
+    let err: unknown;
+    try {
+      loadApiConfig(
+        { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_DEMO_TOKEN_FILE: '/run/secrets/token' },
+        read,
+      );
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(ConfigError);
+    expect(err instanceof ConfigError ? err.variables : []).toEqual(['RELAY_DEMO_TOKEN']);
+    expect(String(err)).not.toContain(STRONG);
+  });
+});
+
 describe('api OTLP export config (REQ-274)', () => {
   it('REQ-274: carries the export headers, timeout and sampler to tracing', () => {
     const c = loadApiConfig({

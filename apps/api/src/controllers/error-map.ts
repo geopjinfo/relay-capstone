@@ -128,7 +128,7 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   secret_missing:
     'Trigger: the workflow references a secret with no active version in this workspace (REQ-223)',
   secrets_unavailable:
-    "The workspace key can't be unwrapped: its KEK is not configured or the key service is down",
+    "The workspace key, or a local user's sealed TOTP secret, can't be opened: its KEK is not configured or the key service is down",
   database_unavailable: 'Postgres is down, paused or out of connections',
   database_busy:
     'A run row lock wait timed out, or a run to erase is in use; retry after Retry-After',

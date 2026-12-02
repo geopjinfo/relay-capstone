@@ -69,7 +69,7 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 - If `waiting` is 0 and every worker is busy, then add workers or raise `WORKER_CONCURRENCY`, and check the connection budget first (SAD 13.1.5).
 - If `waiting` is above 0, then the pool or the database is the limit, not the worker count. See "Database connections exhausted".
 - If the backlog is a flood of webhook runs from one caller, then under production the `/hooks` rate limits ("Rate limits") and queue admission ("Queue admission") bound it; cancel the unwanted runs. Under graded neither is on.
-- To size workers for a target rate: slots (workers × `WORKER_CONCURRENCY`) = runs a second × (upstream calls per run × upstream latency + about 30 ms) (E-013, measured at one call per run). Above that rate the backlog grows without end. The rule holds up to the box's own ceiling, about 140 to 150 runs a second on 4 vCPU in E-013; past that, add hosts, not slots.
+- To size workers for a target rate: slots (workers × `WORKER_CONCURRENCY`) = runs a second × (upstream calls per run × upstream latency + about 30 ms) (E-013, measured at one call per run). Above that rate the backlog grows without end. The rule holds up to the box's own ceiling, about 140 to 150 runs a second on 4 vCPU in E-013; past that, add hosts, not slots. Worked numbers and estimates: [CAPACITY.md](CAPACITY.md).
 
 ## Mock world down
 
@@ -286,6 +286,18 @@ Keep `DATABASE_URL` for the migrate step on the owner. Roles belong to the clust
 
 Production can sign people in to the console with email, password and a TOTP code (REQ-211). Set `RELAY_LOCAL_LOGIN=true` on the api under `RELAY_PROFILE=production`. Sessions last `RELAY_SESSION_ABSOLUTE_HOURS` (12) at most and end after `RELAY_SESSION_IDLE_MINUTES` (30) without use. The cookie is `__Host-` and `Secure`, so the console must be served over HTTPS, or from `http://localhost`, which browsers treat as secure.
 
+**Passwords.** `user-create` takes 12 to 256 characters and refuses one that contains `relay`, `workflow`, or the person's email name or domain (REQ-276). It doesn't check common or breached-password lists; that stays an accepted exception (REQ-276).
+
+**Accounts and sessions (REQ-276).** Run these as the owner (`docker compose exec postgres psql -U relay relay`):
+
+- **Proofing.** Create a person only once you know who they are through a channel you already trust, such as your company directory or in person. Hand over the enrolment link the same way, never by email to the address being created.
+- **Forgotten password or lost authenticator.** There is no self-service reset yet (planned with REQ-435 and REQ-436). Prove who the person is as at creation, disable the old account (`UPDATE users SET disabled_at = now() WHERE id = '<usr_…>'`), and create a new one with a new password and TOTP enrolment. Emails are unique, disabled accounts included, so use another address, such as a plus address. Don't delete the old account: its approvals and triggered runs would lose who did them, and the delete fails if it created an API key.
+- **Several sessions.** A person may hold any number of sessions, one per browser; signing in again in the same browser ends that browser's previous one. To end them all, run `DELETE FROM sessions WHERE user_id = '<usr_…>'`. Listing and ending their own sessions in the console is planned (REQ-436).
+- **Leaving.** Disabling someone at the OIDC provider stops new sign-ins, not the sessions they already hold, which last up to `RELAY_SESSION_ABSOLUTE_HOURS`. Also run `UPDATE users SET disabled_at = now() WHERE id = '<usr_…>'`, which ends every session at its next request, or delete their sessions as above.
+- **Lockout as an attack.** Anyone who knows an email can keep that account locked by failing 5 times every 15 minutes. That denies sign-in, never grants it. While it lasts, raise `RELAY_LOGIN_MAX_FAILURES`, lift the lock (below), and find the source in the `login_failed` log lines by `account_ref`; a per-address limit at the reverse proxy stops one source.
+
+**Sealed TOTP secrets (REQ-276).** With `RELAY_SECRETS=true` and a KEK, a new local user's TOTP secret is stored sealed under the KEK and bound to the user, so a database read or backup alone can't mint codes. Run `user-create` with the same `RELAY_SECRETS=true` and `RELAY_SECRETS_KEK` (or `_FILE`) as the api, as `docker compose exec api` does, or it stores the secret raw. Without a KEK the api warns at start (`local login stores TOTP secrets unsealed`). To seal secrets made earlier, run `secrets-rewrap` once (below); it seals every raw one. If the api can't open a sealed secret, because the KEK is missing or wrong, sign-in answers 503 `secrets_unavailable` and logs `local sign-in could not open the TOTP secret`, and the attempt doesn't count toward the person's lockout. Check `SELECT totp_kek_id, count(*) FROM user_credentials GROUP BY 1` (NULL is raw).
+
 **Lockout and rate limit (REQ-216).** Each email gets `RELAY_LOGIN_MAX_ATTEMPTS` (10) tries per `RELAY_LOGIN_WINDOW_MINUTES` (15), and `RELAY_LOGIN_MAX_FAILURES` (5) failures in a window lock it for `RELAY_LOGIN_LOCK_MINUTES` (15). A refused try gets 429 `rate_limited` with `Retry-After`. Emails nobody owns are throttled the same way. To lift a lock early, delete the account's row as the owner: `DELETE FROM login_throttle WHERE account_sha256 = sha256(convert_to(lower('person@example.com'), 'UTF8'));`. The table is UNLOGGED, so a Postgres crash forgives every lock.
 
 **Security events.** Every auth failure logs a `warn` line with `security_event` and `reason`, and counts `relay_security_events_total{event}`. Filter the logs with `jq 'select(.security_event)'`. A line names the user or key id and `account_ref`, the first 16 hex of the email's SHA-256 (`printf %s Person@Example.com | tr A-Z a-z | sha256sum | cut -c1-16`), never the email itself. A sustained rise in `login_failed` or `login_throttled` across many `account_ref` values is password spraying; one `account_ref` is someone guessing, or locking out, one person. Since REQ-276 two more events count: `webhook_rejected` (a wrong `X-Relay-Secret` or webhook signature; `reason` is the error code) and `rate_limited` (`reason` `hook_ip`, `hook_workflow` or `api_key`). A run of `webhook_rejected` with one `workflow_id` is someone guessing that workflow's secret. Both events count every time on the metric, but log at most 10 lines per event, reason and workflow per minute per replica, so a flood can't bury the log; the next minute's first line carries `suppressed`, the number left out. Every log line of a request made with the demo token carries `auth: "demo_token"`, as a key's lines carry `api_key_id`.
@@ -316,7 +328,7 @@ With `RELAY_SECRETS=true` (production profile only, on the api and the worker) t
 
 - **Set up.** Make a KEK with `openssl rand -base64 32` and give it to the api as `RELAY_SECRETS_KEK`, or put it in a file (a Docker or Kubernetes secret) and set `RELAY_SECRETS_KEK_FILE`. A missing or malformed KEK stops the api at startup, naming the variable.
 - **Escrow.** Keep a copy of the KEK somewhere a database backup isn't: a password manager entry or a sealed envelope owned by someone other than the database operator. A database dump holds only wrapped keys and sealed values, so a dump without the KEK opens nothing, and a KEK lost from every copy loses every secret. Restore a dump with the KEK that was current when it was taken (or that KEK in `RELAY_SECRETS_KEK_PREVIOUS`).
-- **Rotate the KEK.** 1. Make a new one. 2. Restart the api with the new key in `RELAY_SECRETS_KEK` and the old one in `RELAY_SECRETS_KEK_PREVIOUS`; every secret still opens. 3. Run `pnpm --filter api secrets:rewrap` (or `node dist/secrets-rewrap.js` in the api image) with the same two variables and the owner's `DATABASE_URL`. It refuses to start (exit 2) under a role that row-level security limits, such as the api's, which would otherwise find nothing and report success. It prints how many workspace keys it rewrapped, then exits 1 if any key didn't open (listing the workspaces) or if any is still under an old KEK because another rewrap held it; run it again until it exits 0. 4. Check nothing is left under the old KEK: `SELECT kek_id, count(*) FROM workspace_keys GROUP BY 1`. 5. Remove `RELAY_SECRETS_KEK_PREVIOUS` and restart. No value is re-encrypted, so the rewrap takes milliseconds per workspace.
+- **Rotate the KEK.** 1. Make a new one. 2. Restart the api with the new key in `RELAY_SECRETS_KEK` and the old one in `RELAY_SECRETS_KEK_PREVIOUS`; every secret still opens. 3. Run `pnpm --filter api secrets:rewrap` (or `node dist/secrets-rewrap.js` in the api image) with the same two variables and the owner's `DATABASE_URL`. It refuses to start (exit 2) under a role that row-level security limits, such as the api's, which would otherwise find nothing and report success. It prints how many workspace keys it rewrapped and how many TOTP secrets it sealed or moved to the new KEK, then exits 1 if any key or TOTP secret didn't open (listing the workspaces or users), if any key is still under an old KEK because another rewrap held it, or if a TOTP secret changed during the run; run it again until it exits 0. 4. Check nothing is left under the old KEK: `SELECT kek_id, count(*) FROM workspace_keys GROUP BY 1` and `SELECT totp_kek_id, count(*) FROM user_credentials GROUP BY 1`. 5. Remove `RELAY_SECRETS_KEK_PREVIOUS` and restart. Workflow secret values aren't re-encrypted, only each workspace key and each 20-byte TOTP secret, so the rewrap takes milliseconds per workspace and user. Without `RELAY_SECRETS=true` in its env it leaves TOTP secrets as they are, as the api couldn't open them.
 - **503 `secrets_unavailable` on `PUT /secrets/...`.** The api logs `workspace key can't be unwrapped or wrapped` with the secret's name. Either the key service is down (a KMS wrapper) or the workspace key is wrapped under a KEK this api doesn't have. Compare `SELECT kek_id FROM workspace_keys` with the ids of the configured KEKs (the first 16 hex digits of `sha256('relay-kek-id:v1:' + key)`); put the missing one back in `RELAY_SECRETS_KEK_PREVIOUS`. A 500 with `SecretIntegrityError` in the log is different: the KEK matched but the stored bytes don't authenticate, so a row was changed or copied between workspaces. Restore it from a backup; retrying won't help.
 - **Steps failing `secret_revoked`.** The run's pinned version was revoked (or the run was triggered before the store was on, so nothing is pinned). It is permanent: put a new value if needed, then re-run, which pins the current version. Find them with `SELECT run_id, node_id, error->>'message' FROM steps WHERE error->>'code' = 'secret_revoked' ORDER BY started_at DESC LIMIT 20`.
 - **Steps in `retry_wait` with `secret_unavailable`.** The worker can't unwrap the workspace key: it lacks the KEK (the worker needs the same `RELAY_SECRETS_KEK` and `RELAY_SECRETS_KEK_PREVIOUS` as the api) or the key service is down. Fix the config and restart the worker; the steps retry with backoff and nothing was sent. A run that ended `failed` with `secret_unavailable` and the message "does not authenticate" has a changed or copied row: restore it from a backup.
@@ -485,6 +497,10 @@ It prints each partition it dropped. The seals stay, so the retired range is sti
 
 A range of more than 100,000 events, or an export of more than 50,000, is refused with `range_too_large`: split it by `from` and `to`.
 
+## Secrets from files
+
+The demo token, `RELAY_OIDC_CLIENT_SECRET` and `AI_API_KEY` (api and worker) can each come from a file instead of the environment, as `RELAY_SECRETS_KEK_FILE` already does (REQ-276): set `RELAY_DEMO_TOKEN_FILE`, `RELAY_OIDC_CLIENT_SECRET_FILE` or `AI_API_KEY_FILE` to the path of a Docker or Kubernetes secret mount. One trailing newline is dropped. Setting a variable and its `_FILE` together, an unreadable file or an empty one stops the process at start with the variable named, never the value. The file is read once, at start, so a rotation still needs a restart.
+
 ## API keys without the demo token
 
 Under `RELAY_PROFILE=production` the demo token is off by default (REQ-276, D-408): it is one shared secret with every power, including key, secret and audit management, so it would let a caller past MFA. `RELAY_DEMO_TOKEN` may then be left unset, and platform routes take API keys and signed-in sessions only. The api refuses to start if neither keys nor a sign-in is on.
@@ -638,7 +654,28 @@ Then tell the api which address the proxy connects from, so it believes the prox
 
 Set it, with `RELAY_PROFILE=production`, in the api's own environment. The repo's compose file passes `RELAY_PROFILE` through from `.env` (default `graded`) but not `RELAY_TRUSTED_PROXIES`, and graded refuses `RELAY_TRUSTED_PROXIES`, so a production deploy sets both for the api service in its own compose override or env file. Without the list, every log line and security event shows the proxy's address as the client. Never list a range that untrusted clients can connect from, or they can forge their address; a `/0` range is refused at start.
 
-Check it: `curl -sI https://relay.example.com/health` shows `strict-transport-security`, `x-frame-options: DENY` and `content-security-policy: default-src 'none'; frame-ancestors 'none'`. `/docs` answers 401 without a credential. Open it signed in to the console in the same browser, or fetch `/docs/json` with the demo token. Set `RELAY_DOCS_AUTH=false` to make it public again.
+Check it: `curl -sI https://relay.example.com/health` shows `strict-transport-security`, `x-frame-options: DENY` and `content-security-policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'` and `cache-control: no-store`. `/docs` answers 401 without a credential. Open it signed in to the console in the same browser, or fetch `/docs/json` with the demo token. Set `RELAY_DOCS_AUTH=false` to make it public again.
+
+**Plain HTTP.** Caddy redirects `http://` to `https://` for every path by default. A browser only ever opens the console, so redirect that and refuse the rest, which keeps a client that sent a token over plain HTTP from being redirected with it silently:
+
+```
+{
+  auto_https disable_redirects
+}
+relay.example.com {
+  reverse_proxy 127.0.0.1:8080
+}
+http://relay.example.com {
+  redir /console* https://relay.example.com{uri} 308
+  respond 400
+}
+```
+
+**Postgres on another host.** Everything above is one host, where the api, worker and Postgres talk over loopback or a Docker bridge. When Postgres runs elsewhere, turn TLS on there and add `?sslmode=verify-full&sslrootcert=/run/secrets/pg-ca.crt` to every `DATABASE_URL`, `DATABASE_PURGE_URL` and the owner's URL; node-postgres reads both parameters, so no code changes. Do the same for any other hop that leaves the host: the collector (`OTEL_EXPORTER_OTLP_ENDPOINT` over https) and Prism-lite.
+
+**Outbound traffic.** The SSRF guard refuses private and reserved addresses, but any public host stays reachable from a workflow. To limit that to the services your workflows call, put the worker behind an egress firewall or forward proxy with an allowlist; Relay has no allowlist of its own (an accepted exception, REQ-276).
+
+**Clocks and logs.** Log and audit times come from the host clock, so run NTP (chrony or systemd-timesyncd) on every host. Logs go to the container runtime's driver and stay on the host. To keep them where a host compromise can't edit them, set Docker's `journald` or `syslog` driver and forward to another host, or run a shipper such as Vector or Fluent Bit; that is the operator's service, not Relay's.
 
 ## Several api replicas
 
@@ -699,6 +736,33 @@ Relay keeps all of its state in one Postgres primary. A high-availability setup 
 - Size `default_pool_size` for the sum of the pools behind it (see "Database connections exhausted"); the pooler doesn't lower how many statements run at once, only how many server connections they use.
 
 PgBouncer isn't part of the compose stack, and the settings above are from its documentation, not yet a drill; adding its image to a drill needs George's OK.
+
+## Kubernetes (Helm)
+
+`deploy/helm/relay` deploys the api and workers to Kubernetes 1.30 or later (REQ-270, D-415). Postgres isn't in the chart: bring a primary that fails over synchronously ("Postgres failover and PgBouncer").
+
+1. **Images.** Build and push the api and worker images, and set `image.api` and `image.worker` with each `digest` (`sha256:…`). A digest wins over the tag; a malformed one stops the render.
+2. **Secrets.** The chart never creates one. Make three from your secret store, each with at least `DATABASE_URL`:
+   - `secrets.migrate`: the schema owner, straight to Postgres, never through PgBouncer.
+   - `secrets.api`: `relay_api_login`, `RELAY_DEMO_TOKEN` (always required, 43 characters or more), and the OIDC, KEK and purge settings your flags need. The chart mounts no files, so the KEK goes in `RELAY_SECRETS_KEK`, not `RELAY_SECRETS_KEK_FILE`.
+   - `secrets.worker`: `relay_worker_login`, and `AI_PROVIDER`, `AI_MODEL` and `AI_API_KEY` (required even for the mock provider). If `DATABASE_URL` goes through PgBouncer, add `DATABASE_LISTEN_URL` straight to Postgres, since the production profile's wake-up `LISTEN` needs a session.
+   - Behind an ingress controller, set `RELAY_TRUSTED_PROXIES` on the api to the controller's pod range ("TLS and the reverse proxy"). Otherwise every webhook caller shares the controller's address and one rate-limit bucket.
+   Any other variable from SAD section 13 goes in the same Secret or under `api.env`, `worker.env` or `migrate.env`. A variable the chart sets itself (the profile, ports, `METRICS_HOST`, `WORKER_CONCURRENCY`, `DATABASE_POOL_MAX`, `WORKER_ID`) refuses to render there: use the chart's value.
+3. **Install.** `helm upgrade --install relay deploy/helm/relay -f my-values.yaml --timeout 11m`. The longer timeout outlasts the migrate Job's 10-minute deadline: at helm's default 5 minutes it would give up, and the next attempt would delete a Job that may still be migrating. The migrate Job runs first, on install and on every upgrade, and the api and workers roll only after it exits 0. If it fails, `kubectl logs job/relay-migrate` shows why and nothing else changed (with release name `relay`; names are `<release>-relay-…` for any release name not containing `relay`).
+4. **Check.** `kubectl rollout status deploy/relay-api` and `deploy/relay-worker`, then `pnpm verify:smoke` against the Service (`kubectl port-forward svc/relay-api 8080:80`).
+
+What the chart does for you:
+
+- **Probes.** The api: liveness `/health`, readiness `/ready` (503 while draining), a startup probe. The worker: liveness `/health` on its metrics port and no readiness, since it serves no traffic. Neither probe touches the database, so an outage restarts nothing.
+- **Stopping.** The api keeps serving for `api.preStopSeconds` (5) while endpoints drop it, then drains; workers get 40 s against their 30 s drain. A rollout surges one pod at a time and never goes below the replica count, and PodDisruptionBudgets keep one api up (only with two or more, so a single api never blocks a node drain) and take one worker at a time.
+- **Connections.** Each worker's pool is `worker.concurrency + 1` (5) unless `worker.poolMax` says otherwise, plus one listen connection, so workers hold up to replicas × 6 at the defaults; at `keda.maxReplicas` (10) that is 60. Add the api's pools (`DATABASE_POOL_MAX`, 10 per replica, plus the purge pool) and keep the total under Postgres's `max_connections` ("Database connections exhausted").
+- **Hardening.** Non-root, read-only root filesystem with an in-memory `/tmp`, no capabilities, no privilege escalation, RuntimeDefault seccomp, no service-account token.
+- **Metrics.** Pods carry `prometheus.io/scrape` and `prometheus.io/port` (9465 api, 9464 worker); the Service exposes only the api's HTTP port.
+- **`WORKER_ID`** stays unset, so each pod gets its own (D-414).
+
+**KEDA.** With KEDA 2.x installed, set `keda.enabled=true` and `keda.secret` to a Secret whose `connection` key is a `postgres://` URL for a login that can read `jobs` (`relay_worker_login` will do). KEDA then polls every `keda.pollingInterval` seconds and counts the runs workers hold plus the jobs due to be claimed (priority credit included; runs waiting on a delay or an approval don't count), and keeps one worker per `keda.jobsPerReplica` (default `worker.concurrency`), between `keda.minReplicas` and `keda.maxReplicas`. The floor is 1, never 0: a worker also seals the audit log. Scaling in waits until the load has stayed low for `keda.scaleDownStabilizationSeconds` (300), and a removed worker drains like any other. Turning KEDA on for a release that ran without it drops the Deployment's replica count from the manifest, so it can dip to one worker until the autoscaler's first poll: do it when the queue is quiet. KEDA's driver uses prepared statements, so give `keda.secret` a direct Postgres URL, or PgBouncer 1.21+ with `max_prepared_statements` set. If workers don't scale, `kubectl describe scaledobject relay-worker` shows the last query error; check the login and its network path to Postgres.
+
+**Checking the chart.** `pnpm helm:check` (Docker, python3 with PyYAML and jsonschema, network for the schemas) lints it with Helm, renders it with and without KEDA and digests, validates every object against the Kubernetes 1.30 and 1.35 schemas and KEDA's, checks the rules above, and checks that a missing secret, a bad digest, a port clash, a chart-owned variable in `env`, or a KEDA floor of 0 or ceiling below the floor refuses to render. It also checks that the migrate hook never names a ServiceAccount the release hasn't created yet (it runs on the namespace's default one, with no token). It isn't part of CI.
 
 ## Backup and restore
 

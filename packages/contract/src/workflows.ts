@@ -222,6 +222,37 @@ export const ValidateResponse = z.strictObject({
 });
 export type ValidateResponse = z.infer<typeof ValidateResponse>;
 
+/**
+ * One row of `GET /catalog/workflows` (REQ-621): a published workflow as its serving version
+ * defines it, with what a caller needs to pick it and build its input. No secret, no node list.
+ */
+export const DiscoveredWorkflow = z.strictObject({
+  id: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  version: z.int().positive().describe('The serving version these fields come from'),
+  trigger: z.strictObject({
+    type: z.string(),
+    path: z
+      .string()
+      .nullable()
+      .describe('Where to start a run: /hooks/{id} or /workflows/{id}/trigger; null for schedules'),
+  }),
+  usage: WorkflowUsage.nullable().describe('The usage block, or null when the workflow has none'),
+  needs_approval: z.boolean().describe('A run can wait in waiting_approval for a person'),
+  side_effects: z
+    .array(z.string())
+    .describe('Node types that change something outside Relay, sorted, each once'),
+  ai_steps: z.int().nonnegative().describe('How many AI nodes the definition has'),
+});
+export type DiscoveredWorkflow = z.infer<typeof DiscoveredWorkflow>;
+
+export const DiscoveryPage = z.strictObject({
+  workflows: z.array(DiscoveredWorkflow),
+  next_cursor: z.string().nullable().describe('Pass back as cursor; null on the last page'),
+});
+export type DiscoveryPage = z.infer<typeof DiscoveryPage>;
+
 /** `GET /workflows/{id}`, create, update and publish. `definition.trigger.secret` is redacted. */
 export const Workflow = WorkflowSummary.extend({
   definition: RedactedDefinition,

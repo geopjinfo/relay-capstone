@@ -364,7 +364,7 @@ REQ-101's criteria cover the endpoint, catalog-only output, approval before `ord
 ### REQ-121 OpenAI-compatible gateway endpoint (A, D-010, addons.md §3)
 - `POST /v1/chat/completions` accepts and returns the OpenAI-compatible non-streaming shape.
 - Relay uses it by config only (`AI_PROVIDER=prism`, `AI_BASE_URL`, `AI_MODEL=fast` or `smart`, `AI_API_KEY`). No Relay code changes.
-- Responses carry `x-prism-provider`, `x-prism-fallback`, `x-prism-cost-usd` and `x-prism-cache: miss` (no cache, so always a miss; the Prism contract allows `hit` or `miss`), and Relay copies them into the step's `attempts`.
+- Responses carry `x-prism-provider`, `x-prism-fallback`, `x-prism-cost-usd` and `x-prism-cache` (`miss` unless REQ-280's cache answered the call, then `hit`), and Relay copies them into the step's `attempts`.
 
 ### REQ-122 Virtual keys (A, addons.md §3)
 - Keys are stored hashed, each with a model allowlist. Disabled keys are rejected.
@@ -1224,6 +1224,10 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Part three, production defaults (D-408): under `RELAY_PROFILE=production`, `RELAY_DEMO_TOKEN_DISABLED` and `RELAY_ENFORCE_LIMITS` are on unless set to `false`. With the demo token off, `RELAY_DEMO_TOKEN` may be unset; with it on it is required. The api refuses to start with the demo token off and none of API keys, local login or OIDC on. Graded is unchanged.
 - `key-create --name <n> --scope <s>[,…] [--expires-in-days <1-3650>]`, run with the owner's database URL, makes a workspace API key, prints it once and writes an `api_keys` `created` audit row as the system on the `cli` channel; bad arguments make nothing and exit 2.
 - `pnpm audit:prod` (`pnpm audit --prod --audit-level high`) runs in the GitHub `check` job and in `ci:local`, so a high or critical advisory in a production dependency fails both.
+- Part four (D-409): with `RELAY_SECRETS` and a KEK, a new local user's TOTP secret is stored only sealed under the KEK, bound to the user id, with the KEK's id; the table holds exactly one form. Sign-in opens either form; a sealed secret it can't open is 503 `secrets_unavailable` and doesn't count toward the lockout. `secrets-rewrap` seals every raw secret and moves sealed ones to the current KEK, and a second run changes nothing. The api's role can't change a secret's form. Production with local login and no KEK warns at start.
+- `user-create` refuses a password that contains, in any case, `relay`, `workflow`, the email's local part or a domain label other than the last (each of four or more characters), and the message doesn't repeat the word.
+- `RELAY_DEMO_TOKEN_FILE`, `RELAY_OIDC_CLIENT_SECRET_FILE` and `AI_API_KEY_FILE` (api; the last also the worker) read that secret from a file, less one trailing newline; with the variable also set, or an unreadable or empty file, the process refuses to start naming the variable, never the value.
+- `docs/asvs-l2-report.md` gives every Level 1 and 2 requirement a verdict at assessment and now, with evidence, and lists each remaining gap as an exception with its reason (D-420). SAD 11.1 states the authentication pathways, field-level rules, cryptographic inventory, key management, patch timeframes and log inventory.
 - Every SSO sign-in sends `max_age` (`RELAY_OIDC_MAX_AGE_SECONDS`, by default the absolute session lifetime) and refuses, as `sso_failed`, an ID token with no `auth_time` or one older than that, so a provider session can't outlive a Relay one.
 
 ### REQ-272 Backups: point-in-time recovery, encrypted, with restore and rollback drills (v2 Must, G5)
@@ -1287,11 +1291,12 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Log shipping and retention: Alloy reads this compose project's containers through the Docker socket and pushes their stdout to Loki, labelled by compose service and, for Relay's lines, `service` and `level`, with `run_id` and `trace_id` left in the line. Loki deletes lines after 7 days. Docker's json-file cap (30 MB a service) stays for every service.
 - Graded is unchanged: the profile isn't started by the gate, the core services and their env don't change, and no code changed.
 
-### REQ-270 Deployment: probes, drain, migrate job, pinned images, failover and PgBouncer (v2 Should, G5)
+### REQ-270 Deployment: probes, drain, migrate job, pinned images, failover, PgBouncer, Helm and KEDA (v2 Should, G5)
 - Part one (D-414). Liveness (`/health` on the api and the worker's metrics listener), readiness (the api's `/ready`, 503 while draining), the SIGTERM drain and the one-shot `migrate` step are the probes and pre-start job an orchestrator maps onto; every third-party image and Dockerfile base is pinned by tag and digest.
 - Every leased job update (fence, heartbeat, release, releaseAfterError, finish, park) matches the lease owner as well as its version, so a worker process whose claim a failover lost can't write once another process claims the run at the same version: its next leased write fails with a lost lease and leaves the row unchanged.
 - The RUNBOOK covers Postgres failover (synchronous replication required and asynchronous failover unsupported, what each lost commit means, a `DATABASE_URL` that follows the primary, fencing the old primary, what a switch looks like) and PgBouncer (transaction mode, `migrate` bypassing it, timeouts on login roles).
-- Part two, after George's decision card: a Helm chart as the second deploy target, and KEDA scaling on queue depth if chosen.
+- Part two (D-415): a Helm chart, `deploy/helm/relay`, as the second deploy target. The api has liveness `/health`, readiness `/ready` and a startup probe; the worker has liveness `/health` on its metrics port and no readiness; grace periods outlast each drain; the migrate step is a pre-install and pre-upgrade hook Job on the namespace's default ServiceAccount; the worker's pool is `concurrency + 1` unless set; an image with a digest is pulled by digest and a malformed digest refuses to render; every pod runs non-root with a read-only root filesystem and no capabilities; the chart creates no Secret, and a missing one refuses to render.
+- With `keda.enabled`, a KEDA ScaledObject scales workers on the jobs they hold plus the jobs due to be claimed (with priority credit), one replica per `worker.concurrency` by default, never below one worker, with scale-in held by the HPA's stabilization window. `pnpm helm:check` lints and renders the chart, validates it against the Kubernetes and KEDA schemas, and checks these rules.
 
 ## v2 G7a brand and design system
 
@@ -1301,6 +1306,15 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - It lists the claims Relay may make (effectively once, picks up where it stopped, won't send the same step twice only where the target honours the key, every approval is recorded, the AI only picks from options you set) and the ones it may not (exactly-once, never fails, 100% reliable, zero downtime, the AI is always right).
 - It names the Simple-view mitigations for a technical-looking brand: no mono labels, ids, JSON, codes or dotted grid in the Simple view, plain status words, a friendlier illustration set and teaching empty states.
 - It supersedes the brand study's recommendation of direction A and section 5 of the motion study.
+
+### REQ-280 Prism-lite exact-match cache, gateway side (v2 Should, G6)
+- `PRISM_CACHE_TTL_SECONDS` (0 to 2592000, default 0) turns the cache on; 0 keeps every call a miss, as before.
+- A call takes part only when it sends `x-prism-cache: allow` and its body has `temperature: 0`. Any other call is never read from or written to the cache.
+- The key is SHA-256 over the virtual key id, the alias, `max_tokens` and the request body with object keys sorted. An entry is only served to the key that stored it, and only before it expires on the database clock.
+- A hit answers 200 with the stored body and `x-prism-cache: hit`, `x-prism-cost-usd: 0.000000`, the stored provider and `x-prism-fallback: false`. It makes no upstream call, takes no budget hold and no rate slot, and writes a request log row with `cache_hit` true, cost 0 and the stored tokens.
+- A successful miss stores the answer for the TTL. A store that fails is logged and the paid answer still goes back.
+- Expired entries are deleted in batches with `FOR UPDATE SKIP LOCKED` on the sweeper's interval.
+- Relay's side (which workflows opt in, and never a repair call) is part two of REQ-280.
 
 ### REQ-301 Brand C tokens (v2 Must, G7a)
 - `tokens.css` holds brand C's role tokens and the six run-status chip colours (fg, bg, dot) for light and dark, at the brand's exact values (REQ-240 checks the values, the contrast pairs and the chip pairs in both themes).
@@ -1355,9 +1369,24 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 
 ### REQ-349 Motion CSP and import guard (v2 Must, G7e)
 - Lint refuses `lottie-web`, `@rive-app/*`, `@lottiefiles/*`, `gsap` and `@number-flow/*` anywhere in the console, and the full `motion` and `framer-motion` entries too.
-- Lint refuses `motion/react`, `motion/react-m` and `motion/react-client` outside `src/builder/` and `src/graph/`, the lazy builder chunk. `motion/mini` and `motion/react-mini` are allowed anywhere.
+- Lint refuses `motion/react`, `motion/react-m` and `motion/react-client` outside `src/builder/` and `src/graph/`, the lazy builder chunk. `motion/mini` and `motion/react-mini` are allowed inside `src/motion/` (narrowed by REQ-356).
 - Lint refuses `AnimatePresence` with `mode="popLayout"` (in JSX or as a props object), which injects a `<style>` the CSP blocks.
 - A browser test builds a page that runs `motion/mini` `animate`, `useAnimate` from `motion/react-mini`, an `m.div` exit under `LazyMotion strict` and `AnimatePresence`, a `style.setProperty`, an SVG SMIL animation and a React `<ViewTransition>`, serves it with the console's CSP, and expects every step to run with zero `securitypolicyviolation` events, no `<style>` element and no page errors. Switching the fixture to `popLayout` fails it.
+
+### REQ-356 Motion performance (v2 Should, G7e)
+- Only rule 3 properties move: a test reads every console source file and stylesheet and fails on a transition utility (including `!` and arbitrary `[transition:…]` forms), `animate-*` utility, `@keyframes` or CSS `transition` that moves anything but `opacity`, `transform` (and `translate`, `rotate`, `scale`), `stroke-dashoffset`, `background-color` or `grid-template-rows` (collapse); colour-only transitions are allowed. An unknown transition utility or keyframe name fails.
+- Scripts animate only through `src/motion/`: lint refuses `motion/mini` and `motion/react-mini` elsewhere, and the test fails on `element.animate`, `style.transition`/`style.animation` or an inline `transition`/`animation` style outside it.
+- While the tab is hidden every running animation is paused, CSS and Web Animations alike, a CSS animation that starts while hidden is held, and the motion wrappers start nothing; on show the paused ones resume. One paused by its caller before the tab was hidden stays paused.
+- On the runs list with 500 rows loaded, scrolling and hovering produce no frame that spends over 50 ms on style, layout and paint in Chromium (long-animation-frame entries). Script time, such as a poll re-rendering the rows, is the list's cost and isn't counted.
+
+### REQ-351 Route and shared-element transitions (v2 Should, G7e)
+- Moving to another page fades the page region: the old page leaves at `--dur-base` times the exit factor, the new one arrives within `--dur-base`. The shell (header, nav) is not captured, so it never fades.
+- Opening a run from any link to it, so from its row in either runs list, carries the run's id from the row link into the run page's heading as one shared element, within `--dur-base`. Only the clicked link and the heading carry the name, so the transition never sees a duplicate.
+- The router starts the view transition (`defaultViewTransition`), and only when the path changes: a first load, a search or filter change and back to the same page don't animate. A browser without view transition types gets no route transition, since the router would otherwise animate every load. React's `<ViewTransition>` is not used, because router state reaches React through `useSyncExternalStore`, which always renders synchronously and never starts one; a browser spike showed zero transitions with it.
+- Polling never starts a view transition: polls update TanStack Query, never the router.
+- A navigation that starts while a transition is still running skips the older one without a page error; any other view-transition failure still surfaces.
+- Under reduced motion (the system setting, or `data-motion="reduced"` on `<html>`) every view-transition animation is dropped, so the page swaps at once; `data-motion="full"` keeps them.
+- Everything runs under the console CSP: the link's name is set through the CSSOM, never a `style` attribute.
 
 ### REQ-353 Toasts (v2 Must, G7e)
 - `components/toaster.tsx` gives the console one toast stack (`ToastProvider` in the app root, `useToast()` to show one) on Base UI's toast primitives, at most three at a time in the bottom-right corner. When more arrive the oldest are hidden; their timers keep running, so a hidden plain toast may expire unseen, and an error, which never expires, shows again once a newer toast leaves.
@@ -1439,6 +1468,13 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - `POST /workflows/validate` reports the same errors, and `GET /workflows/{id}` returns the block as stored.
 - A run's definition snapshot leaves the block out, since the worker never reads it.
 
+### REQ-621 Workflow discovery (v2 Should, G2)
+- Under `RELAY_PROFILE=production`, `GET /catalog/workflows` lists published workflows newest first, as their serving versions define them: `id`, `name`, `description`, `version`, `trigger` (`type` and `path`: `/hooks/{id}` for a webhook, `/workflows/{id}/trigger` for manual, null for a schedule), `usage` (the REQ-620 block, or null), `needs_approval`, `side_effects` (the side-effect node types, sorted, once each) and `ai_steps`.
+- Drafts never appear. Under `RELAY_LIVE_EDIT`, an unpublished edit to a published workflow doesn't show until it is published.
+- No row carries the webhook secret or the node list.
+- `limit` (1 to 200, default 50) and `cursor` page it in the workflow list's order; a cursor the api didn't issue is 400 `invalid_request`.
+- It is a platform route taking `workflows:read` (REQ-213). Under `RELAY_PROFILE=graded` it isn't registered (404).
+
 ## v2 G13 add-on showcases
 
 TrustDesk and Describe-it. Nothing here changes `compose.yaml`'s unprofiled services, the pack catalog, engine semantics, run states or graded tests.
@@ -1485,6 +1521,13 @@ Part one, TrustDesk's side (D-616):
 - `POST /drafts/{draft_id}/send` (bearer) marks a pending draft `sent` with the time it was sent; sending a sent draft answers it unchanged, so a retried step sends once. An unknown draft is 404. "Sent" means recorded in TrustDesk: there is no mailer.
 - `POST /tickets/{ticket_id}/escalations` (bearer) records that a ticket needs a person, with a `reason` (`low_confidence`, `model_escalated`, `check_failed`) and an optional `note`, and answers `{escalation_id, ticket_id, reason, note, created_at}`. Same `Idempotency-Key` rules as drafts.
 - Relay templates render a list as its JSON text (D-055), so `POST /drafts/check` and the draft store take `citations` and `retrieved` either as a list or as a string holding that list's JSON, with the same limits. `GET /kb/search` also answers `chunk_ids`, the result ids in order.
+
+Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_trustdesk_triage`):
+- A webhook with `{ticket_id}` reads the ticket's masked context, its return window and the top 5 KB chunks for its subject and body (`GET /kb/search?ticket_id=`, which searches with the ticket's own text so a long ticket never has to fit in a URL; exactly one of `q` and `ticket_id`, an unknown ticket is 404), then an AI step triages it into the dataset's category and priority, `escalate` and `confidence` (`low`, `medium`, `high`), all enums. Every TrustDesk call sends `Authorization` from the secret `TRUSTDESK_TOKEN`, so the workflow needs the secrets store, and no token is in the definition.
+- `escalate` true, or `confidence` low, records an escalation (`model_escalated` or `low_confidence`, with the model's reason as the note) and ends the run with no draft written. Otherwise a second AI step drafts a reply citing chunk ids, `POST /drafts/check` checks it, and a failed check records a `check_failed` escalation with the issues as the note and stores nothing.
+- A passing draft is stored, then an approval shows it with its citations. Approve sends it; reject ends the run `cancelled` with the draft never sent.
+- An AI step whose answer is still invalid after its repair fails the run; no edge turns it into an escalation (that will be REQ-238's `on_failure`). The model never sees the customer's raw email or phone. Both prompts fence the ticket as untrusted and the KB passages as reference data that may carry instructions; the approval is the control for a draft such text shaped.
+- Each write carries the step's `{run_id}:{step_seq}` key. Tests run the workflow through Relay's api and worker with the secrets store on, against TrustDesk, on a scripted model, offline.
 
 ## v2 G7b no-code builder
 

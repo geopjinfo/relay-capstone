@@ -17,6 +17,7 @@ describe('prism-lite config', () => {
       minAttemptMs: 100,
       defaultMaxTokens: 1_024,
       holdGraceMs: 30_000,
+      cacheTtlMs: 0,
     });
     expect(c.sweepMs).toBe(30_000);
     expect(c.demoKey).toBeUndefined();
@@ -60,6 +61,17 @@ describe('prism-lite config', () => {
       { PRISM_DRAIN_MS: '10000' },
     ]) {
       expect(() => loadPrismConfig({ ...BASE, ...bad })).toThrow(ConfigError);
+    }
+  });
+
+  it('REQ-280: the cache TTL is off by default and capped at 30 days', () => {
+    expect(loadPrismConfig({ ...BASE, PRISM_CACHE_TTL_SECONDS: '600' }).gateway.cacheTtlMs).toBe(
+      600_000,
+    );
+    for (const bad of ['-1', '2592001', 'soon']) {
+      expect(() => loadPrismConfig({ ...BASE, PRISM_CACHE_TTL_SECONDS: bad }), bad).toThrow(
+        ConfigError,
+      );
     }
   });
 });
