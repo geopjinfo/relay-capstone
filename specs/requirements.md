@@ -1559,6 +1559,12 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - `version` is `sha256:` over the files and the overlay, so it changes when any of them does.
 - Under `RELAY_PROFILE=graded` the route stays unregistered and `openapi.json` doesn't change.
 
+### REQ-312 Validate response with node ids and lint (v2 Must, G7b)
+- `POST /workflows/validate` keeps `valid` and publish's `errors` and `warnings` (code, path, message, same order) and adds to each error, warning and lint finding `node_id` (the id of the node its path points into, else null) and `field` (the param, edge, trigger or limits key the path names, else null).
+- An `approval_path_missing` or `approval_already_used` warning also has `path_node_ids`: the shortest run, entry first, that reaches the node in the state the warning describes.
+- `lint` adds, in every profile and without changing what publish answers: `template_unresolvable` (a template reads a node that never runs before it), `template_some_paths` (a node that runs before it on some paths only), `template_unknown_field` (an output field the source never answers with, from an `ai` node's own `output_schema` or the catalog's outputs), `approval_context_missing` (a sensitive step uses a template its nearest approval's message never shows), `condition_not_numeric` (`greater_than` or `less_than` with a literal that isn't a number, or an AI choice none of whose values is), `unreachable_node` and `step_cap_too_low` (the shortest run is longer than `max_steps`, which covers a chain of conditions costing one step each).
+- Publish never runs lint, and the seeds have no findings.
+
 ### REQ-315 Canvas (v2 Must, G7b)
 - `#/workflows/:id/builder` is the builder, for a signed-in session only, linked as "Open in builder" from the workflow page's graph. A token tab gets a line saying it needs a signed-in session, and no call. It loads in the lazy builder chunk. The tab title is "Builder: <id> · Relay".
 - It reads `GET /workflows/{id}` and draws the current definition on the canvas REQ-249 built, in edit mode: cards can be dragged or moved with the keyboard (Enter or Space selects, the arrow keys move), Tidy puts every card back where the layout wants it and fits the view, and a minimap of the whole workflow sits bottom left, clear of the toolbar. Positions are held on the page until the `workflow_ui` sidecar (REQ-313) keeps them. Changing the definition is REQ-316.
