@@ -1298,6 +1298,18 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Part two (D-415): a Helm chart, `deploy/helm/relay`, as the second deploy target. The api has liveness `/health`, readiness `/ready` and a startup probe; the worker has liveness `/health` on its metrics port and no readiness; grace periods outlast each drain; the migrate step is a pre-install and pre-upgrade hook Job on the namespace's default ServiceAccount; the worker's pool is `concurrency + 1` unless set; an image with a digest is pulled by digest and a malformed digest refuses to render; every pod runs non-root with a read-only root filesystem and no capabilities; the chart creates no Secret, and a missing one refuses to render.
 - With `keda.enabled`, a KEDA ScaledObject scales workers on the jobs they hold plus the jobs due to be claimed (with priority credit), one replica per `worker.concurrency` by default, never below one worker, with scale-in held by the HPA's stabilization window. `pnpm helm:check` lints and renders the chart, validates it against the Kubernetes and KEDA schemas, and checks these rules.
 
+### REQ-640 Queue and scaling ADR (v2 Must, G5)
+- [ADR-0008](../docs/adr/0008-queue-and-scaling.md) records why Postgres stays the job queue, including the `SELECT ... FOR UPDATE SKIP LOCKED` claim, heartbeats and fencing by `lease_version` and owner.
+- It explains how the `{run_id}:{step_seq}` key and step result are committed in fenced checkpoints and why a broker queue would need an outbox, consumer dedupe and fencing outside the broker.
+- It compares CPU-based HPA with queue-depth scaling and links the existing KEDA ScaledObject (REQ-270, D-415), which counts due and leased jobs.
+- It keeps `LISTEN`/`NOTIFY` as the wake-up, with polling as the fallback.
+- It limits RabbitMQ to a possible outbox-fed EventBus adapter for job-ready signals or fan-out, with workers still claiming from Postgres when messages are lost or repeated.
+- It explains why Kafka 4.2 share groups cannot handle parked or delayed runs without a separate scheduler.
+- It records that neither a RabbitMQ adapter nor Kafka is part of this decision's implementation.
+- It names the thresholds that reopen the decision: the due backlog still growing with workers at `maxReplicas`, claim p95 over 20 ms, primary CPU over 70%, connections over 80% of `max_connections`, autovacuum falling behind on `jobs`, or other services needing event fan-out.
+- It gives the order to try before replacing the queue: PgBouncer in transaction mode as documented in the RUNBOOK, batch claims, a read replica for reads, a bigger primary, partitioned jobs, then sharding by workspace.
+- It takes all measured numbers from `docs/CAPACITY.md` and `EXPERIMENTS.md` (E-012 and E-013).
+
 ## v2 G7a brand and design system
 
 ### REQ-300 Brand ADR: direction C "Instrument", name "Relay" permanent (v2 Must, G7a)
