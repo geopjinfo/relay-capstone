@@ -1298,6 +1298,26 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Part two (D-415): a Helm chart, `deploy/helm/relay`, as the second deploy target. The api has liveness `/health`, readiness `/ready` and a startup probe; the worker has liveness `/health` on its metrics port and no readiness; grace periods outlast each drain; the migrate step is a pre-install and pre-upgrade hook Job on the namespace's default ServiceAccount; the worker's pool is `concurrency + 1` unless set; an image with a digest is pulled by digest and a malformed digest refuses to render; every pod runs non-root with a read-only root filesystem and no capabilities; the chart creates no Secret, and a missing one refuses to render.
 - With `keda.enabled`, a KEDA ScaledObject scales workers on the jobs they hold plus the jobs due to be claimed (with priority credit), one replica per `worker.concurrency` by default, never below one worker, with scale-in held by the HPA's stabilization window. `pnpm helm:check` lints and renders the chart, validates it against the Kubernetes and KEDA schemas, and checks these rules.
 
+### REQ-640 Queue and scaling ADR (v2 Must, G5)
+- [ADR-0008](../docs/adr/0008-queue-and-scaling.md) records why Postgres stays the job queue, including the `SELECT ... FOR UPDATE SKIP LOCKED` claim, heartbeats and fencing by `lease_version` and owner.
+- It explains how the `{run_id}:{step_seq}` key and step result are committed in fenced checkpoints and why a broker queue would need an outbox, consumer dedupe and fencing outside the broker.
+- It compares CPU-based HPA with queue-depth scaling and links the existing KEDA ScaledObject (REQ-270, D-415), which counts due and leased jobs.
+- It keeps `LISTEN`/`NOTIFY` as the wake-up, with polling as the fallback.
+- It limits RabbitMQ to a possible outbox-fed EventBus adapter for job-ready signals or fan-out, with workers still claiming from Postgres when messages are lost or repeated.
+- It explains why Kafka 4.2 share groups cannot handle parked or delayed runs without a separate scheduler.
+- It records that neither a RabbitMQ adapter nor Kafka is part of this decision's implementation.
+- It names the thresholds that reopen the decision: the due backlog still growing with workers at `maxReplicas`, claim p95 over 20 ms, primary CPU over 70%, connections over 80% of `max_connections`, autovacuum falling behind on `jobs`, or other services needing event fan-out.
+- It gives the order to try before replacing the queue: PgBouncer in transaction mode as documented in the RUNBOOK, batch claims, a read replica for reads, a bigger primary, partitioned jobs, then sharding by workspace.
+- It takes all measured numbers from `docs/CAPACITY.md` and `EXPERIMENTS.md` (E-012 and E-013).
+
+### REQ-642 Helm guards for scaling (v2 Should, G5)
+- `postgres.maxConnections` defaults to 100 and must match the server's `max_connections` minus `superuser_reserved_connections`.
+- The connection guard uses `keda.maxReplicas` when KEDA is enabled and `worker.replicas` otherwise. It counts each worker's pool (`worker.poolMax`, or `worker.concurrency + 1`) plus one LISTEN connection, and each api replica's pool (`api.env.DATABASE_POOL_MAX`, default 10).
+- A null `api.replicas` or, with KEDA disabled, a null `worker.replicas` counts as one replica, matching the Kubernetes default. An explicit zero counts as zero.
+- Overrides for `api.env.DATABASE_POOL_MAX` and `worker.env.WORKER_DRAIN_MS` must be literal non-negative whole numbers. Helm refuses to render any other override and names the offending setting.
+- Helm refuses to render when the calculated connections exceed `postgres.maxConnections`. The error gives both counts and names settings to adjust.
+- Helm refuses to render when `worker.terminationGracePeriodSeconds` is at or below `worker.env.WORKER_DRAIN_MS` (default 30000) converted to seconds plus 5 s. The error gives the grace period and drain interval.
+
 ## v2 G7a brand and design system
 
 ### REQ-300 Brand ADR: direction C "Instrument", name "Relay" permanent (v2 Must, G7a)
@@ -1538,6 +1558,20 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - It records that testing uses an in-process simulator with fake ports and no engine source changes, unflagged in every profile (D-S), while the other builder routes are production only.
 - It records the CSP plan: CSSOM geometry writes from the `style` prop allowed only under `apps/console/src/builder/`; `style=""` markup, `setAttribute('style')`, `cssText`, custom-property writes, created `<style>` elements, `eval` and blob workers banned; and the build and browser checks that hold it.
 - CODING_STANDARDS section 12 and the decision log point to it (D-530).
+### REQ-311 Catalog endpoint with derived schemas and UI overlay (v2 Must, G7b)
+- Under `RELAY_PROFILE=production`, `GET /catalog` keeps `pack` byte for byte as the file parses and `extension` as REQ-222 says, and adds `version`, `nodes[]` and `triggers[]` (pack entries first, then the extension's, in catalog order).
+- Each node entry has `type`, `source`, `description`, `side_effect`, `requires_approval`, `branches`, `params_schema`, `templatable`, `output_schema`, `output_schema_param` and `ui`; each trigger entry has `type`, `source`, `description`, `config_schema` and `ui`.
+- `params_schema` is draft 2020-12 with standard keywords only (it compiles under strict Ajv). Reading type, required, enum, templatable and description back from it gives every pack param exactly. Ajv on it accepts a param value exactly when publish's param check does, except that whether an `ai` node's `output_schema` compiles (`invalid_output_schema`) is left to validate and publish; and every seed's params and trigger config validate against it.
+- `output_schema` types every field the catalog's `output` lists; a node whose output its own param defines (`ai`) has `output_schema: null` and `output_schema_param: "output_schema"`.
+- `ui` comes from an api-owned overlay with a name, description, icon, category and a label for every param or config key; it names no key the catalog lacks, and option labels cover exactly a param's enum. An extension type with no overlay entry gets `ui: null`.
+- `version` is `sha256:` over the files and the overlay, so it changes when any of them does.
+- Under `RELAY_PROFILE=graded` the route stays unregistered and `openapi.json` doesn't change.
+
+### REQ-312 Validate response with node ids and lint (v2 Must, G7b)
+- `POST /workflows/validate` keeps `valid` and publish's `errors` and `warnings` (code, path, message, same order) and adds to each error, warning and lint finding `node_id` (the id of the node its path points into, else null) and `field` (the param, edge, trigger or limits key the path names, else null).
+- An `approval_path_missing` or `approval_already_used` warning also has `path_node_ids`: the shortest run, entry first, that reaches the node in the state the warning describes.
+- `lint` adds, in every profile and without changing what publish answers: `template_unresolvable` (a template reads a node that never runs before it), `template_some_paths` (a node that runs before it on some paths only), `template_unknown_field` (an output field the source never answers with, from an `ai` node's own `output_schema` or the catalog's outputs), `approval_context_missing` (a sensitive step uses a template its nearest approval's message never shows), `condition_not_numeric` (`greater_than` or `less_than` with a literal that isn't a number, or an AI choice none of whose values is), `unreachable_node` and `step_cap_too_low` (the shortest run is longer than `max_steps`, which covers a chain of conditions costing one step each).
+- Publish never runs lint, and the seeds have no findings.
 
 ### REQ-313 Builder layout sidecar (v2 Must, G7b)
 - Migration `0033_workflow_ui` adds `workflow_ui` (`workspace_id`, `workflow_id`, `version`, `ui`, `revision`, `updated_by`, `updated_at`) with an FK to the workflow that cascades, RLS on `workspace_id`, and select, insert and update for the api role only.

@@ -1,29 +1,85 @@
-import type { WorkflowDefinition } from '../definition/definition.js';
+import { isNodeType, type Catalog } from '../catalog/catalog.js';
+import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
+import { asNumber } from '../executors/condition.js';
 import { literalOrigin } from '../secrets/secret-ref.js';
+import { templateReferences, type TemplateReference } from '../templates/resolve.js';
+import {
+  buildGraph,
+  dominators,
+  fewestStepsToEnd,
+  reachableAvoiding,
+  reachableFrom,
+} from './graph.js';
 
 /**
- * Lint codes (REQ-573, D-382). Lint is advice for an author: publish never runs it, so a finding
- * never blocks a publish or changes what publish answers (REQ-312).
+ * Lint codes (REQ-573, REQ-312, D-382, D-532). Lint is advice for an author: publish never runs it,
+ * so a finding never blocks a publish or changes what publish answers.
  */
-export type LintCode = 'templated_url_origin';
+export type LintCode =
+  | 'templated_url_origin'
+  | 'template_unresolvable'
+  | 'template_some_paths'
+  | 'template_unknown_field'
+  | 'approval_context_missing'
+  | 'condition_not_numeric'
+  | 'unreachable_node'
+  | 'step_cap_too_low';
 
 export interface LintFinding {
   readonly code: LintCode;
   /** Dotted path into the definition: `nodes.2.params.url`. */
   readonly path: string;
-  readonly nodeId: string;
+  /** Null for a finding about the whole workflow (`limits.max_steps`). */
+  readonly nodeId: string | null;
   readonly message: string;
+}
+
+export interface LintOptions {
+  /** The catalog publish uses; without it the checks that need node specs are skipped. */
+  readonly catalog?: Catalog;
+  /**
+   * Output field names per node type, from the catalog's `output` (REQ-311). A type that isn't
+   * listed, and `ai` (whose own `output_schema` says), are checked by their own rules.
+   */
+  readonly outputFields?: ReadonlyMap<string, readonly string[]>;
 }
 
 const TEMPLATE = '{{';
 
-/**
- * Lints a definition that already parses; same input in every profile, same findings. A template
- * that builds an `http_request` URL's scheme, userinfo, host or port is sent as is (D-059), so
- * whoever controls the value chooses where the request goes; publish allows it, lint says so.
- */
-export function lintDefinition(def: WorkflowDefinition): readonly LintFinding[] {
-  const out: LintFinding[] = [];
+function stringsIn(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap(stringsIn);
+  if (typeof value === 'object' && value !== null) return Object.values(value).flatMap(stringsIn);
+  return [];
+}
+
+interface Use {
+  readonly index: number;
+  readonly param: string;
+  readonly ref: Extract<TemplateReference, { kind: 'node' | 'trigger' }>;
+}
+
+/** Every path reference in a node's templatable params (all string params without a catalog). */
+function usesIn(node: NodeDef, index: number, catalog: Catalog | undefined): Use[] {
+  const params = node.params ?? {};
+  const names =
+    catalog !== undefined && isNodeType(node.type)
+      ? catalog.node(node.type).templatableParams
+      : Object.keys(params);
+  return names.flatMap((param) =>
+    Object.hasOwn(params, param)
+      ? stringsIn(params[param]).flatMap((text) =>
+          templateReferences(text).flatMap((ref) =>
+            ref.kind === 'node' || ref.kind === 'trigger' ? [{ index, param, ref }] : [],
+          ),
+        )
+      : [],
+  );
+}
+
+const at = (index: number, rest = ''): string => `nodes.${String(index)}${rest}`;
+
+function lintUrlOrigins(def: WorkflowDefinition, out: LintFinding[]): void {
   def.nodes.forEach((node, index) => {
     if (node.type !== 'http_request') return;
     const url = node.params?.['url'];
@@ -33,11 +89,266 @@ export function lintDefinition(def: WorkflowDefinition): readonly LintFinding[] 
     if (literalOrigin(url) !== null) return;
     out.push({
       code: 'templated_url_origin',
-      path: `nodes.${String(index)}.params.url`,
+      path: at(index, '.params.url'),
       nodeId: node.id,
       message:
         'the scheme and host of this url are not literal: a template that builds the scheme, userinfo, host or port, or starts right where the host ends, is sent unencoded and decides where the request goes; write the scheme and host literally and template only the path, query or fragment',
     });
   });
+}
+
+function isObject(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** `output_schema.properties` of an `ai` node, or null when it doesn't list them. */
+function aiProperties(node: NodeDef): Readonly<Record<string, unknown>> | null {
+  const schema = node.params?.['output_schema'];
+  if (!isObject(schema)) return null;
+  const props = schema['properties'];
+  return isObject(props) ? props : null;
+}
+
+/** The properties an `ai` node's own `output_schema` declares, or null when it doesn't list them. */
+function aiFields(node: NodeDef): readonly string[] | null {
+  const props = aiProperties(node);
+  return props === null ? null : Object.keys(props);
+}
+
+/** The enum values an `ai` node's `output_schema` gives a top-level field, or null. */
+function aiEnum(node: NodeDef, field: string): readonly unknown[] | null {
+  const prop = aiProperties(node)?.[field];
+  if (!isObject(prop)) return null;
+  const values = prop['enum'];
+  return Array.isArray(values) ? values : null;
+}
+
+function lintTemplates(
+  def: WorkflowDefinition,
+  uses: readonly Use[],
+  opts: LintOptions,
+  out: LintFinding[],
+): void {
+  const graph = buildGraph(def);
+  if (graph.entry === undefined) return;
+  const reach = reachableFrom(graph, graph.entry, true);
+  const dom = dominators(graph);
+  const after = new Map<number, Set<number>>();
+  const reachesAfter = (x: number): Set<number> => {
+    let s = after.get(x);
+    if (s === undefined) {
+      s = reachableFrom(graph, x, false);
+      after.set(x, s);
+    }
+    return s;
+  };
+  const avoiding = new Map<number, Set<number>>();
+  const firstVisit = (u: number): Set<number> => {
+    let s = avoiding.get(u);
+    if (s === undefined) {
+      s = reachableAvoiding(graph, u);
+      avoiding.set(u, s);
+    }
+    return s;
+  };
+  const seen = new Set<string>();
+  for (const { index, param, ref } of uses) {
+    if (ref.kind !== 'node' || !reach.has(index)) continue;
+    const source = graph.byId.get(ref.nodeId);
+    // An unknown id is publish's dangling_reference already.
+    if (source === undefined) continue;
+    const node = def.nodes[index];
+    const from = def.nodes[source];
+    if (node === undefined || from === undefined) continue;
+    const path = at(index, `.params.${param}`);
+    const once = (code: LintCode, message: string): void => {
+      const key = `${code}|${path}|${ref.path}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({ code, path, nodeId: node.id, message });
+    };
+    // The source must be able to run before the step's first visit: reached from entry without
+    // passing the step itself. A value only produced after the step has run once (a loop back
+    // to it, or a self-reference) is missing on that first visit, so the step always fails.
+    const before = firstVisit(index).has(source) && reachesAfter(source).has(index);
+    if (!before) {
+      once(
+        'template_unresolvable',
+        `${ref.raw} reads "${from.id}", which never runs before "${node.id}", so this step fails every time it runs`,
+      );
+      continue;
+    }
+    const always = source !== index && (dom.get(index)?.has(source) ?? false);
+    if (!always) {
+      once(
+        'template_some_paths',
+        `${ref.raw} reads "${from.id}", which runs before "${node.id}" on some paths only; on the others the step fails because the value is missing`,
+      );
+    }
+    const field = ref.field[0];
+    if (field === undefined) continue;
+    const known = from.type === 'ai' ? aiFields(from) : (opts.outputFields?.get(from.type) ?? null);
+    if (known !== null && !known.includes(field)) {
+      once(
+        'template_unknown_field',
+        `${ref.raw} reads output field "${field}", but "${from.id}" answers with ${known.length === 0 ? 'no fields' : known.map((f) => `"${f}"`).join(', ')}`,
+      );
+    }
+  }
+}
+
+/** The approval nodes from which `target` is reached with no other approval in between. */
+function nearestGates(def: WorkflowDefinition, target: number): number[] {
+  const graph = buildGraph(def);
+  const preds = new Map<number, number[]>();
+  graph.next.forEach((succ, n) => {
+    for (const s of succ) preds.set(s, [...(preds.get(s) ?? []), n]);
+  });
+  // Only approvals a run can reach count: one that never runs never shows anything.
+  const live =
+    graph.entry === undefined ? new Set<number>() : reachableFrom(graph, graph.entry, true);
+  const gates = new Set<number>();
+  const seen = new Set<number>();
+  const queue = [...(preds.get(target) ?? [])];
+  for (let i = 0; i < queue.length; i++) {
+    const n = queue[i];
+    if (n === undefined || seen.has(n) || !live.has(n)) continue;
+    seen.add(n);
+    if (def.nodes[n]?.type === 'approval') {
+      gates.add(n);
+      continue;
+    }
+    queue.push(...(preds.get(n) ?? []));
+  }
+  return [...gates].sort((a, b) => a - b);
+}
+
+// D-AO/S2: an approver should see what the sensitive step will act on. A templated value in the
+// sensitive step that the gate's message never shows means "approve one thing, execute another".
+function lintApprovalContext(
+  def: WorkflowDefinition,
+  catalog: Catalog,
+  uses: readonly Use[],
+  out: LintFinding[],
+): void {
+  def.nodes.forEach((node, index) => {
+    if (!isNodeType(node.type) || !catalog.node(node.type).requiresApproval) return;
+    const own = uses.filter((u) => u.index === index);
+    if (own.length === 0) return;
+    const reported = new Set<string>();
+    for (const gate of nearestGates(def, index)) {
+      const gateNode = def.nodes[gate];
+      if (gateNode === undefined) continue;
+      const shown = new Set(
+        stringsIn(gateNode.params?.['message']).flatMap((text) =>
+          templateReferences(text).flatMap((r) =>
+            r.kind === 'node' || r.kind === 'trigger' ? [r.path] : [],
+          ),
+        ),
+      );
+      for (const { param, ref } of own) {
+        if (shown.has(ref.path) || reported.has(`${param}|${ref.path}`)) continue;
+        reported.add(`${param}|${ref.path}`);
+        out.push({
+          code: 'approval_context_missing',
+          path: at(index, `.params.${param}`),
+          nodeId: node.id,
+          message: `"${node.id}" uses ${ref.raw}, but the approval "${gateNode.id}" never shows it in its message, so the approver can't see what they are approving`,
+        });
+      }
+    }
+  });
+}
+
+function lintConditions(def: WorkflowDefinition, out: LintFinding[]): void {
+  const byId = buildGraph(def).byId;
+  def.nodes.forEach((node, index) => {
+    if (node.type !== 'condition') return;
+    const op = node.params?.['op'];
+    if (op !== 'greater_than' && op !== 'less_than') return;
+    for (const side of ['left', 'right'] as const) {
+      const value = node.params?.[side];
+      if (typeof value !== 'string') continue;
+      const refs = templateReferences(value);
+      let reason: string | null = null;
+      if (refs.length === 0 && asNumber(value) === undefined) {
+        reason = `"${value}" is not a number`;
+      } else if (refs.length === 1 && refs[0]?.kind === 'node' && value.trim() === refs[0].raw) {
+        const ref = refs[0];
+        const from = byId.get(ref.nodeId);
+        const source = from === undefined ? undefined : def.nodes[from];
+        const field = ref.field[0];
+        const values =
+          source?.type === 'ai' && field !== undefined && ref.field.length === 1
+            ? aiEnum(source, field)
+            : null;
+        if (
+          values !== null &&
+          values.every(
+            (v) => typeof v !== 'number' && (typeof v !== 'string' || asNumber(v) === undefined),
+          )
+        ) {
+          reason = `${ref.raw} is one of ${values.map((v) => JSON.stringify(v)).join(', ')}, none a number`;
+        }
+      }
+      if (reason === null) continue;
+      out.push({
+        code: 'condition_not_numeric',
+        path: at(index, `.params.${side}`),
+        nodeId: node.id,
+        message: `${op} compares numbers, but ${reason}, so this step fails`,
+      });
+    }
+  });
+}
+
+function lintReach(def: WorkflowDefinition, out: LintFinding[]): void {
+  const graph = buildGraph(def);
+  if (graph.entry === undefined) return;
+  const reach = reachableFrom(graph, graph.entry, true);
+  def.nodes.forEach((node, index) => {
+    // A duplicate id is publish's error; only the first node with an id is in the graph.
+    if (graph.byId.get(node.id) !== index || reach.has(index)) return;
+    out.push({
+      code: 'unreachable_node',
+      path: at(index),
+      nodeId: node.id,
+      message: `no path from the entry "${def.entry}" reaches "${node.id}", so it never runs`,
+    });
+  });
+  const fewest = fewestStepsToEnd(graph);
+  const cap = def.limits.max_steps;
+  if (fewest === null) {
+    out.push({
+      code: 'step_cap_too_low',
+      path: 'limits.max_steps',
+      nodeId: null,
+      message: `no run can reach an end, so every run ends failed at the step cap of ${String(cap)}`,
+    });
+  } else if (fewest > cap) {
+    out.push({
+      code: 'step_cap_too_low',
+      path: 'limits.max_steps',
+      nodeId: null,
+      message: `the shortest run takes ${String(fewest)} steps, more than max_steps ${String(cap)}, so every run ends failed at the step cap`,
+    });
+  }
+}
+
+/**
+ * Lints a definition that already parses; same input in every profile, same findings, in a fixed
+ * order: url origins, templates, approval context, conditions, reach and the step cap.
+ */
+export function lintDefinition(
+  def: WorkflowDefinition,
+  opts: LintOptions = {},
+): readonly LintFinding[] {
+  const out: LintFinding[] = [];
+  lintUrlOrigins(def, out);
+  const uses = def.nodes.flatMap((node, index) => usesIn(node, index, opts.catalog));
+  lintTemplates(def, uses, opts, out);
+  if (opts.catalog !== undefined) lintApprovalContext(def, opts.catalog, uses, out);
+  lintConditions(def, out);
+  lintReach(def, out);
   return out;
 }

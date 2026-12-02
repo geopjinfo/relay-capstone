@@ -9231,7 +9231,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description The node and trigger catalogs publish validates against: `pack` is the pack catalog file as read, `extension` the extension catalog when RELAY_EXT_CATALOG is on, otherwise null. */
+    /** @description The node and trigger catalogs publish validates against: `pack` is the pack catalog file as read, `extension` the extension catalog when RELAY_EXT_CATALOG is on, otherwise null. `nodes` and `triggers` add, per type, a JSON Schema for its params or config, its output schema, the params that take templates and plain-language labels for the builder (REQ-311). */
     get: {
       parameters: {
         query?: never;
@@ -9251,9 +9251,96 @@ export interface paths {
               extension: {
                 [key: string]: unknown;
               } | null;
+              nodes: {
+                branches: ('on_true' | 'on_false')[];
+                description: string | null;
+                output_schema: {
+                  [key: string]: unknown;
+                } | null;
+                output_schema_param: string | null;
+                params_schema: {
+                  [key: string]: unknown;
+                };
+                requires_approval: boolean;
+                side_effect: boolean;
+                /** @enum {string} */
+                source: 'pack' | 'extension';
+                templatable: string[];
+                type: string;
+                ui: {
+                  /** @enum {string} */
+                  category:
+                    'trigger' | 'ai' | 'condition' | 'approval' | 'app' | 'code' | 'wait' | 'end';
+                  description: string;
+                  fields: {
+                    [key: string]: {
+                      help?: string;
+                      label: string;
+                      option_labels?: {
+                        [key: string]: string;
+                      };
+                      placeholder?: string;
+                      /** @enum {string} */
+                      widget?:
+                        | 'text'
+                        | 'textarea'
+                        | 'select'
+                        | 'number'
+                        | 'duration'
+                        | 'currency'
+                        | 'json'
+                        | 'schema'
+                        | 'secret'
+                        | 'cron';
+                    };
+                  };
+                  icon: string;
+                  name: string;
+                } | null;
+              }[];
               pack: {
                 [key: string]: unknown;
               };
+              triggers: {
+                config_schema: {
+                  [key: string]: unknown;
+                };
+                description: string | null;
+                /** @enum {string} */
+                source: 'pack' | 'extension';
+                type: string;
+                ui: {
+                  /** @enum {string} */
+                  category:
+                    'trigger' | 'ai' | 'condition' | 'approval' | 'app' | 'code' | 'wait' | 'end';
+                  description: string;
+                  fields: {
+                    [key: string]: {
+                      help?: string;
+                      label: string;
+                      option_labels?: {
+                        [key: string]: string;
+                      };
+                      placeholder?: string;
+                      /** @enum {string} */
+                      widget?:
+                        | 'text'
+                        | 'textarea'
+                        | 'select'
+                        | 'number'
+                        | 'duration'
+                        | 'currency'
+                        | 'json'
+                        | 'schema'
+                        | 'secret'
+                        | 'cron';
+                    };
+                  };
+                  icon: string;
+                  name: string;
+                } | null;
+              }[];
+              version: string;
             };
           };
         };
@@ -34925,21 +35012,34 @@ export interface paths {
             'application/json': {
               errors: {
                 code: string;
+                /** @description The param, edge or config key the path names; null when it names a whole node */
+                field: string | null;
                 message: string;
+                /** @description The id of the node the path points into; null for trigger, entry and limits */
+                node_id: string | null;
                 path: string;
               }[];
               lint: {
-                /** @description templated_url_origin */
+                /** @description templated_url_origin, template_unresolvable, template_some_paths, template_unknown_field, approval_context_missing, condition_not_numeric, unreachable_node or step_cap_too_low */
                 code: string;
+                /** @description The param, edge or config key the path names; null when it names a whole node */
+                field: string | null;
                 message: string;
-                node_id: string;
+                /** @description The id of the node the path points into; null for trigger, entry and limits */
+                node_id: string | null;
                 path: string;
               }[];
               valid: boolean;
               warnings: {
                 code: string;
+                /** @description The param, edge or config key the path names; null when it names a whole node */
+                field: string | null;
                 message: string;
+                /** @description The id of the node the path points into; null for trigger, entry and limits */
+                node_id: string | null;
                 path: string;
+                /** @description approval_path_missing and approval_already_used: the shortest such run, entry first */
+                path_node_ids?: string[];
               }[];
             };
           };

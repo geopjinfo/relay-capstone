@@ -1,6 +1,7 @@
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { API_ENV_SCHEMA } from '../../../apps/api/src/config.js';
 import { WORKER_ENV_SCHEMA } from '../../../apps/worker/src/config.js';
@@ -14,8 +15,8 @@ const record = (v: unknown): Record<string, unknown> =>
 const num = (v: unknown): number => (typeof v === 'number' ? v : Number.NaN);
 
 /** values.yaml as JSON, parsed by PyYAML: the repo has no YAML parser of its own. */
-function values(): Record<string, unknown> {
-  const json = execFileSync(
+async function values(): Promise<Record<string, unknown>> {
+  const { stdout } = await promisify(execFile)(
     'python3',
     [
       '-c',
@@ -24,12 +25,13 @@ function values(): Record<string, unknown> {
     ],
     { encoding: 'utf8' },
   );
-  return record(JSON.parse(json));
+  return record(JSON.parse(stdout));
 }
+
+const v = await values();
 
 /** Rendering and schema checks need Docker and live in `pnpm helm:check`; these hold the defaults. */
 describe('Helm chart (REQ-270)', () => {
-  const v = values();
   const api = record(v['api']);
   const worker = record(v['worker']);
   const keda = record(v['keda']);
@@ -74,8 +76,9 @@ describe('Helm chart (REQ-270)', () => {
     expect(read('templates/keda.yaml')).toContain('keda.minReplicas must be at least 1');
     expect(read('templates/keda.yaml')).toContain('stabilizationWindowSeconds');
     expect(worker['poolMax']).toBeNull();
-    expect(read('templates/worker.yaml')).toContain(
-      'default (add1 (int .Values.worker.concurrency))',
+    expect(read('templates/worker.yaml')).toContain('include "relay.workerPoolMax" .');
+    expect(read('templates/_helpers.tpl')).toMatch(
+      /if eq \$value nil[\s\S]*"value" \.Values\.worker\.concurrency\) \| atoi[\s\S]*\$value = add1 \$concurrency/,
     );
   });
 
@@ -86,6 +89,114 @@ describe('Helm chart (REQ-270)', () => {
     );
     expect(readFileSync(`${root}package.json`, 'utf8')).toContain(
       '"helm:check": "bash scripts/helm-check.sh"',
+    );
+  });
+});
+
+describe('Helm scaling guards (REQ-642)', () => {
+  const api = record(v['api']);
+  const worker = record(v['worker']);
+  const postgres = record(v['postgres']);
+  const keda = record(v['keda']);
+  const helpers = read('templates/_helpers.tpl');
+  const workerTemplate = read('templates/worker.yaml');
+  const apiTemplate = read('templates/api.yaml');
+
+  it('REQ-642: defaults leave room for the pools and drain with or without KEDA', () => {
+    const apiPool = API_ENV_SCHEMA.shape.DATABASE_POOL_MAX.parse(undefined);
+    const workerPool = num(worker['concurrency']) + 1;
+    const drainMs = WORKER_ENV_SCHEMA.shape.WORKER_DRAIN_MS.parse(undefined);
+    for (const replicas of [num(worker['replicas']), num(keda['maxReplicas'])]) {
+      expect(replicas * (workerPool + 1) + num(api['replicas']) * apiPool).toBeLessThanOrEqual(
+        num(postgres['maxConnections']),
+      );
+    }
+    expect(num(worker['terminationGracePeriodSeconds']) * 1000).toBeGreaterThan(drainMs + 5000);
+    expect(helpers).toContain(
+      `"component" "api" "env" .Values.api.env "key" "DATABASE_POOL_MAX" "fallback" ${apiPool.toString()}`,
+    );
+    expect(helpers).toContain(
+      `"component" "worker" "env" .Values.worker.env "key" "WORKER_DRAIN_MS" "fallback" ${drainMs.toString()}`,
+    );
+  });
+
+  it('REQ-642: rejects over-budget KEDA replicas using the pools also rendered in the pods', () => {
+    expect(workerTemplate).toContain('include "relay.connectionBudget" .');
+    expect(workerTemplate).toContain('include "relay.workerPoolMax" .');
+    expect(apiTemplate).toContain('include "relay.apiPoolMax" .');
+    expect(helpers).toContain('if .Values.keda.enabled');
+    expect(helpers).toContain('$kedaMaxReplicas := include "relay.kedaMaxReplicas" . | atoi');
+    expect(helpers).toContain('$replicas = $kedaMaxReplicas');
+    expect(helpers).toContain('if gt $connections $maxConnections');
+    expect(helpers).toContain('Postgres connection budget exceeded');
+  });
+
+  it('REQ-642: rejects a grace period at or below WORKER_DRAIN_MS plus five seconds', () => {
+    expect(workerTemplate).toContain('include "relay.drainBudget" .');
+    expect(workerTemplate).toContain('include "relay.workerDrainMs" .');
+    expect(helpers).toContain('if le (mul $graceSeconds 1000) (add $drainMs 5000)');
+    expect(helpers).toContain('worker.terminationGracePeriodSeconds (%d s)');
+    expect(helpers).toContain('WORKER_DRAIN_MS (%d ms)');
+  });
+
+  it('REQ-642: uses worker.replicas for the connection budget when KEDA is disabled', () => {
+    expect(helpers).toContain(
+      '$replicas := include "relay.replicas" (dict "setting" "worker.replicas" "value" .Values.worker.replicas) | default "1" | atoi',
+    );
+    expect(helpers).toContain(
+      '$apiReplicas := include "relay.replicas" (dict "setting" "api.replicas" "value" .Values.api.replicas) | default "1" | atoi',
+    );
+    expect(helpers).toContain('mul $replicas $workerConnections');
+    expect(helpers).toContain('mul $apiReplicas $apiPool');
+  });
+
+  it('REQ-642: defaults the connection cap to 100 when the Postgres values are missing', () => {
+    expect(postgres['maxConnections']).toBe(100);
+    expect(helpers).toContain('dig "maxConnections" 100 (.Values.postgres | default dict)');
+  });
+
+  it('REQ-642: validates guarded overrides and treats null env maps as empty', () => {
+    expect(helpers).toContain('$env := .env | default dict');
+    expect(helpers).toContain('printf "%s.env.%s" .component .key');
+    expect(helpers).toContain(
+      'include "relay.wholeNumber" (dict "setting" $setting "value" (get $env .key))',
+    );
+    expect(helpers).toContain('regexMatch "^[0-9]+$" $value');
+    expect(helpers).toContain('%s must be a whole number');
+    expect(apiTemplate).toContain('omit (.Values.api.env | default dict) "DATABASE_POOL_MAX"');
+    expect(workerTemplate).toContain('omit (.Values.worker.env | default dict) "WORKER_DRAIN_MS"');
+  });
+
+  it('REQ-642: validates the worker pool override before rendering or counting it', () => {
+    expect(helpers).toContain('$value := .Values.worker.poolMax');
+    expect(helpers).toContain('if eq $value nil');
+    expect(helpers).toContain('include "relay.wholeNumber" (dict "setting" "worker.poolMax"');
+    expect(helpers).toContain('include "relay.workerPoolMax" . | atoi');
+    expect(workerTemplate).toContain('include "relay.workerPoolMax" . | quote');
+  });
+
+  it('REQ-642: shares validated replica counts between rendering and the connection guard', () => {
+    for (const [template, setting] of [
+      [apiTemplate, 'api.replicas'],
+      [workerTemplate, 'worker.replicas'],
+    ] as const) {
+      const validated = `include "relay.replicas" (dict "setting" "${setting}" "value" .Values.${setting})`;
+      expect(template).toContain(validated);
+      expect(helpers).toContain(`${validated} | default "1" | atoi`);
+    }
+    expect(helpers).toContain('include "relay.replicas" (dict "setting" "keda.maxReplicas"');
+    expect(read('templates/keda.yaml')).toContain('include "relay.kedaMaxReplicas" .');
+  });
+
+  it('REQ-642: uses the Kubernetes worker grace default only for null', () => {
+    expect(helpers).toContain(
+      'ternary 30 .Values.worker.terminationGracePeriodSeconds (eq .Values.worker.terminationGracePeriodSeconds nil)',
+    );
+  });
+
+  it('REQ-642: refuses guarded values longer than nine digits before converting them', () => {
+    expect(helpers).toMatch(
+      /if gt \(len \$value\) 9[\s\S]*fail \(printf "%s is too large[^"]*"[\s\S]*end -}}\n{{- atoi \$value/,
     );
   });
 });

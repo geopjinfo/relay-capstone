@@ -348,20 +348,25 @@ describe('db:pitr (REQ-272)', () => {
     expect(stop).toBeGreaterThan(-1);
     expect(stop < sw && sw < waited && waited < shipped).toBe(true);
     expect(readdirSync(join(dir, 'wal'))).toContain(`${SEG(4)}.enc`);
+  });
 
-    // An archiver that never copies the closed segment stops a restore to the latest point, and
-    // the writers are started again; with --to it is a warning.
+  it('REQ-272: an archiver that never copies the closed segment stops a restore to the latest point and restarts the writers; with --to it warns', () => {
+    const key = keyFile();
     const fresh = join(temp('relay-pitr-set-'), 'set');
     expect(run(['base', fresh], { RELAY_BACKUP_KEY_FILE: key, NO_WAL: '1' }).code).toBe(0);
     const stuck = { RELAY_BACKUP_KEY_FILE: key, LIVE: '1', ARCHIVER_STUCK: '1' };
     const latest = run(['restore', fresh, '--yes'], { ...stuck, RELAY_PITR_ARCHIVE_WAIT: '1' });
     expect(latest.code).toBe(1);
     expect(latest.out).toContain("hasn't copied");
+    // It looked, waited a second and looked again before giving up.
+    const looked = latest.calls.filter((c) => c.includes(`test -f /wal/${SEG(4)}`));
+    expect(looked).toHaveLength(2);
     expect(latest.calls).toContain('docker compose start api worker');
     expect(latest.calls.some((c) => c.startsWith('docker run'))).toBe(false);
     const to = run(['restore', fresh, '--to', '2099-01-01 00:00:00+00', '--yes'], {
       ...stuck,
-      RELAY_PITR_ARCHIVE_WAIT: '1',
+      // The wait loop is covered above; here only the outcome of giving up matters.
+      RELAY_PITR_ARCHIVE_WAIT: '0',
     });
     expect(to.code, to.out).toBe(0);
     expect(to.out).toContain("warning: the archiver hasn't copied");

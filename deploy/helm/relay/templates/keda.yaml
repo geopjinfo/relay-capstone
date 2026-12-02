@@ -1,10 +1,11 @@
 {{- if .Values.keda.enabled }}
 {{- $name := printf "%s-worker" (include "relay.fullname" .) -}}
+{{- $maxReplicas := include "relay.kedaMaxReplicas" . -}}
 {{- $per := .Values.keda.jobsPerReplica | default .Values.worker.concurrency -}}
 {{- if lt (int .Values.keda.minReplicas) 1 }}
 {{- fail "keda.minReplicas must be at least 1: a worker also seals the audit log" }}
 {{- end }}
-{{- if lt (int .Values.keda.maxReplicas) (int .Values.keda.minReplicas) }}
+{{- if lt (atoi $maxReplicas) (int .Values.keda.minReplicas) }}
 {{- fail "keda.maxReplicas must be at least keda.minReplicas" }}
 {{- end }}
 apiVersion: keda.sh/v1alpha1
@@ -34,7 +35,7 @@ spec:
   scaleTargetRef:
     name: {{ $name }}
   minReplicaCount: {{ .Values.keda.minReplicas }}
-  maxReplicaCount: {{ .Values.keda.maxReplicas }}
+  maxReplicaCount: {{ $maxReplicas }}
   pollingInterval: {{ .Values.keda.pollingInterval }}
   # cooldownPeriod only governs scaling to 0, which the floor rules out; scale-in between
   # replicas is the HPA's, held back by this window.

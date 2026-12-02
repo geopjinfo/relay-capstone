@@ -2740,9 +2740,17 @@
                         "properties": {
                           "code": { "type": "string" },
                           "path": { "type": "string" },
-                          "message": { "type": "string" }
+                          "message": { "type": "string" },
+                          "node_id": {
+                            "description": "The id of the node the path points into; null for trigger, entry and limits",
+                            "type": ["string", "null"]
+                          },
+                          "field": {
+                            "description": "The param, edge or config key the path names; null when it names a whole node",
+                            "type": ["string", "null"]
+                          }
                         },
-                        "required": ["code", "path", "message"],
+                        "required": ["code", "path", "message", "node_id", "field"],
                         "additionalProperties": false
                       }
                     },
@@ -2753,9 +2761,22 @@
                         "properties": {
                           "code": { "type": "string" },
                           "path": { "type": "string" },
-                          "message": { "type": "string" }
+                          "message": { "type": "string" },
+                          "node_id": {
+                            "description": "The id of the node the path points into; null for trigger, entry and limits",
+                            "type": ["string", "null"]
+                          },
+                          "field": {
+                            "description": "The param, edge or config key the path names; null when it names a whole node",
+                            "type": ["string", "null"]
+                          },
+                          "path_node_ids": {
+                            "description": "approval_path_missing and approval_already_used: the shortest such run, entry first",
+                            "type": "array",
+                            "items": { "type": "string" }
+                          }
                         },
-                        "required": ["code", "path", "message"],
+                        "required": ["code", "path", "message", "node_id", "field"],
                         "additionalProperties": false
                       }
                     },
@@ -2764,12 +2785,22 @@
                       "items": {
                         "type": "object",
                         "properties": {
-                          "code": { "type": "string", "description": "templated_url_origin" },
+                          "code": {
+                            "type": "string",
+                            "description": "templated_url_origin, template_unresolvable, template_some_paths, template_unknown_field, approval_context_missing, condition_not_numeric, unreachable_node or step_cap_too_low"
+                          },
                           "path": { "type": "string" },
-                          "node_id": { "type": "string" },
+                          "node_id": {
+                            "description": "The id of the node the path points into; null for trigger, entry and limits",
+                            "type": ["string", "null"]
+                          },
+                          "field": {
+                            "description": "The param, edge or config key the path names; null when it names a whole node",
+                            "type": ["string", "null"]
+                          },
                           "message": { "type": "string" }
                         },
-                        "required": ["code", "path", "node_id", "message"],
+                        "required": ["code", "path", "node_id", "field", "message"],
                         "additionalProperties": false
                       }
                     }
@@ -3437,7 +3468,7 @@
     "/catalog": {
       "get": {
         "tags": ["workflows"],
-        "description": "The node and trigger catalogs publish validates against: `pack` is the pack catalog file as read, `extension` the extension catalog when RELAY_EXT_CATALOG is on, otherwise null.",
+        "description": "The node and trigger catalogs publish validates against: `pack` is the pack catalog file as read, `extension` the extension catalog when RELAY_EXT_CATALOG is on, otherwise null. `nodes` and `triggers` add, per type, a JSON Schema for its params or config, its output schema, the params that take templates and plain-language labels for the builder (REQ-311).",
         "security": [{ "bearer": [] }],
         "responses": {
           "200": {
@@ -3453,9 +3484,194 @@
                         { "type": "object", "additionalProperties": true },
                         { "type": "null" }
                       ]
+                    },
+                    "version": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+                    "triggers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "type": { "type": "string" },
+                          "source": { "type": "string", "enum": ["pack", "extension"] },
+                          "description": { "type": ["string", "null"] },
+                          "config_schema": { "type": "object", "additionalProperties": true },
+                          "ui": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "name": { "type": "string", "minLength": 1 },
+                                  "description": { "type": "string", "minLength": 1 },
+                                  "icon": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+                                  "category": {
+                                    "type": "string",
+                                    "enum": [
+                                      "trigger",
+                                      "ai",
+                                      "condition",
+                                      "approval",
+                                      "app",
+                                      "code",
+                                      "wait",
+                                      "end"
+                                    ]
+                                  },
+                                  "fields": {
+                                    "type": "object",
+                                    "propertyNames": { "type": "string" },
+                                    "additionalProperties": {
+                                      "type": "object",
+                                      "properties": {
+                                        "label": { "type": "string", "minLength": 1 },
+                                        "help": { "type": "string", "minLength": 1 },
+                                        "placeholder": { "type": "string", "minLength": 1 },
+                                        "widget": {
+                                          "type": "string",
+                                          "enum": [
+                                            "text",
+                                            "textarea",
+                                            "select",
+                                            "number",
+                                            "duration",
+                                            "currency",
+                                            "json",
+                                            "schema",
+                                            "secret",
+                                            "cron"
+                                          ]
+                                        },
+                                        "option_labels": {
+                                          "type": "object",
+                                          "propertyNames": { "type": "string" },
+                                          "additionalProperties": {
+                                            "type": "string",
+                                            "minLength": 1
+                                          }
+                                        }
+                                      },
+                                      "required": ["label"],
+                                      "additionalProperties": false
+                                    }
+                                  }
+                                },
+                                "required": ["name", "description", "icon", "category", "fields"],
+                                "additionalProperties": false
+                              },
+                              { "type": "null" }
+                            ]
+                          }
+                        },
+                        "required": ["type", "source", "description", "config_schema", "ui"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "nodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "type": { "type": "string" },
+                          "source": { "type": "string", "enum": ["pack", "extension"] },
+                          "description": { "type": ["string", "null"] },
+                          "side_effect": { "type": "boolean" },
+                          "requires_approval": { "type": "boolean" },
+                          "branches": {
+                            "type": "array",
+                            "items": { "type": "string", "enum": ["on_true", "on_false"] }
+                          },
+                          "params_schema": { "type": "object", "additionalProperties": true },
+                          "templatable": { "type": "array", "items": { "type": "string" } },
+                          "output_schema": {
+                            "anyOf": [
+                              { "type": "object", "additionalProperties": true },
+                              { "type": "null" }
+                            ]
+                          },
+                          "output_schema_param": { "type": ["string", "null"] },
+                          "ui": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "name": { "type": "string", "minLength": 1 },
+                                  "description": { "type": "string", "minLength": 1 },
+                                  "icon": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+                                  "category": {
+                                    "type": "string",
+                                    "enum": [
+                                      "trigger",
+                                      "ai",
+                                      "condition",
+                                      "approval",
+                                      "app",
+                                      "code",
+                                      "wait",
+                                      "end"
+                                    ]
+                                  },
+                                  "fields": {
+                                    "type": "object",
+                                    "propertyNames": { "type": "string" },
+                                    "additionalProperties": {
+                                      "type": "object",
+                                      "properties": {
+                                        "label": { "type": "string", "minLength": 1 },
+                                        "help": { "type": "string", "minLength": 1 },
+                                        "placeholder": { "type": "string", "minLength": 1 },
+                                        "widget": {
+                                          "type": "string",
+                                          "enum": [
+                                            "text",
+                                            "textarea",
+                                            "select",
+                                            "number",
+                                            "duration",
+                                            "currency",
+                                            "json",
+                                            "schema",
+                                            "secret",
+                                            "cron"
+                                          ]
+                                        },
+                                        "option_labels": {
+                                          "type": "object",
+                                          "propertyNames": { "type": "string" },
+                                          "additionalProperties": {
+                                            "type": "string",
+                                            "minLength": 1
+                                          }
+                                        }
+                                      },
+                                      "required": ["label"],
+                                      "additionalProperties": false
+                                    }
+                                  }
+                                },
+                                "required": ["name", "description", "icon", "category", "fields"],
+                                "additionalProperties": false
+                              },
+                              { "type": "null" }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "source",
+                          "description",
+                          "side_effect",
+                          "requires_approval",
+                          "branches",
+                          "params_schema",
+                          "templatable",
+                          "output_schema",
+                          "output_schema_param",
+                          "ui"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
-                  "required": ["pack", "extension"],
+                  "required": ["pack", "extension", "version", "triggers", "nodes"],
                   "additionalProperties": false
                 }
               }
