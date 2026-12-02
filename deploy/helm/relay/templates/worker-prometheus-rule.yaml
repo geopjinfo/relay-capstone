@@ -1,0 +1,25 @@
+{{- if and .Values.keda.enabled (dig "enabled" false (.Values.keda.prometheusRule | default dict)) }}
+{{- $name := printf "%s-worker" (include "relay.fullname" .) -}}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "relay.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  groups:
+    - name: {{ $name }}
+      rules:
+        - alert: RelayWorkersSaturated
+          expr: >-
+            (max by (namespace, deployment) (kube_deployment_spec_replicas{namespace={{ .Release.Namespace | quote }},deployment={{ $name | quote }}})
+            == on (namespace) max by (namespace) (kube_horizontalpodautoscaler_spec_max_replicas{namespace={{ .Release.Namespace | quote }},horizontalpodautoscaler={{ printf "keda-hpa-%s" $name | quote }}}))
+            and on (namespace, deployment)
+            max by (namespace, deployment) (deriv(relay_jobs_due_or_leased{namespace={{ .Release.Namespace | quote }},deployment={{ $name | quote }}}[15m])) > 0
+          for: 15m
+          labels: { severity: ticket }
+          annotations:
+            summary: 'Workers are at their replica ceiling and due work is growing'
+            description: 'RUNBOOK: Workers saturated.'
+{{- end }}

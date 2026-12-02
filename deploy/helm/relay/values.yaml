@@ -99,6 +99,11 @@ migrate:
 # KEDA scales workers on work that is due or running (REQ-270). Needs KEDA 2.x in the cluster.
 keda:
   enabled: false
+  trigger: postgresql
+  prometheus:
+    serverAddress: ""
+  prometheusRule:
+    enabled: false
   # Never 0: the worker also seals the audit log, so one stays up even with no work.
   minReplicas: 1
   maxReplicas: 10

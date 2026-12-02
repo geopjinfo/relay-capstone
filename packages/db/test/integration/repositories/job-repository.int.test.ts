@@ -66,6 +66,60 @@ const inTx = (fn: (r: Repositories) => Promise<void>): Promise<{ ok: true }> =>
   });
 
 describe('job repository', () => {
+  it('REQ-643: counts due and leased jobs, including expired leases, and excludes other jobs', async () => {
+    await insertQueuedRun(db.pool, { workflowId: wf });
+    const leased = await insertQueuedRun(db.pool, { workflowId: wf, runAtOffsetMs: 3_600_000 });
+    const parked = await insertQueuedRun(db.pool, { workflowId: wf });
+    const done = await insertQueuedRun(db.pool, { workflowId: wf });
+    await insertQueuedRun(db.pool, { workflowId: wf, runAtOffsetMs: 3_600_000 });
+    const dueWithCredit = await insertQueuedRun(db.pool, {
+      workflowId: wf,
+      runAtOffsetMs: -7_200_000,
+    });
+    const earlyWithCredit = await insertQueuedRun(db.pool, {
+      workflowId: wf,
+      runAtOffsetMs: -3_600_000,
+    });
+    await db.pool.query(
+      `UPDATE jobs SET state = 'leased', lease_owner = 'w1', lease_expires_at = now() - interval '1 second'
+       WHERE run_id = $1`,
+      [leased],
+    );
+    await db.pool.query(`UPDATE jobs SET state = 'parked' WHERE run_id = $1`, [parked]);
+    await db.pool.query(`UPDATE jobs SET state = 'done' WHERE run_id = $1`, [done]);
+    await db.pool.query(`UPDATE jobs SET priority_ms = 5400000 WHERE run_id IN ($1, $2)`, [
+      dueWithCredit,
+      earlyWithCredit,
+    ]);
+    const { count } = await uow.transaction(async (r) => ({
+      ok: true,
+      count: await r.jobs.countDueOrLeased(),
+    }));
+    expect(count).toBe(3);
+  });
+
+  it('REQ-643: caps the due and leased job count at 100000', async () => {
+    await db.pool.query(
+      `WITH seeded AS (
+         INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, trace_id)
+         SELECT 'run_due_cap_' || g, w.id, w.definition, 'queued', 'manual', md5(g::text)
+         FROM generate_series(1, 100001) g, workflows w WHERE w.id = $1
+         RETURNING id
+       )
+       INSERT INTO jobs (run_id, state) SELECT id, 'ready' FROM seeded`,
+      [wf],
+    );
+    try {
+      const { count } = await uow.transaction(async (r) => ({
+        ok: true,
+        count: await r.jobs.countDueOrLeased(),
+      }));
+      expect(count).toBe(100_000);
+    } finally {
+      await db.pool.query(`DELETE FROM runs WHERE left(id, 12) = 'run_due_cap_'`);
+    }
+  }, 60_000);
+
   it('REQ-007: claim takes a ready job, bumps lease_version and claims, and sets the run running', async () => {
     const runId = await insertQueuedRun(db.pool, { workflowId: wf });
     const c = await claim('w1', 1_000);

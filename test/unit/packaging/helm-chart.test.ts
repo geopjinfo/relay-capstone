@@ -30,6 +30,39 @@ async function values(): Promise<Record<string, unknown>> {
 
 const v = await values();
 
+describe('Helm due-work scaling (REQ-643)', () => {
+  const keda = record(v['keda']);
+  const template = read('templates/keda.yaml');
+
+  it('REQ-643: the repository and PostgreSQL trigger use the same capped SQL statement', () => {
+    const repo = readFileSync(`${root}packages/db/src/repositories/job-repository.ts`, 'utf8');
+    const chartQuery = template.match(/query: >-\n((?: {10}[^\n]+\n)+)/)?.[1];
+    const repoQuery = repo.match(
+      /`(SELECT count\(\*\) FROM \(SELECT 1 FROM jobs[\s\S]+?AS work)`/,
+    )?.[1];
+    const normalize = (query: string | undefined) => query?.trim().replace(/\s+/g, ' ');
+    expect(chartQuery).toContain('LIMIT 100000');
+    expect(normalize(repoQuery)).toBe(normalize(chartQuery));
+  });
+
+  it('REQ-643: defaults to PostgreSQL and requires a server address for Prometheus', () => {
+    expect(keda['trigger']).toBe('postgresql');
+    expect(record(keda['prometheus'])['serverAddress']).toBe('');
+    expect(template).toContain('keda.prometheus.serverAddress is required');
+    expect(template).toContain('type: prometheus');
+    expect(template).toContain('max(relay_jobs_due_or_leased{');
+    expect(template).toContain('threshold: {{ $per | quote }}');
+  });
+
+  it('REQ-643: ships an opt-in PrometheusRule for worker saturation', () => {
+    expect(record(keda['prometheusRule'])['enabled']).toBe(false);
+    const rule = read('templates/worker-prometheus-rule.yaml');
+    expect(rule).toContain('kind: PrometheusRule');
+    expect(rule).toContain('alert: RelayWorkersSaturated');
+    expect(rule).toContain('for: 15m');
+  });
+});
+
 /** Rendering and schema checks need Docker and live in `pnpm helm:check`; these hold the defaults. */
 describe('Helm chart (REQ-270)', () => {
   const api = record(v['api']);

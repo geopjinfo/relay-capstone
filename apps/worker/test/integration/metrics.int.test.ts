@@ -63,6 +63,9 @@ beforeEach(async () => {
   metrics = createWorkerMetrics({
     queueDepth: async () =>
       (await uow.transaction(async (r) => ({ ok: true, d: await r.jobs.depthByState() }))).d,
+    jobsDueOrLeased: async () =>
+      (await uow.transaction(async (r) => ({ ok: true, count: await r.jobs.countDueOrLeased() })))
+        .count,
     pool: () => ({ total: 0, idle: 0, waiting: 0 }),
     log,
   });
