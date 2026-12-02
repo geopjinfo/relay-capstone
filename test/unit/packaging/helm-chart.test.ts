@@ -113,10 +113,10 @@ describe('Helm scaling guards (REQ-642)', () => {
     }
     expect(num(worker['terminationGracePeriodSeconds']) * 1000).toBeGreaterThan(drainMs + 5000);
     expect(helpers).toContain(
-      `get .Values.api.env "DATABASE_POOL_MAX" | default ${apiPool.toString()}`,
+      `"component" "api" "env" .Values.api.env "key" "DATABASE_POOL_MAX" "fallback" ${apiPool.toString()}`,
     );
     expect(helpers).toContain(
-      `get .Values.worker.env "WORKER_DRAIN_MS" | default ${drainMs.toString()}`,
+      `"component" "worker" "env" .Values.worker.env "key" "WORKER_DRAIN_MS" "fallback" ${drainMs.toString()}`,
     );
   });
 
@@ -139,7 +139,27 @@ describe('Helm scaling guards (REQ-642)', () => {
   });
 
   it('REQ-642: uses worker.replicas for the connection budget when KEDA is disabled', () => {
-    expect(helpers).toContain('$replicas := .Values.worker.replicas');
+    expect(helpers).toContain(
+      '$replicas := ternary 1 .Values.worker.replicas (eq .Values.worker.replicas nil)',
+    );
+    expect(helpers).toContain(
+      '$apiReplicas := ternary 1 .Values.api.replicas (eq .Values.api.replicas nil)',
+    );
     expect(helpers).toContain('mul (int64 $replicas)');
+    expect(helpers).toContain('mul (int64 $apiReplicas) $apiPool');
+  });
+
+  it('REQ-642: defaults the connection cap to 100 when the Postgres values are missing', () => {
+    expect(postgres['maxConnections']).toBe(100);
+    expect(helpers).toContain('dig "maxConnections" 100 (.Values.postgres | default dict)');
+  });
+
+  it('REQ-642: validates guarded overrides and treats null env maps as empty', () => {
+    expect(helpers).toContain('$env := .env | default dict');
+    expect(helpers).toContain('get $env .key');
+    expect(helpers).toContain('regexMatch "^[0-9]+$" $value');
+    expect(helpers).toContain('%s.env.%s must be a whole number');
+    expect(apiTemplate).toContain('omit (.Values.api.env | default dict) "DATABASE_POOL_MAX"');
+    expect(workerTemplate).toContain('omit (.Values.worker.env | default dict) "WORKER_DRAIN_MS"');
   });
 });

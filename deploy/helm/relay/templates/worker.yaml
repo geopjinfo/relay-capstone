@@ -61,7 +61,7 @@ spec:
               value: "0.0.0.0"
             - name: WORKER_METRICS_PORT
               value: {{ .Values.worker.metricsPort | quote }}
-            {{- with omit .Values.worker.env "WORKER_DRAIN_MS" }}
+            {{- with omit (.Values.worker.env | default dict) "WORKER_DRAIN_MS" }}
             {{- include "relay.env" (dict "env" . "owned" (list "RELAY_PROFILE" "WORKER_CONCURRENCY" "DATABASE_POOL_MAX" "METRICS_HOST" "WORKER_METRICS_PORT" "WORKER_ID")) | nindent 12 }}
             {{- end }}
           envFrom:

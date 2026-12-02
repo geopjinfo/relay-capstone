@@ -64,30 +64,39 @@ a pod never carries one variable twice. Call with (dict "env" <map> "owned" <lis
 
 {{/* Keep these defaults in sync with the API and worker env schemas. */}}
 {{- define "relay.apiPoolMax" -}}
-{{- get .Values.api.env "DATABASE_POOL_MAX" | default 10 -}}
+{{- include "relay.envInteger" (dict "component" "api" "env" .Values.api.env "key" "DATABASE_POOL_MAX" "fallback" 10) -}}
 {{- end -}}
 
 {{- define "relay.workerDrainMs" -}}
-{{- get .Values.worker.env "WORKER_DRAIN_MS" | default 30000 -}}
+{{- include "relay.envInteger" (dict "component" "worker" "env" .Values.worker.env "key" "WORKER_DRAIN_MS" "fallback" 30000) -}}
 {{- end -}}
 
-{{/* Env overrides are strings. Parse decimal strings before trying integer prefixes. */}}
 {{- define "relay.envInteger" -}}
-{{- $value := trim . -}}
-{{- int64 (coalesce (float64 $value) (int64 $value)) -}}
+{{- $env := .env | default dict -}}
+{{- if hasKey $env .key -}}
+{{- $value := get $env .key | toString -}}
+{{- if not (regexMatch "^[0-9]+$" $value) -}}
+{{- fail (printf "%s.env.%s must be a whole number (0 or greater)" .component .key) -}}
+{{- end -}}
+{{- $value -}}
+{{- else -}}
+{{- .fallback -}}
+{{- end -}}
 {{- end -}}
 
 {{- define "relay.connectionBudget" -}}
-{{- $replicas := .Values.worker.replicas -}}
+{{- $replicas := ternary 1 .Values.worker.replicas (eq .Values.worker.replicas nil) -}}
 {{- $replicaSetting := "worker.replicas" -}}
 {{- if .Values.keda.enabled -}}
 {{- $replicas = .Values.keda.maxReplicas -}}
 {{- $replicaSetting = "keda.maxReplicas" -}}
 {{- end -}}
-{{- $workerPool := include "relay.workerPoolMax" . | include "relay.envInteger" | int64 -}}
-{{- $apiPool := include "relay.apiPoolMax" . | include "relay.envInteger" | int64 -}}
-{{- $connections := add (mul (int64 $replicas) (add1 $workerPool)) (mul (int64 .Values.api.replicas) $apiPool) -}}
-{{- $maxConnections := int64 .Values.postgres.maxConnections -}}
+{{- $workerPool := include "relay.workerPoolMax" . | trim -}}
+{{- $workerConnections := add1 (int64 (coalesce (float64 $workerPool) (int64 $workerPool))) -}}
+{{- $apiPool := include "relay.apiPoolMax" . | atoi -}}
+{{- $apiReplicas := ternary 1 .Values.api.replicas (eq .Values.api.replicas nil) -}}
+{{- $connections := add (mul (int64 $replicas) $workerConnections) (mul (int64 $apiReplicas) $apiPool) -}}
+{{- $maxConnections := dig "maxConnections" 100 (.Values.postgres | default dict) | int64 -}}
 {{- if gt $connections $maxConnections -}}
 {{- fail (printf "Postgres connection budget exceeded: relay requires %d connections, but postgres.maxConnections is %d. Reduce %s, api.replicas or the pool sizes, or increase the server budget and update postgres.maxConnections" $connections $maxConnections $replicaSetting) -}}
 {{- end -}}
@@ -95,7 +104,7 @@ a pod never carries one variable twice. Call with (dict "env" <map> "owned" <lis
 
 {{- define "relay.drainBudget" -}}
 {{- $graceSeconds := int64 .Values.worker.terminationGracePeriodSeconds -}}
-{{- $drainMs := include "relay.workerDrainMs" . | include "relay.envInteger" | int64 -}}
+{{- $drainMs := include "relay.workerDrainMs" . | atoi -}}
 {{- if le (mul $graceSeconds 1000) (add $drainMs 5000) -}}
 {{- fail (printf "worker.terminationGracePeriodSeconds (%d s) must exceed WORKER_DRAIN_MS (%d ms) plus 5 s. Increase worker.terminationGracePeriodSeconds or reduce worker.env.WORKER_DRAIN_MS" $graceSeconds $drainMs) -}}
 {{- end -}}
