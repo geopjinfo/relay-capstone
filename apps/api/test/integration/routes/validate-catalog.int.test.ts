@@ -20,7 +20,9 @@ let prod: ApiHarness;
 let graded: ApiHarness;
 beforeAll(async () => {
   [prod, graded] = await Promise.all([
-    startApi({ env: { RELAY_PROFILE: 'production' } }),
+    // Limits off: the fixtures rely on publish's limit_not_enforced warning, which production's
+    // default enforcement (REQ-276) silences.
+    startApi({ env: { RELAY_PROFILE: 'production', RELAY_ENFORCE_LIMITS: 'false' } }),
     startApi(),
   ]);
 });
