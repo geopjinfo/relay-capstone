@@ -65,6 +65,7 @@ describe('initial migration', () => {
       '0030_job_wake',
       '0031_webhooks',
       '0032_sealed_totp',
+      '0033_workflow_ui',
     ]);
   });
 

@@ -26,6 +26,8 @@ export const SUCCESS_STATUS = {
   diffVersions: 200,
   rollback: 200,
   getSchedule: 200,
+  getBuilder: 200,
+  saveBuilderUi: 200,
   pauseSchedule: 200,
   resumeSchedule: 200,
   trigger: 202,
