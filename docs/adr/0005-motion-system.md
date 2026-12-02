@@ -43,12 +43,12 @@ Libraries were measured on 2026-11-28 in headless Chromium under `default-src 's
 | Tier | Import | Where | Added gzip |
 |---|---|---|---|
 | 1 | `animate` from `motion/mini` | `src/motion/animate.ts` (nudge, flash, plot), the landing page demo | 3.4 KB |
-| 2 | `useAnimate` from `motion/react-mini` | toasts, chip morph, collapse, popover enter and exit | about 3.3 KB |
+| 2 | `useAnimate` from `motion/react-mini` | chip morph, collapse, popover enter and exit (toasts use CSS transitions instead, D-589) | about 3.3 KB |
 | 3 | `LazyMotion strict` + `domAnimation` + `m.*` + `AnimatePresence` from `motion/react` | the builder and graph chunk only | about 34 KB |
 
 Call sites go through `src/motion/`, which reads the tokens and returns an already finished animation under reduced motion, so no call site passes a raw duration. CSS stays the first choice for hover and simple enter.
 
-**Guards** (REQ-349): a lint rule bans `lottie-web`, `@rive-app/*`, `@lottiefiles/*`, `gsap` and `@number-flow/*`, bans `AnimatePresence mode="popLayout"`, and bans `motion/react` outside the builder and graph chunk. A browser smoke test runs each tier, a `style.setProperty`, an SVG SMIL animation and a `<ViewTransition>` under the console's CSP and expects zero `securitypolicyviolation` events.
+**Guards** (REQ-349): a lint rule bans `lottie-web`, `@rive-app/*`, `@lottiefiles/*`, `gsap` and `@number-flow/*`, bans `AnimatePresence mode="popLayout"`, and bans `motion/react` outside the builder and graph chunk. A browser smoke test runs each tier, a `style.setProperty`, an SVG SMIL animation and a `<ViewTransition>` under the console's CSP and expects zero `securitypolicyviolation` events. Since REQ-356 lint also confines `motion/mini` and `motion/react-mini` to `src/motion/`, and a source test holds every transition and keyframe to rule 3.
 
 **Budgets:** tiers 1 and 2 add at most 7 KB gzip to the console's first load; tier 3 adds at most 36 KB gzip to the builder chunk, whose budget is 200 KB gzip; the landing page uses tier 1 only, inside its 30 KB script cap.
 

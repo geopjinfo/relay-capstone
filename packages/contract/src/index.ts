@@ -68,6 +68,10 @@ export {
   type PublishErrorCode,
 } from './errors.js';
 export {
+  DiscoveredWorkflow,
+  DiscoveryPage,
+  UsageExample,
+  WorkflowUsage,
   Limits,
   NodeDefinition,
   PublishWarning,
@@ -92,10 +96,8 @@ export {
   INPUT_SCHEMA_MAX_BYTES,
   jsonBytesUpTo,
   jsonDepthWithin,
-  UsageExample,
   USAGE_EXAMPLE_MAX_BYTES,
   USAGE_JSON_MAX_DEPTH,
-  WorkflowUsage,
 } from './workflows.js';
 export {
   CatalogEntryUi,

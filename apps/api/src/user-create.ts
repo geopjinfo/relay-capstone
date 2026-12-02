@@ -9,7 +9,9 @@ import {
   DEFAULT_WORKSPACE_ID,
 } from '@relay/db';
 import { WORKSPACE_ROLES, type WorkspaceRole } from '@relay/contract';
-import { userToolDatabaseUrlFromProcess } from './config.js';
+import { createLocalKekSealer } from '@relay/clients';
+import { userToolDatabaseUrlFromProcess, userToolKeksFromProcess } from './config.js';
+import { createTotpVault } from './lib/totp-vault.js';
 import { createArgon2Hasher } from './lib/password.js';
 import { createUserAdminService } from './services/user-admin-service.js';
 
@@ -54,6 +56,12 @@ async function run(): Promise<number> {
     process.stderr.write(`${USAGE}\n`);
     return 2;
   }
+  // With the secrets KEK in the env, as the api's, the TOTP secret is stored sealed (REQ-276).
+  const keks = userToolKeksFromProcess();
+  if (keks !== null && !keks.ok) {
+    for (const i of keks.issues) process.stderr.write(`user-create: ${i.path}: ${i.message}\n`);
+    return 2;
+  }
   const ssoOnly = values['sso-only'];
   const password = ssoOnly ? '' : await readStdinLine();
   const pool = createPool(
@@ -75,6 +83,9 @@ async function run(): Promise<number> {
         audit: createAuditRepository(ex, { workspaceId: DEFAULT_WORKSPACE_ID }),
       })),
       hasher: createArgon2Hasher(),
+      totp: createTotpVault(
+        keks === null ? null : createLocalKekSealer(keks.keks.current, keks.keks.previous),
+      ),
     });
     const user = {
       email: values.email,

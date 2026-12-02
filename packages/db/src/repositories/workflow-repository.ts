@@ -41,6 +41,19 @@ export interface WorkflowVersionRecord {
   readonly createdAt: Date;
 }
 
+/** A published workflow as callers see it: its serving version, never a live-edit draft (REQ-621). */
+export interface ServingWorkflow {
+  readonly id: string;
+  readonly version: number;
+  readonly definition: WorkflowDefinition;
+}
+
+export interface ServingPage {
+  readonly workflows: readonly ServingWorkflow[];
+  /** Null on the last page. */
+  readonly next: PageKey | null;
+}
+
 /** A version without its definition, for the history list (REQ-221). */
 export interface WorkflowVersionSummary {
   readonly version: number;
@@ -104,6 +117,11 @@ export interface WorkflowRepository {
   list(): Promise<readonly WorkflowRecord[]>;
   /** `list` keyset paged on (created_at desc, id asc), the same order. */
   listPage(query: WorkflowPageQuery): Promise<WorkflowPage>;
+  /**
+   * Published workflows with their serving version's definition, in `listPage`'s order and keyset
+   * (REQ-621). Drafts are left out; under live edit the draft never shows.
+   */
+  listServingPage(query: WorkflowPageQuery): Promise<ServingPage>;
   /** Replaces the definition; a published workflow moves back to draft (D-024) unless kept. */
   update(id: string, definition: WorkflowDefinition, opts?: UpdateOptions): Promise<UpdateOutcome>;
   /**
@@ -345,6 +363,57 @@ export function createWorkflowRepository(
         .orderBy('id')
         .execute();
       return rows.map(toWorkflow);
+    },
+
+    async listServingPage(query) {
+      const { limit, after } = query;
+      if (!Number.isInteger(limit) || limit < 1 || limit > WORKFLOW_PAGE_MAX)
+        throw new DomainError(
+          'invalid_argument',
+          `limit must be 1 to ${String(WORKFLOW_PAGE_MAX)}`,
+        );
+      if (after !== undefined && toWorkflowPageKey(after.createdAt, after.id) === null)
+        throw new DomainError('invalid_argument', 'malformed workflow page key');
+      let q = db
+        .selectFrom('workflows as w')
+        .innerJoin('workflow_versions as v', (join) =>
+          join
+            .onRef('v.workspace_id', '=', 'w.workspace_id')
+            .onRef('v.workflow_id', '=', 'w.id')
+            .onRef('v.version', '=', 'w.published_version'),
+        )
+        .select(['w.id', 'v.version', 'v.definition', createdKey('w.created_at').as('created_key')])
+        .where((eb) => (ws === undefined ? eb.lit(true) : eb('w.workspace_id', '=', ws)))
+        .where('w.status', '=', 'published')
+        .orderBy('w.created_at', 'desc')
+        .orderBy('w.id')
+        .limit(limit + 1);
+      if (after !== undefined) {
+        const at = sql<Date>`${after.createdAt}::timestamptz`;
+        // Same keyset as listPage: older, or the same instant and a later id.
+        q = q
+          .where('w.created_at', '<=', at)
+          .where((eb) =>
+            eb.or([
+              eb('w.created_at', '<', at),
+              eb.and([eb('w.created_at', '=', at), eb('w.id', '>', after.id)]),
+            ]),
+          );
+      }
+      const rows = await q.execute();
+      const page = rows.slice(0, limit);
+      const last = page.at(-1);
+      return {
+        workflows: page.map((row) => ({
+          id: row.id,
+          version: row.version,
+          definition: parsed(row.id, 'workflow_versions.definition', row.definition),
+        })),
+        next:
+          rows.length > limit && last !== undefined
+            ? emitKey(last.created_key, last.id, WORKFLOW_KEY_ID, 'workflows')
+            : null,
+      };
     },
 
     async listPage(query) {

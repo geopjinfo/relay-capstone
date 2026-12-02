@@ -356,6 +356,29 @@
   }
 }
 
+/* A hidden tab holds every CSS animation, even one that starts while hidden (REQ-356). */
+:root[data-visibility='hidden'] *,
+:root[data-visibility='hidden'] *::before,
+:root[data-visibility='hidden'] *::after {
+  animation-play-state: paused;
+}
+
+/*
+ * ADR-0005 rule 6 as one variant: motion is cut under the system's reduced-motion setting unless
+ * the in-app setting says "full", and always when it says "reduced" (data-motion, REQ-348).
+ * src/motion/reduced.ts answers the same question for scripts.
+ */
+@custom-variant motion-cut {
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full']) & {
+      @slot;
+    }
+  }
+  :root[data-motion='reduced'] & {
+    @slot;
+  }
+}
+
 /* The dimmed page behind a modal dialog (REQ-303). */
 @utility scrim {
   background: var(--scrim);
@@ -372,4 +395,49 @@
   :where(:root[data-view='simple']) & {
     background-image: none;
   }
+}
+
+/*
+ * Route and shared-element transitions (REQ-351, ADR-0005). Only the page and an opened run's
+ * id take part: the shell stays put, so the document root is not captured. The router starts
+ * the transition; the run link gets its name when clicked (src/motion/transitions.ts).
+ * Everything finishes within --dur-base, and the old page leaves at the exit factor.
+ */
+:root {
+  view-transition-name: none;
+}
+
+#main {
+  view-transition-name: page;
+}
+
+#run-title {
+  view-transition-name: run-id;
+}
+
+::view-transition-group(*),
+::view-transition-old(*),
+::view-transition-new(*) {
+  animation-duration: var(--dur-base);
+  animation-timing-function: var(--ease);
+}
+
+/* The browser's own cross-fade (and its plus-lighter blend), with the old page out sooner. */
+::view-transition-old(page) {
+  animation-duration: calc(var(--dur-base) * var(--dur-exit-factor));
+}
+
+/* Rule 6: under reduced motion view transitions skip; the in-app setting (REQ-348) wins. */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='full'])::view-transition-group(*),
+  :root:not([data-motion='full'])::view-transition-old(*),
+  :root:not([data-motion='full'])::view-transition-new(*) {
+    animation: none;
+  }
+}
+
+:root[data-motion='reduced']::view-transition-group(*),
+:root[data-motion='reduced']::view-transition-old(*),
+:root[data-motion='reduced']::view-transition-new(*) {
+  animation: none;
 }

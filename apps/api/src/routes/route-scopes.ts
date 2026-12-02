@@ -31,6 +31,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /workflows/compile': on('workflows:write'),
   'POST /workflows/validate': on('workflows:read'),
   'GET /catalog': on('workflows:read'),
+  'GET /catalog/workflows': on('workflows:read'),
   'GET /workflows': on('workflows:read'),
   'GET /workflows/:workflowId': on('workflows:read', 'workflow'),
   'POST /workflows': on('workflows:write'),

@@ -11,6 +11,8 @@ const PROVIDER_ERRORS: Record<SignInError, string> = {
   sso_unavailable: "The sign-in provider didn't answer. Try again in a minute.",
   sso_failed: "Signing in through your provider didn't finish. Start again.",
   no_account: 'That account has no access to Relay. Ask an administrator to add you.',
+  mfa_required:
+    'Your provider signed you in with one factor. Turn on two-step sign-in there, then start again.',
 };
 
 function providerError(code: string | null): string | null {

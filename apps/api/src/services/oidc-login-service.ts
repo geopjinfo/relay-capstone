@@ -24,8 +24,9 @@ import { openSession, type SessionLifetimes, type SignedIn } from './login-servi
  *  - `unavailable`: the provider's metadata or keys couldn't be fetched.
  *  - `failed`: no flow cookie, a state, nonce or signature check failed, or the code was refused.
  *  - `no_account`: the account proved itself but no enabled Relay user matches it.
+ *  - `mfa_required`: the provider didn't show a second factor and RELAY_OIDC_MFA is `amr`.
  */
-export type OidcFailureReason = 'unavailable' | 'failed' | 'no_account';
+export type OidcFailureReason = 'unavailable' | 'failed' | 'no_account' | 'mfa_required';
 
 export type OidcOutcome =
   | { readonly ok: true; readonly signedIn: SignedIn; readonly linked: boolean }
@@ -82,6 +83,11 @@ export function createOidcLoginService(deps: {
   /** Shared with shutdown, which waits for these rows (D-303). */
   readonly inFlight?: InFlight;
   readonly log?: { warn(obj: object, msg: string): void };
+  /**
+   * The ID token must show MFA (RELAY_OIDC_MFA=amr, REQ-276). False when the operator says the
+   * provider enforces it (`idp`); absent is true, so the safe side is the default.
+   */
+  readonly requireMfa?: boolean;
 }): OidcLoginService {
   const now = deps.now ?? Date.now;
   const write = createRefusalWriter({
@@ -128,6 +134,11 @@ export function createOidcLoginService(deps: {
       if (err instanceof OidcUnavailableError) return refuse('unavailable', describe(err));
       if (err instanceof OidcRejectedError) return refuse('failed', describe(err));
       throw err;
+    }
+    // Before any lookup: an SSO sign-in has no factor in Relay, so the provider's is the only
+    // second factor there is (ASVS 6.8.4). That holds for a local user linked by hand too.
+    if (deps.requireMfa !== false && !account.mfa) {
+      return refuse('mfa_required', 'the ID token shows no second factor (amr)');
     }
     return deps.uow.transaction(async ({ users, sessions, audit }) => {
       let user = await users.findByIdentity(account.issuer, account.subject);

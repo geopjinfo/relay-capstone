@@ -16,6 +16,7 @@ export const ADDON_TESTS = [
   'test/adversarial/support-triage.test.ts',
   'test/adversarial/triage-corpus.test.ts',
   'test/adversarial/triage-eval.test.ts',
+  'test/adversarial/trustdesk-workflow.test.ts',
 ];
 
 // ADDON_TESTS globs for add-ons not built yet; every other glob must match a file (REQ-204).
