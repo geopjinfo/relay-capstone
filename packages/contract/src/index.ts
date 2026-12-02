@@ -214,6 +214,9 @@ export {
 } from './stats.js';
 export { Schedule } from './schedules.js';
 export {
+  BuilderDraft,
+  BuilderDraftRequest,
+  BuilderDraftResponse,
   BuilderView,
   WorkflowUi,
   WorkflowUiGroup,

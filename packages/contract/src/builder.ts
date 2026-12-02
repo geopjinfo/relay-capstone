@@ -96,3 +96,35 @@ export type WorkflowUiResponse = z.infer<typeof WorkflowUiResponse>;
  */
 export const BuilderView = WorkflowUiResponse.extend({ workflow: Workflow });
 export type BuilderView = z.infer<typeof BuilderView>;
+
+/**
+ * `PUT /workflows/{id}/builder/draft` (REQ-314): the autosave body. The definition may be half
+ * built, so it only has to be a JSON object here; commit checks it as `PUT /workflows/{id}` does.
+ */
+export const BuilderDraftRequest = z.strictObject({
+  definition: z.record(z.string(), z.unknown()),
+  ui: WorkflowUi,
+});
+export type BuilderDraftRequest = z.infer<typeof BuilderDraftRequest>;
+
+export const BuilderDraft = z.strictObject({
+  definition: z.record(z.string(), z.unknown()),
+  ui: WorkflowUi,
+  /** Send it back as `If-Match` on the next save, commit or discard. */
+  revision: z.int().positive(),
+  /** True when the workflow changed after this draft started; commit is then a 409. */
+  stale: z.boolean(),
+  updated_at: z.string(),
+});
+export type BuilderDraft = z.infer<typeof BuilderDraft>;
+
+export const BuilderDraftResponse = z.strictObject({
+  /** Null when nothing is saved; the next save then sends `If-Match: 0`. */
+  draft: BuilderDraft.nullable(),
+  /**
+   * True when committing would take a published workflow back to draft (D-024), so the editor
+   * can say so first. False under RELAY_LIVE_EDIT, where the published version keeps serving.
+   */
+  commit_unpublishes: z.boolean(),
+});
+export type BuilderDraftResponse = z.infer<typeof BuilderDraftResponse>;

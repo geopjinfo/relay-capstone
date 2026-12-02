@@ -369,6 +369,18 @@ export interface WorkflowUiTable {
   updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
 }
 
+/** The builder's autosave copy of a workflow (REQ-314, D-534); only a commit makes it real. */
+export interface WorkflowBuilderDraftsTable {
+  workspace_id: string;
+  workflow_id: string;
+  definition: Json;
+  ui: Json;
+  revision: ColumnType<string, string | number | undefined, string | number>;
+  base_sha256: string;
+  updated_by: ColumnType<string | null, string | null | undefined, string | null>;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
 /** One row per live worker process and what it declares (REQ-223b, D-313). */
 export interface WorkerPresenceTable {
   owner: string;
@@ -491,6 +503,7 @@ export interface Database {
   worker_presence: WorkerPresenceTable;
   schedules: SchedulesTable;
   workflow_ui: WorkflowUiTable;
+  workflow_builder_drafts: WorkflowBuilderDraftsTable;
   rate_limit_buckets: RateLimitBucketsTable;
   bulk_actions: BulkActionsTable;
   bulk_action_runs: BulkActionRunsTable;
