@@ -223,16 +223,6 @@ export const ValidateResponse = z.strictObject({
 export type ValidateResponse = z.infer<typeof ValidateResponse>;
 
 /**
- * `GET /catalog` (REQ-222): the catalogs the api validates against, as their files hold them. `pack`
- * is `pack/data/node_catalog.json` as read; `extension` is null unless RELAY_EXT_CATALOG is on.
- */
-export const CatalogResponse = z.strictObject({
-  pack: JsonObject,
-  extension: JsonObject.nullable(),
-});
-export type CatalogResponse = z.infer<typeof CatalogResponse>;
-
-/**
  * One row of `GET /catalog/workflows` (REQ-621): a published workflow as its serving version
  * defines it, with what a caller needs to pick it and build its input. No secret, no node list.
  */

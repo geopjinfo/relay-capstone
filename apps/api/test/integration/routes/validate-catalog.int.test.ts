@@ -175,6 +175,43 @@ describe('validate and catalog endpoints', () => {
     expect(body.extension).toBeNull();
   });
 
+  it('REQ-311: the catalog adds derived schemas and labels, and keeps the pack file byte for byte', async () => {
+    const res = await prod.app.inject({ method: 'GET', url: '/catalog', headers: AUTH });
+    expect(res.statusCode).toBe(200);
+    const raw = JsonObject.parse(JSON.parse(res.body));
+    // Byte for byte: the pack member serialises exactly as the file parses.
+    expect(JSON.stringify(raw['pack'])).toBe(JSON.stringify(catalogJson));
+    const body = CatalogResponse.parse(raw);
+    expect(body.version).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(body.nodes.map((n) => n.type)).toEqual([
+      'http_request',
+      'condition',
+      'delay',
+      'notify',
+      'ai',
+      'approval',
+      'order_action',
+    ]);
+    expect(body.triggers.map((t) => t.type)).toEqual(['webhook', 'schedule', 'manual']);
+    const notify = body.nodes.find((n) => n.type === 'notify');
+    expect(notify).toMatchObject({
+      source: 'pack',
+      side_effect: true,
+      templatable: ['to', 'subject', 'message'],
+      ui: { name: 'Send a message', category: 'app' },
+    });
+    expect(notify?.params_schema).toMatchObject({
+      required: ['channel', 'to', 'message'],
+      additionalProperties: false,
+    });
+    expect(body.nodes.every((n) => n.ui !== null)).toBe(true);
+  });
+
+  it('REQ-311: graded still has no catalog route', async () => {
+    const res = await graded.app.inject({ method: 'GET', url: '/catalog', headers: AUTH });
+    expect(res.statusCode).toBe(404);
+  });
+
   it('REQ-222: both routes need a credential', async () => {
     const validate = await prod.app.inject({
       method: 'POST',

@@ -19,7 +19,7 @@ export function catalogRoutes(controller: CatalogController): RouteRegistrar {
         schema: {
           tags: ['workflows'],
           description:
-            'The node and trigger catalogs publish validates against: `pack` is the pack catalog file as read, `extension` the extension catalog when RELAY_EXT_CATALOG is on, otherwise null.',
+            'The node and trigger catalogs publish validates against: `pack` is the pack catalog file as read, `extension` the extension catalog when RELAY_EXT_CATALOG is on, otherwise null. `nodes` and `triggers` add, per type, a JSON Schema for its params or config, its output schema, the params that take templates and plain-language labels for the builder (REQ-311).',
           response: {
             200: CatalogResponse,
             401: ErrorBody,
