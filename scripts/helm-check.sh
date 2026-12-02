@@ -34,6 +34,13 @@ render scaling-without-postgres 1.30.0 --set postgres=null,worker.replicas=10,wo
 render scaling-with-null-env 1.30.0 --set api.env=null,worker.env=null
 render scaling-with-null-replicas 1.30.0 --set api.replicas=null,worker.replicas=null,postgres.maxConnections=16
 render scaling-with-zero-replicas 1.30.0 --set api.replicas=0,worker.replicas=0,postgres.maxConnections=1
+render scaling-with-null-grace 1.30.0 --set worker.terminationGracePeriodSeconds=null,worker.env.WORKER_DRAIN_MS=20000
+render scaling-with-digit-strings 1.30.0 --set-string api.replicas=02,worker.replicas=03,worker.poolMax=08
+render scaling-with-null-keda-max 1.35.0 "${keda[@]}" --set keda.maxReplicas=null,postgres.maxConnections=26
+grep -Fxq '  replicas: 2' "$out/scaling-with-digit-strings.yaml"
+grep -Fxq '  replicas: 3' "$out/scaling-with-digit-strings.yaml"
+grep -A1 'name: DATABASE_POOL_MAX' "$out/scaling-with-digit-strings.yaml" | grep -Fxq '              value: "8"'
+grep -Fxq '  maxReplicaCount: 1' "$out/scaling-with-null-keda-max.yaml"
 
 echo "==> schemas and chart rules"
 python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/default.yaml"
@@ -68,9 +75,23 @@ refuse 'keda.secret is required' "${base[@]}" --set keda.enabled=true
 refuse 'requires 104 connections, but postgres.maxConnections is 100' "${base[@]}" "${keda[@]}" --set keda.maxReplicas=14
 refuse 'requires 107 connections, but postgres.maxConnections is 100' "${base[@]}" --set worker.replicas=11,worker.poolMax=6,api.env.DATABASE_POOL_MAX=15
 refuse 'requires 16 connections, but postgres.maxConnections is 15' "${base[@]}" --set api.replicas=null,worker.replicas=null,postgres.maxConnections=15
+refuse 'requires 47 connections, but postgres.maxConnections is 46' "${base[@]}" --set-string api.replicas=02,worker.replicas=03,worker.poolMax=08 --set postgres.maxConnections=46
 refuse 'worker.env.WORKER_DRAIN_MS must be a whole number' "${base[@]}" --set 'worker.env.WORKER_DRAIN_MS=$(X)'
 refuse 'api.env.DATABASE_POOL_MAX must be a whole number' "${base[@]}" --set api.env.DATABASE_POOL_MAX=30.5
+refuse 'worker.poolMax must be a whole number' "${base[@]}" --set-string worker.poolMax=6.5
+refuse 'worker.poolMax must be a whole number' "${base[@]}" --set worker.poolMax=false
+refuse 'api.replicas must be a whole number' "${base[@]}" --set-string api.replicas=1e1
+refuse 'worker.replicas must be a whole number' "${base[@]}" --set-string worker.replicas=1.5
+refuse 'keda.maxReplicas must be a whole number' "${base[@]}" "${keda[@]}" --set-string keda.maxReplicas=1.5
+refuse 'worker.poolMax is too large' "${base[@]}" --set-string worker.poolMax=10000000000000000000
+refuse 'api.env.DATABASE_POOL_MAX is too large' "${base[@]}" --set-string api.env.DATABASE_POOL_MAX=1000000000
+refuse 'worker.env.WORKER_DRAIN_MS is too large' "${base[@]}" --set-string worker.env.WORKER_DRAIN_MS=1000000000
+refuse 'api.replicas is too large' "${base[@]}" --set-string api.replicas=1000000000
+refuse 'worker.replicas is too large' "${base[@]}" --set-string worker.replicas=1000000000
+refuse 'keda.maxReplicas is too large' "${base[@]}" "${keda[@]}" --set-string keda.maxReplicas=1000000000
 # Equality and an override with a fractional second both leave too little time to drain.
 refuse 'worker.terminationGracePeriodSeconds (35 s) must exceed WORKER_DRAIN_MS (30000 ms) plus 5 s' "${base[@]}" --set worker.terminationGracePeriodSeconds=35
 refuse 'worker.terminationGracePeriodSeconds (35 s) must exceed WORKER_DRAIN_MS (30001 ms) plus 5 s' "${base[@]}" --set worker.terminationGracePeriodSeconds=35,worker.env.WORKER_DRAIN_MS=30001
+refuse 'worker.terminationGracePeriodSeconds (30 s) must exceed WORKER_DRAIN_MS (26000 ms) plus 5 s' "${base[@]}" --set worker.terminationGracePeriodSeconds=null,worker.env.WORKER_DRAIN_MS=26000
+refuse 'worker.terminationGracePeriodSeconds (0 s) must exceed' "${base[@]}" --set worker.terminationGracePeriodSeconds=0,worker.env.WORKER_DRAIN_MS=0
 echo "helm:check passed"
