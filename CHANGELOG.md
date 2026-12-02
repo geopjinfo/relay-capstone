@@ -163,6 +163,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- The `db:pitr` restore test (REQ-272) no longer runs past Vitest's 5 s limit on a loaded machine: the stuck-archiver case is its own test, waits only where the wait loop is the point, and now checks that the restore looked twice before giving up.
 - Dialog backdrops now dim the page: they used `bg-black/40`, which draws nothing with Tailwind's stock palette switched off; they use the new `scrim` token (REQ-303).
 - The console's bundle budget test built React's development bundle, because Vitest sets `NODE_ENV=test` and the build inherited it (D-394). The build now runs with `NODE_ENV=production`, and the test fails if a bundle carries `jsxDEV`.
 - `GET /audit-events/verify` passed deleted rows as retired on the first day of a month (D-395, REQ-215b). A leading seal is retired only after an older month existed and only when its first row is gone; the two verify tests that failed on main on 2026-12-01, the first day of a month, pass again, and a new one pins the first-day case.
