@@ -325,6 +325,12 @@ What it proved on core compose ([verification report section 2](docs/verificatio
 
 [docs/verification-report.md](docs/verification-report.md) has the smoke test output, the kill drills, the failure drills, injection testing, the key-scheme answer and the measured quality targets. Requirements and the test that proves each are in [specs/requirements.md](specs/requirements.md) and [docs/traceability.md](docs/traceability.md); test names cite their REQ id.
 
+## Throughput and capacity
+
+On one shared 4 vCPU box, Relay sustained 50 runs a second with 3 workers × 4 slots when each run makes one 200 ms outside call, and peaked at 140 to 150 runs a second with instant calls, where the CPU ran out. Every run finished once, with 0 duplicates. The claim stays under 0.5 ms with 50,000 jobs due, so the queue isn't the limit: time spent waiting on outside calls is. Scale by adding worker slots, sized as slots = runs a second × (calls per run × upstream latency + about 30 ms). At 50 runs a second that's about 4.3 million runs a day flat out, or about 860,000 with 5× peak-hour headroom.
+
+[docs/CAPACITY.md](docs/CAPACITY.md) has the measurements (EXPERIMENTS.md E-012, E-013), the maths, a users estimate with its assumptions, and what stays unproven above 150 runs a second.
+
 ## Known limitations
 
 - One api process, and the console polls instead of getting pushed updates. <!-- v2: Closed; REQ-270, REQ-235, REQ-253b -->
@@ -381,6 +387,7 @@ What it proved on core compose ([verification report section 2](docs/verificatio
 | [DECISIONS.md](DECISIONS.md) | Why we chose what we chose |
 | [docs/CODING_STANDARDS.md](docs/CODING_STANDARDS.md) and [docs/PLAYBOOK.md](docs/PLAYBOOK.md) | How code is written, and how we work |
 | [docs/RUNBOOK.md](docs/RUNBOOK.md) | What to do when something goes wrong |
+| [docs/CAPACITY.md](docs/CAPACITY.md) | Throughput, daily capacity and how to size workers |
 | [EXPERIMENTS.md](EXPERIMENTS.md) and [CHANGELOG.md](CHANGELOG.md) | Measurements, and what changed |
 | [pack/](pack/) | The provided contract, data and scripts, never edited |
 
