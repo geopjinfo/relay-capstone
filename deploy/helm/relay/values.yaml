@@ -32,9 +32,14 @@ secrets:
 # The runtime profile for every process (REQ-201). graded is the v1 grading shape.
 profile: production
 
+postgres:
+  # Must match the server's max_connections minus superuser_reserved_connections.
+  maxConnections: 100
+
 api:
   replicas: 2
   # Extra plain env for the api (see SAD section 13 for every variable).
+  # Set DATABASE_POOL_MAX here to override the pool size of 10 used by the connection guard.
   env: {}
   port: 8080
   metricsPort: 9465
@@ -61,16 +66,16 @@ worker:
   # Ignored while KEDA scaling is on; KEDA owns the replica count then.
   replicas: 2
   concurrency: 4
-  # DATABASE_POOL_MAX; empty means concurrency + 1. Each replica opens up to this many, plus
-  # one listen connection: keep replicas x (poolMax + 1) plus the api's pools under Postgres's
-  # max_connections (RUNBOOK "Database connections exhausted").
+  # DATABASE_POOL_MAX. Empty means concurrency + 1. The connection guard counts one
+  # additional LISTEN connection per worker.
   poolMax: null
+  # Set WORKER_DRAIN_MS here to override the default of 30000 ms used by the drain guard.
   env: {}
   metricsPort: 9464
   resources:
     requests: { cpu: 100m, memory: 192Mi }
     limits: { memory: 512Mi }
-  # Above WORKER_DRAIN_MS (30 s by default), so a drained worker releases its leases.
+  # Must exceed WORKER_DRAIN_MS (30 s by default) plus 5 s.
   terminationGracePeriodSeconds: 40
   podDisruptionBudget:
     enabled: true

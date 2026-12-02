@@ -28,6 +28,8 @@ echo "==> helm template"
 render default 1.30.0
 render pinned-keda 1.35.0 "${pinned[@]}" "${keda[@]}"
 render single-api 1.30.0 --set api.replicas=1,api.preStopSeconds=0,worker.env.LOG_LEVEL=debug
+# REQ-642: exactly 100 connections, with an unused KEDA ceiling that would exceed the budget.
+render scaling-at-budget 1.30.0 --set worker.replicas=10,worker.poolMax=6,api.env.DATABASE_POOL_MAX=15,keda.maxReplicas=100
 
 echo "==> schemas and chart rules"
 python3 "$repo/scripts/helm_validate.py" 1.30.0 "$out/default.yaml"
@@ -58,4 +60,10 @@ refuse 'keda.maxReplicas must be at least keda.minReplicas' "${base[@]}" "${keda
 refuse 'is not sha256:<64 hex>' "${base[@]}" --set image.api.digest=latest
 refuse 'keda.minReplicas must be at least 1' "${base[@]}" "${keda[@]}" --set keda.minReplicas=0
 refuse 'keda.secret is required' "${base[@]}" --set keda.enabled=true
+# REQ-642: KEDA uses its ceiling, and static Deployments use their configured replica count.
+refuse 'requires 104 connections, but postgres.maxConnections is 100' "${base[@]}" "${keda[@]}" --set keda.maxReplicas=14
+refuse 'requires 107 connections, but postgres.maxConnections is 100' "${base[@]}" --set worker.replicas=11,worker.poolMax=6,api.env.DATABASE_POOL_MAX=15
+# Equality and an override with a fractional second both leave too little time to drain.
+refuse 'worker.terminationGracePeriodSeconds (35 s) must exceed WORKER_DRAIN_MS (30000 ms) plus 5 s' "${base[@]}" --set worker.terminationGracePeriodSeconds=35
+refuse 'worker.terminationGracePeriodSeconds (35 s) must exceed WORKER_DRAIN_MS (30001 ms) plus 5 s' "${base[@]}" --set worker.terminationGracePeriodSeconds=35,worker.env.WORKER_DRAIN_MS=30001
 echo "helm:check passed"

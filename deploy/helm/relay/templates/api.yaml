@@ -53,7 +53,9 @@ spec:
               value: "0.0.0.0"
             - name: API_METRICS_PORT
               value: {{ .Values.api.metricsPort | quote }}
-            {{- with .Values.api.env }}
+            - name: DATABASE_POOL_MAX
+              value: {{ include "relay.apiPoolMax" . | quote }}
+            {{- with omit .Values.api.env "DATABASE_POOL_MAX" }}
             {{- include "relay.env" (dict "env" . "owned" (list "RELAY_PROFILE" "RELAY_API_HOST" "RELAY_API_PORT" "METRICS_HOST" "API_METRICS_PORT")) | nindent 12 }}
             {{- end }}
           envFrom:

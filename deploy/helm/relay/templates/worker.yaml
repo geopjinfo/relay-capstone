@@ -1,3 +1,5 @@
+{{- include "relay.connectionBudget" . -}}
+{{- include "relay.drainBudget" . -}}
 {{- $name := printf "%s-worker" (include "relay.fullname" .) -}}
 apiVersion: apps/v1
 kind: Deployment
@@ -51,13 +53,15 @@ spec:
             # One connection per slot plus one for claims and beats (SAD 13.1.5); the default
             # 10 would multiply by every replica KEDA adds.
             - name: DATABASE_POOL_MAX
-              value: {{ .Values.worker.poolMax | default (add1 (int .Values.worker.concurrency)) | quote }}
+              value: {{ include "relay.workerPoolMax" . | quote }}
+            - name: WORKER_DRAIN_MS
+              value: {{ include "relay.workerDrainMs" . | quote }}
             # The kubelet probes the pod IP, so the metrics listener can't stay on loopback.
             - name: METRICS_HOST
               value: "0.0.0.0"
             - name: WORKER_METRICS_PORT
               value: {{ .Values.worker.metricsPort | quote }}
-            {{- with .Values.worker.env }}
+            {{- with omit .Values.worker.env "WORKER_DRAIN_MS" }}
             {{- include "relay.env" (dict "env" . "owned" (list "RELAY_PROFILE" "WORKER_CONCURRENCY" "DATABASE_POOL_MAX" "METRICS_HOST" "WORKER_METRICS_PORT" "WORKER_ID")) | nindent 12 }}
             {{- end }}
           envFrom:
