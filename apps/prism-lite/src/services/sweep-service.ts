@@ -5,6 +5,8 @@ export interface SweeperDeps {
   readonly sweep: (limit: number) => Promise<number>;
   readonly everyMs: number;
   readonly batch: number;
+  /** Names the sweeper in its log lines; the hold sweeper's wording by default. */
+  readonly label?: { readonly done: string; readonly failed: string };
   readonly log: GatewayLog & { info(fields: Readonly<Record<string, unknown>>, msg: string): void };
 }
 
@@ -22,10 +24,10 @@ export function startSweeper(deps: SweeperDeps): { stop(): Promise<void> } {
       let expired = deps.batch;
       while (!stopped && expired === deps.batch) {
         expired = await deps.sweep(deps.batch);
-        if (expired > 0) deps.log.info({ expired }, 'expired dead holds');
+        if (expired > 0) deps.log.info({ expired }, deps.label?.done ?? 'expired dead holds');
       }
     } catch (err) {
-      deps.log.warn({ err }, 'sweep failed');
+      deps.log.warn({ err }, deps.label?.failed ?? 'sweep failed');
     }
     schedule();
   }

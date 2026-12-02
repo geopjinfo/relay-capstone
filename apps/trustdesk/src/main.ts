@@ -52,7 +52,10 @@ const app = buildApp({
   logger,
   version: VERSION,
   tickets: createTicketController(auth, tickets),
-  kb: createKbController(auth, createKbService(createKbRepository(pool))),
+  kb: createKbController(
+    auth,
+    createKbService(createKbRepository(pool), createTicketRepository(pool)),
+  ),
   policy: createPolicyController(
     auth,
     createPolicyService(createTicketRepository(pool), createPolicyRepository(pool)),

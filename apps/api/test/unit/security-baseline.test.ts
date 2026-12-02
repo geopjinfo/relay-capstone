@@ -22,8 +22,13 @@ const BASE = {
   DATABASE_URL: 'postgres://relay:relay@localhost:5432/relay',
   RELAY_DEMO_TOKEN: TOKEN,
 };
-// Keys and sessions off, so the api builds without their stores.
-const PRODUCTION = { ...BASE, RELAY_PROFILE: 'production', RELAY_API_KEYS: 'false' };
+// Keys and sessions off, so the api builds without their stores, and the demo token on to reach it.
+const PRODUCTION = {
+  ...BASE,
+  RELAY_PROFILE: 'production',
+  RELAY_API_KEYS: 'false',
+  RELAY_DEMO_TOKEN_DISABLED: 'false',
+};
 
 let app: RelayFastify | undefined;
 const lines: string[] = [];

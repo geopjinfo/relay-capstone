@@ -20,7 +20,9 @@ let prod: ApiHarness;
 let graded: ApiHarness;
 beforeAll(async () => {
   [prod, graded] = await Promise.all([
-    startApi({ env: { RELAY_PROFILE: 'production' } }),
+    // Limits off: the fixtures rely on publish's limit_not_enforced warning, which production's
+    // default enforcement (REQ-276) silences.
+    startApi({ env: { RELAY_PROFILE: 'production', RELAY_ENFORCE_LIMITS: 'false' } }),
     startApi(),
   ]);
 });
@@ -63,6 +65,13 @@ const FIXTURES: Record<string, unknown>[] = [
   ]),
 ];
 
+/** The part of a validate finding publish also gives: code, path and message. */
+const publishPart = (f: { code: string; path: string; message: string }) => ({
+  code: f.code,
+  path: f.path,
+  message: f.message,
+});
+
 /** What publish answers for a definition: its 422 details, or its 200 warnings. */
 async function publishOutcome(h: ApiHarness, definition: Record<string, unknown>) {
   const id = `${String(definition['id'])}_pub`;
@@ -88,8 +97,11 @@ describe('validate and catalog endpoints', () => {
       const got = ValidateResponse.parse(JSON.parse(res.body));
       const published = await publishOutcome(prod, definition);
       expect(got.valid, String(definition['id'])).toBe(published.valid);
-      expect(got.errors, String(definition['id'])).toEqual(published.errors);
-      if (published.warnings !== null) expect(got.warnings).toEqual(published.warnings);
+      // REQ-312 adds locations; what publish says is the same, field for field and in order.
+      expect(got.errors.map(publishPart), String(definition['id'])).toEqual(published.errors);
+      if (published.warnings !== null) {
+        expect(got.warnings.map(publishPart)).toEqual(published.warnings);
+      }
     }
     // The fixtures really cover a failure and a warning, so the comparison above isn't vacuous.
     const unknown = ValidateResponse.parse(
@@ -121,6 +133,7 @@ describe('validate and catalog endpoints', () => {
         code: 'templated_url_origin',
         path: 'nodes.0.params.url',
         node_id: 'a',
+        field: 'url',
         message: got.lint[0]?.message,
       },
     ]);
@@ -129,7 +142,7 @@ describe('validate and catalog endpoints', () => {
     expect(got.valid).toBe(true);
     expect(published.valid).toBe(true);
     expect(got.errors).toEqual([]);
-    expect(got.warnings).toEqual(published.warnings);
+    expect(got.warnings.map(publishPart)).toEqual(published.warnings);
     // A literal origin with a templated path has nothing to say.
     const pathOnly = base('wf_v_templated_path', [
       {
@@ -143,6 +156,80 @@ describe('validate and catalog endpoints', () => {
       JSON.parse((await post(prod, '/workflows/validate', pathOnly)).body),
     );
     expect(clean.lint).toEqual([]);
+  });
+
+  it('REQ-312: errors, warnings and lint carry the node id and field they point at', async () => {
+    const missing = ValidateResponse.parse(
+      JSON.parse((await post(prod, '/workflows/validate', FIXTURES[1])).body),
+    );
+    expect(missing.errors.map((e) => [e.code, e.path, e.node_id, e.field])).toEqual([
+      ['missing_required_param', 'nodes.0.params.message', 'a', 'message'],
+      ['dangling_reference', 'nodes.0.next', 'a', 'next'],
+    ]);
+    const limits = ValidateResponse.parse(
+      JSON.parse((await post(prod, '/workflows/validate', FIXTURES[2])).body),
+    );
+    expect(limits.warnings.find((w) => w.path === 'limits.timeout_seconds')).toMatchObject({
+      node_id: null,
+      field: 'timeout_seconds',
+    });
+  });
+
+  it('REQ-312: an approval warning names the shortest run that reaches the node', async () => {
+    const def = base('wf_v_witness', [
+      {
+        id: 'a',
+        type: 'condition',
+        params: { left: '1', op: 'equals', right: '1' },
+        on_true: 'g',
+        on_false: 'r',
+      },
+      { id: 'g', type: 'approval', params: { message: 'ok?' }, next: 'r' },
+      { id: 'r', type: 'order_action', params: { action: 'refund', order_id: 'o' }, next: null },
+    ]);
+    const got = ValidateResponse.parse(
+      JSON.parse((await post(prod, '/workflows/validate', def)).body),
+    );
+    expect(got.warnings.find((w) => w.code === 'approval_path_missing')).toMatchObject({
+      path: 'nodes.2',
+      node_id: 'r',
+      field: null,
+      path_node_ids: ['a', 'r'],
+    });
+    expect(got.warnings.find((w) => w.code === 'limit_not_enforced')).not.toHaveProperty(
+      'path_node_ids',
+    );
+  });
+
+  it('REQ-312: the builder lint comes through validate, and publish never gives it', async () => {
+    const def = base('wf_v_lint312', [
+      { id: 'a', type: 'approval', params: { message: 'Refund?' }, next: 'b' },
+      {
+        id: 'b',
+        type: 'order_action',
+        params: { action: 'refund', order_id: '{{trigger.body.order_id}}' },
+        next: 'c',
+      },
+      {
+        id: 'c',
+        type: 'notify',
+        params: { channel: 'chat', to: '#x', message: '{{nodes.b.output.refund_id}}' },
+        next: null,
+      },
+      { id: 'z', type: 'delay', params: { seconds: 1 }, next: null },
+    ]);
+    const got = ValidateResponse.parse(
+      JSON.parse((await post(prod, '/workflows/validate', def)).body),
+    );
+    expect(got.lint.map((l) => [l.code, l.node_id, l.field])).toEqual([
+      // The catalog says order_action answers status and reference_id (REQ-311).
+      ['template_unknown_field', 'c', 'message'],
+      ['approval_context_missing', 'b', 'order_id'],
+      ['unreachable_node', 'z', null],
+    ]);
+    const published = await publishOutcome(prod, def);
+    expect(published.valid).toBe(true);
+    expect(JSON.stringify(published)).not.toMatch(/approval_context_missing|unreachable_node/);
   });
 
   it('REQ-222: validate stores nothing, and takes an id that is already in use', async () => {
@@ -173,6 +260,43 @@ describe('validate and catalog endpoints', () => {
     const body = CatalogResponse.parse(JSON.parse(res.body));
     expect(body.pack).toEqual(catalogJson);
     expect(body.extension).toBeNull();
+  });
+
+  it('REQ-311: the catalog adds derived schemas and labels, and keeps the pack file byte for byte', async () => {
+    const res = await prod.app.inject({ method: 'GET', url: '/catalog', headers: AUTH });
+    expect(res.statusCode).toBe(200);
+    const raw = JsonObject.parse(JSON.parse(res.body));
+    // Byte for byte: the pack member serialises exactly as the file parses.
+    expect(JSON.stringify(raw['pack'])).toBe(JSON.stringify(catalogJson));
+    const body = CatalogResponse.parse(raw);
+    expect(body.version).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(body.nodes.map((n) => n.type)).toEqual([
+      'http_request',
+      'condition',
+      'delay',
+      'notify',
+      'ai',
+      'approval',
+      'order_action',
+    ]);
+    expect(body.triggers.map((t) => t.type)).toEqual(['webhook', 'schedule', 'manual']);
+    const notify = body.nodes.find((n) => n.type === 'notify');
+    expect(notify).toMatchObject({
+      source: 'pack',
+      side_effect: true,
+      templatable: ['to', 'subject', 'message'],
+      ui: { name: 'Send a message', category: 'app' },
+    });
+    expect(notify?.params_schema).toMatchObject({
+      required: ['channel', 'to', 'message'],
+      additionalProperties: false,
+    });
+    expect(body.nodes.every((n) => n.ui !== null)).toBe(true);
+  });
+
+  it('REQ-311: graded still has no catalog route', async () => {
+    const res = await graded.app.inject({ method: 'GET', url: '/catalog', headers: AUTH });
+    expect(res.statusCode).toBe(404);
   });
 
   it('REQ-222: both routes need a credential', async () => {

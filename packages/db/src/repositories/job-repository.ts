@@ -124,7 +124,10 @@ export function createJobRepository(
       .updateTable('jobs')
       .where('run_id', '=', lease.runId)
       .where('state', '=', 'leased')
-      .where('lease_version', '=', String(lease.leaseVersion));
+      .where('lease_version', '=', String(lease.leaseVersion))
+      // The owner too: after a failover that lost commits, another worker can claim the run at
+      // the version this one still holds; its process-unique id still tells them apart (D-414).
+      .where('lease_owner', '=', lease.owner);
 
   async function renew(lease: Lease, checkpoint: boolean): Promise<void> {
     const res = await leasedUpdate(lease)
