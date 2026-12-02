@@ -2,6 +2,7 @@ import type { ErrorDetail } from '@relay/contract';
 import type {
   PageKey,
   Repositories,
+  ServingWorkflow,
   UnitOfWork,
   WorkflowRecord,
   WorkflowVersionRecord,
@@ -25,6 +26,7 @@ import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 import { scheduleSpec } from './schedule-spec.js';
 import { decodePageCursor, encodePageCursor } from '../lib/page-cursor.js';
+import { workflowFacts, type WorkflowFacts } from '../lib/workflow-facts.js';
 
 /** What controllers see of a stored workflow; they never import the db package. */
 export type WorkflowView = WorkflowRecord;
@@ -45,6 +47,17 @@ export interface PublishedWorkflow {
 export interface WorkflowPageView {
   readonly workflows: readonly WorkflowRecord[];
   /** Pass back as `cursor`; null on the last page. */
+  readonly nextCursor: string | null;
+}
+
+/** A published workflow for discovery: its serving version and what it does (REQ-621). */
+export interface DiscoveredView {
+  readonly serving: ServingWorkflow;
+  readonly facts: WorkflowFacts;
+}
+
+export interface DiscoveryPageView {
+  readonly workflows: readonly DiscoveredView[];
   readonly nextCursor: string | null;
 }
 
@@ -77,6 +90,11 @@ export interface WorkflowService {
     readonly cursor?: string;
   }): Promise<Result<WorkflowPageView>>;
   get(id: string): Promise<Result<WorkflowRecord>>;
+  /** Published workflows as their serving versions define them, `listPage`'s order (REQ-621). */
+  discover(req: {
+    readonly limit: number;
+    readonly cursor?: string;
+  }): Promise<Result<DiscoveryPageView>>;
   /** A draft holding the definition as sent; validation waits for publish (D-093). */
   create(
     definition: WorkflowDefinition,
@@ -136,6 +154,9 @@ const placeholder = (path: string, reason: string) =>
     },
   ]);
 
+// Its own list name, so a GET /workflows cursor (which can point at a draft) isn't accepted here.
+const DISCOVERY_LIST = 'workflow-discovery';
+
 export function createWorkflowService(deps: {
   readonly uow: UnitOfWork<Repositories>;
   readonly catalog: Catalog;
@@ -187,6 +208,13 @@ export function createWorkflowService(deps: {
     const spec = scheduleSpec({ ...t, cron: t.cron });
     const now = await repos.schedules.now();
     await repos.schedules.upsert(id, spec, nextFireAfter(spec.cron, spec.timezone, now), restart);
+  };
+
+  /** A workflows cursor's key: undefined with no cursor, null for one this api didn't issue. */
+  const afterKey = (cursor: string | undefined): PageKey | undefined | null => {
+    if (cursor === undefined) return undefined;
+    const parts = decodePageCursor(DISCOVERY_LIST, 2, cursor);
+    return parts === null ? null : deps.pageKey(parts[0] ?? '', parts[1] ?? '');
   };
 
   /**
@@ -244,6 +272,25 @@ export function createWorkflowService(deps: {
 
   return {
     list: () => uow.transaction(async (repos) => ok(await repos.workflows.list())),
+
+    async discover(req) {
+      const after = afterKey(req.cursor);
+      if (after === null) return fail('invalid_request', 'cursor is not one this api issued');
+      const query = { limit: req.limit, ...(after === undefined ? {} : { after }) };
+      return uow.transaction(async (repos) => {
+        const page = await repos.workflows.listServingPage(query);
+        return ok({
+          workflows: page.workflows.map((serving) => ({
+            serving,
+            facts: workflowFacts(serving.definition, catalog),
+          })),
+          nextCursor:
+            page.next === null
+              ? null
+              : encodePageCursor(DISCOVERY_LIST, [page.next.createdAt, page.next.id]),
+        });
+      });
+    },
 
     async listPage(req) {
       let after: PageKey | null = null;

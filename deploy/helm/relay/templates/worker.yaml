@@ -1,0 +1,110 @@
+{{- $name := printf "%s-worker" (include "relay.fullname" .) -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "relay.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  {{- if not .Values.keda.enabled }}
+  replicas: {{ .Values.worker.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "relay.selector" (dict "root" . "component" "worker") | nindent 6 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels:
+        {{- include "relay.selector" (dict "root" . "component" "worker") | nindent 8 }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ .Values.worker.metricsPort | quote }}
+        {{- with .Values.worker.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "relay.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      # SIGTERM drains (REQ-066, REQ-073): the worker stops claiming, finishes or releases what
+      # it holds within WORKER_DRAIN_MS, then exits. A pod killed sooner loses only time: its
+      # leases lapse and another worker resumes the runs.
+      terminationGracePeriodSeconds: {{ .Values.worker.terminationGracePeriodSeconds }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: worker
+          image: {{ include "relay.image" .Values.image.worker | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: RELAY_PROFILE
+              value: {{ .Values.profile | quote }}
+            - name: WORKER_CONCURRENCY
+              value: {{ .Values.worker.concurrency | quote }}
+            # One connection per slot plus one for claims and beats (SAD 13.1.5); the default
+            # 10 would multiply by every replica KEDA adds.
+            - name: DATABASE_POOL_MAX
+              value: {{ .Values.worker.poolMax | default (add1 (int .Values.worker.concurrency)) | quote }}
+            # The kubelet probes the pod IP, so the metrics listener can't stay on loopback.
+            - name: METRICS_HOST
+              value: "0.0.0.0"
+            - name: WORKER_METRICS_PORT
+              value: {{ .Values.worker.metricsPort | quote }}
+            {{- with .Values.worker.env }}
+            {{- include "relay.env" (dict "env" . "owned" (list "RELAY_PROFILE" "WORKER_CONCURRENCY" "DATABASE_POOL_MAX" "METRICS_HOST" "WORKER_METRICS_PORT" "WORKER_ID")) | nindent 12 }}
+            {{- end }}
+          envFrom:
+            - secretRef:
+                name: {{ required "secrets.worker is required: an existing Secret with the worker's DATABASE_URL" .Values.secrets.worker }}
+          ports:
+            - { name: metrics, containerPort: {{ .Values.worker.metricsPort }} }
+          # Liveness on the metrics listener's event loop only. A worker serves no traffic, so it
+          # has no readiness probe, and a database outage restarts nothing.
+          livenessProbe:
+            httpGet: { path: /health, port: metrics }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.worker.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        {{- include "relay.tmpVolume" . | nindent 8 }}
+      {{- with .Values.worker.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- if .Values.worker.podDisruptionBudget.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "relay.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  maxUnavailable: {{ .Values.worker.podDisruptionBudget.maxUnavailable }}
+  selector:
+    matchLabels:
+      {{- include "relay.selector" (dict "root" . "component" "worker") | nindent 6 }}
+{{- end }}

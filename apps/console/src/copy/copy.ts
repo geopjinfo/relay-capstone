@@ -68,6 +68,9 @@ export const VERBS = {
   copy: 'Copy',
   retryLoad: 'Try again',
   keepEditing: 'Keep editing',
+  undo: 'Undo',
+  viewRun: 'View run',
+  dismiss: 'Dismiss',
 } as const;
 
 export interface GlossaryEntry {

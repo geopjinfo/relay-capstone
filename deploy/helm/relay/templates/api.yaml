@@ -1,0 +1,139 @@
+{{- $name := printf "%s-api" (include "relay.fullname" .) -}}
+{{- if eq (int .Values.api.port) (int .Values.api.metricsPort) }}
+{{- fail "api.port and api.metricsPort must differ: the api refuses to start otherwise" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "relay.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  replicas: {{ .Values.api.replicas }}
+  selector:
+    matchLabels:
+      {{- include "relay.selector" (dict "root" . "component" "api") | nindent 6 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels:
+        {{- include "relay.selector" (dict "root" . "component" "api") | nindent 8 }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ .Values.api.metricsPort | quote }}
+        {{- with .Values.api.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "relay.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ .Values.api.terminationGracePeriodSeconds }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: api
+          image: {{ include "relay.image" .Values.image.api | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: RELAY_PROFILE
+              value: {{ .Values.profile | quote }}
+            - name: RELAY_API_HOST
+              value: "0.0.0.0"
+            - name: RELAY_API_PORT
+              value: {{ .Values.api.port | quote }}
+            # Off loopback, so Prometheus can scrape the pod; the Service doesn't expose it.
+            - name: METRICS_HOST
+              value: "0.0.0.0"
+            - name: API_METRICS_PORT
+              value: {{ .Values.api.metricsPort | quote }}
+            {{- with .Values.api.env }}
+            {{- include "relay.env" (dict "env" . "owned" (list "RELAY_PROFILE" "RELAY_API_HOST" "RELAY_API_PORT" "METRICS_HOST" "API_METRICS_PORT")) | nindent 12 }}
+            {{- end }}
+          envFrom:
+            - secretRef:
+                name: {{ required "secrets.api is required: an existing Secret with the api's DATABASE_URL" .Values.secrets.api }}
+          ports:
+            - { name: http, containerPort: {{ .Values.api.port }} }
+            - { name: metrics, containerPort: {{ .Values.api.metricsPort }} }
+          # Liveness never touches the database (REQ-046), so a database outage restarts nothing.
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # Readiness is /ready (REQ-069): SELECT 1, and 503 once the api is draining.
+          readinessProbe:
+            httpGet: { path: /ready, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          {{- if gt (int .Values.api.preStopSeconds) 0 }}
+          # Keeps serving while the endpoint removal reaches every proxy, then SIGTERM drains.
+          lifecycle:
+            preStop:
+              sleep: { seconds: {{ .Values.api.preStopSeconds }} }
+          {{- end }}
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        {{- include "relay.tmpVolume" . | nindent 8 }}
+      {{- with .Values.api.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.api.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.api.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "relay.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  type: {{ .Values.api.service.type }}
+  selector:
+    {{- include "relay.selector" (dict "root" . "component" "api") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.api.service.port }}
+      targetPort: http
+{{- /* One replica can't keep one available while a node drains, so it gets no budget. */}}
+{{- if and .Values.api.podDisruptionBudget.enabled (gt (int .Values.api.replicas) 1) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "relay.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  minAvailable: {{ .Values.api.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "relay.selector" (dict "root" . "component" "api") | nindent 6 }}
+{{- end }}

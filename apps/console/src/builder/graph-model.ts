@@ -16,8 +16,8 @@ export interface Visit {
 }
 
 export interface StepCardData extends Record<string, unknown> {
-  readonly kind: 'trigger' | 'step' | 'missing';
-  /** The node id, the trigger's name, or the id a missing card stands for. */
+  readonly kind: 'trigger' | 'step' | 'missing' | 'end';
+  /** The node id, the trigger's name, the id a missing card stands for, or "End". */
   readonly label: string;
   readonly type: string | null;
   /** Where the card goes, in words, for its accessible name. */
@@ -26,6 +26,10 @@ export interface StepCardData extends Record<string, unknown> {
   readonly visit?: Visit | null;
   /** The step open in the run's inspector belongs to this card's node. */
   readonly current: boolean;
+  /** An End pill's node: the path that ends here. */
+  readonly after?: string;
+  /** The open step's number, when it belongs to this card's node. */
+  readonly openSeq?: number;
   /** A second node with an id already used: publish refuses the definition. */
   readonly duplicate?: boolean;
 }
@@ -34,6 +38,8 @@ export interface GraphEdgeData extends Record<string, unknown> {
   /** Goes back to a step already on the path from the trigger: drawn dashed, left out of layout. */
   readonly back: boolean;
   readonly taken: boolean;
+  /** Which branch of a condition this edge is, so layout can put Yes on the left. */
+  readonly branch?: 'Yes' | 'No';
   /** A back edge's return lane, right of every card; set by layout. */
   readonly laneX?: number;
 }
@@ -70,6 +76,22 @@ function linksOf(node: WorkflowDefinition['nodes'][number]): Link[] {
   if (node.on_true != null) links.push({ target: node.on_true, label: 'Yes' });
   if (node.on_false != null) links.push({ target: node.on_false, label: 'No' });
   return links;
+}
+
+/**
+ * Where a path ends after this node: a condition's empty branch, or any other node's empty
+ * `next`. Each gets an End pill, so the end of a path is drawn, not implied.
+ */
+function endSlots(
+  node: WorkflowDefinition['nodes'][number],
+): { edge: string; label?: 'Yes' | 'No' }[] {
+  if (node.type === 'condition') {
+    return [
+      ...(node.on_true == null ? [{ edge: 'yes', label: 'Yes' as const }] : []),
+      ...(node.on_false == null ? [{ edge: 'no', label: 'No' as const }] : []),
+    ];
+  }
+  return node.next == null ? [{ edge: 'next' }] : [];
 }
 
 function goesTo(links: readonly Link[]): string {
@@ -233,6 +255,9 @@ export function buildGraph(definition: WorkflowDefinition, run?: RunOverlay): Gr
         goesTo: goesTo(links.get(cardId) ?? []),
         ...(visit === undefined ? {} : { visit }),
         current: !duplicate && selectedNode === node.id,
+        ...(!duplicate && selectedNode === node.id && run?.selectedStep != null
+          ? { openSeq: run.selectedStep }
+          : {}),
         ...(duplicate ? { duplicate: true } : {}),
       },
     });
@@ -263,6 +288,13 @@ export function buildGraph(definition: WorkflowDefinition, run?: RunOverlay): Gr
     const isBack = back.has(`${source}\u0000${link.target}`);
     const id = edgeId(source, link.label);
     const isTaken = taken.has(id);
+    // Every pass round a loop is more steps; say where it stops (the step cap, REQ-016).
+    const cap = `the run stops at ${String(definition.limits.max_steps)} steps`;
+    const label = !isBack
+      ? link.label
+      : link.label === undefined
+        ? `Loop: ${cap}`
+        : `${link.label}: loop, ${cap}`;
     edges.push({
       id,
       source,
@@ -270,16 +302,53 @@ export function buildGraph(definition: WorkflowDefinition, run?: RunOverlay): Gr
       type: isBack ? 'back' : 'smoothstep',
       markerEnd: { type: MarkerType.ArrowClosed },
       ...(isBack ? { sourceHandle: BACK_OUT, targetHandle: BACK_IN } : {}),
-      ...(link.label === undefined ? {} : { label: link.label }),
+      ...(label === undefined ? {} : { label }),
       // React Flow's default name would read the internal ids; say it as a person would.
       ariaLabel: `${nameOf(source)} to ${targetName}${link.label === undefined ? '' : `, ${link.label}`}${isBack ? ', loops back' : ''}`,
       className: ['graph-edge', isBack ? 'graph-edge-back' : '', isTaken ? 'graph-edge-taken' : '']
         .filter((c) => c !== '')
         .join(' '),
-      data: { back: isBack, taken: isTaken },
+      data: {
+        back: isBack,
+        taken: isTaken,
+        ...(link.label === undefined ? {} : { branch: link.label }),
+      },
     });
   };
   addEdge(TRIGGER_ID, { target: definition.entry });
   for (const { cardId } of cards) for (const l of links.get(cardId) ?? []) addEdge(cardId, l);
+  for (const { node, cardId } of cards) {
+    for (const slot of endSlots(node)) {
+      const id = `\u0000end:${cardId}:${slot.edge}`;
+      nodes.push({
+        id,
+        type: 'step',
+        position: { x: 0, y: 0 },
+        data: {
+          kind: 'end',
+          label: 'End',
+          type: null,
+          goesTo: 'end',
+          current: false,
+          after: slot.label === undefined ? node.id : `${node.id}, ${slot.label}`,
+        },
+      });
+      edges.push({
+        id: edgeId(cardId, slot.label),
+        source: cardId,
+        target: id,
+        type: 'smoothstep',
+        markerEnd: { type: MarkerType.ArrowClosed },
+        ...(slot.label === undefined ? {} : { label: slot.label }),
+        ariaLabel: `${node.id} to the end${slot.label === undefined ? '' : `, ${slot.label}`}`,
+        className: 'graph-edge graph-edge-end',
+        data: {
+          back: false,
+          taken: false,
+          ...(slot.label === undefined ? {} : { branch: slot.label }),
+        },
+      });
+    }
+  }
   return { nodes, edges };
 }
