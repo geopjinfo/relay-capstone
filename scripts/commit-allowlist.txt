@@ -45,6 +45,7 @@ packages/*
 examples/*
 test/*
 scripts/*
+deploy/*
 
 # Starter pack (added once, never edited; the check below rejects edits)
 pack/*
@@ -65,9 +66,11 @@ docs/architecture/threat-model.md
 docs/CODING_STANDARDS.md
 docs/PLAYBOOK.md
 docs/RUNBOOK.md
+docs/CAPACITY.md
 docs/DEMO.md
 docs/traceability.md
 docs/verification-report.md
+docs/asvs-l2-report.md
 docs/inventory.md
 docs/images/console-*.png
 docs/images/observability-*.png

@@ -24,6 +24,7 @@ export {
   Send,
   Timer,
   UserCheck,
+  X,
   type LucideIcon,
 } from 'lucide-react';
 

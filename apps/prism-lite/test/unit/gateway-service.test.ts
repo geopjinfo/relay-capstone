@@ -9,6 +9,7 @@ import {
 import type { Upstream } from '../../src/services/ports.js';
 import {
   failed,
+  fakeCache,
   fakeKeys,
   fakeMeter,
   KEY,
@@ -17,6 +18,7 @@ import {
   okNoUsage,
   scriptedUpstream,
   VKEY,
+  type FakeCache,
   type FakeMeter,
 } from '../support/fakes.js';
 
@@ -365,5 +367,177 @@ describe('gateway: routing', () => {
     await expect(gateway.chat(request())).rejects.toThrow('boom');
     expect(meter.settles).toEqual([{ reservationId: 'res-1', actualMicros: 0n }]);
     expect(log.rows[0]).toMatchObject({ status: 500, errorCode: 'internal', costMicros: 0n });
+  });
+});
+
+describe('gateway: exact-match cache (REQ-280)', () => {
+  const TTL = 60_000;
+  // Built, not written out, so the secret scan doesn't read a test key as a real one.
+  const KEY2 = 'pk_test_' + 'f'.repeat(32);
+  function cached(
+    up: Upstream,
+    cache: FakeCache,
+    ttl = TTL,
+    meter: FakeMeter = fakeMeter(),
+    keys = fakeKeys(),
+  ) {
+    const log = memoryLog();
+    const warnings: string[] = [];
+    const gateway = createGatewayService(
+      { ...CONFIG, cacheTtlMs: ttl },
+      {
+        keys,
+        meter,
+        upstream: up,
+        requests: log,
+        cache,
+        log: { warn: (_f, msg) => warnings.push(msg) },
+        newId: () => 'res-1',
+        now: () => 0,
+      },
+    );
+    return { gateway, log, meter, warnings };
+  }
+
+  it('REQ-280: an allowed temperature-0 call is stored on a miss and served on the next identical call without upstream or budget', async () => {
+    const up = scriptedUpstream([ok('cached answer', 10, 5)]);
+    const cache = fakeCache();
+    const { gateway, log, meter } = cached(up, cache);
+    const first = await gateway.chat(request({ cacheAllowed: true }));
+    expect(first.headers['x-prism-cache']).toBe('miss');
+    expect(cache.puts.map((p) => p.ttlMs)).toEqual([TTL]);
+    expect(cache.puts[0]?.entryHash).toMatch(/^[0-9a-f]{64}$/);
+    const second = await gateway.chat(request({ cacheAllowed: true, idempotencyKey: 'run-2:3' }));
+    expect(second.status).toBe(200);
+    expect(second.body).toEqual(first.body);
+    expect(second.headers).toEqual({
+      'x-prism-provider': 'alpha',
+      'x-prism-fallback': 'false',
+      'x-prism-cost-usd': '0.000000',
+      'x-prism-cache': 'hit',
+    });
+    // One upstream call and one hold: the hit spent neither.
+    expect(up.calls).toHaveLength(1);
+    expect(meter.admits).toHaveLength(1);
+    expect(log.rows.map((r) => [r.cacheHit, r.costMicros, r.provider, r.model])).toEqual([
+      [false, costMicros('alpha-small', 10, 5), 'alpha', 'alpha-small'],
+      [true, 0n, 'alpha', 'alpha-small'],
+    ]);
+    expect(log.rows[1]).toMatchObject({
+      promptTokens: 10,
+      completionTokens: 5,
+      idempotencyKey: 'run-2:3',
+    });
+  });
+
+  it('REQ-280: no cache without the caller opting in, above temperature 0, with the TTL at 0, or for a different prompt', async () => {
+    const cases: [string, Partial<ChatRequest>, number][] = [
+      ['not allowed', { cacheAllowed: false }, TTL],
+      [
+        'temperature 0.7',
+        {
+          cacheAllowed: true,
+          body: { messages: [{ role: 'user', content: 'hello there' }], temperature: 0.7 },
+        },
+        TTL,
+      ],
+      [
+        'temperature unset',
+        { cacheAllowed: true, body: { messages: [{ role: 'user', content: 'hello there' }] } },
+        TTL,
+      ],
+      ['ttl 0', { cacheAllowed: true }, 0],
+    ];
+    for (const [name, over, ttl] of cases) {
+      const up = scriptedUpstream([ok(), ok()]);
+      const cache = fakeCache();
+      const { gateway } = cached(up, cache, ttl);
+      await gateway.chat(request(over));
+      const again = await gateway.chat(request(over));
+      // Never written and never read.
+      expect([
+        name,
+        again.headers['x-prism-cache'],
+        up.calls.length,
+        cache.puts.length,
+        cache.gets.length,
+      ]).toEqual([name, 'miss', 2, 0, 0]);
+    }
+    // Same everything but the prompt, max_tokens or the alias: a different entry.
+    const up = scriptedUpstream([ok(), ok(), ok(), ok()]);
+    const { gateway } = cached(up, fakeCache());
+    await gateway.chat(request({ cacheAllowed: true }));
+    const otherPrompt = await gateway.chat(
+      request({
+        cacheAllowed: true,
+        body: { messages: [{ role: 'user', content: 'hello there!' }], temperature: 0 },
+      }),
+    );
+    const otherMax = await gateway.chat(request({ cacheAllowed: true, maxTokens: 101 }));
+    const otherAlias = await gateway.chat(request({ cacheAllowed: true, model: 'smart' }));
+    expect([otherPrompt, otherMax, otherAlias].map((r) => r.headers['x-prism-cache'])).toEqual([
+      'miss',
+      'miss',
+      'miss',
+    ]);
+    expect(up.calls).toHaveLength(4);
+  });
+
+  it('REQ-280: the same body with its fields in another order is the same entry', async () => {
+    const up = scriptedUpstream([ok()]);
+    const { gateway } = cached(up, fakeCache());
+    await gateway.chat(request({ cacheAllowed: true }));
+    const reordered = await gateway.chat(
+      request({
+        cacheAllowed: true,
+        body: { temperature: 0, messages: [{ content: 'hello there', role: 'user' }] },
+      }),
+    );
+    expect(reordered.headers['x-prism-cache']).toBe('hit');
+    expect(up.calls).toHaveLength(1);
+  });
+
+  it("REQ-280: a key never reads another key's entry, and a disabled key gets a 401 before the cache", async () => {
+    // The fake looks up by hash alone, so only the gateway's key scoping keeps the keys apart.
+    const cache = fakeCache();
+    const up = scriptedUpstream([ok('for k1'), ok('for k2')]);
+    const keys = fakeKeys({ [KEY]: VKEY, [KEY2]: { ...VKEY, id: 'k2' } });
+    const { gateway } = cached(up, cache, TTL, fakeMeter(), keys);
+    await gateway.chat(request({ cacheAllowed: true }));
+    const other = await gateway.chat(request({ cacheAllowed: true, apiKey: KEY2 }));
+    expect(other.headers['x-prism-cache']).toBe('miss');
+    expect(up.calls).toHaveLength(2);
+    expect(new Set(cache.puts.map((p) => p.entryHash)).size).toBe(2);
+
+    const disabled = fakeKeys({ [KEY]: VKEY, [KEY2]: { ...VKEY, enabled: false } });
+    const denyCache = fakeCache();
+    const { gateway: denying } = cached(
+      scriptedUpstream([ok()]),
+      denyCache,
+      TTL,
+      fakeMeter(),
+      disabled,
+    );
+    await denying.chat(request({ cacheAllowed: true }));
+    const denied = await denying.chat(request({ cacheAllowed: true, apiKey: KEY2 }));
+    expect(denied.status).toBe(401);
+    expect(denyCache.gets).toHaveLength(1);
+  });
+
+  it('REQ-280: a failed read is logged and served as a paid miss', async () => {
+    const up = scriptedUpstream([ok('paid', 10, 5)]);
+    const { gateway, warnings } = cached(up, fakeCache('get'));
+    const reply = await gateway.chat(request({ cacheAllowed: true }));
+    expect([reply.status, reply.headers['x-prism-cache']]).toEqual([200, 'miss']);
+    expect(up.calls).toHaveLength(1);
+    expect(warnings).toEqual(['cache read failed']);
+  });
+
+  it('REQ-280: a failed store is logged and the paid answer still goes back', async () => {
+    const up = scriptedUpstream([ok('paid', 10, 5)]);
+    const { gateway, warnings } = cached(up, fakeCache('put'));
+    const reply = await gateway.chat(request({ cacheAllowed: true }));
+    expect([reply.status, reply.headers['x-prism-cache']]).toEqual([200, 'miss']);
+    expect(warnings).toEqual(['cache write failed']);
   });
 });

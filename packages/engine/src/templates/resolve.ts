@@ -48,8 +48,15 @@ function lookup(scope: TemplateScope, path: string): Lookup {
 }
 
 export type TemplateReference =
-  | { readonly kind: 'trigger'; readonly raw: string }
-  | { readonly kind: 'node'; readonly raw: string; readonly nodeId: string }
+  | { readonly kind: 'trigger'; readonly raw: string; readonly path: string }
+  | {
+      readonly kind: 'node';
+      readonly raw: string;
+      readonly path: string;
+      readonly nodeId: string;
+      /** The segments after `output`: `["category"]` for `nodes.classify.output.category`. */
+      readonly field: readonly string[];
+    }
   | { readonly kind: 'not_a_path' | 'bad_root'; readonly raw: string };
 
 /** Every `{{...}}` in a string, read the way renderTemplate reads it, for publish-time checks. */
@@ -62,8 +69,8 @@ export function templateReferences(template: string): TemplateReference[] {
     if (!isAllowedRoot(segments)) return { kind: 'bad_root', raw };
     const [root, nodeId] = segments;
     return root === 'nodes' && nodeId !== undefined
-      ? { kind: 'node', raw, nodeId }
-      : { kind: 'trigger', raw };
+      ? { kind: 'node', raw, path, nodeId, field: segments.slice(3) }
+      : { kind: 'trigger', raw, path };
   });
 }
 

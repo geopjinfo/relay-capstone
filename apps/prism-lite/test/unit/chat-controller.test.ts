@@ -47,6 +47,23 @@ describe('chat controller', () => {
   });
 
   it.each([
+    ['allow', true],
+    ['ALLOW', true],
+    ['deny', false],
+    [undefined, false],
+  ])(
+    'REQ-280: x-prism-cache %s opts the call into the cache only when it says allow',
+    async (v, allowed) => {
+      const { seen, controller } = capture();
+      await controller.completions({
+        body: BODY,
+        header: headers(v === undefined ? {} : { 'x-prism-cache': v }),
+      });
+      expect(seen[0]?.cacheAllowed).toBe(allowed);
+    },
+  );
+
+  it.each([
     ['no scheme', 'pk_abc'],
     ['Basic', 'Basic pk_abc'],
     ['an empty Bearer', 'Bearer '],

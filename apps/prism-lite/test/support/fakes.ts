@@ -2,6 +2,8 @@ import type { VirtualKey } from '../../src/domain/keys.js';
 import { hashKey } from '../../src/domain/keys.js';
 import type {
   Admission,
+  CachedReply,
+  ResponseCache,
   KeyStore,
   Meter,
   RequestLog,
@@ -117,6 +119,38 @@ export function memoryLog(): RequestLog & { readonly rows: RequestRow[] } {
     rows,
     write(row) {
       rows.push(row);
+      return Promise.resolve();
+    },
+  };
+}
+
+export interface FakeCache extends ResponseCache {
+  readonly entries: Map<string, CachedReply>;
+  readonly gets: { entryHash: string; keyId: string }[];
+  readonly puts: { entryHash: string; ttlMs: number }[];
+}
+
+/**
+ * An in-memory cache. Lookups go by hash alone, unlike the repository, so a test proves the
+ * gateway's own key scoping. `fail` makes every read or every write reject.
+ */
+export function fakeCache(fail?: 'get' | 'put'): FakeCache {
+  const entries = new Map<string, CachedReply>();
+  const gets: FakeCache['gets'] = [];
+  const puts: FakeCache['puts'] = [];
+  return {
+    entries,
+    gets,
+    puts,
+    get(entryHash, keyId) {
+      gets.push({ entryHash, keyId });
+      if (fail === 'get') return Promise.reject(new Error('relation "prism.cache" does not exist'));
+      return Promise.resolve(entries.get(entryHash));
+    },
+    put(entry, ttlMs) {
+      puts.push({ entryHash: entry.entryHash, ttlMs });
+      if (fail === 'put') return Promise.reject(new Error('connection lost'));
+      entries.set(entry.entryHash, entry);
       return Promise.resolve();
     },
   };

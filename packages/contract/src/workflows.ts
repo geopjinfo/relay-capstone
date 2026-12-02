@@ -201,36 +201,88 @@ export const PublishWarning = z.strictObject({
   message: z.string(),
 });
 
-/** Advice for the author that publish never checks (REQ-573, D-382). */
+/** Where a finding points in the definition (REQ-312): the node it is about and the field. */
+const Location = {
+  node_id: z
+    .string()
+    .nullable()
+    .describe('The id of the node the path points into; null for trigger, entry and limits'),
+  field: z
+    .string()
+    .nullable()
+    .describe('The param, edge or config key the path names; null when it names a whole node'),
+};
+
+/** Advice for the author that publish never checks (REQ-573, REQ-312, D-382, D-532). */
 export const LintFinding = z.strictObject({
-  code: z.string().describe('templated_url_origin'),
+  code: z
+    .string()
+    .describe(
+      'templated_url_origin, template_unresolvable, template_some_paths, template_unknown_field, approval_context_missing, condition_not_numeric, unreachable_node or step_cap_too_low',
+    ),
   path: z.string(),
-  node_id: z.string(),
+  ...Location,
   message: z.string(),
 });
 
+/** A publish error with its location (REQ-312); `code`, `path` and `message` are publish's. */
+export const ValidateError = ErrorDetail.extend(Location);
+
+/** A publish warning with its location; an approval warning also names a run that reaches it. */
+export const ValidateWarning = PublishWarning.extend({
+  ...Location,
+  path_node_ids: z
+    .array(z.string())
+    .optional()
+    .describe(
+      'approval_path_missing and approval_already_used: the shortest such run, entry first',
+    ),
+});
+
 /**
- * `POST /workflows/validate` (REQ-222): what publish would answer for this definition, without a
- * write. `errors` are publish's 422 details and `warnings` its 200 warnings, in the same order.
- * `lint` is advice publish never runs (REQ-573), so it never changes `valid`.
+ * `POST /workflows/validate` (REQ-222, REQ-312): what publish would answer for this definition,
+ * without a write. `errors` are publish's 422 details and `warnings` its 200 warnings, in the same
+ * order, each with `node_id` and `field` added. `lint` is advice publish never runs (REQ-573), so
+ * it never changes `valid`.
  */
 export const ValidateResponse = z.strictObject({
   valid: z.boolean(),
-  errors: z.array(ErrorDetail),
-  warnings: z.array(PublishWarning),
+  errors: z.array(ValidateError),
+  warnings: z.array(ValidateWarning),
   lint: z.array(LintFinding),
 });
 export type ValidateResponse = z.infer<typeof ValidateResponse>;
 
 /**
- * `GET /catalog` (REQ-222): the catalogs the api validates against, as their files hold them. `pack`
- * is `pack/data/node_catalog.json` as read; `extension` is null unless RELAY_EXT_CATALOG is on.
+ * One row of `GET /catalog/workflows` (REQ-621): a published workflow as its serving version
+ * defines it, with what a caller needs to pick it and build its input. No secret, no node list.
  */
-export const CatalogResponse = z.strictObject({
-  pack: JsonObject,
-  extension: JsonObject.nullable(),
+export const DiscoveredWorkflow = z.strictObject({
+  id: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  version: z.int().positive().describe('The serving version these fields come from'),
+  trigger: z.strictObject({
+    type: z.string(),
+    path: z
+      .string()
+      .nullable()
+      .describe('Where to start a run: /hooks/{id} or /workflows/{id}/trigger; null for schedules'),
+  }),
+  usage: WorkflowUsage.nullable().describe('The usage block, or null when the workflow has none'),
+  needs_approval: z.boolean().describe('A run can wait in waiting_approval for a person'),
+  side_effects: z
+    .array(z.string())
+    .describe('Node types that change something outside Relay, sorted, each once'),
+  ai_steps: z.int().nonnegative().describe('How many AI nodes the definition has'),
 });
-export type CatalogResponse = z.infer<typeof CatalogResponse>;
+export type DiscoveredWorkflow = z.infer<typeof DiscoveredWorkflow>;
+
+export const DiscoveryPage = z.strictObject({
+  workflows: z.array(DiscoveredWorkflow),
+  next_cursor: z.string().nullable().describe('Pass back as cursor; null on the last page'),
+});
+export type DiscoveryPage = z.infer<typeof DiscoveryPage>;
 
 /** `GET /workflows/{id}`, create, update and publish. `definition.trigger.secret` is redacted. */
 export const Workflow = WorkflowSummary.extend({
