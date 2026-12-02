@@ -7,5 +7,5 @@ WARNING: an image is referenced by tag, not digest. Set image.api.digest and ima
 {{- end }}
 {{- if .Values.keda.enabled }}
 
-Workers scale with KEDA between {{ .Values.keda.minReplicas }} and {{ .Values.keda.maxReplicas }} replicas on due and running work.
+Workers scale with KEDA between {{ .Values.keda.minReplicas }} and {{ include "relay.kedaMaxReplicas" . }} replicas on due and running work.
 {{- end }}

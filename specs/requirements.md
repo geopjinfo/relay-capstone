@@ -1310,6 +1310,14 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - It gives the order to try before replacing the queue: PgBouncer in transaction mode as documented in the RUNBOOK, batch claims, a read replica for reads, a bigger primary, partitioned jobs, then sharding by workspace.
 - It takes all measured numbers from `docs/CAPACITY.md` and `EXPERIMENTS.md` (E-012 and E-013).
 
+### REQ-642 Helm guards for scaling (v2 Should, G5)
+- `postgres.maxConnections` defaults to 100 and must match the server's `max_connections` minus `superuser_reserved_connections`.
+- The connection guard uses `keda.maxReplicas` when KEDA is enabled and `worker.replicas` otherwise. It counts each worker's pool (`worker.poolMax`, or `worker.concurrency + 1`) plus one LISTEN connection, and each api replica's pool (`api.env.DATABASE_POOL_MAX`, default 10).
+- A null `api.replicas` or, with KEDA disabled, a null `worker.replicas` counts as one replica, matching the Kubernetes default. An explicit zero counts as zero.
+- Overrides for `api.env.DATABASE_POOL_MAX` and `worker.env.WORKER_DRAIN_MS` must be literal non-negative whole numbers. Helm refuses to render any other override and names the offending setting.
+- Helm refuses to render when the calculated connections exceed `postgres.maxConnections`. The error gives both counts and names settings to adjust.
+- Helm refuses to render when `worker.terminationGracePeriodSeconds` is at or below `worker.env.WORKER_DRAIN_MS` (default 30000) converted to seconds plus 5 s. The error gives the grace period and drain interval.
+
 ## v2 G7a brand and design system
 
 ### REQ-300 Brand ADR: direction C "Instrument", name "Relay" permanent (v2 Must, G7a)
