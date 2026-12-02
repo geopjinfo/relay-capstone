@@ -17,11 +17,10 @@ import {
 } from '../../../src/routes/route-scopes.js';
 import { wireApi } from '../../../src/wiring.js';
 
-const catalog = loadCatalog(
-  JSON.parse(
-    readFileSync(new URL('../../../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
-  ),
+const packFile: unknown = JSON.parse(
+  readFileSync(new URL('../../../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
 );
+const catalog = loadCatalog(packFile);
 
 const ENV = {
   NODE_ENV: 'test',
@@ -52,7 +51,8 @@ async function platformRoutesFor(env: Record<string, string>): Promise<{
     logger: pino({ level: 'silent' }),
     state: { draining: false },
     compile: () => Promise.reject(new Error('unused')),
-    catalogFiles: catalogFilesFor({}, false),
+    // The real file: production derives the builder catalog from it (REQ-311).
+    catalogFiles: catalogFilesFor(packFile, false),
     flags: { profile: config.profile, flags: [...config.flags] },
     ...(config.secrets === null
       ? {}

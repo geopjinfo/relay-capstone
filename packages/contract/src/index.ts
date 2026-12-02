@@ -68,7 +68,6 @@ export {
   type PublishErrorCode,
 } from './errors.js';
 export {
-  CatalogResponse,
   DiscoveredWorkflow,
   DiscoveryPage,
   UsageExample,
@@ -80,7 +79,9 @@ export {
   TriggerDefinition,
   TriggerRequest,
   TriggerResponse,
+  ValidateError,
   ValidateResponse,
+  ValidateWarning,
   WebhookBody,
   Workflow,
   WorkflowDefinition,
@@ -98,6 +99,18 @@ export {
   USAGE_EXAMPLE_MAX_BYTES,
   USAGE_JSON_MAX_DEPTH,
 } from './workflows.js';
+export {
+  CatalogEntryUi,
+  CatalogFieldUi,
+  CatalogNode,
+  CatalogResponse,
+  CatalogTrigger,
+  CatalogUi,
+  FIELD_WIDGETS,
+  FieldWidget,
+  STEP_CATEGORIES,
+  StepCategory,
+} from './catalog.js';
 export {
   DIFF_KINDS,
   DiffChange,
